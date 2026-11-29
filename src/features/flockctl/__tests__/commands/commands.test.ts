@@ -2210,6 +2210,54 @@ describe("sessions.list", () => {
     expect(result.sessions.map((s) => s.session_id)).toEqual(["kept"]);
   });
 
+  it("lists every unarchived session when no limit is given", async () => {
+    // A conductor checking which of its wave chats are still open must see
+    // the old ones too; a default cap of 20 hid two that needed archiving.
+    const open = Array.from({ length: 25 }, (_, index) =>
+      makeAcpSession({
+        sessionId: `open-${index}`,
+        updatedAt: new Date(
+          Date.UTC(2026, 3, 30) - index * 60_000,
+        ).toISOString(),
+      }),
+    );
+    mockSessionPages(
+      { sessions: open.slice(0, 20), nextCursor: "page-2" },
+      {
+        sessions: [
+          ...open.slice(20),
+          makeAcpSession({
+            sessionId: "archived",
+            archivedAt: "2026-04-01T00:00:00.000Z",
+          }),
+        ],
+        nextCursor: "page-3",
+        activeComplete: true,
+      },
+      {
+        sessions: [
+          makeAcpSession({
+            sessionId: "archived-earlier",
+            archivedAt: "2026-03-01T00:00:00.000Z",
+          }),
+        ],
+        nextCursor: null,
+      },
+    );
+
+    const result = (await dispatchCommand(
+      "sessions",
+      { action: "list" },
+      ctx,
+    )) as { sessions: Array<{ session_id: string }> };
+
+    expect(result.sessions.map((s) => s.session_id).sort()).toEqual(
+      open.map((session) => session.sessionId).sort(),
+    );
+    // The archived pages behind the open ones are not read.
+    expect(mocks.acpListSessionsPage).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves the app's own place in the session list where it was", async () => {
     useChatSessionStore.setState({
       hasStartedSessionPaging: true,

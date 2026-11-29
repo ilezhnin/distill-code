@@ -3,6 +3,10 @@ import { z } from "zod/v4";
 import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
+/** The largest `--limit`; a list without one returns every unarchived
+ *  session, however many there are. */
+const LIST_LIMIT_MAX = 100_000;
+
 const listSessionsSchema = z
   .object({
     project_id: z
@@ -19,10 +23,10 @@ const listSessionsSchema = z
       .number()
       .int()
       .min(1)
-      .max(100)
-      .default(20)
+      .max(LIST_LIMIT_MAX)
+      .optional()
       .describe(
-        "Maximum number of sessions to return (1-100). Defaults to 20.",
+        `Return at most this many sessions, the most recent ones (1-${LIST_LIMIT_MAX}). Without it, every unarchived session is returned.`,
       ),
   })
   .strict();
@@ -73,7 +77,8 @@ Result:
                  "chat_state": "idle", "message_count": 12,
                  "provider_wait": {"reason": "...", "until": "..."|null}|null},
                 ...]}
-  Most recent first; archived sessions are excluded. "parent_session_id"
+  Most recent first; archived sessions are excluded. Every unarchived
+  session is listed unless --limit caps the count. "parent_session_id"
   is the chat the session was started under (a conductor, or the session
   that passed --parent-session-id); "wave_id" and "wave_step" are set for a
   wave's executors. "effort" and "fast_mode" are what each session's model
@@ -101,13 +106,16 @@ Result:
       await findProjectOrThrow(args.project_id);
     }
     // A filter can match a session on any page, so those read the whole
-    // table; an unfiltered list stops as soon as it has `limit` rows. Agents
-    // (and flock-monitor's delivery loop) poll this command, and every page
-    // costs an IPC round-trip plus a session-store write the sidebar renders.
+    // table; an unfiltered list stops as soon as it has `limit` rows, or,
+    // without a limit, where the unarchived sessions end. Agents (and
+    // flock-monitor's delivery loop) poll this command, and every page costs
+    // an IPC round-trip plus a session-store write the sidebar renders.
     const hostSessions =
       args.project_id || args.query
         ? await loadAllSessionsForFlockctl()
-        : await loadRecentSessionsForFlockctl(args.limit);
+        : await loadRecentSessionsForFlockctl(
+            args.limit ?? Number.POSITIVE_INFINITY,
+          );
     const query = args.query?.toLowerCase();
     const sessions = useChatSessionStore
       .getState()
@@ -118,7 +126,7 @@ Result:
       .filter((session) =>
         query ? session.title.toLowerCase().includes(query) : true,
       )
-      .slice(0, args.limit)
+      .slice(0, args.limit ?? Number.POSITIVE_INFINITY)
       .map((session) => {
         const metadata = sessionMetadata(session, hostSessions.get(session.id));
         return {

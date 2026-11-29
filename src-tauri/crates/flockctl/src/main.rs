@@ -626,7 +626,7 @@ mod tests {
     /// api-surface.json become clap value_parser ranges on the built args.
     #[test]
     fn numeric_bounds_are_enforced_client_side() {
-        for out_of_range in ["0", "101"] {
+        for out_of_range in ["0", "100001"] {
             assert!(
                 try_parse(&["flockctl", "session", "list", "--limit", out_of_range]).is_err(),
                 "--limit {out_of_range} must be rejected"

@@ -36,7 +36,8 @@ export async function loadAllSessionsForFlockctl(): Promise<HostSessionInfoById>
 /**
  * Loads only as much of the session table as a `--limit`ed list can show:
  * paging stops once `rowLimit` unarchived rows have been fetched, or the host
- * says there are no more of them.
+ * says there are no more of them. An unlimited list passes `Infinity` and
+ * reads every unarchived row, never the archived pages behind them.
  *
  * Safe because the host lists unarchived sessions first, `ORDER BY updated_at
  * DESC`, and the renderer ranks by last activity, which a session's
