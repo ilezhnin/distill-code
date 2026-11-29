@@ -51,7 +51,7 @@ of skills, agents, chats, projects or memory.
 | `artifacts/` | Generated artifacts |
 | `runtime-config/`, `user-avatars/` | Runtime overrides and uploaded media |
 | `cache/` | Regenerable runtime downloads and packages |
-| `logs/` | The app log, `flock.log`, and its two newest rotated archives |
+| `logs/` | The app log, `flock.log`, and its two newest rotated archives; `allocation-failures.log` once a memory request has failed (see [Windows setup](windows-onboarding.md)) |
 | `flockctl/` | The control broker's discovery files, `control-<pid>.json`, one per running app instance, removed when it stops |
 
 The table describes application storage. Personal prompt organization and delivery

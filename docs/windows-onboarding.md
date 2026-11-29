@@ -427,6 +427,16 @@ the exact path, right after `Flock root:`); each harness's stderr is logged
 there prefixed with its id, such as `[claude-acp]`. Logs an older build wrote
 under `%LOCALAPPDATA%\com.levocat.flock\logs\` stay there.
 
+When a memory request fails, the app tries it again for up to five seconds
+(Windows grows a system-managed page file while the commit charge is at its
+limit) and appends the failure to `allocation-failures.log` in the same
+folder: the request size, the thread, the build's PE timestamp, the call stack
+as `module+offset` lines that the PDB of that build resolves, and whether a
+retry served it. A request that still fails ends the process the way Rust
+always does, with `0xc0000409` in the Windows log and nothing in `flock.log`,
+so check this file when the app vanishes. A small failed size means the
+machine ran out of memory; a huge one is a bug in the caller.
+
 Read and write Flock's state from an agent session only under the root. A
 process started from the Claude desktop app (every Claude Code session's
 shell, and whatever it launches) sees `%LOCALAPPDATA%` and `%APPDATA%` through

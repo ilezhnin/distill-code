@@ -4,6 +4,7 @@ pub mod history_maintenance;
 mod renderer_recovery;
 mod services;
 
+pub use services::allocation_failure::ReportingAllocator;
 use services::{bundled_agents, bundled_skills, distro_bundle::DistroBundleState};
 use std::path::PathBuf;
 use tauri::{include_image, Manager, RunEvent, WebviewWindow};
@@ -104,6 +105,9 @@ pub fn run() {
     let startup_root =
         services::app_log::startup_root(e2e_mode.as_ref(), &context.config().identifier);
     let app_log_dir = services::app_log::log_dir(startup_root.as_deref());
+    if let Some(dir) = &app_log_dir {
+        services::allocation_failure::record_into(dir);
+    }
 
     let builder = tauri::Builder::default();
 
