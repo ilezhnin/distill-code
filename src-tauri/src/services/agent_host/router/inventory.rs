@@ -1,6 +1,22 @@
 //! What a harness can run: model listings, probes and stored model ids.
 use super::*;
 
+pub(super) fn repository_only_inventory(
+    provider: &str,
+    account: &str,
+    catalog: &Value,
+    revision: &str,
+) -> Value {
+    let models = catalog["models"].as_array().cloned().unwrap_or_default();
+    json!({
+        "models": models,
+        "executable": { "sandbox": "distill-bench", "revision": revision },
+        "providerId": provider,
+        "accountId": account,
+        "observedAt": now_iso(),
+    })
+}
+
 impl Inner {
     /// Boxed for the same stack reason as [`Self::ensure_execution_bridge`]:
     /// a benchmark attempt checks its inventory deep inside the runner.
@@ -19,6 +35,29 @@ impl Inner {
             let catalog = ext::model_inventory(self, provider, Some(account), refresh, unattended)
                 .await
                 .map_err(|error| error_text(&error))?;
+            // A repository-only provider (Antigravity) cannot open a tool-free
+            // text probe session; its benchmark inventory comes from the
+            // account catalogue once its sign-in and repository sandbox are
+            // ready.
+            if native.text_refusal().is_some() {
+                if crate::services::credential_lease::leased(native) {
+                    crate::services::credential_lease::read(
+                        &self.app,
+                        native,
+                        account,
+                        chrono::Utc::now().timestamp_millis(),
+                    )
+                    .map_err(|error| {
+                        app_sign_in::changing(&error)
+                            .unwrap_or_else(|| format!("capability_missing: {error}"))
+                    })?;
+                }
+                let status = repository_execution::readiness(native, account).await?;
+                let revision = repository_execution::revision(native, &status);
+                return Ok(repository_only_inventory(
+                    provider, account, &catalog, &revision,
+                ));
+            }
             // The listing runs on a lease of the account's Flock sign-in:
             // one too short for its session below, or whose renewal waits,
             // is renewed first.
@@ -175,6 +214,14 @@ impl Inner {
         let Some(provider) = NativeProvider::for_harness(provider) else {
             return Value::Null;
         };
+        if provider.text_refusal().is_some() {
+            return match repository_execution::readiness(provider, account).await {
+                Ok(status) => {
+                    json!({"sandbox":"distill-bench","revision":repository_execution::revision(provider, &status)})
+                }
+                Err(_) => Value::Null,
+            };
+        }
         match text_execution::readiness(provider, account).await {
             Ok(status) => {
                 json!({"sandbox":"distill-bench","revision":text_execution::revision(provider, &status)})

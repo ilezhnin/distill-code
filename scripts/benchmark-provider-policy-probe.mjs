@@ -2734,7 +2734,7 @@ async function probeZai(root, children) {
     OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
   };
   const model = "zai-coding-plan/glm-5.3";
-  const open = async (client, mode) => {
+  const open = async (client, mode, selectedModel = model) => {
     const opened = await client.call("session/new", {
       cwd: workspace,
       mcpServers: [],
@@ -2752,7 +2752,7 @@ async function probeZai(root, children) {
     await client.call("session/set_config_option", {
       sessionId: opened.sessionId,
       configId: "model",
-      value: model,
+      value: selectedModel,
     });
     await client.call("session/set_config_option", {
       sessionId: opened.sessionId,
@@ -2848,6 +2848,60 @@ async function probeZai(root, children) {
       { inputTokens: 8, outputTokens: 5, totalTokens: 15, cachedReadTokens: 2 },
       `Prompt usage the runner reads: ${textOf(answered)}`,
     );
+
+    // Offline-declared models (such as glm-5.4, hidden when
+    // OPENCODE_DISABLE_MODELS_FETCH=true) must also select, forward effort,
+    // and carry zero tools under the same policy.
+    const declaredSession = await open(
+      restricted,
+      policy.permissionMode,
+      "zai-coding-plan/glm-5.4",
+    );
+    const declaredBefore = restricted.notifications.length;
+    const declaredStart = stub.requests.length;
+    const declaredAnswered = await restricted.call("session/prompt", {
+      sessionId: declaredSession,
+      prompt: [{ type: "text", text: task }],
+    });
+    await sleep(1000);
+    const declaredRequests = stub.requests
+      .slice(declaredStart)
+      .filter((entry) => entry.url.endsWith("/chat/completions"));
+    assert.equal(
+      declaredRequests.length,
+      1,
+      `One glm-5.4 turn must make one model request, saw ${declaredRequests.length}`,
+    );
+    const [declaredRequest] = declaredRequests;
+    assert.equal(
+      declaredRequest.body.model,
+      "glm-5.4",
+      "The declared glm-5.4 model runs",
+    );
+    assert.equal(
+      declaredRequest.body.reasoning_effort,
+      "high",
+      "The selected effort reaches glm-5.4",
+    );
+    assert.equal(
+      declaredRequest.body.tools?.length ?? 0,
+      0,
+      `No tools may reach glm-5.4: ${textOf(declaredRequest.body.tools)}`,
+    );
+    const declaredSeen = chatRequestText(declaredRequest.body);
+    assert.deepEqual(
+      declaredSeen.instructions,
+      [policies.systemPrompt],
+      `glm-5.4 must receive only the benchmark system prompt: ${textOf(declaredSeen.instructions)}`,
+    );
+    assert(!(await exists(marker)), "A tool or plugin executed on glm-5.4");
+    assert(
+      textOf(restricted.notifications.slice(declaredBefore)).includes(
+        "POLICY_PROBE_OK",
+      ),
+      "ACP must return the stub response for glm-5.4",
+    );
+    assert.equal(declaredAnswered.stopReason, "end_turn");
 
     // A hostile reply calls the shell in a fresh session. Nothing may run.
     hostileReply = true;

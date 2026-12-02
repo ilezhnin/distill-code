@@ -251,6 +251,39 @@
           "options": {
             "baseURL": "https://api.z.ai/api/coding/paas/v4",
             "apiKey": "{file:/tmp/provider/api-key}"
+          },
+          "models": {
+            "glm-5.4": {
+              "id": "glm-5.4",
+              "name": "GLM-5.4",
+              "family": "glm",
+              "attachment": true,
+              "reasoning": true,
+              "tool_call": true,
+              "interleaved": {
+                "field": "reasoning_content"
+              },
+              "temperature": true,
+              "modalities": {
+                "input": ["text", "image", "video", "pdf"],
+                "output": ["text"]
+              },
+              "limit": {
+                "context": 1000000,
+                "output": 131072
+              },
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cache_read": 0,
+                "cache_write": 0
+              },
+              "variants": {
+                "low": { "reasoningEffort": "low" },
+                "high": { "reasoningEffort": "high" },
+                "max": { "reasoningEffort": "max" }
+              }
+            }
           }
         }
       },
@@ -288,14 +321,14 @@
       }
     },
     "verified": {
-      "date": "2026-10-17",
+      "date": "2026-12-02",
       "runtime": {
         "label": "opencode:1.18.35",
         "files": {
           "executable": "83567c13cc5e361ded7e48351cb024cd4503285960d82c30fc585194da46d757"
         }
       },
-      "policy": "d38dd24d555227bb7aa23343e69860f0a60ecab823de631c46b6a67a7cf9c3d6",
+      "policy": "5e56393320265b99b1281e567828668110d960087f64d9c70b7b7b5ebbfb1286",
       "adapter": "6bee4be8aa1120fb7246e7ac26469e8666c8248660efb99269ab3dc1ebee8e4b"
     }
   }

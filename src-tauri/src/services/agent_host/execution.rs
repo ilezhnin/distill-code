@@ -886,8 +886,8 @@ mod tests {
     }
 
     /// A provider runs only on a passed loopback probe of exactly what this
-    /// build ships. Kimi, Codex and Grok passed on October 4, Z.ai on
-    /// October 17.
+    /// build ships. Kimi and Grok passed on October 4, Codex on November 10,
+    /// Z.ai on December 2.
     /// The native policy revision is recorded in every measurement; it keeps
     /// the name the measurements were taken under, whatever the product is
     /// called. A rename sweep that rewrites it fails here.
@@ -938,13 +938,16 @@ mod tests {
         assert_eq!(grok.adapter, None);
         // Z.ai passed on the pinned opencode.exe with its policy plugin
         // (scripts/benchmark-provider-policy-probe.mjs zai).
+        // 2026-12-02: declare `glm-5.4` under `zai-coding-plan` because
+        // `OPENCODE_DISABLE_MODELS_FETCH=true` hides newer Z.ai models from
+        // OpenCode 1.18.35's offline catalog.
         assert_eq!(NativeProvider::Zai.admission_issue(), None);
         let zai = POLICIES.zai.verified.as_ref().unwrap();
         assert_eq!(zai.runtime, POLICIES.zai.runtime);
-        assert_eq!(zai.date, "2026-10-17");
+        assert_eq!(zai.date, "2026-12-02");
         assert_eq!(
             NativeProvider::Zai.policy_digest().as_deref(),
-            Some("d38dd24d555227bb7aa23343e69860f0a60ecab823de631c46b6a67a7cf9c3d6")
+            Some("5e56393320265b99b1281e567828668110d960087f64d9c70b7b7b5ebbfb1286")
         );
         assert_eq!(zai.adapter, Some(digest(ZAI_ADAPTER)));
         let mut unprobed = POLICIES.grok.clone();

@@ -39,7 +39,7 @@ pub(crate) const APP_SIGN_IN_HELD: &str = "the Flock sign-in this test needs is 
 const APP_SIGN_IN_CHANGING: &str =
     "the account's sign-in is being updated; this test waits for the update to finish";
 
-fn changing(error: &str) -> Option<String> {
+pub(super) fn changing(error: &str) -> Option<String> {
     use crate::services::provider_accounts::{ACCOUNT_CHANGE_BUSY, AUTHORIZATION_CHANGING};
     matches!(error, ACCOUNT_CHANGE_BUSY | AUTHORIZATION_CHANGING)
         .then(|| format!("sign_in_wait: {APP_SIGN_IN_CHANGING}"))

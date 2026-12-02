@@ -544,7 +544,7 @@ const INVENTORY_SCHEMA_VERSION: u32 = 3;
 /// whenever the models Flock itself contributes change -- those are merged
 /// in at request time and never touch the probe's `updatedAt`, so without this
 /// a renderer holding a cached list has no way to notice them.
-const SHAPE_REVISION: u32 = 13;
+const SHAPE_REVISION: u32 = 14;
 
 /// One account catalogue for chats and benchmark candidates. Runtime probes
 /// validate this list; they do not own a second list of model identities.
@@ -1166,6 +1166,34 @@ mod tests {
         assert_eq!(sonnet, shared);
         assert!(sonnet.get("unavailable").is_none());
         assert_eq!(sonnet["opensOnModel"], true);
+        for (id, expected_efforts, expected_fast) in [
+            (
+                "claude-opus-5",
+                vec!["default", "low", "medium", "high", "xhigh", "max"],
+                true,
+            ),
+            (
+                "claude-sonnet-5",
+                vec!["default", "low", "medium", "high", "xhigh", "max"],
+                true,
+            ),
+            ("claude-haiku-4-5-20251001", vec![], false),
+        ] {
+            let row = rows
+                .iter()
+                .find(|entry| entry["id"] == id)
+                .expect("previous Claude release row");
+            assert!(row.get("unavailable").is_none(), "{id} should be available");
+            assert_eq!(row["opensOnModel"], true, "{id} should open on model");
+            assert_eq!(row["supportsFast"], expected_fast, "{id} supportsFast");
+            let efforts: Vec<&str> = row["efforts"]
+                .as_array()
+                .expect("efforts")
+                .iter()
+                .filter_map(|value| value["value"].as_str())
+                .collect();
+            assert_eq!(efforts, expected_efforts, "{id} efforts");
+        }
 
         // A catalogue flag cannot invent a route, and a failed runtime probe
         // cannot establish readiness even for a declared session-open model.
@@ -1443,10 +1471,13 @@ mod tests {
                 "opus[1m]",
                 "claude-fable-5-1[1m]",
                 "claude-fable-5[1m]",
+                "claude-opus-5",
+                "claude-sonnet-5",
                 "claude-opus-4-8",
                 "claude-opus-4-7",
                 "claude-opus-4-6",
                 "claude-sonnet-4-6",
+                "claude-haiku-4-5-20251001",
             ]
         );
 

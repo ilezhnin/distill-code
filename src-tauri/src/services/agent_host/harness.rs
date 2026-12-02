@@ -320,26 +320,26 @@ pub const HARNESSES: &[HarnessSpec] = &[
             },
             ModelDecl {
                 id: "claude-opus-5",
-                name: None,
-                description: None,
+                name: Some("Opus 5"),
+                description: Some("Opus 5"),
                 group: ModelGroup::More,
                 order: 52,
                 alias_of: None,
-                opens_on_model: false,
-                efforts: None,
-                supports_fast: None,
+                opens_on_model: true,
+                efforts: Some(CLAUDE_EFFORTS),
+                supports_fast: Some(true),
                 granted_only: false,
             },
             ModelDecl {
                 id: "claude-sonnet-5",
-                name: None,
-                description: None,
+                name: Some("Sonnet 5"),
+                description: Some("Sonnet 5"),
                 group: ModelGroup::More,
                 order: 54,
                 alias_of: None,
-                opens_on_model: false,
-                efforts: None,
-                supports_fast: None,
+                opens_on_model: true,
+                efforts: Some(CLAUDE_EFFORTS),
+                supports_fast: Some(true),
                 granted_only: false,
             },
             ModelDecl {
@@ -392,14 +392,14 @@ pub const HARNESSES: &[HarnessSpec] = &[
             },
             ModelDecl {
                 id: "claude-haiku-4-5-20251001",
-                name: None,
-                description: None,
+                name: Some("Haiku 4.5"),
+                description: Some("Haiku 4.5"),
                 group: ModelGroup::More,
                 order: 95,
                 alias_of: None,
-                opens_on_model: false,
-                efforts: None,
-                supports_fast: None,
+                opens_on_model: true,
+                efforts: Some(&[]),
+                supports_fast: Some(false),
                 granted_only: false,
             },
             // Mythos: the same model as Fable without Fable's added
@@ -1134,10 +1134,13 @@ mod tests {
                 ("haiku", "main", 40, None, false),
                 ("claude-fable-5-1[1m]", "more", 45, None, true),
                 ("claude-fable-5[1m]", "more", 50, None, false),
+                ("claude-opus-5", "more", 52, None, true),
+                ("claude-sonnet-5", "more", 54, None, true),
                 ("claude-opus-4-8", "more", 60, None, true),
                 ("claude-opus-4-7", "more", 70, None, true),
                 ("claude-opus-4-6", "more", 80, None, true),
                 ("claude-sonnet-4-6", "more", 90, None, true),
+                ("claude-haiku-4-5-20251001", "more", 95, None, true),
             ]
         );
         // Moving aliases keep the bridge's current name, not a pinned release.
@@ -1541,7 +1544,7 @@ mod tests {
         assert_eq!(newcomer["id"], "claude-opus-5-1");
         assert_eq!(newcomer["group"], "main");
         assert_eq!(newcomer["order"], 1005);
-        assert_eq!(models.len(), 12);
+        assert_eq!(models.len(), 15);
     }
 
     #[test]
@@ -1622,10 +1625,13 @@ mod tests {
                 "opus[1m]",
                 "claude-fable-5-1[1m]",
                 "claude-fable-5[1m]",
+                "claude-opus-5",
+                "claude-sonnet-5",
                 "claude-opus-4-8",
                 "claude-opus-4-7",
                 "claude-opus-4-6",
                 "claude-sonnet-4-6",
+                "claude-haiku-4-5-20251001",
             ]
         );
     }
@@ -1657,10 +1663,13 @@ mod tests {
             "claude-fable-5-1[1m]",
             "opus[1m]",
             "claude-fable-5[1m]",
+            "claude-opus-5",
+            "claude-sonnet-5",
             "claude-opus-4-8",
             "claude-opus-4-7",
             "claude-opus-4-6",
             "claude-sonnet-4-6",
+            "claude-haiku-4-5-20251001",
         ] {
             assert!(session_model_meta(claude, id).is_some(), "{id} opens on it");
         }
