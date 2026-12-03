@@ -304,6 +304,11 @@ export interface MessageMetadata {
     | "operator_direct";
   distillSenderLabel?: string;
   distillDeliveryId?: string;
+  /**
+   * The delivery ids of the queued messages this one message carried to the
+   * agent in a single turn; each still answers for its own delivery.
+   */
+  distillDeliveryIds?: string[];
   voiceUtteranceId?: string;
   attachments?: MessageAttachment[];
   chips?: MessageChip[];

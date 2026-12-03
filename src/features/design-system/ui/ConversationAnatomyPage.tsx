@@ -1238,12 +1238,41 @@ export function ConversationAnatomyPage() {
                 onSend: noopSend,
                 onStop: () => {},
                 isStreaming: true,
+                canSteerMessage: true,
                 canSteerQueuedMessage: true,
                 onSteerQueuedMessage: () => true,
                 queuedMessage: {
                   text: "Also compare it against the previous design.",
                   persona: { kind: "inherit" },
                 },
+                onDismissQueue: () => {},
+              }}
+              controls={{ autoFocus: false }}
+              surface="bare"
+            />
+          </StatePreview>
+          <StatePreview label="Streaming with a queue, agent cannot be steered">
+            <ChatInput
+              composerActions={{
+                onSend: noopSend,
+                onStop: () => {},
+                isStreaming: true,
+                queuedMessages: [
+                  {
+                    recordId: "typed",
+                    payload: {
+                      text: "Also compare it against the previous design.",
+                      persona: { kind: "inherit" },
+                    },
+                  },
+                  {
+                    recordId: "monitor",
+                    payload: {
+                      text: "[monitor: Build | pid 4100] Build finished with 0 errors.",
+                      persona: { kind: "inherit" },
+                    },
+                  },
+                ],
                 onDismissQueue: () => {},
               }}
               controls={{ autoFocus: false }}

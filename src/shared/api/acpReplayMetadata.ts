@@ -12,8 +12,15 @@ export type ReplayAssistantMetadata = Pick<
 >;
 export type ReplayUserMetadata = Pick<
   MessageMetadata,
-  "delivery" | "origin" | "distillSenderLabel" | "distillDeliveryId"
+  | "delivery"
+  | "origin"
+  | "distillSenderLabel"
+  | "distillDeliveryId"
+  | "distillDeliveryIds"
 >;
+
+/** The most delivery ids one message keeps: the size of a queue batch. */
+const MAX_REPLAYED_DELIVERY_IDS = 50;
 
 export function getReplayMessageId(
   source: ReplayMetadataSource,
@@ -164,6 +171,14 @@ export function getReplayUserMetadata(
         200,
       )
     : undefined;
+  // Several queued messages sent as one turn: the prompt's own `_meta` lists
+  // the delivery id of each.
+  const batchedIds = origin ? source._meta?.distillDeliveryIds : undefined;
+  const distillDeliveryIds = Array.isArray(batchedIds)
+    ? batchedIds
+        .slice(0, MAX_REPLAYED_DELIVERY_IDS)
+        .flatMap((id) => boundedSingleLineString(id, 200) ?? [])
+    : [];
   if (!delivery && !origin) {
     return undefined;
   }
@@ -173,6 +188,7 @@ export function getReplayUserMetadata(
     ...(origin ? { origin } : {}),
     ...(distillSenderLabel ? { distillSenderLabel } : {}),
     ...(distillDeliveryId ? { distillDeliveryId } : {}),
+    ...(distillDeliveryIds.length > 0 ? { distillDeliveryIds } : {}),
   };
 }
 

@@ -12,6 +12,7 @@ import {
 import { clearReplayBuffer } from "../hooks/replayBuffer";
 import { forgetTranscriptItemDescriptorSession } from "@/features/chat/transcript/projection/buildTranscriptItems";
 import { isSessionRunning } from "../lib/sessionActivity";
+import { isFlockctlCrossSessionQueuedMessage } from "../lib/queuedMessageOrigin";
 import { mergeTokenState } from "@/features/chat/lib/tokenState";
 import { clearTranscriptHydration } from "@/features/chat/lib/transcriptHydration";
 import type {
@@ -1767,15 +1768,29 @@ const createChatStore: StateCreator<
       recordId: crypto.randomUUID(),
       payload: withQueuedRunSettings(sessionId, payload),
     };
-    set((state) => ({
-      queuedMessageBySession: {
-        ...state.queuedMessageBySession,
-        [sessionId]: [
-          ...(state.queuedMessageBySession[sessionId] ?? []),
-          record,
-        ],
-      },
-    }));
+    set((state) => {
+      const queue = state.queuedMessageBySession[sessionId] ?? [];
+      // LAWS/CHAT.md: a message of the chat's own (the operator's) waits
+      // behind the chat's own messages only. What other sessions and tools
+      // sent stays behind it, in the order it arrived: a chat that monitors
+      // and agents write to all day would otherwise never reach the
+      // operator's message.
+      const index = isFlockctlCrossSessionQueuedMessage(record)
+        ? queue.length
+        : queue.findLastIndex(
+            (queued) => !isFlockctlCrossSessionQueuedMessage(queued),
+          ) + 1;
+      return {
+        queuedMessageBySession: {
+          ...state.queuedMessageBySession,
+          [sessionId]: [
+            ...queue.slice(0, index),
+            record,
+            ...queue.slice(index),
+          ],
+        },
+      };
+    });
     persistMessageQueues(get().queuedMessageBySession, [sessionId]);
     return true;
   },

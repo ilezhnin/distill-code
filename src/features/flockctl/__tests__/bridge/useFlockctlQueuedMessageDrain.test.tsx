@@ -377,6 +377,165 @@ describe("useFlockctlQueuedMessageDrain", () => {
     ).toBeUndefined();
   });
 
+  function enqueueFrom(sender: string, text: string, deliveryId?: string) {
+    const metadata = {
+      origin: "distillctl_cross_session" as const,
+      distillSenderLabel: sender,
+      ...(deliveryId ? { distillDeliveryId: deliveryId } : {}),
+    };
+    useChatStore.getState().enqueueTransportReadyMessage("session-1", {
+      persona: { kind: "inherit" },
+      text,
+      sendOptions: {
+        userMessageMetadata: metadata,
+        acpPromptMetadata: { ...metadata },
+      },
+    });
+  }
+
+  it("sends the messages other sessions and tools queued as one turn", async () => {
+    enqueueFrom("flock-monitor", "build passed", "event-1");
+    enqueueFrom("crew sky", "report ready");
+    enqueueFrom("flock-monitor", "tests passed", "event-2");
+
+    render(<DrainHarness />);
+
+    await waitFor(() => {
+      expect(
+        useChatStore.getState().queuedMessageBySession["session-1"],
+      ).toBeUndefined();
+    });
+    expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
+      1,
+    );
+    const [sessionId, text, , options] =
+      mocks.sendPromptToExistingSessionInBackground.mock.calls[0];
+    expect(sessionId).toBe("session-1");
+    expect(text).toContain("3 messages arrived while you were busy.");
+    expect(text).toContain(
+      "--- Message 1 of 3, from flock-monitor ---\nbuild passed",
+    );
+    expect(text).toContain(
+      "--- Message 2 of 3, from crew sky ---\nreport ready",
+    );
+    expect(text).toContain(
+      "--- Message 3 of 3, from flock-monitor ---\ntests passed",
+    );
+    expect(options.sendOptions.userMessageMetadata).toEqual({
+      origin: "distillctl_cross_session",
+      distillSenderLabel: "flock-monitor, crew sky",
+      distillDeliveryIds: ["event-1", "event-2"],
+    });
+    expect(options.sendOptions.executorRequestKey).toMatch(
+      /^chat:session-1:queue-batch:/,
+    );
+  });
+
+  it("stops the shared turn at the operator's message", async () => {
+    enqueueFrom("flock-monitor", "before one");
+    enqueueFrom("flock-monitor", "before two");
+    const queued = useChatStore.getState().queuedMessageBySession["session-1"];
+    // A queue saved by an older build can hold the operator's message
+    // behind messages other sessions sent.
+    useChatStore.setState({
+      queuedMessageBySession: {
+        "session-1": [
+          ...queued,
+          {
+            kind: "transport-ready",
+            recordId: "typed",
+            payload: { text: "typed", persona: { kind: "inherit" } },
+          },
+        ],
+      },
+    });
+
+    render(<DrainHarness />);
+
+    await waitFor(() => {
+      expect(
+        useChatStore
+          .getState()
+          .queuedMessageBySession["session-1"]?.map(
+            (record) => record.payload.text,
+          ),
+      ).toEqual(["typed"]);
+    });
+    expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it("lets a sent batch go when the operator's message was queued ahead of it during the send", async () => {
+    enqueueFrom("flock-monitor", "one");
+    enqueueFrom("flock-monitor", "two");
+    let acknowledge: (() => void) | undefined;
+    mocks.sendPromptToExistingSessionInBackground.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          useChatStore.getState().setChatState("session-1", "streaming");
+          acknowledge = resolve;
+        }),
+    );
+
+    render(<DrainHarness />);
+    await waitFor(() => expect(acknowledge).toBeDefined());
+    act(() => {
+      useChatStore.getState().enqueueTransportReadyMessage("session-1", {
+        persona: { kind: "inherit" },
+        text: "typed while it was sending",
+      });
+    });
+    expect(
+      useChatStore
+        .getState()
+        .queuedMessageBySession["session-1"].map(
+          (record) => record.payload.text,
+        ),
+    ).toEqual(["typed while it was sending", "one", "two"]);
+    await act(async () => {
+      acknowledge?.();
+    });
+
+    await waitFor(() => {
+      expect(
+        useChatStore
+          .getState()
+          .queuedMessageBySession["session-1"].map(
+            (record) => record.payload.text,
+          ),
+      ).toEqual(["typed while it was sending"]);
+    });
+    expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it("lets go of the batch's deliveries the transcript already holds and sends the rest", async () => {
+    const accepted = createUserMessage("earlier turn");
+    accepted.metadata = {
+      origin: "distillctl_cross_session",
+      distillSenderLabel: "flock-monitor",
+      distillDeliveryIds: ["event-1", "event-2"],
+    };
+    useChatStore.getState().addMessage("session-1", accepted);
+    enqueueFrom("flock-monitor", "already delivered", "event-2");
+    enqueueFrom("flock-monitor", "new", "event-3");
+
+    render(<DrainHarness />);
+
+    await waitFor(() => {
+      expect(
+        useChatStore.getState().queuedMessageBySession["session-1"],
+      ).toBeUndefined();
+    });
+    expect(
+      mocks.sendPromptToExistingSessionInBackground.mock.calls.map(
+        (call) => call[1],
+      ),
+    ).toEqual(["new"]);
+  });
+
   it("keeps flockctl-origin queued messages when the background send fails", async () => {
     const sendError = new Error("prepare failed");
     const consoleErrorSpy = vi

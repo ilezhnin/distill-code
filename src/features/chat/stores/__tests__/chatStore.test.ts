@@ -304,6 +304,47 @@ describe("chatStore", () => {
     });
   });
 
+  it("queues the chat's own message ahead of what other sessions and tools sent", () => {
+    const store = useChatStore.getState();
+    const fromAnotherSession = (text: string) => ({
+      persona: { kind: "inherit" as const },
+      text,
+      sendOptions: {
+        userMessageMetadata: {
+          origin: "distillctl_cross_session" as const,
+          distillSenderLabel: "flock-monitor",
+        },
+      },
+    });
+    const texts = () =>
+      useChatStore
+        .getState()
+        .queuedMessageBySession.s1?.map((record) => record.payload.text);
+
+    store.enqueueTransportReadyMessage("s1", fromAnotherSession("update 1"));
+    store.enqueueTransportReadyMessage("s1", fromAnotherSession("update 2"));
+    store.enqueueTransportReadyMessage("s1", {
+      persona: { kind: "inherit" },
+      text: "typed first",
+    });
+    expect(texts()).toEqual(["typed first", "update 1", "update 2"]);
+
+    // The chat's own messages keep the order they were accepted in, and a
+    // later update still joins the end.
+    store.enqueueTransportReadyMessage("s1", {
+      persona: { kind: "inherit" },
+      text: "typed second",
+    });
+    store.enqueueTransportReadyMessage("s1", fromAnotherSession("update 3"));
+    expect(texts()).toEqual([
+      "typed first",
+      "typed second",
+      "update 1",
+      "update 2",
+      "update 3",
+    ]);
+  });
+
   it("updates and removes queue records by stable ID without reordering", () => {
     const store = useChatStore.getState();
     store.enqueueTransportReadyMessage("s1", {

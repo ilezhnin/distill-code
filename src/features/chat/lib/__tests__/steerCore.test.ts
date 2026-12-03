@@ -173,8 +173,13 @@ describe("steering delivery ownership", () => {
       text: "later",
       persona: { kind: "inherit" },
     });
-    const originalId =
-      useChatStore.getState().queuedMessageBySession.s[0].recordId;
+    // The chat's own "later" stands ahead of the message another session
+    // sent (LAWS/CHAT.md), so the original is found by what it says.
+    const originalId = useChatStore
+      .getState()
+      .queuedMessageBySession.s.find(
+        (entry) => entry.payload.text === "first",
+      )?.recordId;
     mockAcpSteerMessage.mockRejectedValue(new Error("connection lost"));
     expect(
       await steerPromptInSession("s", "first", undefined, sendOptions),

@@ -101,7 +101,9 @@ export const sendSessionCommand = defineCommand({
     "Idle sends are fire-and-forget and visibly add a user message marked as sent " +
     "by Flock from another session. Running sessions are refused by default; use " +
     "--if-running steer to add context when the provider supports safe steering (otherwise queue), or --if-running queue " +
-    "to send one follow-up after the current run finishes. Use --from to give " +
+    "to send it after the current run finishes. Messages that sessions and tools " +
+    "queued for a busy session reach its agent together, as one turn that names " +
+    "each sender. Use --from to give " +
     "the sending session or tool a concise visible label in the transcript. " +
     "Use --delivery-id when retries must create at most one user turn. " +
     "The prompt is always delivered as a message: /goal and /loop are chat " +

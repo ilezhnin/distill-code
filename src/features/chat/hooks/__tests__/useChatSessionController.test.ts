@@ -1655,6 +1655,71 @@ describe("useChatSessionController", () => {
     });
   });
 
+  it("steers the messages other sessions queued together and lets all of them go", async () => {
+    const fromMonitor = (recordId: string, text: string, deliveryId: string) =>
+      ({
+        kind: "transport-ready",
+        recordId,
+        payload: {
+          text,
+          persona: { kind: "inherit" },
+          sendOptions: {
+            userMessageMetadata: {
+              origin: "distillctl_cross_session",
+              distillSenderLabel: "flock-monitor",
+              distillDeliveryId: deliveryId,
+            },
+          },
+        },
+      }) as const;
+    const records = [
+      fromMonitor("r1", "build passed", "event-1"),
+      fromMonitor("r2", "tests passed", "event-2"),
+      {
+        kind: "transport-ready",
+        recordId: "r3",
+        payload: { text: "typed later", persona: { kind: "inherit" } },
+      } as const,
+    ];
+    useChatStore.setState({
+      queuedMessageBySession: { "session-1": [...records] },
+    });
+    const dismiss = vi.fn();
+    mockUseMessageQueue.mockImplementation(() => ({
+      queuedMessage: records[0].payload,
+      queuedRecord: records[0],
+      queuedRecords: records,
+      enqueue: vi.fn(),
+      dismiss,
+    }));
+    mockUseChatRuntime.chatState = "streaming";
+    mockUseChatSteerMessage.mockResolvedValue(true);
+
+    const { result } = renderHook(() =>
+      useChatSessionController({ sessionId: "session-1" }),
+    );
+    expect(result.current.canSteerQueuedMessage).toBe(true);
+    await act(async () => {
+      expect(await result.current.steerQueuedMessage()).toBe(true);
+    });
+
+    expect(mockUseChatSteerMessage).toHaveBeenCalledTimes(1);
+    const [text, attachments, sendOptions] =
+      mockUseChatSteerMessage.mock.calls[0];
+    expect(text).toContain("2 messages arrived while you were busy.");
+    expect(text).toContain(
+      "--- Message 2 of 2, from flock-monitor ---\ntests passed",
+    );
+    expect(text).not.toContain("typed later");
+    expect(attachments).toBeUndefined();
+    expect(sendOptions.userMessageMetadata).toEqual({
+      origin: "distillctl_cross_session",
+      distillSenderLabel: "flock-monitor",
+      distillDeliveryIds: ["event-1", "event-2"],
+    });
+    expect(dismiss.mock.calls).toEqual([["r1"], ["r2"]]);
+  });
+
   it("blocks queued sends while a stopped backend run is still active", () => {
     mockUseChatRuntime.chatState = "idle";
     mockUseChatRuntime.activeRunId = "run-1";

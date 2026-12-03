@@ -89,4 +89,31 @@ describe("getReplayUserMetadata", () => {
       distillDeliveryId: "monitor-event-1",
     });
   });
+
+  it("restores every delivery id of several queued messages sent as one turn", () => {
+    expect(
+      getReplayUserMetadata({
+        _meta: {
+          origin: "distillctl_cross_session",
+          distillSenderLabel: "flock-monitor, crew sky",
+          distillDeliveryIds: ["monitor-event-1", "", 7, "monitor-event-2"],
+          distill: {
+            origin: "distillctl_cross_session",
+            distillSenderLabel: "flock-monitor, crew sky",
+          },
+        },
+      }),
+    ).toEqual({
+      origin: "distillctl_cross_session",
+      distillSenderLabel: "flock-monitor, crew sky",
+      distillDeliveryIds: ["monitor-event-1", "monitor-event-2"],
+    });
+    // The list is the prompt's own; a message that is not from another
+    // session keeps none.
+    expect(
+      getReplayUserMetadata({
+        _meta: { distillDeliveryIds: ["x"], distill: { steer: true } },
+      }),
+    ).toEqual({ delivery: "steer" });
+  });
 });

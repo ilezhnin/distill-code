@@ -31,6 +31,11 @@ import {
   parkFailedQueuedMessage,
 } from "@/features/chat/lib/queuedMessageFailure";
 import { accountQuotaWaitData } from "@/features/chat/lib/accountQuotaWait";
+import {
+  collectQueuedMessageBatch,
+  queuedMessageBatchDeliveryIds,
+  queuedMessageBatchSend,
+} from "@/features/chat/lib/queuedMessageBatch";
 
 const drainingSessionIds = new Set<string>();
 const activeOwners = new Set<string>();
@@ -88,7 +93,8 @@ function drainQueuedMessage(queuedSessionId: string, ownerId: string): void {
   }
 
   const chatStore = useChatStore.getState();
-  const queuedMessage = chatStore.queuedMessageBySession[queuedSessionId]?.[0];
+  const queue = chatStore.queuedMessageBySession[queuedSessionId] ?? [];
+  const queuedMessage = queue[0];
   const runtime = chatStore.getSessionRuntime(queuedSessionId);
   if (
     !isQueuedMessageTargetAttemptable(
@@ -102,54 +108,66 @@ function drainQueuedMessage(queuedSessionId: string, ownerId: string): void {
     return;
   }
 
-  const deliveryId =
-    queuedMessage.payload.sendOptions?.userMessageMetadata?.distillDeliveryId;
-  if (
-    deliveryId &&
-    hasAcceptedFlockctlDeliveryInTranscript(queuedSessionId, deliveryId)
-  ) {
-    dismissQueuedMessageIfCurrent(queuedSessionId, queuedMessage);
+  // One turn takes the first message and every message right behind it that
+  // may share its turn, so a busy chat's queue empties when the agent is free
+  // instead of starting a turn per message while more arrive.
+  const batch = collectQueuedMessageBatch(queue);
+  const deliveredIds = () =>
+    queuedMessageBatchDeliveryIds(batch).filter((id) =>
+      hasAcceptedFlockctlDeliveryInTranscript(queuedSessionId, id),
+    );
+  const dismissDelivered = () => {
+    const delivered = new Set(deliveredIds());
+    for (const record of batch) {
+      const id =
+        record.payload.sendOptions?.userMessageMetadata?.distillDeliveryId;
+      if (id && delivered.has(id)) {
+        dismissQueuedMessageIfCurrent(queuedSessionId, record);
+      }
+    }
+  };
+  if (deliveredIds().length > 0) {
+    dismissDelivered();
     queueMicrotask(() => drainQueuedMessage(queuedSessionId, ownerId));
     return;
   }
+  const restoreBatch = () => {
+    // Each goes back first, so the last of the batch is restored first.
+    for (const record of [...batch].reverse()) {
+      useChatStore
+        .getState()
+        .restoreUnacceptedQueuedMessage(queuedSessionId, record);
+    }
+  };
 
   drainingSessionIds.add(queuedSessionId);
   let promptNotAccepted = false;
+  const batchSend = queuedMessageBatchSend(queuedSessionId, batch);
   const send = sendPromptToExistingSessionInBackground(
     queuedSessionId,
-    queuedMessage.payload.text,
+    batchSend.text,
     () => {
       const state = useChatStore.getState();
-      assertQueuedMessageAttemptOwned(
-        state.queuedMessageBySession[queuedSessionId]?.[0],
-        queuedMessage,
-      );
+      const current = state.queuedMessageBySession[queuedSessionId] ?? [];
+      batch.forEach((record, index) => {
+        assertQueuedMessageAttemptOwned(current[index], record);
+      });
       assertQueuedSessionReady(state.getSessionRuntime(queuedSessionId));
     },
     {
       returnOnDispatch: true,
       sendOptions: {
         ...flockctlCrossSessionSendOptions(),
-        ...queuedMessage.payload.sendOptions,
-        executorRequestKey:
-          queuedMessage.payload.executorRequestKey ??
-          `chat:${queuedSessionId}:queue:${queuedMessage.recordId}`,
+        ...batchSend.sendOptions,
       },
       onPromptNotAccepted: () => {
         promptNotAccepted = true;
-        useChatStore
-          .getState()
-          .restoreUnacceptedQueuedMessage(queuedSessionId, queuedMessage);
+        restoreBatch();
       },
-      ...(deliveryId
+      ...(queuedMessageBatchDeliveryIds(batch).length > 0
         ? {
             validateHydratedTranscript: () => {
-              if (
-                hasAcceptedFlockctlDeliveryInTranscript(
-                  queuedSessionId,
-                  deliveryId,
-                )
-              ) {
+              if (deliveredIds().length > 0) {
                 throw new FlockctlDeliveryAlreadyAcceptedError();
               }
             },
@@ -163,19 +181,22 @@ function drainQueuedMessage(queuedSessionId: string, ownerId: string): void {
   void send
     .then(() => {
       sendSucceeded = true;
-      if (!promptNotAccepted)
-        dismissQueuedMessageIfCurrent(queuedSessionId, queuedMessage);
+      if (!promptNotAccepted) {
+        for (const record of batch) {
+          dismissQueuedMessageIfCurrent(queuedSessionId, record);
+        }
+      }
     })
     .catch((error) => {
       if (accountQuotaWaitData(error)?.promptNotAccepted === true) {
-        useChatStore
-          .getState()
-          .restoreUnacceptedQueuedMessage(queuedSessionId, queuedMessage);
+        restoreBatch();
         shouldResumeDrain = true;
         return;
       }
       if (error instanceof FlockctlDeliveryAlreadyAcceptedError) {
-        dismissQueuedMessageIfCurrent(queuedSessionId, queuedMessage);
+        // Only what the transcript already holds is let go; the rest of the
+        // batch goes out with the next attempt.
+        dismissDelivered();
         shouldResumeDrain = true;
         return;
       }
@@ -198,7 +219,11 @@ function drainQueuedMessage(queuedSessionId: string, ownerId: string): void {
         return;
       }
       if (error instanceof QueuedMessageAlreadyAcceptedError) {
-        letGoOfAcceptedQueuedMessage(queuedSessionId, queuedMessage, error);
+        // The session holds the whole turn; each record leaves in turn, as
+        // the one before it makes it first.
+        for (const record of batch) {
+          letGoOfAcceptedQueuedMessage(queuedSessionId, record, error);
+        }
         shouldResumeDrain = true;
         return;
       }
@@ -228,14 +253,23 @@ function drainQueuedMessage(queuedSessionId: string, ownerId: string): void {
     });
 }
 
+/**
+ * Lets a sent record go wherever it now sits: a message accepted while the
+ * send was under way (the operator's, or an input held for review) may stand
+ * ahead of it, and a record left behind for that would be sent a second time.
+ * A record the operator has since edited is theirs and stays.
+ */
 function dismissQueuedMessageIfCurrent(
   sessionId: string,
   queuedMessage: QueuedMessageRecord,
 ): boolean {
-  const latestQueuedMessage =
-    useChatStore.getState().queuedMessageBySession[sessionId]?.[0];
+  const latestQueuedMessage = useChatStore
+    .getState()
+    .queuedMessageBySession[sessionId]?.find(
+      (record) => record.recordId === queuedMessage.recordId,
+    );
   if (
-    latestQueuedMessage?.recordId !== queuedMessage.recordId ||
+    !latestQueuedMessage ||
     latestQueuedMessage.payload !== queuedMessage.payload ||
     latestQueuedMessage.editing
   ) {

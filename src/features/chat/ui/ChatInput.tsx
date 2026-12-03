@@ -9,7 +9,7 @@ import {
   useId,
 } from "react";
 import { Pencil, X } from "lucide-react";
-import { IconCornerDownLeft } from "@tabler/icons-react";
+import { IconCornerDownLeft, IconPlayerStopFilled } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -1540,6 +1540,33 @@ export function ChatInput({
                                     aria-hidden="true"
                                   />
                                   {t("toolbar.steer")}
+                                </button>
+                              ) : null}
+                              {index === 0 &&
+                              isStreaming &&
+                              !canSteerMessage &&
+                              !canSteerQueuedMessage &&
+                              onStop &&
+                              queuedHeadIsVisible ? (
+                                // Where the agent cannot be steered the way
+                                // to send now is to stop its turn: the queue
+                                // then sends by itself. A button says so
+                                // where the message waits, beside the hint
+                                // that names the same Esc.
+                                <button
+                                  type="button"
+                                  onClick={onStop}
+                                  data-slot="queued-message-stop-and-send"
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-current opacity-75 hover:bg-surface-chat-responding-pill-fg/15 hover:opacity-100"
+                                  title={t("queue.stopAndSendHint", {
+                                    agent: agentDisplayName,
+                                  })}
+                                >
+                                  <IconPlayerStopFilled
+                                    className="size-3"
+                                    aria-hidden="true"
+                                  />
+                                  {t("queue.stopAndSend")}
                                 </button>
                               ) : null}
                               {index === 0 && onSendQueue ? (

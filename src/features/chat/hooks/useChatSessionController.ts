@@ -58,6 +58,10 @@ import { formatSessionSpawnPolicyPrompt } from "@/features/conductor/spawnAcl";
 import { getSkillProviderCapabilities } from "@/features/chat/lib/skillProviderCapabilities";
 import { supportsSteeringHarness } from "@/features/chat/lib/steeringSupport";
 import {
+  collectQueuedMessageBatch,
+  queuedMessageBatchSend,
+} from "@/features/chat/lib/queuedMessageBatch";
+import {
   fetchFlockAppSkills,
   fetchSkillsList,
 } from "@/features/skills/api/skillsQuery";
@@ -3211,6 +3215,30 @@ export function useChatSessionController({
     const queuedMessage = queue.queuedMessage;
     if (!supportsSteering || !queuedMessage || !sessionId || readOnly) {
       return false;
+    }
+
+    // Messages that would share the next turn are steered together too: one
+    // Steer empties a run of monitor and agent messages instead of asking
+    // for a click per message.
+    const batch = collectQueuedMessageBatch(queue.queuedRecords);
+    if (batch.length > 1) {
+      const { text, sendOptions } = queuedMessageBatchSend(sessionId, batch);
+      const accepted = await steerMessage(text, undefined, sendOptions);
+      if (accepted) {
+        // A record edited or removed while the steer was under way is the
+        // operator's latest word and stays as it is.
+        const current =
+          useChatStore.getState().queuedMessageBySession[sessionId] ?? [];
+        for (const record of batch) {
+          const latest = current.find(
+            (entry) => entry.recordId === record.recordId,
+          );
+          if (latest?.payload === record.payload && !latest.editing) {
+            queue.dismiss(record.recordId);
+          }
+        }
+      }
+      return accepted;
     }
 
     const accepted = await steerMessage(

@@ -604,6 +604,8 @@
     "preparingWorkspaceTitle": "Preparando el espacio de trabajo del proyecto.",
     "preparingWorkspaceBody": "Tu mensaje se enviará cuando esté listo.",
     "noSteeringHere": "{{agent}} recibirá este mensaje cuando termine su turno actual. Pulsa Esc para detener el turno y enviarlo ahora.",
+    "stopAndSend": "Detener y enviar",
+    "stopAndSendHint": "Detener el turno actual de {{agent}} y enviar la cola ahora",
     "waitsForCurrentTurn": "{{agent}} recibirá este mensaje cuando termine su turno actual. Guiar se lo entrega ahora, dentro del turno.",
     "quotaWaitRecheck": "{{subject}} ha agotado su cuota. Se volverá a comprobar a las {{time}} ({{countdown}}).",
     "quotaWaitReset": "{{subject}} ha agotado su cuota hasta el reinicio a las {{time}} ({{countdown}}).",

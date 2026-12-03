@@ -19,6 +19,22 @@ artifact viewer), `src/shared/i18n/locales/en/sessions.json` for session
 history/archive/fork/import behavior, or the live UI before answering
 anything specific.
 
+## Messages sent while the agent works
+
+A message sent while the agent is on a turn waits in the queue above the
+composer and goes out when the turn ends. What the user typed goes first;
+what monitors and other sessions sent follows, and those arrive together as
+one turn that numbers them and names each sender, instead of a turn per
+message.
+
+To deliver a queued message without waiting: on Claude Code, Codex and Kimi
+Code the first queued row has **Steer** (an empty composer plus the send
+shortcut does the same), which puts it into the running turn at the agent's
+next step. On the other harnesses the row has **Stop and send** (Esc does the
+same): it stops the turn, and the queue then sends by itself. Each queued row
+can also be edited or removed. Verify specifics against `LAWS/CHAT.md` and
+`src/features/chat/ui/ChatInput.tsx`.
+
 ## Computer use
 
 A chat can let its agent operate Windows apps in the background — find a

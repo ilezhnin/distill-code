@@ -67,9 +67,11 @@ pub(super) fn acknowledge_echo(
 }
 
 /// The harnesses whose steering extension answers `promptRequired` instead of
-/// starting a turn of its own when no prompt runs.
+/// starting a turn of its own when no prompt runs: Claude Code's, the one
+/// Flock adds to Kimi Code (`kimi_steering`), and codex-acp's from 2.5 on
+/// (the pinned bridge; `turn/steer` joins the running turn).
 fn steers_natively(harness: &str) -> bool {
-    matches!(harness, "claude-acp" | "kimi-acp")
+    matches!(harness, "claude-acp" | "kimi-acp" | "codex-acp")
 }
 
 impl Inner {
@@ -150,12 +152,10 @@ impl Inner {
         let Some(bridge) = self.live_bridge(&route).await else {
             return Ok(queued());
         };
-        // Claude's extension can refuse idle injection without starting an
-        // unowned turn, and so can the one Flock adds to Kimi Code
-        // (`kimi_steering`). The installed Codex bridge cannot: its
-        // startedNewTurn outcome has no completion response. Keep that input
-        // in the durable renderer queue until this lifecycle is supported by
-        // its adapter.
+        // Only an extension that can refuse idle injection without starting
+        // an unowned turn is used (`steers_natively`): a turn the adapter
+        // starts by itself has no completion response. Every other adapter's
+        // input stays in the durable renderer queue until its turn ends.
         if !steers_natively(&harness)
             || !bridge.supports_steering()
             || bridge.generation() != generation
@@ -295,7 +295,8 @@ mod tests {
     fn only_adapters_that_refuse_idle_injection_are_steered() {
         assert!(steers_natively("claude-acp"));
         assert!(steers_natively("kimi-acp"));
-        for harness in ["codex-acp", "grok-acp", "zai-acp", "goose", ""] {
+        assert!(steers_natively("codex-acp"));
+        for harness in ["grok-acp", "zai-acp", "goose", ""] {
             assert!(!steers_natively(harness), "{harness}");
         }
     }

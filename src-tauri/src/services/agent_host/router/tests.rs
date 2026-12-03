@@ -884,6 +884,32 @@ fn a_steered_prompt_is_recorded_as_a_steer_under_its_acknowledged_ids() {
     );
 }
 
+/// Several queued messages sent as one turn answer for each of their
+/// deliveries: the renderer reads the list back from the recorded prompt, so
+/// a sender that repeats a delivery after a restart is still told it arrived.
+#[test]
+fn a_prompt_that_carries_several_deliveries_records_every_delivery_id() {
+    let events = Inner::user_prompt_events(
+        "s1",
+        &json!([{ "type": "text", "text": "2 messages arrived while you were busy." }]),
+        &json!({
+            "origin": "distillctl_cross_session",
+            "distillSenderLabel": "flock-monitor, crew sky",
+            "distillDeliveryIds": ["event-1", "event-2"]
+        }),
+        &ids(),
+        "2026-09-11T00:00:00.000Z",
+        false,
+    );
+    let meta = &events[0]["update"]["_meta"];
+    assert_eq!(meta["distillDeliveryIds"], json!(["event-1", "event-2"]));
+    assert_eq!(meta["distill"]["origin"], "distillctl_cross_session");
+    assert_eq!(
+        meta["distill"]["distillSenderLabel"],
+        "flock-monitor, crew sky"
+    );
+}
+
 fn said(kind: &str, message_id: &str, content: Value) -> Value {
     json!({
         "sessionId": "s1",

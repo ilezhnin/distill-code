@@ -87,7 +87,9 @@ export function hasAcceptedFlockctlDeliveryInTranscript(
 ): boolean {
   return (useChatStore.getState().messagesBySession[sessionId] ?? []).some(
     (message) =>
-      message.metadata?.distillDeliveryId === deliveryId &&
+      (message.metadata?.distillDeliveryId === deliveryId ||
+        // One message that took several queued deliveries in a single turn.
+        message.metadata?.distillDeliveryIds?.includes(deliveryId) === true) &&
       message.metadata?.delivery !== "steering",
   );
 }

@@ -47,8 +47,9 @@ The producer's stdout is the event API:
 
 Default `--if-running steer` injects an event when the provider supports safe
 in-flight delivery. Otherwise Flock saves it in the chat queue and sends it
-when the current turn ends. An idle chat starts a normal turn. Use
-`--if-running queue` to always wait for the current turn.
+when the current turn ends. Events that queued up meanwhile arrive together,
+as one turn that numbers them and names each sender. An idle chat starts a
+normal turn. Use `--if-running queue` to always wait for the current turn.
 
 `steered` confirms provider acceptance, while `queued` confirms queue admission.
 `delivery_unconfirmed` and `not_delivered` keep the input visible for inspection;
