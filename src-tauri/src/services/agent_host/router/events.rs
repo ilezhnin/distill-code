@@ -636,7 +636,14 @@ impl Inner {
             stamp.remove("autonomousFinished");
             stamp.remove("autonomousStarted");
         }
-        steering::acknowledge_echo(&mut runtime.native_steers, received_run, params);
+        if !runtime.native_steers.is_empty() {
+            // A message steered into a self-started turn is echoed with no
+            // prompt in flight: it belongs to that turn's run.
+            let echo_run = received_run
+                .map(str::to_owned)
+                .or_else(|| runtime.background.active_run_id().map(str::to_owned));
+            steering::acknowledge_echo(&mut runtime.native_steers, echo_run.as_deref(), params);
+        }
         Self::accept_turn_update(runtime, received_run, params)
     }
 

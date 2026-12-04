@@ -3260,6 +3260,35 @@ mod self_started {
         }
     }
 
+    /// A message steered into a turn a Codex goal started comes back with no
+    /// prompt in flight. It is that turn's: its echo is the message's receipt,
+    /// not a second copy of it.
+    #[test]
+    fn a_message_steered_into_a_codex_goal_turn_is_receipted_by_its_echo() {
+        let (mut live, _) = active_chat("codex-acp");
+        let mut pending = Vec::new();
+        route(&mut live, None, status("active"), &mut pending);
+        let run = live.background.active_run_id().unwrap().to_owned();
+        let block = json!({"type":"text","text":"Commit what you have."});
+        live.native_steers
+            .push(super::super::steering::PendingSteer::awaiting(
+                "operator-message",
+                &run,
+                vec![block.clone()],
+            ));
+        let mut echo = json!({"sessionId":"s1","update":{
+            "sessionUpdate":"user_message_chunk","content":block}});
+        assert!(
+            Inner::route_update(&mut live, None, &mut echo, false, false) == UpdateDelivery::Store
+        );
+        assert_eq!(
+            echo["update"]["_meta"]["steeringDelivery"],
+            json!({"messageId":"operator-message","delivery":"steer"})
+        );
+        assert!(live.native_steers.is_empty());
+        assert_eq!(live.background.active_run_id(), Some(run.as_str()));
+    }
+
     #[tokio::test]
     async fn codex_goal_stores_and_delivers_all_three_replies() {
         let dir = crate::test_support::TempRoot::new();

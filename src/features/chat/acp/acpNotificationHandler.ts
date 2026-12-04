@@ -103,6 +103,7 @@ import {
 import { addSessionWorkedMs } from "@/features/stats/lib/usageLedger";
 import { recordAcpSessionUsage } from "@/features/stats/lib/usageRecorder";
 import { finishGoalReply } from "@/features/chat-automation/goalRuntime";
+import { deliverQueueIntoSelfStartedTurn } from "@/features/chat/lib/selfStartedTurnQueue";
 import { isRecord } from "@/shared/lib/isRecord";
 import { completeAssistantMessage } from "@/features/chat/lib/messageCompletion";
 import {
@@ -577,6 +578,16 @@ export async function handleSessionNotification(
       }
     }
     await handleLive(sessionId, update);
+    if (
+      autonomous &&
+      hostMeta.autonomousFinished !== true &&
+      hostRunId !== null &&
+      isAdoptableTurnUpdate(update)
+    ) {
+      // A turn the agent started by itself does not hold the chat's queue.
+      // Its own work, not its status, says the bridge knows the turn by now.
+      deliverQueueIntoSelfStartedTurn(sessionId, hostRunId);
+    }
     if (autonomous && hostMeta.autonomousFinished === true) {
       flushBufferedStreamingUpdatesForSession(sessionId, {
         flushSubtitle: true,

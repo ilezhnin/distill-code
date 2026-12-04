@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "../../stores/chatStore";
 import { useBackgroundTasksStore } from "../../stores/backgroundTasksStore";
+import { useChatSessionStore } from "../../stores/chatSessionStore";
+import { forgetSelfStartedTurnQueue } from "../../lib/selfStartedTurnQueue";
 import {
   clearMessageTracking,
   handleSessionNotification,
@@ -12,6 +14,13 @@ import {
   getSessionPromptOwner,
   releaseSessionPrompt,
 } from "../../lib/sessionPromptOwnership";
+
+const mockAcpSteerMessage = vi.hoisted(() => vi.fn());
+
+vi.mock("@/shared/api/acp", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/api/acp")>()),
+  acpSteerMessage: (...args: unknown[]) => mockAcpSteerMessage(...args),
+}));
 
 vi.mock("@/features/chat/lib/ownedTaskDispatch", () => ({
   reconcileOwnedTaskSession: vi.fn(async () => false),
@@ -284,5 +293,81 @@ describe("a turn the host runs without a local prompt", () => {
     expect(runtime.chatState).toBe("streaming");
     expect(runtime.activeRunId).toBe("host-run");
     expect(getSessionPromptOwner(orphan)).not.toBeNull();
+  });
+});
+
+// A Codex goal starts its next turn the moment the last one ends, so the
+// queue's message goes into that turn instead of waiting for its end.
+describe("a queue behind a Codex goal", () => {
+  const goalChat = "goal-chat";
+  const goalMeta = {
+    distill: {
+      messageId: "goal",
+      assistantMessageId: "goal-reply-2",
+      runId: "goal-turn-2",
+      autonomous: true,
+      autonomousFinished: false,
+    },
+  };
+  const sendGoal = (update: Record<string, unknown>) =>
+    handleSessionNotification({ sessionId: goalChat, update } as never);
+
+  beforeEach(() => {
+    clearMessageTracking();
+    forgetSelfStartedTurnQueue();
+    mockAcpSteerMessage.mockReset();
+    mockAcpSteerMessage.mockResolvedValue({
+      runId: "goal-turn-2",
+      messageId: "steered",
+      delivery: "steer",
+    });
+    useChatStore.setState({
+      messagesBySession: {},
+      sessionStateById: {},
+      queuedMessageBySession: {},
+      loadingSessionIds: new Set(),
+    });
+    useChatSessionStore.setState({
+      sessions: [
+        {
+          id: goalChat,
+          title: "Goal chat",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+          messageCount: 0,
+          executionTarget: { harnessId: "codex-acp" },
+        },
+      ],
+      hasHydratedSessions: true,
+    });
+    useChatStore.getState().enqueueTransportReadyMessage(goalChat, {
+      persona: { kind: "inherit" },
+      text: "Why is nothing committed?",
+    });
+  });
+
+  it("steers the queued message into the goal's turn once the turn works", async () => {
+    await sendGoal({
+      sessionUpdate: "session_info_update",
+      _meta: { ...goalMeta, codex: { threadStatus: { type: "active" } } },
+    });
+    expect(mockAcpSteerMessage).not.toHaveBeenCalled();
+
+    await sendGoal({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Planning the next stage." },
+      _meta: goalMeta,
+    });
+    await vi.waitFor(() =>
+      expect(
+        useChatStore.getState().queuedMessageBySession[goalChat] ?? [],
+      ).toEqual([]),
+    );
+    expect(mockAcpSteerMessage).toHaveBeenCalledWith(
+      goalChat,
+      "goal-turn-2",
+      "Why is nothing committed?",
+      expect.anything(),
+    );
   });
 });

@@ -54,6 +54,14 @@ impl BackgroundActivity {
         self.continuation.as_ref().map(|turn| turn.run.as_str())
     }
 
+    /// Stream the rest of the running turn `run` under `reply`, for a message
+    /// steered into it, and return the reply it streamed under until now.
+    /// `None` when that turn is no longer running.
+    pub fn continue_reply_as(&mut self, run: &str, reply: String) -> Option<String> {
+        let turn = self.continuation.as_mut().filter(|turn| turn.run == run)?;
+        Some(std::mem::replace(&mut turn.reply, reply))
+    }
+
     pub fn is_busy(&self) -> bool {
         self.continuation.is_some()
             || self
@@ -342,6 +350,46 @@ mod tests {
             next_wake_up["update"]["_meta"]["distill"]["runId"],
             first["update"]["_meta"]["distill"]["runId"]
         );
+    }
+
+    #[test]
+    fn a_message_steered_into_a_self_started_turn_owns_the_rest_of_its_reply() {
+        let mut activity = BackgroundActivity::default();
+        activity.allow("user-message");
+        let status = |state: &str| json!({"update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":state}}}}});
+        let chunk = || json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Working"}}});
+        assert!(activity.stamp_continuation(&mut status("active"), "t1", "codex-acp"));
+        let run = activity.active_run_id().unwrap().to_owned();
+        let mut before = chunk();
+        activity.stamp_continuation(&mut before, "t2", "codex-acp");
+        let first_reply = before["update"]["_meta"]["distill"]["assistantMessageId"].clone();
+
+        assert!(activity
+            .continue_reply_as("another run", "steered".into())
+            .is_none());
+        let previous = activity.continue_reply_as(&run, "steered".into());
+        assert_eq!(previous.as_deref(), first_reply.as_str());
+        let mut after = chunk();
+        activity.stamp_continuation(&mut after, "t3", "codex-acp");
+        assert_eq!(
+            after["update"]["_meta"]["distill"]["assistantMessageId"],
+            "steered"
+        );
+        assert_eq!(after["update"]["_meta"]["distill"]["runId"], run.as_str());
+
+        // A steer the bridge handed back gives the turn its reply back.
+        activity.continue_reply_as(&run, previous.unwrap());
+        let mut end = status("idle");
+        activity.stamp_continuation(&mut end, "t4", "codex-acp");
+        assert_eq!(
+            end["update"]["_meta"]["distill"]["assistantMessageId"],
+            first_reply
+        );
+        assert_eq!(
+            end["update"]["_meta"]["distill"]["autonomousFinished"],
+            true
+        );
+        assert!(activity.continue_reply_as(&run, "late".into()).is_none());
     }
 
     #[test]

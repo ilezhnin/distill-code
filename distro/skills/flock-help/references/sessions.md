@@ -32,8 +32,16 @@ Code the first queued row has **Steer** (an empty composer plus the send
 shortcut does the same), which puts it into the running turn at the agent's
 next step. On the other harnesses the row has **Stop and send** (Esc does the
 same): it stops the turn, and the queue then sends by itself. Each queued row
-can also be edited or removed. Verify specifics against `LAWS/CHAT.md` and
-`src/features/chat/ui/ChatInput.tsx`.
+can also be edited or removed.
+
+A Codex goal keeps Codex starting turns by itself, each the moment the last
+one ends, so a queue that waited for the end of the turn would never send. On
+Codex the queue steers its messages into a turn the agent started by itself
+within seconds, in queue order, without a click; **Steer** works there too.
+On the other harnesses such a turn is a single one, and the queue sends when
+it ends.
+Verify specifics against `LAWS/CHAT.md`, `src/features/chat/ui/ChatInput.tsx`
+and `src/features/chat/lib/selfStartedTurnQueue.ts`.
 
 ## Computer use
 

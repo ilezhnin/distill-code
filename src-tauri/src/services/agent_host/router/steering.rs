@@ -74,6 +74,19 @@ fn steers_natively(harness: &str) -> bool {
     matches!(harness, "claude-acp" | "kimi-acp" | "codex-acp")
 }
 
+#[cfg(test)]
+impl PendingSteer {
+    /// A message steered into run `run_id` whose echo has not come back yet.
+    pub(super) fn awaiting(message_id: &str, run_id: &str, blocks: Vec<Value>) -> Self {
+        Self {
+            message_id: message_id.into(),
+            run_id: run_id.into(),
+            blocks,
+            delivered: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
 impl Inner {
     /// Tell a Kimi chat's record follower about a message steered into its
     /// session: the chat's latest message, which a turn Kimi starts by itself
@@ -121,18 +134,28 @@ impl Inner {
             let Some(runtime) = sessions.get_mut(&session_id) else {
                 return Ok(queued());
             };
-            let Some(run) = &runtime.run else {
+            // A turn the agent started by itself (a Codex goal continuation,
+            // a woken Claude) is offered to the bridge like a prompt's turn;
+            // a bridge that steers only its prompts' turns answers that none
+            // runs. A Codex goal starts its next turn within milliseconds of
+            // the last one's end, so a message held for the end of the turn
+            // never went in (2026-12-03: a conductor chat kept its queue and
+            // refused Steer for as long as its goal ran).
+            let Some(run_id) = runtime
+                .run
+                .as_ref()
+                .map(|run| run.run_id.clone())
+                .or_else(|| runtime.background.active_run_id().map(str::to_owned))
+            else {
                 return Ok(queued());
             };
-            runtime
-                .native_steers
-                .retain(|entry| entry.run_id == run.run_id);
+            runtime.native_steers.retain(|entry| entry.run_id == run_id);
             let expected = params["expectedRunId"].as_str().unwrap_or_default();
-            if expected != run.run_id && expected != "__flock_unknown_active_run__" {
+            if expected != run_id && expected != "__flock_unknown_active_run__" {
                 return Err(protocol::error_with_data(
                     protocol::INVALID_PARAMS,
-                    format!("expected run `{expected}` but found `{}`", run.run_id),
-                    json!({"actualRunId": run.run_id}),
+                    format!("expected run `{expected}` but found `{run_id}`"),
+                    json!({"actualRunId": run_id}),
                 ));
             }
             let Some((route, bridge_session_id, generation)) = runtime.route() else {
@@ -145,7 +168,7 @@ impl Inner {
                 route,
                 bridge_session_id,
                 generation,
-                run.run_id.clone(),
+                run_id,
                 runtime.harness.clone(),
             )
         };
@@ -180,6 +203,7 @@ impl Inner {
             .record_user_prompt(&session_id, &prompt, &meta, &ids, false)
             .await?;
         let delivered = Arc::new(AtomicBool::new(false));
+        let mut self_started_reply = None;
         {
             let mut sessions = self.sessions.lock().await;
             if let Some(runtime) = sessions.get_mut(&session_id) {
@@ -188,6 +212,10 @@ impl Inner {
                 // consumes the SDK echo internally (Claude does).
                 if let Some(run) = runtime.run.as_mut().filter(|run| run.run_id == run_id) {
                     run.assistant_message_id = steered_reply_id(&ids.message_id);
+                } else {
+                    self_started_reply = runtime
+                        .background
+                        .continue_reply_as(&run_id, steered_reply_id(&ids.message_id));
                 }
                 runtime.native_steers.push(PendingSteer {
                     message_id: ids.message_id.clone(),
@@ -221,6 +249,11 @@ impl Inner {
                 runtime
                     .native_steers
                     .retain(|entry| entry.message_id != ids.message_id);
+                // The message was taken back, so whatever is still to come of
+                // a self-started turn is not its reply.
+                if let Some(reply) = self_started_reply {
+                    runtime.background.continue_reply_as(&run_id, reply);
+                }
             }
             return Ok(queued());
         }
