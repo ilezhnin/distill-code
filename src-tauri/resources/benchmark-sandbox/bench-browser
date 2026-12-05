@@ -85,12 +85,19 @@ def digests(paths):
     return sums
 
 def kernel_policy():
-    paths = ('/proc/sys/user/max_user_namespaces',
+    limit = '/proc/sys/user/max_user_namespaces'
+    paths = (limit,
              '/proc/sys/kernel/unprivileged_userns_clone',
              '/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
-    return {'release':os.uname().release,
-            'settings':{path:pathlib.Path(path).read_text().strip()
-                        if pathlib.Path(path).exists() else None for path in paths}}
+    settings = {path:pathlib.Path(path).read_text().strip()
+                if pathlib.Path(path).exists() else None for path in paths}
+    # The kernel sizes this limit from the memory it finds at boot, and one
+    # WSL VM booted with 126861 and then 126862, so a receipt bound to the
+    # count refused every status until the next boot. Chromium's sandbox
+    # depends only on whether a user namespace is allowed at all.
+    if settings[limit] is not None and re.fullmatch('0*[1-9][0-9]*', settings[limit]):
+        settings[limit] = 'nonzero'
+    return {'release':os.uname().release,'settings':settings}
 
 def status(provision_id=None):
     spec = json.loads(read_regular(RUNTIME/'runtime.json', 8192))
@@ -256,7 +263,11 @@ def main():
 if __name__ == '__main__':
     try:
         print(json.dumps(main(),separators=(',',':')))
-    except BaseException:
+    except BaseException as error:
         # Never echo a private specification or candidate content in diagnostics.
         print(json.dumps({'error':'Isolated browser broker failed; inspect readiness and limits'}))
+        # A status reads no request, so its cause names only the runtime.
+        # Without it a refused receipt passed for a busy broker for weeks.
+        if sys.argv[1:] == ['status']:
+            print(f'{type(error).__name__}: {error}'[:500], file=sys.stderr)
         sys.exit(1)

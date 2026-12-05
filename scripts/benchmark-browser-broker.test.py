@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import tempfile
 import types
 import unittest
@@ -99,6 +100,41 @@ class BrokerBounds(unittest.TestCase):
                     [digest('a'*64,files[1]),digest('a'*64,files[0])],[digest('A'*64,files[0]),digest('a'*64,files[1])]]:
             with patch.object(broker.subprocess,'run',return_value=answer(bad)):
                 with self.assertRaises(ValueError):broker.digests(files)
+
+    def kernel_policy(self, settings):
+        class Proc:
+            def __init__(self,path):self.path=str(path)
+            def exists(self):return settings.get(self.path) is not None
+            def read_text(self):return settings[self.path]+'\n'
+        release=types.SimpleNamespace(release='6.18.58.1-microsoft-standard-WSL2')
+        with patch.object(broker.pathlib,'Path',Proc),patch.object(broker.os,'uname',lambda:release,create=True):
+            return broker.kernel_policy()
+
+    def test_receipt_survives_the_namespace_count_a_boot_derives_from_memory(self):
+        # One WSL VM booted with 126861 and then 126862 user namespaces; the
+        # receipt issued under one refused every status under the other.
+        limit='/proc/sys/user/max_user_namespaces'
+        clone='/proc/sys/kernel/unprivileged_userns_clone'
+        boots=[self.kernel_policy({limit:count}) for count in ('126861','126862','15000')]
+        self.assertEqual(boots[0],boots[1])
+        self.assertEqual(boots[0],boots[2])
+        self.assertNotEqual(boots[0],self.kernel_policy({limit:'0'}))
+        self.assertNotEqual(boots[0],self.kernel_policy({}))
+        self.assertNotEqual(self.kernel_policy({limit:'126861',clone:'1'}),
+                            self.kernel_policy({limit:'126861',clone:'0'}))
+
+    def run_broker(self, *argv):
+        out,err=io.StringIO(),io.StringIO()
+        with patch.object(sys,'argv',[str(path),*argv]),patch.object(os,'geteuid',lambda:1000,create=True),\
+             patch.object(sys,'stdout',out),patch.object(sys,'stderr',err),self.assertRaises(SystemExit) as exit:
+            runpy.run_path(str(path),run_name='__main__')
+        self.assertEqual(exit.exception.code,1)
+        self.assertEqual(json.loads(out.getvalue()),{'error':'Isolated browser broker failed; inspect readiness and limits'})
+        return err.getvalue()
+
+    def test_only_a_failed_status_names_its_cause(self):
+        self.assertEqual(self.run_broker('status'),'ValueError: Trusted browser broker requires root\n')
+        self.assertEqual(self.run_broker('evaluate','fixture','20'),'')
 
 if __name__=='__main__':
     unittest.main()
