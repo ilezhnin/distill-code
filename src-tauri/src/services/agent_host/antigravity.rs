@@ -345,5 +345,8 @@ mod tests {
         assert!(harness
             .env
             .contains(&("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")));
+        // With auto-update on, the bridge launches a second agy on its first
+        // session, and Windows hands that console to a terminal window.
+        assert!(harness.env.contains(&("AGY_CLI_DISABLE_AUTO_UPDATE", "1")));
     }
 }

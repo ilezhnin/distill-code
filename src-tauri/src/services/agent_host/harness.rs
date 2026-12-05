@@ -586,7 +586,10 @@ pub const HARNESSES: &[HarnessSpec] = &[
             "AGY_CDE_SEAMLESS_AUTH",
             "JETSKI_OAUTH_TOKEN",
         ],
-        env: &[("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")],
+        env: &[
+            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1"),
+            ("AGY_CLI_DISABLE_AUTO_UPDATE", "1"),
+        ],
         modes: &[
             ("auto", "default"),
             ("approve", "default"),
