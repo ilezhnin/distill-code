@@ -168,6 +168,13 @@ node scripts/benchmark-linux-text-policy-probe.mjs kimi
 node scripts/benchmark-linux-text-policy-probe.mjs zai
 ```
 
+The browser readiness receipt binds the browser broker and the confinement
+helpers, so a deploy that changes one of them changes the installed renderer
+revision once the receipt is issued again. Qualifications bound to the old
+revision then no longer count new held-out cells or authorize workflow
+promotions, and a paused run that has measured browser-graded cases splits
+across the two revisions. Deploy such a change between runs, and requalify.
+
 To add or update one provider tool in an existing distribution, for example
 OpenCode for Z.ai, install only that tool. This downloads its pinned packages
 and leaves helpers, users, the browser and other tools as they are:
@@ -216,7 +223,10 @@ adapters and execution policy. Missing or changed receipts refuse benchmark
 admission. Browser checks additionally require the pinned Linux renderer from
 provisioning and its explicit readiness command. This command performs an
 invented interaction and PNG capture under the real Chromium sandbox before
-issuing its receipt. Kernel or confinement changes invalidate readiness.
+issuing its receipt. A changed kernel release, user-namespace setting or
+confinement helper invalidates readiness. The user-namespace limit counts only
+as zero or not: the kernel sizes it from the memory it finds at boot, and it
+moves by one between WSL boots.
 Windows browser installations cannot satisfy this requirement.
 
 Every owned execution has its own home and workspace, bounded mount, process,
@@ -534,9 +544,10 @@ link count. The recorded digests live in a root-only directory under `/run`,
 which empties at every WSL start; a damaged or unprotected record is read as
 absent. A renderer status that fails is asked again after one second and after
 three more before the renderer counts as unavailable, and the app log names
-each failed answer's exit code ("renderer status failed"): one failed status
-stops a run for its operator, and a busy moment of WSL is not a missing
-renderer. One sandbox observation answers the readiness checks that follow it
+each failed answer's exit code and cause ("renderer status failed"), such as
+the kernel setting or the renderer files that changed since the receipt: one
+failed status stops a run for its operator, and a busy moment of WSL is not a
+missing renderer. One sandbox observation answers the readiness checks that follow it
 within ten seconds, and checks that arrive while it runs share it. The receipt
 sealed after each turn always observes the sandbox again; receipts that ask
 while one such observation runs share the next one. The supervisors' own CPU (status,

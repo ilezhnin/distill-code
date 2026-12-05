@@ -93,11 +93,32 @@ def kernel_policy():
                 if pathlib.Path(path).exists() else None for path in paths}
     # The kernel sizes this limit from the memory it finds at boot, and one
     # WSL VM booted with 126861 and then 126862, so a receipt bound to the
-    # count refused every status until the next boot. Chromium's sandbox
-    # depends only on whether a user namespace is allowed at all.
+    # count refused every status until the next boot. Chromium's sandbox needs
+    # a user namespace or two per launch: zero or not is what the proof binds.
     if settings[limit] is not None and re.fullmatch('0*[1-9][0-9]*', settings[limit]):
         settings[limit] = 'nonzero'
     return {'release':os.uname().release,'settings':settings}
+
+def drift(receipt, manifest):
+    """What `manifest` changed against `receipt`, named by runtime keys and
+    paths only, so a refused status says whether the kernel, the pins or which
+    renderer files moved."""
+    if not isinstance(receipt, dict):
+        return 'the receipt is not an object'
+    changes = [key for key in ('spec','launchProof') if receipt.get(key) != manifest[key]]
+    kernel = receipt.get('kernelPolicy') if isinstance(receipt.get('kernelPolicy'), dict) else {}
+    if kernel.get('release') != manifest['kernelPolicy']['release']:
+        changes.append(f"kernel release {kernel.get('release')} -> {manifest['kernelPolicy']['release']}")
+    settings = kernel.get('settings') if isinstance(kernel.get('settings'), dict) else {}
+    now = manifest['kernelPolicy']['settings']
+    changes.extend(f'{name} {settings.get(name)} -> {now.get(name)}'
+                   for name in sorted(set(settings) | set(now)) if settings.get(name) != now.get(name))
+    files = receipt.get('files') if isinstance(receipt.get('files'), dict) else {}
+    moved = sorted(path for path in set(files) | set(manifest['files'])
+                   if files.get(path) != manifest['files'].get(path))
+    if moved:
+        changes.append(f"{len(moved)} renderer file(s), first {', '.join(moved[:3])}")
+    return '; '.join(changes) or 'the receipt holds other keys'
 
 def status(provision_id=None):
     spec = json.loads(read_regular(RUNTIME/'runtime.json', 8192))
@@ -116,8 +137,11 @@ def status(provision_id=None):
     manifest = {'spec':spec,'files':files,'kernelPolicy':kernel_policy(),
                 'launchProof':LAUNCH_PROOF}
     receipt = RUNTIME/'receipt.json'
-    if provision_id is None and json.loads(read_regular(receipt,1048576)) != manifest:
-        raise ValueError('Browser runtime files changed; reprovision and requalify')
+    if provision_id is None:
+        issued = json.loads(read_regular(receipt,1048576))
+        if issued != manifest:
+            raise ValueError(f'Browser runtime changed since its receipt ({drift(issued, manifest)}); '
+                             'reprovision and requalify')
     revision = hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     expected = hashlib.sha256(WORKER.read_bytes()+b'\0'+read_regular(RUNTIME/'runtime.json',8192)).hexdigest()
     identity = {'revision':revision,'expectedRevision':expected,'runtime':spec,'browserPath':str(browser)}
@@ -132,7 +156,8 @@ def status(provision_id=None):
         if proof.get('result',{}).get('pass') is not True or not png.startswith(b'\x89PNG\r\n\x1a\n'):
             raise ValueError('Sandboxed Chromium launch proof failed')
         # The receipt is never issued from pins alone. Its trusted launch proof
-        # binds the exact confinement helpers, kernel settings and renderer tree.
+        # binds the exact confinement helpers and renderer tree, the kernel
+        # release and its user-namespace settings (see kernel_policy).
         temporary = RUNTIME/'receipt.new'
         temporary.write_text(json.dumps(manifest,sort_keys=True))
         os.chmod(temporary,0o644)
@@ -269,5 +294,8 @@ if __name__ == '__main__':
         # A status reads no request, so its cause names only the runtime.
         # Without it a refused receipt passed for a busy broker for weeks.
         if sys.argv[1:] == ['status']:
-            print(f'{type(error).__name__}: {error}'[:500], file=sys.stderr)
+            cause = f'{type(error).__name__}: {error}'
+            # A failed digest pass lists every renderer path before its exit
+            # status or timeout: keep both ends.
+            print(cause if len(cause) <= 500 else cause[:250]+' ... '+cause[-245:], file=sys.stderr)
         sys.exit(1)

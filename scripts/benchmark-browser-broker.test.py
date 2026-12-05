@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import tempfile
 import types
 import unittest
@@ -101,32 +102,58 @@ class BrokerBounds(unittest.TestCase):
             with patch.object(broker.subprocess,'run',return_value=answer(bad)):
                 with self.assertRaises(ValueError):broker.digests(files)
 
-    def kernel_policy(self, settings):
+    LIMIT='/proc/sys/user/max_user_namespaces'
+    CLONE='/proc/sys/kernel/unprivileged_userns_clone'
+    APPARMOR='/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
+
+    def kernel_policy(self, settings, release='6.18.58.1-microsoft-standard-WSL2'):
         class Proc:
             def __init__(self,path):self.path=str(path)
             def exists(self):return settings.get(self.path) is not None
             def read_text(self):return settings[self.path]+'\n'
-        release=types.SimpleNamespace(release='6.18.58.1-microsoft-standard-WSL2')
-        with patch.object(broker.pathlib,'Path',Proc),patch.object(broker.os,'uname',lambda:release,create=True):
+        name=types.SimpleNamespace(release=release)
+        with patch.object(broker.pathlib,'Path',Proc),patch.object(broker.os,'uname',lambda:name,create=True):
             return broker.kernel_policy()
 
     def test_receipt_survives_the_namespace_count_a_boot_derives_from_memory(self):
         # One WSL VM booted with 126861 and then 126862 user namespaces; the
         # receipt issued under one refused every status under the other.
-        limit='/proc/sys/user/max_user_namespaces'
-        clone='/proc/sys/kernel/unprivileged_userns_clone'
-        boots=[self.kernel_policy({limit:count}) for count in ('126861','126862','15000')]
+        boots=[self.kernel_policy({self.LIMIT:count}) for count in ('126861','126862','15000')]
         self.assertEqual(boots[0],boots[1])
         self.assertEqual(boots[0],boots[2])
-        self.assertNotEqual(boots[0],self.kernel_policy({limit:'0'}))
+        self.assertNotEqual(boots[0],self.kernel_policy({self.LIMIT:'0'}))
         self.assertNotEqual(boots[0],self.kernel_policy({}))
-        self.assertNotEqual(self.kernel_policy({limit:'126861',clone:'1'}),
-                            self.kernel_policy({limit:'126861',clone:'0'}))
 
-    def run_broker(self, *argv):
+    def test_kernel_release_and_the_other_settings_stay_as_read(self):
+        policy=self.kernel_policy({self.LIMIT:'126861',self.CLONE:'1',self.APPARMOR:'1'})
+        self.assertEqual(policy,{'release':'6.18.58.1-microsoft-standard-WSL2',
+            'settings':{self.LIMIT:'nonzero',self.CLONE:'1',self.APPARMOR:'1'}})
+        self.assertNotEqual(policy['settings'],
+                            self.kernel_policy({self.LIMIT:'126861',self.CLONE:'2',self.APPARMOR:'1'})['settings'])
+        self.assertNotEqual(self.kernel_policy({self.LIMIT:'126861'}),
+                            self.kernel_policy({self.LIMIT:'126861'},release='6.18.59.1-microsoft-standard-WSL2'))
+
+    def test_a_refused_receipt_names_what_moved(self):
+        def manifest(release='6.18.58.1',clone=None,digest='a'*64,spec='151'):
+            return {'spec':{'chromiumVersion':spec},'launchProof':broker.LAUNCH_PROOF,
+                    'kernelPolicy':{'release':release,'settings':{self.LIMIT:'nonzero',self.CLONE:clone}},
+                    'files':{'/opt/distill-browser/fonts.conf':{'sha256':digest},'/usr/local/sbin/bench-run':{'sha256':'b'*64}}}
+        issued=manifest()
+        self.assertEqual(broker.drift(issued,manifest(release='6.18.59.1')),'kernel release 6.18.58.1 -> 6.18.59.1')
+        self.assertEqual(broker.drift(issued,manifest(clone='0')),f'{self.CLONE} None -> 0')
+        self.assertEqual(broker.drift(issued,manifest(digest='c'*64)),'1 renderer file(s), first /opt/distill-browser/fonts.conf')
+        self.assertEqual(broker.drift(issued,manifest(spec='152')),'spec')
+        self.assertEqual(broker.drift([],manifest()),'the receipt is not an object')
+        self.assertEqual(broker.drift({**issued,'kernelPolicy':None},manifest()),
+            f'kernel release None -> 6.18.58.1; {self.LIMIT} None -> nonzero')
+
+    def run_broker(self, *argv, euid=1000, opened=None):
         out,err=io.StringIO(),io.StringIO()
-        with patch.object(sys,'argv',[str(path),*argv]),patch.object(os,'geteuid',lambda:1000,create=True),\
-             patch.object(sys,'stdout',out),patch.object(sys,'stderr',err),self.assertRaises(SystemExit) as exit:
+        flags={name:getattr(os,name,0) for name in ('O_NOFOLLOW','O_NONBLOCK')}
+        with patch.object(sys,'argv',[str(path),*argv]),patch.object(os,'geteuid',lambda:euid,create=True),\
+             patch.multiple(os,create=True,**flags),patch.object(os,'open',side_effect=opened or os.open),\
+             patch.object(signal,'signal'),patch.object(sys,'stdout',out),patch.object(sys,'stderr',err),\
+             self.assertRaises(SystemExit) as exit:
             runpy.run_path(str(path),run_name='__main__')
         self.assertEqual(exit.exception.code,1)
         self.assertEqual(json.loads(out.getvalue()),{'error':'Isolated browser broker failed; inspect readiness and limits'})
@@ -134,7 +161,20 @@ class BrokerBounds(unittest.TestCase):
 
     def test_only_a_failed_status_names_its_cause(self):
         self.assertEqual(self.run_broker('status'),'ValueError: Trusted browser broker requires root\n')
-        self.assertEqual(self.run_broker('evaluate','fixture','20'),'')
+        for argv in [('evaluate','fixture','20'),('provision-receipt','fixture'),
+                     ('admitted','fixture','20'),('admitted-proof','fixture','20')]:
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_broker(*argv),'')
+
+    def test_a_status_failing_inside_names_the_runtime_and_keeps_both_ends(self):
+        missing=FileNotFoundError(2,'No such file or directory','/opt/distill-browser/runtime.json')
+        self.assertEqual(self.run_broker('status',euid=0,opened=missing),f'FileNotFoundError: {missing}\n')
+        long=FileNotFoundError(2,'No such file or directory','/opt/distill-browser/'+'x'*900+'/end')
+        cause=f'FileNotFoundError: {long}'
+        line=self.run_broker('status',euid=0,opened=long).rstrip('\n')
+        self.assertEqual(len(line),500)
+        self.assertEqual(line,cause[:250]+' ... '+cause[-245:])
+        self.assertTrue(line.endswith("/end'"))
 
 if __name__=='__main__':
     unittest.main()
