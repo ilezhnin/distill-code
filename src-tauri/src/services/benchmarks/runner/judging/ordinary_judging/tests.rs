@@ -463,17 +463,21 @@ fn a_seat_keeps_its_model_on_another_account_or_runtime() {
     let mut renewed = codex.clone();
     renewed.inventory_revision = Some("current-runtime".into());
     let grok = lab("grok-acp", "grok-4.7");
-    let panel = available_panel(
-        &open,
-        &[&attempt.configuration],
-        &draft,
-        vec![(Some(98.0), renewed.clone()), (Some(99.0), sonnet.clone())],
-        vec![(now() + 60_000, grok)],
-        None,
-    )
-    .unwrap();
-    assert_eq!(panel.len(), 2);
-    assert!(panel.contains(&renewed) && panel.contains(&sonnet));
+    // Grok out of its limit, or the seat's saved account out of its own:
+    // the model is ready on the other account, so nothing waits.
+    for limited in [grok, judge("sonnet")] {
+        let panel = available_panel(
+            &open,
+            &[&attempt.configuration],
+            &draft,
+            vec![(Some(98.0), renewed.clone()), (Some(99.0), sonnet.clone())],
+            vec![(now() + 60_000, limited)],
+            None,
+        )
+        .unwrap();
+        assert_eq!(panel.len(), 2);
+        assert!(panel.contains(&renewed) && panel.contains(&sonnet));
+    }
 }
 
 #[test]
@@ -509,6 +513,9 @@ fn a_seat_out_of_its_own_limit_waits_for_the_first_reset_that_seats_the_panel() 
     open.asked = vec![judge("opus[1m]"), codex.clone()];
     let quota = vec![(later, grok.clone()), (soon, judge("sonnet"))];
     assert_eq!(waits_until(select(&open, vec![], quota)), soon);
+    // A reset that seats nobody more, of a model already paid, is not one.
+    let quota = vec![(later, grok.clone()), (soon, judge("opus"))];
+    assert_eq!(waits_until(select(&open, vec![], quota)), later);
 }
 
 #[test]

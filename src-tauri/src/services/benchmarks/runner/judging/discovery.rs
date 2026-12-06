@@ -478,9 +478,14 @@ impl NativeBackend {
                 deferred,
             ) {
                 Ok(panel) => panel,
-                // Nobody can take the missing seat now. The caller renews a
-                // stale sandbox check and waits for it before it gives up.
-                Err(error) if error.code == ordinary_judging::PANEL_UNAVAILABLE => {
+                // Nobody can take the missing seat now, or only after a
+                // reset. The caller renews a stale sandbox check and waits
+                // for it before it gives up or waits for the reset: a judge
+                // whose check went stale is back in minutes.
+                Err(error)
+                    if error.code == ordinary_judging::PANEL_UNAVAILABLE
+                        || error.code == JUDGE_QUOTA_WAIT =>
+                {
                     let mut short =
                         DiscoveredJudgePanel::discovered(Vec::new(), diagnostics, &pool);
                     short.unavailable = Some(error);

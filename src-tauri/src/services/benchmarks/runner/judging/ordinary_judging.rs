@@ -125,24 +125,33 @@ pub(in super::super) fn available_panel(
                 reduced_panel(open, &others).filter(|panel| balanced(draft, panel))
             })
     };
-    let seats = |eligible: Vec<Configuration>| {
-        complete(eligible.clone()).is_some() || reduced(eligible).is_some()
+    // How many judges sit, whole or reduced; none below two.
+    let sitting = |eligible: Vec<Configuration>| {
+        complete(eligible.clone())
+            .or_else(|| reduced(eligible))
+            .map_or(0, |panel| panel.len())
     };
     let ready = available_replacements(candidates, offered.clone());
     if let Some(panel) = complete(ready.clone()) {
         return Ok(panel);
     }
+    let now_sitting = sitting(ready.clone());
     quota.sort_by_key(|(until, _)| *until);
-    // The first reset after which the panel seats, whole or with two.
+    // The first reset after which more judges sit than now.
     let first_reset = || {
         let mut potential = offered.clone();
         quota.iter().find_map(|(until, judge)| {
             potential.push((None, judge.clone()));
-            seats(available_replacements(candidates, potential.clone())).then_some(*until)
+            (sitting(available_replacements(candidates, potential.clone())) > now_sitting)
+                .then_some(*until)
         })
     };
+    // A seat's own judge is limited only while no ready account offers its
+    // model: two Claude accounts list the same models.
     let own_judge_limited = open.panel.iter().any(|seat| {
-        !open.asked.contains(seat) && quota.iter().any(|(_, judge)| same_model(seat, judge))
+        !open.asked.contains(seat)
+            && !ready.iter().any(|judge| same_model(seat, judge))
+            && quota.iter().any(|(_, judge)| same_model(seat, judge))
     });
     if own_judge_limited {
         if let Some(until) = first_reset() {

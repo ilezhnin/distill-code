@@ -392,9 +392,10 @@ nobody can take the seat, the panel settles with the judges it has while two
 remain that are no model of the case's authors, and its evaluation is marked
 `reducedPanel` so boards can show or leave out those scores. A judge at its
 own usage limit that could only stand in for such a seat does not hold it. A
-seat whose own judge hit its usage limit, when nobody ready can take it, waits
-for the first reset after which the panel seats again, whole or with two. With
-fewer than two judges left, the panel waits for any reset that seats two. An abstention
+seat whose own judge hit its usage limit, when no account offers its model and
+nobody ready can take it, waits for the first reset after which more judges
+can sit. With fewer than two judges left, the panel waits for any reset that
+seats two. A stale sandbox check is renewed before either wait. An abstention
 on unresolved critical checks is still a verdict, and a turn an interruption
 cut off asks the same judge again. Waiting answers take
 turns by their last scheduling opportunity, and a selected panel reserves preparation
