@@ -92,7 +92,10 @@ jobs:
     needs: safety
     if: needs.safety.outputs.native == 'true'
     runs-on: windows-latest
-    timeout-minutes: 20
+    # A warm Rust cache checks in about five minutes; a cold one (a new
+    # runner toolchain) took over 20 on 12-05, and a job cut off saves no
+    # cache, so every later run started cold and was cut off again.
+    timeout-minutes: 40
     env:
       FLOCK_TAURI_CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
       CARGO_PROFILE_DEV_DEBUG: "0"
