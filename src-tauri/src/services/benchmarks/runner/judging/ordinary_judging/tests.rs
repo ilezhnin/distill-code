@@ -437,6 +437,101 @@ fn a_stand_in_out_of_quota_never_holds_a_seat_whose_judge_failed() {
     assert_eq!(error.details.unwrap()["nextReset"], reset);
 }
 
+fn lab(provider: &str, model: &str) -> Configuration {
+    let mut judge = judge(model);
+    judge.provider_id = provider.into();
+    judge
+}
+
+fn waits_until(result: Result<Vec<Configuration>>) -> i64 {
+    let error = result.unwrap_err();
+    assert_eq!(error.code, JUDGE_QUOTA_WAIT, "{}", error.message);
+    error.details.unwrap()["nextReset"].as_i64().unwrap()
+}
+
+#[test]
+fn a_seat_keeps_its_model_on_another_account_or_runtime() {
+    // 12-05: two Claude accounts list sonnet, and the listing keeps the
+    // roomier one, not the account the seat was saved on.
+    let (draft, attempt, mut open) = fixture();
+    let codex = lab("codex-acp", "gpt-6-sol");
+    open.panel = vec![judge("opus[1m]"), codex.clone(), judge("sonnet")];
+    open.expected = 3;
+    open.asked = vec![];
+    let mut sonnet = judge("sonnet");
+    sonnet.account_id = Some("other-account".into());
+    let mut renewed = codex.clone();
+    renewed.inventory_revision = Some("current-runtime".into());
+    let grok = lab("grok-acp", "grok-4.7");
+    let panel = available_panel(
+        &open,
+        &[&attempt.configuration],
+        &draft,
+        vec![(Some(98.0), renewed.clone()), (Some(99.0), sonnet.clone())],
+        vec![(now() + 60_000, grok)],
+        None,
+    )
+    .unwrap();
+    assert_eq!(panel.len(), 2);
+    assert!(panel.contains(&renewed) && panel.contains(&sonnet));
+}
+
+#[test]
+fn a_seat_out_of_its_own_limit_waits_for_the_first_reset_that_seats_the_panel() {
+    let (draft, attempt, mut open) = fixture();
+    let codex = lab("codex-acp", "gpt-6-sol");
+    let grok = lab("grok-acp", "grok-4.7");
+    let soon = now() + 60_000;
+    let later = now() + 28 * 60 * 60 * 1000;
+    let select = |open: &OpenBatch, offered, quota| {
+        available_panel(
+            open,
+            &[&attempt.configuration],
+            &draft,
+            offered,
+            quota,
+            None,
+        )
+    };
+    // Opus failed and is offered nowhere; the OpenAI seat's own judge is out
+    // of its limit until `soon`, Grok until `later`: wait for OpenAI, then go
+    // on with two.
+    open.panel = vec![judge("opus[1m]"), codex.clone(), judge("sonnet")];
+    open.expected = 3;
+    open.asked = vec![];
+    let quota = vec![(later, grok.clone()), (soon, codex.clone())];
+    assert_eq!(
+        waits_until(select(&open, vec![(Some(90.0), judge("sonnet"))], quota)),
+        soon
+    );
+    // A stand-in that resets first is the first chance of a whole panel.
+    open.panel = vec![judge("opus[1m]"), codex.clone(), grok.clone()];
+    open.asked = vec![judge("opus[1m]"), codex.clone()];
+    let quota = vec![(later, grok.clone()), (soon, judge("sonnet"))];
+    assert_eq!(waits_until(select(&open, vec![], quota)), soon);
+}
+
+#[test]
+fn one_judge_left_waits_for_a_stand_in_rather_than_failing() {
+    let (draft, attempt, mut open) = fixture();
+    let codex = lab("codex-acp", "gpt-6-sol");
+    let later = now() + 28 * 60 * 60 * 1000;
+    // Sonnet failed on its own in a panel of two; only Grok, out of its
+    // limit, can make two again.
+    open.panel = vec![codex.clone(), judge("sonnet")];
+    open.expected = 2;
+    open.asked = vec![codex.clone()];
+    let result = available_panel(
+        &open,
+        &[&attempt.configuration],
+        &draft,
+        vec![(Some(90.0), codex)],
+        vec![(later, lab("grok-acp", "grok-4.7"))],
+        None,
+    );
+    assert_eq!(waits_until(result), later);
+}
+
 #[test]
 fn quota_refusal_keeps_the_open_artifact_eligible_for_replacement() {
     let (_, mut attempt, open) = fixture();

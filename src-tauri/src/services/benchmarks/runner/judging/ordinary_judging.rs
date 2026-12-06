@@ -85,9 +85,13 @@ pub(in super::super) fn available_replacements(
         .collect()
 }
 
-/// Complete the saved panel before classifying a wait. Paid seats require no
-/// current account capacity; only a missing seat's own judge may defer on
-/// quota.
+/// The saved panel, whole or reduced, or the wait before one. In order: the
+/// whole panel with the judges ready now; a reset, when the own judge of a
+/// seat still to be asked is out of its usage limit (owner, 11-14: a usage
+/// limit waits for its reset); a deferred listing; the reduced panel with the
+/// judges ready now (owner, 11-14: a judge that failed on its own gives way to
+/// another, or the panel goes on with two); a reset that seats two at all.
+/// Paid seats require no current account capacity.
 pub(in super::super) fn available_panel(
     open: &OpenBatch,
     candidates: &[&Configuration],
@@ -109,59 +113,75 @@ pub(in super::super) fn available_panel(
                 replacement_panel(open, others).filter(|panel| balanced(draft, panel))
             })
     };
+    // The same balance for a panel that goes on with fewer judges.
+    let reduced = |offered: Vec<Configuration>| {
+        reduced_panel(open, &offered)
+            .filter(|panel| balanced(draft, panel))
+            .or_else(|| {
+                let others: Vec<_> = offered
+                    .into_iter()
+                    .filter(|judge| !authors_model(draft, judge))
+                    .collect();
+                reduced_panel(open, &others).filter(|panel| balanced(draft, panel))
+            })
+    };
+    let seats = |eligible: Vec<Configuration>| {
+        complete(eligible.clone()).is_some() || reduced(eligible).is_some()
+    };
     let ready = available_replacements(candidates, offered.clone());
     if let Some(panel) = complete(ready.clone()) {
         return Ok(panel);
     }
     quota.sort_by_key(|(until, _)| *until);
-    // A seat whose own judge hit its usage limit waits for the reset (owner,
-    // 11-14). A judge that could only stand in for another seat holds none:
-    // 12-05, three answers of a run otherwise settled waited a day for
-    // Grok's weekly limit after Opus gave no sheet, though two judges stood.
-    let own_seat = |judge: &Configuration| {
-        open.panel
-            .iter()
-            .any(|seat| !open.asked.contains(seat) && same_model(seat, judge))
+    // The first reset after which the panel seats, whole or with two.
+    let first_reset = || {
+        let mut potential = offered.clone();
+        quota.iter().find_map(|(until, judge)| {
+            potential.push((None, judge.clone()));
+            seats(available_replacements(candidates, potential.clone())).then_some(*until)
+        })
     };
-    let mut potential = offered;
-    for (until, judge) in quota.into_iter().filter(|(_, judge)| own_seat(judge)) {
-        potential.push((None, judge));
-        let eligible = available_replacements(candidates, potential.clone());
-        if complete(eligible).is_some() {
+    let own_judge_limited = open.panel.iter().any(|seat| {
+        !open.asked.contains(seat) && quota.iter().any(|(_, judge)| same_model(seat, judge))
+    });
+    if own_judge_limited {
+        if let Some(until) = first_reset() {
             return Err(judge_quota_wait(Some(until)));
         }
     }
     if let Some(deferred) = deferred {
         return Err(deferred);
     }
-    // Nobody can take the missing seat now, and its own judge has no reset
-    // to wait for: the panel goes on with the judges it has, marked, while
-    // two remain that are no model of the case's authors.
-    reduced_panel(open, &ready)
-        .filter(|panel| balanced(draft, panel))
-        .ok_or_else(|| {
-            BenchmarkError::new(
-            PANEL_UNAVAILABLE,
-            "The saved panel needs another eligible calibrated judge; add one to the judge pool",
-        )
-        })
+    // A judge out of its limit that could only stand in for a seat whose
+    // judge failed on its own holds nothing. 12-05: three answers of a run
+    // otherwise settled waited a day for Grok's weekly limit after a Claude
+    // judge gave no sheet, though two judges stood ready.
+    if let Some(panel) = reduced(ready) {
+        return Ok(panel);
+    }
+    // Fewer than two judges now: wait for a reset that seats two, as a new
+    // panel does.
+    if let Some(until) = first_reset() {
+        return Err(judge_quota_wait(Some(until)));
+    }
+    Err(BenchmarkError::new(
+        PANEL_UNAVAILABLE,
+        "The saved panel needs another eligible calibrated judge; add one to the judge pool",
+    ))
 }
 
-/// The saved panel without the seats nobody can take: its paid seats and
-/// those still offered, while at least [`MIN_JUDGES`] remain. Its scores
-/// are marked `reducedPanel` (see [`reseat`]), as a new panel of two is, so
-/// boards can show or leave them out (owner, 11-14: a failed judge gives
-/// way to another, or the panel goes on with two).
+/// The saved panel without the seats nobody can take: its paid seats, then
+/// the judges offered now, by model and lab as [`replacement_panel`] seats
+/// them, while at least [`MIN_JUDGES`] sit. A seat's own model offered on
+/// another account or runtime keeps it. Its scores are marked `reducedPanel`
+/// (see [`reseat`]), as a new panel of two is, so boards can show or leave
+/// them out (owner, 11-14: a failed judge gives way to another, or the panel
+/// goes on with two).
 pub(in super::super) fn reduced_panel(
     open: &OpenBatch,
     offered: &[Configuration],
 ) -> Option<Vec<Configuration>> {
-    let panel: Vec<_> = open
-        .panel
-        .iter()
-        .filter(|judge| open.asked.contains(judge) || offered.contains(judge))
-        .cloned()
-        .collect();
+    let panel = seated(open, offered.to_vec());
     (panel.len() >= MIN_JUDGES && panel.len() < open.panel.len()).then_some(panel)
 }
 
@@ -171,6 +191,14 @@ pub(in super::super) fn replacement_panel(
     open: &OpenBatch,
     offered: Vec<Configuration>,
 ) -> Option<Vec<Configuration>> {
+    let panel = seated(open, offered);
+    (panel.len() == open.panel.len()).then_some(panel)
+}
+
+/// The saved panel's paid seats and the seats still offered as they are,
+/// then judges offered now that are no model already seated, up to the
+/// saved size.
+fn seated(open: &OpenBatch, offered: Vec<Configuration>) -> Vec<Configuration> {
     let mut panel: Vec<_> = open
         .panel
         .iter()
@@ -194,7 +222,7 @@ pub(in super::super) fn replacement_panel(
             }
         }
     }
-    (panel.len() == open.panel.len()).then_some(panel)
+    panel
 }
 
 /// Whether a judge of `batch` failed on its own (see

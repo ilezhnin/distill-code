@@ -860,8 +860,12 @@ instead asks the operator to resume after the reset.
 When quota is already known before a judge starts, the saved answer and any
 completed votes wait for the reset without creating an abstention or repeating
 candidate generation. An unknown reset is checked again after five minutes.
-An ordinary panel waits only when eligible judges on limited accounts could
-complete it; enough available judges proceed immediately. Qualification and
+A new ordinary panel waits only when eligible judges on limited accounts could
+complete it; enough available judges proceed immediately. A saved panel waits
+for a reset only for a seat whose own judge is at its limit, or when fewer
+than two judges are left; a judge at its limit that could only stand in for a
+seat whose judge failed holds nothing (see
+[benchmark authoring](benchmark-authoring.md)). Qualification and
 preregistered workflow panels keep their exact seats and binding checks. These
 waits release execution and preparation capacity so other candidates and panels
 can continue.

@@ -92,8 +92,8 @@ jobs:
     needs: safety
     if: needs.safety.outputs.native == 'true'
     runs-on: windows-latest
-    # A warm Rust cache checks in about five minutes; a cold one (a new
-    # runner toolchain) took over 20 on 12-05, and a job cut off saves no
+    # A warm Rust cache checks in about five minutes; with a cold one (its
+    # key changed on 12-05) the job ran past 20, and a job cut off saves no
     # cache, so every later run started cold and was cut off again.
     timeout-minutes: 40
     env:
