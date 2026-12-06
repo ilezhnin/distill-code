@@ -397,6 +397,47 @@ fn missing_replacement_reports_quota_or_unavailable_from_actual_seats() {
 }
 
 #[test]
+fn a_stand_in_out_of_quota_never_holds_a_seat_whose_judge_failed() {
+    // 12-05: Opus gave no valid sheet on the first of three seats, the
+    // pool's other Claude and OpenAI models sat in the two others, and the
+    // only judge left was Grok, out of its weekly limit for 28 hours. The
+    // answer waited for Grok's reset; it goes on with the two it has.
+    let (draft, attempt, mut open) = fixture();
+    let mut codex = judge("gpt-6-sol");
+    codex.provider_id = "codex-acp".into();
+    let mut grok = judge("grok-4.7");
+    grok.provider_id = "grok-acp".into();
+    open.panel = vec![judge("opus[1m]"), codex.clone(), judge("sonnet")];
+    open.expected = 3;
+    open.asked = vec![];
+    let reset = now() + 28 * 60 * 60 * 1000;
+    // The failed Opus is excluded before this point, on every account.
+    let offered = vec![(Some(98.0), codex.clone()), (Some(98.0), judge("sonnet"))];
+    let panel = available_panel(
+        &open,
+        &[&attempt.configuration],
+        &draft,
+        offered.clone(),
+        vec![(reset, grok.clone())],
+        None,
+    )
+    .unwrap();
+    assert_eq!(panel, vec![codex.clone(), judge("sonnet")]);
+    // The seat's own judge out of its limit still waits for the reset.
+    let error = available_panel(
+        &open,
+        &[&attempt.configuration],
+        &draft,
+        offered,
+        vec![(reset, judge("opus[1m]"))],
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, JUDGE_QUOTA_WAIT);
+    assert_eq!(error.details.unwrap()["nextReset"], reset);
+}
+
+#[test]
 fn quota_refusal_keeps_the_open_artifact_eligible_for_replacement() {
     let (_, mut attempt, open) = fixture();
     let error = json!({"code":-32603,"message":"Internal error", "data":{

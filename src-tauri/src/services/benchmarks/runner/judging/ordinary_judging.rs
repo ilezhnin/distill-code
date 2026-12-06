@@ -86,7 +86,8 @@ pub(in super::super) fn available_replacements(
 }
 
 /// Complete the saved panel before classifying a wait. Paid seats require no
-/// current account capacity; only eligible missing seats may defer on quota.
+/// current account capacity; only a missing seat's own judge may defer on
+/// quota.
 pub(in super::super) fn available_panel(
     open: &OpenBatch,
     candidates: &[&Configuration],
@@ -113,8 +114,17 @@ pub(in super::super) fn available_panel(
         return Ok(panel);
     }
     quota.sort_by_key(|(until, _)| *until);
+    // A seat whose own judge hit its usage limit waits for the reset (owner,
+    // 11-14). A judge that could only stand in for another seat holds none:
+    // 12-05, three answers of a run otherwise settled waited a day for
+    // Grok's weekly limit after Opus gave no sheet, though two judges stood.
+    let own_seat = |judge: &Configuration| {
+        open.panel
+            .iter()
+            .any(|seat| !open.asked.contains(seat) && same_model(seat, judge))
+    };
     let mut potential = offered;
-    for (until, judge) in quota {
+    for (until, judge) in quota.into_iter().filter(|(_, judge)| own_seat(judge)) {
         potential.push((None, judge));
         let eligible = available_replacements(candidates, potential.clone());
         if complete(eligible).is_some() {
@@ -124,9 +134,9 @@ pub(in super::super) fn available_panel(
     if let Some(deferred) = deferred {
         return Err(deferred);
     }
-    // Nobody can take the missing seat, now or after a reset: the panel
-    // goes on with the judges it has, marked, while two remain that are no
-    // model of the case's authors.
+    // Nobody can take the missing seat now, and its own judge has no reset
+    // to wait for: the panel goes on with the judges it has, marked, while
+    // two remain that are no model of the case's authors.
     reduced_panel(open, &ready)
         .filter(|panel| balanced(draft, panel))
         .ok_or_else(|| {
