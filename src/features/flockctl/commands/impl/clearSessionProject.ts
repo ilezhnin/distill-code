@@ -7,6 +7,7 @@ const clearSessionProjectSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the session to move out of its project."),
   })

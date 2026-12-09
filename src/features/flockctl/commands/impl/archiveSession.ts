@@ -12,6 +12,7 @@ const archiveSessionSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the session to archive."),
     // Kept on the wire for CLI compatibility only. flockctl can no longer

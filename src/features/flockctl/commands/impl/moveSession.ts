@@ -7,10 +7,12 @@ const moveSessionSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the session to move."),
     project_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the destination project."),
   })

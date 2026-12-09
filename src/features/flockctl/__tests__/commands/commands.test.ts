@@ -2477,6 +2477,26 @@ describe("sessions.archive", () => {
 
     expect(error.message).toContain("was archived");
   });
+
+  it("trims trailing CR/LF from session_id before precheck and lookup", async () => {
+    // Windows Python CRLF piped into Git Bash `read` leaves a trailing `\r`
+    // on the id; the schema trims it before both prechecks and host calls.
+    mockSessionFound();
+
+    const result = await dispatchCommand(
+      "sessions",
+      { action: "archive", session_id: "session-1\r" },
+      ctx,
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.acpGetSessionInfo).toHaveBeenCalledWith("session-1");
+    expect(controller.archiveSession).toHaveBeenCalledWith(
+      "session-1",
+      "reject",
+      expect.any(Number),
+    );
+  });
 });
 
 describe("sessions.move", () => {

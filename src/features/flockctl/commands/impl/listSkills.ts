@@ -7,6 +7,7 @@ const listSkillsSchema = z
   .object({
     project_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe("Also include skills from this project's working directories."),

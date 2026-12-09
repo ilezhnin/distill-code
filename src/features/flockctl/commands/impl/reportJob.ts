@@ -27,6 +27,7 @@ const reportJobSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe(
@@ -34,6 +35,7 @@ const reportJobSchema = z
       ),
     job_id: z
       .string()
+      .trim()
       .min(1)
       .max(100)
       .regex(

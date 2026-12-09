@@ -7,6 +7,7 @@ const listJobsSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe(

@@ -7,6 +7,7 @@ const listWavesSchema = z
   .object({
     conductor_session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe(

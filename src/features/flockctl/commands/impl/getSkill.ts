@@ -7,6 +7,7 @@ const getSkillSchema = z
   .object({
     skill_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the skill to read (from list)."),
   })

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod/v4";
 
 import { buildApiSurfaceContract } from "@/features/flockctl/commands/contract";
+import { sessionNotFoundMessage } from "@/features/flockctl/commands/helpers";
 import { TOOL_GROUPS } from "@/features/flockctl/commands/registry";
 
 const sendSessionSchema = TOOL_GROUPS.sessions.actions.send.schema;
@@ -186,5 +188,33 @@ describe("flockctl command schema bounds", () => {
         fast_mode: true,
       }).success,
     ).toBe(true);
+  });
+
+  it("trims surrounding whitespace and CRLF on every *_id field of every action", () => {
+    const untrimmed: string[] = [];
+    for (const [group, groupSpec] of Object.entries(TOOL_GROUPS)) {
+      for (const [action, cmd] of Object.entries(groupSpec.actions)) {
+        if (!(cmd.schema instanceof z.ZodObject)) continue;
+        for (const [field, fieldSchema] of Object.entries(
+          cmd.schema.shape as Record<string, z.ZodType>,
+        )) {
+          if (!field.endsWith("_id")) continue;
+          const parsed = fieldSchema.safeParse("  id-1\r\n");
+          if (!parsed.success || parsed.data !== "id-1") {
+            untrimmed.push(`${group}.${action}.${field}`);
+          }
+        }
+      }
+    }
+    expect(untrimmed).toEqual([]);
+  });
+
+  it("escapes control characters in sessionNotFoundMessage", () => {
+    expect(sessionNotFoundMessage("session-1")).toBe(
+      'No session "session-1"; list sessions with `flockctl session list`.',
+    );
+    expect(sessionNotFoundMessage("session-1\r")).toBe(
+      'No session "session-1\\r"; list sessions with `flockctl session list`.',
+    );
   });
 });

@@ -7,6 +7,7 @@ const listModelsSchema = z
   .object({
     harness_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe(

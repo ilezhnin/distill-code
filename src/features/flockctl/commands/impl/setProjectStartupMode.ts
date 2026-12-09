@@ -12,6 +12,7 @@ const setProjectStartupModeSchema = z
   .object({
     project_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the project to update."),
     mode: z

@@ -7,6 +7,7 @@ const getWaveSchema = z
   .object({
     wave_id: z
       .string()
+      .trim()
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe(

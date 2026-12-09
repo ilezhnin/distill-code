@@ -7,6 +7,7 @@ const listSessionFoldersSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the session to inspect."),

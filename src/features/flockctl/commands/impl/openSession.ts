@@ -8,6 +8,7 @@ const openSessionSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the session to open in the app."),
   })

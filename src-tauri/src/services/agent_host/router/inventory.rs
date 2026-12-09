@@ -240,9 +240,13 @@ impl Inner {
             .get_session(session_id)
             .await
             .map_err(protocol::internal)?
-            .ok_or_else(|| invalid_params(format!("Unknown session {session_id}")))?;
+            .ok_or_else(|| Self::unknown_session_error(session_id))?;
         self.split_stored_model_id(&mut record).await;
         Ok(record)
+    }
+
+    pub(super) fn unknown_session_error(session_id: &str) -> Value {
+        protocol::resource_not_found(format!("Unknown session {session_id:?}"))
     }
 
     /// Split a stored `model[effort]` id into the two selections it always

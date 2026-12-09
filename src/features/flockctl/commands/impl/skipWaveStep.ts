@@ -7,6 +7,7 @@ const skipWaveStepSchema = z
   .object({
     wave_id: z
       .string()
+      .trim()
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the wave; an unambiguous prefix is accepted."),

@@ -15,6 +15,7 @@ const createSessionSchema = z
       .describe("The message to send in the new session (1-50000 chars)."),
     harness_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe(
@@ -23,6 +24,7 @@ const createSessionSchema = z
       ),
     model_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe(
@@ -52,6 +54,7 @@ const createSessionSchema = z
       ),
     agent_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe(
@@ -59,6 +62,7 @@ const createSessionSchema = z
       ),
     project_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe("Id of the project to create the session in."),

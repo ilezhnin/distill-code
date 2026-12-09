@@ -14,6 +14,7 @@ const validateWaveSchema = z
       ),
     conductor_session_id: z
       .string()
+      .trim()
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .optional()

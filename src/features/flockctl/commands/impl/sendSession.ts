@@ -21,6 +21,7 @@ const sendSessionSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the existing session to send the prompt into."),
     prompt: z

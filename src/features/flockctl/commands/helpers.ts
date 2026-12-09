@@ -57,10 +57,10 @@ export function truncate(text: string, max: number): string {
 }
 
 export const sessionNotFoundMessage = (id: string) =>
-  `No session "${id}"; list sessions with \`flockctl session list\`.`;
+  `No session ${JSON.stringify(id)}; list sessions with \`flockctl session list\`.`;
 
 export const backendArchiveFailedMessage = (
   kind: "session" | "project",
   id: string,
 ) =>
-  `The app backend refused to archive "${id}"; confirm the id with \`flockctl ${kind} list\` and retry.`;
+  `The app backend refused to archive ${JSON.stringify(id)}; confirm the id with \`flockctl ${kind} list\` and retry.`;

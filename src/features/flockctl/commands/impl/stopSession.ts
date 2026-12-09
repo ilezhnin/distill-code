@@ -14,6 +14,7 @@ const stopSessionSchema = z
   .object({
     session_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .describe(
         "Id of the session to stop: one started under another chat (from `flockctl session create`).",

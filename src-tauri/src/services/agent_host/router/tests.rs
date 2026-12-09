@@ -4323,3 +4323,10 @@ fn antigravity_inventory_keeps_the_model_family_and_its_own_thinking_levels() {
     assert_eq!(current.as_deref(), Some("low"));
     assert!(offered);
 }
+
+#[test]
+fn unknown_session_uses_resource_not_found_and_escapes_control_chars() {
+    let error = Inner::unknown_session_error("session-1\r");
+    assert_eq!(error["code"], protocol::RESOURCE_NOT_FOUND);
+    assert_eq!(error["message"], "Unknown session \"session-1\\r\"");
+}

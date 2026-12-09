@@ -11,6 +11,7 @@ const listSessionsSchema = z
   .object({
     project_id: z
       .string()
+      .trim()
       .max(FLOCKCTL_BOUNDS.id)
       .optional()
       .describe("Only list sessions belonging to this project."),

@@ -7,6 +7,7 @@ const getRoadmapSchema = z
   .object({
     conductor_session_id: z
       .string()
+      .trim()
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Id of the conductor chat whose roadmap to read."),

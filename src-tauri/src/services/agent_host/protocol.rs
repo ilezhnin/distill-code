@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
+pub const RESOURCE_NOT_FOUND: i64 = -32002;
 
 /// The update that tells the renderer a turn has ended when no request of
 /// its own will carry the answer. `_meta.activeRunId == null` is what
@@ -147,6 +148,10 @@ pub fn invalid_params(message: impl Into<String>) -> Value {
 
 pub fn internal(message: impl Into<String>) -> Value {
     error(INTERNAL_ERROR, message)
+}
+
+pub fn resource_not_found(message: impl Into<String>) -> Value {
+    error(RESOURCE_NOT_FOUND, message)
 }
 
 /// `params.sessionId` as an owned string, when present.
