@@ -197,4 +197,196 @@ describe("usageOverviewModel", () => {
         ?.costCurrency,
     ).toBe("EUR");
   });
+
+  it("treats unspecified currency (null) and explicit USD as the same currency", () => {
+    const { a } = ledger.sessions;
+    const overview = buildUsageOverview({
+      ledger: {
+        ...ledger,
+        sessions: {
+          legacyUsd: {
+            ...a,
+            providerId: "claude-acp",
+            costUsd: 4.5,
+            costCurrency: null,
+          },
+          explicitUsd: {
+            ...a,
+            providerId: "claude-acp",
+            costUsd: 10.25,
+            costCurrency: "USD",
+          },
+          otherProvider: {
+            ...a,
+            providerId: "grok-acp",
+            costUsd: 2.0,
+            costCurrency: "USD",
+          },
+        },
+      },
+      enabledProviderIds: ["claude-acp", "grok-acp"],
+    });
+
+    const claude = overview.providers.find((p) => p.id === "claude-acp");
+    expect(claude?.estimatedCostUsd).toBeCloseTo(14.75);
+    expect(overview.estimatedCostUsd).toBeCloseTo(16.75);
+    expect(overview.hasPartialCost).toBe(false);
+  });
+
+  it("reports unavailable cost instead of $0.00 when a zero-cost provider has unpriced sessions", () => {
+    const { a } = ledger.sessions;
+    const overview = buildUsageOverview({
+      ledger: {
+        ...ledger,
+        sessions: {
+          zero: {
+            ...a,
+            providerId: "kimi-acp",
+            costUsd: 0,
+            costCurrency: "USD",
+            totalTokens: 100,
+          },
+          unpriced: {
+            ...a,
+            providerId: "kimi-acp",
+            costUsd: null,
+            costCurrency: null,
+            totalTokens: 500,
+          },
+        },
+      },
+      enabledProviderIds: ["kimi-acp"],
+    });
+
+    const kimi = overview.providers.find((p) => p.id === "kimi-acp");
+    expect(kimi?.estimatedCostUsd).toBeNull();
+    expect(overview.estimatedCostUsd).toBeNull();
+    expect(overview.hasPartialCost).toBe(true);
+  });
+
+  it("marks disconnected providers with historical data as disabled, not enabled", () => {
+    const overview = buildUsageOverview({
+      ledger,
+      enabledProviderIds: ["goose"],
+    });
+
+    expect(overview.enabledProviderCount).toBe(1);
+    expect(overview.dataProviderCount).toBe(2);
+    expect(overview.providers.find((p) => p.id === "goose")?.enabled).toBe(
+      true,
+    );
+    expect(overview.providers.find((p) => p.id === "claude-acp")?.enabled).toBe(
+      false,
+    );
+  });
+
+  it("ignores unstarted zero-activity draft sessions and counts token-bearing active days when tokens exist", () => {
+    const { a } = ledger.sessions;
+    const overview = buildUsageOverview({
+      ledger: {
+        ...ledger,
+        sessions: {
+          a,
+          importedZero: {
+            ...a,
+            createdAt: Date.parse("2024-02-21T12:00:00"),
+            lastActivityAt: Date.parse("2024-02-21T12:00:00"),
+            messageCount: 6,
+            started: true,
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheTokens: 0,
+            totalTokens: 0,
+            costUsd: null,
+            turns: 0,
+          },
+          blankDraft: {
+            ...a,
+            createdAt: Date.parse("2026-08-03T12:00:00"),
+            lastActivityAt: Date.parse("2026-08-03T12:00:00"),
+            messageCount: 0,
+            started: false,
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheTokens: 0,
+            totalTokens: 0,
+            costUsd: null,
+            turns: 0,
+          },
+        },
+        daily: {
+          "2026-08-01": {
+            totalTokens: 200,
+            inputTokens: 80,
+            outputTokens: 20,
+            cacheTokens: 100,
+            byProvider: { goose: 200 },
+          },
+        },
+      },
+      enabledProviderIds: ["goose"],
+    });
+
+    expect(overview.sessions).toBe(2);
+    expect(overview.activeDays).toBe(1);
+  });
+
+  it("attributes multi-provider session slices to each provider without double-counting sessions", () => {
+    const { a } = ledger.sessions;
+    const overview = buildUsageOverview({
+      ledger: {
+        ...ledger,
+        sessions: {
+          switched: {
+            ...a,
+            providerId: "antigravity-acp",
+            inputTokens: 150,
+            outputTokens: 50,
+            cacheTokens: 300,
+            totalTokens: 500,
+            costUsd: 12.5,
+            costCurrency: "USD",
+            turns: 5,
+            byProvider: {
+              "claude-acp": {
+                inputTokens: 100,
+                outputTokens: 30,
+                cacheTokens: 200,
+                totalTokens: 330,
+                costUsd: 12.5,
+                costCurrency: "USD",
+                turns: 3,
+                modelId: "opus[1m]",
+                modelName: "opus[1m]",
+              },
+              "antigravity-acp": {
+                inputTokens: 50,
+                outputTokens: 20,
+                cacheTokens: 100,
+                totalTokens: 170,
+                costUsd: null,
+                costCurrency: null,
+                turns: 2,
+                modelId: "gemini-4-neon",
+                modelName: "Gemini 4 Neon",
+              },
+            },
+          },
+        },
+        daily: {},
+      },
+      enabledProviderIds: ["claude-acp", "antigravity-acp"],
+    });
+
+    const claude = overview.providers.find((p) => p.id === "claude-acp");
+    const ag = overview.providers.find((p) => p.id === "antigravity-acp");
+    expect(claude?.totalTokens).toBe(330);
+    expect(claude?.estimatedCostUsd).toBe(12.5);
+    expect(claude?.activityCount).toBe(3);
+    expect(ag?.totalTokens).toBe(170);
+    expect(ag?.estimatedCostUsd).toBeNull();
+    expect(ag?.activityCount).toBe(2);
+    expect(overview.totalTokens).toBe(500);
+    expect(overview.sessions).toBe(1);
+  });
 });

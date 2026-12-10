@@ -207,3 +207,46 @@ it("reconciles repeated sessions within one batch without double counting or los
   ]);
   expect(getUsageLedger()).toBe(result);
 });
+
+it("records benchmark cache tokens and backfills previously projected rows on finishedAt's day", () => {
+  const finishedAt = Date.parse("2026-11-15T12:00:00.000Z");
+  const baseRow = {
+    sessionId: "bench-cache-backfill",
+    providerId: "grok-acp",
+    modelId: "grok-4.7",
+    effort: "high",
+    inputTokens: 1_000,
+    outputTokens: 250,
+    costUsd: 1.5,
+    durationMs: 2_000,
+    finishedAt,
+  };
+  // First projected before cacheTokens existed:
+  projectBenchmarkUsageBatch([baseRow]);
+  expect(getUsageLedger().sessions[baseRow.sessionId]).toMatchObject({
+    inputTokens: 1_000,
+    outputTokens: 250,
+    cacheTokens: 0,
+    totalTokens: 1_250,
+  });
+
+  // Re-projected once cacheTokens is available:
+  projectBenchmarkUsageBatch([{ ...baseRow, cacheTokens: 20_000 }]);
+  const after = getUsageLedger();
+  expect(after.sessions[baseRow.sessionId]).toMatchObject({
+    inputTokens: 1_000,
+    outputTokens: 250,
+    cacheTokens: 20_000,
+    totalTokens: 21_250,
+  });
+  expect(
+    Object.values(after.daily).reduce((sum, day) => sum + day.totalTokens, 0),
+  ).toBe(21_250);
+  expect(
+    Object.values(after.daily).reduce((sum, day) => sum + day.cacheTokens, 0),
+  ).toBe(20_000);
+
+  // Replaying with the same cacheTokens is a no-op:
+  projectBenchmarkUsageBatch([{ ...baseRow, cacheTokens: 20_000 }]);
+  expect(getUsageLedger()).toBe(after);
+});

@@ -1,5 +1,6 @@
 use tauri::Manager;
 
+use crate::services::agent_host::store::ReconciledSessionUsage;
 use crate::services::agent_host::AgentHost;
 
 /// The renderer's ACP endpoint. Starting the host is lazy so the first call
@@ -15,6 +16,22 @@ pub async fn get_agent_host_url(app_handle: tauri::AppHandle) -> Result<String, 
         .await
         .inspect_err(|error| log::error!("[agent-host] failed to start: {error}"))?;
     Ok(inner.ws_url().to_string())
+}
+
+/// Reads persisted `message_usage` deltas and latest `usage_update` cost for a
+/// batch of sessions so Stats & Usage can catch up turns completed without a
+/// subscribed renderer window.
+#[tauri::command]
+pub async fn agent_host_reconcile_session_usage(
+    app_handle: tauri::AppHandle,
+    session_ids: Vec<String>,
+) -> Result<Vec<ReconciledSessionUsage>, String> {
+    if session_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let host = app_handle.state::<AgentHost>();
+    let inner = host.get_or_start(&app_handle).await?;
+    inner.reconcile_session_usage(&session_ids).await
 }
 
 /// How many ordinary chats a close would cut, so the close can ask first.

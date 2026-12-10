@@ -739,6 +739,56 @@ fn xai_turn_completed_becomes_message_usage() {
     assert_eq!(raw["inputTokens"], 17042);
 }
 
+#[test]
+fn xai_multi_call_turn_does_not_report_summed_api_duration_as_elapsed_ms() {
+    let mut without_wall_clock = json!({
+        "sessionId": "s1",
+        "update": {
+            "sessionUpdate": "turn_completed",
+            "usage": {
+                "inputTokens": 94_679_556u64,
+                "outputTokens": 578_039u64,
+                "cachedReadTokens": 81_611_904u64,
+                "cacheCreationTokens": 0,
+                "modelCalls": 1185,
+                "apiDurationMs": 74_156_356u64
+            }
+        }
+    });
+    assert!(Inner::normalize_xai_turn_usage(
+        "_x.ai/session/update",
+        &mut without_wall_clock
+    ));
+    assert!(without_wall_clock["update"]["usage"]
+        .get("elapsedMs")
+        .is_none());
+    assert_eq!(
+        without_wall_clock["update"]["_meta"]["xaiTurnUsage"]["apiDurationMs"],
+        74_156_356u64
+    );
+
+    let mut with_wall_clock = json!({
+        "sessionId": "s1",
+        "update": {
+            "sessionUpdate": "turn_completed",
+            "elapsed_ms": 32_000u64,
+            "usage": {
+                "inputTokens": 1000,
+                "outputTokens": 200,
+                "cachedReadTokens": 500,
+                "cacheCreationTokens": 0,
+                "modelCalls": 12,
+                "apiDurationMs": 900_000u64
+            }
+        }
+    });
+    assert!(Inner::normalize_xai_turn_usage(
+        "_x.ai/session_notification",
+        &mut with_wall_clock
+    ));
+    assert_eq!(with_wall_clock["update"]["usage"]["elapsedMs"], 32_000u64);
+}
+
 /// Grok 1.0.40 reports the turn on `_x.ai/session_notification` (seen in
 /// the policy probe), not on `_x.ai/session/update`.
 #[test]

@@ -48,7 +48,7 @@ export function TokenMixBar({ overview }: { overview: UsageOverviewModel }) {
       key: "cache",
       label: t("stats.cache"),
       value: overview.cacheTokens,
-      className: "bg-border",
+      className: "bg-muted-foreground/45",
     },
   ];
   const mixTotal = segments.reduce((sum, segment) => sum + segment.value, 0);

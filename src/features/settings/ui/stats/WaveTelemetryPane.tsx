@@ -328,6 +328,7 @@ export function WaveTelemetryPane({
             {summary.totalCostUsd === null && (
               <li>{t("stats.waves.costUnpriced")}</li>
             )}
+            {summary.hasPartialCost && <li>{t("stats.waves.costPartial")}</li>}
             {summary.capped && window === null && (
               <li>
                 {t("stats.waves.cappedNote", {

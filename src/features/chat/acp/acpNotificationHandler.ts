@@ -100,7 +100,7 @@ import {
   registerStreamingMessageOwner,
   releaseStreamingSession,
 } from "./liveStreamingUpdates";
-import { addSessionWorkedMs } from "@/features/stats/lib/usageLedger";
+import { recordTurnElapsedMs } from "@/features/stats/lib/usageLedger";
 import { recordAcpSessionUsage } from "@/features/stats/lib/usageRecorder";
 import { finishGoalReply } from "@/features/chat-automation/goalRuntime";
 import { deliverQueueIntoSelfStartedTurn } from "@/features/chat/lib/selfStartedTurnQueue";
@@ -1403,7 +1403,7 @@ function recordMessageUsageNotification(
   });
   if (elapsedMs && elapsedMs > 0) {
     if (!isBenchmarkExecutionSession(sessionId))
-      addSessionWorkedMs(sessionId, elapsedMs);
+      recordTurnElapsedMs(sessionId, elapsedMs);
   }
 }
 

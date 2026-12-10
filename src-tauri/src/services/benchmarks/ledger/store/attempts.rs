@@ -352,12 +352,12 @@ mod usage_ledger {
     // children for benchmark quality, but must not count them twice in Stats.
     // A rendering awaiting its panel has already paid for its generation.
     // Every row names its run; a step's run is its root's.
-    const NATIVE_ALL: &str = "WITH native_attempts AS (SELECT a.run_id,a.id,a.phase,a.data_json FROM attempts a WHERE COALESCE(json_array_length(a.data_json,'$.workflowSteps'),0)=0 AND NOT EXISTS(SELECT 1 FROM workflow_steps s WHERE s.root_attempt_id=a.id) UNION ALL SELECT r.run_id,s.attempt_id AS id,s.phase,s.data_json FROM workflow_steps s JOIN attempts r ON r.id=s.root_attempt_id) SELECT run_id,id,json_extract(data_json,'$.sessionId'),json_extract(data_json,'$.configuration.providerId'),COALESCE(json_extract(data_json,'$.observed.modelId'),json_extract(data_json,'$.configuration.modelId')),json_extract(data_json,'$.observed.effort'),json_extract(data_json,'$.usage.input'),json_extract(data_json,'$.usage.output'),json_extract(data_json,'$.usage.cost'),json_extract(data_json,'$.durationMs'),json_extract(data_json,'$.finishedAt') FROM native_attempts WHERE phase IN ('terminal','awaiting_judges') AND json_extract(data_json,'$.sessionId') IS NOT NULL AND json_extract(data_json,'$.evidenceHash') IS NOT NULL AND json_extract(data_json,'$.finishedAt') IS NOT NULL ORDER BY json_extract(data_json,'$.finishedAt'),id";
+    const NATIVE_ALL: &str = "WITH native_attempts AS (SELECT a.run_id,a.id,a.phase,a.data_json FROM attempts a WHERE COALESCE(json_array_length(a.data_json,'$.workflowSteps'),0)=0 AND NOT EXISTS(SELECT 1 FROM workflow_steps s WHERE s.root_attempt_id=a.id) UNION ALL SELECT r.run_id,s.attempt_id AS id,s.phase,s.data_json FROM workflow_steps s JOIN attempts r ON r.id=s.root_attempt_id) SELECT run_id,id,json_extract(data_json,'$.sessionId'),json_extract(data_json,'$.configuration.providerId'),COALESCE(json_extract(data_json,'$.observed.modelId'),json_extract(data_json,'$.configuration.modelId')),json_extract(data_json,'$.observed.effort'),json_extract(data_json,'$.usage.input'),json_extract(data_json,'$.usage.output'),json_extract(data_json,'$.usage.cacheRead'),json_extract(data_json,'$.usage.cacheWrite'),json_extract(data_json,'$.usage.cost'),json_extract(data_json,'$.durationMs'),json_extract(data_json,'$.finishedAt') FROM native_attempts WHERE phase IN ('terminal','awaiting_judges') AND json_extract(data_json,'$.sessionId') IS NOT NULL AND json_extract(data_json,'$.evidenceHash') IS NOT NULL AND json_extract(data_json,'$.finishedAt') IS NOT NULL ORDER BY json_extract(data_json,'$.finishedAt'),id";
 
     /// `NATIVE_ALL` for the runs in the JSON array `?1`. Its outer filter on
     /// the phase, repeated on the attempts, lets the `(run_id, phase)` index
     /// find them.
-    const NATIVE_OF_RUNS: &str = "WITH native_attempts AS (SELECT a.run_id,a.id,a.phase,a.data_json FROM attempts a WHERE a.run_id IN (SELECT value FROM json_each(?1)) AND a.phase IN ('terminal','awaiting_judges') AND COALESCE(json_array_length(a.data_json,'$.workflowSteps'),0)=0 AND NOT EXISTS(SELECT 1 FROM workflow_steps s WHERE s.root_attempt_id=a.id) UNION ALL SELECT r.run_id,s.attempt_id AS id,s.phase,s.data_json FROM attempts r JOIN workflow_steps s ON s.root_attempt_id=r.id WHERE r.run_id IN (SELECT value FROM json_each(?1))) SELECT run_id,id,json_extract(data_json,'$.sessionId'),json_extract(data_json,'$.configuration.providerId'),COALESCE(json_extract(data_json,'$.observed.modelId'),json_extract(data_json,'$.configuration.modelId')),json_extract(data_json,'$.observed.effort'),json_extract(data_json,'$.usage.input'),json_extract(data_json,'$.usage.output'),json_extract(data_json,'$.usage.cost'),json_extract(data_json,'$.durationMs'),json_extract(data_json,'$.finishedAt') FROM native_attempts WHERE phase IN ('terminal','awaiting_judges') AND json_extract(data_json,'$.sessionId') IS NOT NULL AND json_extract(data_json,'$.evidenceHash') IS NOT NULL AND json_extract(data_json,'$.finishedAt') IS NOT NULL ORDER BY json_extract(data_json,'$.finishedAt'),id";
+    const NATIVE_OF_RUNS: &str = "WITH native_attempts AS (SELECT a.run_id,a.id,a.phase,a.data_json FROM attempts a WHERE a.run_id IN (SELECT value FROM json_each(?1)) AND a.phase IN ('terminal','awaiting_judges') AND COALESCE(json_array_length(a.data_json,'$.workflowSteps'),0)=0 AND NOT EXISTS(SELECT 1 FROM workflow_steps s WHERE s.root_attempt_id=a.id) UNION ALL SELECT r.run_id,s.attempt_id AS id,s.phase,s.data_json FROM attempts r JOIN workflow_steps s ON s.root_attempt_id=r.id WHERE r.run_id IN (SELECT value FROM json_each(?1))) SELECT run_id,id,json_extract(data_json,'$.sessionId'),json_extract(data_json,'$.configuration.providerId'),COALESCE(json_extract(data_json,'$.observed.modelId'),json_extract(data_json,'$.configuration.modelId')),json_extract(data_json,'$.observed.effort'),json_extract(data_json,'$.usage.input'),json_extract(data_json,'$.usage.output'),json_extract(data_json,'$.usage.cacheRead'),json_extract(data_json,'$.usage.cacheWrite'),json_extract(data_json,'$.usage.cost'),json_extract(data_json,'$.durationMs'),json_extract(data_json,'$.finishedAt') FROM native_attempts WHERE phase IN ('terminal','awaiting_judges') AND json_extract(data_json,'$.sessionId') IS NOT NULL AND json_extract(data_json,'$.evidenceHash') IS NOT NULL AND json_extract(data_json,'$.finishedAt') IS NOT NULL ORDER BY json_extract(data_json,'$.finishedAt'),id";
 
     /// Every judge's evaluation of a settled attempt.
     const JUDGED_ALL: &str = "SELECT a.run_id,a.rowid,e.key,e.value FROM attempts a,json_each(a.data_json,'$.evaluations') e WHERE a.phase IN ('terminal','awaiting_judges') AND json_extract(e.value,'$.provenance') IN ('judge','judge_failure') AND json_extract(e.value,'$.details.sessionId') IS NOT NULL";
@@ -411,6 +411,13 @@ mod usage_ledger {
         Ok(ledger(&kept.runs))
     }
 
+    fn combine_cache_tokens(read: Option<u64>, write: Option<u64>) -> Option<u64> {
+        match (read, write) {
+            (None, None) => None,
+            (read, write) => Some(read.unwrap_or(0).saturating_add(write.unwrap_or(0))),
+        }
+    }
+
     /// The rows of every run, or of the runs in `runs`, by run.
     async fn rows(
         connection: &mut SqliteConnection,
@@ -425,6 +432,12 @@ mod usage_ledger {
         .fetch_all(&mut *connection)
         .await?;
         for r in native {
+            let cache_read = r
+                .get::<Option<i64>, _>(8)
+                .and_then(|v| u64::try_from(v).ok());
+            let cache_write = r
+                .get::<Option<i64>, _>(9)
+                .and_then(|v| u64::try_from(v).ok());
             by_run
                 .entry(r.get(0))
                 .or_default()
@@ -437,9 +450,10 @@ mod usage_ledger {
                     effort: r.get(5),
                     input_tokens: r.get::<Option<i64>, _>(6).map(|v| v as u64),
                     output_tokens: r.get::<Option<i64>, _>(7).map(|v| v as u64),
-                    cost_usd: r.get(8),
-                    duration_ms: r.get::<Option<i64>, _>(9).map(|v| v as u64),
-                    finished_at: r.get(10),
+                    cache_tokens: combine_cache_tokens(cache_read, cache_write),
+                    cost_usd: r.get(10),
+                    duration_ms: r.get::<Option<i64>, _>(11).map(|v| v as u64),
+                    finished_at: r.get(12),
                 });
         }
         let judged = match &runs {
@@ -461,6 +475,7 @@ mod usage_ledger {
                     effort: judge.effort,
                     input_tokens: usage.input,
                     output_tokens: usage.output,
+                    cache_tokens: combine_cache_tokens(usage.cache_read, usage.cache_write),
                     cost_usd: usage.cost,
                     duration_ms: details["durationMs"].as_u64(),
                     finished_at: evaluation.created_at,
@@ -576,8 +591,8 @@ mod usage_ledger_tests {
             sqlx::query("INSERT INTO run_plans(id,request_key,state,revision,created_at,updated_at,request_json) VALUES(?,?,'running',1,0,0,'{}')")
                 .bind(run).bind(run).execute(&store.pool).await.unwrap();
         }
-        let settled = |id: &str, run: &str, input: u64, finished_at: i64, evaluations: Value| json!({"id":id,"runId":run,"versionId":version.id,"configuration":config,"repetition":0,"phase":"terminal","outcome":"completed","sessionId":format!("session-{id}"),"observed":config,"finishedAt":finished_at,"durationMs":10,"evidenceHash":"sealed","usage":{"input":input,"output":1,"schema":"native"},"evaluations":evaluations,"eventCursor":0,"workflowSteps":[]});
-        let vote = json!([{"id":"vote","evaluatorRevision":"1","verdict":"judged","score":0.7,"reason":"ok","createdAt":150,"provenance":"judge","artifacts":[],"details":{"sessionId":"judge-1","durationMs":40},"judge":judge,"usage":{"schema":"native","input":7,"output":3,"cost":0.01}}]);
+        let settled = |id: &str, run: &str, input: u64, finished_at: i64, evaluations: Value| json!({"id":id,"runId":run,"versionId":version.id,"configuration":config,"repetition":0,"phase":"terminal","outcome":"completed","sessionId":format!("session-{id}"),"observed":config,"finishedAt":finished_at,"durationMs":10,"evidenceHash":"sealed","usage":{"input":input,"output":1,"cacheRead":100,"cacheWrite":25,"schema":"native"},"evaluations":evaluations,"eventCursor":0,"workflowSteps":[]});
+        let vote = json!([{"id":"vote","evaluatorRevision":"1","verdict":"judged","score":0.7,"reason":"ok","createdAt":150,"provenance":"judge","artifacts":[],"details":{"sessionId":"judge-1","durationMs":40},"judge":judge,"usage":{"schema":"native","input":7,"output":3,"cacheRead":40,"cacheWrite":10,"cost":0.01}}]);
         insert_settled(&store, &settled("a1", "one", 5, 100, vote)).await;
         insert_settled(&store, &settled("b1", "two", 7, 90, json!([]))).await;
         name_run(&store, "one").await;
@@ -586,6 +601,14 @@ mod usage_ledger_tests {
         let first = kept_ledger(&store).await;
         assert_eq!(ids(&first), ["b1", "a1", "vote"]);
         assert_eq!(first, whole_ledger(&store).await);
+        let cache_of = |ledger: &[Value], id: &str| {
+            ledger
+                .iter()
+                .find(|e| e["attemptId"] == id)
+                .and_then(|e| e["cacheTokens"].as_u64())
+        };
+        assert_eq!(cache_of(&first, "a1"), Some(125));
+        assert_eq!(cache_of(&first, "vote"), Some(50));
 
         // Run one written around the store, without the event every store
         // write commits: it is not read again, so the kept row stands.

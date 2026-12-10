@@ -1,4 +1,5 @@
 import { formatLocalDay } from "./usageFormatters";
+import { effectiveCostCurrency } from "./usageLedger";
 import { providerDisplayName, usageModelBucket } from "./usageProvider";
 import type {
   UsageIntensity,
@@ -6,7 +7,29 @@ import type {
   UsageOverviewDailyPoint,
   UsageOverviewModel,
   UsageProviderOverview,
+  UsageSessionRecord,
 } from "./usageTypes";
+
+function isStartedSession(session: UsageSessionRecord): boolean {
+  return (
+    session.started ||
+    session.messageCount > 0 ||
+    session.totalTokens > 0 ||
+    session.turns > 0 ||
+    session.costUsd != null
+  );
+}
+
+function sessionMatchesProviderFilter(
+  session: UsageSessionRecord,
+  providerFilter: string | null,
+): boolean {
+  if (!providerFilter) return true;
+  if (session.byProvider) {
+    return Object.hasOwn(session.byProvider, providerFilter);
+  }
+  return session.providerId === providerFilter;
+}
 
 const RECENT_DAY_COUNT = 42;
 
@@ -119,8 +142,10 @@ export function buildUsageOverview({
   providerFilter?: string | null;
 }): UsageOverviewModel {
   const enabled = new Set(enabledProviderIds);
-  const sessions = Object.values(ledger.sessions).filter((session) =>
-    providerFilter ? session.providerId === providerFilter : true,
+  const sessions = Object.values(ledger.sessions).filter(
+    (session) =>
+      isStartedSession(session) &&
+      sessionMatchesProviderFilter(session, providerFilter),
   );
 
   const byProvider = new Map<
@@ -140,7 +165,7 @@ export function buildUsageOverview({
       modelCounts: Map<string, ModelTally>;
       activeDays: Set<string>;
       archivedActiveDays: number;
-      costCurrencies: Set<string | null>;
+      costCurrencies: Set<string>;
     }
   >();
 
@@ -162,21 +187,25 @@ export function buildUsageOverview({
       modelCounts: new Map<string, ModelTally>(),
       activeDays: new Set<string>(),
       archivedActiveDays: 0,
-      costCurrencies: new Set<string | null>(),
+      costCurrencies: new Set<string>(),
     };
     byProvider.set(id, created);
     return created;
   };
 
   for (const id of enabled) {
-    ensureProvider(id);
+    if (!providerFilter || id === providerFilter) {
+      ensureProvider(id);
+    }
   }
 
+  let archivedSessions = 0;
   // Sessions that aged out of the ledger only survive as per-provider totals.
   for (const [providerId, record] of Object.entries(ledger.archived ?? {})) {
     if (providerFilter && providerId !== providerFilter) continue;
     const provider = ensureProvider(providerId);
     provider.sessions += record.sessions;
+    archivedSessions += record.sessions;
     provider.totalTokens += record.totalTokens;
     provider.newInputTokens += record.inputTokens;
     provider.outputTokens += record.outputTokens;
@@ -188,7 +217,7 @@ export function buildUsageOverview({
       provider.estimatedCostUsd =
         (provider.estimatedCostUsd ?? 0) + record.costUsd;
       provider.hasKnownCost = true;
-      provider.costCurrencies.add(record.costCurrency);
+      provider.costCurrencies.add(effectiveCostCurrency(record.costCurrency));
       // The fold kept one currency and dropped the rest, so this figure is real
       // but short. Marking it partial is the whole point of the flag: a "$"
       // total that silently omits the EUR sessions is worse than no total.
@@ -198,7 +227,60 @@ export function buildUsageOverview({
     }
   }
 
+  const recordModel = (
+    provider: ReturnType<typeof ensureProvider>,
+    modelId: string | null,
+    modelName: string | null,
+  ) => {
+    const bucket = usageModelBucket({ modelId, modelName });
+    if (!bucket) return;
+    const tally = provider.modelCounts.get(bucket.key);
+    // A real model name beats a base id standing in for folded rows, which
+    // is all a bucket of legacy rows can offer.
+    const useBucketLabel = !tally || (!tally.named && bucket.named);
+    provider.modelCounts.set(bucket.key, {
+      count: (tally?.count ?? 0) + 1,
+      label: useBucketLabel ? bucket.label : tally.label,
+      named: useBucketLabel ? bucket.named : tally.named,
+    });
+  };
+
   for (const session of sessions) {
+    if (session.byProvider) {
+      for (const [sliceProviderId, slice] of Object.entries(
+        session.byProvider,
+      )) {
+        if (providerFilter && sliceProviderId !== providerFilter) continue;
+        const provider = ensureProvider(sliceProviderId);
+        provider.sessions += 1;
+        provider.totalTokens += slice.totalTokens;
+        provider.newInputTokens += slice.inputTokens;
+        provider.outputTokens += slice.outputTokens;
+        provider.cacheTokens += slice.cacheTokens;
+        provider.turns += slice.turns;
+        if (sliceProviderId === session.providerId) {
+          provider.events += session.messageCount;
+        }
+        if (slice.costUsd != null) {
+          provider.estimatedCostUsd =
+            (provider.estimatedCostUsd ?? 0) + slice.costUsd;
+          provider.hasKnownCost = true;
+          provider.costCurrencies.add(
+            effectiveCostCurrency(slice.costCurrency),
+          );
+        } else if (slice.totalTokens > 0) {
+          provider.hasMissingCost = true;
+        }
+        recordModel(provider, slice.modelId, slice.modelName);
+        if (session.lastActivityAt > 0) {
+          provider.activeDays.add(
+            formatLocalDay(new Date(session.lastActivityAt)),
+          );
+        }
+      }
+      continue;
+    }
+
     const provider = ensureProvider(session.providerId);
     provider.sessions += 1;
     provider.totalTokens += session.totalTokens;
@@ -211,22 +293,11 @@ export function buildUsageOverview({
       provider.estimatedCostUsd =
         (provider.estimatedCostUsd ?? 0) + session.costUsd;
       provider.hasKnownCost = true;
-      provider.costCurrencies.add(session.costCurrency);
+      provider.costCurrencies.add(effectiveCostCurrency(session.costCurrency));
     } else if (session.totalTokens > 0) {
       provider.hasMissingCost = true;
     }
-    const bucket = usageModelBucket(session);
-    if (bucket) {
-      const tally = provider.modelCounts.get(bucket.key);
-      // A real model name beats a base id standing in for folded rows, which
-      // is all a bucket of legacy rows can offer.
-      const useBucketLabel = !tally || (!tally.named && bucket.named);
-      provider.modelCounts.set(bucket.key, {
-        count: (tally?.count ?? 0) + 1,
-        label: useBucketLabel ? bucket.label : tally.label,
-        named: useBucketLabel ? bucket.named : tally.named,
-      });
-    }
+    recordModel(provider, session.modelId, session.modelName);
     if (session.lastActivityAt > 0) {
       provider.activeDays.add(formatLocalDay(new Date(session.lastActivityAt)));
     }
@@ -248,10 +319,16 @@ export function buildUsageOverview({
       const singleCurrency = currencies.length === 1 ? currencies[0] : null;
       const costIsComparable = currencies.length <= 1;
       if (!costIsComparable) provider.hasMissingCost = true;
+      // A provider whose only priced rows are $0 while other token-bearing
+      // rows have no price at all has unknown cost, not "$0.00".
+      const zeroMaskingUnpriced =
+        provider.hasKnownCost &&
+        provider.estimatedCostUsd === 0 &&
+        provider.hasMissingCost;
       return {
         id,
         label: providerDisplayName(id),
-        enabled: enabled.has(id) || hasData,
+        enabled: enabled.has(id),
         hasData,
         sessions: provider.sessions,
         activityLabel,
@@ -261,7 +338,7 @@ export function buildUsageOverview({
         outputTokens: provider.outputTokens,
         cacheTokens: provider.cacheTokens,
         estimatedCostUsd:
-          provider.hasKnownCost && costIsComparable
+          provider.hasKnownCost && costIsComparable && !zeroMaskingUnpriced
             ? provider.estimatedCostUsd
             : null,
         costCurrency: singleCurrency,
@@ -302,10 +379,7 @@ export function buildUsageOverview({
     (sum, provider) => sum + provider.cacheTokens,
     0,
   );
-  const sessionCount = providers.reduce(
-    (sum, provider) => sum + provider.sessions,
-    0,
-  );
+  const sessionCount = sessions.length + archivedSessions;
   const activityCount = providers.reduce(
     (sum, provider) => sum + provider.activityCount,
     0,
@@ -317,7 +391,7 @@ export function buildUsageOverview({
   const costCurrencies = new Set(
     providers
       .filter((provider) => provider.estimatedCostUsd !== null)
-      .map((provider) => provider.costCurrency),
+      .map((provider) => effectiveCostCurrency(provider.costCurrency)),
   );
   const totalCostCurrency =
     costCurrencies.size === 1 ? [...costCurrencies][0] : null;
@@ -341,6 +415,15 @@ export function buildUsageOverview({
         )
       : null;
 
+  const hasDailyTokens = daily.some((entry) => entry.totalTokens > 0);
+  const activeDays = new Set(
+    daily
+      .filter((entry) =>
+        hasDailyTokens ? entry.totalTokens > 0 : entry.activity > 0,
+      )
+      .map((entry) => entry.day),
+  ).size;
+
   return {
     providers,
     enabledProviderCount: providers.filter((provider) => provider.enabled)
@@ -354,11 +437,7 @@ export function buildUsageOverview({
     cacheTokens,
     sessions: sessionCount,
     activityCount,
-    activeDays: new Set(
-      daily
-        .filter((entry) => entry.totalTokens > 0 || entry.activity > 0)
-        .map((entry) => entry.day),
-    ).size,
+    activeDays,
     estimatedCostUsd,
     costCurrency: totalCostCurrency,
     hasPartialCost,

@@ -728,6 +728,8 @@ pub struct UsageLedgerEntry {
     pub effort: Option<String>,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    #[serde(default)]
+    pub cache_tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub duration_ms: Option<u64>,
     pub finished_at: i64,

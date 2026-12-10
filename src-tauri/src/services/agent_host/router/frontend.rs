@@ -185,6 +185,13 @@ impl Inner {
         &self.ws_url
     }
 
+    pub async fn reconcile_session_usage(
+        &self,
+        session_ids: &[String],
+    ) -> Result<Vec<super::super::store::ReconciledSessionUsage>, String> {
+        self.store.reconcile_session_usage(session_ids).await
+    }
+
     /// Stops every bridge as the app quits, and with each owned one what the
     /// host kept for it: the event loop that would otherwise do that may not
     /// run again. A sign-in a bridge still starting was handed goes too.

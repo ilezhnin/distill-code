@@ -857,6 +857,7 @@ export interface UsageLedgerEntry {
   effort: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
+  cacheTokens?: number | null;
   costUsd: number | null;
   durationMs: number | null;
   finishedAt: number;

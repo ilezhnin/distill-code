@@ -2,9 +2,11 @@ import { useSyncExternalStore } from "react";
 import type { ChatState } from "@/shared/types/chat";
 import { formatLocalDay, parseTimestamp } from "./usageFormatters";
 import type {
+  HostSessionUsageRecord,
   UsageArchivedRecord,
   UsageDailyRecord,
   UsageLedger,
+  UsageProviderSlice,
   UsageSessionRecord,
   UsageSessionSource,
   UsageSummary,
@@ -124,6 +126,18 @@ function emptyDailyRecord(): UsageDailyRecord {
   };
 }
 
+function cloneProviderSlices(
+  byProvider: Record<string, UsageProviderSlice> | undefined,
+): Record<string, UsageProviderSlice> | undefined {
+  if (!byProvider) return undefined;
+  return Object.fromEntries(
+    Object.entries(byProvider).map(([providerId, slice]) => [
+      providerId,
+      { ...slice },
+    ]),
+  );
+}
+
 function cloneLedger(ledger: UsageLedger): UsageLedger {
   return {
     version: USAGE_LEDGER_VERSION,
@@ -132,7 +146,12 @@ function cloneLedger(ledger: UsageLedger): UsageLedger {
     sessions: Object.fromEntries(
       Object.entries(ledger.sessions).map(([id, session]) => [
         id,
-        { ...session },
+        {
+          ...session,
+          ...(session.byProvider
+            ? { byProvider: cloneProviderSlices(session.byProvider) }
+            : {}),
+        },
       ]),
     ),
     daily: Object.fromEntries(
@@ -165,6 +184,15 @@ export function normalizeCostCurrency(value: unknown): string | null {
   return trimmed ? trimmed.toUpperCase() : null;
 }
 
+/**
+ * Currency for comparability checks: unspecified (`null`) and explicit `"USD"`
+ * are the same currency, whereas non-USD units (`"EUR"`, `"CREDITS"`) stay
+ * distinct so they are never mixed into a single dollar figure.
+ */
+export function effectiveCostCurrency(value: unknown): string {
+  return normalizeCostCurrency(value) ?? "USD";
+}
+
 /** A reported effort, or undefined when there is none to record. */
 function normalizeEffort(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -180,6 +208,22 @@ function asNonNegativeInt(value: unknown): number | null {
   return Math.floor(value);
 }
 
+function parseProviderSlice(value: unknown): UsageProviderSlice | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<UsageProviderSlice>;
+  return {
+    modelId: typeof raw.modelId === "string" ? raw.modelId : null,
+    modelName: typeof raw.modelName === "string" ? raw.modelName : null,
+    inputTokens: asNonNegativeInt(raw.inputTokens) ?? 0,
+    outputTokens: asNonNegativeInt(raw.outputTokens) ?? 0,
+    cacheTokens: asNonNegativeInt(raw.cacheTokens) ?? 0,
+    totalTokens: asNonNegativeInt(raw.totalTokens) ?? 0,
+    costUsd: isFiniteNumber(raw.costUsd) ? raw.costUsd : null,
+    costCurrency: normalizeCostCurrency(raw.costCurrency),
+    turns: asNonNegativeInt(raw.turns) ?? 0,
+  };
+}
+
 function parseSessionRecord(value: unknown): UsageSessionRecord | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<UsageSessionRecord>;
@@ -187,6 +231,15 @@ function parseSessionRecord(value: unknown): UsageSessionRecord | null {
   const createdAt = asNonNegativeInt(raw.createdAt) ?? 0;
   const lastActivityAt = asNonNegativeInt(raw.lastActivityAt) ?? createdAt;
   const effort = normalizeEffort(raw.effort);
+  const byProviderEntries: [string, UsageProviderSlice][] = [];
+  if (raw.byProvider && typeof raw.byProvider === "object") {
+    for (const [providerId, slice] of Object.entries(raw.byProvider)) {
+      if (!providerId) continue;
+      const parsedSlice = parseProviderSlice(slice);
+      if (parsedSlice) byProviderEntries.push([providerId, parsedSlice]);
+    }
+  }
+  const reconciledActivityAt = asNonNegativeInt(raw.reconciledActivityAt);
   return {
     providerId: raw.providerId,
     ...(raw.origin === "benchmark" ? { origin: "benchmark" as const } : {}),
@@ -205,6 +258,10 @@ function parseSessionRecord(value: unknown): UsageSessionRecord | null {
     costCurrency: normalizeCostCurrency(raw.costCurrency),
     turns: asNonNegativeInt(raw.turns) ?? 0,
     workedMs: asNonNegativeInt(raw.workedMs) ?? 0,
+    ...(byProviderEntries.length > 0
+      ? { byProvider: Object.fromEntries(byProviderEntries) }
+      : {}),
+    ...(reconciledActivityAt != null ? { reconciledActivityAt } : {}),
   };
 }
 
@@ -247,6 +304,37 @@ function parseArchivedRecord(value: unknown): UsageArchivedRecord | null {
   };
 }
 
+/**
+ * Earlier builds pruned zero-token historical chats into `archived` after 90
+ * days, and later session syncs re-added every one of those chats from
+ * `agent-host.db`. Drop a legacy archived aggregate that carries no token,
+ * turn, cost, or worked-time data once its provider already holds at least
+ * that many zero-token non-benchmark sessions in `sessions`.
+ */
+function filterDuplicateEmptyArchived(
+  sessions: Record<string, UsageSessionRecord>,
+  archivedEntries: [string, UsageArchivedRecord][],
+): [string, UsageArchivedRecord][] {
+  if (archivedEntries.length === 0) return archivedEntries;
+  const zeroTokenSessionsByProvider = new Map<string, number>();
+  for (const session of Object.values(sessions)) {
+    if (session.origin === "benchmark" || session.totalTokens > 0) continue;
+    zeroTokenSessionsByProvider.set(
+      session.providerId,
+      (zeroTokenSessionsByProvider.get(session.providerId) ?? 0) + 1,
+    );
+  }
+  return archivedEntries.filter(([providerId, record]) => {
+    const isEmptyMetadataOnly =
+      record.totalTokens === 0 &&
+      record.turns === 0 &&
+      record.costUsd == null &&
+      record.workedMs === 0;
+    if (!isEmptyMetadataOnly || record.sessions <= 0) return true;
+    return (zeroTokenSessionsByProvider.get(providerId) ?? 0) < record.sessions;
+  });
+}
+
 function parseLedger(raw: unknown): UsageLedger | null {
   if (!raw || typeof raw !== "object") return null;
   const parsed = raw as Partial<UsageLedger> & { version?: number };
@@ -268,13 +356,17 @@ function parseLedger(raw: unknown): UsageLedger | null {
     }
   }
 
-  const archivedEntries: [string, UsageArchivedRecord][] = [];
+  const rawArchivedEntries: [string, UsageArchivedRecord][] = [];
   if (parsed.archived && typeof parsed.archived === "object") {
     for (const [providerId, record] of Object.entries(parsed.archived)) {
       const archivedRecord = parseArchivedRecord(record);
-      if (archivedRecord) archivedEntries.push([providerId, archivedRecord]);
+      if (archivedRecord) rawArchivedEntries.push([providerId, archivedRecord]);
     }
   }
+  const archivedEntries = filterDuplicateEmptyArchived(
+    sessions,
+    rawArchivedEntries,
+  );
 
   return {
     version: USAGE_LEDGER_VERSION,
@@ -479,6 +571,63 @@ function addDailyTokens(
   };
 }
 
+function emptyProviderSlice(
+  modelId: string | null = null,
+  modelName: string | null = null,
+): UsageProviderSlice {
+  return {
+    modelId,
+    modelName,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheTokens: 0,
+    totalTokens: 0,
+    costUsd: null,
+    costCurrency: null,
+    turns: 0,
+  };
+}
+
+function sessionHasRecordedUsage(session: UsageSessionRecord): boolean {
+  return (
+    session.totalTokens > 0 || session.turns > 0 || session.costUsd != null
+  );
+}
+
+function sliceFromSession(session: UsageSessionRecord): UsageProviderSlice {
+  return {
+    modelId: session.modelId,
+    modelName: session.modelName,
+    inputTokens: session.inputTokens,
+    outputTokens: session.outputTokens,
+    cacheTokens: session.cacheTokens,
+    totalTokens: session.totalTokens,
+    costUsd: session.costUsd,
+    costCurrency: session.costCurrency,
+    turns: session.turns,
+  };
+}
+
+function summarizeSliceCosts(byProvider: Record<string, UsageProviderSlice>): {
+  costUsd: number | null;
+  costCurrency: string | null;
+} {
+  let sum = 0;
+  let hasKnown = false;
+  const currencies = new Set<string>();
+  for (const slice of Object.values(byProvider)) {
+    if (slice.costUsd != null) {
+      sum += slice.costUsd;
+      hasKnown = true;
+      currencies.add(effectiveCostCurrency(slice.costCurrency));
+    }
+  }
+  if (!hasKnown || currencies.size > 1) {
+    return { costUsd: null, costCurrency: null };
+  }
+  return { costUsd: sum, costCurrency: [...currencies][0] ?? null };
+}
+
 function sessionFromSource(
   existing: UsageSessionRecord | undefined,
   source: UsageSessionSource,
@@ -491,9 +640,20 @@ function sessionFromSource(
     existing?.lastActivityAt ??
     createdAt;
   const effort = normalizeEffort(source.effort) ?? existing?.effort;
+  const nextProviderId =
+    source.providerId || existing?.providerId || DEFAULT_HARNESS_ID;
+  let byProvider = existing?.byProvider;
+  if (
+    existing &&
+    nextProviderId !== existing.providerId &&
+    sessionHasRecordedUsage(existing) &&
+    !byProvider
+  ) {
+    byProvider = { [existing.providerId]: sliceFromSession(existing) };
+  }
   return {
     ...(existing ?? emptySessionRecord()),
-    providerId: source.providerId || existing?.providerId || DEFAULT_HARNESS_ID,
+    providerId: nextProviderId,
     modelId: source.modelId ?? existing?.modelId ?? null,
     modelName: source.modelName ?? existing?.modelName ?? null,
     ...(effort ? { effort } : {}),
@@ -507,11 +667,38 @@ function sessionFromSource(
       (existing?.started ?? false) ||
       source.started === true ||
       source.messageCount > 0,
+    ...(byProvider ? { byProvider } : {}),
   };
 }
 
 export function getUsageLedger(): UsageLedger {
   return readLedger();
+}
+
+function sameProviderSlices(
+  left: Record<string, UsageProviderSlice> | undefined,
+  right: Record<string, UsageProviderSlice> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((providerId) => {
+    const a = left[providerId];
+    const b = right[providerId];
+    if (!a || !b) return false;
+    return (
+      a.modelId === b.modelId &&
+      a.modelName === b.modelName &&
+      a.inputTokens === b.inputTokens &&
+      a.outputTokens === b.outputTokens &&
+      a.cacheTokens === b.cacheTokens &&
+      a.totalTokens === b.totalTokens &&
+      Object.is(a.costUsd, b.costUsd) &&
+      a.costCurrency === b.costCurrency &&
+      a.turns === b.turns
+    );
+  });
 }
 
 function sameSessionRecord(
@@ -522,7 +709,11 @@ function sameSessionRecord(
   const rightFields = right as unknown as Record<string, unknown>;
   const keys = Object.keys(leftFields);
   if (keys.length !== Object.keys(rightFields).length) return false;
-  return keys.every((key) => Object.is(leftFields[key], rightFields[key]));
+  return keys.every((key) =>
+    key === "byProvider"
+      ? sameProviderSlices(left.byProvider, right.byProvider)
+      : Object.is(leftFields[key], rightFields[key]),
+  );
 }
 
 export function syncUsageSessions(
@@ -554,6 +745,17 @@ export function syncUsageSessions(
     for (const [id, next] of changed) {
       draft.sessions[id] = next;
     }
+    if (draft.archived) {
+      const remaining = filterDuplicateEmptyArchived(
+        draft.sessions,
+        Object.entries(draft.archived),
+      );
+      if (remaining.length === 0) {
+        delete draft.archived;
+      } else if (remaining.length !== Object.keys(draft.archived).length) {
+        draft.archived = Object.fromEntries(remaining);
+      }
+    }
     if (firstEventAt) touchFirstEvent(draft, firstEventAt);
   });
 }
@@ -571,6 +773,31 @@ export function recordSessionTokens(
   });
 }
 
+function applyCostUpdate(
+  currentCost: number | null,
+  currentCurrency: string | null,
+  snapshotCost: number | null,
+  snapshotCurrency: string | null | undefined,
+  add: boolean,
+): { costUsd: number | null; costCurrency: string | null } {
+  const incomingCurrency =
+    snapshotCurrency === undefined
+      ? currentCurrency
+      : normalizeCostCurrency(snapshotCurrency);
+  const effectiveIncoming = effectiveCostCurrency(incomingCurrency);
+  const effectiveCurrent = effectiveCostCurrency(currentCurrency);
+  const mixesCurrencies =
+    currentCost != null && effectiveIncoming !== effectiveCurrent;
+  const costUsd =
+    add && !mixesCurrencies
+      ? (currentCost ?? 0) + (snapshotCost ?? 0)
+      : snapshotCost;
+  const costCurrency = mixesCurrencies
+    ? incomingCurrency
+    : (incomingCurrency ?? currentCurrency);
+  return { costUsd, costCurrency };
+}
+
 function applySessionTokens(
   ledger: UsageLedger,
   sessionId: string,
@@ -581,7 +808,20 @@ function applySessionTokens(
   now = Date.now(),
 ): void {
   const current = ledger.sessions[sessionId] ?? emptySessionRecord();
-  const next = { ...current };
+  const next: UsageSessionRecord = {
+    ...current,
+    ...(current.byProvider
+      ? { byProvider: cloneProviderSlices(current.byProvider) }
+      : {}),
+  };
+  if (
+    meta?.providerId &&
+    meta.providerId !== current.providerId &&
+    sessionHasRecordedUsage(current) &&
+    !next.byProvider
+  ) {
+    next.byProvider = { [current.providerId]: sliceFromSession(current) };
+  }
   if (meta?.providerId) next.providerId = meta.providerId;
   if (meta?.modelId !== undefined) next.modelId = meta.modelId;
   if (meta?.modelName !== undefined) next.modelName = meta.modelName;
@@ -595,6 +835,7 @@ function applySessionTokens(
   const previousOutput = next.outputTokens;
   const previousCache = next.cacheTokens;
   const previousTotal = next.totalTokens;
+  const previousTurns = next.turns;
   // An auto snapshot that reports a turn (turnsDelta) is that turn's usage
   // (ACP PromptResponse.usage), so it always adds. Treating it as a
   // cumulative counter whenever both figures grew kept only the larger
@@ -646,33 +887,67 @@ function applySessionTokens(
     }
   }
 
-  if (snapshot.costUsd !== undefined) {
-    // A bridge that reports credits or EUR must not have its amounts added
-    // to a USD running total: a changed currency replaces the cost instead.
-    const currency =
-      snapshot.costCurrency === undefined
-        ? next.costCurrency
-        : normalizeCostCurrency(snapshot.costCurrency);
-    const mixesCurrencies =
-      next.costUsd != null && currency !== next.costCurrency;
-    next.costUsd =
-      add && !mixesCurrencies
-        ? (next.costUsd ?? 0) + (snapshot.costUsd ?? 0)
-        : snapshot.costUsd;
-    next.costCurrency = currency;
-  }
   if (snapshot.turnsDelta) {
     next.turns += Math.max(0, snapshot.turnsDelta);
+  }
+
+  const deltaInput = Math.max(0, next.inputTokens - previousInput);
+  const deltaOutput = Math.max(0, next.outputTokens - previousOutput);
+  const deltaCache = Math.max(0, next.cacheTokens - previousCache);
+  const deltaTotal = Math.max(0, next.totalTokens - previousTotal);
+  const deltaTurns = Math.max(0, next.turns - previousTurns);
+
+  if (next.byProvider) {
+    const activeSlice =
+      next.byProvider[next.providerId] ??
+      emptyProviderSlice(next.modelId, next.modelName);
+    const updatedSlice: UsageProviderSlice = {
+      ...activeSlice,
+      modelId: next.modelId ?? activeSlice.modelId,
+      modelName: next.modelName ?? activeSlice.modelName,
+      inputTokens: activeSlice.inputTokens + deltaInput,
+      outputTokens: activeSlice.outputTokens + deltaOutput,
+      cacheTokens: activeSlice.cacheTokens + deltaCache,
+      totalTokens: activeSlice.totalTokens + deltaTotal,
+      turns: activeSlice.turns + deltaTurns,
+    };
+    if (snapshot.costUsd !== undefined) {
+      const updatedCost = applyCostUpdate(
+        activeSlice.costUsd,
+        activeSlice.costCurrency,
+        snapshot.costUsd,
+        snapshot.costCurrency,
+        add,
+      );
+      updatedSlice.costUsd = updatedCost.costUsd;
+      updatedSlice.costCurrency = updatedCost.costCurrency;
+    }
+    next.byProvider[next.providerId] = updatedSlice;
+    const combinedCost = summarizeSliceCosts(next.byProvider);
+    next.costUsd = combinedCost.costUsd;
+    next.costCurrency = combinedCost.costCurrency;
+  } else if (snapshot.costUsd !== undefined) {
+    // A bridge that reports credits or EUR must not have its amounts added
+    // to a USD running total: a changed currency replaces the cost instead.
+    const updatedCost = applyCostUpdate(
+      next.costUsd,
+      next.costCurrency,
+      snapshot.costUsd,
+      snapshot.costCurrency,
+      add,
+    );
+    next.costUsd = updatedCost.costUsd;
+    next.costCurrency = updatedCost.costCurrency;
   }
 
   ledger.sessions[sessionId] = next;
   touchFirstEvent(ledger, next.createdAt || now);
 
   addDailyTokens(ledger, formatLocalDay(new Date(now)), {
-    inputTokens: Math.max(0, next.inputTokens - previousInput),
-    outputTokens: Math.max(0, next.outputTokens - previousOutput),
-    cacheTokens: Math.max(0, next.cacheTokens - previousCache),
-    totalTokens: Math.max(0, next.totalTokens - previousTotal),
+    inputTokens: deltaInput,
+    outputTokens: deltaOutput,
+    cacheTokens: deltaCache,
+    totalTokens: deltaTotal,
     providerId: next.providerId,
   });
 }
@@ -684,6 +959,7 @@ export type BenchmarkUsageRecord = {
   effort: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
+  cacheTokens?: number | null;
   costUsd: number | null;
   durationMs: number | null;
   finishedAt: number;
@@ -704,16 +980,20 @@ export function projectBenchmarkUsageBatch(
     const current = (draft ?? ledger).sessions[record.sessionId];
     const input = record.inputTokens ?? current?.inputTokens;
     const output = record.outputTokens ?? current?.outputTokens;
+    const cache = record.cacheTokens ?? current?.cacheTokens;
     const workedMs = record.durationMs ?? current?.workedMs ?? 0;
     if (
       current?.origin === "benchmark" &&
       current.inputTokens === (input ?? 0) &&
       current.outputTokens === (output ?? 0) &&
+      current.cacheTokens === (cache ?? 0) &&
       current.costUsd === record.costUsd &&
       current.workedMs === workedMs
     )
       continue;
     draft ??= draftLedger(ledger);
+    const hasTokens =
+      input !== undefined || output !== undefined || cache !== undefined;
     applySessionTokens(
       draft,
       record.sessionId,
@@ -721,8 +1001,9 @@ export function projectBenchmarkUsageBatch(
         mode: "replace",
         inputTokens: input,
         outputTokens: output,
-        ...(input !== undefined && output !== undefined
-          ? { totalTokens: input + output }
+        cacheTokens: cache,
+        ...(hasTokens
+          ? { totalTokens: (input ?? 0) + (output ?? 0) + (cache ?? 0) }
           : {}),
         costUsd: record.costUsd,
         costCurrency: "USD",
@@ -744,6 +1025,125 @@ export function projectBenchmarkUsageBatch(
   if (draft) writeLedger(draft);
 }
 
+/**
+ * Reconcile persisted `agent-host.db` usage into the ledger for sessions that
+ * ran without a subscribed renderer window or carried a Claude cost across a
+ * provider switch.
+ */
+export function reconcileHostSessionUsage(
+  records: readonly HostSessionUsageRecord[],
+): void {
+  if (records.length === 0) return;
+  const ledger = getUsageLedger();
+  let draft: UsageLedger | undefined;
+
+  for (const record of records) {
+    const current = (draft ?? ledger).sessions[record.sessionId];
+    if (!current || current.origin === "benchmark") continue;
+
+    let session = current;
+
+    const mu = record.messageUsage;
+    if (mu && mu.turns > 0) {
+      const muTotal = mu.inputTokens + mu.outputTokens + mu.cacheTokens;
+      if (muTotal > session.totalTokens || mu.turns > session.turns) {
+        draft ??= draftLedger(ledger);
+        const eventTime =
+          mu.lastEventAt ?? (session.lastActivityAt || Date.now());
+        applySessionTokens(
+          draft,
+          record.sessionId,
+          {
+            mode: "replace",
+            inputTokens: mu.inputTokens,
+            outputTokens: mu.outputTokens,
+            cacheTokens: mu.cacheTokens,
+            totalTokens: muTotal,
+          },
+          { providerId: session.providerId },
+          eventTime,
+        );
+        const updated = draft.sessions[record.sessionId];
+        draft.sessions[record.sessionId] = {
+          ...updated,
+          turns: Math.max(updated.turns, mu.turns),
+          workedMs:
+            updated.workedMs > 0 ? updated.workedMs : Math.max(0, mu.elapsedMs),
+        };
+        session = draft.sessions[record.sessionId];
+      }
+    }
+
+    const latestCost = record.latestCost;
+    if (
+      latestCost &&
+      isFiniteNumber(latestCost.amount) &&
+      latestCost.amount >= 0
+    ) {
+      const currency = normalizeCostCurrency(latestCost.currency) ?? "USD";
+      if (
+        latestCost.providerId &&
+        latestCost.providerId !== session.providerId &&
+        !session.byProvider
+      ) {
+        draft ??= draftLedger(ledger);
+        const target = draft.sessions[record.sessionId];
+        const currentSlice: UsageProviderSlice = {
+          ...sliceFromSession(target),
+          costUsd: null,
+          costCurrency: null,
+        };
+        const costSlice: UsageProviderSlice = {
+          ...emptyProviderSlice(),
+          costUsd: latestCost.amount,
+          costCurrency: currency,
+        };
+        draft.sessions[record.sessionId] = {
+          ...target,
+          costUsd: latestCost.amount,
+          costCurrency: currency,
+          byProvider: {
+            [target.providerId]: currentSlice,
+            [latestCost.providerId]: costSlice,
+          },
+        };
+        session = draft.sessions[record.sessionId];
+      } else if (session.costUsd == null && latestCost.amount > 0) {
+        draft ??= draftLedger(ledger);
+        const target = draft.sessions[record.sessionId];
+        const costProviderId = latestCost.providerId ?? target.providerId;
+        const nextByProvider = target.byProvider
+          ? {
+              ...target.byProvider,
+              [costProviderId]: {
+                ...(target.byProvider[costProviderId] ?? emptyProviderSlice()),
+                costUsd: latestCost.amount,
+                costCurrency: currency,
+              },
+            }
+          : undefined;
+        draft.sessions[record.sessionId] = {
+          ...target,
+          costUsd: latestCost.amount,
+          costCurrency: currency,
+          ...(nextByProvider ? { byProvider: nextByProvider } : {}),
+        };
+        session = draft.sessions[record.sessionId];
+      }
+    }
+
+    if (session.reconciledActivityAt !== session.lastActivityAt) {
+      draft ??= draftLedger(ledger);
+      draft.sessions[record.sessionId] = {
+        ...draft.sessions[record.sessionId],
+        reconciledActivityAt: session.lastActivityAt,
+      };
+    }
+  }
+
+  if (draft) writeLedger(draft);
+}
+
 export function addSessionWorkedMs(
   sessionId: string,
   ms: number,
@@ -762,6 +1162,20 @@ export function addSessionWorkedMs(
     ledger.sessions[sessionId] = next;
     touchFirstEvent(ledger, next.createdAt);
   });
+}
+
+/**
+ * Records a turn's reported `elapsedMs` only when no live work timer is
+ * already timing this session via `noteSessionWorkState`, preventing live UI
+ * turns from being counted twice.
+ */
+export function recordTurnElapsedMs(
+  sessionId: string,
+  ms: number,
+  now = Date.now(),
+): void {
+  if (ms <= 0 || workStartedAtBySession.has(sessionId)) return;
+  addSessionWorkedMs(sessionId, ms, now);
 }
 
 export function noteSessionWorkState(
@@ -815,13 +1229,14 @@ export function noteConductorRunStatus(
 }
 
 export function buildUsageSummary(
-  extraAgentIds: ReadonlySet<string> = new Set(),
+  workerAgentIds: ReadonlySet<string> = new Set(),
   now = Date.now(),
 ): UsageSummary {
   const ledger = readLedger();
   const startedIds = new Set<string>();
   let chatsStarted = 0;
   let workedMs = getInProgressWorkMs(now);
+  let earliestTrackedAt: number | null = null;
 
   for (const [id, session] of Object.entries(ledger.sessions)) {
     if (
@@ -830,11 +1245,25 @@ export function buildUsageSummary(
       session.totalTokens > 0
     ) {
       startedIds.add(id);
-      chatsStarted += 1;
+      if (session.origin !== "benchmark" && !workerAgentIds.has(id)) {
+        chatsStarted += 1;
+      }
     }
     workedMs += session.workedMs;
+    if (
+      session.totalTokens > 0 ||
+      session.turns > 0 ||
+      session.workedMs > 0 ||
+      session.costUsd != null
+    ) {
+      const ts =
+        session.createdAt > 0 ? session.createdAt : session.lastActivityAt;
+      if (ts > 0 && (earliestTrackedAt == null || ts < earliestTrackedAt)) {
+        earliestTrackedAt = ts;
+      }
+    }
   }
-  for (const id of extraAgentIds) {
+  for (const id of workerAgentIds) {
     startedIds.add(id);
   }
 
@@ -851,7 +1280,7 @@ export function buildUsageSummary(
     agentsSpawned: startedIds.size + archivedChatsStarted,
     chatsStarted,
     workedMs,
-    firstEventAt: ledger.firstEventAt,
+    firstEventAt: earliestTrackedAt ?? ledger.firstEventAt,
   };
 }
 

@@ -104,6 +104,8 @@ export interface WaveTelemetrySummary {
   /** Absent, not zero, when nothing in the window had a priced provider. */
   totalCostUsd: number | null;
   meanCostPerWaveUsd: number | null;
+  /** True when some waves or steps with tokens had no price, so totalCostUsd undercounts. */
+  hasPartialCost: boolean;
   daily: WaveTelemetryDailyPoint[];
 }
 
@@ -236,6 +238,16 @@ export function buildWaveTelemetrySummary(
   const settledTurns = counters.planlessTurns + counters.admittedWaves;
   const plansSeen = counters.admittedWaves + counters.rejectedPlans;
 
+  const hasPartialCost =
+    priced.length > 0 &&
+    records.some(
+      (record) =>
+        ((record.totalTokens ?? 0) > 0 && record.costUsd === undefined) ||
+        record.steps.some(
+          (step) => (step.totalTokens ?? 0) > 0 && step.costUsd === undefined,
+        ),
+    );
+
   return {
     window,
     capped: state.records.length >= MAX_WAVE_TELEMETRY_RECORDS,
@@ -283,6 +295,7 @@ export function buildWaveTelemetrySummary(
     totalCostUsd:
       priced.length > 0 ? priced.reduce((sum, value) => sum + value, 0) : null,
     meanCostPerWaveUsd: mean(priced),
+    hasPartialCost,
     daily: dailyPoints(records),
   };
 }

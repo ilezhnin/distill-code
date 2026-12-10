@@ -16,8 +16,12 @@ import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore
 import { useAgentProviderStatus } from "@/features/providers/hooks/useAgentProviderStatus";
 import {
   buildUsageSummary,
+  getUsageLedger,
+  reconcileHostSessionUsage,
   useUsageLedger,
 } from "@/features/stats/lib/usageLedger";
+import type { HostSessionUsageRecord } from "@/features/stats/lib/usageTypes";
+import { isDesktopRuntime } from "@/shared/api/flockStore";
 import { formatWorkedDuration } from "@/features/stats/lib/usageFormatters";
 import { providerDisplayName } from "@/features/stats/lib/usageProvider";
 import {
@@ -41,6 +45,75 @@ import { UsageOverviewPane } from "./stats/UsageOverviewPane";
 import { WaveTelemetryPane } from "./stats/WaveTelemetryPane";
 
 const SESSION_PAGE_LOAD_LIMIT = 30;
+const RECONCILE_BATCH_SIZE = 100;
+let activeReconcile: Promise<void> | null = null;
+
+async function reconcileMissedHostUsage(): Promise<void> {
+  if (!isDesktopRuntime()) return;
+  if (activeReconcile) return activeReconcile;
+  activeReconcile = (async () => {
+    const ledger = getUsageLedger();
+    let earliestTrackedAt: number | null = null;
+    for (const session of Object.values(ledger.sessions)) {
+      if (
+        session.totalTokens > 0 ||
+        session.turns > 0 ||
+        session.workedMs > 0 ||
+        session.costUsd != null
+      ) {
+        const ts =
+          session.createdAt > 0 ? session.createdAt : session.lastActivityAt;
+        if (ts > 0 && (earliestTrackedAt == null || ts < earliestTrackedAt)) {
+          earliestTrackedAt = ts;
+        }
+      }
+    }
+    const trackingFloor = earliestTrackedAt ?? 0;
+    const candidateIds: string[] = [];
+    for (const [id, session] of Object.entries(ledger.sessions)) {
+      if (session.origin === "benchmark") continue;
+      if (session.reconciledActivityAt === session.lastActivityAt) continue;
+      const needsTokens =
+        session.messageCount > 0 &&
+        session.totalTokens === 0 &&
+        session.lastActivityAt >= trackingFloor;
+      const needsClaudeCost =
+        session.providerId === "claude-acp" &&
+        session.messageCount > 0 &&
+        session.costUsd == null &&
+        session.lastActivityAt >= trackingFloor;
+      const needsCostAttributionCheck =
+        session.providerId !== "claude-acp" &&
+        session.costUsd != null &&
+        session.costUsd > 0 &&
+        !session.byProvider;
+      if (needsTokens || needsClaudeCost || needsCostAttributionCheck) {
+        candidateIds.push(id);
+      }
+    }
+    if (candidateIds.length === 0) return;
+    const { invoke } = await import("@tauri-apps/api/core");
+    for (
+      let offset = 0;
+      offset < candidateIds.length;
+      offset += RECONCILE_BATCH_SIZE
+    ) {
+      const batch = candidateIds.slice(offset, offset + RECONCILE_BATCH_SIZE);
+      const reconciled = await invoke<HostSessionUsageRecord[]>(
+        "agent_host_reconcile_session_usage",
+        { sessionIds: batch },
+      );
+      reconcileHostSessionUsage(reconciled);
+    }
+  })()
+    .catch((error) => {
+      console.warn("Failed to reconcile host session usage:", error);
+    })
+    .finally(() => {
+      activeReconcile = null;
+    });
+  return activeReconcile;
+}
 
 async function refreshUsageSources(): Promise<void> {
   const sessionStore = useChatSessionStore.getState();
@@ -62,6 +135,7 @@ async function refreshUsageSources(): Promise<void> {
       recordLiveTokenState(sessionId, runtime.tokenState);
     }
   }
+  await reconcileMissedHostUsage();
 }
 
 export function StatsSettings() {
@@ -87,17 +161,17 @@ export function StatsSettings() {
     syncConductorNodesIntoUsageLedger(Object.values(conductorNodes));
   }, [conductorNodes]);
 
-  const extraAgentIds = useMemo(() => {
+  const workerAgentIds = useMemo(() => {
     const ids = new Set<string>();
     for (const node of Object.values(conductorNodes)) {
-      if (node.role === "worker" || node.role === "orchestrator") {
+      if (node.role === "worker") {
         ids.add(node.sessionId);
       }
     }
     return ids;
   }, [conductorNodes]);
 
-  const summary = buildUsageSummary(extraAgentIds);
+  const summary = buildUsageSummary(workerAgentIds);
 
   const enabledProviderIds = useMemo(() => [...readyAgentIds], [readyAgentIds]);
 
@@ -105,6 +179,11 @@ export function StatsSettings() {
     const ids = new Set<string>(enabledProviderIds);
     for (const session of Object.values(ledger.sessions)) {
       ids.add(session.providerId);
+      if (session.byProvider) {
+        for (const sliceProviderId of Object.keys(session.byProvider)) {
+          ids.add(sliceProviderId);
+        }
+      }
     }
     return [...ids].sort((left, right) =>
       providerDisplayName(left).localeCompare(providerDisplayName(right)),

@@ -745,16 +745,29 @@ impl Inner {
         if input == 0 && output == 0 && cache_read == 0 && cache_write == 0 {
             return false;
         }
+        let model_calls = read("modelCalls");
+        // For multi-call Grok turns (build / sub-agent modes), `apiDurationMs`
+        // sums concurrent internal model calls and can exceed wall-clock turn
+        // time by 20x. Prefer the turn's wall-clock `elapsed_ms` when present,
+        // and omit `elapsedMs` rather than reporting summed call time.
+        let elapsed_ms = if model_calls > 1 {
+            params.pointer("/update/elapsed_ms").and_then(Value::as_u64)
+        } else {
+            Some(read("apiDurationMs"))
+        };
         let raw = usage.clone();
+        let mut normalized_usage = json!({
+            "inputTokens": input.saturating_sub(cache_read + cache_write),
+            "outputTokens": output,
+            "cacheReadTokens": cache_read,
+            "cacheWriteTokens": cache_write,
+        });
+        if let Some(ms) = elapsed_ms {
+            normalized_usage["elapsedMs"] = json!(ms);
+        }
         params["update"] = json!({
             "sessionUpdate": "message_usage",
-            "usage": {
-                "inputTokens": input.saturating_sub(cache_read + cache_write),
-                "outputTokens": output,
-                "cacheReadTokens": cache_read,
-                "cacheWriteTokens": cache_write,
-                "elapsedMs": read("apiDurationMs"),
-            },
+            "usage": normalized_usage,
             "_meta": { "xaiTurnUsage": raw },
         });
         true

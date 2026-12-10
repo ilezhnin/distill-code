@@ -169,6 +169,33 @@ pub struct HistoryPage {
     pub high_water_event_id: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconciledMessageUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_tokens: u64,
+    pub turns: u64,
+    pub elapsed_ms: u64,
+    pub last_event_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconciledSessionCost {
+    pub amount: f64,
+    pub currency: Option<String>,
+    pub provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconciledSessionUsage {
+    pub session_id: String,
+    pub message_usage: Option<ReconciledMessageUsage>,
+    pub latest_cost: Option<ReconciledSessionCost>,
+}
+
 /// What rewriting a message's text did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageRewrite {
@@ -1246,6 +1273,138 @@ impl SessionStore {
             }
         }
         Ok(used.map(|used| ContextUsage { used, size }))
+    }
+
+    /// Reconciles persisted `message_usage` deltas and latest `usage_update`
+    /// cost for a bounded batch of sessions using the `(session_id, id)` index.
+    /// Used by Stats & Usage to recover turns that completed while no renderer
+    /// window was subscribed and to attribute Claude-sourced costs after a
+    /// provider switch.
+    pub async fn reconcile_session_usage(
+        &self,
+        session_ids: &[String],
+    ) -> Result<Vec<ReconciledSessionUsage>, String> {
+        const MAX_RECONCILE_SESSIONS: usize = 200;
+        let mut results = Vec::with_capacity(session_ids.len().min(MAX_RECONCILE_SESSIONS));
+        for session_id in session_ids.iter().take(MAX_RECONCILE_SESSIONS) {
+            let rows = sqlx::query(
+                "SELECT created_at, payload_json FROM session_events \
+                 WHERE session_id = ? \
+                 AND (instr(payload_json, 'message_usage') > 0 \
+                      OR instr(payload_json, 'usage_update') > 0) \
+                 ORDER BY id ASC",
+            )
+            .bind(session_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| db_error("failed to reconcile session usage", error))?;
+
+            let mut input_tokens: u64 = 0;
+            let mut output_tokens: u64 = 0;
+            let mut cache_tokens: u64 = 0;
+            let mut turns: u64 = 0;
+            let mut elapsed_ms: u64 = 0;
+            let mut last_event_at: Option<i64> = None;
+            let mut latest_cost: Option<ReconciledSessionCost> = None;
+
+            for row in rows {
+                let created_at: String = row.get("created_at");
+                let payload_json: String = row.get("payload_json");
+                let Ok(payload) = serde_json::from_str::<Value>(&payload_json) else {
+                    continue;
+                };
+                let Some(update) = payload.get("update") else {
+                    continue;
+                };
+                match update.get("sessionUpdate").and_then(Value::as_str) {
+                    Some("message_usage") => {
+                        let Some(usage) = update.get("usage") else {
+                            continue;
+                        };
+                        let read_u64 = |key: &str| {
+                            usage
+                                .get(key)
+                                .and_then(Value::as_u64)
+                                .or_else(|| {
+                                    usage
+                                        .get(key)
+                                        .and_then(Value::as_f64)
+                                        .filter(|v| v.is_finite() && *v >= 0.0)
+                                        .map(|v| v as u64)
+                                })
+                                .unwrap_or(0)
+                        };
+                        let in_tok = read_u64("inputTokens");
+                        let out_tok = read_u64("outputTokens");
+                        let cache_tok = read_u64("cacheReadTokens")
+                            .saturating_add(read_u64("cacheWriteTokens"));
+                        let raw_elapsed = read_u64("elapsedMs");
+                        let multi_call_xai = update
+                            .pointer("/_meta/xaiTurnUsage/modelCalls")
+                            .and_then(Value::as_u64)
+                            .is_some_and(|calls| calls > 1);
+                        let turn_elapsed = if multi_call_xai { 0 } else { raw_elapsed };
+                        if in_tok > 0 || out_tok > 0 || cache_tok > 0 || turn_elapsed > 0 {
+                            input_tokens = input_tokens.saturating_add(in_tok);
+                            output_tokens = output_tokens.saturating_add(out_tok);
+                            cache_tokens = cache_tokens.saturating_add(cache_tok);
+                            turns = turns.saturating_add(1);
+                            elapsed_ms = elapsed_ms.saturating_add(turn_elapsed);
+                            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&created_at) {
+                                let ts = dt.timestamp_millis();
+                                last_event_at = Some(last_event_at.map_or(ts, |prev| prev.max(ts)));
+                            }
+                        }
+                    }
+                    Some("usage_update") => {
+                        let cost_val = update
+                            .pointer("/cost/amount")
+                            .and_then(Value::as_f64)
+                            .or_else(|| update.get("accumulatedCost").and_then(Value::as_f64))
+                            .or_else(|| {
+                                update
+                                    .pointer("/_meta/distill/accumulatedCost")
+                                    .and_then(Value::as_f64)
+                            })
+                            .filter(|v| v.is_finite() && *v >= 0.0);
+                        if let Some(amount) = cost_val {
+                            let currency = update
+                                .pointer("/cost/currency")
+                                .and_then(Value::as_str)
+                                .map(|c| c.trim().to_ascii_uppercase())
+                                .filter(|c| !c.is_empty());
+                            let meta = update.get("_meta").and_then(Value::as_object);
+                            let provider_id = meta
+                                .is_some_and(|m| {
+                                    m.contains_key("_claude/model")
+                                        || m.contains_key("_claude/origin")
+                                })
+                                .then(|| "claude-acp".to_string());
+                            latest_cost = Some(ReconciledSessionCost {
+                                amount,
+                                currency,
+                                provider_id,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            results.push(ReconciledSessionUsage {
+                session_id: session_id.clone(),
+                message_usage: (turns > 0).then_some(ReconciledMessageUsage {
+                    input_tokens,
+                    output_tokens,
+                    cache_tokens,
+                    turns,
+                    elapsed_ms,
+                    last_event_at,
+                }),
+                latest_cost,
+            });
+        }
+        Ok(results)
     }
 
     pub async fn request_execution_cancel(&self, key: &str) -> Result<(), String> {
@@ -4341,6 +4500,104 @@ mod tests {
             })
         );
         assert_eq!(store.latest_context_usage("missing").await.unwrap(), None);
+        dir.close().await;
+    }
+
+    #[tokio::test]
+    async fn reconcile_session_usage_sums_message_usage_and_attributes_claude_cost() {
+        let dir = crate::test_support::TempRoot::new();
+        let store = SessionStore::open(&dir.path().join("host.db"))
+            .await
+            .unwrap();
+        dir.register(&store.pool);
+        store.insert_session(&record("grok")).await.unwrap();
+        store.insert_session(&record("switched")).await.unwrap();
+        store.insert_session(&record("empty")).await.unwrap();
+
+        store
+            .append_events(
+                "grok",
+                &[
+                    json!({
+                        "sessionId": "grok",
+                        "update": {
+                            "sessionUpdate": "message_usage",
+                            "usage": {
+                                "inputTokens": 1000,
+                                "outputTokens": 200,
+                                "cacheReadTokens": 5000,
+                                "cacheWriteTokens": 100,
+                                "elapsedMs": 74_000_000u64
+                            },
+                            "_meta": { "xaiTurnUsage": { "modelCalls": 100 } }
+                        }
+                    }),
+                    json!({
+                        "sessionId": "grok",
+                        "update": {
+                            "sessionUpdate": "message_usage",
+                            "usage": {
+                                "inputTokens": 300,
+                                "outputTokens": 50,
+                                "cacheReadTokens": 400,
+                                "cacheWriteTokens": 0,
+                                "elapsedMs": 1500
+                            },
+                            "_meta": { "xaiTurnUsage": { "modelCalls": 1 } }
+                        }
+                    }),
+                ],
+            )
+            .await
+            .unwrap();
+
+        store
+            .append_events(
+                "switched",
+                &[json!({
+                    "sessionId": "switched",
+                    "update": {
+                        "sessionUpdate": "usage_update",
+                        "used": 1000,
+                        "size": 200000,
+                        "cost": { "amount": 9.5, "currency": "usd" },
+                        "_meta": { "_claude/model": "claude-opus-5" }
+                    }
+                })],
+            )
+            .await
+            .unwrap();
+
+        let reconciled = store
+            .reconcile_session_usage(&[
+                "grok".to_string(),
+                "switched".to_string(),
+                "empty".to_string(),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(reconciled.len(), 3);
+        let grok_usage = reconciled[0].message_usage.as_ref().unwrap();
+        assert_eq!(grok_usage.input_tokens, 1300);
+        assert_eq!(grok_usage.output_tokens, 250);
+        assert_eq!(grok_usage.cache_tokens, 5500);
+        assert_eq!(grok_usage.turns, 2);
+        assert_eq!(grok_usage.elapsed_ms, 1500);
+        assert!(grok_usage.last_event_at.is_some());
+        assert_eq!(reconciled[0].latest_cost, None);
+
+        assert_eq!(reconciled[1].message_usage, None);
+        assert_eq!(
+            reconciled[1].latest_cost,
+            Some(ReconciledSessionCost {
+                amount: 9.5,
+                currency: Some("USD".to_string()),
+                provider_id: Some("claude-acp".to_string()),
+            })
+        );
+
+        assert_eq!(reconciled[2].message_usage, None);
+        assert_eq!(reconciled[2].latest_cost, None);
         dir.close().await;
     }
 

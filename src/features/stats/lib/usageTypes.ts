@@ -4,6 +4,35 @@ export const USAGE_LEDGER_VERSION = 1;
 
 export type UsageIntensity = 0 | 1 | 2 | 3 | 4;
 
+export interface UsageProviderSlice {
+  modelId: string | null;
+  modelName: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  totalTokens: number;
+  costUsd: number | null;
+  costCurrency: string | null;
+  turns: number;
+}
+
+export interface HostSessionUsageRecord {
+  sessionId: string;
+  messageUsage: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheTokens: number;
+    turns: number;
+    elapsedMs: number;
+    lastEventAt: number | null;
+  } | null;
+  latestCost: {
+    amount: number;
+    currency: string | null;
+    providerId: string | null;
+  } | null;
+}
+
 export interface UsageSessionRecord {
   origin?: "benchmark";
   providerId: string;
@@ -35,6 +64,13 @@ export interface UsageSessionRecord {
   costCurrency: string | null;
   turns: number;
   workedMs: number;
+  /**
+   * Per-provider breakdown populated once a session switches providers so
+   * prior tokens, turns and cost stay attributed to the provider that ran them.
+   */
+  byProvider?: Record<string, UsageProviderSlice>;
+  /** Last `lastActivityAt` reconciled against `agent-host.db`. */
+  reconciledActivityAt?: number;
 }
 
 export interface UsageDailyRecord {

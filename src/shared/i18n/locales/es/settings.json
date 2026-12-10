@@ -436,6 +436,7 @@
       "concurrentRefusals": "Segundos planes rechazados",
       "concurrentRefusalsHint": "Planes válidos rechazados porque ya había una ola en curso.",
       "cost": "Coste de las olas",
+      "costPartial": "Coste parcial: algunas olas o pasos se ejecutaron en proveedores sin precio.",
       "costPerWave": "{{value}} por ola",
       "costUnpriced": "Ninguna ola de este periodo se ejecutó en un proveedor con precio.",
       "daily": "Por día",
