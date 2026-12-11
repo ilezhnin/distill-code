@@ -1,4 +1,4 @@
-// The Z.ai benchmark policy for OpenCode 1.18.35, loaded as a plugin from
+// The Z.ai benchmark policy for OpenCode 1.19.6, loaded as a plugin from
 // OPENCODE_CONFIG_CONTENT with the profile's prompt as its option. OpenCode
 // appends its environment block, instructions and skill list to an agent's
 // prompt; the profile's own requests carry that prompt alone. Requests of

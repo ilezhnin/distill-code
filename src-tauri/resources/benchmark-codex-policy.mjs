@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 
 // The `codex.runtime.files.entrypoint` pin of benchmark-native-policies.json.
 const pinned =
-  "733b7521c2a437a34ed016d45a6f46bebff2bac123a172467574ee827db98b99";
+  "25157a0c2f47ed021c23c53031d8ad9168c469ffa8ca150921ec51e6f0387ced";
 const entrypoint = join(dirname(process.argv[1]), "index.js");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 if (digest(readFileSync(entrypoint)) !== pinned) {
@@ -71,18 +71,17 @@ globalThis[Symbol.for("distill.codexToolCall")] = (params) => {
 const controls = [
   {
     name: "startup",
-    anchor:
-      "spawn(process.execPath, [bundledCodexPath, ...appServerStartupArgs], { env: spawnEnv })",
+    anchor: "spawn(process.execPath, [bundledCodexPath, ...args], { env })",
     replacement:
-      'spawn(process.execPath, [bundledCodexPath, ...appServerStartupArgs, ...globalThis[Symbol.for("distill.codexStartupArgs")]], { env: spawnEnv })',
+      'spawn(process.execPath, [bundledCodexPath, ...args, ...globalThis[Symbol.for("distill.codexStartupArgs")]], { env })',
     count: 1,
   },
   {
-    // The first completed turn otherwise starts a title thread on another
+    // The first user message otherwise starts a title thread on another
     // model, outside the turn's usage.
     name: "title",
-    anchor: "  onTurnCompleted(userPromptText) {",
-    replacement: "  onTurnCompleted(userPromptText) {\n    return;",
+    anchor: "  onUserMessage(userPromptText) {",
+    replacement: "  onUserMessage(userPromptText) {\n    return;",
     count: 1,
   },
   {

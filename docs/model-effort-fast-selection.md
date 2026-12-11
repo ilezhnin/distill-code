@@ -296,6 +296,49 @@ turns `incremental_tools` off.
 Upstream changes: [Claude ACP 0.104.1](https://github.com/agentclientprotocol/claude-agent-acp/releases/tag/v0.104.1),
 [Codex ACP 2.6.0](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.6.0).
 
+## Harness pins: 2026-12-11
+
+The managed pins moved to Claude ACP **0.117.1** (Claude Agent SDK
+**0.3.341**) and Codex ACP **2.14.0** with `@openai/codex` overridden to
+**0.177.1** in `acp-tools.lock.json` (`2.14.0` shipped against `^0.176.0`;
+OpenAI's **GPT-6.3 Astra** requires Codex CLI `>= 0.177.0`). External pins in
+the benchmark sandbox moved to OpenCode **1.19.6** (final v1 release; v2
+`@opencode/cli` dropped `experimental.chat.system.transform` and
+`OPENCODE_DISABLE_DEFAULT_PLUGINS`) and Antigravity CLI **1.5.29**. Grok stays
+pinned at **1.0.40** because `1.0.106` treats `GROK_MODELS_BASE_URL` and
+`GROK_MODELS_LIST_URL` as API-key-only custom endpoints and refuses OIDC
+session tokens when `GROK_CLI_CHAT_PROXY_BASE_URL` is closed.
+
+- **Fast mode moved to ACP `category: "speed"` and gained neighbours.**
+  `claude-agent-acp` 0.117.1 emits `fast` under `category: "speed"` and also
+  exposes `ultracode` under `category: "model_config"` (`on`/`off`).
+  `codex-acp` 2.14.0 emits both `fast-mode` and `ultrafast-mode` under
+  `category: "speed"`. Both `router/inventory.rs` (`is_fast_option`) and
+  `acpSessionConfigSnapshots.ts` (`readFastModeOption`) match `fast` and
+  `fast-mode` directly, keep the legacy `model_config` on/off fallback while
+  excluding `ultracode`, and never match `ultrafast-mode`.
+- **Codex ACP 2.14.0 adds `persistent` effort on GPT-6.3 Astra** (ranked
+  above `ultra` in `effortOrder.ts` and accented in
+  `effectiveReasoningEffort.ts`) and bundles `@agentclientprotocol/sdk`
+  2.14.0, so `bridge.rs` applies the 32 MiB `ndJsonStream` message limit to
+  both `claude-acp` and `codex-acp`. Because `persistent` injects
+  `<persistent_mode>` instructions, adds a `clock` tool namespace and sends
+  `reasoning.effort: "disabled"` on the wire, `benchmark-native-policies.json`
+  excludes it alongside `ultra` for benchmark runs.
+- **Claude autonomous prompt suggestions are off.** `claude-agent-acp`
+  0.109.0+ enables next-prompt prediction for AIR clients; Flock sets
+  `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` and
+  `_meta.claudeCode.options.promptSuggestions: false` across interactive and
+  benchmark sessions.
+- **Benchmark lane:** `benchmark-claude-policy.mjs`,
+  `benchmark-codex-policy.mjs`, `benchmark-repository-codex.mjs`,
+  `benchmark-native-policies.json`, `runtime-sources.json`, and
+  `runtime-pins.json` moved to these builds, and loopback policy probes pass
+  for Claude 0.117.1, Codex 2.14.0 + 0.177.1, and OpenCode 1.19.6.
+
+Upstream changes: [Claude ACP 0.117.1](https://github.com/agentclientprotocol/claude-agent-acp/releases/tag/v0.117.1),
+[Codex ACP 2.14.0](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.14.0).
+
 ## Legacy folded ids
 
 Folded ids are still read, never written:

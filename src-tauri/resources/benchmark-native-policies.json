@@ -3,14 +3,14 @@
   "codex": {
     "revision": "distill-native-text-codex-v1",
     "runtime": {
-      "label": "codex-acp:2.6.0:cli:0.166.0",
+      "label": "codex-acp:2.14.0:cli:0.177.1",
       "files": {
-        "entrypoint": "733b7521c2a437a34ed016d45a6f46bebff2bac123a172467574ee827db98b99",
-        "nativeCli": "9d563ee4e0441ff9d59d612013e0460ddf8e5709735c2d9f6b98b7ef8ca4eb42"
+        "entrypoint": "25157a0c2f47ed021c23c53031d8ad9168c469ffa8ca150921ec51e6f0387ced",
+        "nativeCli": "ab1015a9ca50a0cb7cbc97a80b7d4f8f91472a5f9d66c44db25eb357b9d56f50"
       }
     },
     "permissionMode": "read-only",
-    "excludedEfforts": ["ultra"],
+    "excludedEfforts": ["ultra", "persistent"],
     "env": {
       "INITIAL_AGENT_MODE": "read-only",
       "CODEX_ACP_PROMPT_SUGGESTIONS": "false"
@@ -76,16 +76,16 @@
       "apply_patch_tool_type": null
     },
     "verified": {
-      "date": "2026-11-10",
+      "date": "2026-12-11",
       "runtime": {
-        "label": "codex-acp:2.6.0:cli:0.166.0",
+        "label": "codex-acp:2.14.0:cli:0.177.1",
         "files": {
-          "entrypoint": "733b7521c2a437a34ed016d45a6f46bebff2bac123a172467574ee827db98b99",
-          "nativeCli": "9d563ee4e0441ff9d59d612013e0460ddf8e5709735c2d9f6b98b7ef8ca4eb42"
+          "entrypoint": "25157a0c2f47ed021c23c53031d8ad9168c469ffa8ca150921ec51e6f0387ced",
+          "nativeCli": "ab1015a9ca50a0cb7cbc97a80b7d4f8f91472a5f9d66c44db25eb357b9d56f50"
         }
       },
-      "policy": "480c25bddd4a3d87b8cbc623a22b7dd8c0da63483aebc9365c8cf366e7fdd579",
-      "adapter": "eacf1ed89935739914433ef02d7543b024ac53d780d3fdf474f51b217eca868e"
+      "policy": "2f429b4a50ec9182c8b0efb81258de76b51b13f9fa7adba225f918ca91635638",
+      "adapter": "0985f4baf30c8c57ad4e531d48404751c6d948af2b34296191969f7dd3949be4"
     }
   },
   "grok": {
@@ -226,9 +226,9 @@
   "zai": {
     "revision": "distill-native-text-zai-v1",
     "runtime": {
-      "label": "opencode:1.18.35",
+      "label": "opencode:1.19.6",
       "files": {
-        "executable": "83567c13cc5e361ded7e48351cb024cd4503285960d82c30fc585194da46d757"
+        "executable": "9a735720499bfaed8fc62db6f45123aebff929f33af885038068e8068da51cf5"
       }
     },
     "permissionMode": "distill-benchmark",
@@ -321,15 +321,15 @@
       }
     },
     "verified": {
-      "date": "2026-12-02",
+      "date": "2026-12-11",
       "runtime": {
-        "label": "opencode:1.18.35",
+        "label": "opencode:1.19.6",
         "files": {
-          "executable": "83567c13cc5e361ded7e48351cb024cd4503285960d82c30fc585194da46d757"
+          "executable": "9a735720499bfaed8fc62db6f45123aebff929f33af885038068e8068da51cf5"
         }
       },
-      "policy": "5e56393320265b99b1281e567828668110d960087f64d9c70b7b7b5ebbfb1286",
-      "adapter": "6bee4be8aa1120fb7246e7ac26469e8666c8248660efb99269ab3dc1ebee8e4b"
+      "policy": "4ace3c2c71082f2c3c28c800aee205513b03f69c9c48c678cbd5925ca2a9b47c",
+      "adapter": "817b4bfea412c1539fb696af513ff797a67fc1adcfea062617c058bf9cc50777"
     }
   }
 }

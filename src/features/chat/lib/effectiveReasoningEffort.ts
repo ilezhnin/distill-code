@@ -83,9 +83,8 @@ export function resolveEffectiveReasoningEffort(
  * Synthetic top slider stop for Claude Code sessions. Selecting it pins the
  * model's highest real effort level and arms the per-send `ultracode` keyword
  * — the SDK's official per-turn opt-in that upgrades the turn to standing
- * multi-agent workflow orchestration. The claude-agent-acp bridge exposes no
- * session-scoped ultracode setting over ACP, so the keyword is the only
- * channel a client can drive it through.
+ * multi-agent workflow orchestration. Flock drives it per turn through the
+ * keyword rather than the bridge's session-wide `ultracode` model_config knob.
  */
 export const ULTRACODE_OPTION_ID = "ultracode";
 export const ULTRACODE_KEYWORD = "ultracode";
@@ -99,6 +98,7 @@ export const ULTRACODE_KEYWORD = "ultracode";
 const TOP_TIER_EFFORT_IDS: ReadonlySet<string> = new Set([
   ULTRACODE_OPTION_ID,
   "ultra",
+  "persistent",
 ]);
 
 export function isTopTierEffortId(id: string | undefined | null): boolean {

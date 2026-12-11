@@ -86,6 +86,10 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
         NativeProvider::Claude => {
             env.push(("CLAUDE_CONFIG_DIR".into(), "/tmp/provider".into()));
             env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
+            env.push((
+                "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(),
+                "false".into(),
+            ));
             env.push(execution::claude_no_model_fallback());
         }
         NativeProvider::Codex => {
@@ -167,7 +171,7 @@ pub(super) fn session_meta(provider: NativeProvider, model: &str) -> Value {
             "tools":["Bash","Read","Write","Edit","Glob","Grep"],
             "settingSources":[],"skills":[],"plugins":[],"agents":{},
             "mcpServers":{},"strictMcpConfig":true,"persistSession":false,
-            "allowDangerouslySkipPermissions":true,
+            "promptSuggestions":false,"allowDangerouslySkipPermissions":true,
             "managedSettings":{"disableAllHooks":true,"autoMemoryEnabled":false},
             "settings":{"disableAllHooks":true,"autoMemoryEnabled":false}
         }}}),

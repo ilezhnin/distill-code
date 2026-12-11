@@ -22,6 +22,7 @@ const EFFORT_RANK: ReadonlyMap<string, number> = new Map([
   ["xhigh", 6],
   ["max", 7],
   ["ultra", 8],
+  ["persistent", 9],
 ]);
 
 function rankOf(id: string): number | undefined {

@@ -297,13 +297,13 @@ pub const MANAGED_TOOLS: &[ManagedTool] = &[
         id: "claude-acp",
         binary: "claude-agent-acp",
         package: "@agentclientprotocol/claude-agent-acp",
-        version: "0.104.1",
+        version: "0.117.1",
     },
     ManagedTool {
         id: "codex-acp",
         binary: "codex-acp",
         package: "@agentclientprotocol/codex-acp",
-        version: "2.6.0",
+        version: "2.14.0",
     },
 ];
 
@@ -2031,6 +2031,31 @@ mod tests {
                 .get(&root_key)
                 .unwrap_or_else(|| panic!("{} graph missing root {root_key}", tool.id));
             assert_eq!(root.version, tool.version, "{} root version", tool.id);
+            if let Some(overrides) = entry
+                .package_json
+                .get("overrides")
+                .and_then(serde_json::Value::as_object)
+            {
+                for (pkg, expected_version) in overrides {
+                    let expected_version = expected_version.as_str().unwrap_or_else(|| {
+                        panic!("{} override {pkg} must be a version string", tool.id)
+                    });
+                    assert!(
+                        !expected_version.contains(['^', '~', '*']) && expected_version != "latest",
+                        "{} override {pkg} must be an exact version: {expected_version}",
+                        tool.id
+                    );
+                    let override_key = format!("node_modules/{pkg}");
+                    let resolved = entry.graph.get(&override_key).unwrap_or_else(|| {
+                        panic!("{} graph missing override {override_key}", tool.id)
+                    });
+                    assert_eq!(
+                        resolved.version, expected_version,
+                        "{} override {pkg} version",
+                        tool.id
+                    );
+                }
+            }
             for (key, pkg) in &entry.graph {
                 assert!(
                     !pkg.version.contains(['^', '~', '*']) && pkg.version != "latest",

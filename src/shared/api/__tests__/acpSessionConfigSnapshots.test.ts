@@ -107,3 +107,138 @@ describe("a replayed model snapshot with an effort folded into the model id", ()
     ).toBe("gpt-5.6-sol[low]");
   });
 });
+
+describe("fast mode config option parsing", () => {
+  it("recognises fast and fast-mode under the speed category and ignores ultrafast-mode", () => {
+    const codex = readSessionConfigOptionsSnapshots({
+      configOptions: [
+        {
+          id: "ultrafast-mode",
+          name: "Ultrafast",
+          category: "speed",
+          type: "select",
+          currentValue: "on",
+          options: [
+            { value: "off", name: "Off" },
+            { value: "on", name: "On" },
+          ],
+        },
+        {
+          id: "fast-mode",
+          name: "Fast",
+          category: "speed",
+          type: "select",
+          currentValue: "off",
+          options: [
+            { value: "off", name: "Off" },
+            { value: "on", name: "On" },
+          ],
+        },
+      ],
+    });
+    expect(codex.fastMode).toEqual({
+      configId: "fast-mode",
+      name: "Fast",
+      enabled: false,
+      kind: "select",
+    });
+
+    const onlyUltrafast = readSessionConfigOptionsSnapshots({
+      configOptions: [
+        {
+          id: "ultrafast-mode",
+          name: "Ultrafast",
+          category: "speed",
+          type: "select",
+          currentValue: "off",
+          options: [
+            { value: "off", name: "Off" },
+            { value: "on", name: "On" },
+          ],
+        },
+      ],
+    });
+    expect(onlyUltrafast.fastMode).toBeNull();
+  });
+
+  it("ignores Claude Code's ultracode model_config toggle and still reads fast", () => {
+    const claudeWithoutFast = readSessionConfigOptionsSnapshots({
+      configOptions: [
+        {
+          id: "ultracode",
+          name: "Ultracode",
+          category: "model_config",
+          type: "select",
+          currentValue: "off",
+          options: [
+            { value: "on", name: "On" },
+            { value: "off", name: "Off" },
+          ],
+        },
+      ],
+    });
+    expect(claudeWithoutFast.fastMode).toBeNull();
+
+    const claudeWithBoth = readSessionConfigOptionsSnapshots({
+      configOptions: [
+        {
+          id: "ultracode",
+          name: "Ultracode",
+          category: "model_config",
+          type: "select",
+          currentValue: "off",
+          options: [
+            { value: "on", name: "On" },
+            { value: "off", name: "Off" },
+          ],
+        },
+        {
+          id: "fast",
+          name: "Fast Mode",
+          category: "speed",
+          type: "select",
+          currentValue: "on",
+          options: [
+            { value: "off", name: "Off" },
+            { value: "on", name: "On" },
+          ],
+        },
+      ],
+    });
+    expect(claudeWithBoth.fastMode).toEqual({
+      configId: "fast",
+      name: "Fast Mode",
+      enabled: true,
+      kind: "select",
+    });
+
+    const shadowedByLegacyModelConfig = readSessionConfigOptionsSnapshots({
+      configOptions: [
+        {
+          id: "other_toggle",
+          name: "Other Toggle",
+          category: "model_config",
+          type: "boolean",
+          currentValue: false,
+        },
+        {
+          id: "fast",
+          name: "Fast Mode",
+          category: "speed",
+          type: "select",
+          currentValue: "on",
+          options: [
+            { value: "off", name: "Off" },
+            { value: "on", name: "On" },
+          ],
+        },
+      ],
+    });
+    expect(shadowedByLegacyModelConfig.fastMode).toEqual({
+      configId: "fast",
+      name: "Fast Mode",
+      enabled: true,
+      kind: "select",
+    });
+  });
+});

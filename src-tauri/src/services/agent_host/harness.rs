@@ -75,8 +75,8 @@ pub struct HarnessSpec {
     pub session_model_meta: Option<fn(&str) -> Value>,
 }
 
-/// The Grok CLI's switches for what it imports from Claude Code's and
-/// Codex's folders, all off: a Flock session takes its context from the app.
+/// The Grok CLI's switches for what it imports from Claude Code's, Codex's
+/// and Cursor's folders, all off: a Flock session takes its context from the app.
 const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
     ("GROK_CLAUDE_SKILLS_ENABLED", "0"),
     ("GROK_CLAUDE_AGENTS_ENABLED", "0"),
@@ -90,9 +90,15 @@ const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
     ("GROK_CODEX_HOOKS_ENABLED", "0"),
     ("GROK_CODEX_MCPS_ENABLED", "0"),
     ("GROK_CODEX_SESSIONS_ENABLED", "0"),
+    ("GROK_CURSOR_SKILLS_ENABLED", "0"),
+    ("GROK_CURSOR_AGENTS_ENABLED", "0"),
+    ("GROK_CURSOR_RULES_ENABLED", "0"),
+    ("GROK_CURSOR_HOOKS_ENABLED", "0"),
+    ("GROK_CURSOR_MCPS_ENABLED", "0"),
+    ("GROK_CURSOR_SESSIONS_ENABLED", "0"),
 ];
 
-/// claude-agent-acp 0.104.1 compacts a session on its own once it has sat idle
+/// claude-agent-acp 0.104.1+ compacts a session on its own once it has sat idle
 /// for most of the hour its prompt cache lives, so the next prompt writes a
 /// summary instead of the whole context. A Flock chat is compacted when its
 /// operator or its own context limit says so: a conductor waiting on a wave
@@ -100,8 +106,14 @@ const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
 /// reads its own switch only from Claude Code's settings files, which are
 /// the account's, so the context size it waits for is set where no context
 /// reaches it.
-const CLAUDE_IDLE_COMPACTION_OFF: &[(&str, &str)] =
-    &[("CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS", "2000000000")];
+///
+/// claude-agent-acp 0.109.0+ also enables next-prompt suggestions whenever a
+/// client declares the AIR extensions (as Flock does); Flock shows none, so
+/// the request is disabled both in env and in `session_base_meta`.
+const CLAUDE_BRIDGE_ENV: &[(&str, &str)] = &[
+    ("CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS", "2000000000"),
+    ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false"),
+];
 
 /// codex-acp 2.5.0 asks the model to predict the operator's next prompt after
 /// every turn, for a client that declares the AIR extensions as Flock does.
@@ -130,7 +142,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         args: &[],
         // Prevent nested-session detection inside the wrapped Claude Code.
         env_remove: &["CLAUDECODE"],
-        env: CLAUDE_IDLE_COMPACTION_OFF,
+        env: CLAUDE_BRIDGE_ENV,
         modes: &[
             ("auto", "bypassPermissions"),
             ("approve", "default"),
@@ -489,7 +501,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         args: &["agent", "stdio"],
         env_remove: &[],
         // Grok's CLI imports skills, agents, rules, hooks, MCP servers and
-        // sessions from Claude Code's and Codex's folders for compatibility,
+        // sessions from Claude Code's, Codex's and Cursor's folders for compatibility,
         // an agent profile notwithstanding. A Flock session gets its context
         // and its MCP servers from the app and the Flock folder, so every
         // such import is off; the CLI's own `config.toml` still applies.
@@ -657,6 +669,7 @@ pub fn session_base_meta(harness_id: &str) -> Option<Value> {
             "mcpInheritance": "none"
         } })),
         CLAUDE_HARNESS => Some(json!({ "claudeCode": { "options": {
+            "promptSuggestions": false,
             "settings": { "autoMemoryEnabled": false }
         } } })),
         _ => None,
@@ -1025,10 +1038,10 @@ mod tests {
         assert_eq!(profile["mcpInheritance"], "none");
         assert_eq!(probe_session_meta("grok-acp"), Some(base.clone()));
         assert_eq!(session_base_meta("codex-acp"), None);
-        // The CLI's imports from Claude Code's and Codex's folders are off.
+        // The CLI's imports from Claude Code's, Codex's and Cursor's folders are off.
         let grok = harness("grok-acp").unwrap();
-        assert_eq!(grok.env.len(), 12);
-        for tool in ["CLAUDE", "CODEX"] {
+        assert_eq!(grok.env.len(), 18);
+        for tool in ["CLAUDE", "CODEX", "CURSOR"] {
             for part in ["SKILLS", "AGENTS", "RULES", "HOOKS", "MCPS", "SESSIONS"] {
                 let switch = format!("GROK_{tool}_{part}_ENABLED");
                 assert!(
@@ -1056,8 +1069,12 @@ mod tests {
         let merged =
             merge_session_meta(session_base_meta(CLAUDE_HARNESS), Some(&model_meta)).unwrap();
         let options = &merged["claudeCode"]["options"];
+        assert_eq!(options["promptSuggestions"], false);
         assert_eq!(options["settings"]["autoMemoryEnabled"], false);
         assert_eq!(options["model"], "claude-opus-4-7");
+        assert!(claude
+            .env
+            .contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false")));
     }
 
     #[test]
@@ -1521,6 +1538,19 @@ mod tests {
                 vec![
                     "main", "main", "main", "more", "main", "more", "more", "more",
                 ],
+            ),
+            // 12-11: GPT-6.3 Astra supersedes GPT-6.2 Astra while GPT-6.2 Sol,
+            // GPT-6.1 Terra and GPT-6 Luna remain current for their tiers.
+            (
+                "codex-acp",
+                vec![
+                    "gpt-6.3-astra",
+                    "gpt-6.2-sol",
+                    "gpt-6.2-astra",
+                    "gpt-6.1-terra",
+                    "gpt-6-luna",
+                ],
+                vec!["main", "main", "more", "main", "main"],
             ),
         ] {
             let models = merge_inventory(

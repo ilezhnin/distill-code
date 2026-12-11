@@ -22,7 +22,7 @@ assert(installed, "Pass the installed claude-agent-acp package directory");
 const packageInfo = JSON.parse(
   await readFile(join(installed, "package.json"), "utf8"),
 );
-assert.equal(packageInfo.version, "0.104.1");
+assert.equal(packageInfo.version, "0.117.1");
 const titleControlOnly = process.argv.includes("--title-control-only");
 const root = await mkdtemp(join(tmpdir(), "distill-policy-"));
 const workspace = join(root, "workspace");
@@ -215,6 +215,7 @@ try {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_NO_MODEL_FALLBACK: "1",
+    CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "false",
   });
   child = spawn(
     process.execPath,
@@ -277,6 +278,13 @@ try {
     clientCapabilities: {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
+      session: { notices: {}, compaction: {} },
+      _meta: {
+        terminal_output_delta: true,
+        jetbrains: {
+          air: { version: 1, capabilities: ["sessionFailure", "asyncTasks"] },
+        },
+      },
     },
     clientInfo: { name: "distill-policy-test", version: "1" },
   });
@@ -287,6 +295,14 @@ try {
     ),
     "utf8",
   );
+  const textRust = await readFile(
+    new URL(
+      "../src-tauri/src/services/agent_host/text_execution.rs",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert(textRust.includes('"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"'));
   // Keep the native probe tied to the production policy fields.
   for (const field of [
     "strictMcpConfig",
@@ -294,6 +310,7 @@ try {
     "disableAllHooks",
     "autoMemoryEnabled",
     "persistSession",
+    "promptSuggestions",
     "skills",
     '"title": "Benchmark execution"',
     '"CLAUDE_CODE_NO_MODEL_FALLBACK"',
@@ -317,6 +334,7 @@ try {
           mcpServers: {},
           strictMcpConfig: true,
           persistSession: false,
+          promptSuggestions: false,
           allowDangerouslySkipPermissions: false,
           managedSettings: { disableAllHooks: true, autoMemoryEnabled: false },
           settings: { disableAllHooks: true, autoMemoryEnabled: false },
@@ -464,7 +482,13 @@ try {
       cwd: workspace,
       mcpServers: [],
       _meta: {
-        claudeCode: { options: { model: "claude-sonnet-4-6", maxTurns: 1 } },
+        claudeCode: {
+          options: {
+            model: "claude-sonnet-4-6",
+            promptSuggestions: false,
+            maxTurns: 1,
+          },
+        },
       },
     });
     await call("session/prompt", {

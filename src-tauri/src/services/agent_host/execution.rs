@@ -119,7 +119,7 @@ static POLICIES: LazyLock<NativePolicies> = LazyLock::new(|| {
     serde_json::from_str(POLICY_RESOURCE).expect("the checked-in benchmark policy resource parses")
 });
 
-/// OpenCode 1.18.35's own cap on each model request (`OUTPUT_TOKEN_MAX`), used
+/// OpenCode 1.19.6's own cap on each model request (`OUTPUT_TOKEN_MAX`), used
 /// where `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX` is unset.
 const OPENCODE_OUTPUT_TOKEN_MAX: u64 = 32_000;
 
@@ -354,9 +354,10 @@ impl NativeProvider {
         }
     }
 
-    /// Efforts this profile refuses because they hand the turn to other
-    /// models instead of answering it with the selected one (Codex: `ultra`,
-    /// "automatic task delegation").
+    /// Efforts this profile refuses because they alter the turn beyond
+    /// single-model no-tool execution (Codex: `ultra` delegates to subagents;
+    /// `persistent` injects persistent-mode instructions, a `clock` tool and
+    /// disables reasoning effort on the wire).
     pub fn excluded_efforts(self) -> &'static [String] {
         self.policy()
             .map_or(&[], |policy| policy.excluded_efforts.as_slice())
@@ -369,9 +370,12 @@ impl NativeProvider {
                 .iter()
                 .any(|excluded| excluded == effort)
         })?;
-        Some(format!(
-            "effort '{effort}' delegates to subagents and is not a single-model no-tool configuration"
-        ))
+        Some(match effort {
+            "persistent" => "effort 'persistent' injects persistent-mode instructions and tools and is not a single-model no-tool configuration".into(),
+            _ => format!(
+                "effort '{effort}' delegates to subagents and is not a single-model no-tool configuration"
+            ),
+        })
     }
 
     /// Model ids the vendor points at another model without changing the
@@ -410,7 +414,7 @@ impl NativeProvider {
                 "request":request,
                 "nativePolicy":native_text_meta(&request.model_id),
                 "processPolicy":"clear-environment-no-distill-shims-v1",
-                "bridgeVersion":"0.104.1", "sdkVersion":"0.3.322"
+                "bridgeVersion":"0.117.1", "sdkVersion":"0.3.341"
             }),
             Some(policy) => self.configured_hash_input(policy, request),
         };
@@ -642,7 +646,8 @@ pub(super) fn native_text_meta(model: &str) -> Value {
             "title": "Benchmark execution",
             "tools": [], "settingSources": [], "skills": [], "plugins": [], "agents": {},
             "mcpServers": {}, "strictMcpConfig": true,
-            "persistSession": false, "allowDangerouslySkipPermissions": false,
+            "persistSession": false, "promptSuggestions": false,
+            "allowDangerouslySkipPermissions": false,
             "managedSettings": { "disableAllHooks": true, "autoMemoryEnabled": false },
             "settings": { "disableAllHooks": true, "autoMemoryEnabled": false },
             "maxTurns": 1
@@ -744,6 +749,7 @@ mod tests {
         assert_eq!(options["managedSettings"]["disableAllHooks"], true);
         assert_eq!(options["managedSettings"]["autoMemoryEnabled"], false);
         assert_eq!(options["persistSession"], false);
+        assert_eq!(options["promptSuggestions"], false);
         assert_eq!(options["model"], "exact-model");
         assert_eq!(options["title"], "Benchmark execution");
         assert_eq!(
@@ -806,7 +812,8 @@ mod tests {
                 "title": "Benchmark execution",
                 "tools": [], "settingSources": [], "skills": [], "plugins": [], "agents": {},
                 "mcpServers": {}, "strictMcpConfig": true,
-                "persistSession": false, "allowDangerouslySkipPermissions": false,
+                "persistSession": false, "promptSuggestions": false,
+                "allowDangerouslySkipPermissions": false,
                 "managedSettings": { "disableAllHooks": true, "autoMemoryEnabled": false },
                 "settings": { "disableAllHooks": true, "autoMemoryEnabled": false },
                 "maxTurns": 1
@@ -817,7 +824,7 @@ mod tests {
                 "request":request,
                 "nativePolicy":meta,
                 "processPolicy":"clear-environment-no-distill-shims-v1",
-                "bridgeVersion":"0.104.1", "sdkVersion":"0.3.322"
+                "bridgeVersion":"0.117.1", "sdkVersion":"0.3.341"
             }))
             .unwrap(),
         );
@@ -886,8 +893,8 @@ mod tests {
     }
 
     /// A provider runs only on a passed loopback probe of exactly what this
-    /// build ships. Kimi and Grok passed on October 4, Codex on November 10,
-    /// Z.ai on December 2.
+    /// build ships. Kimi and Grok passed on October 4, Codex and Z.ai on
+    /// December 11.
     /// The native policy revision is recorded in every measurement; it keeps
     /// the name the measurements were taken under, whatever the product is
     /// called. A rename sweep that rewrites it fails here.
@@ -914,14 +921,14 @@ mod tests {
         assert_eq!(NativeProvider::Codex.admission_issue(), None);
         let codex = POLICIES.codex.verified.as_ref().unwrap();
         assert_eq!(codex.runtime, POLICIES.codex.runtime);
-        // 2026-11-10: codex-acp 2.6.0 with Codex 0.166.0. The policy turns
-        // off the bridge's next-prompt prediction and the CLI's incremental
-        // tool windows, which repeat the instructions of a turn with no
-        // tools.
-        assert_eq!(codex.date, "2026-11-10");
+        // 2026-12-11: codex-acp 2.14.0 with Codex 0.177.1 (overridden from
+        // 0.176.1 so GPT-6.3 Astra is offered). The policy keeps next-prompt
+        // prediction and incremental tool windows off, and updates the title
+        // suppression anchor for codex-acp 2.13+'s first-message titling.
+        assert_eq!(codex.date, "2026-12-11");
         assert_eq!(
             NativeProvider::Codex.policy_digest().as_deref(),
-            Some("480c25bddd4a3d87b8cbc623a22b7dd8c0da63483aebc9365c8cf366e7fdd579")
+            Some("2f429b4a50ec9182c8b0efb81258de76b51b13f9fa7adba225f918ca91635638")
         );
         assert_eq!(codex.adapter, Some(digest(CODEX_ADAPTER)));
         // Grok passed on the pinned grok.exe with the session sign-in read
@@ -938,16 +945,17 @@ mod tests {
         assert_eq!(grok.adapter, None);
         // Z.ai passed on the pinned opencode.exe with its policy plugin
         // (scripts/benchmark-provider-policy-probe.mjs zai).
-        // 2026-12-02: declare `glm-5.4` under `zai-coding-plan` because
-        // `OPENCODE_DISABLE_MODELS_FETCH=true` hides newer Z.ai models from
-        // OpenCode 1.18.35's offline catalog.
+        // 2026-12-11: OpenCode 1.19.6 (final v1 release; v2 `@opencode/cli`
+        // drops `experimental.chat.system.transform` and
+        // `OPENCODE_DISABLE_DEFAULT_PLUGINS`), keeping `glm-5.4` declared for
+        // the offline catalog.
         assert_eq!(NativeProvider::Zai.admission_issue(), None);
         let zai = POLICIES.zai.verified.as_ref().unwrap();
         assert_eq!(zai.runtime, POLICIES.zai.runtime);
-        assert_eq!(zai.date, "2026-12-02");
+        assert_eq!(zai.date, "2026-12-11");
         assert_eq!(
             NativeProvider::Zai.policy_digest().as_deref(),
-            Some("5e56393320265b99b1281e567828668110d960087f64d9c70b7b7b5ebbfb1286")
+            Some("4ace3c2c71082f2c3c28c800aee205513b03f69c9c48c678cbd5925ca2a9b47c")
         );
         assert_eq!(zai.adapter, Some(digest(ZAI_ADAPTER)));
         let mut unprobed = POLICIES.grok.clone();
@@ -1105,7 +1113,16 @@ mod tests {
         );
         assert_eq!(NativeProvider::Codex.effort_refusal(Some("max")), None);
         assert_eq!(NativeProvider::Codex.effort_refusal(None), None);
-        assert_eq!(NativeProvider::Codex.excluded_efforts(), ["ultra"]);
+        assert_eq!(
+            NativeProvider::Codex.excluded_efforts(),
+            ["ultra", "persistent"]
+        );
+        let mut persistent = request("codex-acp");
+        persistent.reasoning_effort = Some("persistent".into());
+        assert_eq!(
+            validate_request(&persistent),
+            Err("capability_missing: effort 'persistent' injects persistent-mode instructions and tools and is not a single-model no-tool configuration".into())
+        );
     }
 
     #[test]

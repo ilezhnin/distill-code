@@ -1903,6 +1903,14 @@ async fn a_context_lane_in_a_model_id_is_left_alone() {
 #[test]
 fn a_fast_toggle_is_recognised_under_either_bridge_s_own_name() {
     assert!(Inner::is_fast_option(&json!({
+        "id": "fast", "category": "speed", "type": "select",
+        "options": [{ "value": "off" }, { "value": "on" }]
+    })));
+    assert!(Inner::is_fast_option(&json!({
+        "id": "fast-mode", "category": "speed", "type": "select",
+        "options": [{ "value": "off" }, { "value": "on" }]
+    })));
+    assert!(Inner::is_fast_option(&json!({
         "id": "fast", "category": "model_config", "type": "select",
         "options": [{ "value": "on" }, { "value": "off" }]
     })));
@@ -1913,6 +1921,46 @@ fn a_fast_toggle_is_recognised_under_either_bridge_s_own_name() {
     assert!(Inner::is_fast_option(
         &json!({ "id": "fast-mode", "category": "model_config", "type": "boolean" })
     ));
+    // Claude Code's `ultracode` on/off knob and Codex's `ultrafast-mode` tier
+    // are distinct controls, not Fast mode.
+    assert!(!Inner::is_fast_option(&json!({
+        "id": "ultracode", "category": "model_config", "type": "select",
+        "options": [{ "value": "on" }, { "value": "off" }]
+    })));
+    assert!(!Inner::is_fast_option(&json!({
+        "id": "ultrafast-mode", "category": "speed", "type": "select",
+        "options": [{ "value": "off" }, { "value": "on" }]
+    })));
+    assert!(!Inner::is_fast_option(&json!({
+        "id": "ultrafast-mode", "category": "model_config", "type": "select",
+        "options": [{ "value": "off" }, { "value": "on" }]
+    })));
+    // Missing id or 3-way model_config select must not read as Fast mode.
+    assert!(!Inner::is_fast_option(&json!({
+        "category": "model_config", "type": "boolean"
+    })));
+    assert!(!Inner::is_fast_option(&json!({
+        "id": "adaptive", "category": "model_config", "type": "select",
+        "options": [{ "value": "auto" }, { "value": "on" }, { "value": "off" }]
+    })));
+    // An explicit `fast` / `fast-mode` option takes precedence over any
+    // earlier legacy `model_config` on/off knob.
+    let shadowed = json!([
+        {
+            "id": "some_toggle", "category": "model_config", "type": "boolean",
+            "currentValue": true
+        },
+        {
+            "id": "fast", "category": "speed", "type": "select",
+            "currentValue": "off",
+            "options": [{ "value": "off" }, { "value": "on" }]
+        }
+    ]);
+    assert_eq!(Inner::selection_from(&shadowed).fast, Some(false));
+    assert_eq!(
+        Inner::fast_state(&json!({ "configOptions": shadowed })),
+        Some(("fast".into(), Some(false), false))
+    );
     // Another model_config knob that happens to be a select is not it.
     assert!(!Inner::is_fast_option(&json!({
         "id": "verbosity", "category": "model_config", "type": "select",

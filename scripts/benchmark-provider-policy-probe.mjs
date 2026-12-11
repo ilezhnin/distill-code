@@ -2683,7 +2683,7 @@ async function probeZai(root, children) {
   } else {
     const dir = join(configHome, "opencode");
     await mkdir(join(dir, "node_modules"), { recursive: true });
-    const dependency = { "@opencode-ai/plugin": "1.18.35" };
+    const dependency = { "@opencode-ai/plugin": "1.19.6" };
     await writeFile(
       join(dir, "package.json"),
       JSON.stringify({ dependencies: dependency }),

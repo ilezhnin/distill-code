@@ -37,12 +37,12 @@ const CLOSE_SESSION_TIMEOUT: Duration = Duration::from_secs(5);
 const OWNED_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const CHAT_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
-/// The longest message the Claude bridge reads. claude-agent-acp serves ACP
-/// through the TypeScript SDK's `ndJsonStream`, which closes the connection
-/// on a line over its default of 32 MiB (`DEFAULT_MAX_MESSAGE_BYTES`, SDK
-/// 2.x); the bridge then exits, and every session it serves goes with it.
-/// The Codex and Kimi bridges bundle readers without a limit.
-const CLAUDE_BRIDGE_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
+/// The longest message the TypeScript ACP SDK bridges read. Both
+/// `claude-agent-acp` and `codex-acp` serve ACP through `@agentclientprotocol/sdk`'s
+/// `ndJsonStream`, which closes the connection on a line over its default of
+/// 32 MiB (`DEFAULT_MAX_MESSAGE_BYTES`, SDK 2.x); the bridge then exits, and
+/// every session it serves goes with it.
+const TS_SDK_BRIDGE_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 
 /// What a request adds to its params on the wire: the JSON-RPC envelope with
 /// its id and method name.
@@ -51,7 +51,8 @@ const ENVELOPE_BYTES: usize = 256;
 /// The longest message `spec`'s bridge reads, with the name a refusal calls
 /// it by, where the bridge has such a limit.
 fn message_limit(spec: &HarnessSpec) -> Option<(usize, &'static str)> {
-    (spec.id == "claude-acp").then_some((CLAUDE_BRIDGE_MESSAGE_BYTES, spec.label))
+    matches!(spec.id, "claude-acp" | "codex-acp")
+        .then_some((TS_SDK_BRIDGE_MESSAGE_BYTES, spec.label))
 }
 
 /// The length of `value` written as JSON, counted without building it.
@@ -2214,6 +2215,22 @@ pub(super) mod tests {
             )
             .await;
         assert!(written.try_recv().unwrap().contains("session/prompt"));
+    }
+
+    #[test]
+    fn ts_sdk_bridges_carry_the_32_mib_message_limit() {
+        let claude = super::super::harness::harness("claude-acp").unwrap();
+        let codex = super::super::harness::harness("codex-acp").unwrap();
+        let grok = super::super::harness::harness("grok-acp").unwrap();
+        assert_eq!(
+            message_limit(claude),
+            Some((TS_SDK_BRIDGE_MESSAGE_BYTES, claude.label))
+        );
+        assert_eq!(
+            message_limit(codex),
+            Some((TS_SDK_BRIDGE_MESSAGE_BYTES, codex.label))
+        );
+        assert_eq!(message_limit(grok), None);
     }
 
     /// A bridge with no process behind it: whatever is written to it lands

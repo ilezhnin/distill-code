@@ -72,7 +72,7 @@ const NATIVE_EXECUTABLE_BASENAMES = {
 };
 
 function usage() {
-  console.log(`Usage: scripts/update-acp-tools-lock.mjs [<tool-id>[=<npm-package>]@<version> ...] [--lock-file <path>] [--registry <url>]
+  console.log(`Usage: scripts/update-acp-tools-lock.mjs [<tool-id>[=<npm-package>]@<version> ...] [--override <tool-id>:<npm-package>@<version>] [--lock-file <path>] [--registry <url>]
 
 Regenerates acp-tools.lock.json: resolves each managed ACP bridge once, records
 its package.json + package-lock.json (with every 'resolved' host normalized to
@@ -82,7 +82,9 @@ needs.
 
 Without tool arguments every bridge is re-resolved at its currently locked
 version (a transitive refresh). Pass '<tool-id>@<version>' to bump one bridge,
-or '<tool-id>=<npm-package>@<version>' to add one.
+'<tool-id>=<npm-package>@<version>' to add one, or
+'--override <tool-id>:<npm-package>@<version>' to pin a transitive dependency
+in that bridge's package.json overrides.
 
 This runs a real install per bridge plus one per supported target: expect a few
 minutes and 1-2 GB of temp space. Bump ManagedTool::version in
@@ -92,6 +94,29 @@ fails on a mismatch.
 Environment:
   ACP_TOOLS_LOCK_FILE  lockfile path override
 `);
+}
+
+export function parseOverrideArg(arg) {
+  const colon = arg.indexOf(":");
+  if (colon <= 0) {
+    throw new Error(
+      `Expected '<tool-id>:<npm-package>@<version>', got: ${arg}`,
+    );
+  }
+  const id = arg.slice(0, colon);
+  const spec = arg.slice(colon + 1);
+  const at = spec.lastIndexOf("@");
+  if (at <= 0) {
+    throw new Error(
+      `Expected '<tool-id>:<npm-package>@<version>', got: ${arg}`,
+    );
+  }
+  const pkg = spec.slice(0, at);
+  const version = spec.slice(at + 1);
+  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)*$/.test(version)) {
+    throw new Error(`Not an exact override version: ${arg}`);
+  }
+  return { id, package: pkg, version };
 }
 
 function parseToolArg(arg) {
@@ -116,6 +141,7 @@ function parseArgs(argv) {
   let lockFile = process.env.ACP_TOOLS_LOCK_FILE ?? defaultLockFile;
   let registry = null;
   const requested = [];
+  const overrides = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
@@ -134,10 +160,16 @@ function parseArgs(argv) {
       registry = value;
       continue;
     }
+    if (arg === "--override") {
+      const value = argv[++i];
+      if (!value) throw new Error("--override requires a value");
+      overrides.push(parseOverrideArg(value));
+      continue;
+    }
     if (arg.startsWith("-")) throw new Error(`Unknown argument: ${arg}`);
     requested.push(parseToolArg(arg));
   }
-  return { lockFile, registry, requested };
+  return { lockFile, registry, requested, overrides };
 }
 
 /** `"v24.11.0"` → `"24"`. */
@@ -364,6 +396,26 @@ function normalizeLock(lock, tool) {
       `${tool.id}: ${tool.package} resolved to ${rootEntry?.version}, not the requested ${tool.version}`,
     );
   }
+  for (const [pkg, version] of Object.entries(tool.overrides ?? {})) {
+    const suffix = `node_modules/${pkg}`;
+    const matches = Object.entries(lock.packages).filter(
+      ([key, entry]) =>
+        (key === suffix || key.endsWith(`/${suffix}`)) &&
+        typeof entry.name !== "string",
+    );
+    if (matches.length === 0) {
+      throw new Error(
+        `${tool.id}: override ${pkg} did not resolve in package-lock.json`,
+      );
+    }
+    for (const [key, entry] of matches) {
+      if (entry?.version !== version) {
+        throw new Error(
+          `${tool.id}: override ${pkg} (${key}) resolved to ${entry?.version}, not the requested ${version}`,
+        );
+      }
+    }
+  }
   for (const [key, entry] of Object.entries(lock.packages)) {
     if (key === "") continue;
     if (typeof entry.version !== "string") {
@@ -388,11 +440,16 @@ function normalizeLock(lock, tool) {
 // later step, and every user install, replays what it produced.
 async function resolveTool(tool, registry) {
   return withTempDir(`flock-acp-lock-${tool.id}-`, async (dir) => {
+    const overrides =
+      tool.overrides && Object.keys(tool.overrides).length > 0
+        ? sortedByKey(tool.overrides)
+        : null;
     const packageJson = {
       name: ROOT_NAME,
       version: ROOT_VERSION,
       private: true,
       dependencies: { [tool.package]: tool.version },
+      ...(overrides ? { overrides } : {}),
     };
     await writeFile(
       path.join(dir, "package.json"),
@@ -401,8 +458,9 @@ async function resolveTool(tool, registry) {
     await npm(
       [
         "install",
-        `${tool.package}@${tool.version}`,
-        "--save-exact",
+        ...(overrides
+          ? []
+          : [`${tool.package}@${tool.version}`, "--save-exact"]),
         "--prefix",
         ".",
         "--omit=dev",
@@ -566,19 +624,30 @@ async function main() {
     id,
     package: entry.package,
     version: entry.version,
+    overrides: entry.packageJson?.overrides
+      ? { ...entry.packageJson.overrides }
+      : {},
   }));
   for (const requested of args.requested) {
     const found = tools.find((tool) => tool.id === requested.id);
     if (found) {
       found.version = requested.version;
+      found.overrides = {};
       if (requested.package) found.package = requested.package;
     } else if (requested.package) {
-      tools.push(requested);
+      tools.push({ ...requested, overrides: {} });
     } else {
       throw new Error(
         `Unknown tool '${requested.id}'; pass '<tool-id>=<npm-package>@<version>' to add it`,
       );
     }
+  }
+  for (const override of args.overrides) {
+    const found = tools.find((tool) => tool.id === override.id);
+    if (!found) {
+      throw new Error(`Unknown tool '${override.id}' for --override`);
+    }
+    found.overrides[override.package] = override.version;
   }
   for (const tool of tools) {
     if (!NATIVE_EXECUTABLE_BASENAMES[tool.id]) {

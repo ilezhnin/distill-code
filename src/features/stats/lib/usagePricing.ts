@@ -272,6 +272,13 @@ const CATALOG_RULES: readonly CatalogModelRule[] = [
   // OpenAI / Codex
   {
     providers: CODEX_PROVIDERS,
+    bucket: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
+    match: (id) => id === "gpt-6.3-astra",
+    rates: rates(8.0, 40.0, 0.4, 10.0),
+  },
+  {
+    providers: CODEX_PROVIDERS,
     bucket: "gpt-6.2-astra",
     label: "GPT-6.2 Astra",
     match: (id) => id === "gpt-6.2-astra",

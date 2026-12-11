@@ -392,22 +392,41 @@ function getFastModeConfigSnapshot(
     return null;
   }
 
+  let legacyFallback: AcpFastModeConfigSnapshot | null = null;
   for (const option of options) {
     if (!isRecord(option)) {
       continue;
     }
     const snapshot = readFastModeOption(option);
-    if (snapshot) {
+    if (!snapshot) {
+      continue;
+    }
+    if (FAST_MODE_OPTION_IDS.has(snapshot.configId)) {
       return snapshot;
     }
+    if (!legacyFallback) {
+      legacyFallback = snapshot;
+    }
   }
-  return null;
+  return legacyFallback;
 }
 
+const FAST_MODE_OPTION_IDS: ReadonlySet<string> = new Set([
+  "fast",
+  "fast-mode",
+]);
+
+const EXCLUDED_MODEL_CONFIG_IDS: ReadonlySet<string> = new Set([
+  "ultracode",
+  "ultrafast-mode",
+]);
+
 /**
- * Fast mode arrives either as the dedicated `fast` option or as a generic
- * `model_config` toggle: a boolean kind, or a select whose values are exactly
- * on/off. Anything else in the category is some other model tuning knob.
+ * Fast mode arrives either as the dedicated `fast` / `fast-mode` option
+ * (categorized under `speed` by newer bridges or `model_config` by older ones)
+ * or as a legacy `model_config` toggle: a boolean kind, or a select whose
+ * values are exactly on/off. Non-speed toggles (`ultracode` in `model_config`)
+ * and distinct tiers (`ultrafast-mode`) are excluded.
  */
 function readFastModeOption(
   option: Record<string, unknown>,
@@ -416,10 +435,11 @@ function readFastModeOption(
   if (!id) {
     return null;
   }
-  if (
-    id !== "fast" &&
-    getStringProperty(option, "category") !== "model_config"
-  ) {
+  const isNamedFast = FAST_MODE_OPTION_IDS.has(id);
+  const isLegacyModelConfig =
+    getStringProperty(option, "category") === "model_config" &&
+    !EXCLUDED_MODEL_CONFIG_IDS.has(id);
+  if (!isNamedFast && !isLegacyModelConfig) {
     return null;
   }
 
@@ -445,7 +465,7 @@ function readFastModeOption(
       values.length === 2 &&
       values.some((value) => value.id === "on") &&
       values.some((value) => value.id === "off");
-    if (id !== "fast" && !isOnOffSelect) {
+    if (!isNamedFast && !isOnOffSelect) {
       return null;
     }
     return {

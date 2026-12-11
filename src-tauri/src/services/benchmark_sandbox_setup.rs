@@ -1239,7 +1239,7 @@ mod tests {
         }
         assert_eq!(
             entries["tools/zai/spec"],
-            b"opencode-linux-x64@1.18.35".to_vec()
+            b"opencode-linux-x64@1.19.6".to_vec()
         );
         // Every helper the identity pins reaches the sandbox as pinned.
         for (name, bytes) in sandbox::FILES {

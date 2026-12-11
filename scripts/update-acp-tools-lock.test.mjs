@@ -10,7 +10,33 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { checkPinnedNodeVersion } from "./update-acp-tools-lock.mjs";
+import {
+  checkPinnedNodeVersion,
+  parseOverrideArg,
+} from "./update-acp-tools-lock.mjs";
+
+describe("parseOverrideArg", () => {
+  it("parses scoped and unscoped package overrides", () => {
+    assert.deepEqual(parseOverrideArg("codex-acp:@openai/codex@0.177.1"), {
+      id: "codex-acp",
+      package: "@openai/codex",
+      version: "0.177.1",
+    });
+    assert.deepEqual(parseOverrideArg("claude-acp:diff@9.0.0"), {
+      id: "claude-acp",
+      package: "diff",
+      version: "9.0.0",
+    });
+  });
+
+  it("rejects missing tool ids or range versions", () => {
+    assert.throws(() => parseOverrideArg("@openai/codex@0.177.1"), /Expected/);
+    assert.throws(
+      () => parseOverrideArg("codex-acp:@openai/codex@^0.177.1"),
+      /exact override version/,
+    );
+  });
+});
 
 describe("checkPinnedNodeVersion", () => {
   it("passes silently on an exact match", () => {

@@ -186,7 +186,7 @@ const LOCAL_PATH_CHECKS: &[LocalPathCheck] = &[LocalPathCheck {
         category_label: AGENTS_CATEGORY_LABEL,
         fix: Some(LocalDoctorFix {
             fix_type: FixType::Command,
-            command: "npm install -g opencode-ai@1.18.35",
+            command: "npm install -g opencode-ai@1.19.6",
         }),
         fix_url: Some("https://docs.z.ai/devpack/tool/opencode"),
         debug_output: None,

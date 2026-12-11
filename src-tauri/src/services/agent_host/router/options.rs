@@ -118,7 +118,9 @@ impl Inner {
             effort: current(Self::is_effort_option)
                 .and_then(Value::as_str)
                 .map(str::to_string),
-            fast: current(Self::is_fast_option).and_then(Self::fast_enabled),
+            fast: Self::fast_option(options)
+                .and_then(|option| option.get("currentValue"))
+                .and_then(Self::fast_enabled),
         }
     }
 
@@ -159,10 +161,7 @@ impl Inner {
     /// and whether it takes a native boolean instead of the on/off select both
     /// live bridges send.
     pub(super) fn fast_state(snapshot: &Value) -> Option<(String, Option<bool>, bool)> {
-        let option = snapshot["configOptions"]
-            .as_array()?
-            .iter()
-            .find(|option| Self::is_fast_option(option))?;
+        let option = Self::fast_option(snapshot["configOptions"].as_array()?)?;
         let id = option.get("id").and_then(Value::as_str)?.to_string();
         let current = option.get("currentValue").and_then(Self::fast_enabled);
         let boolean = option.get("type").and_then(Value::as_str) == Some("boolean");

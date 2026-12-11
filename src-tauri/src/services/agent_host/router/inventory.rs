@@ -674,26 +674,57 @@ impl Inner {
         row["capabilitySource"] = json!("probed");
     }
 
-    /// Whether a config option is the model's fast/speed toggle: the
-    /// dedicated `fast` option, or a `model_config` on/off select or boolean.
-    /// The renderer reads it the same way (`acpSessionConfigSnapshots.ts`),
-    /// and the host deliberately does not rename either bridge's own id.
-    pub(super) fn is_fast_option(option: &Value) -> bool {
+    /// Whether a config option is an explicit `fast` or `fast-mode` toggle.
+    pub(super) fn is_named_fast_option(option: &Value) -> bool {
         let id = option.get("id").and_then(Value::as_str).unwrap_or_default();
-        if id != "fast" && option.get("category").and_then(Value::as_str) != Some("model_config") {
+        matches!(id, "fast" | "fast-mode")
+            && matches!(
+                option.get("type").and_then(Value::as_str),
+                Some("boolean" | "select")
+            )
+    }
+
+    /// Whether a config option is the model's fast/speed toggle: the
+    /// dedicated `fast` or `fast-mode` option (categorized under `speed` by
+    /// newer bridges or `model_config` by older ones), or a legacy
+    /// `model_config` on/off select (exact 2-option `on`/`off`) or boolean
+    /// (excluding non-speed toggles like Claude Code's `ultracode` and
+    /// distinct tiers like Codex's `ultrafast-mode`). The renderer reads it
+    /// the same way (`acpSessionConfigSnapshots.ts`), and the host
+    /// deliberately does not rename either bridge's own id.
+    pub(super) fn is_fast_option(option: &Value) -> bool {
+        if Self::is_named_fast_option(option) {
+            return true;
+        }
+        let Some(id) = option
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+        else {
+            return false;
+        };
+        if option.get("category").and_then(Value::as_str) != Some("model_config")
+            || matches!(id, "ultracode" | "ultrafast-mode")
+        {
             return false;
         }
         match option.get("type").and_then(Value::as_str) {
             Some("boolean") => true,
-            Some("select") => {
-                id == "fast"
-                    || option["options"].as_array().is_some_and(|choices| {
-                        let offers =
-                            |wanted: &str| choices.iter().any(|choice| choice["value"] == wanted);
-                        offers("on") && offers("off")
-                    })
-            }
+            Some("select") => option["options"].as_array().is_some_and(|choices| {
+                let offers = |wanted: &str| choices.iter().any(|choice| choice["value"] == wanted);
+                choices.len() == 2 && offers("on") && offers("off")
+            }),
             _ => false,
         }
+    }
+
+    /// The session's fast/speed toggle option, preferring explicit `fast` /
+    /// `fast-mode` ids over any legacy `model_config` fallback so an unrelated
+    /// `model_config` boolean/select cannot shadow the real fast toggle.
+    pub(super) fn fast_option(options: &[Value]) -> Option<&Value> {
+        options
+            .iter()
+            .find(|option| Self::is_named_fast_option(option))
+            .or_else(|| options.iter().find(|option| Self::is_fast_option(option)))
     }
 }

@@ -75,6 +75,9 @@ const FABLE_5_2_CHECKED_AT: i64 = 1_794_182_400_000;
 /// 2026-11-23T12:00:00Z: the day every vendor's price page and model list
 /// were read again, beside the window each CLI reported in the runs' records.
 const RECHECKED_AT: i64 = 1_795_435_200_000;
+/// 2026-12-11T00:00:00Z: the day GPT-6.3 Astra was released and its price and
+/// window were read.
+const OPENAI_6_3_CHECKED_AT: i64 = 1_796_947_200_000;
 pub const ZAI_GLM_5_3: &str = "https://docs.z.ai/guides/llm/glm-5.3";
 pub const ZAI_GLM_5_4: &str = "https://docs.z.ai/guides/llm/glm-5.4";
 /// What every OpenAI model takes on the API, where a prompt over 272K input
@@ -178,7 +181,36 @@ pub fn seed_sets() -> Vec<(&'static str, Vec<CatalogEntry>)> {
         ("contexts-2026-11-01", context_seeds_2026_11_01()),
         ("anthropic-2026-11-09", anthropic_seeds_2026_11_09()),
         ("recheck-2026-11-23", recheck_seeds_2026_11_23()),
+        ("openai-2026-12-11", openai_seeds_2026_12_11()),
     ]
+}
+
+/// GPT-6.3 Astra, released on 2026-12-11 and served since Codex CLI 0.177.0.
+/// Priced identically to GPT-6.2 Astra ($8 input / $40 output / $0.40 cached
+/// input / $10 cache write); the Codex CLI serves 272,000 by default and the
+/// benchmark policy raises it to its ceiling of 872,000 against 1.05M on API.
+fn openai_seeds_2026_12_11() -> Vec<CatalogEntry> {
+    let openai_note = "prompts over 272K input tokens are billed at 2x input and 1.5x output for the whole request";
+    vec![CatalogEntry {
+        id: "seed-openai-gpt-6-3-astra-raised-2026-12-11".into(),
+        kind: "model".into(),
+        provider_id: Some("codex-acp".into()),
+        needle: "gpt-6.3-astra".into(),
+        display_name: Some("GPT-6.3 Astra".into()),
+        vendor: Some("OpenAI".into()),
+        input_per_million: Some(8.0),
+        output_per_million: Some(40.0),
+        cache_read_per_million: Some(0.4),
+        cache_write_per_million: Some(10.0),
+        context_tokens: Some(872_000),
+        max_context_tokens: Some(OPENAI_API_CONTEXT),
+        effective_from: OPENAI_6_3_CHECKED_AT,
+        checked_at: OPENAI_6_3_CHECKED_AT,
+        source: format!(
+            "{OPENAI_PRICING} ; https://developers.openai.com/api/docs/models/gpt-6.3-astra ; {openai_note} ; the Codex CLI serves 272,000 by default, raised to its ceiling by the benchmark policy (model_context_window)"
+        ),
+        created_at: OPENAI_6_3_CHECKED_AT,
+    }]
 }
 
 /// Every vendor's price page and model list read again on 2026-11-23, beside
@@ -1269,9 +1301,18 @@ mod tests {
                 "moonshot-2026-10-23",
                 "contexts-2026-11-01",
                 "anthropic-2026-11-09",
-                "recheck-2026-11-23"
+                "recheck-2026-11-23",
+                "openai-2026-12-11"
             ]
         );
+        for seed in openai_seeds_2026_12_11() {
+            validate(&seed).unwrap();
+            assert!(seed.source.starts_with("https://"), "{}", seed.id);
+            assert_eq!(seed.effective_from, seed.checked_at);
+            assert_eq!(seed.checked_at, OPENAI_6_3_CHECKED_AT);
+            assert_eq!(seed.context_tokens, Some(872_000));
+            assert_eq!(seed.max_context_tokens, Some(OPENAI_API_CONTEXT));
+        }
         let mut recheck_ids = std::collections::HashSet::new();
         for seed in recheck_seeds_2026_11_23() {
             validate(&seed).unwrap();
@@ -2085,5 +2126,36 @@ mod tests {
         // K3.1 Pro keeps its own row from its release on.
         let entry = resolve(&entries, &pro, RECHECKED_AT).unwrap();
         assert_eq!(entry.id, "seed-moonshot-k3.1-pro-2026-10-23");
+    }
+
+    #[test]
+    fn gpt_6_3_astra_resolves_from_its_release_without_moving_6_2_astra() {
+        let entries: Vec<CatalogEntry> = seed_sets()
+            .into_iter()
+            .flat_map(|(_, entries)| entries)
+            .collect();
+        let astra_6_3 = Configuration {
+            provider_id: "codex-acp".into(),
+            model_id: "gpt-6.3-astra".into(),
+            model_name: Some("6.3 Astra".into()),
+            ..k3()
+        };
+        assert!(resolve(&entries, &astra_6_3, OPENAI_6_3_CHECKED_AT - 1).is_none());
+        let entry = resolve(&entries, &astra_6_3, OPENAI_6_3_CHECKED_AT).unwrap();
+        assert_eq!(entry.id, "seed-openai-gpt-6-3-astra-raised-2026-12-11");
+        assert_eq!(entry.display_name.as_deref(), Some("GPT-6.3 Astra"));
+        assert_eq!(entry.input_per_million, Some(8.0));
+        assert_eq!(entry.output_per_million, Some(40.0));
+        assert_eq!(entry.cache_read_per_million, Some(0.4));
+        assert_eq!(entry.cache_write_per_million, Some(10.0));
+        assert_eq!(entry.context_tokens, Some(872_000));
+        assert_eq!(entry.max_context_tokens, Some(1_050_000));
+        let astra_6_2 = Configuration {
+            model_id: "gpt-6.2-astra".into(),
+            model_name: Some("6.2 Astra".into()),
+            ..astra_6_3
+        };
+        let older = resolve(&entries, &astra_6_2, OPENAI_6_3_CHECKED_AT).unwrap();
+        assert_eq!(older.id, "seed-openai-gpt-6-2-astra-raised-2026-11-23");
     }
 }

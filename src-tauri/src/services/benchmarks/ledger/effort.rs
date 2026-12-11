@@ -21,7 +21,7 @@ pub fn names_cli_default(effort: Option<&str>) -> bool {
 }
 
 /// The order a run starts a model's effort at, highest first, as the run
-/// dialog orders it. "ultra" hands work to subagents and is never chosen.
+/// dialog orders it. "ultra" and "persistent" are never chosen automatically.
 const PRESELECTION_ORDER: [&str; 6] = ["max", "xhigh", "high", "medium", "low", "minimal"];
 
 /// Whether `requested` leaves the effort to the CLI on `model`, a model that
@@ -32,7 +32,7 @@ pub fn left_to_the_cli(requested: &Configuration, model: &InventoryModel) -> boo
 }
 
 /// The level a model is pinned at when nobody chose one: its highest listed
-/// level, else the first it lists other than "ultra", else none.
+/// level, else the first it lists other than "ultra" or "persistent", else none.
 pub fn preselected(efforts: &[String]) -> Option<&str> {
     let levels = || {
         efforts
@@ -43,7 +43,7 @@ pub fn preselected(efforts: &[String]) -> Option<&str> {
     PRESELECTION_ORDER
         .into_iter()
         .find(|level| levels().any(|effort| effort == *level))
-        .or_else(|| levels().find(|effort| *effort != "ultra"))
+        .or_else(|| levels().find(|effort| !matches!(*effort, "ultra" | "persistent")))
 }
 
 /// Requests, by run and requested configuration, that the bridge acknowledged

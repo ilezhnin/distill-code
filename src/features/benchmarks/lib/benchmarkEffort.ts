@@ -36,13 +36,13 @@ export function explicitEfforts(efforts: readonly string[]): string[] {
 
 /**
  * The level a model starts at: its highest listed level, else the first it
- * lists other than "ultra", else none for the operator to pick.
+ * lists other than "ultra" or "persistent", else none for the operator to pick.
  */
 export function preselectedEffort(efforts: readonly string[]): string | null {
   const levels = explicitEfforts(efforts);
   return (
     PRESELECTION_ORDER.find((effort) => levels.includes(effort)) ??
-    levels.find((effort) => effort !== "ultra") ??
+    levels.find((effort) => effort !== "ultra" && effort !== "persistent") ??
     null
   );
 }

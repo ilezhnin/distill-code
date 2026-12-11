@@ -239,6 +239,10 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".into(),
                 "1".into(),
             ));
+            env.push((
+                "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(),
+                "false".into(),
+            ));
             env.push(execution::claude_no_model_fallback());
         }
         NativeProvider::Codex => {
