@@ -175,6 +175,7 @@ pub struct ReconciledMessageUsage {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_tokens: u64,
+    pub cache_write_tokens: u64,
     pub turns: u64,
     pub elapsed_ms: u64,
     pub last_event_at: Option<i64>,
@@ -1302,10 +1303,25 @@ impl SessionStore {
             let mut input_tokens: u64 = 0;
             let mut output_tokens: u64 = 0;
             let mut cache_tokens: u64 = 0;
+            let mut cache_write_tokens: u64 = 0;
             let mut turns: u64 = 0;
             let mut elapsed_ms: u64 = 0;
             let mut last_event_at: Option<i64> = None;
             let mut latest_cost: Option<ReconciledSessionCost> = None;
+            let mut xai_cost_ticks: u64 = 0;
+            let mut seen_run_ids = std::collections::HashSet::<String>::new();
+
+            let read_obj_u64 = |obj: &Value, key: &str| {
+                obj.get(key)
+                    .and_then(Value::as_u64)
+                    .or_else(|| {
+                        obj.get(key)
+                            .and_then(Value::as_f64)
+                            .filter(|v| v.is_finite() && *v >= 0.0)
+                            .map(|v| v as u64)
+                    })
+                    .unwrap_or(0)
+            };
 
             for row in rows {
                 let created_at: String = row.get("created_at");
@@ -1316,38 +1332,42 @@ impl SessionStore {
                 let Some(update) = payload.get("update") else {
                     continue;
                 };
+                let run_id = update
+                    .pointer("/_meta/distill/runId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+
                 match update.get("sessionUpdate").and_then(Value::as_str) {
                     Some("message_usage") => {
                         let Some(usage) = update.get("usage") else {
                             continue;
                         };
-                        let read_u64 = |key: &str| {
-                            usage
-                                .get(key)
-                                .and_then(Value::as_u64)
-                                .or_else(|| {
-                                    usage
-                                        .get(key)
-                                        .and_then(Value::as_f64)
-                                        .filter(|v| v.is_finite() && *v >= 0.0)
-                                        .map(|v| v as u64)
-                                })
-                                .unwrap_or(0)
-                        };
-                        let in_tok = read_u64("inputTokens");
-                        let out_tok = read_u64("outputTokens");
-                        let cache_tok = read_u64("cacheReadTokens")
-                            .saturating_add(read_u64("cacheWriteTokens"));
-                        let raw_elapsed = read_u64("elapsedMs");
+                        if let Some(ref rid) = run_id {
+                            seen_run_ids.insert(rid.clone());
+                        }
+                        let in_tok = read_obj_u64(usage, "inputTokens");
+                        let out_tok = read_obj_u64(usage, "outputTokens");
+                        let cw_tok = read_obj_u64(usage, "cacheWriteTokens");
+                        let cache_tok = read_obj_u64(usage, "cacheReadTokens")
+                            .saturating_add(cw_tok);
+                        let raw_elapsed = read_obj_u64(usage, "elapsedMs");
                         let multi_call_xai = update
                             .pointer("/_meta/xaiTurnUsage/modelCalls")
                             .and_then(Value::as_u64)
                             .is_some_and(|calls| calls > 1);
                         let turn_elapsed = if multi_call_xai { 0 } else { raw_elapsed };
+                        if let Some(ticks) = update
+                            .pointer("/_meta/xaiTurnUsage/costUsdTicks")
+                            .and_then(Value::as_u64)
+                        {
+                            xai_cost_ticks = xai_cost_ticks.saturating_add(ticks);
+                        }
                         if in_tok > 0 || out_tok > 0 || cache_tok > 0 || turn_elapsed > 0 {
                             input_tokens = input_tokens.saturating_add(in_tok);
                             output_tokens = output_tokens.saturating_add(out_tok);
                             cache_tokens = cache_tokens.saturating_add(cache_tok);
+                            cache_write_tokens = cache_write_tokens.saturating_add(cw_tok);
                             turns = turns.saturating_add(1);
                             elapsed_ms = elapsed_ms.saturating_add(turn_elapsed);
                             if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&created_at) {
@@ -1357,6 +1377,31 @@ impl SessionStore {
                         }
                     }
                     Some("usage_update") => {
+                        if let Some(codex_turn) = update.pointer("/_meta/codexTurnUsage") {
+                            let duplicate = run_id
+                                .as_ref()
+                                .is_some_and(|rid| !seen_run_ids.insert(rid.clone()));
+                            if !duplicate {
+                                let in_tok = read_obj_u64(codex_turn, "inputTokens");
+                                let out_tok = read_obj_u64(codex_turn, "outputTokens");
+                                let cw_tok = read_obj_u64(codex_turn, "cachedWriteTokens");
+                                let cache_tok = read_obj_u64(codex_turn, "cachedReadTokens")
+                                    .saturating_add(cw_tok);
+                                if in_tok > 0 || out_tok > 0 || cache_tok > 0 {
+                                    input_tokens = input_tokens.saturating_add(in_tok);
+                                    output_tokens = output_tokens.saturating_add(out_tok);
+                                    cache_tokens = cache_tokens.saturating_add(cache_tok);
+                                    cache_write_tokens = cache_write_tokens.saturating_add(cw_tok);
+                                    turns = turns.saturating_add(1);
+                                    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&created_at)
+                                    {
+                                        let ts = dt.timestamp_millis();
+                                        last_event_at =
+                                            Some(last_event_at.map_or(ts, |prev| prev.max(ts)));
+                                    }
+                                }
+                            }
+                        }
                         let cost_val = update
                             .pointer("/cost/amount")
                             .and_then(Value::as_f64)
@@ -1391,12 +1436,21 @@ impl SessionStore {
                 }
             }
 
+            if latest_cost.is_none() && xai_cost_ticks > 0 {
+                latest_cost = Some(ReconciledSessionCost {
+                    amount: xai_cost_ticks as f64 / 10_000_000_000.0,
+                    currency: Some("USD".to_string()),
+                    provider_id: Some("grok-acp".to_string()),
+                });
+            }
+
             results.push(ReconciledSessionUsage {
                 session_id: session_id.clone(),
                 message_usage: (turns > 0).then_some(ReconciledMessageUsage {
                     input_tokens,
                     output_tokens,
                     cache_tokens,
+                    cache_write_tokens,
                     turns,
                     elapsed_ms,
                     last_event_at,
@@ -4581,6 +4635,7 @@ mod tests {
         assert_eq!(grok_usage.input_tokens, 1300);
         assert_eq!(grok_usage.output_tokens, 250);
         assert_eq!(grok_usage.cache_tokens, 5500);
+        assert_eq!(grok_usage.cache_write_tokens, 100);
         assert_eq!(grok_usage.turns, 2);
         assert_eq!(grok_usage.elapsed_ms, 1500);
         assert!(grok_usage.last_event_at.is_some());

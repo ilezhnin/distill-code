@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { Badge } from "@/shared/ui/badge";
+import { DisclosureButton } from "@/shared/ui/disclosure-button";
 import {
   formatUsageCost,
   formatUsageTokens,
@@ -164,20 +167,44 @@ export function DailyIntensityGrid({
   );
 }
 
+const COLLAPSED_MODEL_LIMIT = 5;
+
 export function ProviderUsageRow({
   provider,
   totalTokens,
+  defaultExpanded = false,
 }: {
   provider: UsageProviderOverview;
   totalTokens: number;
+  defaultExpanded?: boolean;
 }) {
   const { t } = useTranslation("settings");
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const expanded = defaultExpanded || isExpanded;
   const share = totalTokens > 0 ? provider.totalTokens / totalTokens : 0;
   const status = provider.enabled
     ? t("stats.statusEnabled")
     : t("stats.statusOff");
+  const sessionsLabel =
+    provider.sessions === 1
+      ? t("stats.sessionSingular")
+      : t("stats.sessionsPlural");
   const activityLabel =
-    provider.activityLabel === "turns" ? t("stats.turns") : t("stats.events");
+    provider.activityLabel === "turns"
+      ? provider.activityCount === 1
+        ? t("stats.turnSingular")
+        : t("stats.turns")
+      : provider.activityCount === 1
+        ? t("stats.eventSingular")
+        : t("stats.events");
+
+  const visibleModels = expanded
+    ? provider.models
+    : provider.models.slice(0, COLLAPSED_MODEL_LIMIT);
+  const hasMoreModels = provider.models.length > COLLAPSED_MODEL_LIMIT;
+  const showModelBreakdown =
+    provider.models.length > 0 &&
+    (provider.totalTokens > 0 || provider.models.length > 1);
 
   return (
     <div className="rounded-lg border border-border/60 bg-card/40 p-3">
@@ -192,23 +219,26 @@ export function ProviderUsageRow({
             </Badge>
           </div>
           <p className="mt-1 truncate text-xs text-muted-foreground">
-            {provider.topModel ?? t("stats.noModelYet")}
+            {showModelBreakdown
+              ? t("stats.modelCount", { count: provider.models.length })
+              : (provider.topModel ?? t("stats.noModelYet"))}
           </p>
         </div>
       </div>
 
       <div className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-        <span>
+        <span className="tabular-nums font-medium text-foreground/90">
           {formatUsageTokens(provider.totalTokens)} {t("stats.tokens")}
         </span>
-        <span>
+        <span className="tabular-nums">
           {t("stats.sessionsActivity", {
             sessions: provider.sessions.toLocaleString(),
+            sessionsLabel,
             activity: provider.activityCount.toLocaleString(),
             activityLabel,
           })}
         </span>
-        <span>
+        <span className="tabular-nums font-medium text-foreground/90 sm:text-right">
           {formatUsageCost(
             provider.estimatedCostUsd,
             t("stats.costUnavailable"),
@@ -224,6 +254,64 @@ export function ProviderUsageRow({
           }}
         />
       </div>
+
+      {showModelBreakdown ? (
+        <div className="mt-3 border-t border-border/40 pt-2.5">
+          <div className="space-y-1.5">
+            {visibleModels.map((model) => {
+              const modelSessionsLabel =
+                model.sessions === 1
+                  ? t("stats.sessionSingular")
+                  : t("stats.sessionsPlural");
+              const modelTurnsLabel =
+                model.turns === 1 ? t("stats.turnSingular") : t("stats.turns");
+              return (
+                <div
+                  key={model.key}
+                  className="grid items-center gap-2 text-xs sm:grid-cols-3"
+                >
+                  <span
+                    className="truncate text-foreground/85"
+                    title={model.label}
+                  >
+                    {model.label}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {formatUsageTokens(model.totalTokens)} {t("stats.tokens")}
+                    {" · "}
+                    {model.turns > 0
+                      ? `${model.turns.toLocaleString()} ${modelTurnsLabel}`
+                      : `${model.sessions.toLocaleString()} ${modelSessionsLabel}`}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground sm:text-right">
+                    {formatUsageCost(
+                      model.estimatedCostUsd,
+                      t("stats.costUnavailable"),
+                      model.costCurrency,
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {!defaultExpanded && hasMoreModels ? (
+            <div className="mt-2">
+              <DisclosureButton
+                type="button"
+                surface="default"
+                onClick={() => setIsExpanded((prev) => !prev)}
+                rightIcon={isExpanded ? <ChevronUp /> : <ChevronDown />}
+              >
+                {isExpanded
+                  ? t("stats.showFewerModels")
+                  : t("stats.showAllModels", {
+                      count: provider.models.length,
+                    })}
+              </DisclosureButton>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

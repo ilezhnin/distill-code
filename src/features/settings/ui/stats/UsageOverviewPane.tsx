@@ -140,6 +140,7 @@ export function UsageOverviewPane({
                 key={provider.id}
                 provider={provider}
                 totalTokens={overview.totalTokens}
+                defaultExpanded={providerFilter !== null}
               />
             ))}
           </div>

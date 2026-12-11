@@ -4,16 +4,45 @@ export const USAGE_LEDGER_VERSION = 1;
 
 export type UsageIntensity = 0 | 1 | 2 | 3 | 4;
 
+export interface UsageModelSlice {
+  modelId: string | null;
+  modelName: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  /** Subset of `cacheTokens` billed at cache-creation / write rate when known. */
+  cacheWriteTokens?: number;
+  totalTokens: number;
+  costUsd: number | null;
+  costCurrency: string | null;
+  turns: number;
+}
+
 export interface UsageProviderSlice {
   modelId: string | null;
   modelName: string | null;
   inputTokens: number;
   outputTokens: number;
   cacheTokens: number;
+  cacheWriteTokens?: number;
   totalTokens: number;
   costUsd: number | null;
   costCurrency: string | null;
   turns: number;
+  /** Per-model breakdown within this provider slice. */
+  byModel?: Record<string, UsageModelSlice>;
+}
+
+export interface HostSessionUsageSlice {
+  providerId: string;
+  modelId: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  cacheWriteTokens: number;
+  turns: number;
+  costUsd: number | null;
+  costCurrency: string | null;
 }
 
 export interface HostSessionUsageRecord {
@@ -22,6 +51,7 @@ export interface HostSessionUsageRecord {
     inputTokens: number;
     outputTokens: number;
     cacheTokens: number;
+    cacheWriteTokens?: number;
     turns: number;
     elapsedMs: number;
     lastEventAt: number | null;
@@ -31,10 +61,11 @@ export interface HostSessionUsageRecord {
     currency: string | null;
     providerId: string | null;
   } | null;
+  slices?: HostSessionUsageSlice[];
 }
 
 export interface UsageSessionRecord {
-  origin?: "benchmark";
+  origin?: "benchmark" | "subagent";
   providerId: string;
   /**
    * The model as the session last named it. Rows written while an effort was
@@ -55,6 +86,7 @@ export interface UsageSessionRecord {
   inputTokens: number;
   outputTokens: number;
   cacheTokens: number;
+  cacheWriteTokens?: number;
   totalTokens: number;
   costUsd: number | null;
   /**
@@ -64,6 +96,11 @@ export interface UsageSessionRecord {
   costCurrency: string | null;
   turns: number;
   workedMs: number;
+  /**
+   * Per-model breakdown within a single-provider session when turns or
+   * subagents used more than one model.
+   */
+  byModel?: Record<string, UsageModelSlice>;
   /**
    * Per-provider breakdown populated once a session switches providers so
    * prior tokens, turns and cost stay attributed to the provider that ran them.
@@ -134,11 +171,25 @@ export interface UsageTokenSnapshot {
   inputTokens?: number;
   outputTokens?: number;
   cacheTokens?: number;
+  cacheWriteTokens?: number;
   totalTokens?: number;
   costUsd?: number | null;
   /** Omit when the source does not say; `null` also means unknown (USD). */
   costCurrency?: string | null;
   turnsDelta?: number;
+}
+
+export interface UsageModelOverview {
+  key: string;
+  label: string;
+  sessions: number;
+  turns: number;
+  totalTokens: number;
+  newInputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  estimatedCostUsd: number | null;
+  costCurrency: string | null;
 }
 
 export interface UsageProviderOverview {
@@ -157,6 +208,7 @@ export interface UsageProviderOverview {
   /** Currency the cost is in; `null` when unknown (read as USD). */
   costCurrency: string | null;
   topModel: string | null;
+  models: UsageModelOverview[];
   activeDays: number;
 }
 

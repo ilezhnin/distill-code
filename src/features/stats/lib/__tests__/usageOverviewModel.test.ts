@@ -61,7 +61,7 @@ const ledger: UsageLedger = {
 };
 
 describe("usageOverviewModel", () => {
-  it("aggregates providers, cache share, and partial cost", () => {
+  it("aggregates providers, cache share, and catalog-estimated cost", () => {
     const overview = buildUsageOverview({
       ledger,
       enabledProviderIds: ["goose", "claude-acp"],
@@ -69,8 +69,10 @@ describe("usageOverviewModel", () => {
 
     expect(overview.totalTokens).toBe(215);
     expect(overview.cacheShare).toBeCloseTo(100 / 190);
-    expect(overview.hasPartialCost).toBe(true);
-    expect(overview.estimatedCostUsd).toBe(1.5);
+    expect(overview.hasPartialCost).toBe(false);
+    // goose reported $1.50; claude-acp (Opus 5 on 2026-08-02) estimates
+    // (10 * $5 + 5 * $25) / 1e6 = $0.000175.
+    expect(overview.estimatedCostUsd).toBeCloseTo(1.500175, 6);
     expect(overview.providers[0]?.id).toBe("goose");
     expect(overview.bestDay?.day).toBe("2026-08-01");
   });
@@ -123,7 +125,7 @@ describe("usageOverviewModel", () => {
     expect(goose?.totalTokens).toBe(300);
     expect(goose?.activeDays).toBe(4);
     expect(overview.totalTokens).toBe(315);
-    expect(overview.estimatedCostUsd).toBe(2);
+    expect(overview.estimatedCostUsd).toBeCloseTo(2.000175, 6);
   });
   it("does not add up costs a provider reported in different currencies", () => {
     const { a } = ledger.sessions;
@@ -384,9 +386,118 @@ describe("usageOverviewModel", () => {
     expect(claude?.estimatedCostUsd).toBe(12.5);
     expect(claude?.activityCount).toBe(3);
     expect(ag?.totalTokens).toBe(170);
-    expect(ag?.estimatedCostUsd).toBeNull();
+    // Gemini 4 Neon: (50 * $3 + 20 * $15 + 100 * $0.15) / 1e6 = $0.000465
+    expect(ag?.estimatedCostUsd).toBeCloseTo(0.000465, 6);
     expect(ag?.activityCount).toBe(2);
     expect(overview.totalTokens).toBe(500);
     expect(overview.sessions).toBe(1);
+    expect(overview.hasPartialCost).toBe(false);
+  });
+
+  it("builds per-model breakdowns sorted by tokens, prices cache writes, and ignores zero-token providers for partial cost", () => {
+    const { a } = ledger.sessions;
+    const overview = buildUsageOverview({
+      ledger: {
+        ...ledger,
+        sessions: {
+          codexHistorical: {
+            ...a,
+            providerId: "codex-acp",
+            modelId: "gpt-5.6-sol",
+            modelName: null,
+            inputTokens: 1_000_000,
+            outputTokens: 100_000,
+            cacheTokens: 10_000_000,
+            totalTokens: 11_100_000,
+            costUsd: null,
+            turns: 12,
+          },
+          codexSmallMany: {
+            ...a,
+            providerId: "codex-acp",
+            modelId: "gpt-6-luna",
+            modelName: null,
+            inputTokens: 10_000,
+            outputTokens: 2_000,
+            cacheTokens: 0,
+            totalTokens: 12_000,
+            costUsd: 0,
+            turns: 20,
+          },
+          claudeWithSubagents: {
+            ...a,
+            providerId: "claude-acp",
+            modelId: "claude-opus-5-5",
+            modelName: null,
+            inputTokens: 100_000,
+            outputTokens: 50_000,
+            cacheTokens: 1_200_000,
+            cacheWriteTokens: 200_000,
+            totalTokens: 1_350_000,
+            costUsd: null,
+            turns: 6,
+            byModel: {
+              "claude-opus-5-5": {
+                modelId: "claude-opus-5-5",
+                modelName: null,
+                inputTokens: 80_000,
+                outputTokens: 40_000,
+                cacheTokens: 1_000_000,
+                cacheWriteTokens: 200_000,
+                totalTokens: 1_120_000,
+                costUsd: null,
+                costCurrency: null,
+                turns: 4,
+              },
+              "claude-haiku-5-5": {
+                modelId: "claude-haiku-5-5",
+                modelName: null,
+                inputTokens: 20_000,
+                outputTokens: 10_000,
+                cacheTokens: 200_000,
+                totalTokens: 230_000,
+                costUsd: null,
+                costCurrency: null,
+                turns: 2,
+              },
+            },
+          },
+          copilotEmpty: {
+            ...a,
+            providerId: "copilot-acp",
+            modelId: "copilot/auto",
+            modelName: "copilot/auto",
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheTokens: 0,
+            totalTokens: 0,
+            costUsd: null,
+            turns: 0,
+            messageCount: 1,
+          },
+        },
+      },
+      enabledProviderIds: ["codex-acp", "claude-acp", "copilot-acp"],
+    });
+
+    const codex = overview.providers.find((p) => p.id === "codex-acp");
+    expect(codex?.topModel).toBe("GPT-5.6 Sol");
+    expect(codex?.models.map((m) => m.label)).toEqual([
+      "GPT-5.6 Sol",
+      "GPT-6 Luna",
+    ]);
+    // GPT-5.6 Sol: 1M * $4 + 0.1M * $20 + 10M * $0.40 = 4 + 2 + 4 = $10.00
+    expect(codex?.models[0]?.estimatedCostUsd).toBeCloseTo(10, 5);
+
+    const claude = overview.providers.find((p) => p.id === "claude-acp");
+    expect(claude?.sessions).toBe(1);
+    expect(claude?.models.map((m) => m.label)).toEqual([
+      "Claude Opus 5.5",
+      "Claude Haiku 5.5",
+    ]);
+    // Claude Opus 5.5: 80k * $4 + 40k * $20 + 800k * $0.20 + 200k * $5.00
+    // = 0.32 + 0.80 + 0.16 + 1.00 = $2.28
+    expect(claude?.models[0]?.estimatedCostUsd).toBeCloseTo(2.28, 5);
+    expect(overview.hasPartialCost).toBe(false);
   });
 });

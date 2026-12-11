@@ -6,16 +6,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageLedger } from "../usageTypes";
 
 const LEDGER_PATH = "state/usage-ledger.json";
+const ARCHIVE_PATH = "imports/usage-archive-v2.json";
 
 const native = vi.hoisted(() => ({
   disk: null as string | null,
+  archive: null as string | null,
   writes: [] as string[],
   onChanged: null as ((event: { payload: string }) => void) | null,
 }));
 
 vi.mock("@/shared/api/flockStore", () => ({
   isDesktopRuntime: () => true,
-  readFlockDocument: vi.fn(async () => native.disk),
+  readFlockDocument: vi.fn(async (path: string) => {
+    if (path === LEDGER_PATH) return native.disk;
+    if (path === ARCHIVE_PATH) return native.archive;
+    return null;
+  }),
   writeFlockDocument: vi.fn(async (_path: string, contents: string) => {
     native.disk = contents;
     native.writes.push(contents);
@@ -71,6 +77,7 @@ describe("usage ledger change notices on the desktop", () => {
     vi.useFakeTimers();
     vi.resetModules();
     native.disk = null;
+    native.archive = null;
     native.writes = [];
     native.onChanged = null;
   });
@@ -145,5 +152,81 @@ describe("usage ledger change notices on the desktop", () => {
     await announceWrite();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(native.writes).toHaveLength(1);
+  });
+
+  it("adopts imports/usage-archive-v2.json idempotently, preserves multi-year daily history, and excludes subagents from chatsStarted", async () => {
+    const oldTs = Date.parse("2024-06-15T12:00:00Z");
+    const archive: UsageLedger = {
+      version: 1,
+      firstEventAt: oldTs,
+      lastUpdatedAt: oldTs,
+      sessions: {
+        histChat: {
+          providerId: "codex-acp",
+          modelId: "gpt-5.6-sol",
+          modelName: "gpt-5.6-sol",
+          createdAt: oldTs,
+          lastActivityAt: oldTs,
+          messageCount: 12,
+          started: true,
+          inputTokens: 1_000_000,
+          outputTokens: 50_000,
+          cacheTokens: 9_000_000,
+          totalTokens: 10_050_000,
+          costUsd: null,
+          costCurrency: null,
+          turns: 8,
+          workedMs: 0,
+        },
+        histSubagent: {
+          origin: "subagent",
+          providerId: "codex-acp",
+          modelId: "codex-auto-review",
+          modelName: "codex-auto-review",
+          createdAt: oldTs,
+          lastActivityAt: oldTs,
+          messageCount: 2,
+          started: true,
+          inputTokens: 200_000,
+          outputTokens: 10_000,
+          cacheTokens: 800_000,
+          totalTokens: 1_010_000,
+          costUsd: null,
+          costCurrency: null,
+          turns: 1,
+          workedMs: 0,
+        },
+      },
+      daily: {
+        "2024-06-15": {
+          totalTokens: 11_060_000,
+          inputTokens: 1_200_000,
+          outputTokens: 60_000,
+          cacheTokens: 9_800_000,
+          byProvider: { "codex-acp": 11_060_000 },
+        },
+      },
+    };
+    native.archive = JSON.stringify(archive);
+
+    const ledger = await hydratedLedger();
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    const afterFirst = ledger.getUsageLedger();
+    expect(afterFirst.sessions.histChat?.totalTokens).toBe(10_050_000);
+    expect(afterFirst.daily["2024-06-15"]?.totalTokens).toBe(11_060_000);
+
+    const summary = ledger.buildUsageSummary();
+    expect(summary.agentsSpawned).toBe(2);
+    expect(summary.chatsStarted).toBe(1);
+    expect(native.writes).toHaveLength(1);
+
+    // Re-adopting the same archive writes nothing and never double-counts.
+    ledger.adoptUsageArchive(archive);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(native.writes).toHaveLength(1);
+    expect(ledger.getUsageLedger().sessions.histChat?.totalTokens).toBe(
+      10_050_000,
+    );
   });
 });

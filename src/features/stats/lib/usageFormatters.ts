@@ -59,10 +59,16 @@ export function formatUsageCost(
     }
     return `${amount} ${code}`;
   }
+  if (value === 0) {
+    return "$0.00";
+  }
   if (value > 0 && value < 0.005) {
     return "<$0.01";
   }
-  return value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`;
+  return `$${value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 export function formatUsagePercent(

@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from "react";
 import type { ChatState } from "@/shared/types/chat";
 import { formatLocalDay, parseTimestamp } from "./usageFormatters";
+import { resolveUsageModel } from "./usagePricing";
 import type {
   HostSessionUsageRecord,
   UsageArchivedRecord,
   UsageDailyRecord,
   UsageLedger,
+  UsageModelSlice,
   UsageProviderSlice,
   UsageSessionRecord,
   UsageSessionSource,
@@ -18,7 +20,10 @@ import {
   USAGE_LEDGER_VERSION,
 } from "./usageTypes";
 import { DEFAULT_HARNESS_ID } from "@/features/providers/curatedProviders";
-import { isDesktopRuntime } from "@/shared/api/flockStore";
+import {
+  isDesktopRuntime,
+  readFlockDocument,
+} from "@/shared/api/flockStore";
 import { flockDocument } from "@/shared/lib/flockDocument";
 
 const WORKING_CHAT_STATES: ReadonlySet<ChatState> = new Set([
@@ -36,16 +41,7 @@ const EMPTY_LEDGER: UsageLedger = {
   daily: {},
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/**
- * Usage events arrive in bursts (a turn records tokens, worked time and a
- * usage replace within milliseconds), so the ledger is kept in memory and
- * persisted at most once per window. Pending writes are flushed when the
- * window hides so a close cannot drop them.
- */
 const LEDGER_WRITE_DEBOUNCE_MS = 1_000;
-/** Daily token rollups are kept for this long. */
-const DAILY_RETENTION_MS = 400 * DAY_MS;
 
 const workStartedAtBySession = new Map<string, number>();
 const listeners = new Set<() => void>();
@@ -74,11 +70,24 @@ const ledgerDocument = flockDocument<UsageLedger>({
   recognizeOwnWrites: true,
 });
 
+const USAGE_ARCHIVE_DOCUMENT_PATH = "imports/usage-archive-v2.json";
+
 export async function initializeUsageLedger(): Promise<void> {
   if (!isDesktopRuntime() || nativeReady) return;
   nativeStoredLedger = await ledgerDocument.read();
   cachedLedger = nativeStoredLedger ?? cloneLedger(EMPTY_LEDGER);
   nativeReady = true;
+  try {
+    const rawArchive = await readFlockDocument(USAGE_ARCHIVE_DOCUMENT_PATH);
+    if (rawArchive) {
+      const parsedArchive = parseLedger(JSON.parse(rawArchive) as unknown);
+      if (parsedArchive) {
+        adoptUsageArchive(parsedArchive);
+      }
+    }
+  } catch (error) {
+    console.warn("Failed to read historical usage archive:", error);
+  }
   const { listen } = await import("@tauri-apps/api/event");
   await listen<string>("flock-document-changed", (event) => {
     if (event.payload !== "state/usage-ledger.json") return;
@@ -126,6 +135,15 @@ function emptyDailyRecord(): UsageDailyRecord {
   };
 }
 
+function cloneModelSlices(
+  byModel: Record<string, UsageModelSlice> | undefined,
+): Record<string, UsageModelSlice> | undefined {
+  if (!byModel) return undefined;
+  return Object.fromEntries(
+    Object.entries(byModel).map(([key, slice]) => [key, { ...slice }]),
+  );
+}
+
 function cloneProviderSlices(
   byProvider: Record<string, UsageProviderSlice> | undefined,
 ): Record<string, UsageProviderSlice> | undefined {
@@ -133,7 +151,10 @@ function cloneProviderSlices(
   return Object.fromEntries(
     Object.entries(byProvider).map(([providerId, slice]) => [
       providerId,
-      { ...slice },
+      {
+        ...slice,
+        ...(slice.byModel ? { byModel: cloneModelSlices(slice.byModel) } : {}),
+      },
     ]),
   );
 }
@@ -148,6 +169,9 @@ function cloneLedger(ledger: UsageLedger): UsageLedger {
         id,
         {
           ...session,
+          ...(session.byModel
+            ? { byModel: cloneModelSlices(session.byModel) }
+            : {}),
           ...(session.byProvider
             ? { byProvider: cloneProviderSlices(session.byProvider) }
             : {}),
@@ -208,19 +232,58 @@ function asNonNegativeInt(value: unknown): number | null {
   return Math.floor(value);
 }
 
-function parseProviderSlice(value: unknown): UsageProviderSlice | null {
+function parseModelSlice(value: unknown): UsageModelSlice | null {
   if (!value || typeof value !== "object") return null;
-  const raw = value as Partial<UsageProviderSlice>;
+  const raw = value as Partial<UsageModelSlice>;
+  const cacheWriteTokens = asNonNegativeInt(raw.cacheWriteTokens);
   return {
     modelId: typeof raw.modelId === "string" ? raw.modelId : null,
     modelName: typeof raw.modelName === "string" ? raw.modelName : null,
     inputTokens: asNonNegativeInt(raw.inputTokens) ?? 0,
     outputTokens: asNonNegativeInt(raw.outputTokens) ?? 0,
     cacheTokens: asNonNegativeInt(raw.cacheTokens) ?? 0,
+    ...(cacheWriteTokens != null && cacheWriteTokens > 0
+      ? { cacheWriteTokens }
+      : {}),
     totalTokens: asNonNegativeInt(raw.totalTokens) ?? 0,
     costUsd: isFiniteNumber(raw.costUsd) ? raw.costUsd : null,
     costCurrency: normalizeCostCurrency(raw.costCurrency),
     turns: asNonNegativeInt(raw.turns) ?? 0,
+  };
+}
+
+function parseModelSliceMap(
+  rawMap: unknown,
+): Record<string, UsageModelSlice> | undefined {
+  if (!rawMap || typeof rawMap !== "object") return undefined;
+  const entries: [string, UsageModelSlice][] = [];
+  for (const [key, slice] of Object.entries(rawMap)) {
+    if (!key) continue;
+    const parsed = parseModelSlice(slice);
+    if (parsed) entries.push([key, parsed]);
+  }
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function parseProviderSlice(value: unknown): UsageProviderSlice | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<UsageProviderSlice>;
+  const cacheWriteTokens = asNonNegativeInt(raw.cacheWriteTokens);
+  const byModel = parseModelSliceMap(raw.byModel);
+  return {
+    modelId: typeof raw.modelId === "string" ? raw.modelId : null,
+    modelName: typeof raw.modelName === "string" ? raw.modelName : null,
+    inputTokens: asNonNegativeInt(raw.inputTokens) ?? 0,
+    outputTokens: asNonNegativeInt(raw.outputTokens) ?? 0,
+    cacheTokens: asNonNegativeInt(raw.cacheTokens) ?? 0,
+    ...(cacheWriteTokens != null && cacheWriteTokens > 0
+      ? { cacheWriteTokens }
+      : {}),
+    totalTokens: asNonNegativeInt(raw.totalTokens) ?? 0,
+    costUsd: isFiniteNumber(raw.costUsd) ? raw.costUsd : null,
+    costCurrency: normalizeCostCurrency(raw.costCurrency),
+    turns: asNonNegativeInt(raw.turns) ?? 0,
+    ...(byModel ? { byModel } : {}),
   };
 }
 
@@ -231,6 +294,8 @@ function parseSessionRecord(value: unknown): UsageSessionRecord | null {
   const createdAt = asNonNegativeInt(raw.createdAt) ?? 0;
   const lastActivityAt = asNonNegativeInt(raw.lastActivityAt) ?? createdAt;
   const effort = normalizeEffort(raw.effort);
+  const cacheWriteTokens = asNonNegativeInt(raw.cacheWriteTokens);
+  const byModel = parseModelSliceMap(raw.byModel);
   const byProviderEntries: [string, UsageProviderSlice][] = [];
   if (raw.byProvider && typeof raw.byProvider === "object") {
     for (const [providerId, slice] of Object.entries(raw.byProvider)) {
@@ -242,7 +307,9 @@ function parseSessionRecord(value: unknown): UsageSessionRecord | null {
   const reconciledActivityAt = asNonNegativeInt(raw.reconciledActivityAt);
   return {
     providerId: raw.providerId,
-    ...(raw.origin === "benchmark" ? { origin: "benchmark" as const } : {}),
+    ...(raw.origin === "benchmark" || raw.origin === "subagent"
+      ? { origin: raw.origin }
+      : {}),
     modelId: typeof raw.modelId === "string" ? raw.modelId : null,
     modelName: typeof raw.modelName === "string" ? raw.modelName : null,
     ...(effort ? { effort } : {}),
@@ -253,11 +320,15 @@ function parseSessionRecord(value: unknown): UsageSessionRecord | null {
     inputTokens: asNonNegativeInt(raw.inputTokens) ?? 0,
     outputTokens: asNonNegativeInt(raw.outputTokens) ?? 0,
     cacheTokens: asNonNegativeInt(raw.cacheTokens) ?? 0,
+    ...(cacheWriteTokens != null && cacheWriteTokens > 0
+      ? { cacheWriteTokens }
+      : {}),
     totalTokens: asNonNegativeInt(raw.totalTokens) ?? 0,
     costUsd: isFiniteNumber(raw.costUsd) ? raw.costUsd : null,
     costCurrency: normalizeCostCurrency(raw.costCurrency),
     turns: asNonNegativeInt(raw.turns) ?? 0,
     workedMs: asNonNegativeInt(raw.workedMs) ?? 0,
+    ...(byModel ? { byModel } : {}),
     ...(byProviderEntries.length > 0
       ? { byProvider: Object.fromEntries(byProviderEntries) }
       : {}),
@@ -417,16 +488,9 @@ function notifyListeners(): void {
   }
 }
 
-/** Keep session identities and counters: dropping them lets a later sync
- * count the same historical chat again. Existing legacy aggregates are kept
- * unchanged because they contain no IDs from which to reconstruct ownership. */
-function pruneLedger(ledger: UsageLedger, now: number): UsageLedger {
-  const dailyCutoff = formatLocalDay(new Date(now - DAILY_RETENTION_MS));
-  const dailyEntries = Object.entries(ledger.daily).filter(
-    ([day]) => day >= dailyCutoff,
-  );
-  if (dailyEntries.length === Object.keys(ledger.daily).length) return ledger;
-  return { ...ledger, daily: Object.fromEntries(dailyEntries) };
+/** Keep full multi-year session and daily history intact across flushes. */
+function pruneLedger(ledger: UsageLedger, _now: number): UsageLedger {
+  return ledger;
 }
 
 function warnAboutStorageFailureOnce(error: unknown): void {
@@ -594,6 +658,36 @@ function sessionHasRecordedUsage(session: UsageSessionRecord): boolean {
   );
 }
 
+function modelSliceKey(
+  providerId: string,
+  modelId: string | null,
+  modelName: string | null,
+  at?: number,
+): string | null {
+  return (
+    resolveUsageModel({ providerId, modelId, modelName, at })?.key ??
+    modelId ??
+    modelName
+  );
+}
+
+function modelSliceFromSession(session: UsageSessionRecord): UsageModelSlice {
+  return {
+    modelId: session.modelId,
+    modelName: session.modelName,
+    inputTokens: session.inputTokens,
+    outputTokens: session.outputTokens,
+    cacheTokens: session.cacheTokens,
+    ...(session.cacheWriteTokens
+      ? { cacheWriteTokens: session.cacheWriteTokens }
+      : {}),
+    totalTokens: session.totalTokens,
+    costUsd: session.costUsd,
+    costCurrency: session.costCurrency,
+    turns: session.turns,
+  };
+}
+
 function sliceFromSession(session: UsageSessionRecord): UsageProviderSlice {
   return {
     modelId: session.modelId,
@@ -601,10 +695,14 @@ function sliceFromSession(session: UsageSessionRecord): UsageProviderSlice {
     inputTokens: session.inputTokens,
     outputTokens: session.outputTokens,
     cacheTokens: session.cacheTokens,
+    ...(session.cacheWriteTokens
+      ? { cacheWriteTokens: session.cacheWriteTokens }
+      : {}),
     totalTokens: session.totalTokens,
     costUsd: session.costUsd,
     costCurrency: session.costCurrency,
     turns: session.turns,
+    ...(session.byModel ? { byModel: cloneModelSlices(session.byModel) } : {}),
   };
 }
 
@@ -642,7 +740,10 @@ function sessionFromSource(
   const effort = normalizeEffort(source.effort) ?? existing?.effort;
   const nextProviderId =
     source.providerId || existing?.providerId || DEFAULT_HARNESS_ID;
+  const nextModelId = source.modelId ?? existing?.modelId ?? null;
+  const nextModelName = source.modelName ?? existing?.modelName ?? null;
   let byProvider = existing?.byProvider;
+  let byModel = existing?.byModel;
   if (
     existing &&
     nextProviderId !== existing.providerId &&
@@ -650,12 +751,36 @@ function sessionFromSource(
     !byProvider
   ) {
     byProvider = { [existing.providerId]: sliceFromSession(existing) };
+    byModel = undefined;
+  } else if (
+    existing &&
+    nextProviderId === existing.providerId &&
+    sessionHasRecordedUsage(existing) &&
+    !byProvider &&
+    !byModel
+  ) {
+    const prevKey = modelSliceKey(
+      existing.providerId,
+      existing.modelId,
+      existing.modelName,
+      existing.lastActivityAt || existing.createdAt,
+    );
+    const nextKey = modelSliceKey(
+      nextProviderId,
+      nextModelId,
+      nextModelName,
+      lastActivityAt || createdAt,
+    );
+    if (prevKey && nextKey && prevKey !== nextKey) {
+      byModel = { [prevKey]: modelSliceFromSession(existing) };
+    }
   }
-  return {
-    ...(existing ?? emptySessionRecord()),
+  const base = existing ?? emptySessionRecord();
+  const nextRecord: UsageSessionRecord = {
+    ...base,
     providerId: nextProviderId,
-    modelId: source.modelId ?? existing?.modelId ?? null,
-    modelName: source.modelName ?? existing?.modelName ?? null,
+    modelId: nextModelId,
+    modelName: nextModelName,
     ...(effort ? { effort } : {}),
     createdAt:
       existing?.createdAt && existing.createdAt > 0
@@ -667,12 +792,49 @@ function sessionFromSource(
       (existing?.started ?? false) ||
       source.started === true ||
       source.messageCount > 0,
-    ...(byProvider ? { byProvider } : {}),
   };
+  if (byModel) {
+    nextRecord.byModel = byModel;
+  } else {
+    delete nextRecord.byModel;
+  }
+  if (byProvider) {
+    nextRecord.byProvider = byProvider;
+  } else {
+    delete nextRecord.byProvider;
+  }
+  return nextRecord;
 }
 
 export function getUsageLedger(): UsageLedger {
   return readLedger();
+}
+
+function sameModelSlices(
+  left: Record<string, UsageModelSlice> | undefined,
+  right: Record<string, UsageModelSlice> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((modelKey) => {
+    const a = left[modelKey];
+    const b = right[modelKey];
+    if (!a || !b) return false;
+    return (
+      a.modelId === b.modelId &&
+      a.modelName === b.modelName &&
+      a.inputTokens === b.inputTokens &&
+      a.outputTokens === b.outputTokens &&
+      a.cacheTokens === b.cacheTokens &&
+      a.cacheWriteTokens === b.cacheWriteTokens &&
+      a.totalTokens === b.totalTokens &&
+      Object.is(a.costUsd, b.costUsd) &&
+      a.costCurrency === b.costCurrency &&
+      a.turns === b.turns
+    );
+  });
 }
 
 function sameProviderSlices(
@@ -693,10 +855,12 @@ function sameProviderSlices(
       a.inputTokens === b.inputTokens &&
       a.outputTokens === b.outputTokens &&
       a.cacheTokens === b.cacheTokens &&
+      a.cacheWriteTokens === b.cacheWriteTokens &&
       a.totalTokens === b.totalTokens &&
       Object.is(a.costUsd, b.costUsd) &&
       a.costCurrency === b.costCurrency &&
-      a.turns === b.turns
+      a.turns === b.turns &&
+      sameModelSlices(a.byModel, b.byModel)
     );
   });
 }
@@ -709,11 +873,15 @@ function sameSessionRecord(
   const rightFields = right as unknown as Record<string, unknown>;
   const keys = Object.keys(leftFields);
   if (keys.length !== Object.keys(rightFields).length) return false;
-  return keys.every((key) =>
-    key === "byProvider"
-      ? sameProviderSlices(left.byProvider, right.byProvider)
-      : Object.is(leftFields[key], rightFields[key]),
-  );
+  return keys.every((key) => {
+    if (key === "byProvider") {
+      return sameProviderSlices(left.byProvider, right.byProvider);
+    }
+    if (key === "byModel") {
+      return sameModelSlices(left.byModel, right.byModel);
+    }
+    return Object.is(leftFields[key], rightFields[key]);
+  });
 }
 
 export function syncUsageSessions(
@@ -798,6 +966,43 @@ function applyCostUpdate(
   return { costUsd, costCurrency };
 }
 
+function emptyModelSlice(
+  modelId: string | null = null,
+  modelName: string | null = null,
+): UsageModelSlice {
+  return {
+    modelId,
+    modelName,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheTokens: 0,
+    totalTokens: 0,
+    costUsd: null,
+    costCurrency: null,
+    turns: 0,
+  };
+}
+
+function summarizeModelSliceCosts(byModel: Record<string, UsageModelSlice>): {
+  costUsd: number | null;
+  costCurrency: string | null;
+} {
+  let sum = 0;
+  let hasKnown = false;
+  const currencies = new Set<string>();
+  for (const slice of Object.values(byModel)) {
+    if (slice.costUsd != null) {
+      sum += slice.costUsd;
+      hasKnown = true;
+      currencies.add(effectiveCostCurrency(slice.costCurrency));
+    }
+  }
+  if (!hasKnown || currencies.size > 1) {
+    return { costUsd: null, costCurrency: null };
+  }
+  return { costUsd: sum, costCurrency: [...currencies][0] ?? null };
+}
+
 function applySessionTokens(
   ledger: UsageLedger,
   sessionId: string,
@@ -810,6 +1015,7 @@ function applySessionTokens(
   const current = ledger.sessions[sessionId] ?? emptySessionRecord();
   const next: UsageSessionRecord = {
     ...current,
+    ...(current.byModel ? { byModel: cloneModelSlices(current.byModel) } : {}),
     ...(current.byProvider
       ? { byProvider: cloneProviderSlices(current.byProvider) }
       : {}),
@@ -821,6 +1027,29 @@ function applySessionTokens(
     !next.byProvider
   ) {
     next.byProvider = { [current.providerId]: sliceFromSession(current) };
+    delete next.byModel;
+  } else if (
+    (!meta?.providerId || meta.providerId === current.providerId) &&
+    meta?.modelId !== undefined &&
+    sessionHasRecordedUsage(current) &&
+    !next.byProvider &&
+    !next.byModel
+  ) {
+    const prevKey = modelSliceKey(
+      current.providerId,
+      current.modelId,
+      current.modelName,
+      current.lastActivityAt || current.createdAt,
+    );
+    const nextKey = modelSliceKey(
+      current.providerId,
+      meta.modelId,
+      meta.modelName ?? current.modelName,
+      now,
+    );
+    if (prevKey && nextKey && prevKey !== nextKey) {
+      next.byModel = { [prevKey]: modelSliceFromSession(current) };
+    }
   }
   if (meta?.providerId) next.providerId = meta.providerId;
   if (meta?.modelId !== undefined) next.modelId = meta.modelId;
@@ -834,12 +1063,9 @@ function applySessionTokens(
   const previousInput = next.inputTokens;
   const previousOutput = next.outputTokens;
   const previousCache = next.cacheTokens;
+  const previousCacheWrite = next.cacheWriteTokens ?? 0;
   const previousTotal = next.totalTokens;
   const previousTurns = next.turns;
-  // An auto snapshot that reports a turn (turnsDelta) is that turn's usage
-  // (ACP PromptResponse.usage), so it always adds. Treating it as a
-  // cumulative counter whenever both figures grew kept only the larger
-  // turn: 100/50 then 200/60 ended at 260 tokens instead of 410.
   const add =
     snapshot.mode === "add" ||
     (snapshot.mode !== "replace" &&
@@ -863,6 +1089,14 @@ function applySessionTokens(
     next.cacheTokens = add
       ? next.cacheTokens + snapshot.cacheTokens
       : Math.max(next.cacheTokens, snapshot.cacheTokens);
+  }
+  if (snapshot.cacheWriteTokens !== undefined) {
+    const updatedCw = add
+      ? previousCacheWrite + snapshot.cacheWriteTokens
+      : Math.max(previousCacheWrite, snapshot.cacheWriteTokens);
+    if (updatedCw > 0) {
+      next.cacheWriteTokens = updatedCw;
+    }
   }
 
   if (add) {
@@ -894,6 +1128,10 @@ function applySessionTokens(
   const deltaInput = Math.max(0, next.inputTokens - previousInput);
   const deltaOutput = Math.max(0, next.outputTokens - previousOutput);
   const deltaCache = Math.max(0, next.cacheTokens - previousCache);
+  const deltaCacheWrite = Math.max(
+    0,
+    (next.cacheWriteTokens ?? 0) - previousCacheWrite,
+  );
   const deltaTotal = Math.max(0, next.totalTokens - previousTotal);
   const deltaTurns = Math.max(0, next.turns - previousTurns);
 
@@ -901,6 +1139,7 @@ function applySessionTokens(
     const activeSlice =
       next.byProvider[next.providerId] ??
       emptyProviderSlice(next.modelId, next.modelName);
+    const updatedCw = (activeSlice.cacheWriteTokens ?? 0) + deltaCacheWrite;
     const updatedSlice: UsageProviderSlice = {
       ...activeSlice,
       modelId: next.modelId ?? activeSlice.modelId,
@@ -908,6 +1147,7 @@ function applySessionTokens(
       inputTokens: activeSlice.inputTokens + deltaInput,
       outputTokens: activeSlice.outputTokens + deltaOutput,
       cacheTokens: activeSlice.cacheTokens + deltaCache,
+      ...(updatedCw > 0 ? { cacheWriteTokens: updatedCw } : {}),
       totalTokens: activeSlice.totalTokens + deltaTotal,
       turns: activeSlice.turns + deltaTurns,
     };
@@ -922,13 +1162,86 @@ function applySessionTokens(
       updatedSlice.costUsd = updatedCost.costUsd;
       updatedSlice.costCurrency = updatedCost.costCurrency;
     }
+    if (updatedSlice.byModel) {
+      const mKey = modelSliceKey(
+        next.providerId,
+        next.modelId,
+        next.modelName,
+        now,
+      );
+      if (mKey) {
+        const prevModel =
+          updatedSlice.byModel[mKey] ??
+          emptyModelSlice(next.modelId, next.modelName);
+        const mCw = (prevModel.cacheWriteTokens ?? 0) + deltaCacheWrite;
+        const nextModel: UsageModelSlice = {
+          ...prevModel,
+          modelId: next.modelId ?? prevModel.modelId,
+          modelName: next.modelName ?? prevModel.modelName,
+          inputTokens: prevModel.inputTokens + deltaInput,
+          outputTokens: prevModel.outputTokens + deltaOutput,
+          cacheTokens: prevModel.cacheTokens + deltaCache,
+          ...(mCw > 0 ? { cacheWriteTokens: mCw } : {}),
+          totalTokens: prevModel.totalTokens + deltaTotal,
+          turns: prevModel.turns + deltaTurns,
+        };
+        if (snapshot.costUsd !== undefined && add) {
+          const updatedCost = applyCostUpdate(
+            prevModel.costUsd,
+            prevModel.costCurrency,
+            snapshot.costUsd,
+            snapshot.costCurrency,
+            true,
+          );
+          nextModel.costUsd = updatedCost.costUsd;
+          nextModel.costCurrency = updatedCost.costCurrency;
+        }
+        updatedSlice.byModel = { ...updatedSlice.byModel, [mKey]: nextModel };
+      }
+    }
     next.byProvider[next.providerId] = updatedSlice;
     const combinedCost = summarizeSliceCosts(next.byProvider);
     next.costUsd = combinedCost.costUsd;
     next.costCurrency = combinedCost.costCurrency;
+  } else if (next.byModel) {
+    const mKey = modelSliceKey(
+      next.providerId,
+      next.modelId,
+      next.modelName,
+      now,
+    );
+    if (mKey) {
+      const prevModel =
+        next.byModel[mKey] ?? emptyModelSlice(next.modelId, next.modelName);
+      const mCw = (prevModel.cacheWriteTokens ?? 0) + deltaCacheWrite;
+      const nextModel: UsageModelSlice = {
+        ...prevModel,
+        modelId: next.modelId ?? prevModel.modelId,
+        modelName: next.modelName ?? prevModel.modelName,
+        inputTokens: prevModel.inputTokens + deltaInput,
+        outputTokens: prevModel.outputTokens + deltaOutput,
+        cacheTokens: prevModel.cacheTokens + deltaCache,
+        ...(mCw > 0 ? { cacheWriteTokens: mCw } : {}),
+        totalTokens: prevModel.totalTokens + deltaTotal,
+        turns: prevModel.turns + deltaTurns,
+      };
+      if (snapshot.costUsd !== undefined) {
+        const updatedCost = applyCostUpdate(
+          prevModel.costUsd,
+          prevModel.costCurrency,
+          snapshot.costUsd,
+          snapshot.costCurrency,
+          add,
+        );
+        nextModel.costUsd = updatedCost.costUsd;
+        nextModel.costCurrency = updatedCost.costCurrency;
+      }
+      next.byModel = { ...next.byModel, [mKey]: nextModel };
+      const combinedCost = summarizeModelSliceCosts(next.byModel);
+      next.costUsd = combinedCost.costUsd;
+      next.costCurrency = combinedCost.costCurrency;
+    }
   } else if (snapshot.costUsd !== undefined) {
-    // A bridge that reports credits or EUR must not have its amounts added
-    // to a USD running total: a changed currency replaces the cost instead.
     const updatedCost = applyCostUpdate(
       next.costUsd,
       next.costCurrency,
@@ -1058,6 +1371,9 @@ export function reconcileHostSessionUsage(
             inputTokens: mu.inputTokens,
             outputTokens: mu.outputTokens,
             cacheTokens: mu.cacheTokens,
+            ...(mu.cacheWriteTokens
+              ? { cacheWriteTokens: mu.cacheWriteTokens }
+              : {}),
             totalTokens: muTotal,
           },
           { providerId: session.providerId },
@@ -1245,7 +1561,11 @@ export function buildUsageSummary(
       session.totalTokens > 0
     ) {
       startedIds.add(id);
-      if (session.origin !== "benchmark" && !workerAgentIds.has(id)) {
+      if (
+        session.origin !== "benchmark" &&
+        session.origin !== "subagent" &&
+        !workerAgentIds.has(id)
+      ) {
         chatsStarted += 1;
       }
     }
@@ -1354,6 +1674,184 @@ function sessionIsNewer(
     return left.totalTokens > right.totalTokens;
   }
   return left.messageCount > right.messageCount;
+}
+
+function sameDailyRecord(
+  left: UsageDailyRecord,
+  right: UsageDailyRecord,
+): boolean {
+  if (
+    left.totalTokens !== right.totalTokens ||
+    left.inputTokens !== right.inputTokens ||
+    left.outputTokens !== right.outputTokens ||
+    left.cacheTokens !== right.cacheTokens
+  ) {
+    return false;
+  }
+  const leftKeys = Object.keys(left.byProvider);
+  if (leftKeys.length !== Object.keys(right.byProvider).length) return false;
+  return leftKeys.every((key) => left.byProvider[key] === right.byProvider[key]);
+}
+
+function cloneSessionRecord(session: UsageSessionRecord): UsageSessionRecord {
+  return {
+    ...session,
+    ...(session.byModel ? { byModel: cloneModelSlices(session.byModel) } : {}),
+    ...(session.byProvider
+      ? { byProvider: cloneProviderSlices(session.byProvider) }
+      : {}),
+  };
+}
+
+/**
+ * Idempotently adopts a historical transcript archive (`imports/usage-archive-v2.json`)
+ * into the live ledger without double-counting sessions or dropping newer live turns.
+ */
+export function adoptUsageArchive(archive: UsageLedger): void {
+  const ledger = readLedger();
+  let draft: UsageLedger | undefined;
+
+  for (const [id, arch] of Object.entries(archive.sessions)) {
+    const current = (draft ?? ledger).sessions[id];
+    if (current?.origin === "benchmark") continue;
+    if (!current) {
+      draft ??= draftLedger(ledger);
+      draft.sessions[id] = cloneSessionRecord(arch);
+      continue;
+    }
+
+    const needsTokens = arch.totalTokens > current.totalTokens;
+    const needsTurns = arch.turns > current.turns;
+    const needsProviderSplit = Boolean(arch.byProvider && !current.byProvider);
+    const needsModelSplit = Boolean(
+      arch.byModel && !current.byModel && !current.byProvider,
+    );
+    const needsCacheWrite =
+      (arch.cacheWriteTokens ?? 0) > (current.cacheWriteTokens ?? 0);
+    const needsOrigin = arch.origin === "subagent" && !current.origin;
+    const needsModelId = Boolean(!current.modelId && arch.modelId);
+
+    if (
+      !needsTokens &&
+      !needsTurns &&
+      !needsProviderSplit &&
+      !needsModelSplit &&
+      !needsCacheWrite &&
+      !needsOrigin &&
+      !needsModelId
+    ) {
+      continue;
+    }
+
+    draft ??= draftLedger(ledger);
+    const merged = cloneSessionRecord(arch);
+    merged.providerId = current.providerId || arch.providerId;
+    merged.modelId = current.modelId ?? arch.modelId;
+    merged.modelName = current.modelName ?? arch.modelName;
+    if (current.effort ?? arch.effort) {
+      merged.effort = current.effort ?? arch.effort;
+    }
+    if (current.createdAt > 0 && arch.createdAt > 0) {
+      merged.createdAt = Math.min(current.createdAt, arch.createdAt);
+    } else {
+      merged.createdAt = current.createdAt || arch.createdAt;
+    }
+    merged.lastActivityAt = Math.max(
+      current.lastActivityAt,
+      arch.lastActivityAt,
+    );
+    merged.messageCount = Math.max(current.messageCount, arch.messageCount);
+    merged.workedMs = Math.max(current.workedMs, arch.workedMs);
+    merged.started = current.started || arch.started;
+    if (current.reconciledActivityAt != null) {
+      merged.reconciledActivityAt = current.reconciledActivityAt;
+    }
+
+    if (current.totalTokens > arch.totalTokens) {
+      const extraInput = Math.max(0, current.inputTokens - arch.inputTokens);
+      const extraOutput = Math.max(0, current.outputTokens - arch.outputTokens);
+      const extraCache = Math.max(0, current.cacheTokens - arch.cacheTokens);
+      const extraTotal = Math.max(0, current.totalTokens - arch.totalTokens);
+      const extraTurns = Math.max(0, current.turns - arch.turns);
+      merged.inputTokens += extraInput;
+      merged.outputTokens += extraOutput;
+      merged.cacheTokens += extraCache;
+      merged.totalTokens += extraTotal;
+      merged.turns += extraTurns;
+      if (merged.byProvider) {
+        const activeSlice =
+          merged.byProvider[merged.providerId] ??
+          emptyProviderSlice(merged.modelId, merged.modelName);
+        merged.byProvider[merged.providerId] = {
+          ...activeSlice,
+          modelId: merged.modelId ?? activeSlice.modelId,
+          modelName: merged.modelName ?? activeSlice.modelName,
+          inputTokens: activeSlice.inputTokens + extraInput,
+          outputTokens: activeSlice.outputTokens + extraOutput,
+          cacheTokens: activeSlice.cacheTokens + extraCache,
+          totalTokens: activeSlice.totalTokens + extraTotal,
+          turns: activeSlice.turns + extraTurns,
+        };
+      } else if (merged.byModel) {
+        const mKey = modelSliceKey(
+          merged.providerId,
+          merged.modelId,
+          merged.modelName,
+          merged.lastActivityAt,
+        );
+        if (mKey) {
+          const prevM =
+            merged.byModel[mKey] ??
+            emptyModelSlice(merged.modelId, merged.modelName);
+          merged.byModel[mKey] = {
+            ...prevM,
+            inputTokens: prevM.inputTokens + extraInput,
+            outputTokens: prevM.outputTokens + extraOutput,
+            cacheTokens: prevM.cacheTokens + extraCache,
+            totalTokens: prevM.totalTokens + extraTotal,
+            turns: prevM.turns + extraTurns,
+          };
+        }
+      }
+    } else {
+      merged.turns = Math.max(current.turns, arch.turns);
+    }
+
+    if (
+      current.costUsd != null &&
+      (merged.costUsd == null || current.costUsd > merged.costUsd) &&
+      !merged.byProvider
+    ) {
+      merged.costUsd = current.costUsd;
+      merged.costCurrency = current.costCurrency;
+    }
+
+    if (!sameSessionRecord(current, merged)) {
+      draft.sessions[id] = merged;
+    }
+  }
+
+  for (const [day, archDay] of Object.entries(archive.daily)) {
+    const currentDay = (draft ?? ledger).daily[day];
+    const nextDay = currentDay
+      ? mergeDailyRecords(currentDay, archDay)
+      : { ...archDay, byProvider: { ...archDay.byProvider } };
+    if (!currentDay || !sameDailyRecord(currentDay, nextDay)) {
+      draft ??= draftLedger(ledger);
+      draft.daily[day] = nextDay;
+    }
+  }
+
+  const nextFirst = minDefined(
+    (draft ?? ledger).firstEventAt,
+    archive.firstEventAt,
+  );
+  if (nextFirst !== (draft ?? ledger).firstEventAt) {
+    draft ??= draftLedger(ledger);
+    draft.firstEventAt = nextFirst;
+  }
+
+  if (draft) writeLedger(draft);
 }
 
 function mergeDailyRecords(

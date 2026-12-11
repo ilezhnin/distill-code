@@ -1,9 +1,15 @@
 import { formatLocalDay } from "./usageFormatters";
 import { effectiveCostCurrency } from "./usageLedger";
-import { providerDisplayName, usageModelBucket } from "./usageProvider";
+import {
+  estimateUsageTokenCostUsd,
+  resolveUsageModel,
+} from "./usagePricing";
+import { providerDisplayName } from "./usageProvider";
 import type {
   UsageIntensity,
   UsageLedger,
+  UsageModelOverview,
+  UsageModelSlice,
   UsageOverviewDailyPoint,
   UsageOverviewModel,
   UsageProviderOverview,
@@ -33,10 +39,33 @@ function sessionMatchesProviderFilter(
 
 const RECENT_DAY_COUNT = 42;
 
-interface ModelTally {
-  count: number;
+interface MutableModelTally {
+  key: string;
   label: string;
   named: boolean;
+  sessions: number;
+  turns: number;
+  totalTokens: number;
+  newInputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  estimatedCostUsd: number | null;
+  hasKnownCost: boolean;
+  hasMissingCost: boolean;
+  costCurrencies: Set<string>;
+}
+
+interface SliceLike {
+  modelId: string | null;
+  modelName: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  cacheWriteTokens?: number;
+  totalTokens: number;
+  costUsd: number | null;
+  costCurrency: string | null;
+  turns: number;
 }
 
 function getIntensity(totalTokens: number, maxTokens: number): UsageIntensity {
@@ -132,6 +161,32 @@ function buildDailyPoints(
     .sort((left, right) => left.day.localeCompare(right.day));
 }
 
+function finalizeCost(tally: {
+  estimatedCostUsd: number | null;
+  hasKnownCost: boolean;
+  hasMissingCost: boolean;
+  costCurrencies: Set<string>;
+}): {
+  estimatedCostUsd: number | null;
+  costCurrency: string | null;
+  hasMissingCost: boolean;
+} {
+  const currencies = [...tally.costCurrencies];
+  const singleCurrency = currencies.length === 1 ? currencies[0] : null;
+  const costIsComparable = currencies.length <= 1;
+  const hasMissingCost = tally.hasMissingCost || !costIsComparable;
+  const zeroMaskingUnpriced =
+    tally.hasKnownCost && tally.estimatedCostUsd === 0 && hasMissingCost;
+  return {
+    estimatedCostUsd:
+      tally.hasKnownCost && costIsComparable && !zeroMaskingUnpriced
+        ? tally.estimatedCostUsd
+        : null,
+    costCurrency: singleCurrency,
+    hasMissingCost,
+  };
+}
+
 export function buildUsageOverview({
   ledger,
   enabledProviderIds = [],
@@ -162,7 +217,7 @@ export function buildUsageOverview({
       estimatedCostUsd: number | null;
       hasKnownCost: boolean;
       hasMissingCost: boolean;
-      modelCounts: Map<string, ModelTally>;
+      models: Map<string, MutableModelTally>;
       activeDays: Set<string>;
       archivedActiveDays: number;
       costCurrencies: Set<string>;
@@ -184,7 +239,7 @@ export function buildUsageOverview({
       estimatedCostUsd: null as number | null,
       hasKnownCost: false,
       hasMissingCost: false,
-      modelCounts: new Map<string, ModelTally>(),
+      models: new Map<string, MutableModelTally>(),
       activeDays: new Set<string>(),
       archivedActiveDays: 0,
       costCurrencies: new Set<string>(),
@@ -200,7 +255,6 @@ export function buildUsageOverview({
   }
 
   let archivedSessions = 0;
-  // Sessions that aged out of the ledger only survive as per-provider totals.
   for (const [providerId, record] of Object.entries(ledger.archived ?? {})) {
     if (providerFilter && providerId !== providerFilter) continue;
     const provider = ensureProvider(providerId);
@@ -218,34 +272,127 @@ export function buildUsageOverview({
         (provider.estimatedCostUsd ?? 0) + record.costUsd;
       provider.hasKnownCost = true;
       provider.costCurrencies.add(effectiveCostCurrency(record.costCurrency));
-      // The fold kept one currency and dropped the rest, so this figure is real
-      // but short. Marking it partial is the whole point of the flag: a "$"
-      // total that silently omits the EUR sessions is worse than no total.
       if (record.hasMissingCost) provider.hasMissingCost = true;
     } else if (record.totalTokens > 0) {
       provider.hasMissingCost = true;
     }
   }
 
-  const recordModel = (
+  const accumulateSlice = (
+    providerId: string,
     provider: ReturnType<typeof ensureProvider>,
-    modelId: string | null,
-    modelName: string | null,
+    slice: SliceLike,
+    at: number,
+    seenModelKeysInSession: Set<string>,
   ) => {
-    const bucket = usageModelBucket({ modelId, modelName });
-    if (!bucket) return;
-    const tally = provider.modelCounts.get(bucket.key);
-    // A real model name beats a base id standing in for folded rows, which
-    // is all a bucket of legacy rows can offer.
-    const useBucketLabel = !tally || (!tally.named && bucket.named);
-    provider.modelCounts.set(bucket.key, {
-      count: (tally?.count ?? 0) + 1,
-      label: useBucketLabel ? bucket.label : tally.label,
-      named: useBucketLabel ? bucket.named : tally.named,
+    const resolved = resolveUsageModel({
+      providerId,
+      modelId: slice.modelId,
+      modelName: slice.modelName,
+      at,
     });
+
+    const currency = effectiveCostCurrency(slice.costCurrency);
+    const hasExplicitCost =
+      slice.costUsd != null &&
+      (slice.costUsd > 0 || currency !== "USD" || slice.totalTokens === 0);
+    let sliceCostUsd: number | null = null;
+    let sliceCostCurrency: string = currency;
+    if (hasExplicitCost) {
+      sliceCostUsd = slice.costUsd;
+    } else if (slice.totalTokens > 0) {
+      const estimated = estimateUsageTokenCostUsd(resolved?.rates ?? null, {
+        inputTokens: slice.inputTokens,
+        outputTokens: slice.outputTokens,
+        cacheTokens: slice.cacheTokens,
+        cacheWriteTokens: slice.cacheWriteTokens,
+      });
+      if (estimated != null) {
+        sliceCostUsd = estimated;
+        sliceCostCurrency = "USD";
+      } else if (slice.costUsd != null) {
+        sliceCostUsd = slice.costUsd;
+      }
+    }
+
+    provider.totalTokens += slice.totalTokens;
+    provider.newInputTokens += slice.inputTokens;
+    provider.outputTokens += slice.outputTokens;
+    provider.cacheTokens += slice.cacheTokens;
+    provider.turns += slice.turns;
+
+    if (sliceCostUsd != null) {
+      provider.estimatedCostUsd =
+        (provider.estimatedCostUsd ?? 0) + sliceCostUsd;
+      provider.hasKnownCost = true;
+      provider.costCurrencies.add(sliceCostCurrency);
+    } else if (slice.totalTokens > 0) {
+      provider.hasMissingCost = true;
+    }
+
+    if (!resolved) return;
+    let modelEntry = provider.models.get(resolved.key);
+    if (!modelEntry) {
+      modelEntry = {
+        key: resolved.key,
+        label: resolved.label,
+        named: resolved.named,
+        sessions: 0,
+        turns: 0,
+        totalTokens: 0,
+        newInputTokens: 0,
+        outputTokens: 0,
+        cacheTokens: 0,
+        estimatedCostUsd: null,
+        hasKnownCost: false,
+        hasMissingCost: false,
+        costCurrencies: new Set<string>(),
+      };
+      provider.models.set(resolved.key, modelEntry);
+    } else if (!modelEntry.named && resolved.named) {
+      modelEntry.label = resolved.label;
+      modelEntry.named = true;
+    }
+
+    if (!seenModelKeysInSession.has(resolved.key)) {
+      seenModelKeysInSession.add(resolved.key);
+      modelEntry.sessions += 1;
+    }
+    modelEntry.turns += slice.turns;
+    modelEntry.totalTokens += slice.totalTokens;
+    modelEntry.newInputTokens += slice.inputTokens;
+    modelEntry.outputTokens += slice.outputTokens;
+    modelEntry.cacheTokens += slice.cacheTokens;
+    if (sliceCostUsd != null) {
+      modelEntry.estimatedCostUsd =
+        (modelEntry.estimatedCostUsd ?? 0) + sliceCostUsd;
+      modelEntry.hasKnownCost = true;
+      modelEntry.costCurrencies.add(sliceCostCurrency);
+    } else if (slice.totalTokens > 0) {
+      modelEntry.hasMissingCost = true;
+    }
+  };
+
+  const accumulateModelMapOrSingle = (
+    providerId: string,
+    provider: ReturnType<typeof ensureProvider>,
+    byModel: Record<string, UsageModelSlice> | undefined,
+    fallbackSlice: SliceLike,
+    at: number,
+  ) => {
+    const seenModelKeys = new Set<string>();
+    const modelSlices = byModel ? Object.values(byModel) : [];
+    if (modelSlices.length > 0) {
+      for (const modelSlice of modelSlices) {
+        accumulateSlice(providerId, provider, modelSlice, at, seenModelKeys);
+      }
+      return;
+    }
+    accumulateSlice(providerId, provider, fallbackSlice, at, seenModelKeys);
   };
 
   for (const session of sessions) {
+    const at = session.lastActivityAt || session.createdAt;
     if (session.byProvider) {
       for (const [sliceProviderId, slice] of Object.entries(
         session.byProvider,
@@ -253,25 +400,16 @@ export function buildUsageOverview({
         if (providerFilter && sliceProviderId !== providerFilter) continue;
         const provider = ensureProvider(sliceProviderId);
         provider.sessions += 1;
-        provider.totalTokens += slice.totalTokens;
-        provider.newInputTokens += slice.inputTokens;
-        provider.outputTokens += slice.outputTokens;
-        provider.cacheTokens += slice.cacheTokens;
-        provider.turns += slice.turns;
         if (sliceProviderId === session.providerId) {
           provider.events += session.messageCount;
         }
-        if (slice.costUsd != null) {
-          provider.estimatedCostUsd =
-            (provider.estimatedCostUsd ?? 0) + slice.costUsd;
-          provider.hasKnownCost = true;
-          provider.costCurrencies.add(
-            effectiveCostCurrency(slice.costCurrency),
-          );
-        } else if (slice.totalTokens > 0) {
-          provider.hasMissingCost = true;
-        }
-        recordModel(provider, slice.modelId, slice.modelName);
+        accumulateModelMapOrSingle(
+          sliceProviderId,
+          provider,
+          slice.byModel,
+          slice,
+          at,
+        );
         if (session.lastActivityAt > 0) {
           provider.activeDays.add(
             formatLocalDay(new Date(session.lastActivityAt)),
@@ -283,21 +421,14 @@ export function buildUsageOverview({
 
     const provider = ensureProvider(session.providerId);
     provider.sessions += 1;
-    provider.totalTokens += session.totalTokens;
-    provider.newInputTokens += session.inputTokens;
-    provider.outputTokens += session.outputTokens;
-    provider.cacheTokens += session.cacheTokens;
-    provider.turns += session.turns;
     provider.events += session.messageCount;
-    if (session.costUsd != null) {
-      provider.estimatedCostUsd =
-        (provider.estimatedCostUsd ?? 0) + session.costUsd;
-      provider.hasKnownCost = true;
-      provider.costCurrencies.add(effectiveCostCurrency(session.costCurrency));
-    } else if (session.totalTokens > 0) {
-      provider.hasMissingCost = true;
-    }
-    recordModel(provider, session.modelId, session.modelName);
+    accumulateModelMapOrSingle(
+      session.providerId,
+      provider,
+      session.byModel,
+      session,
+      at,
+    );
     if (session.lastActivityAt > 0) {
       provider.activeDays.add(formatLocalDay(new Date(session.lastActivityAt)));
     }
@@ -305,26 +436,43 @@ export function buildUsageOverview({
 
   const providers: UsageProviderOverview[] = [...byProvider.entries()]
     .map(([id, provider]) => {
-      const topModel =
-        [...provider.modelCounts.values()].sort(
-          (left, right) => right.count - left.count,
-        )[0]?.label ?? null;
+      const models: UsageModelOverview[] = [...provider.models.values()]
+        .filter((model) => provider.totalTokens === 0 || model.totalTokens > 0)
+        .map((model) => {
+          const modelCost = finalizeCost(model);
+          return {
+            key: model.key,
+            label: model.label,
+            sessions: model.sessions,
+            turns: model.turns,
+            totalTokens: model.totalTokens,
+            newInputTokens: model.newInputTokens,
+            outputTokens: model.outputTokens,
+            cacheTokens: model.cacheTokens,
+            estimatedCostUsd: modelCost.estimatedCostUsd,
+            costCurrency: modelCost.costCurrency,
+          };
+        })
+        .sort((left, right) => {
+          if (right.totalTokens !== left.totalTokens) {
+            return right.totalTokens - left.totalTokens;
+          }
+          if (right.turns !== left.turns) {
+            return right.turns - left.turns;
+          }
+          if (right.sessions !== left.sessions) {
+            return right.sessions - left.sessions;
+          }
+          return left.label.localeCompare(right.label);
+        });
+
+      const topModel = models[0]?.label ?? null;
       const activityLabel = provider.turns > 0 ? "turns" : "events";
       const activityCount =
         activityLabel === "turns" ? provider.turns : provider.events;
       const hasData = provider.totalTokens > 0 || provider.sessions > 0;
-      // Amounts in different currencies cannot be one figure: report no cost
-      // (which already reads as partial) rather than a mixed-unit total.
-      const currencies = [...provider.costCurrencies];
-      const singleCurrency = currencies.length === 1 ? currencies[0] : null;
-      const costIsComparable = currencies.length <= 1;
-      if (!costIsComparable) provider.hasMissingCost = true;
-      // A provider whose only priced rows are $0 while other token-bearing
-      // rows have no price at all has unknown cost, not "$0.00".
-      const zeroMaskingUnpriced =
-        provider.hasKnownCost &&
-        provider.estimatedCostUsd === 0 &&
-        provider.hasMissingCost;
+      const providerCost = finalizeCost(provider);
+      provider.hasMissingCost = providerCost.hasMissingCost;
       return {
         id,
         label: providerDisplayName(id),
@@ -337,18 +485,19 @@ export function buildUsageOverview({
         newInputTokens: provider.newInputTokens,
         outputTokens: provider.outputTokens,
         cacheTokens: provider.cacheTokens,
-        estimatedCostUsd:
-          provider.hasKnownCost && costIsComparable && !zeroMaskingUnpriced
-            ? provider.estimatedCostUsd
-            : null,
-        costCurrency: singleCurrency,
+        estimatedCostUsd: providerCost.estimatedCostUsd,
+        costCurrency: providerCost.costCurrency,
         topModel,
+        models,
         activeDays: provider.activeDays.size + provider.archivedActiveDays,
       } satisfies UsageProviderOverview;
     })
     .sort((left, right) => {
       if (right.totalTokens !== left.totalTokens) {
         return right.totalTokens - left.totalTokens;
+      }
+      if (right.sessions !== left.sessions) {
+        return right.sessions - left.sessions;
       }
       return left.label.localeCompare(right.label);
     });
@@ -387,7 +536,6 @@ export function buildUsageOverview({
   const hasKnownCost = providers.some(
     (provider) => provider.estimatedCostUsd !== null,
   );
-  // Same rule across providers: only sum costs that share one currency.
   const costCurrencies = new Set(
     providers
       .filter((provider) => provider.estimatedCostUsd !== null)
@@ -396,17 +544,13 @@ export function buildUsageOverview({
   const totalCostCurrency =
     costCurrencies.size === 1 ? [...costCurrencies][0] : null;
   const costsAreComparable = costCurrencies.size <= 1;
-  // Partial when a provider with data has no cost at all, when some of its
-  // sessions carry tokens without a cost (its sum then undercounts), or when
-  // providers reported costs in currencies that cannot be added up.
   const hasPartialCost =
     providers.some(
-      (provider) => provider.hasData && provider.estimatedCostUsd === null,
+      (provider) =>
+        provider.totalTokens > 0 && provider.estimatedCostUsd === null,
     ) ||
     !costsAreComparable ||
-    [...byProvider.values()].some(
-      (provider) => provider.hasKnownCost && provider.hasMissingCost,
-    );
+    [...byProvider.values()].some((provider) => provider.hasMissingCost);
   const estimatedCostUsd =
     hasKnownCost && costsAreComparable
       ? providers.reduce(
