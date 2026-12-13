@@ -643,6 +643,14 @@ impl SessionRuntime {
         self.loading || self.active_run_id().is_some() || !self.steer_queue.is_empty()
     }
 
+    #[cfg(windows)]
+    fn scratch_in_use(&self) -> bool {
+        self.has_pending_chat_work()
+            || !self.native_steers.is_empty()
+            || self.background.is_busy()
+            || self.last_active.elapsed() < std::time::Duration::from_secs(15)
+    }
+
     fn accepts_continuations(&self) -> bool {
         self.execution_profile.is_none() && self.harness != "kimi-acp"
     }
@@ -884,6 +892,8 @@ pub struct Inner {
     pub app: tauri::AppHandle,
     pub store: SessionStore,
     pub roots: SourceRoots,
+    #[cfg(windows)]
+    pub(super) scratch: super::managed_scratch::Service,
     ws_url: String,
     bridges: Mutex<HashMap<String, Arc<Bridge>>>,
     /// One lock per harness so two callers never spawn the same bridge twice,
@@ -932,6 +942,32 @@ pub struct AgentHost {
 impl Default for AgentHost {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(windows)]
+impl Inner {
+    /// Never wait for an admission while holding the scratch graph lock.
+    pub(super) async fn idle_scratch_sessions(
+        &self,
+        ids: &[String],
+    ) -> Result<Vec<tokio::sync::OwnedMutexGuard<()>>, String> {
+        let mut guards = Vec::with_capacity(ids.len());
+        for id in ids {
+            guards.push(
+                self.attach_lock(id)
+                    .await
+                    .try_lock_owned()
+                    .map_err(|_| format!("Session {id} is changing"))?,
+            );
+        }
+        let sessions = self.sessions.lock().await;
+        for id in ids {
+            if sessions.get(id).is_some_and(SessionRuntime::scratch_in_use) {
+                return Err(format!("Session {id} is still active"));
+            }
+        }
+        Ok(guards)
     }
 }
 

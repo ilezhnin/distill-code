@@ -18,6 +18,7 @@ import {
  */
 export const FLOCKCTL_PREAMBLE = `[Flock]
 You are running inside Levocat Flock, a desktop app for working with agents.
+When Flock supplies a session scratch directory, use that exact location for disposable probes, intermediate conversions and regenerable test data. Never share it between sessions. Keep deliverables, cited files, verification logs and resume or handoff material in durable authorized locations. Scratch does not grant permission to write.
 A CLI named \`flockctl\` is on your PATH; it controls the Flock app itself.
 
 Usage: flockctl <noun> <verb> [--json]

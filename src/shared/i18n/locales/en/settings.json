@@ -57,6 +57,11 @@
     }
   },
   "chats": {
+    "clearScratch": "Clear temporary files",
+    "scratchConfirm": "Permanently delete the temporary files Flock manages for “{{title}}”? Restoring this chat will not restore these files. Your chat history and project files will stay in place.",
+    "noScratch": "This chat has no temporary files available for manual cleanup.",
+    "scratchDeferred": "Cleanup is pending or unavailable. Check for active work and try again later.",
+    "scratchCleared": "Temporary files cleared.",
     "empty": "Archived chats will show here.",
     "messageCount_one": "{{displayCount}} message",
     "messageCount_other": "{{displayCount}} messages",

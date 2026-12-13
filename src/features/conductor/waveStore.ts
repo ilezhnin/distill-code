@@ -10,6 +10,8 @@
  * keeps one in-memory copy and writes it through to localStorage.
  */
 
+import { z } from "zod";
+import type { ScratchAcceptance, ScratchReceipt } from "@/shared/api/hostTypes";
 import { isModelPreferenceClassId } from "@/features/agents/lib/modelRanking";
 
 import {
@@ -80,7 +82,49 @@ export interface WaveTombstone {
  */
 export const WAVE_ENGINE_STATE_VERSION = 2;
 
+const identity = z.string().refine((id) => id.trim().length > 0);
+const acceptance = z.strictObject({
+  conductorSessionId: identity,
+  rootRequestId: identity,
+  acceptedWaveId: identity,
+  verdictMessageId: identity,
+  evidenceClear: z.literal(true),
+});
+const receipt = acceptance.extend({
+  members: z
+    .array(z.strictObject({ sessionId: identity, generation: z.uuid() }))
+    .min(1)
+    .max(1024),
+});
+
+// A partially readable outbox could hide a competing decision for the same root.
+function scratchOutbox(
+  raw: { version?: unknown; waves?: unknown },
+  waveCount: number,
+) {
+  if (
+    raw.version !== 2 ||
+    !Array.isArray(raw.waves) ||
+    raw.waves.length !== waveCount
+  )
+    return {};
+  const parsed = z
+    .object({
+      pendingScratchChecks: z.array(acceptance).optional(),
+      pendingScratchReleases: z.array(receipt).optional(),
+    })
+    .safeParse(raw);
+  if (!parsed.success) {
+    console.error("[scratch] Ignoring malformed release records");
+    return {};
+  }
+  return parsed.data;
+}
+
 export interface WaveEngineState {
+  /** Saved with acceptance, then replaced with the exact native membership before release. */
+  pendingScratchChecks?: ScratchAcceptance[];
+  pendingScratchReleases?: ScratchReceipt[];
   version: 2;
   /**
    * Waves the engine still has something to do with. Accepted and superseded
@@ -473,6 +517,7 @@ function parseWave(value: unknown): WaveState | null {
   const carriedReports = parseCarriedReports(raw.carriedReports);
   const verdictIssue = parseVerdictIssue(raw.verdictIssue);
   return {
+    ...(raw.scratchHistoryClear === true ? { scratchHistoryClear: true } : {}),
     waveId: raw.waveId,
     conductorSessionId: raw.conductorSessionId,
     planMessageId: raw.planMessageId,
@@ -623,6 +668,7 @@ export function parseWaveEngineState(value: unknown): WaveEngineState {
   }
   return {
     version: WAVE_ENGINE_STATE_VERSION,
+    ...scratchOutbox(raw, waves.length),
     waves,
     tombstones,
     newestProcessedMessageCreatedAt: parseWatermarks(

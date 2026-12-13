@@ -22,6 +22,7 @@ import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { personaAgentRefs } from "@/shared/lib/agentSpawns";
 import { createSystemNotificationMessage } from "@/shared/types/messages";
 
+import { bindSessionScratch } from "./sessionScratch";
 import { childSessionLink } from "./childSessionLink";
 import { useConductorGraphStore } from "./conductorGraphStore";
 import { pickUniqueDisplayName } from "./pickUniqueDisplayName";
@@ -206,6 +207,15 @@ export async function spawnConductorChildSession(args: {
         personaId: args.personaId,
       });
 
+  if (!args.ownedTask) {
+    await bindSessionScratch(
+      child.id,
+      args.parentSessionId,
+      args.waveId && args.taskId
+        ? { waveId: args.waveId, rootRequestId: args.taskId }
+        : undefined,
+    );
+  }
   // Native prompt admission can generate a title for an unnamed session.
   // Persist the intended worker name before any first prompt is queued;
   // a renderer-only title must not let a failed rename start the worker.

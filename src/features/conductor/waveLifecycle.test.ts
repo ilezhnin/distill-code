@@ -9,6 +9,8 @@ import { useConductorGraphStore } from "./conductorGraphStore";
 import type { SessionNode, StructuredReport } from "./types";
 import { waveDigestMarker } from "./waveDigest";
 
+vi.mock("./sessionScratch", () => ({ scratchAvailable: () => true }));
+
 // These lifecycle fixtures use ordinary waves without an opted-in native task mode.
 vi.mock("@/features/benchmarks/lib/ownedTaskExecution", () => ({
   ownedTaskExecution: { getMode: vi.fn(async () => null) },
@@ -277,6 +279,14 @@ describe("wave closed loop", () => {
     );
     await settle();
     expect(getWaveEngineState().waves).toHaveLength(0);
+    expect(getWaveEngineState().pendingScratchChecks).toEqual([
+      expect.objectContaining({
+        conductorSessionId: CONDUCTOR_ID,
+        rootRequestId: "plan-1",
+        verdictMessageId: "verdict-1",
+        evidenceClear: true,
+      }),
+    ]);
     // The engine record is gone; the telemetry record is what remains of it.
     const telemetry = getWaveTelemetry();
     expect(telemetry.records).toHaveLength(1);
@@ -313,6 +323,55 @@ describe("wave closed loop", () => {
     // The root request identity is inherited, which is what makes the cap
     // "per root request" rather than "per wave".
     expect(revision.rootRequestId).toBe("plan-1");
+  });
+
+  it.each([
+    true,
+    false,
+  ])("remembers scratch evidence across two revisions and reload (cited: %s)", async (cited) => {
+    await runWaveToDigest();
+    if (cited)
+      useConductorGraphStore.getState().attachReport({
+        ...report("run-1", "verified"),
+        artifacts: [
+          {
+            label: "trace",
+            path: "C:\\Flock\\SCRATCH\\sessions\\first\\work\\trace.log",
+          },
+        ],
+      });
+    for (const id of ["first", "second"]) {
+      appendConductorMessage(
+        assistant(
+          id,
+          `\`\`\`distill-verdict\n{"verdict":"revise"}\n\`\`\`\n\n${REVISION_PLAN}`,
+        ),
+      );
+      await settle();
+      expect(getWaveEngineState().pendingScratchChecks).toBeUndefined();
+      resetWaveEngineStateCache();
+      completeAllSteps();
+      await settle();
+    }
+    const acceptedWaveId = getWaveEngineState().waves[0].waveId;
+    appendConductorMessage(
+      assistant("last", '```distill-verdict\n{"verdict":"accept"}\n```'),
+    );
+    await settle();
+    expect(getWaveEngineState().waves).toHaveLength(0);
+    expect(getWaveEngineState().pendingScratchChecks).toEqual(
+      cited
+        ? undefined
+        : [
+            {
+              conductorSessionId: CONDUCTOR_ID,
+              rootRequestId: "plan-1",
+              acceptedWaveId,
+              verdictMessageId: "last",
+              evidenceClear: true,
+            },
+          ],
+    );
   });
 
   it("never lets a revise verdict be admitted again as a new root wave", async () => {
@@ -771,6 +830,7 @@ describe("wave closed loop", () => {
     const [reasked] = getWaveEngineState().waves;
     expect(reasked.phase).toBe("awaitingVerdict");
     expect(reasked.digestAttempt).toBe(1);
+    expect(getWaveEngineState().pendingScratchChecks).toBeUndefined();
     expect(deliverEnvelope).toHaveBeenCalledTimes(2);
     const resent = deliverEnvelope.mock.calls[1][1] as string;
     expect(resent).toContain(waveDigestMarker(wave.waveId, 1));
@@ -789,6 +849,7 @@ describe("wave closed loop", () => {
     const [parked] = getWaveEngineState().waves;
     expect(parked.phase).toBe("needsOperator");
     expect(parked.closure?.reason).toBe("accepted-without-evidence");
+    expect(getWaveEngineState().pendingScratchChecks).toBeUndefined();
     expect(deliverEnvelope).toHaveBeenCalledTimes(2);
     expect(getWaveTelemetry().records[0]).toMatchObject({
       outcome: "needs-operator",

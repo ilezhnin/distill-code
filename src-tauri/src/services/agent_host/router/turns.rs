@@ -89,6 +89,20 @@ impl Inner {
                 "Task-bound executor keys require the native owned dispatch authority",
             ));
         }
+        #[cfg(windows)]
+        let scratch = self
+            .scratch
+            .admit(
+                &session_id,
+                executor_link
+                    .as_ref()
+                    .and_then(|link| link.decision_key.strip_prefix("wave:"))
+                    .map(|key| key.split_once(":step:").map_or(key, |(wave, _)| wave)),
+            )
+            .await
+            .map_err(|error| {
+                protocol::internal(format!("Cannot prepare session scratch: {error}"))
+            })?;
         // A chat that came here from another agent owes this one the
         // conversation so far. Built before the turn is claimed: reading the
         // log means waiting for the event loop to catch up, and whatever a
@@ -231,6 +245,11 @@ impl Inner {
             (Some(block), _) => Self::prompt_after(block, &prompt),
             (None, Some(block)) => Self::prompt_after(block, &prompt),
             (None, None) => prompt,
+        };
+        #[cfg(windows)]
+        let sent = match &scratch {
+            Some(room) => Self::prompt_after(&room.block(), &sent),
+            None => sent,
         };
         let mut result = self
             .run_prompt_with_admission(
@@ -443,6 +462,14 @@ impl Inner {
                     }
                     return Err(error);
                 }
+            };
+            #[cfg(windows)]
+            let queued = {
+                let mut queued = queued;
+                if let Some(room) = &scratch {
+                    queued.prompt = Self::prompt_after(&room.block(), &queued.prompt);
+                }
+                queued
             };
             result = self
                 .run_prompt(

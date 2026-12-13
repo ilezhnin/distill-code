@@ -1990,6 +1990,12 @@ impl SessionStore {
             .begin()
             .await
             .map_err(|error| db_error("failed to start delete transaction", error))?;
+        sqlx::query("UPDATE managed_scratch SET deleted_at=unixepoch() WHERE session_id=? AND state!='retired' AND EXISTS (SELECT 1 FROM sessions WHERE id=?)")
+            .bind(id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| db_error("failed to record scratch retirement", error))?;
         sqlx::query("DELETE FROM session_events WHERE session_id = ?")
             .bind(id)
             .execute(&mut *tx)

@@ -54,6 +54,7 @@ import {
 } from "./conductorGraphStore";
 import { stopOrchestratorSession } from "./orchestratorControls";
 import { roleDisplayName, waveStepDisplayName } from "./roleLayers";
+import { bindSessionScratch } from "./sessionScratch";
 import { SpawnAclDeniedError } from "./spawnAcl";
 import { spawnConductorChildSession } from "./spawnOrchestrator";
 import type { SessionNode } from "./types";
@@ -1135,6 +1136,16 @@ function startSpawn(wave: WaveState, request: WaveSpawnRequest): void {
       preparedKey = prepared.requestKey;
       ownedBindingId = prepared.owned?.binding.id;
       if (prepared.error) throw new Error(prepared.error);
+      if (prepared.adopt && !prepared.owned) {
+        await bindSessionScratch(
+          prepared.adopt.sessionId,
+          wave.conductorSessionId,
+          {
+            waveId: wave.waveId,
+            rootRequestId: wave.rootRequestId,
+          },
+        );
+      }
       // Selection crosses an async storage boundary. A stopped wave must not
       // create a child just because its decision finished later.
       const current = getWaveEngineState().waves.find(

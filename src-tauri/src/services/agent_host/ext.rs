@@ -51,6 +51,15 @@ fn message_part(params: &Value) -> Result<Option<MessagePart>, Value> {
 
 pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Value, Value> {
     match method {
+        #[cfg(windows)]
+        "session/scratch/bind"
+        | "scratch/pending"
+        | "scratch/settle"
+        | "session/scratch/confirm_archived" => {
+            super::managed_scratch::handle(host, method, params)
+                .await
+                .map_err(|error| protocol::internal(format!("Managed scratch: {error}")))
+        }
         // --- sessions -------------------------------------------------------
         "sessions/prepare_account" => {
             let id = session_id(&params)?;
@@ -129,6 +138,7 @@ pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Va
         }
         "session/unarchive" => {
             let id = session_id(&params)?;
+            let _guard = host.attach_lock(&id).await.lock_owned().await;
             host.store
                 .set_archived(&id, false)
                 .await

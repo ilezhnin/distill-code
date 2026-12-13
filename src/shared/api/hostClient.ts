@@ -19,6 +19,11 @@ import type {
   PreferenceValue,
   ProviderInventoryEntry,
   ProviderSupportedModelsResponse,
+  ScratchAllocation,
+  ScratchMember,
+  ScratchReceipt,
+  ScratchRelease,
+  ScratchRoot,
   SessionMessageRemoveResponse,
   SessionMessageUpdateResponse,
   SessionTranscript,
@@ -89,6 +94,38 @@ export class HostExt {
   }
   sessionComputerUseUpdate(params: { sessionId: string; enabled: boolean }) {
     return this.call<ComputerUseState>("session/computer_use/update", params);
+  }
+  scratchBind(
+    params: {
+      sessionId: string;
+      parentSessionId: string;
+    } & ((ScratchRoot & { waveId: string }) | { waveId?: never }),
+  ) {
+    return this.call<void>("session/scratch/bind", params);
+  }
+  scratchPending(
+    params: ScratchRoot | { sessionId: string } | { afterGeneration?: string },
+  ) {
+    return this.call<{
+      nextGeneration: string | null;
+      members: ScratchAllocation[];
+      consumerSessionIds: string[];
+    }>("scratch/pending", params);
+  }
+  scratchSettle(
+    params: (ScratchMember | { receipt: ScratchReceipt }) & {
+      consumersIdle: true;
+    },
+  ) {
+    return this.call<ScratchRelease>("scratch/settle", params);
+  }
+  scratchConfirmArchived(
+    params: ScratchMember & { confirmed: true; consumersIdle: true },
+  ) {
+    return this.call<ScratchRelease>(
+      "session/scratch/confirm_archived",
+      params,
+    );
   }
   sessionSteer(params: Params) {
     return this.call<SteerSessionResponse>("session/steer", params);

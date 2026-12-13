@@ -584,9 +584,9 @@ export async function dispatchPrompt(
         owner: promptOwner,
       });
       completeAssistantMessageById(sessionId, ownedStreamingMessageId);
-      if (isCurrent()) {
-        setChatState(sessionId, "idle");
-      }
+      // An empty reply has no first assistant chunk to consume this label.
+      if (isCurrent()) setPendingAssistantProvider(sessionId, null);
+      if (isCurrent()) setChatState(sessionId, "idle");
     }
     if (isCurrent() || cancellationRace) {
       const failure =

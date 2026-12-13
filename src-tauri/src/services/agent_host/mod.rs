@@ -20,6 +20,8 @@ pub(crate) mod kimi;
 mod kimi_relay;
 mod kimi_steering;
 mod legacy_import;
+#[cfg(windows)]
+mod managed_scratch;
 pub mod protocol;
 pub(crate) mod replay;
 pub(crate) mod repository_execution;

@@ -14,7 +14,9 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useConductorGraphStore } from "./conductorGraphStore";
 import type { SessionNode } from "./types";
 
+vi.mock("./sessionScratch", () => ({ bindSessionScratch: mocks.bind }));
 const mocks = vi.hoisted(() => ({
+  bind: vi.fn(async () => {}),
   reconcileSessionRunSettings: vi.fn(async () => ({})),
 }));
 
@@ -106,6 +108,29 @@ describe("spawnConductorChildSession run settings", () => {
         return child;
       },
     } as never);
+  });
+
+  it("never admits the first wave send after a refused binding", async () => {
+    mocks.bind.mockRejectedValueOnce(new Error("Conflicting scratch binding"));
+    await expect(
+      spawnConductorChildSession({
+        parentSessionId: PARENT_ID,
+        role: "worker",
+        task: "Inspect the example",
+        managedBy: "wave",
+        waveId: "revision",
+        taskId: "root",
+        stepIndex: 0,
+      }),
+    ).rejects.toThrow("Conflicting scratch binding");
+    expect(mocks.bind).toHaveBeenCalledWith(CHILD_ID, PARENT_ID, {
+      waveId: "revision",
+      rootRequestId: "root",
+    });
+    expect(acceptFirstSend).not.toHaveBeenCalled();
+    expect(
+      useChatStore.getState().enqueueTransportReadyMessage,
+    ).not.toHaveBeenCalled();
   });
 
   it.each([

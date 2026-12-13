@@ -296,6 +296,7 @@ fn document_path_holds_credentials(relative: &Path) -> bool {
         });
     match parts.next().as_deref() {
         Some("provider-accounts" | "flockctl") => true,
+        Some(name) if name.trim_end_matches([' ', '.']) == "scratch" => true,
         Some("benchmarks") => parts.next().as_deref() == Some("runtime"),
         _ => false,
     }
@@ -721,6 +722,8 @@ mod tests {
             "Provider-Accounts/0f3a/home/.credentials.json",
             "./provider-accounts/0f3a/home/.credentials.json",
             "flockctl/control-4242.json",
+            "./ScRaTcH/sessions/id/work/file.json",
+            "scratch./sessions/id/work/file.json",
             "FLOCKCTL/control-4242.json",
             "benchmarks/runtime/grok/sign-in/session.json",
             "benchmarks/Runtime/grok/home/auth.json",

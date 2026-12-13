@@ -3,6 +3,41 @@
  * Tauri agent host. Core ACP types come from `@agentclientprotocol/sdk`.
  */
 
+export interface ScratchRoot {
+  conductorSessionId: string;
+  rootRequestId: string;
+}
+
+export interface ScratchMember {
+  sessionId: string;
+  generation: string;
+}
+
+export interface ScratchAcceptance extends ScratchRoot {
+  acceptedWaveId: string;
+  verdictMessageId: string;
+  evidenceClear: true;
+}
+
+export interface ScratchReceipt extends ScratchAcceptance {
+  members: ScratchMember[];
+}
+
+export interface ScratchAllocation extends ScratchMember {
+  parentSessionId: string | null;
+  conductorSessionId: string | null;
+  rootRequestId: string | null;
+  waveId: string | null;
+  state: "bound" | "reserved" | "ready" | "claimed" | "retired";
+}
+
+export interface ScratchRelease {
+  status: "completed" | "deferred";
+  reason: string | null;
+  files: number;
+  bytes: number;
+}
+
 export type SourceType =
   | "skill"
   | "builtinSkill"

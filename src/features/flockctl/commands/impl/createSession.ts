@@ -383,6 +383,12 @@ Result:
       await rollbackProjectChatWorkspacePlan(workspacePlan);
       throw error;
     }
+    if (parentSessionId) {
+      const { bindSessionScratch } = await import(
+        "@/features/conductor/sessionScratch"
+      );
+      await bindSessionScratch(session.id, parentSessionId);
+    }
     registerFlockctlChildNode({
       parentSessionId,
       sessionId: session.id,

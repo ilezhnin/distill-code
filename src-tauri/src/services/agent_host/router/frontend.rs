@@ -139,6 +139,12 @@ impl Inner {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let inner = Arc::new(Inner {
             app,
+            #[cfg(windows)]
+            scratch: crate::services::agent_host::managed_scratch::Service::new(
+                &roots.root,
+                store.clone(),
+            )
+            .map_err(|error| format!("Cannot initialize scratch ownership: {error}"))?,
             store,
             roots,
             ws_url,

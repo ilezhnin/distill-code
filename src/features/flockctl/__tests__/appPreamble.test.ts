@@ -109,6 +109,10 @@ describe("formatFlockctlPreamble", () => {
     expect(formatFlockctlPreamble(SESSION_ID, false, "x.y")).not.toContain(
       "--session-token",
     );
+    expect(worker).toContain("disposable probes");
+    expect(worker).toContain(
+      "verification logs and resume or handoff material",
+    );
     expect(worker).toContain("This session starts no other sessions");
     // Nor does it stop one or change a wave: both ask for the token it has
     // not got.

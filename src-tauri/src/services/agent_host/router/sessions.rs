@@ -383,7 +383,10 @@ impl Inner {
 
     /// The per-session lock that serializes attaching a session to a bridge
     /// and moving it to another harness.
-    pub(super) async fn attach_lock(&self, session_id: &str) -> Arc<Mutex<()>> {
+    pub(in crate::services::agent_host) async fn attach_lock(
+        &self,
+        session_id: &str,
+    ) -> Arc<Mutex<()>> {
         Arc::clone(
             self.attach_locks
                 .lock()

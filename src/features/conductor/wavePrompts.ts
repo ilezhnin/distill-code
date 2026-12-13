@@ -398,6 +398,7 @@ export function buildWaveStepPrompt(
   const sections = [
     `You are the ${roleDisplayName(step.role)} (role: ${step.role}) on ${position}. Do this step and nothing else.`,
     step.subtask.trim(),
+    "If Flock supplies session scratch, use it only for disposable intermediates. Keep every reported artifact, verification log and revision handoff outside scratch so it survives acceptance.",
     WAVE_DETACHED_PROCESS_GUIDANCE,
   ];
 

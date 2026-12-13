@@ -10,6 +10,7 @@ import {
   type ChatSession,
   useChatSessionStore,
 } from "@/features/chat/stores/chatSessionStore";
+import { bindSessionScratch } from "@/features/conductor/sessionScratch";
 import { sameModelIdentity } from "@/shared/lib/foldedModelId";
 import {
   acpDuplicateSession,
@@ -100,6 +101,9 @@ export function useForkSession(options?: {
           t("history.copyTitle", { title: sourceName }),
           forkOptions,
         );
+        if (!session.executionOwner) {
+          await bindSessionScratch(forked.sessionId, sessionId);
+        }
         useChatSessionStore
           .getState()
           .addSession(

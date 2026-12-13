@@ -48,6 +48,8 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { isLegacyReplayReplyId } from "@/shared/api/acpReplayMetadata";
 import { createSystemNotificationMessage } from "@/shared/types/messages";
 
+import { scratchAvailable } from "./sessionScratch";
+import { isSynthesizedStepReport } from "./orchestratorReport";
 import { useConductorGraphStore } from "./conductorGraphStore";
 import { skipConductorNoticeRelay } from "./conductorNoticeRelay";
 import { deliverEnvelope } from "./digestDelivery";
@@ -557,10 +559,10 @@ export function processWaveVerdicts(
       wave.conductorSessionId,
       answer.created,
     );
-    setWaveEngineState(next);
-
+    // Commit the tombstone and the outcome in the same document write.
+    const verdict = getTextContent(answer);
     const decision = decideWaveVerdict({
-      parse: parseFlockVerdict(getTextContent(answer)),
+      parse: parseFlockVerdict(verdict),
       revisionCount: wave.revisionCount,
       // E2: `accept` is honoured only on the verification step's evidence.
       // The decision stays pure — it is handed the wave and a report lookup,
@@ -568,10 +570,27 @@ export function processWaveVerdicts(
       wave,
       reportOf: useConductorGraphStore.getState().getReport,
     });
-    next = applyVerdictDecision(next, wave, decision, answer.id);
+    next = applyVerdictDecision(next, wave, decision, answer.id, verdict);
     setWaveEngineState(next);
   }
   return next;
+}
+
+// The native host provides the path only to the agent. A citation in any
+// report (including a quarantined original), handoff or verdict vetoes disposal.
+function scratchEvidenceClear(wave: WaveState, verdict: string) {
+  if (wave.revisionCount && !wave.scratchHistoryClear) return false;
+  const graph = useConductorGraphStore.getState();
+  const reports = wave.steps.map((step) => graph.getReport(step.runId));
+  if (
+    reports.some(
+      (report) =>
+        !report || report.needsOperator || isSynthesizedStepReport(report),
+    )
+  )
+    return false;
+  const evidence = JSON.stringify([reports, wave.carriedReports, verdict]);
+  return !/scratch(?:[/\\]|%2f|%5c)+sessions(?:[/\\]|%2f|%5c)/i.test(evidence);
 }
 
 function applyVerdictDecision(
@@ -579,6 +598,7 @@ function applyVerdictDecision(
   wave: WaveState,
   decision: WaveVerdictDecision,
   verdictMessageId: string,
+  verdict: string,
 ): WaveEngineState {
   let next = state;
   // Q5/M3: what was wrong with this answer rides on the wave, so the operator's
@@ -706,6 +726,8 @@ function applyVerdictDecision(
         (stepIndex) => nodesByWave(wave).get(stepIndex)?.status,
       ),
     });
+    if (scratchEvidenceClear(wave, verdict))
+      revision.scratchHistoryClear = true;
     next = withWave(next, revision);
     bumpWaveTelemetryCounter("admittedWaves");
     // E3a baseline for the revision wave. The probe settles through the
@@ -721,6 +743,21 @@ function applyVerdictDecision(
     ? withoutWave(next, wave.waveId)
     : withWave(next, closed);
   if (decision.phase === "accepted") {
+    if (scratchAvailable() && scratchEvidenceClear(wave, verdict)) {
+      next = {
+        ...next,
+        pendingScratchChecks: [
+          ...(next.pendingScratchChecks ?? []),
+          {
+            conductorSessionId: wave.conductorSessionId,
+            rootRequestId: wave.rootRequestId,
+            acceptedWaveId: wave.waveId,
+            verdictMessageId,
+            evidenceClear: true,
+          },
+        ],
+      };
+    }
     next = armGoalContinuation(next, wave.conductorSessionId);
   }
   // The wave is leaving the live loop (retired now or parked for the

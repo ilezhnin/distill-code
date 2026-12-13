@@ -261,6 +261,23 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
+it("clears the pending provider when ACP ends the current turn without assistant chunks", async () => {
+  const id = "empty-reply";
+  const runtime = () => useChatStore.getState().getSessionRuntime(id);
+  mocks.acpSendMessage.mockImplementationOnce(async (_, __, options) => {
+    options.onPromptDispatching();
+    expect(runtime().pendingAssistantProviderId).toBe("codex-acp");
+    options.onPromptSettled("end_turn");
+  });
+  await dispatchPrompt(id, "check", { providerId: "codex-acp" });
+  expect(runtime()).toMatchObject({
+    chatState: "idle",
+    activeRunId: null,
+    streamingMessageId: null,
+    pendingAssistantProviderId: null,
+  });
+});
+
 describe("dispatchPrompt Ultracode provider boundary", () => {
   beforeEach(() => {
     vi.clearAllMocks();

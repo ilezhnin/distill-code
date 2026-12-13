@@ -116,6 +116,15 @@ Result:
       source.workingDir ?? "~",
       args.title,
     );
+    if (caller.parentSessionId || !source.executionOwner) {
+      const { bindSessionScratch } = await import(
+        "@/features/conductor/sessionScratch"
+      );
+      await bindSessionScratch(
+        forked.sessionId,
+        caller.parentSessionId ?? args.session_id,
+      );
+    }
     const chatSession = acpSessionToChatSession(forked);
     useChatSessionStore.getState().addSession(chatSession);
     const harnessId =

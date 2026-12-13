@@ -3272,6 +3272,25 @@ fn idle_since(last_active: std::time::Instant) -> SessionRuntime {
     idle
 }
 
+#[cfg(windows)]
+#[test]
+fn managed_scratch_waits_for_runtime_and_background_work() {
+    let now = std::time::Instant::now();
+    assert!(idle_since(now).scratch_in_use());
+    let mut live = idle_since(now - std::time::Duration::from_secs(16));
+    assert!(!live.scratch_in_use());
+    live.loading = true;
+    assert!(live.scratch_in_use());
+    live.loading = false;
+    Inner::claim_turn(&mut live, &TurnIds::new()).unwrap();
+    assert!(live.scratch_in_use());
+    live.run = None;
+    let mut task = json!({"update":{"sessionUpdate":"async_task_spawned","asyncTaskId":"job"}});
+    assert!(Inner::accept_turn_update(&mut live, None, &mut task));
+    live.last_active = now - std::time::Duration::from_secs(16);
+    assert!(live.scratch_in_use());
+}
+
 #[test]
 fn only_an_ordinary_kimi_chat_keeps_turns_read_from_its_session_record() {
     let chunk = || json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Next step"}}});

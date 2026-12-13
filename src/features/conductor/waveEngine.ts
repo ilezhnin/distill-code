@@ -246,6 +246,8 @@ export interface WaveState {
    * Empty on a first wave.
    */
   carriedReports?: CompletedWaveStepReport[];
+  /** All earlier revisions had durable evidence, including reports no longer carried. */
+  scratchHistoryClear?: true;
   /**
    * Native task bindings of the earlier waves of this root request whose
    * owned steps completed, in step order. An owned revision continues this

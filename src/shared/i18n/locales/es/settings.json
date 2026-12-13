@@ -57,6 +57,11 @@
     }
   },
   "chats": {
+    "clearScratch": "Borrar temporales",
+    "scratchConfirm": "¿Eliminar para siempre los archivos temporales que Flock gestiona para «{{title}}»? Restaurar el chat no recuperará estos archivos. El historial y los archivos del proyecto se conservarán.",
+    "noScratch": "Este chat no tiene archivos temporales disponibles para la limpieza manual.",
+    "scratchDeferred": "La limpieza está pendiente o no está disponible. Comprueba si hay tareas activas e inténtalo más tarde.",
+    "scratchCleared": "Archivos temporales eliminados.",
     "empty": "No hay chats archivados.",
     "messageCount_one": "{{displayCount}} mensaje",
     "messageCount_other": "{{displayCount}} mensajes",

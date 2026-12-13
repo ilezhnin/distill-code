@@ -35,6 +35,7 @@ of skills, agents, chats, projects or memory.
 | Path under the root | Purpose |
 | --- | --- |
 | `settings.json` | Global application preferences |
+| `scratch/sessions/<generation>/work/` | On Windows the agent host supplies a private disposable directory with each ordinary ACP prompt. Use it for regenerable probes and intermediate files. Keep outputs, evidence, verification logs, handoffs and resume inputs in durable authorized locations. Keep credentials out. No sandbox or provider cache settings change. |
 | `sessions/agent-host.db` | Session records and chat history. A turn is stored in the form its replay reads once it ends: the streamed pieces of one message as one event, a running tool call without the output its final update repeats. A database written before that is compacted once in the background after start, a chat at a time. A benchmark turn is a hidden chat kept only while its attempt may still need it (see [benchmark operations](benchmark-operations.md#4-freeze-and-run-the-measurement-matrix)). The running app never rewrites the whole file, which would stop every chat from saving for as long as the copy takes: the space compaction and removed chats free is reused by new history. `flock-history compact <path to agent-host.db>` (a binary of the app crate), run while Flock is closed, compacts every chat at once and returns the freed space to the disk when it is worth the rewrite: 256 MB of removed chats, or a pass that freed that much or a tenth of what it read |
 | `projects/` | Registered project records |
 | `agents/` | Agent definitions: the user's own agents, one Markdown file each |
@@ -84,6 +85,17 @@ locale and keyboard bindings remain global. Project agent and skill sources
 sources of the same name without changing other projects.
 
 ## Migration and recovery
+
+A validated wave acceptance records a release in `conductor/waves.json` for
+the request across revisions. Flock waits for consumers and retains cited
+scratch, unresolved work and ambiguous ownership. It retries deferred releases
+after restart. The app log records files and logical bytes reclaimed.
+Ordinary chats retain scratch across restarts and archive. In Settings, open
+Archived chats and confirm **Clear temporary files** for one chat to retire its
+current directory. Restoring it later gets fresh scratch on the next prompt.
+Startup can recover previously claimed generations and, after 24 hours,
+registered deleted owners or unpublished reservations. Age alone never
+retires a resumable chat. Legacy temporary folders are outside this lifecycle.
 
 The root is initialized before app-owned stores open. Legacy AppData files are
 copied once without replacing existing root content. A `~/.agents` folder that
