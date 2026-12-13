@@ -423,6 +423,7 @@ impl Inner {
                 // error instead of the last steer's.
                 if result.is_err() {
                     runtime.background.cancel();
+                    runtime.native_steers.clear();
                     let dropped = runtime.drop_queued_steers();
                     runtime.run = None;
                     if dropped > 0 {
@@ -441,6 +442,10 @@ impl Inner {
                 }
                 let Some(queued) = runtime.steer_queue.pop_front() else {
                     runtime.run = None;
+                    super::steering::prune_native_steers(
+                        &mut runtime.native_steers,
+                        runtime.background.active_run_id(),
+                    );
                     break;
                 };
                 if runtime.accepts_continuations() {
@@ -578,6 +583,7 @@ impl Inner {
         }
         runtime.run = None;
         runtime.background.cancel();
+        runtime.native_steers.clear();
         Some(runtime.drop_queued_steers())
     }
 

@@ -646,7 +646,7 @@ impl SessionRuntime {
     #[cfg(windows)]
     fn scratch_in_use(&self) -> bool {
         self.has_pending_chat_work()
-            || !self.native_steers.is_empty()
+            || steering::has_unsettled_native_steers(&self.native_steers)
             || self.background.is_busy()
             || self.last_active.elapsed() < std::time::Duration::from_secs(15)
     }
@@ -673,6 +673,7 @@ impl SessionRuntime {
     fn stop(&mut self, session_id: &str) -> (usize, Option<Value>) {
         let ended_background = self.background.finish(session_id);
         self.background.cancel();
+        self.native_steers.clear();
         (self.drop_queued_steers(), ended_background)
     }
 }

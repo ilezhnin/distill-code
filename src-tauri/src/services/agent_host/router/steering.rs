@@ -1,11 +1,16 @@
 //! Steering uses provider acknowledgement, never an in-memory next-turn queue.
 use super::*;
 
+const MAX_PENDING_NATIVE_STEERS: usize = 64;
+
 pub(super) struct PendingSteer {
     message_id: String,
     run_id: String,
     blocks: Vec<Value>,
     delivered: Arc<AtomicBool>,
+    /// `_session/steering` returned `injected`, so only a delayed provider
+    /// echo keeps this entry around.
+    settled: bool,
 }
 
 /// The id of the reply that goes on after a steered message.
@@ -74,6 +79,63 @@ fn steers_natively(harness: &str) -> bool {
     matches!(harness, "claude-acp" | "kimi-acp" | "codex-acp")
 }
 
+/// Whether the adapter echoes a steered prompt back as a `user_message_chunk`
+/// notification that `acknowledge_echo` must deduplicate. Claude Code
+/// suppresses `steeredEchoes` inside `claude-agent-acp`, and Kimi's steering
+/// preload calls `submitSteer` without emitting a user chunk.
+fn echoes_steered_input(harness: &str) -> bool {
+    harness == "codex-acp"
+}
+
+pub(super) fn has_unsettled_native_steers(pending: &[PendingSteer]) -> bool {
+    pending.iter().any(|entry| !entry.settled)
+}
+
+pub(super) fn prune_native_steers(pending: &mut Vec<PendingSteer>, active_run: Option<&str>) {
+    pending.retain(|entry| Some(entry.run_id.as_str()) == active_run && !entry.blocks.is_empty());
+}
+
+/// Bound genuinely in-flight `_session/steering` requests at 64 while evicting
+/// older already-acknowledged echo guards so a long turn with >64 monitor
+/// updates never permanently locks steering into `"queued"` mode.
+pub(super) fn admit_native_steer(pending: &mut Vec<PendingSteer>, run_id: &str) -> bool {
+    prune_native_steers(pending, Some(run_id));
+    while pending.len() >= MAX_PENDING_NATIVE_STEERS {
+        let Some(oldest_settled) = pending.iter().position(|entry| entry.settled) else {
+            return false;
+        };
+        pending.remove(oldest_settled);
+    }
+    true
+}
+
+/// Settle a `PendingSteer` once `_session/steering` answers. Bridges that
+/// consume the steered prompt internally never send a `user_message_chunk`
+/// echo, so keeping their entries leaked 1 slot per steer and shut steering
+/// off after 64 steers in a single turn.
+pub(super) fn settle_native_steer(
+    pending: &mut Vec<PendingSteer>,
+    harness: &str,
+    message_id: &str,
+    outcome: Option<&str>,
+) {
+    if echoes_steered_input(harness) && outcome == Some("injected") {
+        if let Some(entry) = pending
+            .iter_mut()
+            .find(|entry| entry.message_id == message_id)
+        {
+            entry.settled = true;
+        }
+        return;
+    }
+    if matches!(
+        outcome,
+        Some("injected" | "startedNewTurn" | "failed" | "promptRequired")
+    ) {
+        pending.retain(|entry| entry.message_id != message_id);
+    }
+}
+
 #[cfg(test)]
 impl PendingSteer {
     /// A message steered into run `run_id` whose echo has not come back yet.
@@ -83,6 +145,7 @@ impl PendingSteer {
             run_id: run_id.into(),
             blocks,
             delivered: Arc::new(AtomicBool::new(false)),
+            settled: false,
         }
     }
 }
@@ -149,7 +212,6 @@ impl Inner {
             else {
                 return Ok(queued());
             };
-            runtime.native_steers.retain(|entry| entry.run_id == run_id);
             let expected = params["expectedRunId"].as_str().unwrap_or_default();
             if expected != run_id && expected != "__flock_unknown_active_run__" {
                 return Err(protocol::error_with_data(
@@ -161,7 +223,9 @@ impl Inner {
             let Some((route, bridge_session_id, generation)) = runtime.route() else {
                 return Ok(queued());
             };
-            if runtime.execution_profile.is_some() || runtime.native_steers.len() >= 64 {
+            if runtime.execution_profile.is_some()
+                || !admit_native_steer(&mut runtime.native_steers, &run_id)
+            {
                 return Ok(queued());
             }
             (
@@ -222,6 +286,7 @@ impl Inner {
                     run_id: run_id.clone(),
                     blocks: blocks.clone(),
                     delivered: Arc::clone(&delivered),
+                    settled: false,
                 });
             }
         }
@@ -256,6 +321,14 @@ impl Inner {
                 }
             }
             return Ok(queued());
+        }
+        if let Some(runtime) = self.sessions.lock().await.get_mut(&session_id) {
+            settle_native_steer(
+                &mut runtime.native_steers,
+                &harness,
+                &ids.message_id,
+                outcome,
+            );
         }
         // Kimi steers into a prompt's turn only while it runs. A turn that
         // ended as the message arrived leaves it a turn of its own, which
@@ -319,9 +392,60 @@ mod tests {
                     json!({"type": "image", "data": "image", "mimeType": "image/png"}),
                 ],
                 delivered: Arc::clone(&delivered),
+                settled: false,
             }],
             delivered,
         )
+    }
+
+    #[test]
+    fn non_echoing_and_settled_steers_never_lock_out_turn_after_64_messages() {
+        let mut claude_pending = Vec::new();
+        for idx in 0..120 {
+            assert!(admit_native_steer(&mut claude_pending, "run-1"));
+            let id = format!("claude-{idx}");
+            claude_pending.push(PendingSteer::awaiting(
+                &id,
+                "run-1",
+                vec![json!({"type": "text", "text": id})],
+            ));
+            settle_native_steer(&mut claude_pending, "claude-acp", &id, Some("injected"));
+            assert!(claude_pending.is_empty());
+        }
+
+        let mut codex_pending = Vec::new();
+        for idx in 0..120 {
+            assert!(admit_native_steer(&mut codex_pending, "run-1"));
+            let id = format!("codex-{idx}");
+            codex_pending.push(PendingSteer::awaiting(
+                &id,
+                "run-1",
+                vec![json!({"type": "text", "text": id})],
+            ));
+            settle_native_steer(&mut codex_pending, "codex-acp", &id, Some("injected"));
+        }
+        assert_eq!(codex_pending.len(), MAX_PENDING_NATIVE_STEERS);
+        assert!(!has_unsettled_native_steers(&codex_pending));
+        // The newest settled guard stays available for delayed echo deduplication.
+        let mut echo = json!({"sessionId": "bridge-session", "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "codex-119"}}});
+        assert_eq!(
+            acknowledge_echo(&mut codex_pending, Some("run-1"), &mut echo).as_deref(),
+            Some("codex-119")
+        );
+
+        // 64 genuinely unsettled in-flight RPCs still enforce the backpressure cap.
+        let mut inflight = Vec::new();
+        for idx in 0..MAX_PENDING_NATIVE_STEERS {
+            assert!(admit_native_steer(&mut inflight, "run-1"));
+            let id = format!("inflight-{idx}");
+            inflight.push(PendingSteer::awaiting(
+                &id,
+                "run-1",
+                vec![json!({"type": "text", "text": id})],
+            ));
+        }
+        assert!(has_unsettled_native_steers(&inflight));
+        assert!(!admit_native_steer(&mut inflight, "run-1"));
     }
 
     #[test]

@@ -1720,6 +1720,49 @@ describe("useChatSessionController", () => {
     expect(dismiss.mock.calls).toEqual([["r1"], ["r2"]]);
   });
 
+  it("ignores overlapping steer clicks while a queued steer is already in flight", async () => {
+    const steerGate = deferred<boolean>();
+    const record = {
+      recordId: "r1",
+      kind: "transport-ready",
+      payload: { text: "monitor output", persona: { kind: "inherit" } },
+    } as const;
+    useChatStore.setState({
+      queuedMessageBySession: { "session-1": [record] },
+    });
+    const dismiss = vi.fn();
+    mockUseMessageQueue.mockImplementation(() => ({
+      queuedMessage: record.payload,
+      queuedRecord: record,
+      queuedRecords: [record],
+      enqueue: vi.fn(),
+      dismiss,
+    }));
+    mockUseChatRuntime.chatState = "streaming";
+    mockUseChatSteerMessage.mockReturnValue(steerGate.promise);
+
+    const { result } = renderHook(() =>
+      useChatSessionController({ sessionId: "session-1" }),
+    );
+    expect(result.current.canSteerQueuedMessage).toBe(true);
+
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    await act(async () => {
+      first = result.current.steerQueuedMessage();
+      second = result.current.steerQueuedMessage();
+    });
+    expect(result.current.canSteerQueuedMessage).toBe(false);
+    expect(await second).toBe(false);
+    expect(mockUseChatSteerMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      steerGate.resolve(true);
+      expect(await first).toBe(true);
+    });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
   it("blocks queued sends while a stopped backend run is still active", () => {
     mockUseChatRuntime.chatState = "idle";
     mockUseChatRuntime.activeRunId = "run-1";

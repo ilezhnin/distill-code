@@ -3211,54 +3211,70 @@ export function useChatSessionController({
     ],
   );
 
+  const steerQueuedInFlightRef = useRef(false);
+  const [isSteeringQueued, setIsSteeringQueued] = useState(false);
+
   const steerQueuedMessage = useCallback(async () => {
     const queuedMessage = queue.queuedMessage;
-    if (!supportsSteering || !queuedMessage || !sessionId || readOnly) {
+    if (
+      steerQueuedInFlightRef.current ||
+      !supportsSteering ||
+      !queuedMessage ||
+      !sessionId ||
+      readOnly
+    ) {
       return false;
     }
 
-    // Messages that would share the next turn are steered together too: one
-    // Steer empties a run of monitor and agent messages instead of asking
-    // for a click per message.
-    const batch = collectQueuedMessageBatch(queue.queuedRecords);
-    if (batch.length > 1) {
-      const { text, sendOptions } = queuedMessageBatchSend(sessionId, batch);
-      const accepted = await steerMessage(text, undefined, sendOptions);
-      if (accepted) {
-        // A record edited or removed while the steer was under way is the
-        // operator's latest word and stays as it is.
-        const current =
-          useChatStore.getState().queuedMessageBySession[sessionId] ?? [];
-        for (const record of batch) {
-          const latest = current.find(
-            (entry) => entry.recordId === record.recordId,
-          );
-          if (latest?.payload === record.payload && !latest.editing) {
-            queue.dismiss(record.recordId);
+    steerQueuedInFlightRef.current = true;
+    setIsSteeringQueued(true);
+    try {
+      // Messages that would share the next turn are steered together too: one
+      // Steer empties a run of monitor and agent messages instead of asking
+      // for a click per message.
+      const batch = collectQueuedMessageBatch(queue.queuedRecords);
+      if (batch.length > 1) {
+        const { text, sendOptions } = queuedMessageBatchSend(sessionId, batch);
+        const accepted = await steerMessage(text, undefined, sendOptions);
+        if (accepted) {
+          // A record edited or removed while the steer was under way is the
+          // operator's latest word and stays as it is.
+          const current =
+            useChatStore.getState().queuedMessageBySession[sessionId] ?? [];
+          for (const record of batch) {
+            const latest = current.find(
+              (entry) => entry.recordId === record.recordId,
+            );
+            if (latest?.payload === record.payload && !latest.editing) {
+              queue.dismiss(record.recordId);
+            }
           }
         }
+        return accepted;
+      }
+
+      const accepted = await steerMessage(
+        queuedMessage.text,
+        queuedMessage.attachments,
+        {
+          ...queuedMessage.sendOptions,
+          // Same telemetry anchor as dispatchSend: steerCore fires this only
+          // once the backend acknowledges the steer (the provisional append is
+          // rolled back otherwise), so a rejected steer emits nothing and the
+          // retained record can still emit when it later drains or re-steers.
+          onUserMessageCommitted: () => {
+            queuedMessage.sendOptions?.onUserMessageCommitted?.();
+          },
+        },
+      );
+      if (accepted) {
+        queue.dismiss();
       }
       return accepted;
+    } finally {
+      steerQueuedInFlightRef.current = false;
+      setIsSteeringQueued(false);
     }
-
-    const accepted = await steerMessage(
-      queuedMessage.text,
-      queuedMessage.attachments,
-      {
-        ...queuedMessage.sendOptions,
-        // Same telemetry anchor as dispatchSend: steerCore fires this only
-        // once the backend acknowledges the steer (the provisional append is
-        // rolled back otherwise), so a rejected steer emits nothing and the
-        // retained record can still emit when it later drains or re-steers.
-        onUserMessageCommitted: () => {
-          queuedMessage.sendOptions?.onUserMessageCommitted?.();
-        },
-      },
-    );
-    if (accepted) {
-      queue.dismiss();
-    }
-    return accepted;
   }, [queue, readOnly, sessionId, steerMessage, supportsSteering]);
 
   const steerDraftMessage = useCallback(
@@ -3948,6 +3964,7 @@ export function useChatSessionController({
     canSteerQueuedMessage: Boolean(
       sessionId &&
         !readOnly &&
+        !isSteeringQueued &&
         supportsSteering &&
         (chatState === "thinking" || chatState === "streaming") &&
         queue.queuedMessage &&
