@@ -89,3 +89,90 @@ it("keeps Ultracode on Claude and removes it immediately when switching to GLM",
   );
   expect(screen.queryByText("Ultracode")).not.toBeInTheDocument();
 });
+
+it("renders Codex Persistent as a dedicated composer toggle pill and restores the previous effort when toggled off", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const astraOptions = [
+    { id: "low", name: "Low" },
+    { id: "medium", name: "Medium" },
+    { id: "high", name: "High" },
+    { id: "xhigh", name: "Xhigh" },
+    { id: "max", name: "Max" },
+    { id: "ultra", name: "Ultra" },
+    {
+      id: "persistent",
+      name: "Persistent",
+      description: "Keep working on long-running tasks",
+    },
+  ];
+
+  const { rerender } = render(
+    <ChatInput
+      composerActions={{ onSend: vi.fn() }}
+      agentModelPicker={{ selectedProvider: "codex-acp" }}
+      reasoningEffort={{
+        config: {
+          configId: "reasoning_effort",
+          currentValue: "xhigh",
+          options: astraOptions,
+        },
+        onChange,
+      }}
+    />,
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Reasoning effort: Xhigh" }),
+  ).toHaveTextContent("Xhigh");
+  const persistentPill = screen.getByRole("button", { name: "Persistent" });
+  expect(persistentPill).toHaveAttribute("aria-pressed", "false");
+
+  await user.click(persistentPill);
+  expect(onChange).toHaveBeenCalledWith("persistent");
+
+  onChange.mockClear();
+  rerender(
+    <ChatInput
+      composerActions={{ onSend: vi.fn() }}
+      agentModelPicker={{ selectedProvider: "codex-acp" }}
+      reasoningEffort={{
+        config: {
+          configId: "reasoning_effort",
+          currentValue: "persistent",
+          options: astraOptions,
+        },
+        onChange,
+      }}
+    />,
+  );
+
+  expect(
+    screen.getByRole("button", { name: "Reasoning effort: Persistent" }),
+  ).toHaveTextContent("Effort");
+  expect(screen.getByRole("button", { name: "Persistent" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await user.click(screen.getByRole("button", { name: "Persistent" }));
+  expect(onChange).toHaveBeenCalledWith("xhigh");
+
+  rerender(
+    <ChatInput
+      composerActions={{ onSend: vi.fn() }}
+      agentModelPicker={{ selectedProvider: "codex-acp" }}
+      reasoningEffort={{
+        config: {
+          configId: "reasoning_effort",
+          currentValue: "high",
+          options: astraOptions.filter((option) => option.id !== "persistent"),
+        },
+        onChange,
+      }}
+    />,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Persistent" }),
+  ).not.toBeInTheDocument();
+});

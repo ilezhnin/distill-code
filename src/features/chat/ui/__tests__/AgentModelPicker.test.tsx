@@ -23,7 +23,8 @@ afterEach(() => {
 });
 
 /** Folded effort suffixes the model id must never carry again. */
-const FOLDED_EFFORT_SUFFIX = /\[(minimal|low|medium|high|xhigh|max|ultra)\]$/;
+const FOLDED_EFFORT_SUFFIX =
+  /\[(minimal|low|medium|high|xhigh|max|ultra|persistent)\]$/;
 
 interface HarnessProps {
   models: ModelOption[];

@@ -7,6 +7,7 @@ import {
 
 describe("splitLegacyFoldedModelId", () => {
   it.each([
+    ["gpt-6.3-astra[persistent]", "gpt-6.3-astra", "persistent"],
     ["gpt-5.6-sol[ultra]", "gpt-5.6-sol", "ultra"],
     ["gpt-6-astra[low]", "gpt-6-astra", "low"],
     ["gpt-5.6-luna[max]", "gpt-5.6-luna", "max"],

@@ -1,25 +1,33 @@
 import {
+  useId,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { Infinity as InfinityIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/cn";
 import { ComposerActionButton } from "@/shared/ui/composer-action-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import { Switch } from "@/shared/ui/switch";
 import type { ChatSessionReasoningEffortConfig } from "../stores/chatSessionStore";
 import type { SessionRunSettingsNotice } from "../lib/sessionRunSettings";
 import {
   hasSelectableReasoningEffort,
+  isPersistentEffortId,
   isTopTierEffortId,
+  resolvePersistentRestoreEffort,
   selectedReasoningEffortLabel,
   toSentenceCaseLabel,
+  type EffectivePersistentMode,
 } from "../lib/effectiveReasoningEffort";
 
 interface ReasoningEffortPillProps {
   config?: ChatSessionReasoningEffortConfig;
   onSelect?: (value: string) => void;
+  persistent?: EffectivePersistentMode;
+  onTogglePersistent?: () => void;
   /**
    * Why the current model is not running at the chosen effort. Only an effort
    * notice with a stop in force renders here; the rest has no control to sit
@@ -42,6 +50,8 @@ interface ReasoningEffortPillProps {
 export function ReasoningEffortPill({
   config,
   onSelect,
+  persistent: externalPersistent,
+  onTogglePersistent,
   notice = null,
   disabled = false,
   triggerTabIndex,
@@ -49,6 +59,7 @@ export function ReasoningEffortPill({
   onOpenChange,
 }: ReasoningEffortPillProps) {
   const { t } = useTranslation("chat");
+  const persistentSwitchId = useId();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
   const open = controlledOpen ?? uncontrolledOpen;
@@ -63,24 +74,60 @@ export function ReasoningEffortPill({
     return null;
   }
 
-  const selectedIndex = config.options.findIndex(
-    (option) => option.id === config.currentValue,
+  const inlinePersistentOption = config.options.find((option) =>
+    isPersistentEffortId(option.id),
   );
-  const currentLabel = selectedReasoningEffortLabel(config);
+  const scaleOptions = inlinePersistentOption
+    ? config.options.filter((option) => !isPersistentEffortId(option.id))
+    : config.options;
+  const persistent: EffectivePersistentMode | undefined =
+    externalPersistent ??
+    (inlinePersistentOption
+      ? {
+          id: inlinePersistentOption.id,
+          name: inlinePersistentOption.name,
+          ...(inlinePersistentOption.description
+            ? { description: inlinePersistentOption.description }
+            : {}),
+          enabled: isPersistentEffortId(config.currentValue),
+        }
+      : undefined);
+  const persistentActive =
+    persistent?.enabled ?? isPersistentEffortId(config.currentValue);
+
+  const selectedIndex = persistentActive
+    ? -1
+    : scaleOptions.findIndex((option) => option.id === config.currentValue);
+  const currentLabel = persistentActive
+    ? toSentenceCaseLabel(persistent?.name ?? config.currentValue) ||
+      t("toolbar.persistentMode")
+    : selectedReasoningEffortLabel({ ...config, options: scaleOptions });
+  // When the dedicated `∞ Persistent` pill sits beside this control, show
+  // muted "Effort" on the trigger while Persistent is active so the toolbar
+  // neither repeats "Persistent" twice nor shifts controls under the pointer.
+  const triggerText =
+    persistentActive && onTogglePersistent != null
+      ? t("toolbar.effort")
+      : currentLabel;
   // The top-tier stop is the reference widget's violet one; the theme has no
   // brand accent token, so the tint is explicit for both schemes.
-  const ultracodeSelected = isTopTierEffortId(config.currentValue);
+  const ultracodeSelected =
+    !persistentActive && isTopTierEffortId(config.currentValue);
+  const headerAccented = ultracodeSelected || persistentActive;
   // How far the fill runs, as a share of the distance between the first and
-  // last stop centres. A selection the config doesn't list leaves the rail
+  // last stop centres. A selection the config doesn't list (including
+  // Persistent mode, which locks reasoning effort on the wire) leaves the rail
   // empty rather than guessing a position for it.
   const fillRatio =
-    selectedIndex > 0 && config.options.length > 1
-      ? selectedIndex / (config.options.length - 1)
+    selectedIndex > 0 && scaleOptions.length > 1
+      ? selectedIndex / (scaleOptions.length - 1)
       : 0;
 
   const optionLabel = (id: string) =>
     toSentenceCaseLabel(
-      config.options.find((option) => option.id === id)?.name ?? id,
+      scaleOptions.find((option) => option.id === id)?.name ??
+        (persistent?.id === id ? persistent.name : undefined) ??
+        id,
     );
   // The chosen value is the INTENT the operator keeps across models; the track
   // shows the stop the model acknowledged, and this row says why they differ.
@@ -94,7 +141,7 @@ export function ReasoningEffortPill({
       : null;
 
   const selectIndex = (index: number) => {
-    const option = config.options[index];
+    const option = scaleOptions[index];
     if (!option || option.id === config.currentValue) {
       return;
     }
@@ -108,7 +155,7 @@ export function ReasoningEffortPill({
   };
 
   const handleTrackKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const lastIndex = config.options.length - 1;
+    const lastIndex = scaleOptions.length - 1;
     const fromIndex = selectedIndex < 0 ? 0 : selectedIndex;
     let nextIndex: number | null = null;
     if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
@@ -127,6 +174,27 @@ export function ReasoningEffortPill({
     selectIndex(nextIndex);
   };
 
+  const handleTogglePersistent = () => {
+    if (onTogglePersistent) {
+      onTogglePersistent();
+      return;
+    }
+    if (!persistent || !onSelect) {
+      return;
+    }
+    if (!persistent.enabled) {
+      onSelect(persistent.id);
+      return;
+    }
+    const restore = resolvePersistentRestoreEffort({ options: scaleOptions });
+    if (restore) {
+      onSelect(restore);
+    }
+  };
+  const persistentLabel = persistent
+    ? toSentenceCaseLabel(persistent.name) || t("toolbar.persistentMode")
+    : "";
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -141,8 +209,18 @@ export function ReasoningEffortPill({
           tooltip={t("toolbar.reasoningEffort")}
           className="shrink-0"
         >
-          <span className={cn(ultracodeSelected && "effort-accent-ink")}>
-            {currentLabel}
+          <span
+            className={cn(
+              ultracodeSelected && "effort-accent-ink",
+              persistentActive &&
+                onTogglePersistent != null &&
+                "text-muted-foreground",
+              persistentActive &&
+                onTogglePersistent == null &&
+                "effort-accent-ink",
+            )}
+          >
+            {triggerText}
           </span>
         </ComposerActionButton>
       </PopoverTrigger>
@@ -150,14 +228,14 @@ export function ReasoningEffortPill({
         side="top"
         align="start"
         sideOffset={8}
-        className="w-56 p-3"
+        className="w-60 p-3"
       >
         <div className="flex items-baseline gap-1.5 text-sm">
           <span className="text-muted-foreground">{t("toolbar.effort")}</span>
           <span
             className={cn(
               "font-semibold",
-              ultracodeSelected ? "effort-accent-ink" : "text-foreground",
+              headerAccented ? "effort-accent-ink" : "text-foreground",
             )}
           >
             {currentLabel}
@@ -190,11 +268,12 @@ export function ReasoningEffortPill({
             className="relative flex items-center justify-between"
             onKeyDown={handleTrackKeyDown}
           >
-            {config.options.map((option, index) => {
+            {scaleOptions.map((option, index) => {
               const isSelected =
-                selectedIndex < 0
+                !persistentActive &&
+                (selectedIndex < 0
                   ? option.id === config.currentValue
-                  : index === selectedIndex;
+                  : index === selectedIndex);
               const optionLabel = toSentenceCaseLabel(option.name ?? option.id);
               return (
                 // biome-ignore lint/a11y/useSemanticElements: deliberate ARIA radio pattern — an <input type="radio"> cannot host this icon-only roving-tabindex segmented control, and the wrapper already carries role="radiogroup"
@@ -205,7 +284,11 @@ export function ReasoningEffortPill({
                   data-effort-index={index}
                   aria-checked={isSelected}
                   aria-label={optionLabel}
-                  title={optionLabel}
+                  title={
+                    option.description
+                      ? `${optionLabel} — ${option.description}`
+                      : optionLabel
+                  }
                   tabIndex={
                     isSelected || (selectedIndex < 0 && index === 0) ? 0 : -1
                   }
@@ -231,6 +314,41 @@ export function ReasoningEffortPill({
             })}
           </div>
         </div>
+        {persistent && (onTogglePersistent != null || onSelect != null) ? (
+          <div className="mt-3 border-t pt-2.5">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <label
+                htmlFor={persistentSwitchId}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5"
+              >
+                <InfinityIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                />
+                <span className="truncate">{persistentLabel}</span>
+              </label>
+              <Switch
+                id={persistentSwitchId}
+                checked={persistent.enabled}
+                onCheckedChange={() => handleTogglePersistent()}
+                title={
+                  persistent.enabled
+                    ? t("toolbar.persistentModeDisable", {
+                        name: persistentLabel,
+                      })
+                    : t("toolbar.persistentModeEnable", {
+                        name: persistentLabel,
+                      })
+                }
+              />
+            </div>
+            {persistent.description ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {persistent.description}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {noticeText ? (
           <p role="status" className="mt-3 text-xs text-muted-foreground">
             {noticeText}

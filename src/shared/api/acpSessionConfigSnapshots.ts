@@ -23,13 +23,13 @@ interface AcpSessionConfigSelectOption {
   name?: string;
   description?: string;
   currentValue: string;
-  options: Array<{ id: string; name: string }>;
+  options: Array<{ id: string; name: string; description?: string }>;
 }
 
 export interface AcpReasoningEffortConfigSnapshot {
   configId: string;
   currentValue: string;
-  options: Array<{ id: string; name: string }>;
+  options: Array<{ id: string; name: string; description?: string }>;
 }
 
 export interface AcpFastModeConfigSnapshot {
@@ -563,7 +563,19 @@ function getConfigOptionsLogFields(source: unknown): {
 
 function getSelectOptions(
   options: unknown,
-): Array<{ id: string; name: string }> {
+): Array<{ id: string; name: string; description?: string }> {
+  const toOption = (
+    value: Record<string, unknown>,
+    id: string,
+  ): { id: string; name: string; description?: string } => {
+    const description = getStringProperty(value, "description")?.trim();
+    return {
+      id,
+      name: getStringProperty(value, "name") ?? id,
+      ...(description ? { description } : {}),
+    };
+  };
+
   if (Array.isArray(options)) {
     return options.flatMap((value) => {
       if (!isRecord(value)) {
@@ -571,7 +583,7 @@ function getSelectOptions(
       }
       const id = getStringProperty(value, "value");
       if (id) {
-        return [{ id, name: getStringProperty(value, "name") ?? id }];
+        return [toOption(value, id)];
       }
       if (!Array.isArray(value.options)) {
         return [];
@@ -598,7 +610,7 @@ function getSelectOptions(
       if (!id) {
         return [];
       }
-      return [{ id, name: getStringProperty(value, "name") ?? id }];
+      return [toOption(value, id)];
     });
   }
 
@@ -618,7 +630,7 @@ function getSelectOptions(
       if (!id) {
         return [];
       }
-      return [{ id, name: getStringProperty(value, "name") ?? id }];
+      return [toOption(value, id)];
     });
   });
 }

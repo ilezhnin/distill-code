@@ -15,10 +15,30 @@ export interface EffectiveReasoningEffortInput {
   };
 }
 
+export interface EffectivePersistentMode {
+  /** The harness's own option value (`"persistent"`). */
+  id: string;
+  /** Display name reported by the harness (`"Persistent"`). */
+  name: string;
+  /** Harness description (`"Keep working on long-running tasks"`), when stated. */
+  description?: string;
+  /** True while the session or draft is running in Persistent mode. */
+  enabled: boolean;
+}
+
 export interface EffectiveReasoningEffort {
-  /** Selectable config powering the effort control. */
+  /** Selectable config powering the reasoning-effort stop track. */
   config: ChatSessionReasoningEffortConfig | undefined;
-  /** Applies an effort selection over the session config channel. */
+  /**
+   * Separate Persistent-mode toggle when the harness offers `persistent` on its
+   * `thought_level` option (Codex GPT-6.3 Astra+). Codex transmits Persistent
+   * mode through `reasoning_effort = "persistent"` because standard reasoning
+   * effort and Persistent mode are mutually exclusive on the wire, while the
+   * Codex App surfaces Persistent as an infinity (`∞`) toggle beside the
+   * reasoning slider rather than a stop on `Faster <-> Smarter`.
+   */
+  persistent?: EffectivePersistentMode;
+  /** Applies an effort or Persistent selection over the session config channel. */
   onSelect: (value: string) => void;
 }
 
@@ -38,32 +58,58 @@ export function resolveEffectiveReasoningEffort(
   input: EffectiveReasoningEffortInput,
 ): EffectiveReasoningEffort {
   const sessionConfig = input.sessionReasoningEffort?.config;
-  const ultracode = input.sessionReasoningEffort?.ultracode;
-  const ultracodeCapable =
-    ultracode != null && supportsUltracode(input.harnessId, sessionConfig);
-  const config =
-    ultracodeCapable && sessionConfig
+  const persistentOption = sessionConfig?.options.find((option) =>
+    isPersistentEffortId(option.id),
+  );
+  const scaleConfig =
+    sessionConfig && persistentOption
       ? {
           ...sessionConfig,
+          options: sessionConfig.options.filter(
+            (option) => !isPersistentEffortId(option.id),
+          ),
+        }
+      : sessionConfig;
+  const ultracode = input.sessionReasoningEffort?.ultracode;
+  const ultracodeCapable =
+    ultracode != null && supportsUltracode(input.harnessId, scaleConfig);
+  const config =
+    ultracodeCapable && scaleConfig
+      ? {
+          ...scaleConfig,
           currentValue: ultracode.armed
             ? ULTRACODE_OPTION_ID
-            : sessionConfig.currentValue,
+            : scaleConfig.currentValue,
           options: [
-            ...sessionConfig.options,
+            ...scaleConfig.options,
             { id: ULTRACODE_OPTION_ID, name: "Ultracode" },
           ],
         }
-      : sessionConfig;
+      : scaleConfig;
+  const persistent: EffectivePersistentMode | undefined =
+    persistentOption && sessionConfig
+      ? {
+          id: persistentOption.id,
+          name: persistentOption.name,
+          ...(persistentOption.description
+            ? { description: persistentOption.description }
+            : {}),
+          enabled: isPersistentEffortId(sessionConfig.currentValue),
+        }
+      : undefined;
 
   const onSelect = (value: string) => {
-    if (!config?.options.some((option) => option.id === value)) return;
-    if (ultracodeCapable && sessionConfig) {
+    const isSelectable =
+      Boolean(config?.options.some((option) => option.id === value)) ||
+      (persistentOption != null && value === persistentOption.id);
+    if (!isSelectable) return;
+    if (ultracodeCapable && scaleConfig) {
       if (value === ULTRACODE_OPTION_ID) {
         // Ultracode rides on the model's top real effort; the per-send
         // keyword opt-in (see appendUltracodeKeyword) arms the standing
         // workflow orchestration the SDK couples to it.
-        const top = topUltracodeEffortId(sessionConfig);
-        if (top && sessionConfig.currentValue !== top) {
+        const top = topUltracodeEffortId(scaleConfig);
+        if (top && scaleConfig.currentValue !== top) {
           input.sessionReasoningEffort?.onChange?.(top);
         }
         ultracode.setArmed(true);
@@ -76,7 +122,52 @@ export function resolveEffectiveReasoningEffort(
     input.sessionReasoningEffort?.onChange?.(value);
   };
 
-  return { config, onSelect };
+  return {
+    config,
+    ...(persistent ? { persistent } : {}),
+    onSelect,
+  };
+}
+
+/** Codex's mutually exclusive long-running autonomous mode value on `reasoning_effort`. */
+export const PERSISTENT_EFFORT_ID = "persistent";
+
+export function isPersistentEffortId(id: string | undefined | null): boolean {
+  return id != null && id.trim().toLowerCase() === PERSISTENT_EFFORT_ID;
+}
+
+/**
+ * Picks the standard reasoning effort to return to when Persistent mode is
+ * turned off: the chat's last non-persistent effort first, then the model's
+ * advertised default effort, then `"medium"` / `"high"` / the first standard stop.
+ */
+export function resolvePersistentRestoreEffort(input: {
+  options: ReadonlyArray<{ id: string }> | undefined;
+  rememberedEffort?: string | null;
+  defaultEffort?: string | null;
+}): string | undefined {
+  const standard = (input.options ?? []).filter(
+    (option) =>
+      !isPersistentEffortId(option.id) && option.id !== ULTRACODE_OPTION_ID,
+  );
+  if (standard.length === 0) {
+    return undefined;
+  }
+  const has = (id: string | null | undefined): id is string =>
+    Boolean(id) && standard.some((option) => option.id === id);
+  if (has(input.rememberedEffort)) {
+    return input.rememberedEffort;
+  }
+  if (has(input.defaultEffort)) {
+    return input.defaultEffort;
+  }
+  if (has("medium")) {
+    return "medium";
+  }
+  if (has("high")) {
+    return "high";
+  }
+  return standard[0]?.id;
 }
 
 /**
@@ -149,7 +240,13 @@ export function appendUltracodeKeyword(text: string): string {
 export function hasSelectableReasoningEffort(
   config: ChatSessionReasoningEffortConfig | undefined,
 ): config is ChatSessionReasoningEffortConfig {
-  return Boolean(config?.configId) && (config?.options.length ?? 0) > 1;
+  if (!config?.configId) {
+    return false;
+  }
+  const scaleCount = config.options.filter(
+    (option) => !isPersistentEffortId(option.id),
+  ).length;
+  return scaleCount > 1;
 }
 
 export function toSentenceCaseLabel(value: string | undefined): string {

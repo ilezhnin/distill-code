@@ -151,6 +151,7 @@ export interface ChatSession {
 export interface ChatSessionReasoningEffortOption {
   id: string;
   name: string;
+  description?: string;
 }
 
 export interface ChatSessionReasoningEffortConfig {

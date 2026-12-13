@@ -41,4 +41,59 @@ describe("ReasoningEffortPill", () => {
 
     expect(onSelect).toHaveBeenCalledWith("max");
   });
+
+  it("keeps Codex Persistent out of the Faster-to-Smarter stop track and exposes it as a separate switch", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const astraEffort: ChatSessionReasoningEffortConfig = {
+      configId: "reasoning_effort",
+      currentValue: "high",
+      options: [
+        { id: "low", name: "Low" },
+        { id: "medium", name: "Medium" },
+        { id: "high", name: "High" },
+        { id: "xhigh", name: "Xhigh" },
+        { id: "max", name: "Max" },
+        { id: "ultra", name: "Ultra" },
+        {
+          id: "persistent",
+          name: "Persistent",
+          description: "Keep working on long-running tasks",
+        },
+      ],
+    };
+    const { rerender } = render(
+      <ReasoningEffortPill config={astraEffort} onSelect={onSelect} />,
+    );
+
+    await openPill(user);
+    expect(
+      screen
+        .getAllByRole("radio")
+        .map((radio) => radio.getAttribute("aria-label")),
+    ).toEqual(["Low", "Medium", "High", "Xhigh", "Max", "Ultra"]);
+    expect(
+      screen.getByText("Keep working on long-running tasks"),
+    ).toBeInTheDocument();
+
+    const persistentSwitch = screen.getByRole("switch", { name: "Persistent" });
+    expect(persistentSwitch).not.toBeChecked();
+    await user.click(persistentSwitch);
+    expect(onSelect).toHaveBeenCalledWith("persistent");
+
+    onSelect.mockClear();
+    rerender(
+      <ReasoningEffortPill
+        config={{ ...astraEffort, currentValue: "persistent" }}
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getByRole("switch", { name: "Persistent" })).toBeChecked();
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio).not.toBeChecked();
+    }
+
+    await user.click(screen.getByRole("radio", { name: "Xhigh" }));
+    expect(onSelect).toHaveBeenCalledWith("xhigh");
+  });
 });

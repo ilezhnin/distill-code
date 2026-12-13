@@ -86,11 +86,62 @@ describe("a replayed model snapshot with an effort folded into the model id", ()
   });
 
   it("is read as the base model when the inventory lists the base", () => {
-    seedInventory(["gpt-5.6-sol", "gpt-5.6-luna"]);
+    seedInventory(["gpt-5.6-sol", "gpt-5.6-luna", "gpt-6.3-astra"]);
 
     expect(
       readSessionConfigOptionsSnapshots(replayedFoldedSnapshot).model,
     ).toEqual({ modelId: "gpt-5.6-sol", modelName: "gpt-5.6-sol" });
+
+    expect(
+      readSessionConfigOptionsSnapshots({
+        configOptions: [
+          {
+            id: "model",
+            category: "model",
+            type: "select",
+            currentValue: "gpt-6.3-astra[persistent]",
+            options: [
+              {
+                value: "gpt-6.3-astra[persistent]",
+                name: "6.3 Astra (persistent)",
+              },
+            ],
+          },
+          {
+            id: "reasoning_effort",
+            category: "thought_level",
+            type: "select",
+            currentValue: "persistent",
+            options: [
+              { value: "high", name: "High" },
+              {
+                value: "persistent",
+                name: "Persistent",
+                description: "Keep working on long-running tasks",
+              },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({
+      model: {
+        modelId: "gpt-6.3-astra",
+        modelName: "gpt-6.3-astra",
+      },
+      reasoningEffort: {
+        configId: "reasoning_effort",
+        currentValue: "persistent",
+        options: [
+          { id: "high", name: "High" },
+          {
+            id: "persistent",
+            name: "Persistent",
+            description: "Keep working on long-running tasks",
+          },
+        ],
+      },
+      fastMode: null,
+    });
   });
 
   it("is kept verbatim when no authoritative inventory lists the base", () => {

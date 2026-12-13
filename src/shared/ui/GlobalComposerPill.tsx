@@ -26,6 +26,10 @@ import { ChatInputSelectionChips } from "@/features/chat/ui/ChatInputSelectionCh
 import { MentionAutocomplete } from "@/features/chat/ui/MentionAutocomplete";
 import { AgentModelPicker } from "@/features/chat/ui/AgentModelPicker";
 import { ReasoningEffortPill } from "@/features/chat/ui/ReasoningEffortPill";
+import {
+  PersistentModePill,
+  usePersistentModeToggle,
+} from "@/features/chat/ui/PersistentModePill";
 import { FastModePill } from "@/features/chat/ui/FastModePill";
 import { resolveEffectiveReasoningEffort } from "@/features/chat/lib/effectiveReasoningEffort";
 import { ProjectInputSelector } from "@/features/chat/ui/ProjectInputSelector";
@@ -794,6 +798,10 @@ export function GlobalComposerPill({
       }),
     [activeReasoningEffort, selectedAgentId],
   );
+  const togglePersistentMode = usePersistentModeToggle({
+    effectiveReasoning,
+    defaultEffort: selectedModelOption?.defaultEffort,
+  });
 
   const {
     mentionOpen,
@@ -1411,7 +1419,16 @@ export function GlobalComposerPill({
           <ReasoningEffortPill
             config={effectiveReasoning.config}
             onSelect={effectiveReasoning.onSelect}
+            persistent={effectiveReasoning.persistent}
+            onTogglePersistent={togglePersistentMode}
             notice={activeRunSettingsNotice}
+            disabled={handoffActive}
+            triggerTabIndex={expanded ? 0 : -1}
+          />
+
+          <PersistentModePill
+            persistent={effectiveReasoning.persistent}
+            onToggle={togglePersistentMode}
             disabled={handoffActive}
             triggerTabIndex={expanded ? 0 : -1}
           />

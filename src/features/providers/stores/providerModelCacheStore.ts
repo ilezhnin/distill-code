@@ -324,10 +324,14 @@ function inventoryCapabilities(
     ? orderEffortOptions(
         entry.efforts
           .filter((effort) => (effort?.value ?? "").trim().length > 0)
-          .map((effort) => ({
-            id: effort.value,
-            name: effort.name?.trim() || effort.value,
-          })),
+          .map((effort) => {
+            const description = effort.description?.trim();
+            return {
+              id: effort.value,
+              name: effort.name?.trim() || effort.value,
+              ...(description ? { description } : {}),
+            };
+          }),
       )
     : undefined;
   const statesEfforts =

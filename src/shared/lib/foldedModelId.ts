@@ -29,6 +29,7 @@ const LEGACY_EFFORT_SUFFIXES = [
   "xhigh",
   "max",
   "ultra",
+  "persistent",
   "none",
   "off",
   "think",
