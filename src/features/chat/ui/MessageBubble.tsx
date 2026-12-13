@@ -37,6 +37,7 @@ import { ClickableImage } from "./ClickableImage";
 import { CompactionNotice } from "./CompactionNotice";
 import { SystemNoticeLine } from "./SystemNoticeLine";
 import { MarkdownImage } from "./MarkdownImage";
+import { LocalImageLinkPreviews } from "./LocalImageLinkPreviews";
 import { resolveImageContentSrc } from "./resolveImageContentSrc";
 import { useArtifactActionsContext } from "@/features/chat/hooks/ArtifactPolicyContext";
 import { useArtifactLinkHandler } from "@/features/chat/hooks/useArtifactLinkHandler";
@@ -659,6 +660,7 @@ function renderContentBlock(
           >
             {displayText}
           </MessageResponse>
+          <LocalImageLinkPreviews text={displayText} />
         </div>
       );
     }
