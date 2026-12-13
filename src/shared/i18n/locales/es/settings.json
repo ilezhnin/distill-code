@@ -621,8 +621,6 @@
     "usageRetryIn": "Consultas de uso en pausa. Reintento en {{minutes}}:{{seconds}}.",
     "usageRetryPending": "Esperando la próxima actualización de uso.",
     "limitsUnknown": "Límites de uso no disponibles",
-    "apiNoLimits": "Pago por uso, sin límites de plan",
-    "keyAccepted": "Clave API aceptada",
     "monthSpend": "Gasto de la organización este mes: {{value}}",
     "trackSpend": "Seguir el gasto",
     "stopSpend": "Dejar de seguir el gasto",
@@ -645,13 +643,11 @@
     "unlimited": "Sin límite",
     "checkedAt": "Última comprobación {{date}}",
     "allLimited": "Todas las cuentas han alcanzado sus límites. Próximo reinicio {{date}} ({{hours}} h {{minutes}} min).",
-    "default": "Predeterminada",
     "methods": {
       "oauth": "Suscripción",
       "api_key": "Clave API"
     },
     "chooseForChat": "Elige una cuenta conectada para continuar este chat. Se conservará la conversación.",
-    "sessionCount": "Usada en {{count}} chats abiertos",
     "setDefault": "Usar por defecto",
     "signingIn": "Iniciando sesión…",
     "cancelSignIn": "Cancelar inicio de sesión",

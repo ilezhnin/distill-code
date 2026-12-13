@@ -159,6 +159,21 @@ it("renders every harness as one card of the same structure", () => {
           },
         ],
       }),
+      "cli-login-antigravity-acp": cliStatus("antigravity-acp", {
+        subscription: "Ultra",
+        lastAttemptAt: checkedAt - 2,
+        limits: [
+          {
+            id: "gemini-weekly",
+            label: "Weekly",
+            usedPercent: 95,
+            remaining: null,
+            resetsAt: null,
+            windowMinutes: 10_080,
+            modelId: "Gemini",
+          },
+        ],
+      }),
     },
   });
   renderPage();
@@ -192,7 +207,7 @@ it("renders every harness as one card of the same structure", () => {
   for (const name of ["Grok", "Kimi Code"]) {
     const section = within(panel).getByRole("region", { name });
     const row = within(section).getByRole("article");
-    expect(within(row).getByText("Default")).toBeInTheDocument();
+    expect(within(row).queryByText("Default")).toBeNull();
     expect(within(row).getByText("Subscription")).toBeInTheDocument();
     expect(within(row).getByText("Weekly")).toBeInTheDocument();
     expect(within(row).getByText("23% used")).toBeInTheDocument();
@@ -241,11 +256,14 @@ it("renders every harness as one card of the same structure", () => {
     within(panel).getByRole("region", { name: "Google Antigravity" }),
   );
   expect(antigravity.getByRole("article")).toBeInTheDocument();
+  expect(antigravity.getByText("Plan: Ultra")).toBeVisible();
+  expect(antigravity.getByText("Gemini · Weekly")).toBeVisible();
+  expect(antigravity.getByText("95% used")).toBeVisible();
+  expect(antigravity.queryByText("Default")).toBeNull();
   expect(antigravity.getByRole("button", { name: "Sign out" })).toBeEnabled();
   expect(
     antigravity.getByRole("button", { name: "Add account" }),
   ).toBeDisabled();
-  expect(antigravity.getByText("Usage limits not reported")).toBeVisible();
   expect(screen.queryByText("Other providers")).toBeNull();
   expect(screen.getAllByText(/^Last checked/)).toHaveLength(1);
   expect(screen.getByText(/^Last checked/)).toHaveAttribute(

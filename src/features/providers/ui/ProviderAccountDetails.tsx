@@ -19,6 +19,22 @@ import {
 } from "../lib/resetTokens";
 import { ResetTokenList } from "./ResetTokenList";
 
+export function ProviderAccountPlanLine({
+  account,
+  status,
+  state = status?.state,
+  now,
+}: {
+  account: ProviderAccount;
+  status: ProviderAccountStatus | undefined;
+  state?: ProviderAccountStatus["state"];
+  now: number;
+}) {
+  const usage = accountUsageFor(account, status);
+  const stale = status ? accountStatusIsStale(status, now) : false;
+  return <ProviderUsagePlanLine usage={usage} state={state} stale={stale} />;
+}
+
 export function ProviderAccountDetails({
   account,
   status,
@@ -26,6 +42,7 @@ export function ProviderAccountDetails({
   now,
   onUseReset,
   resetDisabled = false,
+  showPlan = true,
 }: {
   account: ProviderAccount;
   status: ProviderAccountStatus | undefined;
@@ -38,8 +55,8 @@ export function ProviderAccountDetails({
   now: number;
   onUseReset?: (row: ResetTokenRow) => void;
   resetDisabled?: boolean;
+  showPlan?: boolean;
 }) {
-  const { t } = useTranslation("settings");
   const usage = accountUsageFor(account, status);
   const spend = usage.configured ? status?.spend : null;
   return (
@@ -51,13 +68,11 @@ export function ProviderAccountDetails({
       resetTokens={resetTokenRows(status, now)}
       onUseReset={canUseAccountReset(status, now) ? onUseReset : undefined}
       resetDisabled={resetDisabled}
+      showPlan={showPlan}
       billedPerUse={
         account.authMethod === "api_key" && usage.planType === "API"
       }
     >
-      {usage.configured && status?.keyVerified ? (
-        <p className="text-muted-foreground">{t("accounts.keyAccepted")}</p>
-      ) : null}
       {spend ? <ApiSpendLine spend={spend} /> : null}
     </ProviderUsageDetails>
   );
@@ -90,22 +105,74 @@ function ApiSpendLine({ spend }: { spend: ProviderApiSpend }) {
   );
 }
 
-/** One presentation for every provider; adapters own provider-specific data. */
-export function ProviderUsageDetails({
-  usage,
-  now,
-  state = usage.accountLimited
+function resolveUsageState(
+  usage: ProviderRateLimits,
+): ProviderAccountStatus["state"] {
+  return usage.accountLimited
     ? "limited"
     : usage.status === "error"
       ? "error"
       : usage.status === "ok"
         ? "ready"
-        : "unknown",
+        : "unknown";
+}
+
+function ProviderUsagePlanLine({
+  usage,
+  state = resolveUsageState(usage),
+  stale = usage.status === "error",
+}: {
+  usage: ProviderRateLimits;
+  state?: ProviderAccountStatus["state"];
+  stale?: boolean;
+}) {
+  const { t } = useTranslation("settings");
+  const usagePaused = usage.usageRetryAt != null;
+  const refused = Boolean(usage.refused);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {state !== "ready" || refused ? (
+        <Badge
+          variant={
+            refused ||
+            state === "limited" ||
+            (state === "error" && !usagePaused) ||
+            state === "needs_auth"
+              ? "destructive"
+              : "secondary"
+          }
+        >
+          {refused
+            ? t("accounts.refused")
+            : usagePaused && state === "error"
+              ? t("accounts.usagePaused")
+              : t(`accounts.states.${state}`)}
+        </Badge>
+      ) : null}
+      <span className="text-muted-foreground">
+        {t("accounts.subscription", {
+          value: usage.planType ?? t("accounts.notReported"),
+        })}
+      </span>
+      {usage.onCredits ? (
+        <Badge variant="secondary">{t("accounts.onCredits")}</Badge>
+      ) : null}
+      {stale ? <Badge variant="outline">{t("accounts.stale")}</Badge> : null}
+    </div>
+  );
+}
+
+/** One presentation for every provider; adapters own provider-specific data. */
+export function ProviderUsageDetails({
+  usage,
+  now,
+  state = resolveUsageState(usage),
   stale = usage.status === "error",
   resetTokens,
   onUseReset,
   resetDisabled = false,
   billedPerUse = false,
+  showPlan = true,
   children,
 }: {
   usage: ProviderRateLimits;
@@ -117,6 +184,8 @@ export function ProviderUsageDetails({
   resetDisabled?: boolean;
   /** A metered key: it has no plan limits to report. */
   billedPerUse?: boolean;
+  /** Whether to render the plan line inside the details body. */
+  showPlan?: boolean;
   /** Account lines shown under the usage limits. */
   children?: ReactNode;
 }) {
@@ -127,45 +196,33 @@ export function ProviderUsageDetails({
     0,
     Math.ceil(((usage.usageRetryAt ?? now) - now) / 1000),
   );
+  const sections = getUsageSections(usage);
+  const showUnknownLimits = sections.length === 0 && !billedPerUse;
+  const errorMessage = usagePaused ? null : (usage.error ?? usage.refused);
+  const hasContent =
+    showPlan ||
+    sections.length > 0 ||
+    showUnknownLimits ||
+    Boolean(children) ||
+    Boolean(usage.credits?.length) ||
+    Boolean(resetTokens?.length) ||
+    usagePaused ||
+    Boolean(errorMessage);
+  if (!hasContent) {
+    return null;
+  }
   const date = (value: number) =>
     formatDate(value, { dateStyle: "short", timeStyle: "short" });
   return (
     <div className="space-y-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        {state !== "ready" ? (
-          <Badge
-            variant={
-              state === "limited" ||
-              (state === "error" && !usagePaused) ||
-              state === "needs_auth"
-                ? "destructive"
-                : "secondary"
-            }
-          >
-            {usage.refused
-              ? t("accounts.refused")
-              : usagePaused && state === "error"
-                ? t("accounts.usagePaused")
-                : t(`accounts.states.${state}`)}
-          </Badge>
-        ) : null}
-        <span className="text-muted-foreground">
-          {t("accounts.subscription", {
-            value: usage.planType ?? t("accounts.notReported"),
-          })}
-        </span>
-        {usage.onCredits ? (
-          <Badge variant="secondary">{t("accounts.onCredits")}</Badge>
-        ) : null}
-        {stale ? <Badge variant="outline">{t("accounts.stale")}</Badge> : null}
-      </div>
-      {getUsageSections(usage).length ? (
+      {showPlan ? (
+        <ProviderUsagePlanLine usage={usage} state={state} stale={stale} />
+      ) : null}
+      {sections.length ? (
         <UsageLimits provider={usage} now={now} />
-      ) : (
-        <p className="text-muted-foreground">
-          {t(billedPerUse ? "accounts.apiNoLimits" : "accounts.limitsUnknown")}
-        </p>
-      )}
+      ) : showUnknownLimits ? (
+        <p className="text-muted-foreground">{t("accounts.limitsUnknown")}</p>
+      ) : null}
       {children}
       {usage.credits?.map((credit) => {
         const amount = (raw: string | null) => {
@@ -221,9 +278,9 @@ export function ProviderUsageDetails({
               })
             : t("accounts.usageRetryPending")}
         </p>
-      ) : usage.error ? (
+      ) : errorMessage ? (
         <p className="break-words text-destructive" role="status">
-          {usage.error}
+          {errorMessage}
         </p>
       ) : null}
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { useLocaleFormatting } from "@/shared/i18n";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -25,7 +25,6 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
-import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
   startProviderAccountsMonitor,
   useProviderAccountsStore,
@@ -50,7 +49,10 @@ import {
   settleResetOperation,
   type ResetTokenRow,
 } from "../lib/resetTokens";
-import { ProviderAccountDetails } from "./ProviderAccountDetails";
+import {
+  ProviderAccountDetails,
+  ProviderAccountPlanLine,
+} from "./ProviderAccountDetails";
 import {
   ProviderAdminKeyDialog,
   readsApiSpend,
@@ -217,6 +219,11 @@ function ProviderCard({
   const resetAt = model.automaticSwitching
     ? earliestAccountReset(model.accounts, statuses, now)
     : null;
+  const orderedAccounts = [...model.accounts].sort(
+    (left, right) =>
+      Number(right.id === model.defaultAccountId) -
+      Number(left.id === model.defaultAccountId),
+  );
   const setRouting = async (enabled: boolean) => {
     setSaving(true);
     setError(null);
@@ -297,7 +304,7 @@ function ProviderCard({
             {t("accounts.empty")}
           </p>
         ) : null}
-        {model.accounts.map((account) => (
+        {orderedAccounts.map((account) => (
           <AccountRow
             key={account.id}
             account={account}
@@ -353,12 +360,6 @@ function AccountRow({
     (state) => state.authStates[account.id],
   );
   const isDefault = model.defaultAccountId === account.id;
-  const sessionCount = useChatSessionStore(
-    (state) =>
-      state.sessions.filter(
-        (session) => !session.archivedAt && session.accountId === account.id,
-      ).length,
-  );
   const [connecting, setConnecting] = useState(false);
   const [addingAdminKey, setAddingAdminKey] = useState(false);
   const [resetRequest, setResetRequest] = useState<{
@@ -404,12 +405,6 @@ function AccountRow({
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h5 className="break-all text-sm font-medium">{displayName}</h5>
-            {isDefault ? (
-              <Badge variant="outline">
-                <Check />
-                {t("accounts.default")}
-              </Badge>
-            ) : null}
             <Badge variant="secondary">
               {t(`accounts.methods.${account.authMethod}`)}
             </Badge>
@@ -419,10 +414,13 @@ function AccountRow({
               {account.label}
             </p>
           ) : null}
-          {sessionCount > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              {t("accounts.sessionCount", { count: sessionCount })}
-            </p>
+          {!needsSignIn && !authenticating ? (
+            <ProviderAccountPlanLine
+              account={account}
+              status={status}
+              state={state}
+              now={now}
+            />
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -515,6 +513,7 @@ function AccountRow({
           status={status}
           state={state}
           now={now}
+          showPlan={false}
           resetDisabled={busy || authenticating || !account.enabled}
           onUseReset={(row) => {
             setError(null);

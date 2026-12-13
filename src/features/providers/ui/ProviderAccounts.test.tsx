@@ -567,10 +567,10 @@ describe("account surfaces", () => {
     expect(useChatSessionStore.getState().getSession("chat")?.accountId).toBe(
       "personal",
     );
+    expect(within(card).queryByText("Default")).toBeNull();
     expect(
-      within(card).queryByRole("button", { name: "Default" }),
-    ).not.toBeInTheDocument();
-    expect(within(card).getByText("Default")).toBeInTheDocument();
+      within(card).queryByRole("button", { name: "Set default" }),
+    ).toBeNull();
   });
 
   it("keeps a failed sign-out visible and allows retry", async () => {
@@ -659,10 +659,10 @@ describe("account surfaces", () => {
     useProviderAccountsStore.setState({ statuses: { personal: api } });
     mocks.setAdminKey.mockResolvedValue(undefined);
     render(<ProviderAccountsPanel />);
-    expect(
-      screen.getByText("Billed per use, no plan limits"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("API key accepted")).toBeInTheDocument();
+    expect(screen.getByText("Plan: API")).toBeInTheDocument();
+    expect(screen.queryByText("Billed per use, no plan limits")).toBeNull();
+    expect(screen.queryByText("Usage limits not reported")).toBeNull();
+    expect(screen.queryByText("API key accepted")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Track spend" }));
     const dialog = screen.getByRole("dialog", { name: "Track OpenAI spend" });
     fireEvent.change(within(dialog).getByLabelText("Admin key"), {
@@ -687,6 +687,20 @@ describe("account surfaces", () => {
     await waitFor(() =>
       expect(mocks.setAdminKey).toHaveBeenCalledWith("personal", null),
     );
+    act(() =>
+      useProviderAccountsStore.setState({
+        statuses: {
+          personal: {
+            ...api,
+            refused: "You exceeded your current quota",
+          },
+        },
+      }),
+    );
+    expect(screen.getByText("Requests refused")).toBeInTheDocument();
+    expect(
+      screen.getByText("You exceeded your current quota"),
+    ).toBeInTheDocument();
     act(() =>
       useProviderAccountsStore.setState({
         statuses: {
@@ -1296,7 +1310,7 @@ describe("account surfaces", () => {
     const glmRow = within(card("Z.ai").getByRole("article"));
     expect(glmRow.getByText("person@example.test")).toBeInTheDocument();
     expect(glmRow.getByText("API key")).toBeInTheDocument();
-    expect(glmRow.getByText("Default")).toBeInTheDocument();
+    expect(glmRow.queryByText("Default")).toBeNull();
     expect(glmRow.getByText("Plan: Lite")).toBeInTheDocument();
     expect(glmRow.getByText("5 hours")).toBeInTheDocument();
     expect(glmRow.getByRole("button", { name: "Sign out" })).toBeEnabled();
@@ -1304,7 +1318,7 @@ describe("account surfaces", () => {
     // because it holds one sign-in; the reason waits in the toggle's tooltip.
     const grokRow = within(card("Grok").getByRole("article"));
     expect(grokRow.getByText("person@example.test")).toBeInTheDocument();
-    expect(grokRow.getByText("Default")).toBeInTheDocument();
+    expect(grokRow.queryByText("Default")).toBeNull();
     expect(grokRow.getByText("Subscription")).toBeInTheDocument();
     expect(grokRow.getByText("Plan: Not reported")).toBeInTheDocument();
     expect(grokRow.getByText("Weekly")).toBeInTheDocument();
@@ -1379,6 +1393,75 @@ describe("account surfaces", () => {
     rerender(<ProviderAccountsPanel providerIds={["grok-acp"]} />);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(mocks.signOut).toHaveBeenCalledWith("cli-login-grok-acp");
+  });
+
+  it("orders the default account on top without a Default badge or open-chat count, puts Plan under the header, and renders reset tokens borderless after credits", () => {
+    const statuses = {
+      personal: {
+        ...status("personal"),
+        subscription: "Plus",
+      },
+      work: {
+        ...status("work", {
+          available: 1,
+          supported: true,
+          expiresAt: null,
+          credits: [resetCredit("grant")],
+        }),
+        subscription: "Pro 100",
+        credits: [
+          {
+            id: "credits",
+            label: "Credits",
+            balance: "0",
+            total: null,
+            currency: null,
+            expiresAt: null,
+            unlimited: false,
+          },
+        ],
+      },
+    };
+    setAccounts(["codex-acp"], accounts, { "codex-acp": "work" });
+    useProviderAccountsStore.setState({ statuses });
+    render(<ProviderAccountsPanel providerIds={["codex-acp"]} />);
+
+    const initialArticles = screen.getAllByRole("article");
+    expect(initialArticles.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Work",
+      "Personal",
+    ]);
+    expect(screen.queryByText("Default")).toBeNull();
+    expect(screen.queryByText(/Used by .* open chat/i)).toBeNull();
+
+    const workCard = within(initialArticles[0]);
+    const workHeadingBlock = workCard.getByRole("heading", { name: "Work" })
+      .parentElement?.parentElement;
+    expect(workHeadingBlock).toHaveTextContent("Plan: Pro 100");
+    expect(workCard.getAllByText("Plan: Pro 100")).toHaveLength(1);
+    expect(workCard.queryByRole("button", { name: "Set default" })).toBeNull();
+
+    const personalCard = within(initialArticles[1]);
+    expect(
+      personalCard.getByRole("button", { name: "Set default" }),
+    ).toBeEnabled();
+
+    expect(workCard.queryByText("Reset tokens")).toBeNull();
+    const resetList = workCard.getByRole("list", { name: "Reset tokens" });
+    expect(resetList.className).not.toMatch(/border-t|divide-y/);
+    const creditsText = workCard.getByText("Credits: 0");
+    expect(
+      creditsText.compareDocumentPosition(resetList) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    act(() => {
+      setAccounts(["codex-acp"], accounts, { "codex-acp": "personal" });
+      useProviderAccountsStore.setState({ statuses });
+    });
+    expect(
+      screen.getAllByRole("article").map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["Personal", "Work"]);
   });
 
   it("keeps account status available during a turn while disabling account changes", () => {

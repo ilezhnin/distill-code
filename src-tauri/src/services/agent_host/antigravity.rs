@@ -63,18 +63,25 @@ pub(crate) fn read_grant(root: &Path) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(raw))
 }
 
-pub(crate) fn personal_grant(root: &Path) -> Result<bool, String> {
+pub(crate) fn personal_access_token(root: &Path) -> Result<Option<String>, String> {
     let Some(mut raw) = read_grant(root)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let grant = serde_json::from_slice::<Value>(&raw);
     credential_lease::wipe(&mut raw);
     let grant = grant.map_err(|_| "Cannot parse the Antigravity sign-in")?;
-    Ok(grant["auth_method"] == "consumer"
-        && grant
-            .pointer("/token/access_token")
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty()))
+    if grant["auth_method"] != "consumer" {
+        return Ok(None);
+    }
+    Ok(grant
+        .pointer("/token/access_token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned))
+}
+
+pub(crate) fn personal_grant(root: &Path) -> Result<bool, String> {
+    Ok(personal_access_token(root)?.is_some())
 }
 
 pub(crate) fn require_personal_grant(root: &Path) -> Result<(), String> {

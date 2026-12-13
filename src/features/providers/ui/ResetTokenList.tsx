@@ -42,68 +42,62 @@ export function ResetTokenList({
   if (!rows.length) return null;
   const title = t("accounts.resetTokensTitle");
   return (
-    <div className="space-y-1">
-      <div className="font-medium text-foreground">{title}</div>
-      <ul
-        aria-label={title}
-        className="divide-y divide-border border-t border-border"
-      >
-        {rows.map((row) => {
-          const { name, hint } = resetTokenText(t, row);
-          // Why a reset is not offered stands where its hint would.
-          const note =
-            row.state === "available"
-              ? hint
-              : row.blocked
-                ? t(`accounts.resetBlocks.${row.blocked}`)
-                : t(`accounts.resetStates.${row.state}`);
-          return (
-            <li
-              key={row.kind}
-              className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5"
-            >
-              <div className="min-w-0">
-                <p className="text-foreground">
-                  <span title={row.description ?? undefined}>{name}</span>
-                  {row.count > 1 ? (
-                    <span className="ml-1.5 text-muted-foreground">
-                      {t("accounts.resetCount", { value: row.count })}
-                    </span>
-                  ) : null}
-                </p>
-                {note ? <p className="text-muted-foreground">{note}</p> : null}
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                {row.expiresAt != null ? (
-                  <time
-                    className="text-muted-foreground"
-                    dateTime={new Date(row.expiresAt).toISOString()}
-                  >
-                    {t("accounts.expiresAt", {
-                      date: formatDate(row.expiresAt, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      }),
-                    })}
-                  </time>
+    <ul aria-label={title} className="space-y-1">
+      {rows.map((row) => {
+        const { name, hint } = resetTokenText(t, row);
+        // Why a reset is not offered stands where its hint would.
+        const note =
+          row.state === "available"
+            ? hint
+            : row.blocked
+              ? t(`accounts.resetBlocks.${row.blocked}`)
+              : t(`accounts.resetStates.${row.state}`);
+        return (
+          <li
+            key={row.kind}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
+          >
+            <div className="min-w-0">
+              <p className="text-foreground">
+                <span title={row.description ?? undefined}>{name}</span>
+                {row.count > 1 ? (
+                  <span className="ml-1.5 text-muted-foreground">
+                    {t("accounts.resetCount", { value: row.count })}
+                  </span>
                 ) : null}
-                {onUse && row.state === "available" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    disabled={disabled}
-                    aria-label={t("accounts.useNamedReset", { name })}
-                    onClick={() => onUse(row)}
-                  >
-                    {t("accounts.use")}
-                  </Button>
-                ) : null}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+              </p>
+              {note ? <p className="text-muted-foreground">{note}</p> : null}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+              {row.expiresAt != null ? (
+                <time
+                  className="text-muted-foreground"
+                  dateTime={new Date(row.expiresAt).toISOString()}
+                >
+                  {t("accounts.expiresAt", {
+                    date: formatDate(row.expiresAt, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }),
+                  })}
+                </time>
+              ) : null}
+              {onUse && row.state === "available" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={disabled}
+                  aria-label={t("accounts.useNamedReset", { name })}
+                  onClick={() => onUse(row)}
+                >
+                  {t("accounts.use")}
+                </Button>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
