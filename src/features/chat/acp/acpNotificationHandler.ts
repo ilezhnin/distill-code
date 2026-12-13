@@ -34,11 +34,17 @@ import {
   getBufferedMessage,
   getReplayBuffer,
 } from "@/features/chat/hooks/replayBuffer";
+import {
+  appendSegmentedTextBlockInPlace,
+  getAgentMessageSegment,
+  rememberTextBlockSegment,
+} from "@/features/chat/lib/agentMessageSegments";
 import type {
   Message,
   ImageContent,
   MessageContent,
   MessageMetadata,
+  TextContent,
   ToolCallLocation,
   ToolKind,
   ToolRequestContent,
@@ -823,11 +829,17 @@ async function handleReplay(
       );
       rememberAgentMessageId(msg, getChunkMessageId(update));
       if (update.content.type === "text" && "text" in update.content) {
+        const segment = getAgentMessageSegment(update);
         const last = msg.content[msg.content.length - 1];
         if (last?.type === "text") {
-          (last as { type: "text"; text: string }).text += update.content.text;
+          appendSegmentedTextBlockInPlace(last, update.content.text, segment);
         } else {
-          msg.content.push({ type: "text", text: update.content.text });
+          const block: TextContent = {
+            type: "text",
+            text: update.content.text,
+          };
+          rememberTextBlockSegment(block, segment);
+          msg.content.push(block);
         }
       } else if (update.content.type === "image") {
         msg.content.push({ ...update.content });
@@ -1074,7 +1086,12 @@ async function handleLive(
       );
 
       if (update.content.type === "text" && "text" in update.content) {
-        enqueueStreamingTextUpdate(sessionId, messageId, update.content.text);
+        enqueueStreamingTextUpdate(
+          sessionId,
+          messageId,
+          update.content.text,
+          getAgentMessageSegment(update),
+        );
       } else if (update.content.type === "image") {
         if (!isStreamingMessageOwnedByCurrentPrompt(sessionId, messageId)) {
           break;

@@ -1,3 +1,8 @@
+import {
+  type AgentMessageSegment,
+  isDistinctAgentMessageSegment,
+  mergeAgentMessageSegments,
+} from "@/features/chat/lib/agentMessageSegments";
 import { SNIPPET_SCAN_LIMIT } from "@/features/chat/lib/messageSnippet";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
@@ -19,6 +24,7 @@ interface BufferedTextUpdate {
   messageId: string;
   owner: symbol | null;
   text: string;
+  segment?: AgentMessageSegment;
 }
 
 interface BufferedThinkingUpdate {
@@ -318,6 +324,7 @@ export function enqueueStreamingTextUpdate(
   sessionId: string,
   messageId: string,
   text: string,
+  segment?: AgentMessageSegment,
 ): void {
   if (!text) {
     return;
@@ -329,9 +336,11 @@ export function enqueueStreamingTextUpdate(
     latest?.kind === "text" &&
     latest.sessionId === sessionId &&
     latest.messageId === messageId &&
-    latest.owner === owner
+    latest.owner === owner &&
+    !isDistinctAgentMessageSegment(latest.segment, segment)
   ) {
     latest.text += text;
+    latest.segment = mergeAgentMessageSegments(latest.segment, segment);
   } else {
     bufferedStreamingUpdates.push({
       kind: "text",
@@ -339,6 +348,7 @@ export function enqueueStreamingTextUpdate(
       messageId,
       owner,
       text,
+      ...(segment ? { segment } : {}),
     });
   }
   scheduleBufferedFlush();
@@ -423,6 +433,7 @@ function toStoreUpdate(
         sessionId: update.sessionId,
         messageId: update.messageId,
         text: update.text,
+        ...(update.segment ? { segment: update.segment } : {}),
       }
     : {
         kind: "thinking",

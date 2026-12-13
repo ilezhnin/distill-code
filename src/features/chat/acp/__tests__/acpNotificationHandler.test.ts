@@ -27,6 +27,10 @@ import {
   getUsageLedger,
   resetUsageLedgerForTests,
 } from "@/features/stats/lib/usageLedger";
+import { parseFlockRoadmap } from "@/features/conductor/flockRoadmap";
+import { parseFlockWave } from "@/features/conductor/flockWave";
+import { unreadProtocolBlocks } from "@/shared/lib/protocolFences";
+import { getTextContent } from "@/shared/types/messages";
 
 const workspaceObservationMocks = vi.hoisted(() => ({
   clearWorkspaceToolCallObservations: vi.fn(),
@@ -1423,6 +1427,155 @@ describe("acpNotificationHandler", () => {
       const [reply] = getReplayBuffer("acp-session") ?? [];
       expect(reply.id).toBe("agent-msg-7");
       expect(reply.metadata?.agentMessageIds).toBeUndefined();
+    });
+
+    it.each([
+      "live-same-frame",
+      "live-separate-frames",
+      "replay",
+    ] as const)("separates consecutive commentary and final_answer items without a tool call (%s) so protocol fences stay top-level", async (mode) => {
+      const waveAndRoadmap = [
+        "```distill-wave",
+        '{"steps":[{"role":"scout","label":"Inspect","subtask":"Check state","access":[]}]}',
+        "```",
+        "",
+        "```distill-roadmap",
+        '{"goal":"Ship cleanly","status":"in-progress","stages":[{"title":"Inspect","status":"active"}]}',
+        "```",
+      ].join("\n");
+
+      const commentaryChunks = [
+        {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "msg_commentary",
+          content: { type: "text", text: "Found 18 finished chats; " },
+          _meta: {
+            distill,
+            jetbrains: { air: { version: 1, phase: "commentary" } },
+          },
+        },
+        {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "msg_commentary",
+          content: {
+            type: "text",
+            text: "two unresolved sessions stay open.",
+          },
+          _meta: {
+            distill,
+            jetbrains: { air: { version: 1, phase: "commentary" } },
+          },
+        },
+      ];
+      const finalChunks = [
+        {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "msg_final",
+          content: { type: "text", text: waveAndRoadmap.slice(0, 18) },
+          _meta: {
+            distill,
+            jetbrains: { air: { version: 1, phase: "final_answer" } },
+          },
+        },
+        {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "msg_final",
+          content: { type: "text", text: waveAndRoadmap.slice(18) },
+          _meta: {
+            distill,
+            jetbrains: { air: { version: 1, phase: "final_answer" } },
+          },
+        },
+      ];
+
+      let replyText = "";
+      if (mode === "replay") {
+        markSessionReplayLoading();
+        await deliver([...commentaryChunks, ...finalChunks]);
+        const [reply] = getReplayBuffer("acp-session") ?? [];
+        replyText = getTextContent(reply);
+      } else {
+        registerPreparedSession("acp-session", "codex-acp", "/Users/test");
+        await deliver(commentaryChunks);
+        if (mode === "live-separate-frames") {
+          flushBufferedStreamingUpdatesForSession("acp-session");
+        }
+        await deliver(finalChunks);
+        flushBufferedStreamingUpdatesForSession("acp-session");
+        const [reply] =
+          useChatStore.getState().messagesBySession["acp-session"] ?? [];
+        replyText = getTextContent(reply);
+      }
+
+      expect(replyText).toBe(
+        `Found 18 finished chats; two unresolved sessions stay open.\n\n${waveAndRoadmap}`,
+      );
+      const wave = parseFlockWave(replyText);
+      expect(wave.kind).toBe("plan");
+      const roadmap = parseFlockRoadmap(replyText);
+      expect(roadmap.kind).toBe("roadmap");
+      expect(unreadProtocolBlocks(replyText, "distill-roadmap")).toEqual([]);
+    });
+
+    it.each([
+      "live",
+      "replay",
+    ] as const)("separates distinct providerMessageId items on self-started turns (%s) where messageId was rewritten to the host reply id", async (mode) => {
+      const autonomousDistill = {
+        messageId: "user-1",
+        assistantMessageId: "steered-reply",
+        runId: "auto-run-1",
+        autonomous: true,
+        autonomousFinished: false,
+      };
+      const updates = [
+        {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "steered-reply",
+          content: {
+            type: "text",
+            text: "Comparison now requires identical RNG state.",
+          },
+          _meta: {
+            distill: autonomousDistill,
+            providerMessageId: "msg_auto_1",
+            jetbrains: { air: { version: 1, phase: "commentary" } },
+          },
+        },
+        {
+          sessionUpdate: "agent_message_chunk",
+          messageId: "steered-reply",
+          content: {
+            type: "text",
+            text: '```distill-wave\n{"steps":[{"role":"qa","subtask":"Verify RNG","access":[]}]}\n```',
+          },
+          _meta: {
+            distill: autonomousDistill,
+            providerMessageId: "msg_auto_2",
+            jetbrains: { air: { version: 1, phase: "final_answer" } },
+          },
+        },
+      ];
+
+      let replyText = "";
+      if (mode === "replay") {
+        markSessionReplayLoading();
+        await deliver(updates);
+        const [reply] = getReplayBuffer("acp-session") ?? [];
+        replyText = getTextContent(reply);
+      } else {
+        registerPreparedSession("acp-session", "codex-acp", "/Users/test");
+        await deliver(updates);
+        flushBufferedStreamingUpdatesForSession("acp-session");
+        const [reply] =
+          useChatStore.getState().messagesBySession["acp-session"] ?? [];
+        replyText = getTextContent(reply);
+      }
+
+      expect(parseFlockWave(replyText)).toMatchObject({
+        kind: "plan",
+        steps: [{ role: "qa", subtask: "Verify RNG" }],
+      });
     });
   });
 });

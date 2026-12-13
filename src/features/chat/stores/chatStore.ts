@@ -1,9 +1,15 @@
 import { create, type StateCreator } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
+import {
+  type AgentMessageSegment,
+  appendSegmentedTextBlock,
+  rememberTextBlockSegment,
+} from "@/features/chat/lib/agentMessageSegments";
 import type {
   ChatAttachmentDraft,
   Message,
   MessageContent,
+  TextContent,
 } from "@/shared/types/messages";
 import {
   completeAssistantMessage,
@@ -393,22 +399,29 @@ function createAssistantContinuationMessage(
   };
 }
 
-function appendTextToMessage(message: Message, text: string): Message {
+function appendTextToMessage(
+  message: Message,
+  text: string,
+  segment?: AgentMessageSegment,
+): Message {
   if (text.length === 0) return message;
 
   const lastContent = message.content[message.content.length - 1];
   if (lastContent?.type === "text") {
     const nextContent = [...message.content];
-    nextContent[nextContent.length - 1] = {
-      ...lastContent,
-      text: lastContent.text + text,
-    };
+    nextContent[nextContent.length - 1] = appendSegmentedTextBlock(
+      lastContent,
+      text,
+      segment,
+    );
     return { ...message, content: nextContent };
   }
 
+  const newBlock: TextContent = { type: "text" as const, text };
+  rememberTextBlockSegment(newBlock, segment);
   return {
     ...message,
-    content: [...message.content, { type: "text" as const, text }],
+    content: [...message.content, newBlock],
   };
 }
 
@@ -519,6 +532,7 @@ export type StreamingMessageUpdate =
       sessionId: string;
       messageId: string;
       text: string;
+      segment?: AgentMessageSegment;
     }
   | {
       kind: "thinking";
@@ -1292,7 +1306,7 @@ const createChatStore: StateCreator<
                 update.data,
               )
             : update.kind === "text"
-              ? appendTextToMessage(message, update.text)
+              ? appendTextToMessage(message, update.text, update.segment)
               : appendThinkingChunksToMessage(message, update.chunks);
         const shouldUpdateMessage = updatedMessage !== message;
         const current =
