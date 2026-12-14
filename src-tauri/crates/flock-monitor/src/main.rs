@@ -125,8 +125,12 @@ struct StatePaths {
 }
 
 struct PendingState {
+    // The V1 header identifies the append-only payload. Each delivery has its
+    // own generation, including after a checkpoint advances past that header.
+    payload_generation: String,
     generation: String,
     active_len: usize,
+    offset: usize,
     bytes: Vec<u8>,
 }
 
@@ -137,21 +141,23 @@ enum ProducerOutputEvent {
 
 impl PendingState {
     fn empty() -> Self {
+        let generation = next_pending_generation();
         Self {
-            generation: next_pending_generation(),
+            payload_generation: generation.clone(),
+            generation,
             active_len: 0,
+            offset: 0,
             bytes: Vec::new(),
         }
+    }
+
+    fn remaining(&self) -> &[u8] {
+        &self.bytes[self.offset..]
     }
 
     fn delivery_id(&self, paths: &StatePaths) -> String {
         let state_hash = stable_hash(paths.root.to_string_lossy().as_bytes());
         format!("distill-monitor-{state_hash:016x}-{}", self.generation)
-    }
-
-    fn rotate(&mut self) {
-        self.generation = next_pending_generation();
-        self.active_len = 0;
     }
 }
 
@@ -1063,7 +1069,7 @@ fn run_producer(
     // report the app has not heard only for a while, after which the app
     // finds the monitor gone and says the job's end is unknown.
     let end_report_deadline = Instant::now() + JOB_END_REPORT_PATIENCE;
-    while (!pending.bytes.is_empty() || (end_owed && Instant::now() < end_report_deadline))
+    while (!pending.remaining().is_empty() || (end_owed && Instant::now() < end_report_deadline))
         && !stop_requested(paths)
     {
         thread::sleep(RETRY_INTERVAL);
@@ -1080,10 +1086,8 @@ fn run_producer(
                 == ReportOutcome::Unreachable;
         }
     }
-    if !pending.bytes.is_empty() && stop_requested(paths) {
-        pending.bytes.clear();
-        pending.rotate();
-        persist_pending(&paths.pending, &pending)?;
+    if !pending.remaining().is_empty() && stop_requested(paths) {
+        clear_pending(&paths.pending)?;
         log_line(paths, "discarded undelivered output after explicit stop")?;
     }
     remove_active_stop(paths)?;
@@ -1172,23 +1176,24 @@ fn flush_pending(
     session_id: &str,
     if_running: RunningMode,
 ) -> io::Result<()> {
-    if pending.bytes.is_empty() {
+    if pending.remaining().is_empty() {
         return Ok(());
     }
     // Resolve the candidates once: the chunk size has to fit the command line
     // of every one of them, so the choice cannot be made per attempt.
     let locks = lock_candidates();
     let binaries = flockctl_candidates();
-    while !pending.bytes.is_empty() {
-        if pending.active_len == 0 {
-            pending.active_len = pending_chunk_end(&pending.bytes, MAX_DELIVERY_BYTES);
-            persist_pending(&paths.pending, pending)?;
-        }
+    while !pending.remaining().is_empty() {
+        let proposed = if pending.active_len == 0 {
+            pending_chunk_end(pending.remaining(), MAX_DELIVERY_BYTES)
+        } else {
+            pending.active_len
+        };
         let delivery_id = pending.delivery_id(paths);
         // A chunk whose command line exceeds the OS limit can never be spawned,
         // so retrying it verbatim wedges the buffer — and with it every later
         // event — forever. Split it instead.
-        let fitted = shrink_chunk_to_fit(&pending.bytes, pending.active_len, |chunk| {
+        let fitted = shrink_chunk_to_fit(pending.remaining(), proposed, |chunk| {
             build_delivery_prompt(label, chunk, instructions).is_ok_and(|prompt| {
                 delivery_fits_command_line(
                     &locks,
@@ -1207,18 +1212,19 @@ fn flush_pending(
             )?;
             return Ok(());
         };
-        if end != pending.active_len {
+        if end != proposed {
             log_line(
                 paths,
                 &format!(
-                    "delivery chunk exceeded the command-line limit; split from {} to {end} bytes",
-                    pending.active_len
+                    "delivery chunk exceeded the command-line limit; split from {proposed} to {end} bytes"
                 ),
             )?;
+        }
+        if end != pending.active_len {
             pending.active_len = end;
             persist_pending(&paths.pending, pending)?;
         }
-        let prompt = build_delivery_prompt(label, &pending.bytes[..end], instructions)?;
+        let prompt = build_delivery_prompt(label, &pending.remaining()[..end], instructions)?;
         if !deliver_with_candidates(
             paths,
             session_id,
@@ -1232,9 +1238,7 @@ fn flush_pending(
             log_line(paths, "delivery failed; buffered output will be retried")?;
             return Ok(());
         }
-        pending.bytes.drain(..end);
-        pending.rotate();
-        persist_pending(&paths.pending, pending)?;
+        acknowledge_pending(&paths.pending, pending)?;
         log_line(paths, "delivered one event batch")?;
     }
     Ok(())
@@ -1862,16 +1866,18 @@ fn read_optional(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 fn read_pending(path: &Path) -> io::Result<PendingState> {
-    let contents = read_optional(path)?;
+    let mut contents = read_optional(path)?;
     if contents.is_empty() {
         return Ok(PendingState::empty());
     }
     if !contents.starts_with(PENDING_HEADER_PREFIX.as_bytes()) {
-        return Ok(PendingState {
-            generation: next_pending_generation(),
-            active_len: 0,
+        // Pre-V1 output has no persistent generation to bind a cursor to.
+        let pending = PendingState {
             bytes: contents,
-        });
+            ..PendingState::empty()
+        };
+        write_payload(path, &pending)?;
+        return Ok(pending);
     }
     let header_end = contents
         .iter()
@@ -1885,28 +1891,84 @@ fn read_pending(path: &Path) -> io::Result<PendingState> {
     let active_len = active_len
         .parse::<usize>()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid pending length"))?;
-    let bytes = contents[(header_end + 1)..].to_vec();
-    if generation.is_empty() || active_len > bytes.len() {
+    if generation.is_empty() || active_len > contents.len() - header_end - 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid pending delivery state",
         ));
     }
-    Ok(PendingState {
-        generation: generation.to_owned(),
+    let generation = generation.to_owned();
+    contents.drain(..=header_end);
+    let mut pending = PendingState {
+        payload_generation: generation.clone(),
+        generation,
         active_len,
-        bytes,
-    })
+        offset: 0,
+        bytes: contents,
+    };
+    let cursor = match fs::read_to_string(path.with_extension("cursor")) {
+        Ok(cursor) => cursor,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(pending),
+        Err(error) => return Err(error),
+    };
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid pending cursor");
+    let fields = cursor.split_whitespace().collect::<Vec<_>>();
+    let [payload, generation, offset, active_len] = fields.as_slice() else {
+        return Err(invalid());
+    };
+    // A crash after replacing or removing a payload can leave the previous
+    // cursor behind. Its offset must never apply to the next payload.
+    if *payload == pending.payload_generation {
+        pending.offset = offset.parse().map_err(|_| invalid())?;
+        pending.active_len = active_len.parse().map_err(|_| invalid())?;
+        // A checkpoint always names a non-empty chunk. Only the first chunk
+        // of this payload can share the generation in its header.
+        if (pending.offset == 0) != (payload == generation)
+            || pending.offset >= pending.bytes.len()
+            || pending.active_len == 0
+            || pending.active_len > pending.remaining().len()
+        {
+            return Err(invalid());
+        }
+        pending.generation = (*generation).to_owned();
+    }
+    Ok(pending)
+}
+
+fn acknowledge_pending(path: &Path, pending: &mut PendingState) -> io::Result<()> {
+    pending.offset += pending.active_len;
+    if pending.remaining().is_empty() {
+        clear_pending(path)?;
+        *pending = PendingState::empty();
+        return Ok(());
+    }
+    pending.generation = next_pending_generation();
+    // Checkpoint the next chunk with this ACK, before its first attempt.
+    pending.active_len = pending_chunk_end(pending.remaining(), MAX_DELIVERY_BYTES);
+    persist_pending(path, pending)
+}
+
+fn clear_pending(path: &Path) -> io::Result<()> {
+    // Remove the payload first so a crash cannot replay the entire queue.
+    for file in [path.to_owned(), path.with_extension("cursor")] {
+        match fs::remove_file(file) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 fn persist_pending(path: &Path, pending: &PendingState) -> io::Result<()> {
-    if pending.bytes.is_empty() {
-        return match fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        };
-    }
+    let cursor = format!(
+        "{} {} {} {}\n",
+        pending.payload_generation, pending.generation, pending.offset, pending.active_len
+    );
+    atomic_write(&path.with_extension("cursor"), cursor.as_bytes())
+}
+
+fn write_payload(path: &Path, pending: &PendingState) -> io::Result<()> {
     let mut contents = format!(
         "{PENDING_HEADER_PREFIX}{} {}\n",
         pending.generation, pending.active_len
@@ -1920,21 +1982,22 @@ fn append_pending(path: &Path, pending: &mut PendingState, data: &[u8]) -> io::R
     if data.is_empty() {
         return Ok(());
     }
-    let existed = path.exists();
-    pending.bytes.extend_from_slice(data);
-    if existed {
-        append_file(path, data)
+    // Start a new payload or compact one only on append. Copy a tail only
+    // if at least as many bytes have been acknowledged since the last copy.
+    if pending.offset >= pending.remaining().len() {
+        pending.bytes.drain(..pending.offset);
+        pending.offset = 0;
+        pending.payload_generation.clone_from(&pending.generation);
+        pending.bytes.extend_from_slice(data);
+        write_payload(path, pending)
     } else {
-        persist_pending(path, pending)
+        let mut file = OpenOptions::new().append(true).open(path)?;
+        file.write_all(data)?;
+        // A durable cursor must not point beyond a buffered append.
+        file.sync_data()?;
+        pending.bytes.extend_from_slice(data);
+        Ok(())
     }
-}
-
-fn append_file(path: &Path, data: &[u8]) -> io::Result<()> {
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?
-        .write_all(data)
 }
 
 fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -2050,6 +2113,125 @@ mod tests {
     }
 
     #[test]
+    fn acknowledging_chunks_does_not_rewrite_the_backlog() {
+        let base = temp_state_base("chunk-writes");
+        let path = base.join("pending.txt");
+        let mut pending = PendingState::empty();
+        let batch = vec![b'x'; MAX_DELIVERY_BYTES];
+        for _ in 0..6 {
+            append_pending(&path, &mut pending, &batch).unwrap();
+        }
+        let original = fs::read(&path).unwrap();
+        for _ in 0..5 {
+            pending.active_len = MAX_DELIVERY_BYTES;
+            persist_pending(&path, &pending).unwrap();
+            acknowledge_pending(&path, &mut pending).unwrap();
+        }
+        let after = fs::read(&path).unwrap();
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(
+            after.len(),
+            original.len(),
+            "payload size changed during delivery"
+        );
+        assert!(after == original, "delivery must only checkpoint progress");
+    }
+
+    #[test]
+    fn restart_and_compaction_keep_the_in_flight_chunk_and_its_id() {
+        let base = temp_state_base("resume");
+        let path = base.join("pending.txt");
+        fs::write(&path, b"DISTILL_MONITOR_PENDING_V1 first 6\nfirst\nnext\n").unwrap();
+        let mut pending = read_pending(&path).unwrap();
+        acknowledge_pending(&path, &mut pending).unwrap();
+        let id = pending.generation.clone();
+        assert_ne!(id, "first");
+        let mut pending = read_pending(&path).unwrap();
+        assert_eq!(pending.generation, id);
+        assert_eq!(pending.active_len, 5);
+        assert_eq!(pending.remaining(), b"next\n");
+
+        // Delivery of "next" fails. Appending more output compacts the
+        // acknowledged prefix. A crash may leave the old cursor behind.
+        let cursor = path.with_extension("cursor");
+        let stale = fs::read(&cursor).unwrap();
+        append_pending(&path, &mut pending, b"later\n").unwrap();
+        assert_eq!(pending.offset, 0);
+        fs::write(&cursor, stale).unwrap();
+        let mut pending = read_pending(&path).unwrap();
+        assert_eq!(pending.generation, id);
+        assert_eq!(pending.active_len, 5);
+        assert_eq!(pending.remaining(), b"next\nlater\n");
+        acknowledge_pending(&path, &mut pending).unwrap();
+        let mut pending = read_pending(&path).unwrap();
+        assert_ne!(pending.generation, id);
+        assert_eq!(pending.remaining(), b"later\n");
+        acknowledge_pending(&path, &mut pending).unwrap();
+        assert!(!path.exists() && !cursor.exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_headerless_backlog_gains_a_stable_id_before_any_delivery() {
+        let base = temp_state_base("no-header");
+        let path = base.join("pending.txt");
+        fs::write(&path, b"event\n").unwrap();
+        let mut pending = read_pending(&path).unwrap();
+        pending.active_len = pending.remaining().len();
+        persist_pending(&path, &pending).unwrap();
+        append_pending(&path, &mut pending, b"later\n").unwrap();
+        let retry = read_pending(&path).unwrap();
+        assert_eq!(retry.generation, pending.generation);
+        assert_eq!(retry.active_len, 6);
+        assert_eq!(retry.remaining(), b"event\nlater\n");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn invalid_cursor_bounds_and_generations_are_refused() {
+        let base = temp_state_base("invalid-cursor");
+        let path = base.join("pending.txt");
+        let payload = b"DISTILL_MONITOR_PENDING_V1 first 6\nhello\n";
+        fs::write(&path, payload).unwrap();
+        for cursor in [
+            "",
+            "partial",
+            "first first 1 1",
+            "first second 0 1",
+            "first second 1 0",
+            "first second 6 1",
+            "first second 2 5",
+            "first second 7 0",
+        ] {
+            fs::write(path.with_extension("cursor"), cursor).unwrap();
+            assert!(
+                matches!(read_pending(&path), Err(e) if e.kind() == io::ErrorKind::InvalidData)
+            );
+            assert_eq!(fs::read(&path).unwrap(), payload);
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_failed_checkpoint_retries_the_same_id_instead_of_skipping_the_chunk() {
+        let base = temp_state_base("failed-checkpoint");
+        let path = base.join("pending.txt");
+        let mut pending = PendingState::empty();
+        append_pending(&path, &mut pending, b"first\nsecond\n").unwrap();
+        pending.active_len = 6;
+        persist_pending(&path, &pending).unwrap();
+        let id = pending.generation.clone();
+        // Prevent the next atomic replacement from creating its staging file.
+        fs::create_dir(path.with_extension(format!("tmp.{}", std::process::id()))).unwrap();
+        assert!(acknowledge_pending(&path, &mut pending).is_err());
+        let retry = read_pending(&path).unwrap();
+        assert_eq!(retry.generation, id);
+        assert_eq!(retry.active_len, 6);
+        assert_eq!(retry.remaining(), b"first\nsecond\n");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn pending_delivery_id_survives_restart_and_rotates_after_ack() {
         let key = format!(
             "pending-id-test-{}-{}",
@@ -2071,9 +2253,7 @@ mod tests {
         assert_eq!(restarted.delivery_id(&paths), first_id);
         assert_eq!(restarted.active_len, restarted.bytes.len());
 
-        restarted.bytes.clear();
-        restarted.rotate();
-        persist_pending(&paths.pending, &restarted).unwrap();
+        acknowledge_pending(&paths.pending, &mut restarted).unwrap();
         append_pending(&paths.pending, &mut restarted, b"same event\n").unwrap();
         restarted.active_len = restarted.bytes.len();
         persist_pending(&paths.pending, &restarted).unwrap();
