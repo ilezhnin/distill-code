@@ -2,6 +2,32 @@ use super::*;
 use serde_json::{json, Value};
 
 #[tokio::test]
+async fn idle_run_queries_skip_historical_plans() {
+    let dir = crate::test_support::TempRoot::new();
+    let store = Store::open(dir.path()).await.unwrap();
+    dir.register(&store.pool);
+    for (sql, index) in [
+        (ACTIVE_RUN_IDS, "run_plans_active"),
+        (UNBAKED_RUN_IDS, "run_plans_unbaked"),
+    ] {
+        let statement = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut query = sqlx::query(&statement);
+        if sql == UNBAKED_RUN_IDS {
+            query = query.bind(now());
+        }
+        let plan = query
+            .fetch_all(&store.pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.get::<String, _>("detail"))
+            .collect::<Vec<_>>();
+        assert!(plan.iter().any(|line| line.contains(index)), "{plan:?}");
+    }
+    dir.close().await;
+}
+
+#[tokio::test]
 async fn activity_survives_stale_flight_saves_retries_and_pause_resume() {
     let dir = crate::test_support::TempRoot::new();
     let store = Store::open(dir.path()).await.unwrap();

@@ -1,6 +1,9 @@
 //! Picking up what a restart interrupted.
 use super::*;
 
+const INTERRUPTED_ATTEMPTS: &str =
+    "SELECT data_json FROM attempts WHERE phase='interrupted' ORDER BY rowid";
+
 impl BenchmarkService {
     /// Receipt collection and checking are managed, cancellable flights, not
     /// housekeeping awaits. A store recovers one receipt at a time while its
@@ -10,11 +13,9 @@ impl BenchmarkService {
         flights: &mut tokio::task::JoinSet<()>,
         tried: &mut std::collections::HashSet<String>,
     ) -> Result<()> {
-        let interrupted = sqlx::query_scalar::<_, String>(
-            "SELECT data_json FROM attempts WHERE phase='interrupted'",
-        )
-        .fetch_all(&self.store.pool)
-        .await?;
+        let interrupted = sqlx::query_scalar::<_, String>(INTERRUPTED_ATTEMPTS)
+            .fetch_all(&self.store.pool)
+            .await?;
         let root_scope = self.store.root.display().to_string();
         let lane = format!("recovery:{}", root_scope);
         for data in interrupted {
@@ -238,4 +239,27 @@ impl BenchmarkService {
         }
         Ok(())
     }
+}
+
+#[tokio::test]
+async fn idle_recovery_skips_completed_attempts() {
+    use sqlx::Row;
+    let dir = crate::test_support::TempRoot::new();
+    let store = crate::services::benchmarks::store::Store::open(dir.path())
+        .await
+        .unwrap();
+    dir.register(&store.pool);
+    let plan = sqlx::query(&format!("EXPLAIN QUERY PLAN {INTERRUPTED_ATTEMPTS}"))
+        .fetch_all(&store.pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.get::<String, _>("detail"))
+        .collect::<Vec<_>>();
+    assert!(
+        plan.iter()
+            .any(|line| line.contains("attempts_interrupted")),
+        "{plan:?}"
+    );
+    dir.close().await;
 }

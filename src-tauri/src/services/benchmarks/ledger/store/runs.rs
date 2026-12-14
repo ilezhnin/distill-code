@@ -1,6 +1,13 @@
 //! Run plans: their state, their summaries for the app, and what a restart recovers.
 use super::*;
 
+pub(super) const ACTIVE_RUN_IDS: &str = "SELECT id FROM run_plans
+    WHERE state IN ('running','pausing','cancelling') ORDER BY created_at,rowid";
+pub(super) const UNBAKED_RUN_IDS: &str = "SELECT id FROM run_plans p
+    WHERE baked_at IS NULL AND paused_since IS NULL AND created_at+paused_ms<=?
+    AND NOT EXISTS(SELECT 1 FROM workflow_campaign_cells c WHERE c.request_key=p.request_key)
+    ORDER BY created_at,id";
+
 /// A terminal repetition awaiting a panel is settled only once that entire
 /// panel scores. Its first valid vote is not a completed measurement. The
 /// listing projects evaluations only for these repetitions, never outputs.
@@ -134,7 +141,9 @@ impl Store {
     /// first. Paused runs and runs that need attention wait for the operator
     /// and are not loaded.
     pub async fn active_runs(&self) -> Result<Vec<BenchmarkRun>> {
-        let ids=sqlx::query_scalar::<_,String>("SELECT id FROM run_plans WHERE state IN ('running','pausing','cancelling') ORDER BY created_at,rowid").fetch_all(&self.pool).await?;
+        let ids = sqlx::query_scalar::<_, String>(ACTIVE_RUN_IDS)
+            .fetch_all(&self.pool)
+            .await?;
         let mut out = Vec::new();
         for id in ids {
             out.push(self.run(&id).await?);
@@ -169,12 +178,10 @@ impl Store {
     /// cells are not final yet, oldest first, leaving out the runs a workflow
     /// campaign owns. Only ids: the caller loads a run once it may bake it.
     pub async fn unbaked_run_ids(&self, cutoff: i64) -> Result<Vec<String>> {
-        Ok(sqlx::query_scalar::<_, String>(
-            "SELECT id FROM run_plans p WHERE baked_at IS NULL AND paused_since IS NULL AND created_at+paused_ms<=? AND NOT EXISTS(SELECT 1 FROM workflow_campaign_cells c WHERE c.request_key=p.request_key) ORDER BY created_at,id",
-        )
-        .bind(cutoff)
-        .fetch_all(&self.pool)
-        .await?)
+        Ok(sqlx::query_scalar::<_, String>(UNBAKED_RUN_IDS)
+            .bind(cutoff)
+            .fetch_all(&self.pool)
+            .await?)
     }
 
     /// Replaces a run's request: how a run inside its window grows by the

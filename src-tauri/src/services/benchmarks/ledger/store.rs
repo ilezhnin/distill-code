@@ -59,6 +59,19 @@ impl Store {
             .run(&pool)
             .await
             .map_err(|e| BenchmarkError::new("storage_unavailable", e.to_string()))?;
+        // Each idle tick checks these queues. Keep settled payloads out of
+        // the scan without advancing the data format: SQLx refuses to open
+        // a database whose migration list is newer than the running build.
+        for index in [
+            "CREATE INDEX IF NOT EXISTS attempts_interrupted ON attempts(phase)
+             WHERE phase='interrupted'",
+            "CREATE INDEX IF NOT EXISTS run_plans_active ON run_plans(created_at)
+             WHERE state IN ('running','pausing','cancelling')",
+            "CREATE INDEX IF NOT EXISTS run_plans_unbaked ON run_plans(created_at,id,paused_ms,request_key)
+             WHERE baked_at IS NULL AND paused_since IS NULL",
+        ] {
+            sqlx::query(index).execute(&pool).await?;
+        }
         let store = Self {
             pool,
             root: root.to_owned(),
