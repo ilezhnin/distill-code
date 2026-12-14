@@ -18,6 +18,7 @@ import {
 import { clearReplayBuffer } from "../hooks/replayBuffer";
 import { forgetTranscriptItemDescriptorSession } from "@/features/chat/transcript/projection/buildTranscriptItems";
 import { isSessionRunning } from "../lib/sessionActivity";
+import { getSessionPromptOwner } from "../lib/sessionPromptOwnership";
 import { isFlockctlCrossSessionQueuedMessage } from "../lib/queuedMessageOrigin";
 import { mergeTokenState } from "@/features/chat/lib/tokenState";
 import { clearTranscriptHydration } from "@/features/chat/lib/transcriptHydration";
@@ -48,6 +49,7 @@ import {
 } from "../lib/admittedSend";
 import { noteSessionWorkState } from "@/features/stats/lib/usageLedger";
 import { appendTerminalOutputToMessage } from "../lib/terminalOutput";
+import { useChildChatTabsStore } from "./childChatTabsStore";
 
 const MESSAGE_SESSION_CACHE_LIMIT = 10;
 // Chats the operator left stay in memory so switching back is instant, but a
@@ -57,6 +59,18 @@ const MESSAGE_SESSION_CACHE_LIMIT = 10;
 const MESSAGE_SESSION_CACHE_CHAR_BUDGET = 48_000_000;
 
 const transcriptCharCounts = new WeakMap<Message[], number>();
+
+// The coordinator imports this store. Register its existing release listener
+// here so trimming can defer to a live dispatch without a second lease table.
+type DispatchReleaseObserver =
+  typeof import("../lib/sessionTargetCoordinator").onSessionDispatchReleased;
+let observeDispatchRelease: DispatchReleaseObserver | undefined;
+
+export function registerDispatchReleaseObserver(
+  observer: DispatchReleaseObserver,
+) {
+  observeDispatchRelease = observer;
+}
 
 function countTranscriptChars(messages: Message[]): number {
   const cached = transcriptCharCounts.get(messages);
@@ -114,7 +128,9 @@ function canEvictSessionMessages(
   if (!runtime) return true;
 
   return (
-    isSessionRuntimeSettled(runtime) && runtime.streamingMessageId === null
+    isSessionRuntimeSettled(runtime) &&
+    runtime.streamingMessageId === null &&
+    runtime.pendingInterventionBoundary === null
   );
 }
 
@@ -198,8 +214,8 @@ function buildNonEmptyDraftSessionIds(
 
 function trimMessageSessionCache(
   state: ChatStoreState,
-  recentMessageSessionIds: string[],
-  additionalProtectedSessionIds: string[] = [],
+  recentMessageSessionIds = state.recentMessageSessionIds,
+  writtenSessionId?: string,
 ): {
   messagesBySession: Record<string, Message[]>;
   evictedSessionIds: string[];
@@ -223,6 +239,10 @@ function trimMessageSessionCache(
   // Least recently opened first: chats that fell out of the recent list, then
   // the recent ones from the oldest. The chat being opened or written to is
   // never dropped.
+  const { activeSessionId } = state;
+  const displayedChild = activeSessionId
+    ? useChildChatTabsStore.getState().activeChildIdBySession[activeSessionId]
+    : null;
   const recentSessionIds = new Set(recentMessageSessionIds);
   const evictionOrder = [
     ...cachedSessionIds.filter((id) => !recentSessionIds.has(id)),
@@ -230,14 +250,6 @@ function trimMessageSessionCache(
       .filter((id) => Object.hasOwn(state.messagesBySession, id))
       .reverse(),
   ];
-  const protectedSessionIds = new Set(additionalProtectedSessionIds);
-  if (recentMessageSessionIds[0]) {
-    protectedSessionIds.add(recentMessageSessionIds[0]);
-  }
-  if (state.activeSessionId) {
-    protectedSessionIds.add(state.activeSessionId);
-  }
-
   for (const sessionId of evictionOrder) {
     const overCharBudget = cachedChars > MESSAGE_SESSION_CACHE_CHAR_BUDGET;
     if (!overCharBudget && cachedSessionCount <= MESSAGE_SESSION_CACHE_LIMIT) {
@@ -247,8 +259,12 @@ function trimMessageSessionCache(
     // already capped at the same limit.
     if (!overCharBudget && recentSessionIds.has(sessionId)) break;
     if (
-      protectedSessionIds.has(sessionId) ||
-      !canEvictSessionMessages(state, sessionId)
+      sessionId === activeSessionId ||
+      sessionId === displayedChild ||
+      sessionId === writtenSessionId ||
+      !canEvictSessionMessages(state, sessionId) ||
+      observeDispatchRelease?.(sessionId, scheduleTranscriptTrim) ||
+      getSessionPromptOwner(sessionId)
     ) {
       continue;
     }
@@ -789,7 +805,7 @@ const createChatStore: StateCreator<
         sessionId,
       );
       const trimmedCache = trimMessageSessionCache(
-        state,
+        { ...state, activeSessionId: sessionId },
         recentMessageSessionIds,
       );
       evictedSessionIds = trimmedCache.evictedSessionIds;
@@ -838,7 +854,7 @@ const createChatStore: StateCreator<
       const trimmedCache = trimMessageSessionCache(
         { ...state, messagesBySession: nextMessagesBySession },
         recentMessageSessionIds,
-        [sessionId],
+        sessionId,
       );
       evictedSessionIds = trimmedCache.evictedSessionIds;
 
@@ -908,6 +924,7 @@ const createChatStore: StateCreator<
       previousSessionStateById,
       get().sessionStateById,
     );
+    if (options?.fromHistory) scheduleTranscriptTrim();
   },
 
   replaceMessageId: (sessionId, messageId, replacementId) =>
@@ -979,7 +996,7 @@ const createChatStore: StateCreator<
       const trimmedCache = trimMessageSessionCache(
         { ...state, messagesBySession: nextMessagesBySession },
         recentMessageSessionIds,
-        [sessionId],
+        sessionId,
       );
       evictedSessionIds = trimmedCache.evictedSessionIds;
 
@@ -1326,24 +1343,26 @@ const createChatStore: StateCreator<
         if (!shouldUpdateMessage && !shouldUpdateRuntime) continue;
 
         if (shouldUpdateMessage) {
-          const nextMessages = [...messages];
-          nextMessages[messageIndex] = updatedMessage;
-          messagesBySession = {
-            ...messagesBySession,
-            [update.sessionId]: nextMessages,
-          };
+          // Copy each transcript only once per batch, even for interleaved streams.
+          if (messagesBySession === state.messagesBySession) {
+            messagesBySession = { ...messagesBySession };
+          }
+          if (messages === state.messagesBySession[update.sessionId]) {
+            messagesBySession[update.sessionId] = [...messages];
+          }
+          messagesBySession[update.sessionId][messageIndex] = updatedMessage;
         }
 
         if (shouldUpdateRuntime) {
-          sessionStateById = {
-            ...sessionStateById,
-            [update.sessionId]: {
-              ...current,
-              streamingMessageId: ownsActiveStream
-                ? update.messageId
-                : current.streamingMessageId,
-              hasUnread: nextHasUnread,
-            },
+          if (sessionStateById === state.sessionStateById) {
+            sessionStateById = { ...sessionStateById };
+          }
+          sessionStateById[update.sessionId] = {
+            ...current,
+            streamingMessageId: ownsActiveStream
+              ? update.messageId
+              : current.streamingMessageId,
+            hasUnread: nextHasUnread,
           };
         }
       }
@@ -2303,3 +2322,48 @@ const createChatStore: StateCreator<
 export const useChatStore = create<ChatStore>()(
   subscribeWithSelector(createChatStore),
 );
+
+// A wave can exceed both limits while all workers are busy. Let reply readers
+// and replay continuations run first, then trim once against the latest owners.
+let trimScheduled = false;
+function scheduleTranscriptTrim(): void {
+  if (trimScheduled) return;
+  trimScheduled = true;
+  setTimeout(() => {
+    trimScheduled = false;
+    const { messagesBySession, evictedSessionIds } = trimMessageSessionCache(
+      useChatStore.getState(),
+    );
+    if (!evictedSessionIds.length) return;
+    useChatStore.setState({ messagesBySession });
+    evictedSessionIds.forEach(releaseChatSession);
+  }, 0);
+}
+
+useChatStore.subscribe((state, previous) => {
+  if (
+    trimScheduled ||
+    (state.sessionStateById === previous.sessionStateById &&
+      state.loadingSessionIds === previous.loadingSessionIds)
+  )
+    return;
+  for (const id of Object.keys(state.messagesBySession)) {
+    if (
+      canEvictSessionMessages(state, id) &&
+      !canEvictSessionMessages(previous, id)
+    ) {
+      scheduleTranscriptTrim();
+      return;
+    }
+  }
+});
+
+useChildChatTabsStore.subscribe((state, previous) => {
+  const host = useChatStore.getState().activeSessionId;
+  if (
+    host &&
+    previous.activeChildIdBySession[host] &&
+    state.activeChildIdBySession[host] !== previous.activeChildIdBySession[host]
+  )
+    scheduleTranscriptTrim();
+});

@@ -15,6 +15,7 @@ import { getSessionPromptOwner } from "@/features/chat/lib/sessionPromptOwnershi
 
 const LIVE_SUBTITLE_THROTTLE_MS = 1_000;
 const FRAME_FALLBACK_MS = 16;
+const STALLED_FRAME_TIMEOUT_MS = 1_000;
 
 type TimerId = ReturnType<typeof setTimeout>;
 
@@ -77,24 +78,6 @@ let scheduledTimeoutId: TimerId | null = null;
 
 function nowMs(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
-}
-
-function requestFrame(callback: () => void): void {
-  if (
-    typeof window !== "undefined" &&
-    typeof window.requestAnimationFrame === "function"
-  ) {
-    scheduledFrameId = window.requestAnimationFrame(() => {
-      scheduledFrameId = null;
-      callback();
-    });
-    return;
-  }
-
-  scheduledTimeoutId = setTimeout(() => {
-    scheduledTimeoutId = null;
-    callback();
-  }, FRAME_FALLBACK_MS);
 }
 
 function cancelScheduledFrame(): void {
@@ -213,7 +196,19 @@ function scheduleBufferedFlush(): void {
     return;
   }
 
-  requestFrame(flushAllBufferedStreamingUpdates);
+  // A minimized WebView may stop delivering frames while IPC keeps arriving.
+  if (
+    typeof window !== "undefined" &&
+    typeof window.requestAnimationFrame === "function"
+  ) {
+    scheduledFrameId = window.requestAnimationFrame(
+      flushAllBufferedStreamingUpdates,
+    );
+  }
+  scheduledTimeoutId = setTimeout(
+    flushAllBufferedStreamingUpdates,
+    scheduledFrameId === null ? FRAME_FALLBACK_MS : STALLED_FRAME_TIMEOUT_MS,
+  );
 }
 
 function getAccumulatedAssistantText(
@@ -447,6 +442,7 @@ function applyBufferedUpdates(
   updates: readonly BufferedStreamingUpdate[],
   mode: StreamingMessageUpdateMode,
 ): void {
+  if (updates.length === 0) return;
   const storeUpdates = updates.map(toStoreUpdate);
   const latestTextUpdateBySession = new Map<string, BufferedTextUpdate>();
 
@@ -457,7 +453,6 @@ function applyBufferedUpdates(
     }
   }
 
-  if (storeUpdates.length === 0) return;
   useChatStore.getState().appendStreamingMessageUpdates(storeUpdates, {
     mode,
   });
@@ -473,22 +468,28 @@ function applyBufferedUpdates(
   }
 }
 
-export function flushAllBufferedStreamingUpdates(): void {
-  cancelScheduledFrame();
-
-  const currentUpdates: BufferedStreamingUpdate[] = [];
-  for (
-    let index = bufferedStreamingUpdates.length - 1;
-    index >= 0;
-    index -= 1
-  ) {
-    const update = bufferedStreamingUpdates[index];
-    if (update && update.owner === getSessionPromptOwner(update.sessionId)) {
-      currentUpdates.unshift(update);
-      bufferedStreamingUpdates.splice(index, 1);
+// Keep both groups in arrival order without shifting the queue for every chunk.
+function takeBufferedUpdates(
+  matches: (update: BufferedStreamingUpdate) => boolean,
+): BufferedStreamingUpdate[] {
+  const taken: BufferedStreamingUpdate[] = [];
+  let kept = 0;
+  for (const update of bufferedStreamingUpdates) {
+    if (matches(update)) {
+      taken.push(update);
+    } else {
+      bufferedStreamingUpdates[kept++] = update;
     }
   }
+  bufferedStreamingUpdates.length = kept;
+  return taken;
+}
 
+export function flushAllBufferedStreamingUpdates(): void {
+  cancelScheduledFrame();
+  const currentUpdates = takeBufferedUpdates(
+    (update) => update.owner === getSessionPromptOwner(update.sessionId),
+  );
   applyBufferedUpdates(currentUpdates, "active-stream");
 }
 
@@ -501,28 +502,7 @@ export function flushBufferedStreamingUpdatesForSession(
     ("owner" in options
       ? update.owner === options.owner
       : update.owner === getSessionPromptOwner(sessionId));
-  const sessionUpdates = bufferedStreamingUpdates.filter(matches);
-  if (sessionUpdates.length === 0) {
-    if (
-      options.flushSubtitle &&
-      (!("owner" in options) ||
-        options.owner === getSessionPromptOwner(sessionId))
-    ) {
-      flushLiveSubtitleUpdate(sessionId);
-    }
-    return;
-  }
-
-  for (
-    let index = bufferedStreamingUpdates.length - 1;
-    index >= 0;
-    index -= 1
-  ) {
-    const update = bufferedStreamingUpdates[index];
-    if (update && matches(update)) {
-      bufferedStreamingUpdates.splice(index, 1);
-    }
-  }
+  const sessionUpdates = takeBufferedUpdates(matches);
 
   if (bufferedStreamingUpdates.length === 0) {
     cancelScheduledFrame();
@@ -550,16 +530,7 @@ export function clearBufferedStreamingUpdatesForSession(
   const matches = (update: BufferedStreamingUpdate) =>
     update.sessionId === sessionId &&
     (!("owner" in options) || update.owner === options.owner);
-  for (
-    let index = bufferedStreamingUpdates.length - 1;
-    index >= 0;
-    index -= 1
-  ) {
-    const update = bufferedStreamingUpdates[index];
-    if (update && matches(update)) {
-      bufferedStreamingUpdates.splice(index, 1);
-    }
-  }
+  takeBufferedUpdates(matches);
   if (bufferedStreamingUpdates.length === 0) {
     cancelScheduledFrame();
   }

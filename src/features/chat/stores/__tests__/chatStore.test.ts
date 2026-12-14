@@ -1,8 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  claimSessionPrompt,
+  releaseSessionPrompt,
+} from "@/features/chat/lib/sessionPromptOwnership";
+import {
+  acquireSessionDispatchTarget,
+  cancelSessionTarget,
+} from "@/features/chat/lib/sessionTargetCoordinator";
+import {
+  isTranscriptHydrated,
+  markTranscriptHydrated,
+} from "@/features/chat/lib/transcriptHydration";
 import { buildTranscriptItems } from "@/features/chat/transcript/projection/buildTranscriptItems";
 import type { SessionChatRuntime } from "@/shared/types/chat";
 import type { Message } from "@/shared/types/messages";
+import { useChatSessionStore } from "../chatSessionStore";
 import { onChatSessionReleased, useChatStore } from "../chatStore";
+import { useChildChatTabsStore } from "../childChatTabsStore";
 import { loadCachedDrafts } from "../draftPersistence";
 import { loadCachedUnreadSessionIds } from "../unreadPersistence";
 
@@ -19,6 +33,16 @@ function makeMessage(overrides: Partial<Message> = {}): Message {
 
 function getRuntime(sessionId: string) {
   return useChatStore.getState().getSessionRuntime(sessionId);
+}
+
+function oversizedMessage() {
+  return makeMessage({
+    content: [{ type: "text", text: "x".repeat(49_000_000) }],
+  });
+}
+
+function nextTask() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe("chatStore", () => {
@@ -81,6 +105,177 @@ describe("chatStore", () => {
     expect(cached.open).toHaveLength(1);
   });
 
+  it("trims a settled wave after its reply readers finish, without another navigation", async () => {
+    const store = useChatStore.getState();
+    store.setActiveSession("w0");
+    for (let i = 0; i < 12; i++) {
+      store.setChatState(`w${i}`, "streaming");
+      store.setMessages(`w${i}`, [makeMessage()]);
+    }
+    store.setActiveRunId("w1", "next-run");
+    store.setRunCancellationPending("w2", true);
+    store.setStreamingMessageId("w3", "still-writing");
+    store.setSessionLoading("w4", true);
+    const owner = claimSessionPrompt("w5");
+    const released = vi.fn();
+    const stop = onChatSessionReleased(released);
+    try {
+      for (let i = 0; i < 12; i++) {
+        if (i !== 3) store.setChatState(`w${i}`, "idle");
+      }
+      expect(released).not.toHaveBeenCalled();
+      store.setChatState("w6", "thinking");
+      await nextTask();
+      const cached = useChatStore.getState().messagesBySession;
+      expect(Object.keys(cached)).toHaveLength(10);
+      expect(released.mock.calls).toEqual([["w7"], ["w8"]]);
+    } finally {
+      stop();
+      releaseSessionPrompt("w5", owner);
+    }
+  });
+
+  it("releases a finished background replay only after its caller can read the transcript", async () => {
+    const store = useChatStore.getState();
+    store.setActiveSession("front");
+    store.setSessionLoading("history", true);
+    store.setMessages("history", [oversizedMessage()]);
+    markTranscriptHydrated("history");
+    store.setSessionLoading("history", false);
+    await Promise.resolve();
+    expect(useChatStore.getState().messagesBySession.history).toHaveLength(1);
+    await nextTask();
+    expect(isTranscriptHydrated("history")).toBe(false);
+    expect(useChatStore.getState().messagesBySession.history).toBeUndefined();
+  });
+
+  it("keeps replay through asynchronous dispatch preparation, then trims a parked queue", async () => {
+    const id = "background";
+    const store = useChatStore.getState();
+    store.setActiveSession("front");
+    store.setMessages("front", [oversizedMessage()]);
+    store.enqueueTransportReadyMessage(id, {
+      persona: { kind: "inherit" },
+      text: "continue",
+    });
+    const { sessions } = useChatSessionStore.getState();
+    useChatSessionStore.setState({
+      sessions: [
+        {
+          id,
+          title: "Background chat",
+          createdAt: "2026-08-17T00:00:00.000Z",
+          updatedAt: "2026-08-17T00:00:00.000Z",
+          messageCount: 1,
+          executionTarget: { harnessId: "goose" },
+        },
+      ],
+    });
+    const lease = acquireSessionDispatchTarget(id);
+    try {
+      expect(lease.status).toBe("acquired");
+      store.setSessionLoading(id, true);
+      store.setMessages(id, [makeMessage()]);
+      markTranscriptHydrated(id);
+      store.setSessionLoading(id, false);
+      await nextTask();
+      expect(isTranscriptHydrated(id)).toBe(true);
+      expect(useChatStore.getState().messagesBySession[id]).toHaveLength(1);
+      lease.release?.();
+      // A target change can acquire the next lease before the trim runs.
+      expect(acquireSessionDispatchTarget(id).status).toBe("acquired");
+      await nextTask();
+      expect(isTranscriptHydrated(id)).toBe(true);
+      cancelSessionTarget(id);
+      await Promise.resolve();
+      await nextTask();
+      const { messagesBySession, queuedMessageBySession } =
+        useChatStore.getState();
+      expect(messagesBySession[id]).toBeUndefined();
+      expect(queuedMessageBySession[id]).toHaveLength(1);
+    } finally {
+      cancelSessionTarget(id);
+      useChatSessionStore.setState({ sessions });
+    }
+  });
+
+  it("drops a large previous transcript when returning to a cached chat", () => {
+    const store = useChatStore.getState();
+    store.setActiveSession("previous");
+    store.setMessages("previous", [oversizedMessage()]);
+    store.setMessages("next", [makeMessage()]);
+    store.setActiveSession("next");
+    expect(Object.keys(useChatStore.getState().messagesBySession)).toEqual([
+      "next",
+    ]);
+  });
+
+  it("rechecks the budget after a tool result expands in an open transcript", async () => {
+    const store = useChatStore.getState();
+    store.setActiveSession("front");
+    store.setMessages("other", [makeMessage()]);
+    store.setMessages("front", [makeMessage({ id: "tool" })]);
+    store.updateMessage(
+      "front",
+      "tool",
+      (message) => ({ ...message, content: oversizedMessage().content }),
+      { fromHistory: true },
+    );
+    await nextTask();
+    expect(Object.keys(useChatStore.getState().messagesBySession)).toEqual([
+      "front",
+    ]);
+  });
+
+  it("keeps parked errors and a pending intervention under cache pressure", async () => {
+    const store = useChatStore.getState();
+    store.setError("notice", "Awaiting review");
+    store.addMessage("notice", makeMessage({ role: "system" }));
+    store.addMessage(
+      "steer",
+      makeMessage({
+        id: "pending",
+        role: "user",
+        metadata: { delivery: "steering" },
+      }),
+    );
+    store.setPendingInterventionBoundary("steer", {
+      interventionMessageId: "pending",
+    });
+    store.setActiveSession("large");
+    store.setMessages("large", [oversizedMessage()]);
+    expect(Object.keys(useChatStore.getState().messagesBySession)).toEqual([
+      "notice",
+      "steer",
+      "large",
+    ]);
+    store.removeMessage("steer", "pending");
+    store.setPendingInterventionBoundary("steer", null);
+    await nextTask();
+    expect(Object.keys(useChatStore.getState().messagesBySession)).toEqual([
+      "notice",
+      "large",
+    ]);
+  });
+
+  it("keeps the displayed worker through replay and trims it after the panel closes", async () => {
+    const store = useChatStore.getState();
+    const tabs = useChildChatTabsStore.getState();
+    store.setActiveSession("parent");
+    tabs.open("parent", { sessionId: "worker", name: "Worker" });
+    try {
+      store.setSessionLoading("worker", true);
+      store.setMessages("worker", [oversizedMessage()]);
+      store.setSessionLoading("worker", false);
+      await nextTask();
+      expect(useChatStore.getState().messagesBySession.worker).toHaveLength(1);
+    } finally {
+      tabs.closeAll("parent");
+    }
+    await nextTask();
+    expect(Object.keys(useChatStore.getState().messagesBySession)).toEqual([]);
+  });
+
   it("appends streamed text only within the targeted session", () => {
     const streaming = makeMessage({
       id: "stream-1",
@@ -95,6 +290,28 @@ describe("chatStore", () => {
     const updated = useChatStore.getState().messagesBySession.s1[0];
     expect(updated.content[0]).toEqual({ type: "text", text: "Hello world" });
     expect(getRuntime("s2").streamingMessageId).toBeNull();
+  });
+
+  it("does not remeasure historical content on streaming updates", async () => {
+    const store = useChatStore.getState();
+    const readText = vi.fn(() => "previous reply");
+    const previous = makeMessage({
+      content: [
+        {
+          type: "text",
+          get text() {
+            return readText();
+          },
+        },
+      ],
+    });
+    store.setChatState("live", "streaming");
+    store.setMessages("live", [previous, makeMessage({ id: "tail" })]);
+    expect(readText).toHaveBeenCalledOnce();
+    store.appendStreamingText("live", "tail", "first");
+    store.appendStreamingText("live", "tail", "second");
+    await nextTask();
+    expect(readText).toHaveBeenCalledOnce();
   });
 
   it("inserts a continuation assistant after a contiguous delivered steer batch", () => {

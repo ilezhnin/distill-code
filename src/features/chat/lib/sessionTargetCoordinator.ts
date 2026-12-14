@@ -15,6 +15,7 @@ import {
   sameReasoningEffortConfig,
   useChatSessionStore,
 } from "../stores/chatSessionStore";
+import { registerDispatchReleaseObserver } from "../stores/chatStore";
 import {
   executionTargetFromHostSession,
   hostSelectionFromExecutionTarget,
@@ -791,6 +792,8 @@ export function onSessionDispatchReleased(
   actor.dispatchReleaseListeners.add(listener);
   return () => actor.dispatchReleaseListeners.delete(listener);
 }
+
+registerDispatchReleaseObserver(onSessionDispatchReleased);
 
 export function getSessionDispatchTarget(
   sessionId: string,

@@ -7,6 +7,7 @@ import {
   enqueueStreamingThinkingUpdate,
   enqueueStreamingTerminalUpdate,
   flushAllBufferedStreamingUpdates,
+  flushBufferedStreamingUpdatesForSession,
   registerStreamingMessageOwner,
   releaseStreamingMessageOwner,
   releaseStreamingSession,
@@ -59,6 +60,65 @@ describe("liveStreamingUpdates", () => {
       isRightRailOpen: false,
       activeWorkspaceBySession: {},
     });
+  });
+
+  it("flushes once when a background window stops receiving frames", () => {
+    vi.useFakeTimers();
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(7);
+    const cancel = vi.spyOn(window, "cancelAnimationFrame");
+    try {
+      useChatStore.getState().setMessages(sessionId, [makeAssistantMessage()]);
+      enqueueStreamingTextUpdate(sessionId, "assistant-1", "first");
+      enqueueStreamingThinkingUpdate(sessionId, "assistant-1", "second");
+      enqueueStreamingTextUpdate(sessionId, "assistant-1", "third");
+
+      expect(frame).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1_000);
+      const messages = useChatStore.getState().messagesBySession[sessionId];
+      expect(messages[0].content).toEqual([
+        { type: "text", text: "first" },
+        { type: "thinking", text: "second" },
+        { type: "text", text: "third" },
+      ]);
+      expect(cancel).toHaveBeenCalledWith(7);
+      flushAllBufferedStreamingUpdates();
+      expect(useChatStore.getState().messagesBySession[sessionId]).toBe(
+        messages,
+      );
+    } finally {
+      clearBufferedStreamingUpdatesForSession(sessionId);
+      frame.mockRestore();
+      cancel.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps interleaved replies in order across partial flushes", () => {
+    const other = "second-chat";
+    for (const id of [sessionId, other]) {
+      useChatStore.getState().setMessages(id, [makeAssistantMessage()]);
+    }
+    const before = useChatStore.getState().messagesBySession;
+    for (let i = 0; i < 100; i++) {
+      enqueueStreamingTextUpdate(sessionId, "assistant-1", String(i));
+      enqueueStreamingTextUpdate(other, "assistant-1", String(99 - i));
+    }
+    flushBufferedStreamingUpdatesForSession(sessionId);
+    const first = useChatStore.getState().messagesBySession;
+    const digits = Array.from({ length: 100 }, (_, i) => i);
+    expect(first[sessionId][0].content).toEqual([
+      { type: "text", text: digits.join("") },
+    ]);
+    expect(first[other]).toBe(before[other]);
+    flushAllBufferedStreamingUpdates();
+    const both = useChatStore.getState().messagesBySession;
+    expect(both[sessionId]).toBe(first[sessionId]);
+    expect(both[other][0].content).toEqual([
+      { type: "text", text: digits.reverse().join("") },
+    ]);
+    expect(before[sessionId][0].content).toEqual([]);
+    expect(before[other][0].content).toEqual([]);
+    releaseStreamingSession(other);
   });
 
   it("keeps late terminal output on its owning message without moving the active stream", () => {
