@@ -381,6 +381,63 @@ describe("terminalSessionManager", () => {
     );
   });
 
+  it("feeds xterm without frames only while attached and ready for output", async () => {
+    const frames = mockAnimationFrames();
+    const { getOrCreateTerminalSession, setTerminalRenderingSuspended } =
+      await import("./terminalSessionManager");
+    let emit!: (event: TerminalEvent) => void;
+    mocks.startTerminal.mockImplementationOnce(({ onEvent }) => {
+      emit = onEvent;
+      return Promise.resolve("terminal-1");
+    });
+    const session = getOrCreateTerminalSession({
+      key: "chat-session-id:tab-1",
+      cwd: "/repo",
+      labels,
+      theme: {},
+      fontFamily: "monospace",
+    });
+    const detach = session.attach(document.createElement("div"));
+    await Promise.resolve();
+    const output = (data: string) =>
+      emit({ event: "output", data: { terminalId: "terminal-1", data } });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // A shell waiting for the cursor position needs xterm to parse the query.
+      output("abc\x1b[6n");
+      vi.advanceTimersByTime(1_000);
+      expect(session.terminal.write).toHaveBeenCalledWith(
+        "abc\x1b[6n",
+        expect.anything(),
+      );
+      output("next");
+      vi.advanceTimersByTime(1_000);
+      expect(session.terminal.write).toHaveBeenCalledTimes(1);
+
+      mocks.terminalWriteCallbacks.shift()?.();
+      detach();
+      expect(vi.getTimerCount()).toBe(0);
+      session.attach(document.createElement("div"));
+      setTerminalRenderingSuspended(true);
+      vi.advanceTimersByTime(1_000);
+      expect(session.terminal.write).toHaveBeenCalledTimes(1);
+
+      setTerminalRenderingSuspended(false);
+      frames.runAll();
+      expect(session.terminal.write).toHaveBeenLastCalledWith(
+        "next",
+        expect.anything(),
+      );
+      mocks.terminalWriteCallbacks.shift()?.();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      session.stop();
+      setTerminalRenderingSuspended(false);
+      vi.useRealTimers();
+    }
+  });
+
   it("queues terminal output while detached and resumes draining after attach", async () => {
     const frames = mockAnimationFrames();
     let emitTerminalEvent: (event: TerminalEvent) => void = () => undefined;

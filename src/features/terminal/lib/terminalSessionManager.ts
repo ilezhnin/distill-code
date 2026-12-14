@@ -58,6 +58,7 @@ const DEFAULT_ROWS = 24;
 const TERMINAL_SCROLLBAR_TRACK_WIDTH_PX = 8;
 const MAX_BUFFERED_OUTPUT_CHARS = 1_000_000;
 const MAX_OUTPUT_WRITE_CHARS_PER_FRAME = 64 * 1024;
+const OUTPUT_FRAME_TIMEOUT_MS = 250;
 const TERMINAL_PARKING_ROOT_ID = "goose-terminal-parking-root";
 
 const sessions = new Map<string, TerminalSession>();
@@ -198,7 +199,8 @@ export class TerminalSession {
   private fontReadyToken = 0;
   private animationFrame = 0;
   private queuedOutput = new TerminalOutputBuffer(MAX_BUFFERED_OUTPUT_CHARS);
-  private outputAnimationFrame = 0;
+  private outputAnimationFrame: number | null = null;
+  private outputTimeout: number | null = null;
   private outputWriteInFlight = false;
   private outputWriteToken = 0;
   private fitDeferred = false;
@@ -563,7 +565,7 @@ export class TerminalSession {
     if (
       this.disposed ||
       renderingSuspended ||
-      this.outputAnimationFrame ||
+      this.outputAnimationFrame !== null ||
       this.outputWriteInFlight ||
       !this.attachedContainer ||
       this.queuedOutput.length === 0
@@ -571,10 +573,17 @@ export class TerminalSession {
       return;
     }
 
-    this.outputAnimationFrame = window.requestAnimationFrame(() => {
-      this.outputAnimationFrame = 0;
+    // A minimized WebView can stop delivering frames, even one requested
+    // before minimize. The shell still needs xterm to answer terminal queries.
+    const drain = () => {
+      this.cancelOutputDrain();
       this.writeNextOutputChunk();
-    });
+    };
+    this.outputAnimationFrame = window.requestAnimationFrame(drain);
+    this.outputTimeout = window.setTimeout(
+      drain,
+      document.hidden ? 0 : OUTPUT_FRAME_TIMEOUT_MS,
+    );
   }
 
   private writeNextOutputChunk(): void {
@@ -609,9 +618,13 @@ export class TerminalSession {
   }
 
   private cancelOutputDrain(): void {
-    if (this.outputAnimationFrame) {
+    if (this.outputAnimationFrame !== null) {
       window.cancelAnimationFrame(this.outputAnimationFrame);
-      this.outputAnimationFrame = 0;
+      this.outputAnimationFrame = null;
+    }
+    if (this.outputTimeout !== null) {
+      window.clearTimeout(this.outputTimeout);
+      this.outputTimeout = null;
     }
   }
 

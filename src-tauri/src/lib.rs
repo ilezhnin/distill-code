@@ -43,6 +43,39 @@ fn apply_app_window_icons(app: &tauri::AppHandle) {
     }
 }
 
+/// WebView2 does not see the top-level window's minimize/restore messages.
+/// Hide only the child view so Chromium can stop painting while the renderer
+/// keeps processing host events and the window stays on the taskbar.
+#[cfg(windows)]
+fn follow_main_window_visibility(window: &WebviewWindow) {
+    let main = window.clone();
+    let hidden = std::cell::Cell::new(false);
+    window.on_window_event(move |event| {
+        if !matches!(
+            event,
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(true)
+        ) {
+            return;
+        }
+        let minimized = match main.is_minimized() {
+            Ok(value) => value,
+            Err(error) => {
+                log::warn!("Cannot read window state: {error}");
+                return;
+            }
+        };
+        if minimized == hidden.get() {
+            return;
+        }
+        let view = main.as_ref();
+        let result = if minimized { view.hide() } else { view.show() };
+        match result {
+            Ok(()) => hidden.set(minimized),
+            Err(error) => log::warn!("Cannot change renderer visibility: {error}"),
+        }
+    });
+}
+
 /// The config builds the hidden main window unfocused, because wry treats a
 /// failed `MoveFocus` as fatal and WebView2 fails it whenever no window is in
 /// the foreground. But wry registers its file drop target on WebView2's child
@@ -371,6 +404,8 @@ pub fn run() {
             apply_app_window_icons(app.handle());
 
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                follow_main_window_visibility(&window);
                 renderer_recovery::reload_when_renderer_dies(&window);
                 services::navigation_guard::refuse_unreadable_addresses(&window);
             }
