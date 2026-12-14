@@ -1,25 +1,6 @@
 import { cn } from "@/shared/lib/cn";
-import type { MotionProps } from "motion/react";
-import { motion } from "motion/react";
-import type { CSSProperties, ElementType, JSX } from "react";
+import type { CSSProperties, ElementType } from "react";
 import { memo, useMemo } from "react";
-
-type MotionHTMLProps = MotionProps & Record<string, unknown>;
-
-// Cache motion components at module level to avoid creating during render
-const motionComponentCache = new Map<
-  keyof JSX.IntrinsicElements,
-  React.ComponentType<MotionHTMLProps>
->();
-
-const getMotionComponent = (element: keyof JSX.IntrinsicElements) => {
-  let component = motionComponentCache.get(element);
-  if (!component) {
-    component = motion.create(element);
-    motionComponentCache.set(element, component);
-  }
-  return component;
-};
 
 export interface TextShimmerProps {
   children: string;
@@ -30,23 +11,22 @@ export interface TextShimmerProps {
   delay?: number;
   angle?: number;
   continuous?: boolean;
+  repeat?: boolean;
   tone?: "default" | "soft" | "strong" | "current";
   baseColor?: string;
   highlightColor?: string;
 }
 
-/** Shared motion recipe used by Responding… and running sidebar chats. */
+/** Sweep once on entry. The adjacent dot or flock stays active. */
 export const RESPONDING_SHIMMER_PROPS = {
   angle: 100,
   continuous: true,
+  repeat: false,
   delay: 0.35,
   duration: 2.2,
   spread: 2.5,
   tone: "current",
-} as const satisfies Pick<
-  TextShimmerProps,
-  "angle" | "continuous" | "delay" | "duration" | "spread" | "tone"
->;
+} as const satisfies Omit<TextShimmerProps, "children">;
 
 const ShimmerComponent = ({
   children,
@@ -57,18 +37,12 @@ const ShimmerComponent = ({
   delay = 0,
   angle = 90,
   continuous = false,
+  repeat = true,
   tone = "default",
   baseColor,
   highlightColor,
 }: TextShimmerProps) => {
-  const MotionComponent = getMotionComponent(
-    Component as keyof JSX.IntrinsicElements,
-  );
-
-  const dynamicSpread = useMemo(
-    () => (children?.length ?? 0) * spread,
-    [children, spread],
-  );
+  const dynamicSpread = children.length * spread;
   const shimmerColors = useMemo(
     () =>
       tone === "current"
@@ -101,7 +75,7 @@ const ShimmerComponent = ({
   );
 
   return (
-    <MotionComponent
+    <Component
       className={cn(
         "shimmer-text",
         "relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
@@ -115,6 +89,7 @@ const ShimmerComponent = ({
           "--bg": `linear-gradient(${angle}deg, #0000 calc(50% - var(--spread)), var(--shimmer-highlight), #0000 calc(50% + var(--spread)))`,
           "--shimmer-delay": `${delay}s`,
           "--shimmer-duration": `${duration}s`,
+          animationIterationCount: repeat ? undefined : 1,
           "--shimmer-base": baseColor ?? shimmerColors.base,
           "--shimmer-highlight": highlightColor ?? shimmerColors.highlight,
           backgroundImage:
@@ -124,7 +99,7 @@ const ShimmerComponent = ({
       }
     >
       {children}
-    </MotionComponent>
+    </Component>
   );
 };
 

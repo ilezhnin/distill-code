@@ -1612,16 +1612,14 @@
 }
 
 .flock-running-dot[data-animated="true"] {
-  animation: active-chat-dot-pulse 1.3s ease-in-out infinite;
+  /* A continuous opacity animation keeps the compositor running at display
+     refresh rate even when this seven-pixel dot is all that moves. */
+  animation: active-chat-dot-pulse 1.4s steps(5) infinite;
 }
 
 @keyframes active-chat-dot-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
   50% {
-    opacity: 0.3;
+    background-color: color-mix(in srgb, var(--flock-lead) 30%, transparent);
   }
 }
 
@@ -1659,6 +1657,23 @@
   animation: flock-surge var(--flock-loop, 1.6s) cubic-bezier(0.45, 0, 0.35, 1)
     infinite;
   animation-delay: calc(var(--flock-loop, 1.6s) * (var(--flock-i) * 0.12 - 1));
+}
+
+/* Inline marks can stay on screen for hours. Pass a highlight from bird to
+   bird on the same ten beats per loop instead of moving five SVG groups. */
+[data-slot="flock-loader-inline"][data-animated="true"] .flock-mark-bird {
+  animation: flock-highlight var(--flock-loop) steps(5) infinite;
+  animation-delay: calc(var(--flock-loop) * (var(--flock-i) * 0.1 - 1));
+}
+
+@keyframes flock-highlight {
+  0%,
+  100% {
+    fill-opacity: var(--flock-rest, 0.42);
+  }
+  50% {
+    fill-opacity: 1;
+  }
 }
 
 .flock-mark[data-entrance="true"] .flock-mark-arrive {

@@ -182,6 +182,10 @@ describe("chats nested under the chat that started them", () => {
         name: "Chat active",
       }),
     ).toBeInTheDocument();
+    // The status stays visible after the title's single sweep.
+    expect(rowOf("orchestrator").querySelector(".shimmer-text")).toHaveStyle({
+      animationIterationCount: "1",
+    });
   });
 
   it("hangs a chat's agents from the line under its icon and draws it down to the last child", () => {
