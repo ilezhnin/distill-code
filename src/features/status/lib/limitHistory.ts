@@ -78,6 +78,57 @@ export function progress(p: Period, at: number) {
   return Math.max(0, Math.min(1, 1 - (p.end - at) / (p.minutes * 60000)));
 }
 
+// A trailing 5% of the window (15 minutes for a five-hour quota)
+// smooths providers reporting only whole percentages. Never average
+// across a refund, a missing stretch or a different reset period.
+export function burnRates(period: Period) {
+  const span = period.minutes * 60000;
+  const width = Math.min(span / 20, 6 * hour);
+  const segments: { x: number; rate: number }[][] = [];
+  let first = 0;
+  for (let i = 1; i < period.samples.length; i++) {
+    const [at, used] = period.samples[i];
+    const [prev, prior] = period.samples[i - 1];
+    if (at <= prev || at - prev > width || used < prior) {
+      first = i;
+      continue;
+    }
+    if (first === i - 1) segments.push([]);
+    while (at - period.samples[first][0] > width) first++;
+    const [start, base] = period.samples[first];
+    if (at - start < 60000) continue;
+    segments[segments.length - 1].push({
+      x: progress(period, at),
+      rate: ((used - base) * hour) / (at - start),
+    });
+  }
+  return segments.filter((segment) => segment.length);
+}
+
+// Intersect the same line segments as the chart with the even-pace line.
+// Intervals stop at gaps so a missing sample cannot flag an entire session.
+export function aboveBudget(
+  curves: ReturnType<typeof burnRates>,
+  target: number,
+) {
+  const intervals: { start: number; end: number }[] = [];
+  for (const points of curves) {
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1],
+        b = points[i];
+      if (a.rate <= target && b.rate <= target) continue;
+      const cross = () =>
+        a.x + ((b.x - a.x) * (target - a.rate)) / (b.rate - a.rate);
+      const start = a.rate > target ? a.x : cross();
+      const end = b.rate > target ? b.x : cross();
+      const prev = intervals.at(-1);
+      if (prev && prev.end === start) prev.end = end;
+      else intervals.push({ start, end });
+    }
+  }
+  return intervals;
+}
+
 // Extrapolate the recent observed change. Never assume a zero at startup,
 // extrapolate past a reset, or carry a trend over a refund or a long gap.
 export function forecast(p: Period, now: number) {

@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import {
+  aboveBudget,
   appendReading,
+  burnRates,
   forecast,
   parseHistory,
   progress,
@@ -11,6 +13,53 @@ import type { UsageSection } from "./rateLimitTypes";
 
 const minute = 60000;
 const end = 1800000000000;
+
+it("measures percentage points per hour without joining gaps or refunds", () => {
+  const at = (n: number) => end - (300 - n) * minute;
+  const curves = burnRates({
+    minutes: 300,
+    end,
+    samples: [
+      [at(0), 10],
+      [at(5), 12],
+      [at(15), 13],
+      [at(20), 13],
+      [at(50), 35],
+      [at(60), 36],
+      [at(65), 0],
+      [at(70), 1],
+    ],
+  });
+  expect(curves.map((segment) => segment.map((p) => p.rate))).toEqual([
+    [24, 12, 4],
+    [6],
+    [12],
+  ]);
+  expect(curves[0][0].x).toBeCloseTo(5 / 300);
+});
+
+it("clips the shaded intervals at the same crossings as the plotted line", () => {
+  expect(
+    aboveBudget(
+      [
+        [
+          { x: 0, rate: 0 },
+          { x: 0.25, rate: 40 },
+          { x: 0.5, rate: 40 },
+          { x: 0.75, rate: 0 },
+        ],
+        [
+          { x: 0.9, rate: 30 },
+          { x: 1, rate: 30 },
+        ],
+      ],
+      20,
+    ),
+  ).toEqual([
+    { start: 0.125, end: 0.625 },
+    { start: 0.9, end: 1 },
+  ]);
+});
 const section: UsageSection = {
   key: "session",
   label: "fiveHour",
