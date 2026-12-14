@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => true),
   readFlockDocument: vi.fn(async (_path: string) => null as string | null),
-  writeFlockDocument: vi.fn(async (_path: string, _contents: string) => {}),
+  writeFlockDocument: vi.fn(
+    async (_path: string, _contents: string, _writerId?: string) => {},
+  ),
 }));
 
 vi.mock("@/shared/api/flockStore", () => ({
@@ -171,60 +173,38 @@ describe("flockDocument on the desktop", () => {
       });
     }
 
-    let disk: string | null;
+    it("tags migration and later saves by instance, including after a reload", async () => {
+      window.localStorage.setItem("flock:memory", '{"items":["inherited"]}');
+      const first = recognizingDoc();
+      await first.read();
+      const writerId = mocks.writeFlockDocument.mock.calls[0]?.[2];
+      expect(writerId).toEqual(expect.any(String));
+      const notice = { path: "memory.json", writerId: writerId ?? null };
 
-    beforeEach(() => {
-      disk = null;
-      mocks.readFlockDocument.mockImplementation(async () => disk);
-      mocks.writeFlockDocument.mockImplementation(
-        async (_path: string, contents: string) => {
-          disk = contents;
-        },
+      first.write({ items: ["new"] });
+      await first.dispose();
+      expect(mocks.writeFlockDocument.mock.calls[1]?.[2]).toBe(writerId);
+      expect(first.isExternalChange(notice)).toBe(false);
+
+      const replacement = recognizingDoc();
+      expect(replacement.isExternalChange(notice)).toBe(true);
+      expect(replacement.isExternalChange({ ...notice, writerId: null })).toBe(
+        true,
       );
+      expect(
+        replacement.isExternalChange({ ...notice, path: "other.json" }),
+      ).toBe(false);
+      await replacement.dispose();
     });
 
-    it("skips this instance's own write coming back", async () => {
-      const document = recognizingDoc();
-      document.write({ items: ["mine"] });
-      await document.flush();
-
-      await expect(document.readExternal()).resolves.toBeUndefined();
-      // A second notice for the same text is still recognized.
-      await expect(document.readExternal()).resolves.toBeUndefined();
-    });
-
-    it("recognizes an older own write that the notice brings back late", async () => {
-      const document = recognizingDoc();
-      document.write({ items: ["v1"] });
-      await document.flush();
-      const v1 = disk;
-      document.write({ items: ["v2"] });
-      await document.flush();
-
-      // The read after the first notice lands before the second write does.
-      disk = v1;
-      await expect(document.readExternal()).resolves.toBeUndefined();
-    });
-
-    it("reads another window's write", async () => {
-      const document = recognizingDoc();
-      document.write({ items: ["mine"] });
-      await document.flush();
-
-      disk = JSON.stringify({ version: 1, items: ["theirs"] });
-      await expect(document.readExternal()).resolves.toEqual({
-        items: ["theirs"],
-      });
-    });
-
-    it("reads everything when it was not asked to recognize its writes", async () => {
+    it("keeps untagged documents independent of desktop writer identities", async () => {
       const document = doc();
       document.write({ items: ["mine"] });
-      await document.flush();
-
-      await expect(document.readExternal()).resolves.toEqual({
-        items: ["mine"],
-      });
+      await document.dispose();
+      expect(mocks.writeFlockDocument.mock.calls[0]).toHaveLength(2);
+      expect(
+        document.isExternalChange({ path: "memory.json", writerId: null }),
+      ).toBe(true);
     });
   });
 

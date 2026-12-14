@@ -21,6 +21,7 @@ import {
 } from "./usageTypes";
 import { DEFAULT_HARNESS_ID } from "@/features/providers/curatedProviders";
 import {
+  type FlockDocumentChange,
   isDesktopRuntime,
   readFlockDocument,
 } from "@/shared/api/flockStore";
@@ -49,24 +50,23 @@ const listeners = new Set<() => void>();
 let cachedLedger: UsageLedger | null = null;
 let cachedSerialized: string | null = null;
 let removeWindowListener: (() => void) | undefined;
-let pendingWrite = false;
+let pendingWrite: "local" | "merge" | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 let removeFlushListeners: (() => void) | undefined;
 let storageWriteWarned = false;
 let nativeReady = false;
-let nativeStoredLedger: UsageLedger | null = null;
+let nativeWritesStarted = 0;
+let nativeWritesCompleted = 0;
+let lastLocalWrite = 0;
 const ledgerDocument = flockDocument<UsageLedger>({
   path: "state/usage-ledger.json",
   legacyStorageKey: USAGE_LEDGER_STORAGE_KEY,
   parse: (value) => parseLedger(value) ?? cloneLedger(EMPTY_LEDGER),
   serialize: (value) => value,
   onWriteError: (error) => {
-    pendingWrite = true;
+    pendingWrite = "local";
     warnAboutStorageFailureOnce(error);
   },
-  // The store announces each write to the window that made it as well, and
-  // re-reading half a megabyte of our own ledger — then merging it into a
-  // pending change and writing again — kept a busy window in a write loop.
   recognizeOwnWrites: true,
 });
 
@@ -74,8 +74,8 @@ const USAGE_ARCHIVE_DOCUMENT_PATH = "imports/usage-archive-v2.json";
 
 export async function initializeUsageLedger(): Promise<void> {
   if (!isDesktopRuntime() || nativeReady) return;
-  nativeStoredLedger = await ledgerDocument.read();
-  cachedLedger = nativeStoredLedger ?? cloneLedger(EMPTY_LEDGER);
+  cachedLedger = (await ledgerDocument.read()) ?? cloneLedger(EMPTY_LEDGER);
+  cachedSerialized = null;
   nativeReady = true;
   try {
     const rawArchive = await readFlockDocument(USAGE_ARCHIVE_DOCUMENT_PATH);
@@ -89,17 +89,31 @@ export async function initializeUsageLedger(): Promise<void> {
     console.warn("Failed to read historical usage archive:", error);
   }
   const { listen } = await import("@tauri-apps/api/event");
-  await listen<string>("flock-document-changed", (event) => {
-    if (event.payload !== "state/usage-ledger.json") return;
+  let readsStarted = 0;
+  let lastAppliedRead = 0;
+  await listen<FlockDocumentChange>("flock-document-changed", (event) => {
+    if (!ledgerDocument.isExternalChange(event.payload)) return;
+    const read = ++readsStarted;
+    const completedBeforeRead = nativeWritesCompleted;
     void ledgerDocument
-      .readExternal()
+      .read()
       .then((stored) => {
-        // This window's own write coming back: there is nothing to adopt.
-        if (stored === undefined) return;
-        nativeStoredLedger = stored;
-        handleStorageChange(
-          new StorageEvent("storage", { key: USAGE_LEDGER_STORAGE_KEY }),
-        );
+        if (read < lastAppliedRead) return;
+        lastAppliedRead = read;
+        // A flush clears pendingWrite before IPC returns. Protect a local
+        // edit that overlapped this read. If only a merge overlapped, reply
+        // again only when the two ledgers still have activity to combine.
+        if (
+          !pendingWrite &&
+          completedBeforeRead < nativeWritesStarted &&
+          (completedBeforeRead < lastLocalWrite ||
+            !stored ||
+            !cachedLedger ||
+            !sameLedgerActivity(stored, cachedLedger))
+        ) {
+          pendingWrite = "merge";
+        }
+        applyStoredLedger(stored);
       })
       .catch(warnAboutStorageFailureOnce);
   });
@@ -452,7 +466,7 @@ function parseLedger(raw: unknown): UsageLedger | null {
 }
 
 function readLedger(): UsageLedger {
-  if (nativeReady) return cachedLedger ?? nativeStoredLedger ?? EMPTY_LEDGER;
+  if (nativeReady) return cachedLedger ?? EMPTY_LEDGER;
   if (typeof window === "undefined") {
     return cloneLedger(EMPTY_LEDGER);
   }
@@ -527,20 +541,24 @@ export function flushUsageLedger(): void {
     writeTimer = null;
   }
   if (!pendingWrite || typeof window === "undefined") return;
-  const pruned = pruneLedger(cachedLedger ?? EMPTY_LEDGER, Date.now());
+  if (!cachedLedger) throw new Error("Cannot save an unloaded usage ledger");
+  const pruned = pruneLedger(cachedLedger, Date.now());
   cachedLedger = pruned;
   if (nativeReady) {
-    nativeStoredLedger = pruned;
     ledgerDocument.write(pruned);
-    pendingWrite = false;
-    void ledgerDocument.flush().catch(warnAboutStorageFailureOnce);
+    const write = ++nativeWritesStarted;
+    if (pendingWrite === "local") lastLocalWrite = write;
+    pendingWrite = null;
+    void ledgerDocument.flush().then(() => {
+      nativeWritesCompleted = write;
+    }, warnAboutStorageFailureOnce);
     return;
   }
   try {
     const serialized = JSON.stringify(pruned);
     window.localStorage.setItem(USAGE_LEDGER_STORAGE_KEY, serialized);
     cachedSerialized = serialized;
-    pendingWrite = false;
+    pendingWrite = null;
   } catch (error) {
     // Keep `pendingWrite` set: reads then keep returning the in-memory ledger
     // instead of rolling back to the stored copy, and the next mutation
@@ -570,7 +588,7 @@ function writeLedger(next: UsageLedger): void {
     notifyListeners();
     return;
   }
-  pendingWrite = true;
+  pendingWrite = "local";
   scheduleLedgerFlush();
   window.dispatchEvent(new Event(USAGE_LEDGER_CHANGED_EVENT));
 }
@@ -1676,6 +1694,40 @@ function sessionIsNewer(
   return left.messageCount > right.messageCount;
 }
 
+function sameRows<T>(
+  left: Record<string, T>,
+  right: Record<string, T>,
+  same: (a: T, b: T) => boolean,
+): boolean {
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) => Object.hasOwn(right, key) && same(left[key], right[key]),
+    )
+  );
+}
+
+// Compare only what decides the merge. Ties can retain different details in
+// each window, and writing both versions again cannot resolve those ties.
+function sameLedgerActivity(left: UsageLedger, right: UsageLedger): boolean {
+  return (
+    left.lastUpdatedAt === right.lastUpdatedAt &&
+    left.firstEventAt === right.firstEventAt &&
+    sameRows(
+      left.sessions,
+      right.sessions,
+      (a, b) => !sessionIsNewer(a, b) && !sessionIsNewer(b, a),
+    ) &&
+    sameRows(left.daily, right.daily, sameDailyRecord) &&
+    sameRows(
+      left.archived ?? {},
+      right.archived ?? {},
+      (a, b) => a.sessions === b.sessions,
+    )
+  );
+}
+
 function sameDailyRecord(
   left: UsageDailyRecord,
   right: UsageDailyRecord,
@@ -1688,9 +1740,7 @@ function sameDailyRecord(
   ) {
     return false;
   }
-  const leftKeys = Object.keys(left.byProvider);
-  if (leftKeys.length !== Object.keys(right.byProvider).length) return false;
-  return leftKeys.every((key) => left.byProvider[key] === right.byProvider[key]);
+  return sameRows(left.byProvider, right.byProvider, (a, b) => a === b);
 }
 
 function cloneSessionRecord(session: UsageSessionRecord): UsageSessionRecord {
@@ -1885,7 +1935,6 @@ function maxDefined(left: number | null, right: number | null): number | null {
 
 /** Parses the stored ledger without touching the module's cache. */
 function readStoredLedger(): UsageLedger | null {
-  if (nativeReady) return nativeStoredLedger;
   try {
     const stored = window.localStorage.getItem(USAGE_LEDGER_STORAGE_KEY);
     if (!stored) return null;
@@ -1896,13 +1945,19 @@ function readStoredLedger(): UsageLedger | null {
 }
 
 function handleStorageChange(event: StorageEvent): void {
+  if (nativeReady) return;
   if (event.key !== USAGE_LEDGER_STORAGE_KEY && event.key !== null) {
     return;
   }
-  // Nothing of ours is waiting: adopt the stored copy, as before.
-  if (!pendingWrite || !cachedLedger) {
-    cachedLedger = null;
-    cachedSerialized = null;
+  applyStoredLedger(pendingWrite ? readStoredLedger() : null);
+}
+
+function applyStoredLedger(stored: UsageLedger | null): void {
+  cachedSerialized = null;
+  if (!pendingWrite) {
+    // Desktop reads have already loaded the snapshot. Only browser storage
+    // can invalidate the cache and lazily reread it on demand.
+    cachedLedger = stored ?? (nativeReady ? EMPTY_LEDGER : null);
     notifyListeners();
     return;
   }
@@ -1911,11 +1966,9 @@ function handleStorageChange(event: StorageEvent): void {
   // merge keeps both, and the pending write carries it to the other window.
   // That write keeps its debounce: flushing here at once made two busy windows
   // answer each other's write with a write of their own, back to back.
-  const stored = readStoredLedger();
-  if (stored) {
+  if (stored && cachedLedger) {
     cachedLedger = mergeUsageLedgers(stored, cachedLedger);
   }
-  cachedSerialized = null;
   scheduleLedgerFlush();
   notifyListeners();
 }
@@ -1956,13 +2009,13 @@ export function useUsageLedger(): UsageLedger {
 
 export function resetUsageLedgerForTests(): void {
   nativeReady = false;
-  nativeStoredLedger = null;
+  nativeWritesStarted = nativeWritesCompleted = lastLocalWrite = 0;
   workStartedAtBySession.clear();
   if (writeTimer != null) {
     clearTimeout(writeTimer);
     writeTimer = null;
   }
-  pendingWrite = false;
+  pendingWrite = null;
   storageWriteWarned = false;
   removeFlushListeners?.();
   removeFlushListeners = undefined;

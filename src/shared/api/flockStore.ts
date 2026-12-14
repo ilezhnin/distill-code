@@ -13,6 +13,11 @@ export interface FlockRootInfo {
   forcedByEnvironment: boolean;
 }
 
+export interface FlockDocumentChange {
+  path: string;
+  writerId: string | null;
+}
+
 export function isDesktopRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 }
@@ -47,7 +52,8 @@ export async function readFlockDocument(path: string): Promise<string | null> {
 export async function writeFlockDocument(
   path: string,
   contents: string,
+  writerId?: string,
 ): Promise<void> {
   if (!isDesktopRuntime()) return;
-  await invoke("write_flock_document", { path, contents });
+  await invoke("write_flock_document", { path, contents, writerId });
 }

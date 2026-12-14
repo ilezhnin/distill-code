@@ -3,6 +3,7 @@
  * announces every write to every window — the one that made it included.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FlockDocumentChange } from "@/shared/api/flockStore";
 import type { UsageLedger } from "../usageTypes";
 
 const LEDGER_PATH = "state/usage-ledger.json";
@@ -11,26 +12,37 @@ const ARCHIVE_PATH = "imports/usage-archive-v2.json";
 const native = vi.hoisted(() => ({
   disk: null as string | null,
   archive: null as string | null,
+  ledgerReads: 0,
   writes: [] as string[],
-  onChanged: null as ((event: { payload: string }) => void) | null,
+  writerId: null as string | null,
+  onChanged: null as ((event: { payload: FlockDocumentChange }) => void) | null,
 }));
 
 vi.mock("@/shared/api/flockStore", () => ({
   isDesktopRuntime: () => true,
   readFlockDocument: vi.fn(async (path: string) => {
-    if (path === LEDGER_PATH) return native.disk;
+    if (path === LEDGER_PATH) {
+      native.ledgerReads++;
+      return native.disk;
+    }
     if (path === ARCHIVE_PATH) return native.archive;
     return null;
   }),
-  writeFlockDocument: vi.fn(async (_path: string, contents: string) => {
-    native.disk = contents;
-    native.writes.push(contents);
-  }),
+  writeFlockDocument: vi.fn(
+    async (_path: string, contents: string, writerId?: string) => {
+      native.disk = contents;
+      native.writerId = writerId ?? null;
+      native.writes.push(contents);
+    },
+  ),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(
-    async (_name: string, handler: (event: { payload: string }) => void) => {
+    async (
+      _name: string,
+      handler: (event: { payload: FlockDocumentChange }) => void,
+    ) => {
       native.onChanged = handler;
       return () => {};
     },
@@ -38,12 +50,12 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 /** The notice the native store sends after any window writes the ledger. */
-async function announceWrite(): Promise<void> {
-  native.onChanged?.({ payload: LEDGER_PATH });
+async function announceWrite(writerId = native.writerId): Promise<void> {
+  native.onChanged?.({ payload: { path: LEDGER_PATH, writerId } });
   await vi.advanceTimersByTimeAsync(0);
 }
 
-function otherWindowLedger(): UsageLedger {
+function otherWindowLedger(tokens = 99): UsageLedger {
   const now = Date.now();
   return {
     version: 1,
@@ -58,10 +70,10 @@ function otherWindowLedger(): UsageLedger {
         lastActivityAt: now,
         messageCount: 1,
         started: true,
-        inputTokens: 99,
+        inputTokens: tokens,
         outputTokens: 0,
         cacheTokens: 0,
-        totalTokens: 99,
+        totalTokens: tokens,
         costUsd: null,
         costCurrency: null,
         turns: 1,
@@ -78,7 +90,9 @@ describe("usage ledger change notices on the desktop", () => {
     vi.resetModules();
     native.disk = null;
     native.archive = null;
+    native.ledgerReads = 0;
     native.writes = [];
+    native.writerId = null;
     native.onChanged = null;
   });
 
@@ -93,20 +107,33 @@ describe("usage ledger change notices on the desktop", () => {
     return ledger;
   }
 
+  async function delayExternalRead() {
+    const { readFlockDocument } = await import("@/shared/api/flockStore");
+    let finish!: (contents: string) => void;
+    vi.mocked(readFlockDocument).mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await announceWrite("other-window");
+    return finish;
+  }
+
   it("ignores the notice of its own write, even with a change pending", async () => {
     const ledger = await hydratedLedger();
     ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
     ledger.flushUsageLedger();
     await vi.advanceTimersByTimeAsync(0);
     expect(native.writes).toHaveLength(1);
+    expect(native.writerId).toEqual(expect.any(String));
 
     // A usage update lands before the notice of that write comes back.
     ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 5 });
     const pending = ledger.getUsageLedger();
     await announceWrite();
+    expect(native.ledgerReads).toBe(1);
 
-    // No merge of our own copy and no write straight back: before, this is
-    // where a busy window started writing half a megabyte in a loop.
+    // A pending change must not turn our own notice into another write.
     expect(ledger.getUsageLedger()).toBe(pending);
     expect(native.writes).toHaveLength(1);
 
@@ -124,10 +151,231 @@ describe("usage ledger change notices on the desktop", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     native.disk = JSON.stringify(otherWindowLedger());
-    await announceWrite();
+    await announceWrite("other-window");
 
     expect(ledger.getUsageLedger().sessions.theirs?.totalTokens).toBe(99);
     expect(native.writes).toHaveLength(1);
+
+    // Our delayed notice cannot mask another window restoring the same bytes.
+    await announceWrite();
+    expect(native.ledgerReads).toBe(2);
+    native.disk = native.writes[0] ?? null;
+    await announceWrite("other-window");
+    expect(ledger.getUsageLedger().sessions.ours?.totalTokens).toBe(10);
+  });
+
+  it("does not let a late read roll back an already adopted external update", async () => {
+    const ledger = await hydratedLedger();
+    const finish = await delayExternalRead();
+    native.disk = JSON.stringify(otherWindowLedger(200));
+    await announceWrite("other-window");
+    finish(JSON.stringify(otherWindowLedger(100)));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ledger.getUsageLedger().sessions.theirs?.totalTokens).toBe(200);
+    expect(native.writes).toHaveLength(0);
+  });
+
+  it("accepts a valid earlier read if the newer external read fails", async () => {
+    const ledger = await hydratedLedger();
+    const finish = await delayExternalRead();
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { readFlockDocument } = await import("@/shared/api/flockStore");
+    vi.mocked(readFlockDocument).mockRejectedValueOnce(
+      new Error("read failed"),
+    );
+    await announceWrite("other-window");
+    finish(JSON.stringify(otherWindowLedger()));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warning).toHaveBeenCalledOnce();
+    expect(ledger.getUsageLedger().sessions.theirs?.totalTokens).toBe(99);
+    expect(native.writes).toHaveLength(0);
+  });
+
+  it("stops saving when overlapping windows agree in different session order", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
+    const first = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    first(JSON.stringify(otherWindowLedger()));
+    await vi.advanceTimersByTimeAsync(0);
+
+    // Each window merges the other window's sessions first.
+    const merged = ledger.getUsageLedger();
+    const second = await delayExternalRead();
+    await vi.advanceTimersByTimeAsync(1_000);
+    native.disk = JSON.stringify({
+      ...merged,
+      sessions: Object.fromEntries(Object.entries(merged.sessions).reverse()),
+    });
+    second(native.disk);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(native.writes).toHaveLength(2);
+    expect(ledger.getUsageLedger()).toEqual(merged);
+  });
+
+  it("keeps the adopted ledger when two equivalent reads outlive a merge", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
+    const first = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    first(JSON.stringify(otherWindowLedger()));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const second = await delayExternalRead();
+    const third = await delayExternalRead();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const merged = native.writes[1];
+    second(merged);
+    await vi.advanceTimersByTimeAsync(0);
+    third(merged);
+    await vi.advanceTimersByTimeAsync(0);
+    // Closing the window flushes even if the debounce hasn't fired.
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.disk).toBe(merged);
+    expect(native.writes).toHaveLength(2);
+    expect(ledger.getUsageLedger().sessions.ours?.totalTokens).toBe(10);
+    expect(ledger.getUsageLedger().sessions.theirs?.totalTokens).toBe(99);
+  });
+
+  it("repairs an overlapping write that missed a local session", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("theirs", { mode: "add", totalTokens: 99 });
+    const older = JSON.stringify(ledger.getUsageLedger());
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
+    const finish = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+
+    native.disk = older;
+    finish(older);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const saved = JSON.parse(native.disk ?? "{}") as UsageLedger;
+    expect(saved.sessions.ours?.totalTokens).toBe(10);
+    expect(saved.sessions.theirs?.totalTokens).toBe(99);
+  });
+
+  it("does not keep replying to a merge with a tied session", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("ours", {
+      mode: "add",
+      totalTokens: 10,
+      costUsd: 0.5,
+    });
+    const local = ledger.getUsageLedger();
+    const other = JSON.stringify({
+      ...local,
+      sessions: { ours: { ...local.sessions.ours, costUsd: 0.25 } },
+    });
+    const first = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    first(other);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ledger.getUsageLedger().sessions.ours?.costUsd).toBe(0.5);
+
+    // Both windows resolved the same activity tie in favour of their own row.
+    const second = await delayExternalRead();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(native.writes).toHaveLength(2);
+    native.disk = other;
+    second(other);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(native.writes).toHaveLength(2);
+  });
+
+  it("protects a new local change added to a pending merge", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
+    const first = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    first(JSON.stringify(otherWindowLedger()));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const earlier = JSON.stringify(ledger.getUsageLedger());
+    const second = await delayExternalRead();
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 5 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    native.disk = earlier;
+    second(earlier);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const saved = JSON.parse(native.disk ?? "{}") as UsageLedger;
+    expect(saved.sessions.ours?.totalTokens).toBe(15);
+    expect(saved.sessions.theirs?.totalTokens).toBe(99);
+  });
+
+  it("keeps both sessions when a stale read outlives the merge write", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
+    const older = JSON.stringify(otherWindowLedger());
+    const first = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    first(older);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const second = await delayExternalRead();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(native.writes).toHaveLength(2);
+    native.disk = older;
+    second(older);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ledger.getUsageLedger().sessions.ours?.totalTokens).toBe(10);
+    const saved = JSON.parse(native.disk ?? "{}") as UsageLedger;
+    expect(saved.sessions.ours?.totalTokens).toBe(10);
+    expect(saved.sessions.theirs?.totalTokens).toBe(99);
+  });
+
+  it("merges a local save that overtakes a pending external read", async () => {
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("ours", {
+      mode: "add",
+      totalTokens: 10,
+      costUsd: 0.5,
+    });
+    const finish = await delayExternalRead();
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    await announceWrite();
+    finish(JSON.stringify(otherWindowLedger()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ledger.getUsageLedger().sessions.ours?.costUsd).toBe(0.5);
+    expect(ledger.getUsageLedger().sessions.theirs?.totalTokens).toBe(99);
+    expect(native.writes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const saved = JSON.parse(native.disk ?? "{}") as UsageLedger;
+    expect(saved.sessions.ours?.costUsd).toBe(0.5);
+    expect(saved.sessions.theirs?.totalTokens).toBe(99);
+  });
+
+  it("keeps an external update while our own native save is in flight", async () => {
+    const ledger = await hydratedLedger();
+    const { writeFlockDocument } = await import("@/shared/api/flockStore");
+    let complete!: () => void;
+    vi.mocked(writeFlockDocument).mockImplementationOnce(
+      (_path, contents, writerId) =>
+        new Promise<void>((resolve) => {
+          complete = () => {
+            native.disk = contents;
+            native.writerId = writerId ?? null;
+            resolve();
+          };
+        }),
+    );
+    ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    native.disk = JSON.stringify(otherWindowLedger());
+    await announceWrite("other-window");
+    complete();
+    await announceWrite();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const saved = JSON.parse(native.disk ?? "{}") as UsageLedger;
+    expect(saved.sessions.ours?.totalTokens).toBe(10);
+    expect(saved.sessions.theirs?.totalTokens).toBe(99);
   });
 
   it("merges another window's write into a pending change and writes it on the debounce", async () => {
@@ -135,7 +383,7 @@ describe("usage ledger change notices on the desktop", () => {
     ledger.recordSessionTokens("ours", { mode: "add", totalTokens: 10 });
 
     native.disk = JSON.stringify(otherWindowLedger());
-    await announceWrite();
+    await announceWrite("other-window");
 
     const merged = ledger.getUsageLedger();
     expect(merged.sessions.theirs?.totalTokens).toBe(99);

@@ -183,6 +183,7 @@ pub async fn write_flock_document(
     state: State<'_, FlockRootState>,
     path: String,
     mut contents: String,
+    writer_id: Option<String>,
 ) -> Result<(), String> {
     let target = resolve_document_path(&state.root, &path)?;
     if matches!(
@@ -205,7 +206,10 @@ pub async fn write_flock_document(
     tokio::task::spawn_blocking(move || write_document_at(&target, &contents))
         .await
         .map_err(|error| format!("Cannot write '{path}': {error}"))??;
-    let _ = app.emit("flock-document-changed", path);
+    let _ = app.emit(
+        "flock-document-changed",
+        serde_json::json!({ "path": path, "writerId": writer_id }),
+    );
     Ok(())
 }
 

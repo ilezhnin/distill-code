@@ -20,6 +20,7 @@
  */
 
 import {
+  type FlockDocumentChange,
   isDesktopRuntime,
   readFlockDocument,
   writeFlockDocument,
@@ -47,12 +48,7 @@ export interface FlockDocumentOptions<T> {
    * the console.
    */
   onWriteError?: (error: unknown) => void;
-  /**
-   * Remember this instance's recent writes, so that
-   * {@link FlockDocument.readExternal} can tell its own write coming back
-   * from another window's. Off by default, since it keeps the text of those
-   * writes alive; only a document that re-reads on change notices needs it.
-   */
+  /** Tag writes so change listeners can skip this instance's own notices. */
   recognizeOwnWrites?: boolean;
 }
 
@@ -63,16 +59,8 @@ export interface FlockDocument<T> {
    * read, so the caller never mistakes it for an empty one.
    */
   read: () => Promise<T | null>;
-  /**
-   * Reads the document after a change notice, or resolves `undefined` when the
-   * stored text is exactly what this instance itself wrote lately.
-   *
-   * The native store announces every write to every window, the writer
-   * included, so a store that re-reads on that notice would otherwise parse
-   * its own write back — for the usage ledger, half a megabyte, and often
-   * enough to queue yet another write.
-   */
-  readExternal: () => Promise<T | null | undefined>;
+  /** Check the notice before reading the document back across IPC. */
+  isExternalChange: (change: FlockDocumentChange) => boolean;
   /** Queues a write. Returns immediately. */
   write: (value: T) => void;
   /** Flushes a queued write — for tests, and for shutdown. */
@@ -108,13 +96,6 @@ export async function flushFlockDocuments(): Promise<void> {
 export function openFlockDocumentCountForTests(): number {
   return openDocuments.size;
 }
-
-/**
- * Most own writes an instance remembers while their change notices are on the
- * way. A notice is normally matched before the next write is made, so this
- * only bounds a burst of writes, or a window whose notices never arrive.
- */
-const MAX_REMEMBERED_OWN_WRITES = 4;
 
 function installCloseFlush(): void {
   if (closeFlushInstalled || typeof window === "undefined") return;
@@ -160,28 +141,15 @@ export function flockDocument<T>(
   let pending: unknown = null;
   let inFlight: Promise<void> = Promise.resolve();
   let revision = 0;
-  /**
-   * The text of this instance's writes whose change notice may still be on
-   * the way, oldest first; only kept with `recognizeOwnWrites`.
-   *
-   * Notices arrive in write order, so a read that comes back with one of these
-   * drops the older ones. It keeps the one it matched: the read after the next
-   * notice can return that same text, when the next write has not landed yet.
-   */
-  let ownWrites: string[] = [];
-
-  const rememberOwnWrite = (contents: string): void => {
-    if (!options.recognizeOwnWrites) return;
-    ownWrites.push(contents);
-    if (ownWrites.length > MAX_REMEMBERED_OWN_WRITES) ownWrites.shift();
-  };
-
-  const isOwnWrite = (raw: string): boolean => {
-    const index = ownWrites.lastIndexOf(raw);
-    if (index < 0) return false;
-    ownWrites = ownWrites.slice(index);
-    return true;
-  };
+  // A reloaded window must still see a late write from its previous instance.
+  const writerId =
+    options.recognizeOwnWrites && isDesktopRuntime()
+      ? crypto.randomUUID()
+      : null;
+  const writeStored = (contents: string) =>
+    writerId
+      ? writeFlockDocument(options.path, contents, writerId)
+      : writeFlockDocument(options.path, contents);
 
   const flushNow = (): Promise<void> => {
     if (timer !== null) {
@@ -202,19 +170,10 @@ export function flockDocument<T>(
     // version on disk while memory holds the newer one.
     inFlight = inFlight
       .catch(() => {})
-      .then(() => {
-        const contents = JSON.stringify(payload);
-        // Remembered before the write is handed over: the store announces it
-        // before the invoke returns, so the notice can beat the resolution.
-        rememberOwnWrite(contents);
-        return writeFlockDocument(options.path, contents);
-      })
+      .then(() => writeStored(JSON.stringify(payload)))
       .catch((error: unknown) => {
         // Keep the failed value unless a later write already superseded it.
         if (revision === writingRevision) pending = payload;
-        ownWrites = ownWrites.filter(
-          (text) => text !== JSON.stringify(payload),
-        );
         console.error(`Failed to write ${options.path}:`, error);
         try {
           options.onWriteError?.(error);
@@ -254,10 +213,7 @@ export function flockDocument<T>(
     if (legacy === null) return null;
     const migrated = options.parse(legacy);
     try {
-      await writeFlockDocument(
-        options.path,
-        JSON.stringify(options.serialize(migrated)),
-      );
+      await writeStored(JSON.stringify(options.serialize(migrated)));
       window.localStorage.removeItem(options.legacyStorageKey);
     } catch (error) {
       // Keep the browser copy if the move failed; losing it would lose the
@@ -277,12 +233,9 @@ export function flockDocument<T>(
       return settleStored(await readFlockDocument(options.path));
     },
 
-    readExternal: async () => {
-      if (!isDesktopRuntime()) return readLegacyValue();
-      const raw = await readFlockDocument(options.path);
-      if (raw !== null && isOwnWrite(raw)) return undefined;
-      return settleStored(raw);
-    },
+    isExternalChange: (change) =>
+      change.path === options.path &&
+      (writerId === null || change.writerId !== writerId),
 
     write: (value) => {
       revision += 1;
