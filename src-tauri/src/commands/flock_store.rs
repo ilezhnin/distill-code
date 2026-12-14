@@ -221,13 +221,34 @@ fn write_document_at(target: &Path, contents: &str) -> Result<(), String> {
     let temporary = target.with_extension(format!("json.{}.tmp", uuid::Uuid::new_v4()));
     write_file_synced(&temporary, contents.as_bytes())
         .map_err(|error| format!("Cannot write '{}': {error}", temporary.display()))?;
-    match fs::rename(&temporary, target) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = fs::remove_file(&temporary);
-            Err(format!("Cannot replace '{}': {error}", target.display()))
+    retry_document_rename(|| fs::rename(&temporary, target)).map_err(|error| {
+        let message = format!("Cannot replace '{}': {error}", target.display());
+        match fs::remove_file(&temporary) {
+            Ok(()) => message,
+            Err(cleanup) => format!(
+                "{message}. Cannot remove '{}': {cleanup}",
+                temporary.display()
+            ),
+        }
+    })
+}
+
+// A Windows reader can briefly deny renaming the newly synced file. Both
+// callers run on the blocking pool. Keep the settings lock across the rename
+// and limit the total backoff to 150 ms.
+fn retry_document_rename(mut rename: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    #[cfg(windows)]
+    for delay_ms in [10, 20, 40, 80] {
+        use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+        match rename() {
+            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            result => return result,
         }
     }
+    rename()
 }
 
 /// Writes `bytes` to `path` and flushes them to disk before returning.
@@ -323,6 +344,58 @@ mod tests {
             read_document_capped(&target).unwrap().as_deref(),
             Some("{\"a\":1}")
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn replaces_the_synced_file_after_a_brief_windows_sharing_violation() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+        let dir = temp();
+        let target = dir.path().join("settings.json");
+        let staged = dir.path().join("settings.json.tmp");
+        fs::write(&target, "old").unwrap();
+        write_file_synced(&staged, b"new").unwrap();
+        let mut reader = Some(
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&staged)
+                .unwrap(),
+        );
+        retry_document_rename(|| {
+            let result = fs::rename(&staged, &target);
+            if let Some(handle) = reader.take() {
+                assert_eq!(
+                    result.as_ref().unwrap_err().raw_os_error(),
+                    Some(ERROR_SHARING_VIOLATION as i32)
+                );
+                assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+                drop(handle);
+            }
+            result
+        })
+        .unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        assert!(!staged.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_sharing_violations_get_bounded_rename_retries() {
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+
+        for (code, expected) in [(ERROR_ACCESS_DENIED, 1), (ERROR_SHARING_VIOLATION, 5)] {
+            let mut attempts = 0;
+            let error = retry_document_rename(|| {
+                attempts += 1;
+                Err(std::io::Error::from_raw_os_error(code as i32))
+            })
+            .unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(code as i32));
+            assert_eq!(attempts, expected);
+        }
     }
 
     /// A forced root is used but never recorded; an unforced one is, so the
