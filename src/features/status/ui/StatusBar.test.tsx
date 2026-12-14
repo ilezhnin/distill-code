@@ -94,16 +94,25 @@ it("shows Antigravity's connection without inventing usage for its CLI account",
   // The real hook supplies a new map after a fresh doctor report.
   useProviderRateLimitsStore.setState({ snapshot: null });
   rerender(<StatusBar />);
-  expect(screen.getByText("Sign in")).toBeVisible();
+  expect(screen.queryByText("Sign in")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Configure usage tracking" }),
+  ).toBeVisible();
 });
 
-it("offers sign-in for a provider that signed in before and signed out", () => {
-  recordReadyProviders(new Set(["grok-acp"]), 1);
-  recordReadyProviders(new Set(), 2);
-  readiness.set("grok-acp", "not_ready");
+it("hides signed-out providers in both the bar and the usage menu", async () => {
+  recordReadyProviders(new Set(["kimi-acp", "zai-acp", "codex-acp"]), 1);
+  recordReadyProviders(new Set(["codex-acp"]), 2);
+  readiness.set("kimi-acp", "not_ready");
+  readiness.set("zai-acp", "not_ready");
+  readiness.set("codex-acp", "ready");
   render(<StatusBar />);
-  expect(screen.getByRole("button", { name: "Usage" })).toBeInTheDocument();
-  expect(screen.getByText("Sign in")).toBeInTheDocument();
+  expect(screen.queryByText("Sign in")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Usage" }));
+  const menu = screen.getByRole("menu");
+  expect(menu).toHaveTextContent("Codex");
+  expect(menu).not.toHaveTextContent("Kimi Code");
+  expect(menu).not.toHaveTextContent("Z.ai");
 });
 
 it("shows the Gemini subscription windows only while Antigravity is installed and signed in", () => {

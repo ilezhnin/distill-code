@@ -36,7 +36,7 @@ describe("catalog provider participation", () => {
       new Map([[future.id, "not_ready"]]),
     );
     expect(getProviderUsageStatusKind(signedOut)).toBe("sign-in");
-    expect(isListedUsageProvider(signedOut, "not_ready", true)).toBe(true);
+    expect(isListedUsageProvider(signedOut, "not_ready", true)).toBe(false);
     const [missing] = buildProviderStatuses(
       [future],
       [],

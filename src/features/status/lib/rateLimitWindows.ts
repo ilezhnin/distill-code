@@ -40,10 +40,7 @@ export function isProviderVisible(provider: ProviderRateLimits): boolean {
  * Status-bar listing. Usage-only visibility hides a connected harness whose
  * quota fetch has not landed yet (idle) or whose auth files usage cannot
  * read (unavailable), so readiness keeps that row instead of the empty
- * "Connect your accounts" CTA. An installed harness that is not signed in is
- * listed with Sign in only when a sign-in completed before: an abandoned
- * setup that only installed the CLI, or saved an account and never finished
- * signing in, is not an account to restore.
+ * "Connect your accounts" CTA. A past sign-in never overrides a sign-out.
  */
 export function isListedUsageProvider(
   provider: ProviderRateLimits,
@@ -54,7 +51,7 @@ export function isListedUsageProvider(
   // A usage bar lists usage: a provider whose adapter reports none (its
   // CLI keeps the sign-in and the limits) has no row here, whatever the
   // host's status read for it returned.
-  if (!reportsUsage) return false;
+  if (!reportsUsage || readiness === "not_ready") return false;
   // A CLI account is listed even when it has never signed in. In the
   // absence of a readiness or usage result it cannot establish a connection.
   if (
@@ -70,7 +67,6 @@ export function isListedUsageProvider(
       provider.accountId != null || hasUsageData(provider) || signedInBefore
     );
   }
-  if (readiness === "not_ready") return signedInBefore;
   return isProviderVisible(provider);
 }
 
