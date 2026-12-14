@@ -858,6 +858,10 @@ async fn run_warnings_do_not_mask_actionable_errors_or_change_attempt_history() 
 }
 #[tokio::test]
 async fn catalog_seed_sets_insert_new_vendors_once() {
+    fn ids(entries: impl IntoIterator<Item = CatalogEntry>) -> std::collections::BTreeSet<String> {
+        entries.into_iter().map(|entry| entry.id).collect()
+    }
+
     let directory = crate::test_support::TempRoot::new();
     // A catalog seeded before seed sets were recorded, whose user then
     // deleted one Anthropic seed.
@@ -893,44 +897,31 @@ async fn catalog_seed_sets_insert_new_vendors_once() {
     }
     let store = Store::open(directory.path()).await.unwrap();
     directory.register(&store.pool);
-    let entries = store.catalog_entries().await.unwrap();
-    assert!(!entries.iter().any(|e| e.id == "seed-anthropic-fable-5-1"));
-    // Four kept Anthropic rows, fourteen vendor rows, two estimates, the
-    // two Sonnet rows of the dated context correction and its three
-    // other context rows, Kimi K3.1 Pro and Highspeed, and the 11-01
-    // window rows: eight OpenAI rows at the served window, six at the
-    // raised one and four Grok rows, Fable 5.2, and the twenty-four rows
-    // of the 11-23 check.
-    assert_eq!(entries.len(), 4 + 14 + 2 + 2 + 3 + 2 + 18 + 1 + 24);
-    assert!(entries
-        .iter()
-        .any(|e| e.id == "seed-moonshot-k3.1-pro-2026-10-23"));
-    assert!(entries
-        .iter()
-        .any(|e| e.id == "seed-moonshot-k3.1-pro-highspeed-2026-10-23"));
-    assert!(entries
-        .iter()
-        .any(|e| e.id == "seed-anthropic-sonnet-5-2026-10-22"));
-    assert!(entries.iter().any(|e| e.id == "seed-moonshot-k3"));
-    assert!(entries
-        .iter()
-        .any(|e| e.id == "seed-estimate-kimi-k2-8-preview"));
+    let all = ids(crate::services::benchmarks::model_catalog::seed_sets()
+        .into_iter()
+        .flat_map(|(_, entries)| entries));
+    let mut expected = all.clone();
+    assert!(expected.remove("seed-anthropic-fable-5-1"));
+    let entries = ids(store.catalog_entries().await.unwrap());
+    assert_eq!(entries, expected);
+    assert!(entries.contains("seed-moonshot-k3.1-pro-2026-10-23"));
+    assert!(entries.contains("seed-moonshot-k3.1-pro-highspeed-2026-10-23"));
+    assert!(entries.contains("seed-anthropic-sonnet-5-2026-10-22"));
+    assert!(entries.contains("seed-moonshot-k3"));
+    assert!(entries.contains("seed-estimate-kimi-k2-8-preview"));
+    assert!(entries.contains("seed-openai-gpt-6-3-astra-raised-2026-12-11"));
     // A vendor seed the user deletes stays deleted.
     store
         .delete_catalog_entry("seed-xai-grok-4-5")
         .await
         .unwrap();
-    let again = store.catalog_entries().await.unwrap();
-    assert_eq!(again.len(), 69);
-    assert!(!again.iter().any(|e| e.id == "seed-xai-grok-4-5"));
+    assert!(expected.remove("seed-xai-grok-4-5"));
+    assert_eq!(ids(store.catalog_entries().await.unwrap()), expected);
     // A new catalog gets every set.
     let fresh_directory = crate::test_support::TempRoot::new();
     let fresh = Store::open(fresh_directory.path()).await.unwrap();
     fresh_directory.register(&fresh.pool);
-    assert_eq!(
-        fresh.catalog_entries().await.unwrap().len(),
-        5 + 14 + 2 + 2 + 3 + 2 + 18 + 1 + 24
-    );
+    assert_eq!(ids(fresh.catalog_entries().await.unwrap()), all);
     directory.close().await;
     fresh_directory.close().await;
 }
