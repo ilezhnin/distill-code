@@ -5,6 +5,7 @@ import type {
 } from "@/features/providers/api/providerAccounts";
 import { useProviderAccountsStore } from "@/features/providers/stores/providerAccountsStore";
 import type { ProviderRateLimits } from "../lib/rateLimitTypes";
+import { useLimitHistory } from "./limitHistoryStore";
 
 const startMonitor = vi.hoisted(() => vi.fn());
 vi.mock("@/features/providers/stores/providerAccountsStore", async (load) => ({
@@ -144,6 +145,34 @@ describe("the status-bar view of the account model", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("records non-default accounts without another refresh and excludes stale data", async () => {
+    const now = Date.now();
+    const fresh = status("two", { lastUpdatedAt: now });
+    fresh.limits[0].resetsAt = now + 60000;
+    useProviderAccountsStore.setState({
+      accounts: [account("one", "codex-acp"), account("two", "codex-acp")],
+      defaults: { "codex-acp": "one" },
+      statuses: {
+        one: { ...fresh, accountId: "one", stale: true },
+        two: fresh,
+      },
+    });
+    const refresh = vi.spyOn(useProviderAccountsStore.getState(), "refresh");
+    const stop = startProviderRateLimitPolling();
+    try {
+      await vi.waitFor(() =>
+        expect(
+          Object.values(useLimitHistory.getState().history).map(
+            (ps) => ps[0].samples,
+          ),
+        ).toEqual([[[now, 12]]]),
+      );
+      expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
   });
 
   it("lists every provider's default account from one model and starts the account monitor", () => {

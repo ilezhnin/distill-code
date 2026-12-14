@@ -176,6 +176,7 @@ export function UsageRosterPanel({
   onRefresh,
   onSignIn,
   onUsageDetails,
+  onMonitor,
   onManageAccounts,
 }: {
   providers: ProviderRateLimits[];
@@ -186,6 +187,7 @@ export function UsageRosterPanel({
   onRefresh: () => void;
   onSignIn: (providerId: AgentPlatformId) => void;
   onUsageDetails: () => void;
+  onMonitor: (account: string) => void;
   onManageAccounts: () => void;
 }) {
   const { t } = useTranslation("status");
@@ -254,6 +256,15 @@ export function UsageRosterPanel({
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="p-0" sideOffset={6}>
               <ProviderDetailsPanel provider={provider} now={now} />
+              {provider.accountId && getUsageSections(provider).length > 0 && (
+                <DropdownMenuItem
+                  onSelect={() => onMonitor(provider.accountId ?? "")}
+                  className="justify-between px-3.5 py-2.5 text-[13px]"
+                >
+                  {t("pace.title")}
+                  <ChevronRight className="size-3.5 text-muted-foreground" />
+                </DropdownMenuItem>
+              )}
               {provider.accountLabel ? (
                 <>
                   <DropdownMenuSeparator />
@@ -290,6 +301,17 @@ export function UsageRosterPanel({
         );
       })}
       <DropdownMenuSeparator />
+      <DropdownMenuItem
+        onSelect={() =>
+          onMonitor(
+            sorted.find((p) => getUsageSections(p).length)?.accountId ?? "",
+          )
+        }
+        className="w-full cursor-pointer justify-between rounded-none px-3.5 py-2.5 text-[13px]"
+      >
+        {t("pace.title")}
+        <ChevronRight className="size-3.5 text-muted-foreground" />
+      </DropdownMenuItem>
       <DropdownMenuItem
         onSelect={onUsageDetails}
         className="w-full cursor-pointer justify-between rounded-none px-3.5 py-2.5 text-[13px]"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { useAgentProviderStatus } from "@/features/providers/hooks/useAgentProviderStatus";
@@ -26,6 +26,10 @@ import { ProviderSegment } from "./ProviderSegment";
 import { StatusBarUsageEmptyCta } from "./StatusBarUsageEmptyCta";
 import { UsageRosterPanel } from "./UsageRosterPanel";
 
+const LimitMonitor = lazy(() =>
+  import("./LimitMonitor").then((m) => ({ default: m.LimitMonitor })),
+);
+
 export function StatusBar() {
   const { t } = useTranslation("status");
   const { agentReadiness } = useAgentProviderStatus();
@@ -49,6 +53,7 @@ export function StatusBar() {
     (state) => state.dismissEmptyCta,
   );
   const [now, setNow] = useState(() => Date.now());
+  const [monitor, setMonitor] = useState<string | null>(null);
 
   useEffect(() => startProviderRateLimitPolling(), []);
   const providers = useMemo(
@@ -140,12 +145,25 @@ export function StatusBar() {
                 )
               }
               onUsageDetails={openUsageDetails}
+              onMonitor={(account) => {
+                setNow(Date.now());
+                setMonitor(account);
+              }}
               onManageAccounts={openProviderAccounts}
             />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
 
+      {monitor !== null && (
+        <Suspense fallback={null}>
+          <LimitMonitor
+            initialAccount={monitor}
+            now={now}
+            onClose={() => setMonitor(null)}
+          />
+        </Suspense>
+      )}
       <button
         type="button"
         onClick={() => void refresh()}

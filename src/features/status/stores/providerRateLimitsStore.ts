@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { recordLimitHistory } from "./limitHistoryStore";
 import {
   startProviderAccountsMonitor,
   useProviderAccountsStore,
@@ -199,6 +200,7 @@ export const useProviderRateLimitsStore = create<ProviderRateLimitsState>(
 export function startProviderRateLimitPolling(): () => void {
   removeAccountListener?.();
   const syncAccounts = () => {
+    recordLimitHistory();
     useProviderRateLimitsStore.setState((state) =>
       composeUsage(state.snapshot),
     );

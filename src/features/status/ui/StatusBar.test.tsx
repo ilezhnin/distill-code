@@ -220,3 +220,68 @@ it("keeps refresh for existing providers without offering bulk setup", async () 
   expect(refresh).toHaveBeenCalledOnce();
   expect(start).not.toHaveBeenCalled();
 });
+
+it("opens the local limit chart from Usage without refreshing the account", async () => {
+  const providerId = "claude-acp";
+  readiness.set(providerId, "ready");
+  recordReadyProviders(new Set([providerId]), 1);
+  const now = Date.now();
+  useProviderAccountsStore.setState({
+    accounts: [
+      {
+        id: "primary",
+        providerId,
+        label: "Team",
+        authMethod: "oauth",
+        autoSwitch: false,
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    defaults: { [providerId]: "primary" },
+    statuses: {
+      primary: {
+        accountId: "primary",
+        providerId,
+        state: "ready",
+        subscription: null,
+        accountLabel: null,
+        credits: null,
+        resetTokens: null,
+        lastUpdatedAt: now,
+        lastAttemptAt: now,
+        stale: false,
+        error: null,
+        limits: [
+          {
+            id: "weekly",
+            label: "Weekly",
+            usedPercent: 83,
+            remaining: 17,
+            resetsAt: now + 86400000,
+            windowMinutes: 10080,
+            modelId: null,
+          },
+        ],
+      },
+    },
+  });
+  const refresh = vi.spyOn(useProviderAccountsStore.getState(), "refresh");
+  render(<StatusBar />);
+  await userEvent.click(screen.getByRole("button", { name: "Usage" }));
+  await userEvent.click(
+    screen.getByRole("menuitem", { name: "Limit usage & forecast" }),
+  );
+  const modal = await screen.findByRole(
+    "dialog",
+    { name: "Limit usage & forecast" },
+    { timeout: 5000 },
+  );
+  expect(modal).toHaveTextContent("Weekly");
+  expect(modal).toHaveTextContent("83%");
+  expect(modal).toHaveTextContent("Forecast needs fresh readings");
+  expect(refresh).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
