@@ -33,8 +33,58 @@ fn profile(root: &Path) -> PathBuf {
     root.join("provider-accounts").join(ACCOUNT_ID)
 }
 
-/// Never fall back to the desktop's shared Google sign-in or OS keyring.
+/// Only the chat bridge runs tools. Login, usage and credential renewal do
+/// not require the monitor sidecar or change the provider's hook file.
 pub(super) fn scope(root: &Path, env: &mut SpawnEnv) -> Result<(), String> {
+    account_scope(root, env)?;
+    #[cfg(all(windows, feature = "flockctl"))]
+    {
+        let monitor = super::harness_env::monitor_bin()
+            .filter(|path| path.is_absolute() && path.is_file())
+            .ok_or("Flock cannot protect Antigravity command output. Reinstall the missing Flock monitor.")?;
+        protect_command_output(root, env, &monitor)?;
+    }
+    Ok(())
+}
+
+#[cfg(all(windows, feature = "flockctl"))]
+fn protect_command_output(root: &Path, env: &mut SpawnEnv, monitor: &Path) -> Result<(), String> {
+    const NAME: &str = "flock-command-output";
+    let path = profile(root).join(".gemini/config/hooks.json");
+    flock_root::reject_document_links(root, &path)?;
+    let guard = json!({"PreToolUse": [{
+        "matcher": "run_command",
+        "hooks": [{"type": "command", "command": r#""%FLOCK_AGY_MONITOR%" antigravity-hook"#}]
+    }]});
+    let mut hooks: serde_json::Map<String, Value> = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+            "Invalid Antigravity hooks.json in the Flock profile. The file was preserved."
+        })?,
+        Err(error) if error.kind() == ErrorKind::NotFound => Default::default(),
+        Err(error) => return Err(format!("Cannot read Antigravity hooks.json: {error}")),
+    };
+    match hooks.get(NAME) {
+        Some(existing) if existing != &guard => {
+            return Err("An existing Antigravity hook uses the name flock-command-output. Rename it in the Flock profile's hooks.json.".into());
+        }
+        Some(_) => {}
+        None => {
+            fs::create_dir_all(path.parent().expect("profile config directory"))
+                .map_err(|error| format!("Cannot prepare Antigravity hooks: {error}"))?;
+            hooks.insert(NAME.into(), guard);
+            let bytes = serde_json::to_vec_pretty(&hooks).map_err(|error| error.to_string())?;
+            provider_accounts::atomic_write(&path, &bytes)?;
+        }
+    }
+    env.extra_env.push((
+        "FLOCK_AGY_MONITOR".into(),
+        monitor.to_string_lossy().into_owned(),
+    ));
+    Ok(())
+}
+
+/// Never fall back to the desktop's shared Google sign-in or OS keyring.
+fn account_scope(root: &Path, env: &mut SpawnEnv) -> Result<(), String> {
     let home = profile(root);
     flock_root::reject_document_links(root, &home.join(GRANT))?;
     fs::create_dir_all(&home).map_err(|_| "Cannot create the Antigravity account directory")?;
@@ -108,7 +158,7 @@ async fn request(
             remove_env: vec![],
             prepend_dirs: vec![],
         };
-        scope(root, &mut env).map_err(|_| unavailable())?;
+        account_scope(root, &mut env).map_err(|_| unavailable())?;
         let (events, _rx) = mpsc::unbounded_channel();
         let bridge = Bridge::spawn(
             harness::harness(ID).expect("registered Antigravity harness"),
@@ -236,7 +286,7 @@ pub(crate) async fn usage(app: &AppHandle) -> Result<Value, String> {
             prepend_dirs: vec![],
             remove_env: vec![],
         };
-        scope(&root, &mut env)?;
+        account_scope(&root, &mut env)?;
         let spec = harness::harness(ID).expect("registered Antigravity harness");
         let executable = path_env::resolve_executable(
             spec.command,
@@ -311,6 +361,78 @@ mod tests {
         }
     }
 
+    #[cfg(all(windows, feature = "flockctl"))]
+    #[test]
+    fn chat_commands_have_a_scoped_output_guard_and_keep_existing_hooks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let hooks = profile(root).join(".gemini/config/hooks.json");
+        fs::create_dir_all(hooks.parent().unwrap()).unwrap();
+        let existing = json!({"enabled": false, "Stop": []});
+        fs::write(&hooks, json!({"custom": existing}).to_string()).unwrap();
+        let mut env = SpawnEnv {
+            shell_env: HashMap::new(),
+            prepend_dirs: vec![],
+            extra_env: vec![],
+            remove_env: vec![],
+        };
+        account_scope(root, &mut env).unwrap();
+        let monitor = root.join("Flock Tools/flock-monitor.exe");
+        protect_command_output(root, &mut env, &monitor).unwrap();
+        let content = fs::read(&hooks).unwrap();
+        let document: Value = serde_json::from_slice(&content).unwrap();
+        assert_eq!(document["custom"], existing);
+        let guard = &document["flock-command-output"]["PreToolUse"][0];
+        assert_eq!(guard["matcher"], "run_command");
+        assert_eq!(
+            guard["hooks"][0]["command"],
+            r#""%FLOCK_AGY_MONITOR%" antigravity-hook"#
+        );
+        assert!(env
+            .extra_env
+            .iter()
+            .any(|(key, value)| key == "FLOCK_AGY_MONITOR" && Path::new(value).is_absolute()));
+        // A second chat must not replace the document with identical bytes.
+        fs::File::options()
+            .write(true)
+            .open(&hooks)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        protect_command_output(root, &mut env, &monitor).unwrap();
+        assert_eq!(
+            fs::metadata(&hooks).unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH
+        );
+        assert_eq!(fs::read(hooks).unwrap(), content);
+    }
+
+    #[cfg(all(windows, feature = "flockctl"))]
+    #[test]
+    fn new_profile_gets_a_guard_but_unrecognized_hooks_are_preserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let hooks = profile(root).join(".gemini/config/hooks.json");
+        let monitor = root.join("flock-monitor.exe");
+        let mut env = SpawnEnv {
+            shell_env: HashMap::new(),
+            prepend_dirs: vec![],
+            extra_env: vec![],
+            remove_env: vec![],
+        };
+        account_scope(root, &mut env).unwrap();
+        assert!(!hooks.exists());
+        protect_command_output(root, &mut env, &monitor).unwrap();
+        assert!(hooks.is_file());
+        for original in ["{", r#"{"flock-command-output":{"enabled":false}}"#] {
+            fs::write(&hooks, original).unwrap();
+            env.extra_env.clear();
+            assert!(protect_command_output(root, &mut env, &monitor).is_err());
+            assert!(env.extra_env.is_empty());
+            assert_eq!(fs::read_to_string(&hooks).unwrap(), original);
+        }
+    }
+
     #[test]
     fn only_the_private_consumer_profile_counts_as_an_antigravity_sign_in() {
         let dir = tempfile::tempdir().unwrap();
@@ -338,7 +460,7 @@ mod tests {
             extra_env: vec![],
             remove_env: vec![],
         };
-        scope(root, &mut env).unwrap();
+        account_scope(root, &mut env).unwrap();
         for key in ["HOME", "USERPROFILE"] {
             assert!(env
                 .extra_env

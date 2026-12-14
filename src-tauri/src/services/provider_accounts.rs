@@ -611,7 +611,7 @@ fn read_store(root: &Path) -> Result<ProviderAccountsSnapshot, String> {
     Ok(snapshot)
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or("Account file has no parent directory")?;

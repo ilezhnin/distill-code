@@ -1,3 +1,6 @@
+#[cfg(windows)]
+mod antigravity;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use fs2::FileExt;
 use std::env;
@@ -78,6 +81,13 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum MonitorCommand {
+    /// Private PreToolUse handler for the app's Windows Antigravity profile.
+    #[cfg(windows)]
+    #[command(hide = true)]
+    AntigravityHook {
+        #[arg(long)]
+        capture: Option<String>,
+    },
     /// Start a detached line-oriented command monitor.
     Run {
         /// Stable key used to identify and stop this monitor.
@@ -276,6 +286,15 @@ fn main() -> ExitCode {
 fn run_cli() -> Result<(), String> {
     let cli = Cli::parse();
     match cli.command {
+        #[cfg(windows)]
+        MonitorCommand::AntigravityHook { capture } => {
+            if let Some(id) = capture {
+                let code = antigravity::capture(&id).map_err(|e| e.to_string())?;
+                std::process::exit(code);
+            }
+            antigravity::hook();
+            Ok(())
+        }
         MonitorCommand::Run {
             state_key,
             label,

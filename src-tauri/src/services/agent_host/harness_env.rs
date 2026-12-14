@@ -126,13 +126,18 @@ const FLOCKCTL_LOCK_ENV: &[&str] = &["FLOCKCTL_LOCK", "DISTILLCTL_LOCK"];
 const FLOCK_AGENT_SHELL_ENV: &str = "FLOCK_AGENT_SHELL";
 
 #[cfg(feature = "flockctl")]
+pub(super) fn monitor_bin() -> Option<PathBuf> {
+    resolve_cli_bin(FLOCK_MONITOR_BIN_ENV, &binary_name("flock-monitor"))
+}
+
+#[cfg(feature = "flockctl")]
 fn install_flockctl_shims(
     app: &tauri::AppHandle,
     prepend_dirs: &mut Vec<PathBuf>,
     extra_env: &mut Vec<(String, String)>,
 ) {
     let flockctl_bin = resolve_cli_bin(FLOCKCTL_BIN_ENV, &binary_name("flockctl"));
-    let flock_monitor_bin = resolve_cli_bin(FLOCK_MONITOR_BIN_ENV, &binary_name("flock-monitor"));
+    let flock_monitor_bin = monitor_bin();
     let Ok(root) = crate::services::flock_root::app_root(app) else {
         return;
     };
