@@ -259,10 +259,10 @@ function statusFromRuntime(
  * question, and the pass only ever asks about the state it started from.
  */
 function indexWorkersByParent(
-  nodesById: Readonly<Record<string, SessionNode>>,
+  nodes: readonly SessionNode[],
 ): Map<string, SessionNode[]> {
   const byParent = new Map<string, SessionNode[]>();
-  for (const node of Object.values(nodesById)) {
+  for (const node of nodes) {
     if (node.role !== "worker" || !node.parentSessionId) continue;
     const siblings = byParent.get(node.parentSessionId);
     if (siblings) siblings.push(node);
@@ -427,14 +427,22 @@ function syncOwnedWaveChild(node: SessionNode): void {
     .finally(() => ownedSyncInFlight.delete(key));
 }
 
-function syncChildStatuses(): void {
+// A token in a different chat cannot change a settled worker's report. Keep
+// all other work in order, including native receipt reads and timed retries.
+let unrelatedMessagePass: {
+  inputs: readonly object[];
+  nodes: SessionNode[];
+  workersByParent: Map<string, SessionNode[]>;
+} | null = null;
+
+function syncChildStatuses(unrelatedMessages = false): void {
   if (syncing) {
     syncRequestedWhileRunning = true;
     return;
   }
   syncing = true;
   try {
-    runSyncPass();
+    runSyncPass(unrelatedMessages);
     if (syncRequestedWhileRunning) {
       syncRequestedWhileRunning = false;
       runSyncPass();
@@ -445,16 +453,37 @@ function syncChildStatuses(): void {
   }
 }
 
-function runSyncPass(): void {
+function runSyncPass(unrelatedMessages = false): void {
   const graph = useConductorGraphStore.getState();
   const chat = useChatStore.getState();
-  const workersByParent = indexWorkersByParent(graph.nodesById);
-  for (const node of Object.values(graph.nodesById)) {
+  // A single write can change several slices before their listeners fire.
+  const inputs = [
+    graph,
+    useChatSessionStore.getState().sessions,
+    chat.sessionStateById,
+    chat.queuedMessageBySession,
+    chat.loadingSessionIds,
+    useBackgroundTasksStore.getState().bySession,
+    useMonitorJobStore.getState().liveOwnerIds,
+  ];
+  const previous =
+    unrelatedMessages &&
+    unrelatedMessagePass?.inputs.every((input, i) => input === inputs[i])
+      ? unrelatedMessagePass
+      : null;
+  unrelatedMessagePass = null;
+  const nodes = previous?.nodes ?? Object.values(graph.nodesById);
+  const workersByParent =
+    previous?.workersByParent ?? indexWorkersByParent(nodes);
+  const revisit: SessionNode[] = [];
+  for (const node of nodes) {
     if (isBenchmarkSession(node.sessionId)) {
+      revisit.push(node);
       syncOwnedWaveChild(node);
       continue;
     }
     if (node.role !== "orchestrator" && node.role !== "worker") continue;
+    if (node.role === "orchestrator") revisit.push(node);
     const hasWorkers =
       node.role === "orchestrator" &&
       (workersByParent.get(node.sessionId)?.length ?? 0) > 0;
@@ -479,6 +508,19 @@ function runSyncPass(): void {
           sessionBackgroundWorkLive(node.sessionId, runtime?.activeRunId)));
     const turnRunning = Boolean(runtime && isSessionRunning(runtime.chatState));
     const nudgeOut = reportNudgeOut(node.sessionId, turnRunning);
+    if (node.role === "worker") {
+      const report = node.runId && graph.reportsByRunId[node.runId];
+      if (
+        isWorkingStatus(node.status) ||
+        heldOpen ||
+        nudgeOut ||
+        !report ||
+        (report.synthesized && report.status !== node.status) ||
+        // The native receipt can arrive before the session's ownership row.
+        node.runId?.startsWith("owned-task:")
+      )
+        revisit.push(node);
+    }
     // A chat that has run and holds a message in its queue has not
     // ended: that message is sent next. It is how a turn its account's
     // limit cut off goes on (`limitContinuation.ts`), and nothing is
@@ -607,7 +649,7 @@ function runSyncPass(): void {
     }
     graph.attachReport(next);
   }
-  for (const node of Object.values(graph.nodesById)) {
+  for (const node of nodes) {
     if (node.role !== "orchestrator") continue;
     const nextStatus = deriveOrchestratorStatus(node, workersByParent);
     if (nextStatus !== node.status) {
@@ -623,6 +665,8 @@ function runSyncPass(): void {
   publishTerminalGroupDigests(
     (parentSessionId) => workersByParent.get(parentSessionId) ?? [],
   );
+  if (!syncRequestedWhileRunning && chat === useChatStore.getState())
+    unrelatedMessagePass = { inputs, nodes: revisit, workersByParent };
 }
 
 function remapPromotedSessions(): void {
@@ -766,7 +810,22 @@ export function useConductorGraphSync(): void {
     );
     const unsubMessages = useChatStore.subscribe(
       (state) => state.messagesBySession,
-      onStateChanged,
+      (messages, before) => {
+        reconcileStaleStatusesOnce();
+        const state = useChatStore.getState();
+        const nodes = useConductorGraphStore.getState().nodesById;
+        const ids = Object.keys(messages);
+        syncChildStatuses(
+          ids.length === Object.keys(before).length &&
+            ids.every(
+              (id) =>
+                messages[id] === before[id] ||
+                (!nodes[id] &&
+                  state.sessionStateById[id]?.streamingMessageId &&
+                  messages[id].length === before[id]?.length),
+            ),
+        );
+      },
     );
     const unsubRuntimes = useChatStore.subscribe(
       (state) => state.sessionStateById,
@@ -787,6 +846,7 @@ export function useConductorGraphSync(): void {
     );
     const unsubSessions = useChatSessionStore.subscribe((state, previous) => {
       if (state.sessions !== previous.sessions) {
+        unrelatedMessagePass = null;
         remapPromotedSessions();
       }
       if (state.hasHydratedSessions && !previous.hasHydratedSessions) {
@@ -807,6 +867,7 @@ export function useConductorGraphSync(): void {
     const unsubSettled = onBackgroundWorkSettled(onStateChanged);
 
     return () => {
+      unrelatedMessagePass = null;
       clearInterval(ownedStatusTimer);
       unsubGraphNodes();
       unsubGraphReports();

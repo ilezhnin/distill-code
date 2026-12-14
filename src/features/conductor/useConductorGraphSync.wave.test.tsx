@@ -168,6 +168,73 @@ describe("useConductorGraphSync wave bridge", () => {
     expect(waveStore.getWaveEngineState().waves).toHaveLength(0);
   });
 
+  it("reads an awaited goal reply even before the conductor node is restored", async () => {
+    const {
+      useConductorGraphSync,
+      useConductorGraphStore,
+      useChatStore,
+      useChatSessionStore,
+      waveStore,
+    } = await loadModules();
+    const { goalTurnMarker } = await import("./waveLifecycle");
+    const { resetWaveRunnerForTests } = await import("./waveRunner");
+    useChatSessionStore.setState({ hasHydratedSessions: true });
+    useConductorGraphStore.setState({ nodesById: {}, reportsByRunId: {} });
+    useChatStore.setState({
+      hasHydratedMessageQueues: true,
+      messagesBySession: {
+        [CONDUCTOR_ID]: [
+          {
+            id: "goal",
+            role: "user",
+            created: 1,
+            content: [{ type: "text", text: goalTurnMarker(CONDUCTOR_ID, 1) }],
+          },
+          {
+            ...assistant("answer", ""),
+            metadata: { completionStatus: "inProgress" },
+          },
+        ],
+      },
+      sessionStateById: {},
+    });
+    useChatStore.getState().setStreamingMessageId(CONDUCTOR_ID, "answer");
+    waveStore.setWaveEngineState({
+      ...waveStore.emptyWaveEngineState(),
+      roadmaps: {
+        [CONDUCTOR_ID]: {
+          conductorSessionId: CONDUCTOR_ID,
+          goal: "Finish the checks",
+          stages: [],
+          status: "in-progress",
+          updatedAt: 1,
+          sourceMessageId: "roadmap",
+          sourceCreatedAt: 1,
+          continueTurns: 1,
+          continueTurn: { attempt: 1, phase: "awaiting", startedAt: 1 },
+        },
+      },
+    });
+    const { unmount } = renderHook(() => useConductorGraphSync());
+    const status = () =>
+      waveStore.getWaveEngineState().roadmaps[CONDUCTOR_ID].status;
+    expect(status()).toBe("in-progress");
+    act(() => {
+      useChatStore
+        .getState()
+        .updateMessage(
+          CONDUCTOR_ID,
+          "answer",
+          () => assistant("answer", "Waiting for input."),
+          { fromHistory: true },
+        );
+    });
+    expect(status()).toBe("paused");
+    expect(deliverEnvelope).not.toHaveBeenCalled();
+    unmount();
+    resetWaveRunnerForTests();
+  });
+
   it("runs a whole wave and delivers one digest envelope for it", async () => {
     const modules = await loadModules();
     const {
