@@ -36,6 +36,7 @@ const CLOSE_SESSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 const OWNED_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const CHAT_FRAME_BYTES: usize = 64 * 1024 * 1024;
+const MAX_RETAINED_FRAME_BYTES: usize = 256 * 1024;
 
 /// The longest message the TypeScript ACP SDK bridges read. Both
 /// `claude-agent-acp` and `codex-acp` serve ACP through `@agentclientprotocol/sdk`'s
@@ -1623,9 +1624,9 @@ impl Bridge {
                     json!({"kind":"budget_timeout"}),
                 ));
             }
-            if let Err(reason) =
-                self.enqueue(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
-            {
+            let mut envelope = json!({"jsonrpc":"2.0","id":id,"method":method});
+            envelope["params"] = params;
+            if let Err(reason) = self.enqueue(envelope) {
                 self.forget(id);
                 if self.is_sandbox() {
                     transport_failed(
@@ -1927,7 +1928,12 @@ async fn next_frame_lossy<R: AsyncBufRead + Unpin>(
     buf: &mut Vec<u8>,
     cap: usize,
 ) -> std::io::Result<Option<String>> {
-    buf.clear();
+    // Release exceptional image or tool frames before an idle pipe waits for more data.
+    if buf.capacity() > MAX_RETAINED_FRAME_BYTES {
+        *buf = Vec::new();
+    } else {
+        buf.clear();
+    }
     loop {
         let chunk = reader.fill_buf().await?;
         if chunk.is_empty() {
@@ -2029,16 +2035,30 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn bounded_frames_allow_large_image_protocol_messages() {
+    async fn large_image_frames_release_their_buffer_before_the_next_read() {
         let message = format!("{{\"image\":\"{}\"}}\n", "a".repeat(3 * 1024 * 1024));
         let mut reader = BufReader::new(message.as_bytes());
         let mut buffer = Vec::new();
-        assert!(
+        assert_eq!(
             next_frame_lossy(&mut reader, &mut buffer, OWNED_FRAME_BYTES)
                 .await
                 .unwrap()
-                .is_some()
+                .as_deref(),
+            Some(message.trim_end())
         );
+        assert_eq!(buffer.len(), message.len());
+
+        // Budgets count wire bytes, including CRLF, before lossy decoding.
+        let mut next = b"\xff\xfe\r\n".as_slice();
+        assert_eq!(
+            next_frame_lossy(&mut next, &mut buffer, 4)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("\u{fffd}\u{fffd}")
+        );
+        assert_eq!(buffer.len(), 4);
+        assert!(buffer.capacity() <= MAX_RETAINED_FRAME_BYTES);
     }
 
     #[test]

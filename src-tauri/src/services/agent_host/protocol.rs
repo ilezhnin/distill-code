@@ -43,42 +43,36 @@ pub enum Message {
 pub fn parse(line: &str) -> Option<Message> {
     // `FromStr` runs inside serde_json, which dev builds optimize; a generic
     // `from_str` instantiated here would parse every bridge line unoptimized.
-    let value: Value = line.parse().ok()?;
-    let object = value.as_object()?;
-    let id = object.get("id").filter(|id| !id.is_null()).cloned();
-    if let Some(method) = object.get("method").and_then(Value::as_str) {
-        let params = object.get("params").cloned().unwrap_or(Value::Null);
+    // Move the payload out: a single tool update can carry several MiB.
+    let Value::Object(mut object) = line.parse().ok()? else {
+        return None;
+    };
+    let id = object.remove("id").filter(|id| !id.is_null());
+    if let Some(Value::String(method)) = object.remove("method") {
+        let params = object.remove("params").unwrap_or(Value::Null);
         return Some(match id {
-            Some(id) => Message::Request {
-                id,
-                method: method.to_string(),
-                params,
-            },
-            None => Message::Notification {
-                method: method.to_string(),
-                params,
-            },
+            Some(id) => Message::Request { id, method, params },
+            None => Message::Notification { method, params },
         });
     }
     let id = id?;
-    if let Some(error) = object.get("error") {
-        return Some(Message::Response {
-            id,
-            result: Err(error.clone()),
-        });
-    }
-    Some(Message::Response {
-        id,
-        result: Ok(object.get("result").cloned().unwrap_or(Value::Null)),
-    })
+    let result = match object.remove("error") {
+        Some(error) => Err(error),
+        None => Ok(object.remove("result").unwrap_or(Value::Null)),
+    };
+    Some(Message::Response { id, result })
 }
 
 pub fn request(id: Value, method: &str, params: Value) -> String {
-    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+    let mut frame = json!({ "jsonrpc": "2.0", "id": id, "method": method });
+    frame["params"] = params;
+    frame.to_string()
 }
 
 pub fn notification(method: &str, params: Value) -> String {
-    json!({ "jsonrpc": "2.0", "method": method, "params": params }).to_string()
+    let mut frame = json!({ "jsonrpc": "2.0", "method": method });
+    frame["params"] = params;
+    frame.to_string()
 }
 
 /// A notification whose params are already serialized JSON text (validated
@@ -127,11 +121,15 @@ pub fn send_replay_notifications(
 }
 
 pub fn response(id: Value, result: Value) -> String {
-    json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string()
+    let mut frame = json!({ "jsonrpc": "2.0", "id": id });
+    frame["result"] = result;
+    frame.to_string()
 }
 
 pub fn error_response(id: Value, error: Value) -> String {
-    json!({ "jsonrpc": "2.0", "id": id, "error": error }).to_string()
+    let mut frame = json!({ "jsonrpc": "2.0", "id": id });
+    frame["error"] = error;
+    frame.to_string()
 }
 
 pub fn error(code: i64, message: impl Into<String>) -> Value {
@@ -167,8 +165,34 @@ pub fn now_iso() -> String {
 }
 
 #[cfg(test)]
-mod raw_notification_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn rpc_payloads_round_trip_without_changing_message_kinds() {
+        let body = json!({ "items": [null, "line\n二", { "ok": false }] });
+        assert!(matches!(
+            parse(&request(json!("x"), "session/prompt", body.clone())),
+            Some(Message::Request { id, method, params })
+                if id == "x" && method == "session/prompt" && params == body
+        ));
+        assert!(matches!(
+            parse(r#"{"id":null,"method":"update"}"#),
+            Some(Message::Notification {
+                params: Value::Null,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(&response(json!(0), body.clone())),
+            Some(Message::Response { id, result: Ok(result) }) if id == 0 && result == body
+        ));
+        assert!(matches!(
+            parse(&error_response(json!(1), body.clone())),
+            Some(Message::Response { id, result: Err(error) }) if id == 1 && error == body
+        ));
+        assert!(parse(r#"{"result":null}"#).is_none());
+    }
 
     #[test]
     fn raw_notification_matches_the_parsed_form() {

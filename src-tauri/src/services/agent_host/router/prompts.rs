@@ -164,9 +164,11 @@ impl Inner {
     }
 
     /// `prompt` with `block` ahead of everything else in it.
-    pub(super) fn prompt_after(block: &Value, prompt: &Value) -> Value {
-        let mut blocks = vec![block.clone()];
-        blocks.extend(prompt.as_array().cloned().unwrap_or_default());
+    pub(super) fn prompt_after(block: Value, prompt: Value) -> Value {
+        let Value::Array(mut blocks) = prompt else {
+            return Value::Array(vec![block]);
+        };
+        blocks.insert(0, block);
         Value::Array(blocks)
     }
 

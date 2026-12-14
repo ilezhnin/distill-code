@@ -75,10 +75,14 @@ impl Inner {
                 .map_err(invalid_params)?;
         }
         let prompt = params
-            .get("prompt")
-            .cloned()
+            .get_mut("prompt")
+            .map(Value::take)
             .unwrap_or_else(|| Value::Array(vec![]));
-        let meta = params.get("_meta").cloned().unwrap_or_else(|| json!({}));
+        let meta = params
+            .get_mut("_meta")
+            .map(Value::take)
+            .unwrap_or_else(|| json!({}));
+        drop(params);
         let executor_link = ExecutorLink::take(&mut meta.clone()).map_err(invalid_params)?;
         if executor_link
             .as_ref()
@@ -241,14 +245,15 @@ impl Inner {
         self.name_untitled_session(&record, &prompt);
         // What is recorded is what the user sent; what the agent is sent
         // opens with what it missed.
-        let sent = match (&carryover, &import_handoff) {
-            (Some(block), _) => Self::prompt_after(block, &prompt),
-            (None, Some(block)) => Self::prompt_after(block, &prompt),
-            (None, None) => prompt,
+        let carried = carryover.is_some();
+        let imported = import_handoff.is_some();
+        let sent = match carryover.or(import_handoff) {
+            Some(block) => Self::prompt_after(block, prompt),
+            None => prompt,
         };
         #[cfg(windows)]
         let sent = match &scratch {
-            Some(room) => Self::prompt_after(&room.block(), &sent),
+            Some(room) => Self::prompt_after(room.block(), sent),
             None => sent,
         };
         let mut result = self
@@ -310,14 +315,14 @@ impl Inner {
             // that died took the prompt with it — and an agent told the same
             // history twice is a far smaller harm than one never told it. A
             // prompt a Stop kept from being written told the agent nothing.
-            Ok(answer) if carryover.is_some() && !prompt_withheld(answer) => {
+            Ok(answer) if carried && !prompt_withheld(answer) => {
                 if let Err(error) = self.store.clear_carryover(&session_id).await {
                     log::warn!(
                         "[agent-host] failed to settle the carry-over of {session_id}: {error}"
                     );
                 }
             }
-            Ok(answer) if import_handoff.is_some() && !prompt_withheld(answer) => {
+            Ok(answer) if imported && !prompt_withheld(answer) => {
                 if let Err(error) = self
                     .store
                     .kv_delete(
@@ -472,7 +477,7 @@ impl Inner {
             let queued = {
                 let mut queued = queued;
                 if let Some(room) = &scratch {
-                    queued.prompt = Self::prompt_after(&room.block(), &queued.prompt);
+                    queued.prompt = Self::prompt_after(room.block(), queued.prompt);
                 }
                 queued
             };
@@ -727,7 +732,8 @@ impl Inner {
                 ));
             }
         }
-        let mut request = json!({ "sessionId": bridge_session_id, "prompt": prompt });
+        let mut request = json!({ "sessionId": bridge_session_id });
+        request["prompt"] = prompt;
         if meta.as_object().is_some_and(|meta| !meta.is_empty()) {
             request["_meta"] = meta;
         }

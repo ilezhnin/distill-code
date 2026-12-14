@@ -287,7 +287,7 @@ impl Inner {
         });
         while let Some(message) = source.next().await {
             match message {
-                Ok(WsMessage::Text(text)) => {
+                Ok(WsMessage::Text(line)) => {
                     // One task per frame, deliberately: `session/prompt` runs
                     // for as long as the agent works on the turn, so handling
                     // frames in arrival order would block every other call on
@@ -300,7 +300,6 @@ impl Inner {
                     // is the real fix and a design change.
                     let arrival = ARRIVALS.fetch_add(1, Ordering::SeqCst);
                     let host = Arc::clone(&self);
-                    let line = text.to_string();
                     let reply_to = tx.clone();
                     tokio::spawn(async move {
                         host.handle_frontend_line(line, reply_to, arrival).await
@@ -380,7 +379,7 @@ impl Inner {
 
     pub(super) async fn handle_frontend_line(
         self: Arc<Self>,
-        line: String,
+        line: tokio_tungstenite::tungstenite::Utf8Bytes,
         reply_to: ReplyTo,
         arrival: u64,
     ) {
@@ -388,6 +387,7 @@ impl Inner {
             log::warn!("[agent-host] unparseable frontend message");
             return;
         };
+        drop(line);
         match message {
             Message::Request {
                 id,

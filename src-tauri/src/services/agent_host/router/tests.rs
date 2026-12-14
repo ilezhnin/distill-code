@@ -1119,7 +1119,7 @@ fn the_transcript_goes_ahead_of_what_the_user_just_sent() {
     let block = json!({ "type": "text", "text": "history" });
     let prompt = json!([{ "type": "text", "text": "go on" }]);
     assert_eq!(
-        Inner::prompt_after(&block, &prompt),
+        Inner::prompt_after(block, prompt),
         json!([{ "type": "text", "text": "history" }, { "type": "text", "text": "go on" }])
     );
 }
