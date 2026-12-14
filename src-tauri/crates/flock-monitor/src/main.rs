@@ -125,9 +125,10 @@ struct StatePaths {
 }
 
 struct PendingState {
-    // The V1 header identifies the append-only payload. Each delivery has its
-    // own generation, including after a checkpoint advances past that header.
+    // The cursor uses absolute positions so that replacing the payload with
+    // its remaining tail never requires a simultaneous second file update.
     payload_generation: String,
+    payload_start: usize,
     generation: String,
     active_len: usize,
     offset: usize,
@@ -144,6 +145,7 @@ impl PendingState {
         let generation = next_pending_generation();
         Self {
             payload_generation: generation.clone(),
+            payload_start: 0,
             generation,
             active_len: 0,
             offset: 0,
@@ -1885,12 +1887,18 @@ fn read_pending(path: &Path) -> io::Result<PendingState> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid pending header"))?;
     let header = std::str::from_utf8(&contents[PENDING_HEADER_PREFIX.len()..header_end])
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid pending header"))?;
-    let (generation, active_len) = header
+    let (generation, length) = header
         .split_once(' ')
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid pending header"))?;
-    let active_len = active_len
-        .parse::<usize>()
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid pending length"))?;
+    let number = |value: &str| {
+        value
+            .parse::<usize>()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid pending length"))
+    };
+    let (payload_start, active_len, legacy) = match length.strip_prefix("cursor:") {
+        Some(origin) => (number(origin)?, 0, false),
+        None => (0, number(length)?, true),
+    };
     if generation.is_empty() || active_len > contents.len() - header_end - 1 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -1901,36 +1909,52 @@ fn read_pending(path: &Path) -> io::Result<PendingState> {
     contents.drain(..=header_end);
     let mut pending = PendingState {
         payload_generation: generation.clone(),
+        payload_start,
         generation,
         active_len,
         offset: 0,
         bytes: contents,
     };
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid pending cursor");
     let cursor = match fs::read_to_string(path.with_extension("cursor")) {
         Ok(cursor) => cursor,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(pending),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if !legacy {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "pending output is missing its delivery cursor",
+                ));
+            }
+            write_payload(path, &pending)?;
+            return Ok(pending);
+        }
         Err(error) => return Err(error),
     };
-    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid pending cursor");
     let fields = cursor.split_whitespace().collect::<Vec<_>>();
     let [payload, generation, offset, active_len] = fields.as_slice() else {
         return Err(invalid());
     };
-    // A crash after replacing or removing a payload can leave the previous
-    // cursor behind. Its offset must never apply to the next payload.
-    if *payload == pending.payload_generation {
-        pending.offset = offset.parse().map_err(|_| invalid())?;
+    if *payload != pending.payload_generation {
+        // Only a legacy file can predate (and be independent of) a cursor.
+        if !legacy {
+            return Err(invalid());
+        }
+    } else {
+        let position = offset.parse::<usize>().map_err(|_| invalid())?;
+        pending.offset = position.checked_sub(payload_start).ok_or_else(invalid)?;
         pending.active_len = active_len.parse().map_err(|_| invalid())?;
-        // A checkpoint always names a non-empty chunk. Only the first chunk
-        // of this payload can share the generation in its header.
-        if (pending.offset == 0) != (payload == generation)
+        // A new queue has no selected chunk until its first delivery.
+        if (position == 0) != (payload == generation)
             || pending.offset >= pending.bytes.len()
-            || pending.active_len == 0
+            || (position != 0 && pending.active_len == 0)
             || pending.active_len > pending.remaining().len()
         {
             return Err(invalid());
         }
         pending.generation = (*generation).to_owned();
+    }
+    if legacy {
+        write_payload(path, &pending)?;
     }
     Ok(pending)
 }
@@ -1961,17 +1985,28 @@ fn clear_pending(path: &Path) -> io::Result<()> {
 }
 
 fn persist_pending(path: &Path, pending: &PendingState) -> io::Result<()> {
+    let position = pending
+        .payload_start
+        .checked_add(pending.offset)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "pending position overflow"))?;
     let cursor = format!(
-        "{} {} {} {}\n",
-        pending.payload_generation, pending.generation, pending.offset, pending.active_len
+        "{} {} {position} {}\n",
+        pending.payload_generation, pending.generation, pending.active_len
     );
     atomic_write(&path.with_extension("cursor"), cursor.as_bytes())
 }
 
 fn write_payload(path: &Path, pending: &PendingState) -> io::Result<()> {
+    // Publish the cursor first. A crash can leave an orphan cursor or a
+    // readable legacy file, never a new payload with an optional cursor.
+    if pending.payload_start == 0 {
+        persist_pending(path, pending)?;
+    }
+    // Legacy readers forward unknown headers as raw output. Keep the prefix
+    // and tag the length so they fail closed rather than replaying the queue.
     let mut contents = format!(
-        "{PENDING_HEADER_PREFIX}{} {}\n",
-        pending.generation, pending.active_len
+        "{PENDING_HEADER_PREFIX}{} cursor:{}\n",
+        pending.payload_generation, pending.payload_start
     )
     .into_bytes();
     contents.extend_from_slice(&pending.bytes);
@@ -1985,9 +2020,10 @@ fn append_pending(path: &Path, pending: &mut PendingState, data: &[u8]) -> io::R
     // Start a new payload or compact one only on append. Copy a tail only
     // if at least as many bytes have been acknowledged since the last copy.
     if pending.offset >= pending.remaining().len() {
+        // The absolute position has already been checked and checkpointed.
+        pending.payload_start += pending.offset;
         pending.bytes.drain(..pending.offset);
         pending.offset = 0;
-        pending.payload_generation.clone_from(&pending.generation);
         pending.bytes.extend_from_slice(data);
         write_payload(path, pending)
     } else {
@@ -2113,6 +2149,56 @@ mod tests {
     }
 
     #[test]
+    fn cursor_backed_output_is_refused_on_downgrade() {
+        let base = temp_state_base("downgrade");
+        let path = base.join("pending.txt");
+        // A V1 reader treats any unknown prefix as raw output. It must
+        // recognize the prefix but refuse the length before sending a byte.
+        for original in [
+            &b""[..],
+            b"first\nnext\n",
+            b"DISTILL_MONITOR_PENDING_V1 old 6\nfirst\nnext\n",
+        ] {
+            fs::write(&path, original).unwrap();
+            let mut pending = read_pending(&path).unwrap();
+            if original.is_empty() {
+                append_pending(&path, &mut pending, b"first\nnext\n").unwrap();
+            }
+            pending.active_len = 6;
+            persist_pending(&path, &pending).unwrap();
+            acknowledge_pending(&path, &mut pending).unwrap();
+            let saved = fs::read_to_string(&path).unwrap();
+            let header = saved
+                .lines()
+                .next()
+                .unwrap()
+                .strip_prefix(PENDING_HEADER_PREFIX)
+                .unwrap();
+            assert!(header.split_once(' ').unwrap().1.parse::<usize>().is_err());
+            assert_eq!(read_pending(&path).unwrap().remaining(), b"next\n");
+            clear_pending(&path).unwrap();
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn cursor_loss_or_mismatch_must_not_replay_acked_output() {
+        let base = temp_state_base("lost-cursor");
+        let path = base.join("pending.txt");
+        let cursor = path.with_extension("cursor");
+        let mut pending = PendingState::empty();
+        append_pending(&path, &mut pending, b"first\nnext\n").unwrap();
+        pending.active_len = 6;
+        persist_pending(&path, &pending).unwrap();
+        acknowledge_pending(&path, &mut pending).unwrap();
+        fs::remove_file(&cursor).unwrap();
+        assert!(matches!(read_pending(&path), Err(e) if e.kind() == io::ErrorKind::InvalidData));
+        fs::write(&cursor, "other another 6 5\n").unwrap();
+        assert!(matches!(read_pending(&path), Err(e) if e.kind() == io::ErrorKind::InvalidData));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn acknowledging_chunks_does_not_rewrite_the_backlog() {
         let base = temp_state_base("chunk-writes");
         let path = base.join("pending.txt");
@@ -2143,6 +2229,8 @@ mod tests {
         let path = base.join("pending.txt");
         fs::write(&path, b"DISTILL_MONITOR_PENDING_V1 first 6\nfirst\nnext\n").unwrap();
         let mut pending = read_pending(&path).unwrap();
+        let cursor = path.with_extension("cursor");
+        let initial = fs::read(&cursor).unwrap();
         acknowledge_pending(&path, &mut pending).unwrap();
         let id = pending.generation.clone();
         assert_ne!(id, "first");
@@ -2151,13 +2239,16 @@ mod tests {
         assert_eq!(pending.active_len, 5);
         assert_eq!(pending.remaining(), b"next\n");
 
-        // Delivery of "next" fails. Appending more output compacts the
-        // acknowledged prefix. A crash may leave the old cursor behind.
-        let cursor = path.with_extension("cursor");
-        let stale = fs::read(&cursor).unwrap();
+        // Delivery of "next" fails. The same cursor must work immediately
+        // before and after the atomic replacement that compacts the payload.
+        let before = fs::read(&cursor).unwrap();
         append_pending(&path, &mut pending, b"later\n").unwrap();
         assert_eq!(pending.offset, 0);
-        fs::write(&cursor, stale).unwrap();
+        assert_eq!(fs::read(&cursor).unwrap(), before);
+        // A stale checkpoint from before the retained tail must not replay it.
+        fs::write(&cursor, initial).unwrap();
+        assert!(matches!(read_pending(&path), Err(e) if e.kind() == io::ErrorKind::InvalidData));
+        fs::write(&cursor, before).unwrap();
         let mut pending = read_pending(&path).unwrap();
         assert_eq!(pending.generation, id);
         assert_eq!(pending.active_len, 5);
