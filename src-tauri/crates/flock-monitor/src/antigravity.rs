@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const PREVIEW: usize = 16 * 1024;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(200);
 const SCRIPT: &str = "FLOCK_AGY_COMMAND";
 
 /// Only return a decision here. The shell starts after agy's ordinary
@@ -110,7 +111,7 @@ struct Output {
     prefix: Vec<u8>,
     sent: usize,
     started: Option<Instant>,
-    log: Option<File>,
+    log: Option<BufWriter<File>>,
 }
 
 impl Output {
@@ -131,9 +132,11 @@ impl Output {
             return Ok(());
         }
         let path = path()?;
-        let mut log = File::create_new(&path)?;
+        // Windows PowerShell can send thousands of tiny writes per MiB.
+        let mut log = BufWriter::with_capacity(64 * 1024, File::create_new(&path)?);
         log.write_all(&self.prefix)?;
         log.write_all(&bytes[take..])?;
+        log.flush()?;
         self.log = Some(log);
         writeln!(
             out,
@@ -163,6 +166,8 @@ impl Output {
         let Some(log) = &mut self.log else {
             return self.publish(out, true);
         };
+        log.flush()?;
+        let log = log.get_mut();
         let mut tail = [0; 2048];
         let unseen = log.stream_position()?.saturating_sub(self.sent as u64);
         let n = unseen.min(tail.len() as u64) as usize;
@@ -225,24 +230,34 @@ pub(super) fn capture(id: &str) -> io::Result<i32> {
     let mut stdout = io::stdout().lock();
     let mut exited = None;
     let mut failed = false;
+    let mut next_flush = Instant::now() + FLUSH_INTERVAL;
     loop {
-        match rx.recv_timeout(Duration::from_millis(200)) {
-            Ok(chunk) => {
-                if !failed {
-                    if let Err(error) =
-                        chunk.and_then(|bytes| output.push(&bytes, &mut stdout, || log_path(id)))
-                    {
-                        // Keep draining: the command may have side effects and
-                        // must not be blocked, re-run or reported as a different exit.
-                        eprintln!("\n[Flock] The command started but some output could not be saved ({error}).");
-                        failed = true;
-                    }
-                }
+        let mut result = match rx.recv_timeout(next_flush.saturating_duration_since(Instant::now()))
+        {
+            Ok(chunk) if !failed => {
+                chunk.and_then(|bytes| output.push(&bytes, &mut stdout, || log_path(id)))
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) if child.try_wait()?.is_some() => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+        };
+        // Readers of the full log should see progress even if the command
+        // pauses or continues writing at a trickle.
+        if Instant::now() >= next_flush {
+            next_flush = Instant::now() + FLUSH_INTERVAL;
+            if !failed {
+                result = result.and_then(|()| output.log.as_mut().map_or(Ok(()), Write::flush));
+            }
         }
+        if let Err(error) = result {
+            // Keep draining: the command may have side effects and must not
+            // be blocked, re-run or reported as a different exit.
+            eprintln!(
+                "\n[Flock] The command started but some output could not be saved ({error})."
+            );
+            failed = true;
+        }
+        // A flush deadline can coincide with the shell exiting. Give the
+        // reader time to hand over the last bytes before abandoning an open pipe.
         if child.try_wait()?.is_some()
             && exited.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(1)
         {
@@ -252,7 +267,9 @@ pub(super) fn capture(id: &str) -> io::Result<i32> {
     let code = child.wait()?.code().unwrap_or(1);
     if !failed {
         if let Err(error) = output.finish(&mut stdout) {
-            eprintln!("\n[Flock] Could not show the last lines of command output ({error}).");
+            eprintln!(
+                "\n[Flock] Could not save or display the last lines of command output ({error})."
+            );
         }
     }
     Ok(code)
