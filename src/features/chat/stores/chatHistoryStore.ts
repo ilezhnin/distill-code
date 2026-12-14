@@ -95,34 +95,37 @@ export function loadCompleteHistory(sessionId: string): Promise<void> {
         if (useChatHistoryStore.getState().pages[sessionId]?.error)
           throw new Error("History unavailable");
       }
-      if (!read.cancelled) await loadHistoryToolResults(sessionId);
+      if (!read.cancelled)
+        await loadHistoryToolResults(sessionId, () => read.cancelled);
     } catch {
       if (!read.cancelled) toast.error(i18n.t("chat:history.searchIncomplete"));
     }
   })().finally(() => {
-    if (completeReads.get(sessionId) !== read) return;
-    completeReads.delete(sessionId);
-    useChatHistoryStore.setState((state) => {
-      const searching = { ...state.searching };
-      delete searching[sessionId];
-      return { searching };
-    });
+    if (completeReads.get(sessionId) === read) cancelCompleteHistory(sessionId);
   });
   read.promise = request;
   completeReads.set(sessionId, read);
   return request;
 }
 
-onChatSessionReleased((sessionId) => {
-  inFlight.delete(sessionId);
+export function cancelCompleteHistory(sessionId: string): void {
   const read = completeReads.get(sessionId);
-  if (read) read.cancelled = true;
+  if (!read) return;
+  read.cancelled = true;
   completeReads.delete(sessionId);
   useChatHistoryStore.setState((state) => {
-    const pages = { ...state.pages };
     const searching = { ...state.searching };
-    delete pages[sessionId];
     delete searching[sessionId];
-    return { pages, searching };
+    return { searching };
+  });
+}
+
+onChatSessionReleased((sessionId) => {
+  inFlight.delete(sessionId);
+  cancelCompleteHistory(sessionId);
+  useChatHistoryStore.setState((state) => {
+    const pages = { ...state.pages };
+    delete pages[sessionId];
+    return { pages };
   });
 });

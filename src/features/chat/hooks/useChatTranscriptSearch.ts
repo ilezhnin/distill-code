@@ -73,7 +73,7 @@ function activeElementInsideSearchBar(): boolean {
 }
 
 export interface UseChatTranscriptSearchOptions {
-  onOpen?: () => void;
+  onSearch?: () => () => void;
   historyLoading?: boolean;
   /** When a renderer fills this (the virtualized timeline), matching,
       painting, and match navigation are delegated to it; the controller
@@ -97,8 +97,8 @@ export function useChatTranscriptSearch(
 ): ChatTranscriptSearch {
   const backendRef = options?.backendRef;
   const historyLoading = Boolean(options?.historyLoading);
-  const onOpenRef = useRef(options?.onOpen);
-  onOpenRef.current = options?.onOpen;
+  const onSearchRef = useRef(options?.onSearch);
+  onSearchRef.current = options?.onSearch;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   // The query whose matches are currently painted; mutation re-matching keys
@@ -181,7 +181,6 @@ export function useChatTranscriptSearch(
   );
 
   const open = useCallback(() => {
-    onOpenRef.current?.();
     // Re-capture on every invocation from outside the bar so Escape returns
     // to where the user actually came from, not the original opener.
     if (!activeElementInsideSearchBar()) {
@@ -249,6 +248,12 @@ export function useChatTranscriptSearch(
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open]);
+
+  // Full history is shared across edits until the query is cleared or closed.
+  const hasQuery = isOpen && query.trim().length > 0;
+  useEffect(() => {
+    if (hasQuery) return onSearchRef.current?.();
+  }, [hasQuery]);
 
   // Re-match on query edits (debounced), selecting and revealing the first
   // match like native find-in-page.
@@ -442,11 +447,10 @@ export function useChatTranscriptSearch(
     query,
     matchCount: matchState.count,
     activeMatchIndex: matchState.activeIndex,
-    isIndexing: matchState.indexing || Boolean(options?.historyLoading),
+    isIndexing: matchState.indexing || historyLoading,
     announcedMatchCount: announcedState.count,
     announcedActiveMatchIndex: announcedState.activeIndex,
-    announcedIsIndexing:
-      announcedState.indexing || Boolean(options?.historyLoading),
+    announcedIsIndexing: announcedState.indexing || historyLoading,
     focusSignal,
     open,
     close,

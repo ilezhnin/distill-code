@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { VirtualMessageTimelineGate } from "./VirtualMessageTimelineGate";
 import {
   useChatHistoryStore,
+  cancelCompleteHistory,
   loadCompleteHistory,
 } from "../stores/chatHistoryStore";
 import { ChatSearchBar } from "./ChatSearchBar";
@@ -243,16 +244,16 @@ export function ChatView({
   const transcriptSearchBackendRef = useRef<TranscriptSearchBackend | null>(
     null,
   );
-  const historyPage = useChatHistoryStore((state) => state.pages[sessionId]);
-  const historySearching = useChatHistoryStore(
-    (state) => state.searching[sessionId],
+  const historyLoading = useChatHistoryStore((state) =>
+    Boolean(state.searching[sessionId] || state.pages[sessionId]?.loading),
   );
   const search = useChatTranscriptSearch(transcriptSearchRootRef, {
     backendRef: transcriptSearchBackendRef,
-    onOpen: () => {
+    onSearch: () => {
       void loadCompleteHistory(sessionId);
+      return () => cancelCompleteHistory(sessionId);
     },
-    historyLoading: historyPage?.loading || historySearching,
+    historyLoading,
   });
   const { close: closeSearch } = search;
   const controller = useChatSessionController({

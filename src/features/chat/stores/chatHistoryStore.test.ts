@@ -1,7 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Message } from "@/shared/types/messages";
 import { useChatStore } from "./chatStore";
-import { loadCompleteHistory, useChatHistoryStore } from "./chatHistoryStore";
+import {
+  cancelCompleteHistory,
+  loadCompleteHistory,
+  useChatHistoryStore,
+} from "./chatHistoryStore";
 
 const { read, parse, hydrate, toastError } = vi.hoisted(() => ({
   read: vi.fn(),
@@ -115,4 +119,25 @@ it("stops a released full search before reading any additional pages or results"
   expect(
     useChatHistoryStore.getState().searching["history-test"],
   ).toBeUndefined();
+});
+
+it("reuses the pending page on search restart without clearing the new search", async () => {
+  const page = deferred<{ events: never[]; olderCursor: null }>();
+  const results = deferred<void>();
+  read.mockReturnValueOnce(page.promise);
+  hydrate.mockReturnValueOnce(results.promise);
+  const first = loadCompleteHistory("history-test");
+  cancelCompleteHistory("history-test");
+  expect(
+    useChatHistoryStore.getState().searching["history-test"],
+  ).toBeUndefined();
+  const second = loadCompleteHistory("history-test");
+  page.resolve({ events: [], olderCursor: null });
+  await first;
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(useChatHistoryStore.getState().searching["history-test"]).toBe(true);
+  results.resolve();
+  await second;
+  expect(hydrate).toHaveBeenCalledTimes(1);
+  expect(toastError).not.toHaveBeenCalled();
 });

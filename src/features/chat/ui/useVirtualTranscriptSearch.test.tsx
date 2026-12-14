@@ -31,6 +31,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("loads history once per nonblank search and stops when it ends", () => {
+  const root = createRef<HTMLDivElement>();
+  const stop = vi.fn();
+  const start = vi.fn(() => stop);
+  const { result, unmount } = renderHook(() =>
+    useChatTranscriptSearch(root, { onSearch: start }),
+  );
+
+  act(() => result.current.open());
+  act(() => result.current.setQuery("  "));
+  expect(start).not.toHaveBeenCalled();
+  act(() => result.current.setQuery("part"));
+  act(() => result.current.setQuery("partial"));
+  act(() => result.current.open());
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(stop).not.toHaveBeenCalled();
+
+  act(() => result.current.setQuery(""));
+  expect(stop).toHaveBeenCalledTimes(1);
+  act(() => result.current.setQuery("again"));
+  act(() => result.current.close());
+  expect(stop).toHaveBeenCalledTimes(2);
+  act(() => {
+    result.current.open();
+    result.current.setQuery("last");
+  });
+  unmount();
+  expect(stop).toHaveBeenCalledTimes(3);
+});
+
 it("defers search navigation until history loading completes", async () => {
   vi.useFakeTimers();
   const root = createRef<HTMLDivElement>();

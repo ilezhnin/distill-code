@@ -1,7 +1,8 @@
 import { getClient } from "@/shared/api/acpConnection";
-import type { ToolResponseContent } from "@/shared/types/messages";
+import type { Message, ToolResponseContent } from "@/shared/types/messages";
 import { useChatStore } from "../stores/chatStore";
-import { appendTerminalOutput } from "../acp/acpTerminalOutput";
+import { getTerminalOutputData } from "../acp/acpTerminalOutput";
+import { appendTerminalOutputToMessage } from "./terminalOutput";
 import {
   extractToolResultText,
   extractToolStructuredContent,
@@ -9,89 +10,130 @@ import {
   hydrateToolResultImages,
 } from "../acp/acpToolCallContent";
 
-const inFlight = new Map<string, Promise<void>>();
+type ResultRef = NonNullable<ToolResponseContent["historyResult"]>;
+type Result = Awaited<ReturnType<typeof readResult>>;
+const inFlight = new Map<string, Promise<Result>>();
 
-export function loadHistoryToolResult(
-  ref: NonNullable<ToolResponseContent["historyResult"]>,
-): Promise<void> {
-  const key = `${ref.sessionId}:${ref.eventId}`;
-  const pending = inFlight.get(key);
-  if (pending) return pending;
-  const operation = (async () => {
-    const event = await (await getClient()).host.sessionHistoryResult(ref);
-    const update = event.update;
-    if (
-      event.sessionId !== ref.sessionId ||
-      update.sessionUpdate !== "tool_call_update"
-    )
-      throw new Error("The saved tool result does not match this chat");
-    const images = await hydrateToolResultImages(
-      extractToolResultImages(update),
-    );
-    const store = useChatStore.getState();
-    for (const message of store.messagesBySession[ref.sessionId] ?? []) {
-      if (
-        !message.content.some(
-          (content) =>
-            content.type === "toolResponse" &&
-            content.historyResult?.eventId === ref.eventId,
-        )
-      )
-        continue;
-      store.updateMessage(
-        ref.sessionId,
-        message.id,
-        (current) => {
-          const hydrated = appendTerminalOutput(current, update);
-          const tool = hydrated.content.find(
-            (content) =>
-              content.type === "toolRequest" &&
-              content.id === update.toolCallId,
-          );
-          return {
-            ...hydrated,
-            content: [
-              ...hydrated.content.map((content) => {
-                if (
-                  content.type !== "toolResponse" ||
-                  content.historyResult?.eventId !== ref.eventId
-                )
-                  return content;
-                const { historyResult: _, ...response } = content;
-                return {
-                  ...response,
-                  result:
-                    extractToolResultText(update) ||
-                    (tool?.type === "toolRequest"
-                      ? (tool.terminalOutput ?? "")
-                      : ""),
-                  structuredContent: extractToolStructuredContent(update),
-                };
-              }),
-              ...images,
-            ],
-          };
-        },
-        { fromHistory: true },
-      );
-    }
-  })().finally(() => {
-    inFlight.delete(key);
-  });
-  inFlight.set(key, operation);
-  return operation;
+async function readResult(ref: ResultRef) {
+  const event = await (await getClient()).host.sessionHistoryResult(ref);
+  const update = event.update;
+  if (
+    event.sessionId !== ref.sessionId ||
+    update.sessionUpdate !== "tool_call_update"
+  )
+    throw new Error("The saved tool result does not match this chat");
+  return {
+    toolCallId: update.toolCallId,
+    terminal: getTerminalOutputData(update),
+    text: extractToolResultText(update),
+    structuredContent: extractToolStructuredContent(update),
+    images: await hydrateToolResultImages(extractToolResultImages(update)),
+  };
 }
 
-export async function loadHistoryToolResults(sessionId: string): Promise<void> {
-  const refs = (
-    useChatStore.getState().messagesBySession[sessionId] ?? []
-  ).flatMap((message) =>
-    message.content.flatMap((content) =>
-      content.type === "toolResponse" && content.historyResult
-        ? [content.historyResult]
-        : [],
-    ),
-  );
-  for (let index = 0; index < refs.length; index += 4)
-    await Promise.all(refs.slice(index, index + 4).map(loadHistoryToolResult));
+// An expansion or live turn may have changed the transcript during the read.
+// Only replace references that are still present, in transcript order.
+function publishResults(sessionId: string, results: Map<number, Result>) {
+  const store = useChatStore.getState();
+  const messages = store.messagesBySession[sessionId] ?? [];
+  const changed = new Map<string, Message>();
+  for (const message of messages) {
+    let next = message;
+    for (const [index, content] of message.content.entries()) {
+      if (
+        content.type !== "toolResponse" ||
+        content.historyResult?.sessionId !== sessionId
+      )
+        continue;
+      const result = results.get(content.historyResult.eventId);
+      if (!result) continue;
+      if (next === message)
+        next = { ...message, content: [...message.content] };
+      next = appendTerminalOutputToMessage(
+        next,
+        result.toolCallId,
+        result.terminal,
+      );
+      let text = result.text;
+      if (!text) {
+        const tool = next.content.find(
+          (block) =>
+            block.type === "toolRequest" && block.id === result.toolCallId,
+        );
+        if (tool?.type === "toolRequest") text = tool.terminalOutput ?? "";
+      }
+      const { historyResult: _, ...response } = content;
+      next.content[index] = {
+        ...response,
+        result: text,
+        structuredContent: result.structuredContent,
+      };
+      next.content.push(...result.images);
+    }
+    if (next !== message) changed.set(message.id, next);
+  }
+  if (changed.size === 1) {
+    const [[id, message]] = changed;
+    store.updateMessage(sessionId, id, () => message, { fromHistory: true });
+  } else if (changed.size) {
+    store.setMessages(
+      sessionId,
+      messages.map((message) => changed.get(message.id) ?? message),
+    );
+  }
+}
+
+async function hydrateResults(
+  sessionId: string,
+  refs: ResultRef[],
+  cancelled?: () => boolean,
+): Promise<void> {
+  const results = new Map<number, Result>();
+  // Keep reads shared with explicit expansions until their owner publishes.
+  const owned = new Map<string, Promise<Result>>();
+  const load = async (ref: ResultRef) => {
+    const key = `${ref.sessionId}:${ref.eventId}`;
+    let pending = inFlight.get(key);
+    if (!pending) {
+      pending = readResult(ref).catch((error) => {
+        // An expansion can retry while another read in the batch still waits.
+        inFlight.delete(key);
+        throw error;
+      });
+      inFlight.set(key, pending);
+      owned.set(key, pending);
+    }
+    results.set(ref.eventId, await pending);
+  };
+  try {
+    for (let index = 0; index < refs.length; index += 4) {
+      if (cancelled?.()) return;
+      const batch = await Promise.allSettled(
+        refs.slice(index, index + 4).map(load),
+      );
+      for (const result of batch)
+        if (result.status === "rejected") throw result.reason;
+    }
+  } finally {
+    for (const [key, pending] of owned)
+      if (inFlight.get(key) === pending) inFlight.delete(key);
+    if (results.size && !cancelled?.()) publishResults(sessionId, results);
+  }
+}
+
+export function loadHistoryToolResult(ref: ResultRef): Promise<void> {
+  return hydrateResults(ref.sessionId, [ref]);
+}
+
+export function loadHistoryToolResults(
+  sessionId: string,
+  cancelled: () => boolean,
+): Promise<void> {
+  const refs: ResultRef[] = [];
+  const messages = useChatStore.getState().messagesBySession[sessionId] ?? [];
+  for (const message of messages)
+    for (const content of message.content)
+      if (content.type === "toolResponse" && content.historyResult)
+        refs.push(content.historyResult);
+  return hydrateResults(sessionId, refs, cancelled);
 }
