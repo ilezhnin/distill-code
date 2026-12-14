@@ -1,5 +1,7 @@
+import { isRecord } from "@/shared/lib/isRecord";
+
 /**
- * When each session last sent anything, and which of its tool calls are still
+ * When each agent last sent work, and which of its tool calls are still
  * running.
  *
  * The chat state says a turn is running; it does not say whether anything is
@@ -16,7 +18,7 @@
 
 interface Pulse {
   lastEventAt: number;
-  toolsInFlight: Set<string>;
+  toolsInFlight: Map<string, string | undefined>;
 }
 
 const pulses = new Map<string, Pulse>();
@@ -26,6 +28,14 @@ interface PulseUpdate {
   sessionUpdate?: string;
   toolCallId?: unknown;
   status?: unknown;
+  _meta?: Record<string, unknown> | null;
+}
+
+function toolRun(update: PulseUpdate): string | undefined {
+  const stamp = update._meta?.distill;
+  return isRecord(stamp) && typeof stamp.runId === "string"
+    ? stamp.runId
+    : undefined;
 }
 
 function settled(status: unknown): boolean {
@@ -40,7 +50,7 @@ export function noteSessionUpdate(
 ): void {
   let pulse = pulses.get(sessionId);
   if (!pulse) {
-    pulse = { lastEventAt: now, toolsInFlight: new Set() };
+    pulse = { lastEventAt: now, toolsInFlight: new Map() };
     pulses.set(sessionId, pulse);
   }
   pulse.lastEventAt = now;
@@ -51,8 +61,22 @@ export function noteSessionUpdate(
     update.sessionUpdate === "tool_call_update"
   ) {
     if (settled(update.status)) pulse.toolsInFlight.delete(id);
-    else pulse.toolsInFlight.add(id);
+    else pulse.toolsInFlight.set(id, toolRun(update));
   }
+}
+
+/**
+ * The snapshot can contain a finish before it arrives live. Only close a
+ * matching tool. History cannot start a tool or refresh the activity clock.
+ */
+export function reconcileToolCompletion(
+  sessionId: string,
+  update: PulseUpdate,
+): void {
+  const id = update.toolCallId;
+  if (typeof id !== "string" || !settled(update.status)) return;
+  const tools = pulses.get(sessionId)?.toolsInFlight;
+  if (tools && tools.get(id) === toolRun(update)) tools.delete(id);
 }
 
 /** A turn that ended has no tool call left running, whatever was reported. */

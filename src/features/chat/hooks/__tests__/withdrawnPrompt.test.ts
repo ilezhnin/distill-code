@@ -132,7 +132,10 @@ describe("a first prompt the host withdrew", () => {
     });
   });
 
-  it("comes back first in its queue with the error, survives the replay, and is not re-sent", async () => {
+  it.each([
+    false,
+    true,
+  ])("restores the refused head once, with its error, after reopening the chat (force replay: %s)", async (force) => {
     const turn = deferred();
     mocks.acpSendMessage.mockImplementation(
       (
@@ -148,8 +151,8 @@ describe("a first prompt the host withdrew", () => {
         return turn.promise;
       },
     );
-    // The host recorded the prompt before the load asked for the session, and
-    // serializes the load behind the running turn.
+    // A forced refresh still queues behind the prompt. Ordinary activation
+    // can show the local conversation immediately, even before a first reply.
     mocks.acpGetSessionInfo.mockResolvedValue({
       sessionId: "s1",
       title: null,
@@ -183,9 +186,18 @@ describe("a first prompt the host withdrew", () => {
 
     let load!: Promise<boolean>;
     act(() => {
-      load = loadSessionMessages("s1");
+      load = loadSessionMessages("s1", { force });
     });
-    await waitFor(() => expect(mocks.acpLoadSession).toHaveBeenCalledTimes(1));
+    if (force) {
+      await waitFor(() =>
+        expect(mocks.acpLoadSession).toHaveBeenCalledTimes(1),
+      );
+    } else {
+      await act(async () => {
+        await expect(load).resolves.toBe(true);
+      });
+      expect(mocks.acpLoadSession).not.toHaveBeenCalled();
+    }
     act(() => {
       useChatStore.getState().enqueueTransportReadyMessage("s1", {
         persona: { kind: "none" },
@@ -197,12 +209,14 @@ describe("a first prompt the host withdrew", () => {
       turn.reject(withdrawnRefusal());
       await turn.promise.catch(() => undefined);
     });
-    // The host's history no longer holds the prompt: it replays nothing.
-    ensureReplayBuffer("s1");
-    await act(async () => {
-      loadGate.resolve(undefined);
-      await expect(load).resolves.toBe(true);
-    });
+    if (force) {
+      // The host's history no longer holds the prompt: it replays nothing.
+      ensureReplayBuffer("s1");
+      await act(async () => {
+        loadGate.resolve(undefined);
+        await expect(load).resolves.toBe(true);
+      });
+    }
 
     const queue = useChatStore.getState().queuedMessageBySession.s1;
     expect(queue.map((record) => record.payload.text)).toEqual([

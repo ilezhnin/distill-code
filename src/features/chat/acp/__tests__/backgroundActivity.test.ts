@@ -4,9 +4,16 @@ import { useBackgroundTasksStore } from "../../stores/backgroundTasksStore";
 import { useChatSessionStore } from "../../stores/chatSessionStore";
 import { forgetSelfStartedTurnQueue } from "../../lib/selfStartedTurnQueue";
 import {
+  acceptHistorySnapshot,
+  beginHistorySnapshot,
   clearMessageTracking,
+  failHistorySnapshot,
   handleSessionNotification,
 } from "../acpNotificationHandler";
+import {
+  clearReplayBuffer,
+  getBufferedMessage,
+} from "../../hooks/replayBuffer";
 import { flushBufferedStreamingUpdatesForSession } from "../liveStreamingUpdates";
 import {
   claimSessionPrompt,
@@ -184,6 +191,64 @@ describe("ordinary chat background work", () => {
     expect(
       useChatStore.getState().getSessionRuntime(sessionId).activeRunId,
     ).toBeNull();
+  });
+
+  it.each([
+    "waiting",
+    "capturing",
+    "committed",
+    "failed",
+  ])("settles a follow-up while history is %s", async (phase) => {
+    const foreground = claimSessionPrompt(sessionId);
+    const store = useChatStore.getState();
+    store.setSessionLoading(sessionId, true);
+    const reply = {
+      sessionId,
+      update: {
+        sessionUpdate: "agent_message_chunk" as const,
+        content: { type: "text" as const, text: "Follow-up" },
+        _meta: { distill: { ...meta().distill, eventId: 101 } },
+      },
+    };
+    const finish = {
+      sessionId,
+      update: {
+        sessionUpdate: "session_info_update" as const,
+        _meta: { distill: { ...meta(true).distill, eventId: 102 } },
+      },
+    };
+    try {
+      await handleSessionNotification(reply);
+      expect(releaseSessionPrompt(sessionId, foreground)).toBe(false);
+      expect(store.getSessionRuntime(sessionId).chatState).toBe("streaming");
+      if (phase === "failed") {
+        beginHistorySnapshot(sessionId);
+        await handleSessionNotification(finish);
+        await failHistorySnapshot(sessionId);
+      } else if (phase !== "waiting") {
+        beginHistorySnapshot(sessionId);
+        if (phase === "capturing") await handleSessionNotification(finish);
+        await acceptHistorySnapshot(sessionId, {
+          events: phase === "committed" ? [reply, finish] : [reply],
+          highWaterEventId: phase === "committed" ? 102 : 101,
+          olderCursor: null,
+        });
+      }
+      if (phase === "waiting" || phase === "committed")
+        await handleSessionNotification(finish);
+      expect(store.getSessionRuntime(sessionId).chatState).toBe("idle");
+      expect(store.getSessionRuntime(sessionId).activeRunId).toBeNull();
+      expect(getSessionPromptOwner(sessionId)).toBeNull();
+      if (phase === "capturing" || phase === "committed") {
+        expect(
+          getBufferedMessage(sessionId, "followup")?.metadata?.completionStatus,
+        ).toBe("completed");
+      }
+    } finally {
+      store.setSessionLoading(sessionId, false);
+      clearReplayBuffer(sessionId);
+      clearMessageTracking();
+    }
   });
 
   it("transfers ownership before an older foreground request can settle the follow-up", async () => {

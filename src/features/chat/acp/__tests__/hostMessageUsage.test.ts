@@ -7,6 +7,10 @@ import {
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
+  claimSessionPrompt,
+  releaseSessionPrompt,
+} from "../../lib/sessionPromptOwnership";
+import {
   getUsageLedger,
   resetUsageLedgerForTests,
 } from "@/features/stats/lib/usageLedger";
@@ -173,6 +177,29 @@ it("keeps standard context and cumulative cost on the SDK session-update path", 
     accumulatedCost: 0.25,
   });
   expect(console.error).not.toHaveBeenCalled();
+});
+
+it("counts live deltas while history waits for a local prompt, even across another load", async () => {
+  const sessionId = "prompt-history-usage";
+  const owner = claimSessionPrompt(sessionId);
+  useChatStore.getState().setSessionLoading(sessionId, true);
+  try {
+    await deliver(delta(sessionId, 1));
+    expect(getUsageLedger().sessions[sessionId]?.turns).toBe(1);
+    beginHistorySnapshot(sessionId);
+    await acceptHistorySnapshot(sessionId, {
+      events: [],
+      olderCursor: null,
+      highWaterEventId: 1,
+    });
+    beginHistorySnapshot(sessionId);
+    await deliver(delta(sessionId, 1), delta(sessionId, 2));
+    expect(getUsageLedger().sessions[sessionId]?.turns).toBe(2);
+  } finally {
+    useChatStore.getState().setSessionLoading(sessionId, false);
+    releaseSessionPrompt(sessionId, owner);
+    clearMessageTracking();
+  }
 });
 
 it("does not add replayed deltas, but accounts for live arrivals during a history snapshot once", async () => {

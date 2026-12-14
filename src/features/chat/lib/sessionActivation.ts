@@ -1,4 +1,5 @@
 import { clearReplayBuffer } from "@/features/chat/hooks/replayBuffer";
+import { hasLocalSessionPrompt } from "./sessionPromptOwnership";
 import {
   isTranscriptHydrated,
   markTranscriptHydrated,
@@ -366,12 +367,13 @@ async function performSessionMessagesLoad(
   // Messages alone are not a loaded transcript: live traffic for a chat
   // this renderer never opened (an agent still answering across a reload)
   // leaves the agent's replies in the store and nothing of the operator's.
-  // Only a transcript a replay wrote here is cached; see
-  // `transcriptHydration`.
+  // A prompt sent here already has its local input and live reply. Asking
+  // for another load would wait behind that very prompt and divert the rest
+  // of its reply into replay until Stop. An adopted run still needs history.
   if (
     !options.force &&
     hasConversationMessages(existingMsgs) &&
-    isTranscriptHydrated(sessionId)
+    (isTranscriptHydrated(sessionId) || hasLocalSessionPrompt(sessionId))
   ) {
     perfLog(`[perf:load] ${sid} skip — has messages`);
     clearIdleStreamingMessageAfterReplay(sessionId);

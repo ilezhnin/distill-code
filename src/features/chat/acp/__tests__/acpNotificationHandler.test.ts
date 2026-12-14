@@ -12,6 +12,7 @@ import {
   clearMessageTracking,
   beginHistorySnapshot,
   acceptHistorySnapshot,
+  failHistorySnapshot,
   parseHistoryPage,
   getReplayPerf,
   handleSessionNotification,
@@ -22,7 +23,14 @@ import { flushBufferedStreamingUpdatesForSession } from "../liveStreamingUpdates
 import { setActiveMessageId } from "@/shared/api/acpActiveMessageTracking";
 import { isLegacyReplayReplyId } from "@/shared/api/acpReplayMetadata";
 import { registerPreparedSession } from "@/shared/api/acpSessionRegistry";
-import { claimSessionPrompt } from "@/features/chat/lib/sessionPromptOwnership";
+import {
+  claimSessionPrompt,
+  releaseSessionPrompt,
+} from "@/features/chat/lib/sessionPromptOwnership";
+import {
+  noteSessionUpdate,
+  sessionPulse,
+} from "@/features/chat/lib/sessionPulse";
 import {
   getUsageLedger,
   resetUsageLedgerForTests,
@@ -56,6 +64,165 @@ function markSessionReplayLoading(sessionId = "acp-session") {
 }
 
 describe("acpNotificationHandler", () => {
+  it("keeps a local prompt live while an earlier request for history is still waiting", async () => {
+    const sessionId = "waiting-for-the-prompt";
+    const store = useChatStore.getState();
+    const owner = claimSessionPrompt(sessionId);
+    store.setChatState(sessionId, "streaming");
+    store.setSessionLoading(sessionId, true);
+    const stamp = {
+      runId: "foreground",
+      messageId: "original",
+      assistantMessageId: "notice:steered",
+    };
+    try {
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Checking the result" },
+          _meta: { distill: { ...stamp, eventId: 101 } },
+        },
+      });
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "check",
+          title: "Read test results",
+          status: "in_progress",
+          _meta: { distill: { ...stamp, eventId: 102 } },
+        },
+      });
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "usage_update",
+          used: 125,
+          size: 2000,
+          _meta: { distill: { ...stamp, eventId: 103 } },
+        },
+      });
+      flushBufferedStreamingUpdatesForSession(sessionId);
+      expect(
+        store.getSessionRuntime(sessionId).tokenState?.accumulatedTotal,
+      ).toBe(125);
+      expect(
+        useChatStore.getState().messagesBySession[sessionId],
+      ).toMatchObject([
+        {
+          id: stamp.assistantMessageId,
+          content: [
+            { type: "text", text: "Checking the result" },
+            { type: "toolRequest", id: "check" },
+          ],
+        },
+      ]);
+      expect(sessionPulse(sessionId)?.toolsInFlight).toBe(1);
+      expect(getReplayBuffer(sessionId)).toBeUndefined();
+    } finally {
+      store.setSessionLoading(sessionId, false);
+      releaseSessionPrompt(sessionId, owner);
+      clearReplayBuffer(sessionId);
+      store.cleanupSession(sessionId);
+    }
+  });
+
+  it("does not mistake load metadata or a steer echo for model activity", async () => {
+    const sessionId = "no-reply-yet";
+    noteSessionUpdate(sessionId, { sessionUpdate: "agent_thought_chunk" }, 10);
+    beginHistorySnapshot(sessionId);
+    try {
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "session_info_update",
+          _meta: { backgroundTasks: [] },
+        },
+      });
+      await acceptHistorySnapshot(sessionId, {
+        events: [],
+        olderCursor: null,
+        highWaterEventId: 1,
+      });
+      expect(sessionPulse(sessionId)?.lastEventAt).toBe(10);
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "" },
+          _meta: { distill: { eventId: 2, steer: true } },
+        },
+      });
+      expect(sessionPulse(sessionId)?.lastEventAt).toBe(10);
+    } finally {
+      await failHistorySnapshot(sessionId);
+      clearReplayBuffer(sessionId);
+      useChatStore.getState().cleanupSession(sessionId);
+    }
+  });
+
+  it.each([
+    false,
+    true,
+  ])("tracks a live tool when the snapshot includes its completion: %s", async (included) => {
+    const sessionId = `live-tool-during-snapshot-${included}`;
+    const tool = {
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call" as const,
+        toolCallId: "current",
+        title: "Check results",
+        _meta: {
+          distill: { runId: "live", eventId: 42, assistantMessageId: "reply" },
+        },
+      },
+    };
+    const done = {
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call_update" as const,
+        toolCallId: "current",
+        status: "completed" as const,
+        _meta: {
+          distill: { runId: "live", eventId: 43, assistantMessageId: "reply" },
+        },
+      },
+    };
+    beginHistorySnapshot(sessionId);
+    try {
+      await handleSessionNotification(tool);
+      const received = sessionPulse(sessionId);
+      expect(received?.toolsInFlight).toBe(1);
+      const previous = {
+        sessionId,
+        update: {
+          ...done.update,
+          _meta: { distill: { runId: "old", assistantMessageId: "old-reply" } },
+        },
+      };
+      await acceptHistorySnapshot(sessionId, {
+        events: included ? [previous, tool, done] : [previous, tool],
+        olderCursor: null,
+        highWaterEventId: included ? 43 : 42,
+      });
+      expect(sessionPulse(sessionId)?.toolsInFlight).toBe(included ? 0 : 1);
+      await handleSessionNotification(done);
+      if (included)
+        expect(sessionPulse(sessionId)?.lastEventAt).toBe(
+          received?.lastEventAt,
+        );
+      expect(sessionPulse(sessionId)?.toolsInFlight).toBe(0);
+      beginHistorySnapshot(sessionId);
+      await handleSessionNotification(tool);
+      expect(sessionPulse(sessionId)?.toolsInFlight).toBe(0);
+    } finally {
+      await failHistorySnapshot(sessionId);
+      clearReplayBuffer(sessionId);
+      useChatStore.getState().cleanupSession(sessionId);
+    }
+  });
+
   it("deduplicates committed live updates against a history snapshot and preserves its newer tail", async () => {
     clearMessageTracking();
     clearReplayBuffer("paged");

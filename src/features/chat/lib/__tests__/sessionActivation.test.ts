@@ -11,6 +11,12 @@ import {
 } from "@/features/chat/lib/sessionActivation";
 import { DEFAULT_CHAT_TITLE } from "@/features/chat/lib/sessionTitle";
 import {
+  adoptSessionRun,
+  claimSessionPrompt,
+  forgetAdoptedSessionRun,
+  releaseSessionPrompt,
+} from "@/features/chat/lib/sessionPromptOwnership";
+import {
   markTranscriptHydrated,
   resetTranscriptHydrationForTests,
 } from "@/features/chat/lib/transcriptHydration";
@@ -674,6 +680,58 @@ describe("loadSessionMessages", () => {
     expect(reconcile).toHaveBeenCalledTimes(2);
     expect(acpLoadSession).not.toHaveBeenCalled();
     expect(messagesFor(id)).toEqual(messages);
+  });
+
+  it("reopens a local turn immediately without diverting live replies into replay", async () => {
+    const id = "local-prompt-with-monitors";
+    seedSession({ id, messageCount: 2 }, { replay: false });
+    const owner = claimSessionPrompt(id);
+    const store = useChatStore.getState();
+    store.setChatState(id, "streaming");
+    store.setActiveRunId(id, "live");
+    store.setMessages(id, [
+      replayUserMessage("prompt"),
+      { ...replayUserMessage("first-reply"), role: "assistant" },
+      replayUserMessage("monitor"),
+    ]);
+    const pending = deferred<undefined>();
+    acpLoadSession.mockReturnValue(pending.promise);
+    const opening = loadSessionMessages(id);
+    try {
+      expect(useChatStore.getState().loadingSessionIds.has(id)).toBe(false);
+      await expect(opening).resolves.toBe(true);
+      expect(acpLoadSession).not.toHaveBeenCalled();
+      expect(messagesFor(id).map((message) => message.id)).toEqual([
+        "prompt",
+        "first-reply",
+        "monitor",
+      ]);
+      expect(store.getSessionRuntime(id).activeRunId).toBe("live");
+    } finally {
+      releaseSessionPrompt(id, owner);
+      pending.resolve(undefined);
+      await opening;
+    }
+  });
+
+  it("still loads missing history for an adopted run with a monitor in the tail", async () => {
+    const id = "adopted-after-reload";
+    seedSession({ id, messageCount: 4, activeRunId: "remote" });
+    expect(adoptSessionRun(id, "remote")).toBe(true);
+    const store = useChatStore.getState();
+    store.setChatState(id, "streaming");
+    store.setActiveRunId(id, "remote");
+    store.setMessages(id, [
+      { ...replayUserMessage("fragment"), role: "assistant" },
+      replayUserMessage("monitor"),
+    ]);
+    try {
+      await expect(loadSessionMessages(id)).resolves.toBe(true);
+      expect(acpLoadSession).toHaveBeenCalledOnce();
+      expect(messagesFor(id).map((message) => message.id)).toEqual(["m1"]);
+    } finally {
+      forgetAdoptedSessionRun(id);
+    }
   });
 
   it("replays a chat whose store holds only live traffic since a reload, then caches it", async () => {

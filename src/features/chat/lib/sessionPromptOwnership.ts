@@ -1,13 +1,24 @@
-const promptOwnerBySession = new Map<string, symbol>();
+const promptOwnerBySession = new Map<
+  string,
+  { owner: symbol; source: "local" | "host" }
+>();
 
-export function claimSessionPrompt(sessionId: string): symbol {
+export function claimSessionPrompt(
+  sessionId: string,
+  source: "local" | "host" = "local",
+): symbol {
   const owner = Symbol(sessionId);
-  promptOwnerBySession.set(sessionId, owner);
+  promptOwnerBySession.set(sessionId, { owner, source });
   return owner;
 }
 
 export function getSessionPromptOwner(sessionId: string): symbol | null {
-  return promptOwnerBySession.get(sessionId) ?? null;
+  return promptOwnerBySession.get(sessionId)?.owner ?? null;
+}
+
+/** Only a prompt sent from this renderer holds its session's mutation queue. */
+export function hasLocalSessionPrompt(sessionId: string): boolean {
+  return promptOwnerBySession.get(sessionId)?.source === "local";
 }
 
 export function ownsSessionPrompt(sessionId: string, owner: symbol): boolean {
@@ -39,7 +50,7 @@ export function adoptSessionRun(sessionId: string, runId: string): boolean {
   if (getSessionPromptOwner(sessionId) !== null) return false;
   adoptedRunBySession.set(sessionId, {
     runId,
-    owner: claimSessionPrompt(sessionId),
+    owner: claimSessionPrompt(sessionId, "host"),
   });
   return true;
 }

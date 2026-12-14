@@ -3,6 +3,7 @@ import {
   claimSessionPrompt,
   clearAdoptedSessionRuns,
   getSessionPromptOwner,
+  hasLocalSessionPrompt,
   ownsSessionPrompt,
   releaseSessionPrompt,
 } from "../lib/sessionPromptOwnership";
@@ -118,7 +119,10 @@ import {
   taskBindingId,
 } from "@/features/chat/lib/executionOwnership";
 import { handleSessionEvent } from "./acpSessionEvents";
-import { noteSessionUpdate } from "../lib/sessionPulse";
+import {
+  noteSessionUpdate,
+  reconcileToolCompletion,
+} from "../lib/sessionPulse";
 import { setStreamedToolOutputOnMessage } from "../lib/terminalOutput";
 import {
   appendTerminalOutput,
@@ -155,6 +159,8 @@ export async function acceptHistorySnapshot(
   for (const event of page.events) {
     if (loadingLiveUpdates.get(sessionId) !== live) return false;
     await handleReplay(sessionId, event.update);
+    reconcileToolCompletion(sessionId, event.update);
+    settleAutonomousReply(sessionId, event.update);
   }
   // Notifications are published only after commit. Rows at or below the
   // snapshot's boundary have already been replayed, even if delivered later.
@@ -165,6 +171,7 @@ export async function acceptHistorySnapshot(
     const id = isRecord(meta) ? meta.eventId : undefined;
     if (typeof id === "number" && id <= page.highWaterEventId) continue;
     await handleReplay(sessionId, update);
+    settleAutonomousReply(sessionId, update);
   }
   loadingLiveUpdates.delete(sessionId);
   historyBoundaries.set(sessionId, page.highWaterEventId);
@@ -179,7 +186,10 @@ export async function acceptHistorySnapshot(
 export async function failHistorySnapshot(sessionId: string): Promise<void> {
   const live = loadingLiveUpdates.get(sessionId) ?? [];
   loadingLiveUpdates.delete(sessionId);
-  for (const event of live) await handleLive(sessionId, event.update);
+  for (const event of live) {
+    await handleLive(sessionId, event.update);
+    settleAutonomousReply(sessionId, event.update);
+  }
 }
 
 /** Older pages use an isolated replay buffer and never publish old session state. */
@@ -463,6 +473,44 @@ function forgetAutonomousOwner(sessionId: string): void {
   autonomousOwners.delete(sessionId);
 }
 
+// The finish may reach the renderer in a snapshot before its live copy.
+// Only the follow-up that still owns this chat can settle it.
+function settleAutonomousReply(sessionId: string, update: SessionUpdate): void {
+  const meta = update._meta?.distill;
+  if (
+    !isRecord(meta) ||
+    meta.autonomousFinished !== true ||
+    meta.autonomous !== true
+  )
+    return;
+  const current = autonomousOwners.get(sessionId);
+  if (
+    !current ||
+    current.runId !== meta.runId ||
+    !ownsSessionPrompt(sessionId, current.owner)
+  )
+    return;
+  flushBufferedStreamingUpdatesForSession(sessionId, { flushSubtitle: true });
+  const store = useChatStore.getState();
+  const replyId = meta.assistantMessageId;
+  if (typeof replyId === "string") {
+    if (getTrackedReplayAssistantMessageId(sessionId) === replyId) {
+      completeReplayAssistantMessage(sessionId);
+    }
+    store.updateMessage(sessionId, replyId, completeAssistantMessage);
+    finishGoalReply(
+      sessionId,
+      getBufferedMessage(sessionId, replyId) ??
+        store.messagesBySession[sessionId]?.find(
+          (message) => message.id === replyId,
+        ),
+    );
+  }
+  forgetAutonomousOwner(sessionId);
+  store.setChatState(sessionId, "idle");
+  store.settleActiveRun(sessionId);
+}
+
 /** The updates that are a turn's own work, not session bookkeeping. */
 function isAdoptableTurnUpdate(update: SessionUpdate): boolean {
   return (
@@ -484,17 +532,9 @@ export async function handleSessionNotification(
   );
   const sessionId = notification.sessionId;
   const { update } = notification;
-  const captured = loadingLiveUpdates.get(sessionId);
-  if (captured) {
-    recordUsageNotification(sessionId, update);
-    observeWorkspaceToolCall(sessionId, update);
-    captured.push(notification);
-    return;
-  }
-  const isReplay = useChatStore.getState().loadingSessionIds.has(sessionId);
   if (isAtHistoryBoundary(sessionId, update)) return;
-
-  if (isReplay) {
+  const captured = loadingLiveUpdates.get(sessionId);
+  if (!captured && isReplayNotification(sessionId, update)) {
     const sid = logSessionId(sessionId);
     let perf = replayPerf.get(sessionId);
     const now = performance.now();
@@ -515,8 +555,15 @@ export async function handleSessionNotification(
     // display is restored by `handleShared` on the replay path instead.
     recordUsageNotification(sessionId, update);
     observeWorkspaceToolCall(sessionId, update);
-    // Anything a live turn sends is its pulse; replayed history is none.
-    noteSessionUpdate(sessionId, update);
+    // Loading a chat also sends status and task metadata. Only the agent's
+    // own work counts, including work arriving while we take a snapshot.
+    if (isAdoptableTurnUpdate(update) && !isRunInterventionBoundary(update)) {
+      noteSessionUpdate(sessionId, update);
+    }
+    if (captured) {
+      captured.push(notification);
+      return;
+    }
     if (update.sessionUpdate === "agent_message_chunk") {
       recordLiveAgentMessageChunk(sessionId);
     }
@@ -557,7 +604,7 @@ export async function handleSessionNotification(
         clearActiveMessageId(sessionId);
         autonomousOwners.set(sessionId, {
           runId: hostMeta.runId,
-          owner: claimSessionPrompt(sessionId),
+          owner: claimSessionPrompt(sessionId, "host"),
         });
       } else if (!ownsSessionPrompt(sessionId, previous.owner)) {
         // Cancellation or a newer send already owns this surface.
@@ -594,29 +641,27 @@ export async function handleSessionNotification(
       // Its own work, not its status, says the bridge knows the turn by now.
       deliverQueueIntoSelfStartedTurn(sessionId, hostRunId);
     }
-    if (autonomous && hostMeta.autonomousFinished === true) {
-      flushBufferedStreamingUpdatesForSession(sessionId, {
-        flushSubtitle: true,
-      });
-      const store = useChatStore.getState();
-      if (typeof hostMeta.assistantMessageId === "string") {
-        store.updateMessage(
-          sessionId,
-          hostMeta.assistantMessageId,
-          completeAssistantMessage,
-        );
-      }
-      finishGoalReply(
-        sessionId,
-        store.messagesBySession[sessionId]?.find(
-          (message) => message.id === hostMeta.assistantMessageId,
-        ),
-      );
-      forgetAutonomousOwner(sessionId);
-      store.setChatState(sessionId, "idle");
-      store.settleActiveRun(sessionId);
-    }
+    if (autonomous) settleAutonomousReply(sessionId, update);
   }
+}
+
+// A load can be queued before the local prompt takes ownership. Until the
+// host snapshot actually starts, its committed live events must still reach
+// the timeline. Legacy replay notifications have no live event id.
+function isReplayNotification(
+  sessionId: string,
+  update: { _meta?: Record<string, unknown> | null },
+): boolean {
+  if (!useChatStore.getState().loadingSessionIds.has(sessionId)) return false;
+  const meta = update._meta?.distill;
+  if (!isRecord(meta) || typeof meta.eventId !== "number") return true;
+  if (hasLocalSessionPrompt(sessionId)) return false;
+  const followup = autonomousOwners.get(sessionId);
+  return (
+    !followup ||
+    followup.runId !== meta.runId ||
+    !ownsSessionPrompt(sessionId, followup.owner)
+  );
 }
 
 function isAtHistoryBoundary(
@@ -644,9 +689,9 @@ export async function handleMessageUsageNotification(
   // Count their usage once on arrival; there is no transcript row to replay.
   // An ordinary history load, or an already committed boundary, is not use.
   if (
-    !loadingLiveUpdates.has(sessionId) &&
-    (useChatStore.getState().loadingSessionIds.has(sessionId) ||
-      isAtHistoryBoundary(sessionId, update))
+    isAtHistoryBoundary(sessionId, update) ||
+    (!loadingLiveUpdates.has(sessionId) &&
+      isReplayNotification(sessionId, update))
   ) {
     return;
   }
@@ -1056,7 +1101,7 @@ async function handleReplay(
     case "session_info_update":
     case "config_option_update":
     case "usage_update":
-      handleShared(sessionId, update);
+      handleShared(sessionId, update, true);
       break;
 
     default:
@@ -1327,7 +1372,7 @@ async function handleLive(
     case "config_option_update":
     case "usage_update":
       flushBufferedStreamingUpdatesForSession(sessionId);
-      handleShared(sessionId, update);
+      handleShared(sessionId, update, false);
       break;
 
     default:
@@ -1424,7 +1469,11 @@ function recordMessageUsageNotification(
   }
 }
 
-function handleShared(sessionId: string, update: SessionUpdate): void {
+function handleShared(
+  sessionId: string,
+  update: SessionUpdate,
+  isReplay: boolean,
+): void {
   switch (update.sessionUpdate) {
     case "session_info_update": {
       const receipt = update._meta?.steeringDelivery as
@@ -1527,7 +1576,7 @@ function handleShared(sessionId: string, update: SessionUpdate): void {
         ...(costBilling !== undefined ? { costBilling } : {}),
       };
       const store = useChatStore.getState();
-      if (store.loadingSessionIds.has(sessionId)) {
+      if (isReplay) {
         bufferReplayTokenState(
           sessionId,
           partial,
