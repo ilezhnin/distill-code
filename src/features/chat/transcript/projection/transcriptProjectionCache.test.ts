@@ -6,6 +6,7 @@ import type {
   ToolRequestContent,
 } from "@/shared/types/messages";
 import { buildMessageRevisions } from "./messageRevisions";
+import { buildTranscriptRows } from "./buildTranscriptRows";
 import { createTranscriptProjectionCache } from "./transcriptProjectionCache";
 import type {
   TranscriptProjectionSnapshot,
@@ -17,6 +18,64 @@ const NOW_BUCKET = "2026-06-04";
 const LOCALE_KEY = "en-US";
 
 describe("transcript projection cache", () => {
+  it("reuses the laid-out row until an earlier edit changes its spacing", () => {
+    const cache = createTranscriptProjectionCache();
+    const prompt = message("prompt", "user", "question", utc(2026, 6, 4, 10));
+    const answer = message("answer", "assistant", "reply", prompt.created + 1);
+    const first = update(cache, [prompt, answer]);
+    const original = messageRow(first, answer.id);
+    expect(original.spacingBefore).toBe(16);
+    expect(buildTranscriptRows(first.items)[2]).toBe(original);
+
+    const hidden = { ...prompt, metadata: { userVisible: false } };
+    const second = update(cache, [hidden, answer]);
+    const moved = messageRow(second, answer.id);
+    expect(moved.spacingBefore).toBe(0);
+    expect(moved.layoutRevision).not.toBe(original.layoutRevision);
+    expect(second.rowIndexById.get(moved.rowId)).toBe(1);
+    expect(second.rowByMessageId.has(prompt.id)).toBe(false);
+    expect(second.changedRowIds.has(original.rowId)).toBe(true);
+    expect(original.spacingBefore).toBe(16);
+    expect(first.rowIndexById.get(original.rowId)).toBe(2);
+  });
+
+  it("refreshes a replaced earlier message while the tail streams", () => {
+    const cache = createTranscriptProjectionCache();
+    const prompt = message("prompt", "user", "old", utc(2026, 6, 4, 10));
+    const tail = message("tail", "assistant", "reply", prompt.created + 1);
+    const first = update(cache, [prompt, tail], tail.id);
+    const edited = message(prompt.id, "user", "new", prompt.created);
+    const second = update(cache, [edited, tail], tail.id);
+    expect(second.messageById.get(prompt.id)).toBe(edited);
+    expect(second.searchableTextByMessageId.get(prompt.id)).toBe("new");
+    expect(first.searchableTextByMessageId.get(prompt.id)).toBe("old");
+    expect(messageRow(second, prompt.id)).not.toBe(
+      messageRow(first, prompt.id),
+    );
+    expect(messageRow(second, tail.id)).toBe(messageRow(first, tail.id));
+  });
+
+  it("keeps the fenced-code fragment threshold for LF and CRLF text", () => {
+    for (const newline of ["\n", "\r\n"]) {
+      const cache = createTranscriptProjectionCache();
+      const lines = ["Intro", "~~~js", ...Array(16).fill("run()"), "~~~"];
+      const reply = message(
+        "reply",
+        "assistant",
+        lines.join(newline),
+        utc(2026, 6, 4, 10),
+      );
+      expect(update(cache, [reply]).fragmentRowCount).toBe(0);
+      const longer = message(
+        "reply",
+        "assistant",
+        ["More", ...lines].join(newline),
+        reply.created,
+      );
+      expect(update(cache, [longer]).fragmentRowCount).toBe(2);
+    }
+  });
+
   it("keeps prefix descriptors and stable row keys across streaming updates", () => {
     const cache = createTranscriptProjectionCache();
     const user = message("user-1", "user", "prompt", utc(2026, 6, 4, 10));

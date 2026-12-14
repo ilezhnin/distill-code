@@ -9,7 +9,6 @@ import type {
 
 const TRANSCRIPT_ROW_TOP_SPACING_PX = 16;
 const TRANSCRIPT_HEADING_ROW_TOP_SPACING_PX = 24;
-const TRANSCRIPT_ZERO_LAYOUT_REVISION = "layout-spacing:0";
 
 const rowDescriptorByItem = new WeakMap<
   TranscriptItemDescriptor,
@@ -27,12 +26,20 @@ export function invalidateTranscriptRowDescriptorCache(): void {
 export function buildTranscriptRows(
   items: readonly TranscriptItemDescriptor[],
 ): readonly TranscriptRowDescriptor[] {
-  const rows = items.map((item) => {
+  return items.map((item, index) => {
+    const spacingBefore = getTranscriptRowSpacingBefore(
+      item,
+      items[index - 1]?.kind,
+    );
     const cachedRow = rowDescriptorByItem.get(item);
-    if (cachedRow?.generation === rowDescriptorCacheGeneration) {
+    if (
+      cachedRow?.generation === rowDescriptorCacheGeneration &&
+      cachedRow.row.spacingBefore === spacingBefore
+    ) {
       return cachedRow.row;
     }
 
+    const layoutRevision = `layout-spacing:${spacingBefore}`;
     let row: TranscriptRowDescriptor;
     switch (item.kind) {
       case "date-separator": {
@@ -47,9 +54,9 @@ export function buildTranscriptRows(
           date: item.payload,
           renderRevision: item.renderRevision,
           heightRevision: item.heightRevision,
-          layoutRevision: TRANSCRIPT_ZERO_LAYOUT_REVISION,
+          layoutRevision,
           estimatedHeight: item.estimatedHeight,
-          spacingBefore: 0,
+          spacingBefore,
           anchorPriority: "none",
           measurementPolicy: measurementDecision.policy,
           layoutPendingPolicy: measurementDecision.layoutPendingPolicy,
@@ -79,9 +86,9 @@ export function buildTranscriptRows(
           ...(item.partialAnswer ? { partialAnswer: true } : {}),
           renderRevision: item.renderRevision,
           heightRevision: item.heightRevision,
-          layoutRevision: TRANSCRIPT_ZERO_LAYOUT_REVISION,
+          layoutRevision,
           estimatedHeight: item.estimatedHeight,
-          spacingBefore: 0,
+          spacingBefore,
           anchorPriority: item.anchorPriority,
           measurementPolicy: item.measurementPolicy,
           layoutPendingPolicy: item.layoutPendingPolicy,
@@ -100,9 +107,9 @@ export function buildTranscriptRows(
           fragment: item.fragment,
           renderRevision: item.renderRevision,
           heightRevision: item.heightRevision,
-          layoutRevision: TRANSCRIPT_ZERO_LAYOUT_REVISION,
+          layoutRevision,
           estimatedHeight: item.estimatedHeight,
-          spacingBefore: 0,
+          spacingBefore,
           anchorPriority: item.anchorPriority,
           measurementPolicy: item.measurementPolicy,
           layoutPendingPolicy: item.layoutPendingPolicy,
@@ -133,9 +140,9 @@ export function buildTranscriptRows(
           },
           renderRevision: item.renderRevision,
           heightRevision: item.heightRevision,
-          layoutRevision: TRANSCRIPT_ZERO_LAYOUT_REVISION,
+          layoutRevision,
           estimatedHeight: item.estimatedHeight,
-          spacingBefore: 0,
+          spacingBefore,
           anchorPriority: item.anchorPriority,
           measurementPolicy: item.measurementPolicy,
           layoutPendingPolicy: item.layoutPendingPolicy,
@@ -154,8 +161,6 @@ export function buildTranscriptRows(
     });
     return row;
   });
-
-  return applyTranscriptRowLayout(rows);
 }
 
 export function canReuseTranscriptRowDescriptor(
@@ -229,67 +234,27 @@ export function canReuseTranscriptRowDescriptor(
   );
 }
 
-function applyTranscriptRowLayout(
-  rows: TranscriptRowDescriptor[],
-): readonly TranscriptRowDescriptor[] {
-  let previousRowKind: TranscriptRowDescriptor["kind"] | undefined;
-
-  return rows.map((row, index) => {
-    const spacingBefore = getTranscriptRowSpacingBefore({
-      row,
-      index,
-      previousRowKind,
-    });
-    const layoutRevision = `layout-spacing:${spacingBefore}`;
-    previousRowKind = row.kind;
-
-    if (
-      row.spacingBefore === spacingBefore &&
-      row.layoutRevision === layoutRevision
-    ) {
-      return row;
-    }
-
-    return {
-      ...row,
-      spacingBefore,
-      layoutRevision,
-    };
-  });
-}
-
-function getTranscriptRowSpacingBefore({
-  row,
-  index,
-  previousRowKind,
-}: {
-  row: TranscriptRowDescriptor;
-  index: number;
-  previousRowKind?: TranscriptRowDescriptor["kind"];
-}): number {
+function getTranscriptRowSpacingBefore(
+  item: TranscriptItemDescriptor,
+  previousRowKind: TranscriptItemDescriptor["kind"] | undefined,
+): number {
   if (
-    index === 0 ||
+    previousRowKind === undefined ||
     previousRowKind === "date-separator" ||
-    isFragmentContinuation(row)
+    (item.kind === "assistant-content-fragment" &&
+      item.fragment.isContinuationChunk)
   ) {
     return 0;
   }
 
   if (
-    row.kind === "assistant-content-fragment" &&
-    row.fragment?.startsWithHeading
+    item.kind === "assistant-content-fragment" &&
+    item.fragment.startsWithHeading
   ) {
     return TRANSCRIPT_HEADING_ROW_TOP_SPACING_PX;
   }
 
   return TRANSCRIPT_ROW_TOP_SPACING_PX;
-}
-
-function isFragmentContinuation(row: TranscriptRowDescriptor): boolean {
-  return (
-    row.kind === "assistant-content-fragment" &&
-    row.fragment?.isContinuationChunk === true
-  );
 }
 
 function agentWorkPayloadsEqual(

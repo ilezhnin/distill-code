@@ -724,74 +724,33 @@ function splitLiveStreamingTail({
   };
 }
 
-function useStableMeasurementPlanByRowId(
-  rows: readonly TranscriptRowDescriptor[],
-  messageByRowId: ReadonlyMap<string, Message>,
-): ReadonlyMap<string, TranscriptShellMeasurementPlanForRow> {
-  const cacheRef = useRef(
-    new Map<
-      string,
-      {
-        cacheKey: string;
-        plan: TranscriptShellMeasurementPlanForRow;
-      }
-    >(),
+// Projection reuses a row descriptor until its content or layout changes.
+// Only mounted rows and the measurement lookahead need a plan.
+function useMeasurementPlan(messageByRowId: ReadonlyMap<string, Message>) {
+  const plans = useMemo(
+    () =>
+      new WeakMap<
+        TranscriptRowDescriptor,
+        TranscriptShellMeasurementPlanForRow
+      >(),
+    [],
   );
-  const mapRef = useRef<
-    ReadonlyMap<string, TranscriptShellMeasurementPlanForRow>
-  >(new Map());
-
-  return useMemo(() => {
-    const next = new Map<string, TranscriptShellMeasurementPlanForRow>();
-    const liveRowIds = new Set<string>();
-    let changed = mapRef.current.size !== rows.length;
-
-    for (const row of rows) {
-      liveRowIds.add(row.rowId);
-      const cacheKey = [
-        row.kind,
-        row.renderRevision,
-        row.heightRevision,
-        String(row.estimatedHeight),
-        row.measurementPolicy,
-        row.layoutPendingPolicy,
-        row.keepAlivePriority,
-        row.measurementSafetyReasons?.join(",") ?? "",
-      ].join("\u0000");
-      const cached = cacheRef.current.get(row.rowId);
-      const plan =
-        cached?.cacheKey === cacheKey
-          ? cached.plan
-          : createTranscriptShellMeasurementPlan({
-              rowKind: row.kind,
-              message: row.messageId
-                ? messageByRowId.get(row.rowId)
-                : undefined,
-              content: row.fragment?.content,
-              estimatedBlockSize: row.estimatedHeight,
-              policyDecision: createMeasurementPolicyDecisionFromRow(row),
-            });
-
-      cacheRef.current.set(row.rowId, { cacheKey, plan });
-      next.set(row.rowId, plan);
-      if (mapRef.current.get(row.rowId) !== plan) {
-        changed = true;
-      }
-    }
-
-    for (const rowId of cacheRef.current.keys()) {
-      if (!liveRowIds.has(rowId)) {
-        cacheRef.current.delete(rowId);
-      }
-    }
-
-    if (!changed) {
-      return mapRef.current;
-    }
-
-    mapRef.current = next;
-    return next;
-  }, [messageByRowId, rows]);
+  return useCallback(
+    (row: TranscriptRowDescriptor) => {
+      const cached = plans.get(row);
+      if (cached) return cached;
+      const plan = createTranscriptShellMeasurementPlan({
+        rowKind: row.kind,
+        message: row.messageId ? messageByRowId.get(row.rowId) : undefined,
+        content: row.fragment?.content,
+        estimatedBlockSize: row.estimatedHeight,
+        policyDecision: createMeasurementPolicyDecisionFromRow(row),
+      });
+      plans.set(row, plan);
+      return plan;
+    },
+    [messageByRowId, plans],
+  );
 }
 
 function createMeasurementPolicyDecisionFromRow(
@@ -1257,10 +1216,7 @@ function VirtualMessageTimelineSession({
   const virtualRangeMountedRows = isBoundedVirtualMode
     ? virtualTimelineSnapshot.range.virtualItems.length
     : virtualRows.length;
-  const measurementPlanByRowId = useStableMeasurementPlanByRowId(
-    stableRows,
-    stableMessageByRowId,
-  );
+  const getMeasurementPlan = useMeasurementPlan(stableMessageByRowId);
   const offscreenRealMeasurementRows = useMemo(() => {
     if (!isBoundedVirtualMode) {
       return [];
@@ -1328,14 +1284,14 @@ function VirtualMessageTimelineSession({
         continue;
       }
 
-      const measurementPlan = measurementPlanByRowId.get(row.rowId);
       if (
         row.measurementPolicy !== "measure-shell" ||
-        !row.capabilities.canOffscreenRenderShell ||
-        measurementPlan?.status !== "ready"
+        !row.capabilities.canOffscreenRenderShell
       ) {
         continue;
       }
+      const measurementPlan = getMeasurementPlan(row);
+      if (measurementPlan.status !== "ready") continue;
 
       rows.push({
         index,
@@ -1348,7 +1304,7 @@ function VirtualMessageTimelineSession({
     return rows;
   }, [
     isBoundedVirtualMode,
-    measurementPlanByRowId,
+    getMeasurementPlan,
     virtualRows,
     virtualTimelineSnapshot.range.renderRange,
     virtualTimelineSnapshot.range.renderedRowIds,
@@ -3587,9 +3543,15 @@ function VirtualMessageTimelineSession({
     [scrollToTargetWithControlledSmooth],
   );
 
+  // A new tail must not invalidate every earlier row's action handlers.
+  const committedRows = useRef(stableRows);
+  useLayoutEffect(() => {
+    committedRows.current = stableRows;
+  }, [stableRows]);
   const handleJumpToResponseStart = useCallback(
     (messageId: string) => {
-      const rowId = getRowsForMessage(stableRows, messageId)[0]?.rowId;
+      const rowId = getRowsForMessage(committedRows.current, messageId)[0]
+        ?.rowId;
       if (!rowId) {
         return;
       }
@@ -3636,7 +3598,6 @@ function VirtualMessageTimelineSession({
       scrollResponseStartElement,
       scrollVirtualToRow,
       setDetachedFromLatest,
-      stableRows,
       stopStreamingBottomFollow,
       responseStartHintMessageId,
     ],
@@ -3740,7 +3701,7 @@ function VirtualMessageTimelineSession({
       previousRowKind={stableRows[index - 1]?.kind}
       layoutMode="flow"
       virtualItem={virtualItem}
-      measurementPlan={measurementPlanByRowId.get(row.rowId)}
+      measurementPlan={getMeasurementPlan(row)}
       dateLabel={formatDateSeparator(snapshot, index, {
         today: t("timeline.today"),
         yesterday: t("timeline.yesterday"),
@@ -3786,7 +3747,7 @@ function VirtualMessageTimelineSession({
       previousRowKind={stableRows[index - 1]?.kind}
       layoutMode="virtual"
       offscreenMeasurementKind="real"
-      measurementPlan={measurementPlanByRowId.get(row.rowId)}
+      measurementPlan={getMeasurementPlan(row)}
       dateLabel={formatDateSeparator(snapshot, index, {
         today: t("timeline.today"),
         yesterday: t("timeline.yesterday"),

@@ -453,16 +453,15 @@ export function useChatSessionController({
   const reasoningEffortRefreshKeyBySessionRef = useRef<Record<string, string>>(
     {},
   );
-  const sessionLocalMessageCount = useChatStore((s) =>
-    sessionId
-      ? (s.messagesBySession[sessionId]?.filter(
-          (message) => message.role !== "system",
-        ).length ?? 0)
-      : 0,
+  const sessionHasStarted = useChatStore((s) =>
+    Boolean(
+      session &&
+        (hasSessionStarted(session) ||
+          s.messagesBySession[session.id]?.some(
+            (message) => message.role !== "system",
+          )),
+    ),
   );
-  const sessionHasStarted = session
-    ? hasSessionStarted(session, sessionLocalMessageCount)
-    : false;
   const pendingDraftValue = useChatStore(
     isHomeSession
       ? (s) => s.draftsBySession[PENDING_HOME_SESSION_ID] ?? ""

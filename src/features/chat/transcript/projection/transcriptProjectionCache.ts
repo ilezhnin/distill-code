@@ -43,7 +43,7 @@ export class DefaultTranscriptProjectionCache
       previous: previous?.artifactIndex,
     });
     const builtRows = buildTranscriptRows(items);
-    const { rows, changedRowIds } = reuseRows(previous?.rows, builtRows);
+    const { rows, changedRowIds } = reuseRows(previous, builtRows);
     const rowByMessageId = new Map<string, string>();
     const rowIndexById = new Map<string, number>();
     const messageById = new Map<string, Message>();
@@ -196,28 +196,25 @@ export function createTranscriptProjectionCache(): TranscriptProjectionCache {
 }
 
 function reuseRows(
-  previousRows: readonly TranscriptRowDescriptor[] | undefined,
+  previous: TranscriptProjectionSnapshot | undefined,
   nextRows: readonly TranscriptRowDescriptor[],
 ): {
   rows: readonly TranscriptRowDescriptor[];
   changedRowIds: Set<string>;
 } {
-  if (!previousRows || previousRows.length === 0) {
+  if (!previous?.rows.length) {
     return {
       rows: nextRows,
       changedRowIds: new Set(nextRows.map((row) => row.rowId)),
     };
   }
 
-  const previousById = new Map<string, TranscriptRowDescriptor>();
-  for (const row of previousRows) {
-    previousById.set(row.rowId, row);
-  }
   const changedRowIds = new Set<string>();
   const rows = nextRows.map((nextRow) => {
-    const previous = previousById.get(nextRow.rowId);
-    if (previous && canReuseTranscriptRowDescriptor(previous, nextRow)) {
-      return previous;
+    const index = previous.rowIndexById.get(nextRow.rowId);
+    const prior = index === undefined ? undefined : previous.rows[index];
+    if (prior && canReuseTranscriptRowDescriptor(prior, nextRow)) {
+      return prior;
     }
     changedRowIds.add(nextRow.rowId);
     return nextRow;

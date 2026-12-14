@@ -939,9 +939,15 @@ export function ChatView({
   >(null);
   const editingMessage =
     messageEdit?.sessionId === sessionId ? messageEdit : null;
+  // Row actions need the latest committed transcript only when clicked.
+  // Capturing the changing array would rerender every bubble on each token.
+  const actionMessages = useRef(controller.messages);
+  useLayoutEffect(() => {
+    actionMessages.current = controller.messages;
+  }, [controller.messages]);
   const handleEditMessage = useCallback(
     (messageId: string) => {
-      const message = controller.messages.find(
+      const message = actionMessages.current.find(
         (candidate) => candidate.id === messageId,
       );
       if (!message || !isEditableMessage(message)) {
@@ -954,13 +960,13 @@ export function ChatView({
         text: getEditableText(message),
       });
     },
-    [controller.messages, sessionId],
+    [sessionId],
   );
   // One step of a reply, edited in the composer like the answer: the step's
   // own text goes in, and saving rewrites that step alone.
   const handleEditMessagePart = useCallback(
     (messageId: string, part: MessagePart) => {
-      const message = controller.messages.find(
+      const message = actionMessages.current.find(
         (candidate) => candidate.id === messageId,
       );
       if (!message || !isEditableMessage(message, part)) {
@@ -974,7 +980,7 @@ export function ChatView({
         part,
       });
     },
-    [controller.messages, sessionId],
+    [sessionId],
   );
   const handleCancelMessageEdit = useCallback(() => {
     setMessageEdit(null);
@@ -1081,7 +1087,7 @@ export function ChatView({
       }
 
       const conversationThrough = getMessageForkTarget(
-        controller.messages,
+        actionMessages.current,
         messageId,
       );
       if (conversationThrough == null) {
@@ -1090,7 +1096,7 @@ export function ChatView({
 
       void onForkChat(effectiveSession.id, { conversationThrough });
     },
-    [controller.messages, effectiveSession?.id, onForkChat],
+    [effectiveSession?.id, onForkChat],
   );
 
   // Only gate the first render for a session. Later live updates should stream

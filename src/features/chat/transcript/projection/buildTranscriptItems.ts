@@ -1720,7 +1720,7 @@ function buildAgentWorkItems({
   isStreaming: boolean;
   subagentLinkage?: TranscriptSubagentLinkage;
 }): readonly TranscriptItemDescriptor[] | null {
-  if (message.role !== "assistant" || visibleContent.length === 0) {
+  if (message.role !== "assistant" || !visibleContent.some(isWorkContent)) {
     return null;
   }
 
@@ -1731,9 +1731,6 @@ function buildAgentWorkItems({
   const workAndTextEntries = visibleContent.flatMap((block, index) =>
     isWorkContent(block) || isTextContent(block) ? [{ block, index }] : [],
   );
-  if (!workAndTextEntries.some(({ block }) => isWorkContent(block))) {
-    return null;
-  }
 
   let answerEndEntryIndex = workAndTextEntries.length - 1;
   while (
@@ -2318,13 +2315,14 @@ function splitAssistantTextIntoChunks(
   text: string,
 ): readonly AssistantFragmentChunk[] | null {
   const lines = text.split(/\n/);
+  if (lines.length < ASSISTANT_FRAGMENT_CODE_MIN_LINE_COUNT) {
+    return null;
+  }
+
   const blocks = parseMarkdownBlocks(lines);
   const hasCodeBlocks = blocks.some((b) => b.kind === "code");
 
   if (!hasCodeBlocks && lines.length < ASSISTANT_FRAGMENT_MIN_LINE_COUNT) {
-    return null;
-  }
-  if (hasCodeBlocks && lines.length < ASSISTANT_FRAGMENT_CODE_MIN_LINE_COUNT) {
     return null;
   }
 
