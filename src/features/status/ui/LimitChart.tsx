@@ -1,14 +1,15 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocaleFormatting } from "@/shared/i18n";
+import { cn } from "@/shared/lib/cn";
 import { formatUsageTokens } from "@/features/stats/lib/usageFormatters";
 import {
   aboveBudget,
-  burnRates,
+  type chartHistory,
   progress,
   type forecast,
-  type Period,
 } from "../lib/limitHistory";
+import type { RateLimitWindow } from "../lib/rateLimitTypes";
 import { formatDuration } from "../lib/rateLimitWindows";
 
 const colors = ["#389cff", "#a637ff", "#00b991", "#ec2494", "#2bbd63"];
@@ -22,15 +23,17 @@ type Row = {
 };
 
 export function LimitChart({
-  current,
-  previous,
+  limit,
+  charts,
+  weekly,
   now,
   trend,
   stale,
   rows,
 }: {
-  current: Period | null;
-  previous: Period[];
+  limit: RateLimitWindow | null;
+  charts: ReturnType<typeof chartHistory>;
+  weekly: boolean;
   now: number;
   trend: ReturnType<typeof forecast>;
   stale: boolean;
@@ -43,34 +46,55 @@ export function LimitChart({
   const [cursor, setCursor] = useState<number | null>(null);
   const focus = rows.findIndex((r) => r.id === hover);
   const accent = focus < 0 ? "#00b997" : colors[focus % colors.length];
+  const current = limit && charts[0];
+  const previous = charts.slice(1);
   const span = (current?.minutes ?? 0) * 60000;
   const start = (current?.end ?? now) - span;
-  const divisions = current?.minutes === 10080 ? 7 : 8;
-  const ticks = Array.from({ length: divisions }, (_, i) => i / divisions);
+  const divisions = weekly ? 7 : 8;
+  const ticks = Array.from({ length: divisions + 1 }, (_, i) => {
+    if (weekly || !current) return i / divisions;
+    const tick = new Date(start);
+    return progress(current, tick.setHours(tick.getHours() + 3 * i));
+  });
   const nowX = current ? progress(current, now) : 1;
   const time = (at: number) =>
     formatDate(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const tick = (x: number) =>
-    span > 86400000
+    weekly
       ? formatDate(start + x * span, { month: "short", day: "numeric" })
       : time(start + x * span);
   const stamp = (at: number) =>
-    span > 86400000 ? `${tick((at - start) / span)} ${time(at)}` : time(at);
+    weekly ? `${tick((at - start) / span)} ${time(at)}` : time(at);
   const fmt = (rate: number) =>
     formatNumber(rate, { maximumFractionDigits: rate < 1 ? 2 : 1 });
-  const curves = [current, ...previous].map((p) => (p ? burnRates(p) : []));
+  const curves = charts.map((p) => p.curves);
   const measured = curves[0].flat();
   const peak = measured.reduce<(typeof measured)[number] | undefined>(
     (best, s) => (!best || s.rate > best.rate ? s : best),
     undefined,
   );
-  const target = current ? 6000 / current.minutes : 1;
-  const ceiling =
-    1.3 *
-    Math.max(target, trend?.rate ?? 0, ...curves.flat(2).map((s) => s.rate));
+  const target = limit ? 6000 / limit.windowMinutes : 1;
+  let maximum = Math.max(target, trend?.rate ?? 0);
+  for (const series of curves) {
+    for (const segment of series) {
+      for (const point of segment) maximum = Math.max(maximum, point.rate);
+    }
+  }
+  const ceiling = 1.3 * maximum;
   const y = (rate: number) => 156 * (1 - rate / ceiling);
   const bands = aboveBudget(curves[0], target);
-  const stop = trend?.hit && current ? progress(current, trend.hit) : 1;
+  const hit = !!trend?.hit && !!current && trend.hit <= current.end;
+  const stop =
+    current && limit?.resetsAt
+      ? progress(current, trend?.hit ?? limit.resetsAt)
+      : 1;
+  const waiting =
+    !limit?.resetsAt || limit.resetsAt <= now
+      ? t("pace.unavailable")
+      : stale
+        ? t("pace.stale")
+        : t("pace.wait");
+  const emptyPlot = !peak && !trend && previous.length === 0;
   const highlight =
     cursor === null
       ? peak
@@ -93,13 +117,13 @@ export function LimitChart({
   const striped =
     "repeating-linear-gradient(135deg,transparent 0 4px,rgba(239,68,68,.30) 4px 5px)";
   return (
-    <div className="text-[14px] text-[#737373] tabular-nums dark:text-zinc-400 [--labels:clamp(128px,25%,212px)]">
+    <div className="text-[14px] text-muted-foreground tabular-nums [--labels:clamp(128px,25%,212px)]">
       {current && (
         <div className="relative mt-8 ml-[var(--labels)] h-[188px]">
           {(y(target * 0.8) - y(target) > 17 ? [1, 0.8] : [1]).map((k) => (
             <div
               key={k}
-              className={`absolute inset-x-0 border-t border-dashed ${k === 1 ? "border-red-400/70 text-red-700 dark:text-red-400" : "border-zinc-400/40 text-zinc-400"}`}
+              className={`absolute inset-x-0 border-t border-dashed ${k === 1 ? "border-destructive/60 text-destructive" : "border-muted-foreground/35 text-muted-foreground"}`}
               style={{ top: y(k * target) }}
             >
               <span className="absolute right-full -translate-y-1/2 pr-3 whitespace-nowrap">
@@ -107,7 +131,7 @@ export function LimitChart({
               </span>
             </div>
           ))}
-          <div className="absolute -top-6 -left-14 text-xs text-zinc-400">
+          <div className="absolute -top-6 -left-14 text-xs text-muted-foreground">
             {t("pace.unit")}
           </div>
           <svg
@@ -187,7 +211,7 @@ export function LimitChart({
                 x2={600 * stop}
                 y1={y(trend.rate)}
                 y2={y(trend.rate)}
-                stroke={trend.hit ? "#ef4444" : accent}
+                stroke={hit ? "#ef4444" : accent}
                 strokeWidth="1.6"
                 strokeDasharray="3 4"
               />
@@ -204,9 +228,9 @@ export function LimitChart({
               }}
             />
           ))}
-          {trend?.hit && (
+          {hit && (
             <div
-              className="pointer-events-none absolute top-0 h-[156px] border-l border-dashed border-red-400"
+              className="pointer-events-none absolute top-0 h-[156px] border-l border-dashed border-destructive"
               style={{
                 ...pos(stop),
                 width: pct(1 - stop),
@@ -226,7 +250,7 @@ export function LimitChart({
           {show && highlight && (
             <>
               <span
-                className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white dark:bg-[#18181b]"
+                className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-card"
                 style={{
                   ...pos(highlight.x),
                   top: y(highlight.rate),
@@ -234,7 +258,7 @@ export function LimitChart({
                 }}
               />
               <span
-                className={`pointer-events-none absolute z-10 -translate-y-full whitespace-nowrap rounded-md px-2 py-0.5 font-medium ${highlight.rate > target ? "bg-red-50 text-red-700 dark:bg-[#432324] dark:text-red-400" : "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100"}`}
+                className={`pointer-events-none absolute z-10 -translate-y-full whitespace-nowrap rounded-md px-2 py-0.5 font-medium ${highlight.rate > target ? "bg-card text-destructive ring-1 ring-destructive/25" : "bg-muted text-foreground"}`}
                 style={{
                   left: `clamp(-24px,${pct(highlight.x)} - 68px,100% - 156px)`,
                   top: y(highlight.rate) - 9,
@@ -245,15 +269,22 @@ export function LimitChart({
               </span>
             </>
           )}
-          {!peak && (
+          {emptyPlot && (
             <span className="pointer-events-none absolute inset-x-0 top-1/2 text-center">
-              {stale ? t("pace.stale") : t("pace.wait")}
+              {waiting}
             </span>
           )}
           {ticks.map((x, i) => (
             <span
               key={x}
-              className={`absolute bottom-1 whitespace-nowrap text-[13px] ${i % 2 ? "hidden md:block" : ""}`}
+              className={cn(
+                "absolute bottom-1 whitespace-nowrap text-[13px]",
+                i === divisions && "-translate-x-full",
+                i > 0 && i < divisions && "-translate-x-1/2",
+                i < divisions &&
+                  (i % 2 === 1 || i === divisions - 1) &&
+                  "hidden md:block",
+              )}
               style={pos(x)}
             >
               {tick(x)}
@@ -306,7 +337,7 @@ export function LimitChart({
                     />
                   ))}
                 </svg>
-                <span className="min-w-0 flex-1 truncate text-[16px] text-zinc-950 dark:text-zinc-100">
+                <span className="min-w-0 flex-1 truncate text-[16px] text-foreground">
                   {row.title || t("roster.session")}
                 </span>
                 <span
@@ -319,11 +350,11 @@ export function LimitChart({
               <div className="relative flex h-full flex-1 items-center">
                 {current &&
                   ticks
-                    .slice(1)
+                    .slice(1, -1)
                     .map((x) => (
                       <span
                         key={x}
-                        className="absolute inset-y-0 border-l border-zinc-400/15"
+                        className="absolute inset-y-0 border-l border-muted-foreground/15"
                         style={pos(x)}
                       />
                     ))}
@@ -361,7 +392,7 @@ export function LimitChart({
                   </div>
                 )}
                 <span
-                  className="absolute whitespace-nowrap px-1.5 text-xs font-medium text-black dark:text-white"
+                  className="absolute whitespace-nowrap px-1.5 text-xs font-medium text-foreground"
                   style={{
                     left: pct(nowX),
                     transform: outside ? "none" : "translateX(-100%)",
@@ -392,11 +423,9 @@ export function LimitChart({
                   duration: formatDuration(trend.elapsed),
                   budget: fmt(target),
                 })
-              : !current
-                ? t("pace.unavailable")
-                : !peak || stale
-                  ? t("pace.tokens")
-                  : t("pace.wait")}
+              : current && (emptyPlot || (peak && stale))
+                ? t("pace.tokens")
+                : waiting}
         </span>
         {previous.map((p, i) => (
           <span key={p.end} className="flex items-center gap-1 text-xs">

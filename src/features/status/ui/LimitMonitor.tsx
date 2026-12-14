@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
@@ -23,8 +23,15 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import { getProviderIcon } from "@/shared/ui/icons/ProviderIcons";
+import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 import { accountUsageFor } from "../lib/accountUsage";
-import { seriesKey, appendReading, forecast } from "../lib/limitHistory";
+import {
+  seriesKey,
+  appendReading,
+  chartHistory,
+  forecast,
+  weeklyAxis,
+} from "../lib/limitHistory";
 import {
   getUsageSections,
   getTightestUsageSection,
@@ -90,7 +97,8 @@ export function LimitMonitor({
   const { t } = useTranslation("status");
   const accounts = useProviderAccountsStore((state) => state.accounts);
   const statuses = useProviderAccountsStore((state) => state.statuses);
-  const { history, failed } = useLimitHistory();
+  const { history, failed, range } = useLimitHistory();
+  const weekHint = useId();
   const choices = accounts
     .filter((a) => a.enabled)
     .map((a) => ({ ...accountUsageFor(a, statuses[a.id]), accountId: a.id }))
@@ -153,7 +161,31 @@ export function LimitMonitor({
         : trend
           ? t("pace.projected", { percent: formatUsedPercent(trend.atReset) })
           : t("roster.percentUsed", { percent: formatUsedPercent(used) });
-  const count = Math.min(depth, Math.max(0, periods.length - 1));
+  const tone =
+    !stale && (trend?.hit || used >= 100)
+      ? "var(--destructive)"
+      : stale || !trend
+        ? null
+        : trend.atReset >= 80
+          ? "var(--warning)"
+          : "var(--success)";
+  const week = weeklyAxis(sections, section, now);
+  const weekly = range === "week" && !!week;
+  const charts = chartHistory(
+    valid ? periods : periods.filter((p) => p.end <= now),
+    now,
+    weekly ? week : null,
+  );
+  const count = Math.min(depth, charts.length - 1);
+  const axis = charts[0];
+  const boundary = (time: number) =>
+    formatDate(time, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
   return (
     <Dialog
       open
@@ -168,14 +200,14 @@ export function LimitMonitor({
           e.preventDefault();
           (e.currentTarget as HTMLElement).focus();
         }}
-        className="focus-override outline-none focus-visible:ring-0! focus-visible:ring-offset-0! tracking-normal w-full max-w-[900px] gap-0 rounded-xl border border-black/10 bg-white p-5! font-[family-name:system-ui] text-zinc-950 shadow-sm dark:border-white/10 dark:bg-[#18181b] dark:text-zinc-100 [&_[data-slot=dialog-close]]:top-6 [--input:color-mix(in_srgb,currentColor_12%,transparent)]"
+        className="focus-override outline-none focus-visible:ring-0! focus-visible:ring-offset-0! tracking-normal w-full max-w-[900px] gap-0 rounded-xl border border-border bg-card p-5! font-[family-name:system-ui] text-foreground shadow-sm [&_[data-slot=dialog-close]]:top-6 [--input:color-mix(in_srgb,currentColor_12%,transparent)]"
       >
         <div className="flex flex-wrap items-start justify-between gap-2 pr-7">
           <div>
             <DialogTitle className="text-lg font-medium tracking-normal">
               {t("pace.title")}
             </DialogTitle>
-            <DialogDescription className="mt-1 text-sm text-[#737373] dark:text-zinc-400">
+            <DialogDescription className="mt-1 text-sm text-muted-foreground">
               {t("pace.active", { count: rows.length })} ·{" "}
               {t("pace.volume", {
                 tokens: rows.every((r) => r.total !== null)
@@ -187,15 +219,52 @@ export function LimitMonitor({
               · {formatUsedPercent(used)}
             </DialogDescription>
           </div>
+          {section && (
+            <span
+              role="status"
+              className="rounded-lg bg-muted px-2 py-1 text-sm font-medium"
+              style={
+                tone
+                  ? {
+                      backgroundColor: `color-mix(in srgb, ${tone} 10%, var(--card))`,
+                      color: `color-mix(in srgb, ${tone} 65%, var(--foreground))`,
+                    }
+                  : undefined
+              }
+            >
+              {statusText}
+            </span>
+          )}
+        </div>
+        <DialogBody className="space-y-0 overflow-x-hidden px-0 pt-3 pb-0">
+          {failed && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("pace.failed")}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-3">
-            {section && (
-              <span
-                role="status"
-                className={`rounded-lg px-2 py-1 text-sm font-medium ${!stale && (trend?.hit || used >= 100) ? "bg-red-500/10 text-red-700 dark:text-red-400" : stale || !trend ? "bg-zinc-400/10" : trend.atReset >= 80 ? "bg-[#ffa331]/10 text-[#a74b0a] dark:text-[#ffb366]" : "bg-[#00b991]/10 text-[#047857] dark:text-[#6ee7b7]"}`}
-              >
-                {statusText}
-              </span>
-            )}
+            <ToggleGroup
+              type="single"
+              value={weekly ? "week" : "day"}
+              onValueChange={(value) => {
+                if (value === "day" || value === "week")
+                  useLimitHistory.setState({ range: value });
+              }}
+              variant="outline"
+              size="sm"
+              aria-label={t("pace.range")}
+              aria-describedby={section && !week ? weekHint : undefined}
+            >
+              <ToggleGroupItem value="day" className="px-3">
+                {t("pace.day")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="week" className="px-3" disabled={!week}>
+                {t("pace.week")}
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <span className="mr-auto text-sm text-muted-foreground tabular-nums">
+              {boundary(axis.end - axis.minutes * 60000)} – {boundary(axis.end)}
+            </span>
             <Select
               value={String(count)}
               onValueChange={(value) => setDepth(Number(value))}
@@ -208,7 +277,7 @@ export function LimitMonitor({
                   <SelectItem
                     key={n}
                     value={String(n)}
-                    disabled={n > 0 && n >= periods.length}
+                    disabled={n >= charts.length}
                   >
                     {n ? t("pace.overlay", { count: n }) : t("pace.current")}
                   </SelectItem>
@@ -216,16 +285,16 @@ export function LimitMonitor({
               </SelectContent>
             </Select>
           </div>
-        </div>
-        <DialogBody className="space-y-0 overflow-x-hidden px-0 pt-3 pb-0">
-          {failed && (
-            <p role="alert" className="text-sm text-destructive">
-              {t("pace.failed")}
+          {section && !week && (
+            <p id={weekHint} className="mt-1 text-xs text-muted-foreground">
+              {t("pace.noWeek")}
             </p>
           )}
           <LimitChart
-            current={valid}
-            previous={periods.slice(1, count + 1)}
+            key={`${key}-${axis.end}-${weekly}`}
+            limit={section?.window ?? null}
+            charts={charts.slice(0, count + 1)}
+            weekly={weekly}
             now={now}
             trend={trend}
             stale={stale}
@@ -276,10 +345,10 @@ export function LimitMonitor({
               </div>
             )}
 
-            <span className="text-xs text-[#737373] dark:text-zinc-400">
-              {valid
+            <span className="text-xs text-muted-foreground">
+              {end && end > now
                 ? t("pace.reset", {
-                    date: formatDate(valid.end, {
+                    date: formatDate(end, {
                       month: "short",
                       day: "numeric",
                       hour: "numeric",

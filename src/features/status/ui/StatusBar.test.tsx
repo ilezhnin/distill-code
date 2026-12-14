@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AgentProviderReadiness } from "@/features/providers/hooks/useAgentProviderStatus";
@@ -221,7 +221,7 @@ it("keeps refresh for existing providers without offering bulk setup", async () 
   expect(start).not.toHaveBeenCalled();
 });
 
-it("opens the local limit chart from Usage without refreshing the account", async () => {
+it("switches the local limit chart between day and reset week without refreshing the account", async () => {
   const providerId = "claude-acp";
   readiness.set(providerId, "ready");
   recordReadyProviders(new Set([providerId]), 1);
@@ -281,6 +281,23 @@ it("opens the local limit chart from Usage without refreshing the account", asyn
   expect(modal).toHaveTextContent("Weekly");
   expect(modal).toHaveTextContent("83%");
   expect(modal).toHaveTextContent("Forecast needs fresh readings");
+  const chart = within(modal);
+  const day = chart.getByRole("radio", { name: "Day" });
+  const week = chart.getByRole("radio", { name: "Week" });
+  expect(day).toHaveAttribute("aria-checked", "true");
+  expect(chart.getAllByText("06:00")).toHaveLength(2);
+
+  await userEvent.click(week);
+  expect(week).toHaveAttribute("aria-checked", "true");
+  expect(chart.queryByText("06:00")).toBeNull();
+  expect(chart.getByRole("status")).toHaveTextContent("83%");
+  expect(
+    chart.getByRole("img", { name: /percentage points per hour/i }),
+  ).toBeVisible();
+
+  await userEvent.click(day);
+  expect(day).toHaveAttribute("aria-checked", "true");
+  expect(chart.getAllByText("06:00")).toHaveLength(2);
   expect(refresh).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
