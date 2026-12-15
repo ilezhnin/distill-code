@@ -19,6 +19,61 @@ function dispatchWindowError(init: ErrorEventInit) {
   window.dispatchEvent(new ErrorEvent("error", init));
 }
 
+it("summarizes visible long tasks and delayed input without logging each event", async () => {
+  vi.useFakeTimers();
+  mocks.writeDiagnosticEvent.mockClear();
+  let deliver!: (entries: Partial<PerformanceEntry>[]) => void;
+  const disconnect = vi.fn();
+  const observe = vi.fn();
+  vi.stubGlobal(
+    "PerformanceObserver",
+    class {
+      static supportedEntryTypes = ["longtask", "event"];
+      observe = observe;
+      disconnect = disconnect;
+      constructor(callback: PerformanceObserverCallback) {
+        deliver = (entries) =>
+          callback(
+            { getEntries: () => entries } as PerformanceObserverEntryList,
+            this as unknown as PerformanceObserver,
+          );
+      }
+    },
+  );
+  const uninstall = installRendererDiagnostics({ windowKind: "main" });
+  try {
+    expect(observe).toHaveBeenCalledWith({ type: "longtask" });
+    expect(observe).toHaveBeenCalledWith({
+      type: "event",
+      durationThreshold: 48,
+    });
+    deliver([{ entryType: "longtask", duration: 73.2 }]);
+    deliver([
+      { entryType: "longtask", duration: 3034.7 },
+      { entryType: "event", name: "pointerdown", duration: 800 },
+      { entryType: "event", name: "pointerout", duration: 901 },
+    ]);
+    expect(mocks.writeDiagnosticEvent).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mocks.writeDiagnosticEvent).toHaveBeenCalledExactlyOnceWith({
+      level: "warn",
+      category: "renderer",
+      event: "ui_delay",
+      elapsedMs: 3035,
+      fields: { longTasks: 2, longestTaskMs: 3035, slowestInputMs: 800 },
+    });
+    deliver([{ entryType: "longtask", duration: 60 }]);
+    uninstall();
+    expect(disconnect).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mocks.writeDiagnosticEvent).toHaveBeenCalledTimes(1);
+  } finally {
+    uninstall();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 describe("renderer diagnostics: window errors", () => {
   let uninstall: () => void = () => {};
 

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/cn";
 import { useWorkingIndicatorAnimationPreference } from "@/shared/preferences/workingIndicatorAnimationPreference";
 import { FlockLoaderInline } from "@/shared/ui/flock-loader-inline";
+import { registerWorkingIndicator } from "@/shared/ui/flock-loader-timing";
 
 const ACTIVE_CHAT_FLOCK_SIZE_PX = 14;
 const WORKING_INDICATOR_ENTRANCE_CLASSES =
@@ -55,6 +56,7 @@ export function ActiveChatPulseDot({ className }: { className?: string }) {
       aria-hidden="true"
       data-animated={motionEnabled ? "true" : "false"}
       data-slot="active-chat-pulse-dot"
+      ref={motionEnabled ? registerWorkingIndicator : undefined}
       className={cn("flock-running-dot size-[7px] rounded-full", className)}
     />
   );

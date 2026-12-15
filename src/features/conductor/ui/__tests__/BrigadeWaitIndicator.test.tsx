@@ -78,6 +78,44 @@ describe("BrigadeWaitIndicator", () => {
     resetWaveEngineStateCache();
   });
 
+  it("shares the activity clock across expanded tracks and releases it on unmount", () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(
+        <BrigadeWaitIndicator
+          chatState="idle"
+          nodes={workers(10, CONDUCTOR_ID)}
+        />,
+      );
+      act(() => screen.getByTestId("brigade-wait-toggle").click());
+      const blocks = screen.getAllByTestId("background-task-block");
+      expect(blocks).toHaveLength(10);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      const phase = () => blocks[0].style.getPropertyValue("--flock-phase");
+      const first = phase();
+      expect(first).not.toBe("");
+      expect(
+        blocks.every(
+          (block) => block.style.getPropertyValue("--flock-phase") === first,
+        ),
+      ).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(phase()).not.toBe(first);
+      view.unmount();
+      const stopped = phase();
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(phase()).toBe(stopped);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops the wave, not one child", async () => {
     const user = userEvent.setup();
     seedWave("awaitingVerdict");

@@ -12,6 +12,7 @@ import { cn } from "@/shared/lib/cn";
 import { formatDate } from "@/shared/i18n/format";
 import { Button } from "@/shared/ui/button";
 import { FlockDart } from "@/shared/ui/flock-dart";
+import { registerWorkingIndicator } from "@/shared/ui/flock-loader-timing";
 import { Spinner } from "@/shared/ui/spinner";
 import {
   formatAxisDistance,
@@ -282,6 +283,7 @@ export function TaskTimelineTrack({
           <span
             aria-hidden="true"
             data-marching={motion}
+            ref={animated ? registerWorkingIndicator : undefined}
             className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground"
             style={{
               left: `${last ? last.right : nowAt}%`,
@@ -317,6 +319,11 @@ export function TaskTimelineTrack({
             key={task.id}
             type="button"
             data-testid="background-task-block"
+            ref={
+              animated && !block.outputRanges && task.state === "running"
+                ? registerWorkingIndicator
+                : undefined
+            }
             data-state={task.state}
             data-turn={block.agentTurn ? "true" : undefined}
             data-settled={settled && animated ? "true" : undefined}

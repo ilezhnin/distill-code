@@ -20,12 +20,57 @@ export function installRendererDiagnostics(
   }
 
   installed = true;
+  const stopObserving = observeUiDelays();
   window.addEventListener("error", handleWindowError);
   window.addEventListener("unhandledrejection", handleUnhandledRejection);
   return () => {
     window.removeEventListener("error", handleWindowError);
     window.removeEventListener("unhandledrejection", handleUnhandledRejection);
     installed = false;
+    stopObserving?.();
+  };
+}
+
+// Aggregate only timings. A burst must not create another burst of IPC,
+// and neither event targets nor script URLs belong in the log.
+function observeUiDelays() {
+  if (typeof PerformanceObserver === "undefined") return;
+  const types = PerformanceObserver.supportedEntryTypes;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let longTasks = 0;
+  let longestTaskMs = 0;
+  let slowestInputMs = 0;
+  const observer = new PerformanceObserver((list) => {
+    if (document.hidden) return;
+    for (const entry of list.getEntries()) {
+      if (entry.entryType === "longtask") {
+        longTasks++;
+        longestTaskMs = Math.max(longestTaskMs, Math.round(entry.duration));
+      } else if (["pointerdown", "click", "keydown"].includes(entry.name)) {
+        slowestInputMs = Math.max(slowestInputMs, Math.round(entry.duration));
+      }
+    }
+    if (timer !== undefined || (!longTasks && !slowestInputMs)) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void writeDiagnosticEvent({
+        level: "warn",
+        category: "renderer",
+        event: "ui_delay",
+        elapsedMs: Math.max(longestTaskMs, slowestInputMs),
+        fields: { longTasks, longestTaskMs, slowestInputMs },
+      }).catch((error) => console.warn("Failed to log UI delay", error));
+      longTasks = longestTaskMs = slowestInputMs = 0;
+    }, 5000);
+  });
+  if (types.includes("longtask")) observer.observe({ type: "longtask" });
+  if (types.includes("event")) {
+    const inputTiming = { type: "event", durationThreshold: 48 };
+    observer.observe(inputTiming);
+  }
+  return () => {
+    observer.disconnect();
+    clearTimeout(timer);
   };
 }
 
