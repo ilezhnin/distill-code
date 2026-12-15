@@ -6,10 +6,19 @@ const MAX_TERMINAL_OUTPUT_CHARS =
   MAX_TERMINAL_HEAD_CHARS + MAX_TERMINAL_TAIL_CHARS;
 const TERMINAL_TRUNCATION_MARKER = "\n… [terminal output truncated] …\n";
 
-function clampTerminalOutput(text: string): string {
-  if (text.length <= MAX_TERMINAL_OUTPUT_CHARS) return text;
-  const head = text.slice(0, MAX_TERMINAL_HEAD_CHARS);
-  const tail = text.slice(text.length - MAX_TERMINAL_TAIL_CHARS);
+function clampTerminalOutput(text: string, delta = ""): string {
+  if (text.length + delta.length <= MAX_TERMINAL_OUTPUT_CHARS)
+    return text + delta;
+  // Build the bounded preview directly. Re-clamping just the retained head
+  // and tail would see exactly the limit and drop the truncation marker.
+  const head =
+    text.length >= MAX_TERMINAL_HEAD_CHARS
+      ? text.slice(0, MAX_TERMINAL_HEAD_CHARS)
+      : text + delta.slice(0, MAX_TERMINAL_HEAD_CHARS - text.length);
+  const tail =
+    delta.length >= MAX_TERMINAL_TAIL_CHARS
+      ? delta.slice(-MAX_TERMINAL_TAIL_CHARS)
+      : text.slice(delta.length - MAX_TERMINAL_TAIL_CHARS) + delta;
   return `${head}${TERMINAL_TRUNCATION_MARKER}${tail}`;
 }
 
@@ -23,23 +32,7 @@ export function appendTerminalOutputToMessage(
   const content = message.content.map((block) => {
     if (block.type !== "toolRequest" || block.id !== toolCallId) return block;
     changed = true;
-    const prev = block.terminalOutput ?? "";
-    const next =
-      prev.length + data.length <= MAX_TERMINAL_OUTPUT_CHARS
-        ? prev + data
-        : clampTerminalOutput(
-            prev.length <= MAX_TERMINAL_HEAD_CHARS
-              ? prev + data
-              : prev.slice(0, MAX_TERMINAL_HEAD_CHARS) +
-                  (data.length >= MAX_TERMINAL_TAIL_CHARS
-                    ? data.slice(data.length - MAX_TERMINAL_TAIL_CHARS)
-                    : prev.slice(
-                        Math.max(
-                          MAX_TERMINAL_HEAD_CHARS,
-                          prev.length - (MAX_TERMINAL_TAIL_CHARS - data.length),
-                        ),
-                      ) + data),
-          );
+    const next = clampTerminalOutput(block.terminalOutput ?? "", data);
     return { ...block, terminalOutput: next };
   });
   return changed ? { ...message, content } : message;

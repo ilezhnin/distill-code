@@ -499,21 +499,35 @@ export function monitorJobsFor(
   return jobs.sort((left, right) => left.startedAt - right.startedAt);
 }
 
+// Each report replaces the record. Share its index between the store's owner
+// set and the row selectors, including when a second job has the same owner.
+const liveCountsByRecord = new WeakMap<
+  Readonly<Record<string, MonitorJob>>,
+  Map<string, number>
+>();
+
+function liveCounts(jobsById: Readonly<Record<string, MonitorJob>>) {
+  const cached = liveCountsByRecord.get(jobsById);
+  if (cached) return cached;
+  const counts = new Map<string, number>();
+  for (const job of Object.values(jobsById)) {
+    if (!job || !isMonitorJobLive(job)) continue;
+    const id = job.ownerSessionId;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  liveCountsByRecord.set(jobsById, counts);
+  return counts;
+}
+
 /** How many live jobs a chat owns, under any of its ids. */
 export function liveMonitorJobCount(
   jobsById: Readonly<Record<string, MonitorJob>>,
   sessionIds: ReadonlyArray<string | null | undefined>,
 ): number {
+  const counts = liveCounts(jobsById);
   let count = 0;
-  for (const key in jobsById) {
-    const job = jobsById[key];
-    if (
-      job &&
-      isMonitorJobLive(job) &&
-      sessionIds.includes(job.ownerSessionId)
-    ) {
-      count += 1;
-    }
+  for (const id of new Set(sessionIds)) {
+    if (id != null) count += counts.get(id) ?? 0;
   }
   return count;
 }
@@ -522,10 +536,5 @@ export function liveMonitorJobCount(
 export function liveMonitorJobOwnerIds(
   jobsById: Readonly<Record<string, MonitorJob>>,
 ): ReadonlySet<string> {
-  const owners = new Set<string>();
-  for (const key in jobsById) {
-    const job = jobsById[key];
-    if (job && isMonitorJobLive(job)) owners.add(job.ownerSessionId);
-  }
-  return owners;
+  return new Set(liveCounts(jobsById).keys());
 }

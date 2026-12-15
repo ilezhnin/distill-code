@@ -53,6 +53,36 @@ describe("withLiveJobStatus", () => {
 });
 
 describe("workingChildCountForSession", () => {
+  it("shares a graph scan across rows and counts each linked child once across aliases", () => {
+    let scans = 0;
+    const nodes = new Proxy(
+      {
+        [conductor.sessionId]: conductor,
+        lead: node("lead", "waiting", { parentSessionId: "client" }),
+        child: node("child", "completed", { parentSessionId: "lead" }),
+        other: node("other", "running", { rootConductorId: "lead" }),
+      },
+      {
+        ownKeys(target) {
+          scans++;
+          return Reflect.ownKeys(target);
+        },
+      },
+    );
+    const owners = new Set(["child"]);
+    expect(
+      workingChildCountForSession(nodes, "client", ["conductor-1"], owners),
+    ).toBe(3);
+    expect(workingChildCountForSession(nodes, "lead", [], owners)).toBe(1);
+    expect(workingChildCountForSession(nodes, "lead")).toBe(0);
+    expect(scans).toBe(1);
+    const next = {
+      ...nodes,
+      child: node("child", "running", { parentSessionId: "lead" }),
+    };
+    expect(workingChildCountForSession(next, "lead")).toBe(1);
+  });
+
   it("counts an agent that waits on its job as working", () => {
     const nodesById = {
       [conductor.sessionId]: conductor,

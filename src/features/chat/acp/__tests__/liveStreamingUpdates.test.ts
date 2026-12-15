@@ -121,6 +121,77 @@ describe("liveStreamingUpdates", () => {
     releaseStreamingSession(other);
   });
 
+  it("coalesces interleaved output once per chat before walking tool blocks", () => {
+    const ids = Array.from({ length: 8 }, (_, index) => `worker-${index}`);
+    for (const id of ids) {
+      const message = makeAssistantMessage();
+      message.content = Array.from({ length: 400 }, (_, index) => ({
+        type: "toolRequest" as const,
+        id: `cmd-${index}`,
+        name: "Run",
+        arguments: {},
+        status: "in_progress" as const,
+      }));
+      useChatStore.getState().setMessages(id, [message]);
+    }
+    const { appendStreamingMessageUpdates } = useChatStore.getState();
+    const append = vi.fn(appendStreamingMessageUpdates);
+    useChatStore.setState({ appendStreamingMessageUpdates: append });
+    try {
+      for (let i = 0; i < 1000; i++) {
+        for (const id of ids) {
+          enqueueStreamingTerminalUpdate(
+            id,
+            "assistant-1",
+            "cmd-399",
+            String(i),
+          );
+        }
+      }
+      flushAllBufferedStreamingUpdates();
+      const expected = Array.from({ length: 1000 }, (_, i) => i).join("");
+      for (const id of ids) {
+        const message = useChatStore.getState().messagesBySession[id][0];
+        expect(message.content.at(-1)).toMatchObject({
+          terminalOutput: expected,
+        });
+      }
+      expect(append).toHaveBeenCalledOnce();
+      expect(append.mock.calls[0][0]).toHaveLength(ids.length);
+    } finally {
+      useChatStore.setState({ appendStreamingMessageUpdates });
+      for (const id of ids) releaseStreamingSession(id);
+    }
+  });
+
+  it("shows the same truncation marker across frames as in a single batch", () => {
+    const preview = (chunks: string[]) => {
+      const message = makeAssistantMessage();
+      message.content = [
+        {
+          type: "toolRequest",
+          id: "cmd",
+          name: "Run",
+          arguments: {},
+          status: "in_progress",
+        },
+      ];
+      useChatStore.getState().setMessages(sessionId, [message]);
+      for (const chunk of chunks) {
+        enqueueStreamingTerminalUpdate(sessionId, message.id, "cmd", chunk);
+        flushAllBufferedStreamingUpdates();
+      }
+      const tool =
+        useChatStore.getState().messagesBySession[sessionId][0].content[0];
+      if (tool.type !== "toolRequest") throw new Error("Missing tool");
+      return tool.terminalOutput;
+    };
+    const chunks = [`start${"x".repeat(256 * 1024)}`, "end"];
+    const output = preview(chunks);
+    expect(output?.includes("[terminal output truncated]")).toBe(true);
+    expect(output).toEqual(preview([chunks.join("")]));
+  });
+
   it("keeps late terminal output on its owning message without moving the active stream", () => {
     claimSessionPrompt(sessionId);
     const older = makeAssistantMessage("older");

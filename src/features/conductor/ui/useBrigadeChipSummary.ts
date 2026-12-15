@@ -10,7 +10,7 @@
  * failure these words exist to prevent.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import { toolCallLabel } from "@/features/chat/ui/ToolCallAdapter";
@@ -44,30 +44,60 @@ export interface BrigadeChipSummary {
   reasonLabel?: string;
 }
 
-/**
- * A value that changes at most once per `intervalMs`, holding the newest one
- * back until the interval has passed. The first value shows at once.
- */
-export function useThrottledValue<T>(value: T, intervalMs: number): T {
-  const [shown, setShown] = useState(value);
-  const lastShownAt = useRef(Date.now());
-  const latest = useRef(value);
-  latest.current = value;
-  useEffect(() => {
-    if (Object.is(shown, value)) return;
-    const elapsed = Date.now() - lastShownAt.current;
-    if (elapsed >= intervalMs) {
-      lastShownAt.current = Date.now();
-      setShown(value);
-      return;
-    }
-    const timer = setTimeout(() => {
-      lastShownAt.current = Date.now();
-      setShown(latest.current);
-    }, intervalMs - elapsed);
-    return () => clearTimeout(timer);
-  }, [intervalMs, shown, value]);
-  return shown;
+// Sample the worker before rendering: counting tools walks the entire chat.
+// A new node status reads a fresh snapshot even between two stream updates.
+function useWorkerSnapshot({ sessionId, status }: SessionNode) {
+  const source = useMemo(() => {
+    const read = () => {
+      const state = useChatStore.getState();
+      return {
+        runtime: state.sessionStateById[sessionId],
+        messages: state.messagesBySession[sessionId],
+      };
+    };
+    let shown = read();
+    let lastShownAt = Date.now();
+    const subscribe = (notify: () => void) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const publish = () => {
+        clearTimeout(timer);
+        timer = undefined;
+        shown = read();
+        lastShownAt = Date.now();
+        notify();
+      };
+      const update = () => {
+        const state = useChatStore.getState();
+        const runtime = state.sessionStateById[sessionId];
+        const messages = state.messagesBySession[sessionId];
+        if (runtime === shown.runtime && messages === shown.messages) return;
+        if (
+          isWorkingStatus(status) &&
+          runtime &&
+          isSessionRunning(runtime.chatState) &&
+          runtime.chatState === shown.runtime?.chatState &&
+          runtime.activeRunId === shown.runtime.activeRunId
+        ) {
+          if (timer !== undefined) return;
+          const remaining =
+            CHIP_SUMMARY_THROTTLE_MS - (Date.now() - lastShownAt);
+          if (remaining > 0) {
+            timer = setTimeout(publish, remaining);
+            return;
+          }
+        }
+        publish();
+      };
+      const unsubscribe = useChatStore.subscribe(update);
+      update();
+      return () => {
+        clearTimeout(timer);
+        unsubscribe();
+      };
+    };
+    return { subscribe, getSnapshot: () => shown };
+  }, [sessionId, status]);
+  return useSyncExternalStore(source.subscribe, source.getSnapshot);
 }
 
 /**
@@ -139,14 +169,9 @@ export function useBrigadeChipSummary(
   // Silence is the absence of an event, so nothing would redraw the row
   // to say it: a clock does.
   const now = useNow(CHIP_CLOCK_MS);
-  const runtime = useChatStore(
-    (state) => state.sessionStateById[node.sessionId],
-  );
+  const { runtime, messages } = useWorkerSnapshot(node);
   const providerWait = useAccountQuotaWaitStore(
     (state) => state.waits[node.sessionId],
-  );
-  const messages = useChatStore(
-    (state) => state.messagesBySession[node.sessionId],
   );
   const facts = useMemo(
     () => brigadeChipFacts({ node, runtime, messages, report }),
@@ -156,9 +181,6 @@ export function useBrigadeChipSummary(
     () => formatBrigadeChipSummary(facts, t),
     [facts, t],
   );
-  // Only the live words are throttled. A finished run's summary is settled,
-  // and the status and reason must change the moment the chat does.
-  const throttled = useThrottledValue(summaryLabel, CHIP_SUMMARY_THROTTLE_MS);
   // The oldest job the agent waits on, when its own turn is over. The node is
   // already `waiting` here (`withLiveJobStatus`); this says on what.
   const job = useMonitorJobStore((state) => {
@@ -200,7 +222,7 @@ export function useBrigadeChipSummary(
   ) {
     return {
       status: "waiting",
-      summaryLabel: facts.lastStep ? throttled : summaryLabel,
+      summaryLabel,
       reasonLabel: formatProviderWait(providerWait, t, (at) =>
         formatDate(at, { timeStyle: "medium" }),
       ),
@@ -229,7 +251,7 @@ export function useBrigadeChipSummary(
   }
   return {
     status: facts.status,
-    summaryLabel: facts.lastStep ? throttled : summaryLabel,
+    summaryLabel,
     reasonLabel: formatBrigadeChipReason(facts.reason, t),
   };
 }

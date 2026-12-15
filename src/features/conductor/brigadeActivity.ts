@@ -99,6 +99,34 @@ export function brigadeWaitIndicator(input: {
   };
 }
 
+// The graph store replaces the map on edits. Index both kinds of links once
+// per snapshot, without baking in the independently changing job owners.
+const childrenByGraph = new WeakMap<
+  Record<string, SessionNode>,
+  Map<string, SessionNode[]>
+>();
+
+function childCandidates(nodesById: Record<string, SessionNode>) {
+  const cached = childrenByGraph.get(nodesById);
+  if (cached) return cached;
+  const byRoot = new Map<string, SessionNode[]>();
+  const add = (id: string | null, node: SessionNode) => {
+    if (!id) return;
+    const children = byRoot.get(id);
+    if (children) children.push(node);
+    else byRoot.set(id, [node]);
+  };
+  for (const node of Object.values(nodesById)) {
+    if (!node) continue;
+    add(node.parentSessionId, node);
+    if (node.rootConductorId !== node.parentSessionId) {
+      add(node.rootConductorId, node);
+    }
+  }
+  childrenByGraph.set(nodesById, byRoot);
+  return byRoot;
+}
+
 /**
  * How many of a session's graph children are still working, straight off the
  * raw graph map.
@@ -133,12 +161,14 @@ export function workingChildCountForSession(
   if (!root) return 0;
 
   const rootIds = rootSessionIdSet(root, [sessionId, ...aliases]);
+  const index = childCandidates(nodesById);
+  // A promoted conductor may be linked by both its client and host ids.
+  const candidates = new Set<SessionNode>();
+  for (const id of rootIds) {
+    for (const node of index.get(id) ?? []) candidates.add(node);
+  }
   let working = 0;
-  // `for..in` rather than `Object.values`: this runs once per visible sidebar
-  // row on every graph mutation, so it stays free of intermediate arrays.
-  for (const key in nodesById) {
-    const node = nodesById[key];
-    if (!node) continue;
+  for (const node of candidates) {
     if (!isWorkingStatus(node.status) && !liveJobOwnerIds.has(node.sessionId)) {
       continue;
     }

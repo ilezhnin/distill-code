@@ -360,6 +360,63 @@ fn take_text(value: &mut Value) -> Option<String> {
     }
 }
 
+/// Join only adjacent terminal deltas from one committed transaction. A history
+/// snapshot sees either all of these rows or none, so the last id still tells
+/// the renderer whether to discard the entire notification as already replayed.
+pub(super) fn deliver_live_batch(
+    events: impl Iterator<Item = (Value, i64)>,
+    mut send: impl FnMut(Value, i64),
+) {
+    let mut events = events
+        .map(|(mut payload, id)| {
+            let delta = take_live_delta(&mut payload);
+            (payload, id, delta)
+        })
+        .peekable();
+    while let Some((mut payload, mut id, delta)) = events.next() {
+        if let Some((mut text, mut created)) = delta {
+            while let Some((next, next_id, Some((chunk, time)))) = events.peek_mut() {
+                if *next != payload || text.len() + chunk.len() > MAX_JOINED_PIECE_BYTES {
+                    break;
+                }
+                text.push_str(chunk);
+                created = time.take();
+                id = *next_id;
+                events.next();
+            }
+            put_piece_text(&mut payload, text, Some(created))
+                .expect("a live delta retains its terminal and host stamp");
+        }
+        send(payload, id);
+    }
+}
+
+/// Keep the entire envelope for comparison, including the tool, owner, run
+/// and assistant message. Do not combine evidence or autonomous boundaries.
+fn take_live_delta(payload: &mut Value) -> Option<(String, Value)> {
+    let update = payload.get_mut("update")?.as_object_mut()?;
+    if update.get("sessionUpdate")? != "tool_call_update" || !update.get("toolCallId")?.is_string()
+    {
+        return None;
+    }
+    let stamp = update.get("_meta")?.get("distill")?.as_object()?;
+    if !stamp.get("created")?.is_string()
+        || stamp.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "created" | "messageId" | "assistantMessageId" | "runId"
+            )
+        })
+    {
+        return None;
+    }
+    let text = take_terminal_output(update)?;
+    Some((
+        text,
+        payload["update"]["_meta"]["distill"]["created"].take(),
+    ))
+}
+
 /// The output of an update that carries nothing but terminal output (both
 /// extension names carry deltas), taken out of it.
 fn take_terminal_output(update: &mut Map<String, Value>) -> Option<String> {
@@ -438,6 +495,11 @@ fn trim_progress(mut value: Value) -> Replayed {
 /// run.
 fn write_piece_text(payload: &str, text: String, created: Option<Value>) -> Option<String> {
     let mut value = payload.parse::<Value>().ok()?;
+    put_piece_text(&mut value, text, created)?;
+    Some(value.to_string())
+}
+
+fn put_piece_text(value: &mut Value, text: String, created: Option<Value>) -> Option<()> {
     if let Some(created) = created {
         value
             .pointer_mut("/update/_meta/distill")?
@@ -461,7 +523,7 @@ fn write_piece_text(payload: &str, text: String, created: Option<Value>) -> Opti
             .as_object_mut()?
             .insert("data".to_string(), text);
     }
-    Some(value.to_string())
+    Some(())
 }
 
 #[cfg(test)]
@@ -669,6 +731,63 @@ mod tests {
             }
         })
         .to_string()
+    }
+
+    #[test]
+    fn live_terminal_burst_keeps_the_last_time_and_committed_id() {
+        let mut out = Vec::new();
+        let events = (1..=64).map(|id| {
+            let payload = delta("c", "a\n", &format!("t{id}")).parse().unwrap();
+            (payload, id)
+        });
+        deliver_live_batch(events, |event, id| out.push((event, id)));
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].1, 64);
+        assert_eq!(
+            out[0].0,
+            delta("c", &"a\n".repeat(64), "t64")
+                .parse::<Value>()
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn live_terminal_runs_stop_at_ownership_metadata_and_size_boundaries() {
+        let base = delta("c", "x", "t").parse::<Value>().unwrap();
+        for (path, value) in [
+            ("/sessionId", json!("other")),
+            ("/update/toolCallId", json!("other")),
+            (
+                "/update/_meta/terminal_output_delta/terminal_id",
+                json!("other"),
+            ),
+            ("/update/_meta/distill/assistantMessageId", json!("other")),
+            (
+                "/update/_meta/terminal_output_delta/data",
+                json!("x".repeat(MAX_JOINED_PIECE_BYTES)),
+            ),
+        ] {
+            let mut other = base.clone();
+            *other.pointer_mut(path).unwrap() = value;
+            let events = vec![(base.clone(), 1), (other, 2), (base.clone(), 3)];
+            let mut out = Vec::new();
+            deliver_live_batch(events.clone().into_iter(), |event, id| {
+                out.push((event, id))
+            });
+            assert_eq!(out, events, "{path}");
+        }
+        let mut status = base.clone();
+        status["update"]["status"] = json!("completed");
+        let mut evidence = base.clone();
+        evidence["update"]["_meta"]["distill"]["evidenceOnly"] = json!(true);
+        for other in [status, evidence] {
+            let events = vec![(other.clone(), 1), (other, 2)];
+            let mut out = Vec::new();
+            deliver_live_batch(events.clone().into_iter(), |event, id| {
+                out.push((event, id))
+            });
+            assert_eq!(out, events);
+        }
     }
 
     #[test]

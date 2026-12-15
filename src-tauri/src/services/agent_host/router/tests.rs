@@ -589,6 +589,48 @@ async fn failed_history_batch_retains_the_uncommitted_suffix_for_retry() {
 }
 
 #[tokio::test]
+async fn live_terminal_notifications_match_history_snapshot_boundaries() {
+    let dir = crate::test_support::TempRoot::new();
+    let store = SessionStore::open(&dir.path().join("host.db"))
+        .await
+        .unwrap();
+    dir.register(&store.pool);
+    let record = record_on(None, None, None);
+    store.insert_session(&record).await.unwrap();
+    let mut saved = Vec::new();
+    let mut visible = Vec::new();
+    let mut boundary = 0;
+    for (index, data) in [["a", "b"], ["c", "d"]].into_iter().enumerate() {
+        let mut pending = Vec::new();
+        for text in data {
+            let event = json!({"sessionId": record.id, "update": {
+                "sessionUpdate": "tool_call_update", "toolCallId": "terminal",
+                "_meta": {
+                    "distill": {"runId": "run", "assistantMessageId": "reply", "created": now_iso()},
+                    "terminal_output_delta": {"terminal_id": "terminal", "data": text}
+                }
+            }});
+            saved.push(event.clone());
+            pending.push((record.id.clone(), event));
+        }
+        Inner::persist_pending_events(&store, &mut pending, |payload, id| {
+            visible.extend(Inner::frontend_event(payload, id));
+        })
+        .await
+        .unwrap();
+        assert_eq!(store.list_events(&record.id).await.unwrap(), saved);
+        let page = store.history_page(&record.id, None).await.unwrap();
+        assert!(page.high_water_event_id > boundary);
+        boundary = page.high_water_event_id;
+        assert_eq!(visible.len(), index + 1);
+        let meta = &visible[index]["update"]["_meta"];
+        assert_eq!(meta["distill"]["eventId"], boundary);
+        assert_eq!(meta["terminal_output_delta"]["data"], data.concat());
+    }
+    dir.close().await;
+}
+
+#[tokio::test]
 async fn owned_extension_stays_evidence_only_through_run_stamp_and_flush() {
     let dir = crate::test_support::TempRoot::new();
     let store = SessionStore::open(&dir.path().join("host.db"))

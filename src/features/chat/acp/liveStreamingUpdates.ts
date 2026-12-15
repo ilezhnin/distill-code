@@ -67,6 +67,15 @@ interface PendingSubtitleUpdate {
 const STREAM_OWNERS_PER_SESSION_LIMIT = 64;
 
 const bufferedStreamingUpdates: BufferedStreamingUpdate[] = [];
+// Unrelated chats can stream between two deltas of the same reply. Keep the
+// merge boundary local to each chat while the flush queue stays in wire order.
+const latestBySession = new Map<string, BufferedStreamingUpdate>();
+
+function bufferUpdate(update: BufferedStreamingUpdate): void {
+  bufferedStreamingUpdates.push(update);
+  latestBySession.set(update.sessionId, update);
+}
+
 /**
  * Per session, per message: the prompt that owned the session when the message
  * began streaming, or `null` when none did.
@@ -326,10 +335,9 @@ export function enqueueStreamingTextUpdate(
   }
 
   const owner = resolveStreamOwner(sessionId, messageId);
-  const latest = bufferedStreamingUpdates.at(-1);
+  const latest = latestBySession.get(sessionId);
   if (
     latest?.kind === "text" &&
-    latest.sessionId === sessionId &&
     latest.messageId === messageId &&
     latest.owner === owner &&
     !isDistinctAgentMessageSegment(latest.segment, segment)
@@ -337,7 +345,7 @@ export function enqueueStreamingTextUpdate(
     latest.text += text;
     latest.segment = mergeAgentMessageSegments(latest.segment, segment);
   } else {
-    bufferedStreamingUpdates.push({
+    bufferUpdate({
       kind: "text",
       sessionId,
       messageId,
@@ -359,16 +367,15 @@ export function enqueueStreamingThinkingUpdate(
   }
 
   const owner = resolveStreamOwner(sessionId, messageId);
-  const latest = bufferedStreamingUpdates.at(-1);
+  const latest = latestBySession.get(sessionId);
   if (
     latest?.kind === "thinking" &&
-    latest.sessionId === sessionId &&
     latest.messageId === messageId &&
     latest.owner === owner
   ) {
     latest.chunks.push(text);
   } else {
-    bufferedStreamingUpdates.push({
+    bufferUpdate({
       kind: "thinking",
       sessionId,
       messageId,
@@ -388,17 +395,16 @@ export function enqueueStreamingTerminalUpdate(
 ): void {
   if (!data) return;
   const owner = resolveStreamOwner(sessionId, messageId);
-  const latest = bufferedStreamingUpdates.at(-1);
+  const latest = latestBySession.get(sessionId);
   if (
     latest?.kind === "terminal" &&
-    latest.sessionId === sessionId &&
     latest.messageId === messageId &&
     latest.toolCallId === toolCallId &&
     latest.owner === owner
   ) {
     latest.data += data;
   } else {
-    bufferedStreamingUpdates.push({
+    bufferUpdate({
       kind: "terminal",
       sessionId,
       messageId,
@@ -474,11 +480,13 @@ function takeBufferedUpdates(
 ): BufferedStreamingUpdate[] {
   const taken: BufferedStreamingUpdate[] = [];
   let kept = 0;
+  latestBySession.clear();
   for (const update of bufferedStreamingUpdates) {
     if (matches(update)) {
       taken.push(update);
     } else {
       bufferedStreamingUpdates[kept++] = update;
+      latestBySession.set(update.sessionId, update);
     }
   }
   bufferedStreamingUpdates.length = kept;

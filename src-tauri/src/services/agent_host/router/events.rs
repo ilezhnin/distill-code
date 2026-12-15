@@ -274,9 +274,7 @@ impl Inner {
                 error
             })?;
             pending.drain(..payloads.len());
-            for (payload, id) in payloads.into_iter().zip(ids) {
-                committed(payload, id);
-            }
+            super::super::replay::deliver_live_batch(payloads.into_iter().zip(ids), &mut committed);
         }
         Ok(())
     }

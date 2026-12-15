@@ -12,7 +12,10 @@
 
 import { isTextContent, type Message } from "@/shared/types/messages";
 
-const mentionPatterns = new Map<string, RegExp>();
+const mentionPatterns = new Map<
+  string,
+  { pattern: RegExp; absent: WeakSet<Message["content"]> }
+>();
 
 /**
  * True when any text part of the message contains `needle`, in any case:
@@ -24,14 +27,21 @@ const mentionPatterns = new Map<string, RegExp>();
  * building the joined string for every message that does not mention it.
  */
 export function messageMentions(message: Message, needle: string): boolean {
-  let pattern = mentionPatterns.get(needle);
-  if (!pattern) {
-    pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    mentionPatterns.set(needle, pattern);
+  let scan = mentionPatterns.get(needle);
+  if (!scan) {
+    scan = {
+      pattern: new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+      absent: new WeakSet(),
+    };
+    mentionPatterns.set(needle, scan);
   }
+  // Settled content is immutable. Another chat's stream need not search the
+  // same text again. A replacement (including a replay) is scanned afresh.
+  if (scan.absent.has(message.content)) return false;
   for (const part of message.content) {
-    if (isTextContent(part) && pattern.test(part.text)) return true;
+    if (isTextContent(part) && scan.pattern.test(part.text)) return true;
   }
+  scan.absent.add(message.content);
   return false;
 }
 

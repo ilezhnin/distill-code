@@ -8,6 +8,7 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -85,6 +86,22 @@ import { SidebarHoverCard } from "./SidebarHoverCard";
 import { SidebarChatPreview } from "./SidebarChatPreview";
 
 const NO_TREE_GUIDES: readonly boolean[] = [];
+
+// A child can start waiting on a job without a graph change. Subscribe to
+// both inputs, but let React compare only this row's count on either change.
+function subscribeToChildWork(notify: () => void) {
+  const stopGraph = useConductorGraphStore.subscribe(
+    (state) => state.nodesById,
+    notify,
+  );
+  const stopJobs = useMonitorJobStore.subscribe((state, previous) => {
+    if (state.liveOwnerIds !== previous.liveOwnerIds) notify();
+  });
+  return () => {
+    stopGraph();
+    stopJobs();
+  };
+}
 
 /** Room on the row's right for its menu, or for its menu and a status dot. */
 const MENU_RESERVE_CLASS = "pr-8";
@@ -277,19 +294,16 @@ export function SidebarChatRow({
   const isConductor = useConductorGraphStore(
     (state) => state.nodesById[id]?.role === "conductor",
   );
-  // Row-local and deliberately a plain number: zustand's default `Object.is`
-  // comparison is enough, so this re-renders only when the tally changes.
-  // A chat waiting on a job it started under flock-monitor is waiting on
-  // external work just as one waiting on its agents is, and so is a chat
-  // whose agent is: both read the same set of job owners.
-  const liveJobOwnerIds = useMonitorJobStore((state) => state.liveOwnerIds);
-  const workingChildCount = useConductorGraphStore((state) =>
-    workingChildCountForSession(
-      state.nodesById,
-      id,
-      [clientSessionId],
-      liveJobOwnerIds,
-    ),
+  const workingChildCount = useSyncExternalStore(
+    subscribeToChildWork,
+    () =>
+      workingChildCountForSession(
+        useConductorGraphStore.getState().nodesById,
+        id,
+        [clientSessionId],
+        useMonitorJobStore.getState().liveOwnerIds,
+      ),
+    () => 0,
   );
   const liveMonitorJobs = useMonitorJobStore((state) =>
     liveMonitorJobCount(state.jobsById, [id, clientSessionId]),

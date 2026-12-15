@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChatStore } from "@/features/chat/stores/chatStore";
@@ -8,6 +8,7 @@ import type { Message } from "@/shared/types/messages";
 import { CHIP_SUMMARY_THROTTLE_MS } from "../../brigadeChipSummary";
 import type { SessionNode, StructuredReport } from "../../types";
 import { ConductorAgentFooter } from "../ConductorAgentFooter";
+import { useBrigadeChipSummary } from "../useBrigadeChipSummary";
 
 function node(overrides: Partial<SessionNode> = {}): SessionNode {
   return {
@@ -133,6 +134,81 @@ describe("ConductorAgentFooter chips", () => {
     expect(screen.getByTestId("brigade-chip-summary")).toHaveTextContent(
       "2 tools",
     );
+  });
+
+  it("skips live renders between summaries but publishes errors and final counts immediately", () => {
+    vi.useFakeTimers();
+    const worker = node();
+    const update = (i: number) => {
+      const message = reading(`src/${i}.ts`, "in_progress");
+      seedWorker(worker.sessionId, [message], {
+        chatState: "streaming",
+        streamingMessageId: message.id,
+        tokenState: {
+          ...INITIAL_SESSION_CHAT_RUNTIME.tokenState,
+          accumulatedTotal: i,
+        },
+      });
+    };
+    update(1);
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useBrigadeChipSummary(worker, undefined);
+    });
+    const initial = renders;
+    for (let i = 2; i <= 100; i++) act(() => update(i));
+    expect(renders).toBe(initial);
+    act(() => {
+      vi.advanceTimersByTime(CHIP_SUMMARY_THROTTLE_MS);
+    });
+    expect(result.current.summaryLabel).toContain("100.ts");
+    act(() => update(101));
+    act(() => {
+      seedWorker(
+        worker.sessionId,
+        [
+          reading("src/101.ts", "completed"),
+          reading("src/102.ts", "completed"),
+        ],
+        { chatState: "error", error: "Bridge lost" },
+      );
+    });
+    expect(result.current.status).toBe("failed");
+    expect(result.current.reasonLabel).toBe("Bridge lost");
+    expect(result.current.summaryLabel).toContain("2 tools");
+    const failed = renders;
+    act(() => {
+      vi.advanceTimersByTime(CHIP_SUMMARY_THROTTLE_MS);
+    });
+    expect(renders).toBe(failed);
+  });
+
+  it("reads the latest worker transcript as soon as the graph settles", () => {
+    vi.useFakeTimers();
+    const worker = node();
+    const runtime = {
+      chatState: "streaming",
+      streamingMessageId: "a-src/a.ts",
+    } as const;
+    const first = reading("src/a.ts", "in_progress");
+    seedWorker(worker.sessionId, [first], runtime);
+    const { result, rerender } = renderHook(
+      (value) => useBrigadeChipSummary(value, undefined),
+      { initialProps: worker },
+    );
+    act(() => {
+      seedWorker(
+        worker.sessionId,
+        [first, reading("src/b.ts", "completed")],
+        runtime,
+      );
+    });
+    expect(result.current.summaryLabel).toContain("1 tool");
+    rerender({ ...worker, status: "completed", finishedAt: 13_000 });
+    expect(result.current.status).toBe("completed");
+    expect(result.current.summaryLabel).toContain("2 tools");
+    expect(result.current.summaryLabel).toContain("12s");
   });
 
   it("never leaves a chip at working after the worker's bridge died", () => {

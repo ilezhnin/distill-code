@@ -46,6 +46,31 @@ function recorded(
 }
 
 describe("applyMonitorJobReport", () => {
+  it("shares one job scan across rows and counts distinct aliases only once", () => {
+    let scans = 0;
+    const jobs = new Proxy(
+      recorded([
+        [report(), T0],
+        [report({ jobId: "job-2", ownerSessionId: "client" }), T0],
+        [report({ jobId: "job-3", stateKey: "test" }), T0],
+      ]),
+      {
+        ownKeys(target) {
+          scans++;
+          return Reflect.ownKeys(target);
+        },
+      },
+    );
+    expect(liveMonitorJobOwnerIds(jobs)).toEqual(
+      new Set(["worker-1", "client"]),
+    );
+    expect(liveMonitorJobCount(jobs, ["worker-1", "client", "client"])).toBe(3);
+    expect(liveMonitorJobCount(jobs, ["other", undefined])).toBe(0);
+    expect(scans).toBe(1);
+    const next = recorded([[report({ state: "exited" }), T0 + MINUTE]], jobs);
+    expect(liveMonitorJobCount(next, ["worker-1", "client"])).toBe(2);
+  });
+
   it("keeps output bursts separate through quiet reports and a reload", () => {
     const samples = recorded([
       [report(), T0],

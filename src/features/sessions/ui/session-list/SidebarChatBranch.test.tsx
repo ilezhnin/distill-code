@@ -1,8 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { Profiler } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
+import { useMonitorJobStore } from "@/features/conductor/monitorJobStore";
 import type { SessionNode } from "@/features/conductor/types";
 import type { ProjectInfo } from "@/features/projects/api/projects";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
@@ -13,6 +15,7 @@ import {
 } from "@/features/sidebar/lib/sidebarChatTreeCollapse";
 
 import { SidebarChatBranch } from "./SidebarChatBranch";
+import { SidebarChatRow } from "./SidebarChatRow";
 import {
   SidebarProjectSection,
   type SidebarSessionItem,
@@ -159,11 +162,52 @@ afterEach(() => {
   cleanup();
   useProjectStore.setState({ projects: [] });
   useConductorGraphStore.setState({ nodesById: {} });
+  useMonitorJobStore.setState({ liveOwnerIds: new Set() });
   window.localStorage.removeItem(SIDEBAR_COLLAPSED_CHAT_TREES_STORAGE_KEY);
   resetCollapsedChatTreesForTests();
 });
 
 describe("chats nested under the chat that started them", () => {
+  it("updates the waiting indicator without rendering unrelated rows on a job change", () => {
+    markConductor("lead");
+    const { lead } = useConductorGraphStore.getState().nodesById;
+    const child: SessionNode = {
+      ...lead,
+      role: "worker",
+      sessionId: "child",
+      parentSessionId: "lead",
+      status: "completed",
+    };
+    useConductorGraphStore.setState({ nodesById: { lead, child } });
+    const unrelated = vi.fn();
+    render(
+      <>
+        <SidebarChatRow id="lead" title="Lead" isActive={false} />
+        <Profiler id="other" onRender={unrelated}>
+          <SidebarChatRow id="other" title="Other" isActive={false} />
+        </Profiler>
+      </>,
+    );
+    unrelated.mockClear();
+    act(() =>
+      useMonitorJobStore.setState({ liveOwnerIds: new Set(["child"]) }),
+    );
+    expect(
+      screen.getByRole("status", { name: "1 agent still working" }),
+    ).toBeInTheDocument();
+    act(() => useMonitorJobStore.setState({ liveOwnerIds: new Set() }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    act(() =>
+      useConductorGraphStore.setState({
+        nodesById: { lead, child: { ...child, status: "running" } },
+      }),
+    );
+    expect(
+      screen.getByRole("status", { name: "1 agent still working" }),
+    ).toBeInTheDocument();
+    expect(unrelated).not.toHaveBeenCalled();
+  });
+
   it("lists a project's agents under their chat, in tree order, at every depth", () => {
     renderProject();
     expect(rowIds()).toEqual([

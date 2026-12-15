@@ -141,6 +141,32 @@ describe("useMemoryAgentSync", () => {
     vi.restoreAllMocks();
   });
 
+  it("does not re-read settled text for every background stream event", () => {
+    putSession("settled", "p-1");
+    const message = filler("reply");
+    const readText = vi.fn(() => "Plain background progress.");
+    message.content = [
+      {
+        type: "text",
+        get text() {
+          return readText();
+        },
+      },
+    ];
+    putMessages("settled", [message]);
+    renderHook(() => useMemoryAgentSync());
+    expect(readText).toHaveBeenCalledOnce();
+    putMessages("stream", [
+      { ...filler("next"), metadata: { completionStatus: "inProgress" } },
+    ]);
+    expect(readText).toHaveBeenCalledOnce();
+
+    putMessages("settled", [
+      assistant("reply", '{"remember":["Updated reply"]}'),
+    ]);
+    expect(useMemoryStore.getState().entries).toHaveLength(1);
+  });
+
   it("does not re-file on every later store change", () => {
     putSession("s-1", "p-1");
     renderHook(() => useMemoryAgentSync());
