@@ -280,10 +280,16 @@ pub(crate) fn processes_started_by_alive(probes: &[(u32, u64)]) -> Vec<bool> {
         .iter()
         .map(|(pid, started_by)| {
             system.process(Pid::from_u32(*pid)).is_some_and(|process| {
+                // On Windows, `sysinfo` records `start_time() == 0` when
+                // `OpenProcess` is denied on an elevated/system process that
+                // later reused a dead monitor's PID. Every user-spawned monitor
+                // has a readable positive epoch start time.
+                let start_time = process.start_time();
                 !matches!(
                     process.status(),
                     ProcessStatus::Zombie | ProcessStatus::Dead
-                ) && process.start_time() <= started_by.saturating_add(PROCESS_START_SLACK_SECS)
+                ) && start_time > 0
+                    && start_time <= started_by.saturating_add(PROCESS_START_SLACK_SECS)
             })
         })
         .collect()
@@ -333,6 +339,20 @@ mod liveness_tests {
             vec![false]
         );
         assert!(processes_started_by_alive(&[]).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_inaccessible_system_process_reusing_a_pid_is_not_mistaken_for_alive() {
+        // On Windows, PID 4 (`System`) cannot be opened with `OpenProcess` by an
+        // unprivileged user process, so `sysinfo` records `start_time() == 0`.
+        // When a dead `flock-monitor` PID is later reused by an elevated service
+        // (such as `eServiceHost.exe`), `start_time == 0` must not satisfy
+        // `start_time <= started_by` and keep the dead monitor job stuck "running".
+        assert_eq!(
+            processes_started_by_alive(&[(4, 1_700_000_000)]),
+            vec![false]
+        );
     }
 }
 

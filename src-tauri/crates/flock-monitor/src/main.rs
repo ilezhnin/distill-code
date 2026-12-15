@@ -1487,8 +1487,17 @@ const POST_EXIT_RETRY_WINDOW: Duration = Duration::from_secs(10 * 60);
 const MAX_SILENCE_MINUTES: u32 = 24 * 60;
 const MAX_JOB_DETAIL_CHARS: usize = 500;
 /// App refusals that say nothing about the report itself: a busy or briefly
-/// unready app. Every other refusal is final for the job.
-const TRANSIENT_REPORT_REFUSALS: [&str; 3] = ["backend_read_failed", "internal_error", "timed_out"];
+/// unready app (including `429 Too Many Requests` -> `busy` when concurrent
+/// `flockctl` calls saturate the broker's in-flight semaphore). Every other
+/// refusal is final for that app instance.
+const TRANSIENT_REPORT_REFUSALS: [&str; 6] = [
+    "busy",
+    "backend_read_failed",
+    "internal_error",
+    "timed_out",
+    "app_timeout",
+    "app_unavailable",
+];
 
 /// What the monitor knows about its job before the producer starts.
 struct JobSpec {
@@ -1635,6 +1644,13 @@ fn job_report_args(
     args
 }
 
+fn is_transient_report_refusal(stderr: &str) -> bool {
+    let trimmed = stderr.trim_start();
+    TRANSIENT_REPORT_REFUSALS
+        .iter()
+        .any(|code| trimmed.starts_with(&format!("{code}:")))
+}
+
 /// Sends one report. Each lock is tried with the first `flockctl` that can be
 /// started: the binaries are one CLI under several names, so the first one
 /// that runs speaks for all of them, and a refusal from an older copy further
@@ -1650,6 +1666,7 @@ fn send_job_report(
         return ReportOutcome::Refused;
     }
     let binaries = flockctl_candidates();
+    let mut saw_refusal = false;
     for lock in &locks {
         for binary in &binaries {
             let mut command = Command::new(binary);
@@ -1681,18 +1698,22 @@ fn send_job_report(
             }
             match status.and_then(|status| status.code()) {
                 Some(0) => return ReportOutcome::Recorded,
-                Some(1)
-                    if !TRANSIENT_REPORT_REFUSALS
-                        .iter()
-                        .any(|code| stderr.trim_start().starts_with(&format!("{code}:"))) =>
-                {
-                    return ReportOutcome::Refused
+                Some(1) if !is_transient_report_refusal(&stderr) => {
+                    // Another lock in the folder (for example, the real app
+                    // alongside an isolated QA instance) may own this session,
+                    // so keep trying remaining locks before giving up.
+                    saw_refusal = true;
+                    break;
                 }
                 _ => break,
             }
         }
     }
-    ReportOutcome::Unreachable
+    if saw_refusal {
+        ReportOutcome::Refused
+    } else {
+        ReportOutcome::Unreachable
+    }
 }
 
 struct ReportRequest {
@@ -2990,6 +3011,19 @@ mod tests {
             send_job_report(&sample_identity(), &JobState::Running, None),
             ReportOutcome::Refused
         );
+    }
+
+    #[test]
+    fn broker_busy_429_is_treated_as_transient_rather_than_permanent_refusal() {
+        assert!(is_transient_report_refusal(
+            "busy: too many concurrent app commands; retry shortly\n"
+        ));
+        assert!(is_transient_report_refusal(
+            "backend_read_failed: socket closed\n"
+        ));
+        assert!(!is_transient_report_refusal(
+            "session_not_found: No session \"abc\"\n"
+        ));
     }
 
     #[cfg(windows)]
