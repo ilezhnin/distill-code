@@ -25,6 +25,7 @@ import { cn } from "@/shared/lib/cn";
 import { CollapseReveal } from "@/shared/ui/collapse-reveal";
 import { Spinner } from "@/shared/ui/spinner";
 import {
+  SIDEBAR_PANEL_ELEVATED_HOVER_SHADOW_CLASS,
   SIDEBAR_PANEL_ELEVATED_SHADOW_CLASS,
   SIDEBAR_PRIMARY_NAV_TOP_INSET_CLASS,
   SIDEBAR_SECTION_DIVIDER_INSET_CLASS,
@@ -132,7 +133,10 @@ export const PrimaryNavigationSurface = forwardRef<
       testId="sidebar-primary-nav-panel"
       className={cn(
         "transition-[height,box-shadow] duration-200 ease-out",
-        elevatedShadow && SIDEBAR_PANEL_ELEVATED_SHADOW_CLASS,
+        // A group hover on the shell invalidates styles for every chat row.
+        elevatedShadow
+          ? SIDEBAR_PANEL_ELEVATED_SHADOW_CLASS
+          : SIDEBAR_PANEL_ELEVATED_HOVER_SHADOW_CLASS,
       )}
       fullHeight
       width={width}

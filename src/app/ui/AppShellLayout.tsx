@@ -125,14 +125,12 @@ export function AppShellLayout({
   // re-hydrated. Refresh on focus + interval so they show up promptly.
   useSessionListRefresh();
 
-  const [sidebarHovered, setSidebarHovered] = useState(false);
   const [sidebarElement, setSidebarElement] = useState<HTMLDivElement | null>(
     null,
   );
   const [mainElement, setMainElement] = useState<HTMLElement | null>(null);
   const [sidebarClipOverflow, setSidebarClipOverflow] =
     useState(sidebarCollapsed);
-  const sidebarElevated = sidebarHovered || isResizing;
   useEffect(() => {
     if (sidebarCollapsed) {
       setSidebarClipOverflow(true);
@@ -253,12 +251,12 @@ export function AppShellLayout({
               // shadow and the resize rail (translate-x-1/2), both of which are
               // meant to float over the adjacent content. Clipping x here cropped
               // them on non-home pages.
-              "absolute top-0 bottom-0 right-0 z-20 select-none overflow-visible",
+              "absolute top-0 bottom-0 right-0 z-20 select-none overflow-visible hover:z-30",
               !sidebarClipOverflow &&
                 !sidebarCollapsed &&
                 sidebarContentAnchor === "left" &&
                 "left-0",
-              sidebarElevated && "z-30",
+              isResizing && "z-30",
             )}
             style={{
               width: sidebarPanelOuterWidth,
@@ -266,13 +264,11 @@ export function AppShellLayout({
             }}
             aria-hidden={sidebarCollapsed || undefined}
             inert={sidebarCollapsed ? true : undefined}
-            onMouseEnter={() => setSidebarHovered(true)}
-            onMouseLeave={() => setSidebarHovered(false)}
           >
             <div className="relative h-full pt-[var(--spacing-app-panel-gutter-top)] pl-3">
               <BenchmarkNavigationPanes
                 {...navigationPanes}
-                elevatedShadow={sidebarElevated}
+                elevatedShadow={isResizing}
               />
             </div>
             {(sidebarWidthResizeEnabled ||

@@ -1,10 +1,13 @@
 import {
+  memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent,
 } from "react";
+import { shallow } from "zustand/vanilla/shallow";
 import type { AppView } from "@/app/AppShell";
 import type { ProjectInfo } from "@/features/projects/api/projects";
 import {
@@ -24,6 +27,51 @@ import {
   SidebarProjectSection,
   type SidebarSessionItem,
 } from "./SidebarProjectSection";
+
+// Switching chats can rebuild the entire projection. Only the old and new
+// active branches and rows whose content changed need to repaint.
+function sameChats(
+  previous: SidebarSessionItem[],
+  next: SidebarSessionItem[],
+  previousActive?: string | null,
+  nextActive?: string | null,
+): boolean {
+  if (previous === next && previousActive === nextActive) return true;
+  if (previous.length !== next.length) return false;
+  return previous.every((item, index) => {
+    const other = next[index];
+    if ((item.id === previousActive) !== (other.id === nextActive))
+      return false;
+    if (!item.children && !other.children) return shallow(item, other);
+    const { children: before = [], ...left } = item;
+    const { children: after = [], ...right } = other;
+    return (
+      shallow(left, right) &&
+      sameChats(before, after, previousActive, nextActive)
+    );
+  });
+}
+
+const ProjectSection = memo(
+  SidebarProjectSection,
+  (
+    { projectChats: before, activeSessionId: oldId, ...previous },
+    { projectChats: after, activeSessionId: newId, ...next },
+  ) => shallow(previous, next) && sameChats(before, after, oldId, newId),
+);
+
+// Event callbacks can close over the current selection. Keep their identity
+// stable across projects while always dispatching to the last committed view.
+function useProjectAction<Args extends unknown[], Result>(
+  action: ((...args: Args) => Result) | undefined,
+) {
+  const latest = useRef(action);
+  useLayoutEffect(() => {
+    latest.current = action;
+  }, [action]);
+  const invoke = useCallback((...args: Args) => latest.current?.(...args), []);
+  return action ? invoke : undefined;
+}
 
 interface ProjectPointerDragState {
   projectId: string;
@@ -260,6 +308,19 @@ export function SidebarProjectList({
     };
   };
 
+  const actions = {
+    onNewChatInProject: useProjectAction(onNewChatInProject),
+    onArchiveChat: useProjectAction(onArchiveChat),
+    onRenameChat: useProjectAction(onRenameChat),
+    onForkChat: useProjectAction(onForkChat),
+    onMoveToProject: useProjectAction(onMoveToProject),
+    onSelectionClear: useProjectAction(onSelectionClear),
+    onSelectionChange: useProjectAction(onSelectionChange),
+    onRangeSelect: useProjectAction(onRangeSelect),
+    onMarkSelectedRead: useProjectAction(onMarkSelectedRead),
+    onMarkSelectedUnread: useProjectAction(onMarkSelectedUnread),
+  };
+
   if (collapsed) {
     return (
       <div className="flex flex-col items-center gap-0">
@@ -327,7 +388,8 @@ export function SidebarProjectList({
                 )}
               />
             )}
-          <SidebarProjectSection
+          <ProjectSection
+            {...actions}
             project={project}
             projectChats={projectSessionsByProject[project.id] ?? []}
             emptyState={
@@ -340,25 +402,15 @@ export function SidebarProjectList({
             activeSessionId={activeSessionId}
             onNavigate={onNavigate}
             onSelectSession={onSelectSession}
-            onNewChatInProject={onNewChatInProject}
             onNewConductorInProject={onNewConductorInProject}
             onEditProject={onEditProject}
             onArchiveProject={onArchiveProject}
-            onArchiveChat={onArchiveChat}
-            onRenameChat={onRenameChat}
-            onForkChat={onForkChat}
             onMarkChatRead={onMarkChatRead}
             onMarkChatUnread={onMarkChatUnread}
-            onMoveToProject={onMoveToProject}
             selectedSessionIds={selectedSessionIds}
             selectionEnabled={selectionEnabled}
             selectionActionsDisabled={selectionActionsDisabled}
-            onSelectionClear={onSelectionClear}
-            onSelectionChange={onSelectionChange}
-            onRangeSelect={onRangeSelect}
             onArchiveSelected={onArchiveSelected}
-            onMarkSelectedRead={onMarkSelectedRead}
-            onMarkSelectedUnread={onMarkSelectedUnread}
             showChatIcons={showChatIcons}
             hasMoreSessions={hasMoreSessions}
             dropTargetEnabled={dropTargetsEnabled}
