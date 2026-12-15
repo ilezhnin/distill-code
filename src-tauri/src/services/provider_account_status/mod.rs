@@ -7,6 +7,7 @@ mod claude_resets;
 mod codex;
 pub(crate) mod grok;
 mod kimi;
+pub(crate) mod local_history;
 mod openai_key;
 mod types;
 mod windows;

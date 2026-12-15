@@ -4,6 +4,8 @@ import {
   appendReading,
   burnRates,
   chartHistory,
+  estimatePace,
+  mergeReadings,
   forecast,
   parseHistory,
   progress,
@@ -86,6 +88,158 @@ const weekly: UsageSection = {
   key: "weekly",
   window: { ...section.window, windowMinutes: 10080 },
 };
+
+it("restores measured history, retaining an early reset and preferring live observations", () => {
+  const at = end - 4 * 86400000;
+  const older = end - 86400000;
+  const live: Period[] = [
+    {
+      end,
+      minutes: 10080,
+      samples: [
+        [at, 28],
+        [at + 3 * minute, 29],
+      ],
+    },
+  ];
+  const recovered = mergeReadings(live, [
+    { at: at - 60 * minute, end: end + 2000, minutes: 10080, used: 25 },
+    { at: at - 4 * 86400000, end: older, minutes: 10080, used: 66 },
+    { at: at - 120 * minute, end: end - 1000, minutes: 10080, used: 22 },
+    { at, end, minutes: 10080, used: 31 },
+    { at: at + minute, end, minutes: 10080, used: 90 },
+  ]);
+  expect(recovered).toHaveLength(2);
+  expect(recovered[0].samples).toEqual([
+    [at - 120 * minute, 22],
+    [at - 60 * minute, 25],
+    ...live[0].samples,
+  ]);
+  expect(recovered[1].samples).toEqual([[at - 4 * 86400000, 66]]);
+  expect(live[0].samples).toHaveLength(2);
+  expect(forecast(recovered[0], at + 3 * minute)?.rate).toBeCloseTo(
+    (7 * 60) / 123,
+  );
+});
+
+it("restores the start of each live cycle and missing cycles without crossing a reset", () => {
+  const span = 300 * minute;
+  const prior = {
+    ...p,
+    end: end - 2 * span,
+    samples: [[end - 3 * span, 8]],
+  } satisfies Period;
+  const recovered = mergeReadings(
+    [p, prior],
+    [
+      { at: end - 250 * minute, end, minutes: 300, used: 5 },
+      { at: end - 130 * minute, end, minutes: 300, used: 99 },
+      { at: end - 2 * span, end: end - span, minutes: 300, used: 3 },
+      { at: end - 3 * span + minute, end: prior.end, minutes: 300, used: 99 },
+    ],
+  );
+  expect(recovered.map((period) => period.end)).toEqual([
+    end,
+    end - span,
+    prior.end,
+  ]);
+  expect(recovered[0].samples).toEqual([[end - 250 * minute, 5], ...p.samples]);
+  expect(recovered[1].samples).toEqual([[end - 2 * span, 3]]);
+  expect(recovered[2]).toEqual(prior);
+});
+
+it("marks an initial reset-cycle estimate separately and never invents historical samples", () => {
+  const now = end - 150 * 60 * minute;
+  const cycle: Period = {
+    end,
+    minutes: 10080,
+    samples: [
+      [now - 3 * minute, 28],
+      [now, 29],
+    ],
+  };
+  const early = estimatePace(cycle, now);
+  expect(early?.basis).toBe("cycle");
+  expect(early?.rate).toBeCloseTo(29 / 18);
+  expect(early?.hit).toBeCloseTo(now + (71 * 18 * 3600000) / 29, 0);
+  expect(cycle.samples).toHaveLength(2);
+  expect(estimatePace({ ...cycle, samples: [[now, 29]] }, now)?.basis).toBe(
+    "cycle",
+  );
+  expect(estimatePace(cycle, now + 16 * minute)).toBeNull();
+  expect(estimatePace({ ...cycle, samples: [[now, 100]] }, now)).toBeNull();
+  expect(
+    estimatePace(
+      {
+        ...cycle,
+        samples: [
+          [now - minute, 53],
+          [now, 29],
+        ],
+      },
+      now,
+    ),
+  ).toBeNull();
+  expect(estimatePace(p, end - 120 * minute)?.basis).toBe("recent");
+});
+
+it("draws the interval measured by two readings without projecting it across a gap", () => {
+  const now = end - 150 * 60 * minute;
+  const cycle: Period = {
+    end,
+    minutes: 10080,
+    samples: [
+      [now - 3 * minute, 28],
+      [now, 29],
+    ],
+  };
+  const [chart] = chartHistory([cycle], now, cycle);
+  expect(chart.curves[0]).toEqual([
+    { x: progress(cycle, now - 3 * minute), rate: 20 },
+    { x: progress(cycle, now), rate: 20 },
+  ]);
+});
+
+it("clips a lone measured interval at 06:00 even with a later sub-minute update", () => {
+  const start = new Date(2026, 5, 10, 6).getTime();
+  const at = start + 5 * minute;
+  const cycle: Period = {
+    end: start + 60 * minute,
+    minutes: 300,
+    samples: [
+      [at - 15 * minute, 28],
+      [at, 29],
+      [at + 1000, 29],
+    ],
+  };
+  const [today] = chartHistory([cycle], at + 1000, null);
+  expect(today.curves).toEqual([
+    [
+      { x: 0, rate: 4 },
+      { x: progress(today, at), rate: 4 },
+    ],
+  ]);
+});
+
+it("clips a monthly quota to the selected week without replacing its reset clock", () => {
+  const now = end - 60 * minute;
+  const monthly: Period = {
+    minutes: 30 * 24 * 60,
+    end: end + 10 * 24 * 60 * minute,
+    samples: [
+      [now - 60 * minute, 20],
+      [now, 21],
+    ],
+  };
+  const week = { end, minutes: 10080 };
+  const [chart] = chartHistory([monthly], now, week);
+  expect(chart.curves).toEqual([
+    [
+      { x: progress(week, now - 60 * minute), rate: 1 },
+      { x: progress(week, now), rate: 1 },
+    ],
+  ]);
+});
 
 it("keeps three past weeks aligned by elapsed fraction, including across restarts", () => {
   let periods: Period[] = [];
@@ -180,11 +334,39 @@ it("zooms a weekly rate into the 6am day and compares like days without changing
   expect(today.curves.flat().map((v) => v.rate)).toEqual([6, 6]);
   expect(today.curves[0][0].x).toBe(0);
   expect(today.curves[0][1].x).toBeCloseTo(1 / 24);
-  expect(yesterday.curves.flat()).toHaveLength(1);
+  expect(yesterday.curves.flat().map((point) => point.rate)).toEqual([6, 6]);
   expect(yesterday.end).toBe(start);
   const [whole] = chartHistory([week], now, week);
   expect(whole.curves).toEqual(burnRates(week));
   expect(whole.end).toBe(week.end);
+});
+
+it("compares actual reset weeks even when the provider reset a week early", () => {
+  const week = 10080 * minute;
+  const oneDay = 1440 * minute;
+  const cycle = (until: number, used: number): Period => ({
+    end: until,
+    minutes: 10080,
+    samples: [
+      [until - week + 5 * minute, 0],
+      [until - week + 20 * minute, used],
+    ],
+  });
+  const current = cycle(end, 1);
+  const before = cycle(end - oneDay, 4);
+  const older = cycle(end - 2 * oneDay, 2);
+  const charts = chartHistory([current, before, older], end - oneDay, current);
+  expect(charts.map((chart) => chart.end)).toEqual([
+    end,
+    before.end,
+    older.end,
+  ]);
+  expect(charts.map((chart) => chart.curves.length)).toEqual([1, 1, 1]);
+  expect(charts[1].curves[0][1].x).toBeCloseTo(20 / 10080);
+  expect(charts[1].curves[0][1].rate).toBe(16);
+  const noCurrent = chartHistory([before], end - oneDay, current);
+  expect(noCurrent[0].curves).toEqual([]);
+  expect(noCurrent[1].end).toBe(before.end);
 });
 
 it("keeps a bounded history of short cycles throughout a week without bridging resets", () => {
@@ -226,6 +408,32 @@ it("keeps the live five-hour rate and refunds at the original resolution", () =>
     [180],
     [300, 240],
   ]);
+});
+
+it("keeps weekly spikes and refunds between frequent updates, including after restoration", () => {
+  const start = end - 120 * minute;
+  let periods = mergeReadings(
+    [],
+    [
+      { at: start, end, minutes: 10080, used: 28 },
+      { at: start + 3 * minute, end, minutes: 10080, used: 29 },
+    ],
+  );
+  for (const [i, usedPercent] of [35, 27, 30].entries()) {
+    periods = appendReading(
+      periods,
+      { ...weekly, window: { ...weekly.window, usedPercent } },
+      start + (i + 2) * 3 * minute,
+    );
+  }
+  expect(periods[0].samples.map(([, used]) => used)).toEqual([
+    28, 29, 35, 27, 30,
+  ]);
+  expect(estimatePace(periods[0], start + 12 * minute)).toBeNull();
+});
+
+it("rejects future samples even when the history is long enough for a recent trend", () => {
+  expect(estimatePace(p, end - 121 * minute)).toBeNull();
 });
 
 it("rejects expired, missing, duplicate and out of order observations", () => {

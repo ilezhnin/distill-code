@@ -127,6 +127,38 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("keeps just the latest running Codex token breakdown without billing snapshots", async () => {
+  const sessionId = "usage-preview";
+  const snapshot = (inputTokens: number, eventId: number) =>
+    notification(sessionId, {
+      sessionUpdate: "usage_update",
+      used: 1234,
+      size: 150000,
+      _meta: {
+        distill: { runId: "current", eventId },
+        codexTurnUsage: {
+          inputTokens,
+          outputTokens: 45,
+          cachedReadTokens: 34000,
+          cachedWriteTokens: 5,
+        },
+      },
+    });
+  FakeHostSocket.current.receive([snapshot(100, 1), snapshot(135, 2)]);
+  await vi.waitFor(() => expect(standardUpdate).toHaveBeenCalledTimes(2));
+  const usage = useChatStore.getState().getSessionRuntime(sessionId).tokenState;
+  expect(usage).toMatchObject({
+    accumulatedTotal: 1234,
+    turnUsage: {
+      runId: "current",
+      inputTokens: 135,
+      outputTokens: 45,
+      cacheTokens: 34005,
+    },
+  });
+  expect(getUsageLedger().sessions[sessionId]?.totalTokens ?? 0).toBe(0);
+});
+
 it("delivers per-turn deltas through the real SDK without inventing context or raw xAI cost", async () => {
   await deliver(delta("live-usage", 1), delta("live-usage", 2));
   expect(messageUsage).toHaveBeenCalledTimes(2);

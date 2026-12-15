@@ -1,6 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
+import { useChatStore } from "@/features/chat/stores/chatStore";
+import {
+  recordSessionTokens,
+  resetUsageLedgerForTests,
+} from "@/features/stats/lib/usageLedger";
 import type { AgentProviderReadiness } from "@/features/providers/hooks/useAgentProviderStatus";
 import { CURATED_PROVIDER_CATALOG } from "@/features/providers/curatedProviders";
 import { recordReadyProviders } from "@/features/providers/lib/providerConnections";
@@ -221,8 +227,7 @@ it("keeps refresh for existing providers without offering bulk setup", async () 
   expect(start).not.toHaveBeenCalled();
 });
 
-it("switches the local limit chart between day and reset week without refreshing the account", async () => {
-  const providerId = "claude-acp";
+async function openWeeklyChart(providerId: string) {
   readiness.set(providerId, "ready");
   recordReadyProviders(new Set([providerId]), 1);
   const now = Date.now();
@@ -267,20 +272,26 @@ it("switches the local limit chart between day and reset week without refreshing
       },
     },
   });
-  const refresh = vi.spyOn(useProviderAccountsStore.getState(), "refresh");
   render(<StatusBar />);
   await userEvent.click(screen.getByRole("button", { name: "Usage" }));
   await userEvent.click(
     screen.getByRole("menuitem", { name: "Limit usage & forecast" }),
   );
-  const modal = await screen.findByRole(
+  return screen.findByRole(
     "dialog",
     { name: "Limit usage & forecast" },
     { timeout: 5000 },
   );
+}
+
+it("switches the local limit chart between day and reset week without refreshing the account", async () => {
+  const refresh = vi.spyOn(useProviderAccountsStore.getState(), "refresh");
+  const modal = await openWeeklyChart("claude-acp");
   expect(modal).toHaveTextContent("Weekly");
   expect(modal).toHaveTextContent("83%");
-  expect(modal).toHaveTextContent("Forecast needs fresh readings");
+  expect(modal).toHaveTextContent("Cycle average");
+  expect(modal).toHaveTextContent("expected at reset");
+  expect(modal).toHaveTextContent("1 reading");
   const chart = within(modal);
   const day = chart.getByRole("radio", { name: "Day" });
   const week = chart.getByRole("radio", { name: "Week" });
@@ -290,7 +301,7 @@ it("switches the local limit chart between day and reset week without refreshing
   await userEvent.click(week);
   expect(week).toHaveAttribute("aria-checked", "true");
   expect(chart.queryByText("06:00")).toBeNull();
-  expect(chart.getByRole("status")).toHaveTextContent("83%");
+  expect(chart.getByRole("status")).toHaveTextContent("expected at reset");
   expect(
     chart.getByRole("img", { name: /percentage points per hour/i }),
   ).toBeVisible();
@@ -298,7 +309,110 @@ it("switches the local limit chart between day and reset week without refreshing
   await userEvent.click(day);
   expect(day).toHaveAttribute("aria-checked", "true");
   expect(chart.getAllByText("06:00")).toHaveLength(2);
+  const { primary } = useProviderAccountsStore.getState().statuses;
+  const spent = {
+    ...primary,
+    limits: [{ ...primary.limits[0], usedPercent: 100, remaining: 0 }],
+  };
+  act(() =>
+    useProviderAccountsStore.setState({ statuses: { primary: spent } }),
+  );
+  expect(chart.getByRole("status")).toHaveTextContent("Limit reached");
+  expect(modal).not.toHaveTextContent("Forecast needs fresh readings");
+  act(() =>
+    useProviderAccountsStore.setState({
+      statuses: { primary: { ...spent, stale: true } },
+    }),
+  );
+  expect(chart.getByRole("status")).toHaveTextContent("Cached reading");
+  expect(modal).not.toHaveTextContent("Limit reached");
   expect(refresh).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("reports only current Codex input and output, keeping cache and earlier runs out of the total", async () => {
+  const id = "active";
+  const providerId = "codex-acp";
+  const createdAt = new Date().toISOString();
+  const session = {
+    id,
+    providerId,
+    accountId: "primary",
+    activeRunId: "first",
+    type: "agent" as const,
+    title: "Build",
+    createdAt,
+    updatedAt: createdAt,
+    messageCount: 2,
+  };
+  useChatSessionStore.setState({
+    sessions: [
+      session,
+      {
+        ...session,
+        id: "other",
+        accountId: "secondary",
+        title: "Other account",
+      },
+    ],
+  });
+  recordSessionTokens(
+    id,
+    {
+      inputTokens: 20000000,
+      outputTokens: 10000,
+      cacheTokens: 979490000,
+    },
+    { providerId },
+  );
+  const runtime = useChatStore.getState();
+  runtime.setActiveRunId(id, "first");
+  runtime.updateTokenState(id, {
+    turnUsage: {
+      runId: "first",
+      inputTokens: 135,
+      outputTokens: 45,
+      cacheTokens: 34005,
+    },
+  });
+  const modal = await openWeeklyChart(providerId);
+  const chart = within(modal);
+  expect(modal).toHaveTextContent("1 active");
+  expect(modal).not.toHaveTextContent("Other account");
+  expect(modal).not.toHaveTextContent("999.5M");
+  expect(
+    chart.getByTitle(
+      /Build .*180 input \+ output .*45 output .*34.0k cached separately/,
+    ),
+  ).toHaveTextContent("180");
+  // The session list can still name the previous run until the host catches up.
+  act(() => {
+    runtime.setActiveRunId(id, null);
+    runtime.setChatState(id, "thinking");
+  });
+  expect(
+    chart.getByTitle(/Build .*Waiting for the provider/),
+  ).toHaveTextContent("—");
+  act(() => runtime.setActiveRunId(id, "second"));
+  expect(chart.queryByText("180")).toBeNull();
+  act(() =>
+    runtime.updateTokenState(id, {
+      turnUsage: {
+        runId: "second",
+        inputTokens: 21,
+        outputTokens: 7,
+        cacheTokens: 900,
+      },
+    }),
+  );
+  expect(
+    chart.getByTitle(
+      /Build .*28 input \+ output .*7 output .*900 cached separately/,
+    ),
+  ).toHaveTextContent("28");
+  await userEvent.keyboard("{Escape}");
+  useChatStore.setState({ sessionStateById: {} });
+  useChatSessionStore.setState({ sessions: [] });
+  resetUsageLedgerForTests();
 });

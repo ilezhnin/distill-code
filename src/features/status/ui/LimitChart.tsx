@@ -7,7 +7,7 @@ import {
   aboveBudget,
   type chartHistory,
   progress,
-  type forecast,
+  type estimatePace,
 } from "../lib/limitHistory";
 import type { RateLimitWindow } from "../lib/rateLimitTypes";
 import { formatDuration } from "../lib/rateLimitWindows";
@@ -20,6 +20,7 @@ type Row = {
   started: number;
   total: number | null;
   output?: number;
+  cache?: number;
 };
 
 export function LimitChart({
@@ -28,6 +29,7 @@ export function LimitChart({
   weekly,
   now,
   trend,
+  currentTurn,
   stale,
   rows,
 }: {
@@ -35,7 +37,8 @@ export function LimitChart({
   charts: ReturnType<typeof chartHistory>;
   weekly: boolean;
   now: number;
-  trend: ReturnType<typeof forecast>;
+  trend: ReturnType<typeof estimatePace>;
+  currentTurn: boolean;
   stale: boolean;
   rows: Row[];
 }) {
@@ -70,7 +73,8 @@ export function LimitChart({
   const curves = charts.map((p) => p.curves);
   const measured = curves[0].flat();
   const peak = measured.reduce<(typeof measured)[number] | undefined>(
-    (best, s) => (!best || s.rate > best.rate ? s : best),
+    // For a single measured interval the peak is known at its end.
+    (best, s) => (!best || s.rate >= best.rate ? s : best),
     undefined,
   );
   const target = limit ? 6000 / limit.windowMinutes : 1;
@@ -93,8 +97,10 @@ export function LimitChart({
       ? t("pace.unavailable")
       : stale
         ? t("pace.stale")
-        : t("pace.wait");
-  const emptyPlot = !peak && !trend && previous.length === 0;
+        : limit.usedPercent >= 100
+          ? t("pace.spent")
+          : t("pace.wait");
+  const emptyPlot = !peak && previous.length === 0;
   const highlight =
     cursor === null
       ? peak
@@ -271,7 +277,9 @@ export function LimitChart({
           )}
           {emptyPlot && (
             <span className="pointer-events-none absolute inset-x-0 top-1/2 text-center">
-              {waiting}
+              <span className="rounded bg-card px-2 py-1">
+                {trend ? t("pace.first") : waiting}
+              </span>
             </span>
           )}
           {ticks.map((x, i) => (
@@ -306,12 +314,19 @@ export function LimitChart({
               key={row.id}
               onPointerEnter={() => setHover(row.id)}
               onPointerLeave={() => setHover(null)}
-              title={t("pace.sessionInfo", {
-                name: row.title,
-                total: tokens,
-                output:
-                  row.output == null ? "—" : formatUsageTokens(row.output),
-              })}
+              title={
+                row.total === null
+                  ? `${row.title} · ${t("pace.pending")}`
+                  : t(currentTurn ? "pace.turnInfo" : "pace.sessionInfo", {
+                      name: row.title,
+                      total: tokens,
+                      cache: formatUsageTokens(row.cache ?? 0),
+                      output:
+                        row.output == null
+                          ? "—"
+                          : formatUsageTokens(row.output),
+                    })
+              }
               className="flex h-10 items-center"
               style={{
                 backgroundColor: focus === i ? `${color}0c` : undefined,
@@ -407,25 +422,31 @@ export function LimitChart({
         })}
         {!rows.length && <p className="py-4">{t("pace.idle")}</p>}
       </div>
+      {!!rows.length && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t(currentTurn ? "pace.turnTokens" : "pace.tokens")}
+        </p>
+      )}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm">
         <span>
           {tip
-            ? t("pace.rowDetail", {
-                total: tip.total === null ? "—" : formatUsageTokens(tip.total),
-                output:
-                  tip.output === undefined
-                    ? "—"
-                    : formatUsageTokens(tip.output),
-              })
+            ? tip.total === null
+              ? t("pace.pending")
+              : t("pace.rowDetail", {
+                  cache: formatUsageTokens(tip.cache ?? 0),
+                  total: formatUsageTokens(tip.total),
+                  output:
+                    tip.output === undefined
+                      ? "—"
+                      : formatUsageTokens(tip.output),
+                })
             : trend
-              ? t("pace.rate", {
+              ? t(trend.basis === "cycle" ? "pace.cycleRate" : "pace.rate", {
                   rate: fmt(trend.rate),
                   duration: formatDuration(trend.elapsed),
                   budget: fmt(target),
                 })
-              : current && (emptyPlot || (peak && stale))
-                ? t("pace.tokens")
-                : waiting}
+              : waiting}
         </span>
         {previous.map((p, i) => (
           <span key={p.end} className="flex items-center gap-1 text-xs">

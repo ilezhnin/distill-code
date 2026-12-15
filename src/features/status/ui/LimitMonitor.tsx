@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
@@ -7,7 +7,6 @@ import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import { useProviderAccountsStore } from "@/features/providers/stores/providerAccountsStore";
 import { providerDisplayName } from "@/features/providers/providerCatalog";
 import { useUsageLedger } from "@/features/stats/lib/usageLedger";
-import { formatUsageTokens } from "@/features/stats/lib/usageFormatters";
 import {
   Dialog,
   DialogBody,
@@ -29,7 +28,8 @@ import {
   seriesKey,
   appendReading,
   chartHistory,
-  forecast,
+  estimatePace,
+  isWeeklyQuota,
   weeklyAxis,
 } from "../lib/limitHistory";
 import {
@@ -37,7 +37,10 @@ import {
   getTightestUsageSection,
 } from "../lib/rateLimitWindows";
 import { formatUsedPercent } from "../lib/rateLimitFormatters";
-import { useLimitHistory } from "../stores/limitHistoryStore";
+import {
+  restoreLimitHistory,
+  useLimitHistory,
+} from "../stores/limitHistoryStore";
 import { useLocaleFormatting } from "@/shared/i18n";
 import { LimitChart } from "./LimitChart";
 
@@ -63,16 +66,33 @@ function useActiveSessions({
       }),
     ),
   );
+  const turns = useChatStore(
+    useShallow((state) =>
+      active.map((chat) => {
+        const runtime = state.sessionStateById[chat.id];
+        const turn = runtime?.tokenState?.turnUsage;
+        // The session list may still name a settled run when a new one starts.
+        return turn && turn.runId === runtime.activeRunId ? turn : undefined;
+      }),
+    ),
+  );
   const ledger = useUsageLedger();
   const rows = active
-    .map((chat) => {
+    .map((chat, index) => {
       const record = ledger.sessions[chat.id];
-      const slice = record?.byProvider
-        ? record.byProvider[provider]
-        : record?.providerId === provider
-          ? record
-          : undefined;
-      return { chat, slice, total: slice?.totalTokens ?? 0 };
+      const slice =
+        provider === "codex-acp"
+          ? turns[index]
+          : record?.byProvider
+            ? record.byProvider[provider]
+            : record?.providerId === provider
+              ? record
+              : undefined;
+      return {
+        chat,
+        slice,
+        total: slice ? slice.inputTokens + slice.outputTokens : 0,
+      };
     })
     .sort((a, b) => b.total - a.total);
 
@@ -80,7 +100,8 @@ function useActiveSessions({
     id: chat.id,
     title: chat.title,
     started: Date.parse(chat.createdAt),
-    total: slice ? total : null,
+    total: total > 0 ? total : null,
+    cache: slice?.cacheTokens,
     output: slice?.outputTokens,
   }));
 }
@@ -97,7 +118,7 @@ export function LimitMonitor({
   const { t } = useTranslation("status");
   const accounts = useProviderAccountsStore((state) => state.accounts);
   const statuses = useProviderAccountsStore((state) => state.statuses);
-  const { history, failed, range } = useLimitHistory();
+  const { history, failed, range, recovery } = useLimitHistory();
   const weekHint = useId();
   const choices = accounts
     .filter((a) => a.enabled)
@@ -109,6 +130,10 @@ export function LimitMonitor({
     choices.find((p) => p.accountId === selected) ??
     (selected ? undefined : choices[0]);
   const accountId = provider?.accountId;
+  useEffect(() => {
+    if (accountId) void restoreLimitHistory(accountId);
+  }, [accountId]);
+  const restoring = accountId && recovery[accountId];
   const sections = provider ? getUsageSections(provider) : [];
   const section =
     sections.find((s) => s.key === windowKey) ??
@@ -122,6 +147,8 @@ export function LimitMonitor({
   const end = section?.window.resetsAt;
   const status = accountId ? statuses[accountId] : undefined;
   const at = status?.lastUpdatedAt ?? 0;
+  // A status notification can arrive between status bar clock ticks.
+  if (at > now && at - now <= 30000) now = at;
   const stale =
     provider?.status !== "ok" ||
     !!status?.usageRetryAt ||
@@ -143,7 +170,7 @@ export function LimitMonitor({
     Math.abs(current.end - end) <= 60000
       ? current
       : null;
-  const trend = valid && !stale ? forecast(valid, now) : null;
+  const trend = valid && !stale ? estimatePace(valid, now) : null;
   const used = section?.window.usedPercent ?? 0;
   const statusText = stale
     ? t("pace.stale")
@@ -171,13 +198,25 @@ export function LimitMonitor({
           : "var(--success)";
   const week = weeklyAxis(sections, section, now);
   const weekly = range === "week" && !!week;
-  const charts = chartHistory(
-    valid ? periods : periods.filter((p) => p.end <= now),
-    now,
-    weekly ? week : null,
-  );
+  const visible = valid ? periods : periods.filter((p) => p.end <= now);
+  const charts = chartHistory(visible, now, weekly ? week : null);
   const count = Math.min(depth, charts.length - 1);
   const axis = charts[0];
+  const start = axis.end - axis.minutes * 60000;
+  let first = Infinity;
+  let readings = 0;
+  for (const p of visible) {
+    if (
+      p.end <= start ||
+      (weekly && isWeeklyQuota(p.minutes) && Math.abs(p.end - axis.end) > 60000)
+    )
+      continue;
+    for (const [t] of p.samples)
+      if (t >= start && t <= now && t < axis.end) {
+        first = Math.min(first, t);
+        readings++;
+      }
+  }
   const boundary = (time: number) =>
     formatDate(time, {
       month: "short",
@@ -208,15 +247,18 @@ export function LimitMonitor({
               {t("pace.title")}
             </DialogTitle>
             <DialogDescription className="mt-1 text-sm text-muted-foreground">
-              {t("pace.active", { count: rows.length })} ·{" "}
-              {t("pace.volume", {
-                tokens: rows.every((r) => r.total !== null)
-                  ? formatUsageTokens(
-                      rows.reduce((sum, r) => sum + (r.total ?? 0), 0),
-                    )
-                  : "—",
-              })}{" "}
-              · {formatUsedPercent(used)}
+              {t("roster.percentUsed", { percent: formatUsedPercent(used) })} ·{" "}
+              {t("pace.active", { count: rows.length })}
+              {readings > 0 && (
+                <>
+                  {" "}
+                  ·{" "}
+                  {t("pace.readings", {
+                    count: readings,
+                    date: boundary(first),
+                  })}
+                </>
+              )}
             </DialogDescription>
           </div>
           {section && (
@@ -232,11 +274,22 @@ export function LimitMonitor({
                   : undefined
               }
             >
+              {trend?.basis === "cycle" && <>{t("pace.average")} · </>}
               {statusText}
             </span>
           )}
         </div>
         <DialogBody className="space-y-0 overflow-x-hidden px-0 pt-3 pb-0">
+          {restoring === "loading" && (
+            <p className="text-sm text-muted-foreground">
+              {t("pace.restoring")}
+            </p>
+          )}
+          {restoring === "failed" && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("pace.recoveryFailed")}
+            </p>
+          )}
           {failed && (
             <p role="alert" className="text-sm text-destructive">
               {t("pace.failed")}
@@ -297,6 +350,7 @@ export function LimitMonitor({
             weekly={weekly}
             now={now}
             trend={trend}
+            currentTurn={provider?.provider === "codex-acp"}
             stale={stale}
             rows={rows}
           />

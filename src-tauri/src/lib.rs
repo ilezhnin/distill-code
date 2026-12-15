@@ -572,6 +572,7 @@ pub fn run() {
             commands::provider_accounts::cancel_provider_account_authentication,
             commands::provider_accounts::sign_out_provider_account,
             commands::provider_account_status::get_provider_account_statuses,
+            commands::provider_account_status::get_local_limit_readings,
             commands::provider_account_status::consume_provider_account_reset,
             commands::provider_account_status::new_chat_account_selection,
             commands::path_resolver::resolve_path,

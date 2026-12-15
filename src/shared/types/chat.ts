@@ -11,6 +11,13 @@ export type ChatState =
 export type SessionCostBilling = "estimate" | "billed";
 
 export interface TokenState {
+  /** Latest provider snapshot for a running turn. Never add it to the ledger. */
+  turnUsage?: {
+    runId: string;
+    inputTokens: number;
+    outputTokens: number;
+    cacheTokens: number;
+  };
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;

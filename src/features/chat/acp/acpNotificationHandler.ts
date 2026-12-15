@@ -1575,6 +1575,22 @@ function handleShared(
         ...(accumulatedCost !== undefined ? { accumulatedCost } : {}),
         ...(costBilling !== undefined ? { costBilling } : {}),
       };
+      const turn = usage._meta?.codexTurnUsage;
+      const runId = hostMeta(update)?.runId;
+      if (typeof runId === "string" && isRecord(turn)) {
+        const inputTokens = readNumber(turn.inputTokens);
+        const outputTokens = readNumber(turn.outputTokens);
+        if (inputTokens !== undefined && outputTokens !== undefined) {
+          partial.turnUsage = {
+            runId,
+            inputTokens,
+            outputTokens,
+            cacheTokens:
+              (readNumber(turn.cachedReadTokens) ?? 0) +
+              (readNumber(turn.cachedWriteTokens) ?? 0),
+          };
+        }
+      }
       const store = useChatStore.getState();
       if (isReplay) {
         bufferReplayTokenState(

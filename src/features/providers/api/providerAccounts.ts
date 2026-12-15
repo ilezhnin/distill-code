@@ -212,6 +212,20 @@ export async function getProviderAccountStatuses(
   return invoke("get_provider_account_statuses", { force });
 }
 
+export interface LocalLimitReading {
+  at: number;
+  end: number;
+  minutes: number;
+  used: number;
+  fable: boolean;
+}
+
+export function getLocalLimitReadings(
+  accountId: string,
+): Promise<LocalLimitReading[]> {
+  return invoke("get_local_limit_readings", { accountId });
+}
+
 export function addProviderAccount(
   input: AddProviderAccount,
 ): Promise<ProviderAccount> {

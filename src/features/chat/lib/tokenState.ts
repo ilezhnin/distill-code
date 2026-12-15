@@ -18,6 +18,7 @@ export function mergeTokenState(
       ? partial.accumulatedCost
       : current.accumulatedCost;
   return {
+    turnUsage: partial.turnUsage ?? current.turnUsage,
     inputTokens,
     outputTokens,
     totalTokens: inputTokens + outputTokens,

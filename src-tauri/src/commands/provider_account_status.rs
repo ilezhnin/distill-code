@@ -23,6 +23,18 @@ pub async fn get_provider_account_statuses(
 }
 
 #[tauri::command]
+pub async fn get_local_limit_readings(
+    app: tauri::AppHandle,
+    account_id: String,
+) -> Result<Vec<provider_account_status::local_history::Reading>, String> {
+    tokio::task::spawn_blocking(move || {
+        provider_account_status::local_history::for_account(&app, &account_id)
+    })
+    .await
+    .map_err(|_| "Local quota history task failed".to_string())?
+}
+
+#[tauri::command]
 pub async fn consume_provider_account_reset(
     app: tauri::AppHandle,
     account_id: String,
