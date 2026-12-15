@@ -1,15 +1,27 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { IconChevronRight } from "@tabler/icons-react";
+import { useReducedMotion } from "motion/react";
 
+import { useRunningClock } from "@/features/chat/hooks/useRunningClock";
+import {
+  type TaskLane,
+  fitTimelineSpan,
+} from "@/features/chat/lib/backgroundTaskLanes";
+import {
+  TaskTimelineAxis,
+  TaskTimelineTrack,
+  taskTime,
+} from "@/features/chat/ui/BackgroundTaskTimeline";
+import { useWorkingIndicatorAnimationPreference } from "@/shared/preferences/workingIndicatorAnimationPreference";
 import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import { cn } from "@/shared/lib/cn";
 import type { ChatState } from "@/shared/types/chat";
 import { Button } from "@/shared/ui/button";
 import { ActiveChatPulseDot } from "@/shared/ui/SessionActivityIndicator";
 
-import { buildAgentForest } from "../agentTree";
-import type { MonitorJob } from "../monitorJobs";
+import { buildAgentForest, flattenAgentForest } from "../agentTree";
+import { isMonitorJobLive, type MonitorJob } from "../monitorJobs";
 import { brigadeWaitIndicator } from "../brigadeActivity";
 import {
   isConductorSession,
@@ -34,7 +46,7 @@ import type { WavePhase } from "../waveEngine";
 import { AgentTreeView } from "./AgentTreeView";
 import { stopOrchestratorSession } from "../orchestratorControls";
 import { useBrigadeChipSummary } from "./useBrigadeChipSummary";
-import { MonitorJobList } from "./MonitorJobList";
+import { MonitorJobList, monitorJobLanes } from "./MonitorJobList";
 
 /**
  * The words after an agent's name in the tree: the same live summary its
@@ -146,6 +158,142 @@ function ListChevron({ open }: { open: boolean }) {
   );
 }
 
+function agentLane(node: SessionNode): TaskLane {
+  const state =
+    node.status === "starting"
+      ? "running"
+      : node.status === "waiting"
+        ? "paused"
+        : node.status === "cancelled"
+          ? "stopped"
+          : node.status;
+  return {
+    key: node.sessionId,
+    kind: "agent",
+    blocks: [
+      {
+        agentTurn: false,
+        task: {
+          id: node.sessionId,
+          name: node.displayName,
+          state,
+          startedAt: node.createdAt,
+          endedAt: node.finishedAt,
+        },
+      },
+    ],
+  };
+}
+
+/** One clock and axis across both disclosures, mounted only while open. */
+function BrigadeTimeline({
+  nodes,
+  jobs,
+  showAgents,
+  onOpen,
+}: {
+  nodes: readonly SessionNode[];
+  jobs: readonly MonitorJob[];
+  showAgents: boolean;
+  onOpen?: (sessionId: string) => void;
+}) {
+  const { t } = useTranslation("chat");
+  const now = useRunningClock(true);
+  const reducedMotion = useReducedMotion();
+  const animationPreference = useWorkingIndicatorAnimationPreference();
+  const jobLanes = useMemo(() => monitorJobLanes(jobs), [jobs]);
+  const forest = useMemo(() => {
+    if (!showAgents) return [];
+    const byId: Record<string, SessionNode> = {};
+    for (const node of nodes) byId[node.sessionId] = node;
+    return buildAgentForest(byId, { include: "live" });
+  }, [nodes, showAgents]);
+  const agents = useMemo(
+    () =>
+      Object.fromEntries(
+        flattenAgentForest(forest).map(({ node }) => [
+          node.sessionId,
+          agentLane(node),
+        ]),
+      ),
+    [forest],
+  );
+  const span = fitTimelineSpan(
+    [...jobLanes, ...Object.values(agents)],
+    now,
+    5 * 60_000,
+  );
+  // Size from the whole timeline so indentation never shifts a child's clock.
+  const trackClass = "w-[47cqw] min-w-0 shrink-0 @max-[26rem]:w-[39cqw]";
+  const track = (
+    lane: TaskLane,
+    owner?: string,
+    open?: () => void,
+    status?: string,
+  ) => (
+    <div className={trackClass}>
+      <TaskTimelineTrack
+        lane={lane}
+        now={now}
+        span={span}
+        animated={animationPreference.enabled && !reducedMotion}
+        onSelect={open}
+        describe={(_, { task }) =>
+          [
+            task.name,
+            owner,
+            status ?? t(`backgroundTasks.${task.state}`),
+            taskTime(task, now),
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        }
+      />
+    </div>
+  );
+  return (
+    <div
+      data-testid="brigade-wait-lists"
+      aria-live="off"
+      className="@container mt-0.5 max-h-[min(40vh,15rem)] overflow-y-auto overscroll-contain"
+    >
+      <div className="flex justify-end">
+        <div className={cn("@container", trackClass)}>
+          <TaskTimelineAxis now={now} span={span} />
+        </div>
+      </div>
+      <MonitorJobList
+        lanes={jobLanes}
+        now={now}
+        span={span}
+        agentName={(owner) =>
+          nodes.find((node) => node.sessionId === owner)?.displayName
+        }
+        onOpenOwner={onOpen}
+        renderTrack={track}
+      />
+      {showAgents && onOpen ? (
+        <AgentTreeView
+          forest={forest}
+          onOpen={onOpen}
+          onStop={(childSessionId) => {
+            void stopOrchestratorSession(childSessionId, OPERATOR_STOP_REASON);
+          }}
+          renderDetail={(node) => <AgentTreeDetail node={node} />}
+          renderTrack={(node) =>
+            track(
+              agents[node.sessionId],
+              undefined,
+              () => onOpen(node.sessionId),
+              t(`conductor.status.${node.status}`),
+            )
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
 export function BrigadeWaitIndicator({
   chatState,
   nodes,
@@ -156,7 +304,7 @@ export function BrigadeWaitIndicator({
   chatState: ChatState;
   nodes: readonly SessionNode[];
   /**
-   * The running `flock-monitor` jobs this chat and its agents own. A chat
+   * The `flock-monitor` jobs this chat and its agents own, including past runs. A chat
    * that started a job and ended its turn is waiting on it exactly as one
    * waiting on its agents is, and the line says so with the jobs listed.
    */
@@ -170,7 +318,8 @@ export function BrigadeWaitIndicator({
     chatState,
     children: nodes,
   });
-  const jobsVisible = jobs.length > 0 && !isSessionRunning(chatState);
+  const liveJobCount = jobs.filter(isMonitorJobLive).length;
+  const jobsVisible = liveJobCount > 0 && !isSessionRunning(chatState);
   const { onOpenChild } = useConductorTranscript();
   // The agents start folded into their count line: a brigade of twenty drawn
   // above the composer left no room for the conversation it works for. The
@@ -183,26 +332,6 @@ export function BrigadeWaitIndicator({
     sessionId && `${sessionId}:jobs`,
     true,
   );
-  // A job is this chat's own unless one of its agents owns it: the jobs
-  // handed in are this chat's and its agents', under whichever id each used.
-  const agentName = useCallback(
-    (ownerId: string) =>
-      nodes.find((node) => node.sessionId === ownerId)?.displayName,
-    [nodes],
-  );
-  const renderDetail = useCallback(
-    (node: SessionNode) => <AgentTreeDetail node={node} />,
-    [],
-  );
-  // The brigade as a tree rather than a row of names. `nodes` is this
-  // session's whole brigade, flat — including the workers an orchestrator
-  // step started — so nesting it by parent is the only way the line can say
-  // *whose* subagent is still running rather than just how many there are.
-  const forest = useMemo(() => {
-    const byId: Record<string, SessionNode> = {};
-    for (const node of nodes) byId[node.sessionId] = node;
-    return buildAgentForest(byId, { include: "live" });
-  }, [nodes]);
   const pokePending = useSyncExternalStore(
     subscribeToPokeState,
     () => (sessionId ? isPokeInFlight(sessionId) : false),
@@ -251,29 +380,8 @@ export function BrigadeWaitIndicator({
     visible || Boolean(waveWaitLabel) || Boolean(liveWave) || held;
   if (!brigadeLine && !jobsVisible) return null;
 
-  const jobList =
-    jobsVisible && jobsOpen ? (
-      <MonitorJobList
-        jobs={jobs}
-        agentName={agentName}
-        onOpenOwner={
-          onOpenChild
-            ? (ownerId) => onOpenChild(ownerId, "openInTab")
-            : undefined
-        }
-      />
-    ) : null;
-  const agentList =
-    visible && treeOpen && onOpenChild ? (
-      <AgentTreeView
-        forest={forest}
-        onOpen={(childSessionId) => onOpenChild(childSessionId, "openInTab")}
-        onStop={(childSessionId) => {
-          void stopOrchestratorSession(childSessionId, OPERATOR_STOP_REASON);
-        }}
-        renderDetail={renderDetail}
-      />
-    ) : null;
+  const showJobs = jobsVisible && jobsOpen;
+  const showAgents = visible && treeOpen && Boolean(onOpenChild);
 
   return (
     <div
@@ -283,7 +391,7 @@ export function BrigadeWaitIndicator({
       role="status"
     >
       {brigadeLine ? (
-        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <ActiveChatPulseDot className="shrink-0" />
           {/* The count is the disclosure. Every agent it is counting is one row
           below, at its own depth, and every row opens that agent's chat —
@@ -365,22 +473,23 @@ export function BrigadeWaitIndicator({
             className="flex min-w-0 items-center gap-1 text-left underline-offset-2 hover:text-foreground hover:underline"
           >
             <span className="min-w-0 truncate">
-              {t("conductor.jobs.waiting", { count: jobs.length })}
+              {t("conductor.jobs.waiting", { count: liveJobCount })}
             </span>
             <ListChevron open={jobsOpen} />
           </button>
         </div>
       ) : null}
-      {/* What the lines open onto takes a bounded share of the window and
-      scrolls past it, so no brigade crowds the conversation off screen. */}
-      {jobList || agentList ? (
-        <div
-          data-testid="brigade-wait-lists"
-          className="mt-0.5 max-h-[min(40vh,15rem)] overflow-y-auto overscroll-contain"
-        >
-          {jobList}
-          {agentList}
-        </div>
+      {/* Keep recent job runs on an open agent timeline after the last
+      job ends. History alone never keeps the tray open. */}
+      {showJobs || showAgents ? (
+        <BrigadeTimeline
+          nodes={nodes}
+          jobs={jobsOpen ? jobs : NO_JOBS}
+          showAgents={showAgents}
+          onOpen={
+            onOpenChild ? (id) => onOpenChild(id, "openInTab") : undefined
+          }
+        />
       ) : null}
     </div>
   );

@@ -112,6 +112,226 @@ export interface TimelineStop {
   run: () => void;
 }
 
+interface TimelineScale {
+  now: number;
+  span: number;
+}
+
+function timelineScale({ now, span }: TimelineScale) {
+  const from = now - span;
+  const total = span * (1 + FUTURE_SHARE);
+  const at = (time: number) => ((time - from) / total) * 100;
+  const nowAt = at(now);
+  const ticks = timelineTicks(span);
+
+  return { from, at, nowAt, ticks };
+}
+
+export function TaskTimelineAxis(scale: TimelineScale) {
+  const { t } = useTranslation("chat");
+  const { now } = scale;
+  const { at, nowAt, ticks } = timelineScale(scale);
+  return (
+    <div
+      aria-hidden="true"
+      className="relative h-5 text-[10px] tabular-nums text-muted-foreground"
+    >
+      {ticks.map((back, index) => (
+        <span
+          key={back}
+          className={cn(
+            "absolute top-0.5 -translate-x-1/2 whitespace-nowrap transition-[left] duration-1000 ease-linear",
+            // A narrow track has room for every other mark's label.
+            index % 2 === 0 && "@max-[26rem]:hidden",
+            "@max-[10rem]:hidden",
+          )}
+          style={{ left: `${at(now - back)}%` }}
+        >
+          {"−"}
+          {formatAxisDistance(back)}
+        </span>
+      ))}
+      <span
+        className="absolute top-0 -translate-x-1/2 rounded-xs bg-info/20 px-1 font-medium text-info"
+        style={{ left: `${nowAt}%` }}
+      >
+        {t("backgroundTasks.now")}
+      </span>
+    </div>
+  );
+}
+
+export function TaskTimelineTrack({
+  lane,
+  now,
+  span,
+  animated,
+  wakeup,
+  selectedId,
+  onSelect,
+  describe,
+}: TimelineScale & {
+  lane: TaskLane;
+  animated: boolean;
+  wakeup?: PendingWakeup | null;
+  selectedId?: string | null;
+  onSelect?: (id: string | null) => void;
+  describe: (lane: TaskLane, block: LaneBlock) => string;
+}) {
+  const { t } = useTranslation("chat");
+  // A run seen ending settles with a flash; one found ended stands still.
+  const seenLive = useRef(new Set<string>());
+
+  const { from, at, nowAt, ticks } = timelineScale({ now, span });
+  const motion = animated ? "true" : "false";
+
+  const shown = lane.blocks.flatMap((block) => {
+    const { task } = block;
+    if (task.startedAt === undefined) return [];
+    const live = isBackgroundTaskLive(task);
+    const end = live ? now : (task.endedAt ?? task.startedAt);
+    if (end < from) return [];
+    return [
+      {
+        block,
+        live,
+        left: Math.min(nowAt, Math.max(0, at(task.startedAt))),
+        right: Math.min(nowAt, at(end)),
+        clipped: task.startedAt < from,
+      },
+    ];
+  });
+  const last = shown.at(-1);
+  const next =
+    lane.kind === "wakeups" && wakeup && wakeup.at > now
+      ? // A wake-up further off than the timeline reaches waits at its edge.
+        Math.min(99, at(wakeup.at))
+      : undefined;
+  const soon =
+    next !== undefined &&
+    wakeup !== undefined &&
+    wakeup !== null &&
+    wakeup.at - now < SOON_MS;
+  return (
+    <div
+      className="relative h-7 border-t border-muted-foreground/10 first:border-t-0"
+      data-testid="background-task-track"
+    >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        {ticks.map((back) => (
+          <span
+            key={back}
+            className="absolute inset-y-0 border-l border-dashed border-muted-foreground/20 transition-[left] duration-1000 ease-linear"
+            style={{ left: `${at(now - back)}%` }}
+          />
+        ))}
+        <span
+          className="flock-lane-future absolute inset-y-0 right-0"
+          style={{ left: `${nowAt}%` }}
+        />
+        <span
+          className="absolute inset-y-0 w-px bg-info/70"
+          style={{ left: `${nowAt}%` }}
+        />
+      </div>
+      {shown.slice(1).map((item, index) => {
+        const previous = shown[index];
+        return item.left > previous.right ? (
+          <span
+            key={`gap-${item.block.task.id}`}
+            aria-hidden="true"
+            className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground/60 transition-[left,width] duration-1000 ease-linear"
+            style={{
+              left: `${previous.right}%`,
+              width: `${item.left - previous.right}%`,
+            }}
+          />
+        ) : null;
+      })}
+      {next !== undefined ? (
+        <>
+          <span
+            aria-hidden="true"
+            data-marching={motion}
+            className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground transition-[left,width] duration-1000 ease-linear"
+            style={{
+              left: `${last ? last.right : nowAt}%`,
+              width: `${Math.max(0, next - (last ? last.right : nowAt))}%`,
+            }}
+          />
+          <span
+            data-testid="background-task-next"
+            title={[
+              t("backgroundTasks.nextAt", {
+                time: clockTime(wakeup?.at ?? now),
+              }),
+              wakeup?.reason,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            className={cn(
+              "absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background transition-[left] duration-1000 ease-linear",
+              soon
+                ? "border-info motion-safe:animate-pulse"
+                : "border-muted-foreground",
+            )}
+            style={{ left: `${next}%` }}
+          />
+        </>
+      ) : null}
+      {shown.map(({ block, live, left, right, clipped }) => {
+        const { task } = block;
+        if (live) seenLive.current.add(task.id);
+        const settled = !live && seenLive.current.has(task.id);
+        return (
+          <button
+            key={task.id}
+            type="button"
+            data-testid="background-task-block"
+            data-state={task.state}
+            data-turn={block.agentTurn ? "true" : undefined}
+            data-settled={settled && animated ? "true" : undefined}
+            aria-pressed={
+              selectedId === undefined ? undefined : selectedId === task.id
+            }
+            disabled={!onSelect}
+            aria-label={describe(lane, block)}
+            title={describe(lane, block)}
+            onClick={() => onSelect?.(selectedId === task.id ? null : task.id)}
+            className={cn(
+              "flock-lane-block absolute top-1/2 min-w-1.5 -translate-y-1/2 overflow-hidden outline-none transition-[left,width,background-color] duration-1000 ease-linear animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
+              block.agentTurn ? "h-2.5 rounded-full" : "h-3.5 rounded-[5px]",
+              BLOCK_TONE[task.state],
+              clipped && "flock-lane-clipped rounded-l-none",
+              selectedId === task.id &&
+                "ring-2 ring-foreground/80 ring-offset-0",
+            )}
+            style={{
+              left: `${left}%`,
+              width: `${Math.max(0, right - left)}%`,
+            }}
+          >
+            {task.state === "running" ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="flock-lane-shine absolute inset-0"
+                  data-animated={motion}
+                />
+                <span
+                  aria-hidden="true"
+                  className="flock-lane-tip absolute inset-y-0 right-0 w-0.5 bg-info"
+                  data-animated={motion}
+                />
+              </>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * What a chat keeps running, on a timeline that ends at now: a lane for each
  * piece of work, and on it a block for each run. A run still going grows
@@ -143,16 +363,6 @@ export function BackgroundTaskTimeline({
   stopOf: (task: BackgroundTask) => TimelineStop | undefined;
 }) {
   const { t } = useTranslation("chat");
-  // A run seen ending settles with a flash; one found ended stands still.
-  const seenLive = useRef(new Set<string>());
-
-  const from = now - span;
-  const total = span * (1 + FUTURE_SHARE);
-  const at = (time: number) => ((time - from) / total) * 100;
-  const nowAt = at(now);
-  const ticks = timelineTicks(span);
-  const motion = animated ? "true" : "false";
-
   const titleOf = (lane: TaskLane) =>
     lane.kind === "wakeups"
       ? t("backgroundTasks.lanes.wakeups")
@@ -238,185 +448,20 @@ export function BackgroundTaskTimeline({
       </ul>
 
       <div className="@container relative min-w-0 flex-1">
-        <div
-          aria-hidden="true"
-          className="relative h-5 text-[10px] tabular-nums text-muted-foreground"
-        >
-          {ticks.map((back, index) => (
-            <span
-              key={back}
-              className={cn(
-                "absolute top-0.5 -translate-x-1/2 whitespace-nowrap transition-[left] duration-1000 ease-linear",
-                // A narrow track has room for every other mark's label.
-                index % 2 === 0 && "@max-[26rem]:hidden",
-              )}
-              style={{ left: `${at(now - back)}%` }}
-            >
-              {"−"}
-              {formatAxisDistance(back)}
-            </span>
-          ))}
-          <span
-            className="absolute top-0 -translate-x-1/2 rounded-xs bg-info/20 px-1 font-medium text-info"
-            style={{ left: `${nowAt}%` }}
-          >
-            {t("backgroundTasks.now")}
-          </span>
-        </div>
-        <div className="relative">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-          >
-            {ticks.map((back) => (
-              <span
-                key={back}
-                className="absolute inset-y-0 border-l border-dashed border-muted-foreground/20 transition-[left] duration-1000 ease-linear"
-                style={{ left: `${at(now - back)}%` }}
-              />
-            ))}
-            <span
-              className="flock-lane-future absolute inset-y-0 right-0"
-              style={{ left: `${nowAt}%` }}
-            />
-            <span
-              className="absolute inset-y-0 w-px bg-info/70"
-              style={{ left: `${nowAt}%` }}
-            />
-          </div>
-          {lanes.map((lane) => {
-            const shown = lane.blocks.flatMap((block) => {
-              const { task } = block;
-              if (task.startedAt === undefined) return [];
-              const live = isBackgroundTaskLive(task);
-              const end = live ? now : (task.endedAt ?? task.startedAt);
-              if (end < from) return [];
-              return [
-                {
-                  block,
-                  live,
-                  left: Math.max(0, at(task.startedAt)),
-                  right: Math.min(nowAt, at(end)),
-                  clipped: task.startedAt < from,
-                },
-              ];
-            });
-            const last = shown.at(-1);
-            const next =
-              lane.kind === "wakeups" && wakeup && wakeup.at > now
-                ? // A wake-up further off than the timeline reaches waits at its edge.
-                  Math.min(99, at(wakeup.at))
-                : undefined;
-            const soon =
-              next !== undefined &&
-              wakeup !== undefined &&
-              wakeup !== null &&
-              wakeup.at - now < SOON_MS;
-            return (
-              <div
-                key={lane.key}
-                className="relative h-7 border-t border-muted-foreground/10 first:border-t-0"
-                data-testid="background-task-track"
-              >
-                {shown.slice(1).map((item, index) => {
-                  const previous = shown[index];
-                  return item.left > previous.right ? (
-                    <span
-                      key={`gap-${item.block.task.id}`}
-                      aria-hidden="true"
-                      className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground/60 transition-[left,width] duration-1000 ease-linear"
-                      style={{
-                        left: `${previous.right}%`,
-                        width: `${item.left - previous.right}%`,
-                      }}
-                    />
-                  ) : null;
-                })}
-                {next !== undefined ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      data-marching={motion}
-                      className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground transition-[left,width] duration-1000 ease-linear"
-                      style={{
-                        left: `${last ? last.right : nowAt}%`,
-                        width: `${Math.max(0, next - (last ? last.right : nowAt))}%`,
-                      }}
-                    />
-                    <span
-                      data-testid="background-task-next"
-                      title={[
-                        t("backgroundTasks.nextAt", {
-                          time: clockTime(wakeup?.at ?? now),
-                        }),
-                        wakeup?.reason,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      className={cn(
-                        "absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background transition-[left] duration-1000 ease-linear",
-                        soon
-                          ? "border-info motion-safe:animate-pulse"
-                          : "border-muted-foreground",
-                      )}
-                      style={{ left: `${next}%` }}
-                    />
-                  </>
-                ) : null}
-                {shown.map(({ block, live, left, right, clipped }) => {
-                  const { task } = block;
-                  if (live) seenLive.current.add(task.id);
-                  const settled = !live && seenLive.current.has(task.id);
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      data-testid="background-task-block"
-                      data-state={task.state}
-                      data-turn={block.agentTurn ? "true" : undefined}
-                      data-settled={settled && animated ? "true" : undefined}
-                      aria-pressed={selectedId === task.id}
-                      aria-label={describe(lane, block)}
-                      title={describe(lane, block)}
-                      onClick={() =>
-                        onSelect(selectedId === task.id ? null : task.id)
-                      }
-                      className={cn(
-                        "flock-lane-block absolute top-1/2 min-w-1.5 -translate-y-1/2 overflow-hidden outline-none transition-[left,width,background-color] duration-1000 ease-linear animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
-                        block.agentTurn
-                          ? "h-2.5 rounded-full"
-                          : "h-3.5 rounded-[5px]",
-                        BLOCK_TONE[task.state],
-                        clipped && "flock-lane-clipped rounded-l-none",
-                        selectedId === task.id &&
-                          "ring-2 ring-foreground/80 ring-offset-0",
-                      )}
-                      style={{
-                        left: `${left}%`,
-                        width: `${Math.max(0, right - left)}%`,
-                      }}
-                    >
-                      {task.state === "running" ? (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="flock-lane-shine absolute inset-0"
-                            data-animated={motion}
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="flock-lane-tip absolute inset-y-0 right-0 w-0.5 bg-info"
-                            data-animated={motion}
-                          />
-                        </>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
+        <TaskTimelineAxis now={now} span={span} />
+        {lanes.map((lane) => (
+          <TaskTimelineTrack
+            key={lane.key}
+            lane={lane}
+            now={now}
+            span={span}
+            wakeup={wakeup}
+            animated={animated}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            describe={describe}
+          />
+        ))}
       </div>
 
       <ul className="shrink-0 pt-5">

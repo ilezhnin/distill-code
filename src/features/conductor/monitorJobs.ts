@@ -422,14 +422,14 @@ function latest(
   return Math.max(left, right);
 }
 
-/** The live jobs a set of chats owns, oldest first. */
-export function liveMonitorJobsFor(
+/** The runs a set of chats owns, oldest first within each timeline lane. */
+export function monitorJobsFor(
   jobsById: Readonly<Record<string, MonitorJob>>,
   sessionIds: ReadonlySet<string>,
 ): MonitorJob[] {
   const jobs: MonitorJob[] = [];
   for (const job of Object.values(jobsById)) {
-    if (isMonitorJobLive(job) && sessionIds.has(job.ownerSessionId)) {
+    if (sessionIds.has(job.ownerSessionId)) {
       jobs.push(job);
     }
   }

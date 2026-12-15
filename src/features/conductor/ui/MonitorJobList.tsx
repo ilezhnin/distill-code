@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { cn } from "@/shared/lib/cn";
+import type { TaskLane } from "@/features/chat/lib/backgroundTaskLanes";
+import type { BackgroundTaskState } from "@/features/chat/stores/backgroundTasksStore";
 
 import { formatRunDuration } from "../brigadeChipSummary";
-import { type MonitorJob, monitorJobQuietSince } from "../monitorJobs";
+import {
+  isMonitorJobLive,
+  type MonitorJob,
+  monitorJobQuietSince,
+} from "../monitorJobs";
 
 /** A clock that moves every `intervalMs`, for ages that count up on screen. */
 export function useNow(intervalMs: number): number {
@@ -31,6 +36,12 @@ export function monitorJobFacts(
   now: number,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): { parts: string[]; silent?: string } {
+  if (!isMonitorJobLive(job)) {
+    const parts = [t(`backgroundTasks.${jobState(job)}`)];
+    if (job.endedAt !== undefined)
+      parts.push(formatRunDuration(job.endedAt - job.startedAt));
+    return { parts };
+  }
   const parts = [
     t("conductor.jobs.running", { duration: shortAge(now - job.startedAt) }),
     job.lastOutputAt !== undefined
@@ -47,68 +58,141 @@ export function monitorJobFacts(
   return { parts, ...(silent ? { silent } : {}) };
 }
 
-/**
- * The running `flock-monitor` jobs a chat and its agents wait on, one line
- * each: the job's label, whose it is when it is not this chat's own, how long
- * it has run and when it last printed anything. A job an agent of this chat
- * owns opens that agent's chat, which is where its output lands (LAWS/WAVES.md:
- * every surface that says an agent works offers a way into its chat).
- */
+function jobState(job: MonitorJob): BackgroundTaskState {
+  switch (job.state) {
+    case "exited":
+      return job.exitCode ? "failed" : "completed";
+    case "lost":
+      return "interrupted";
+    default:
+      return job.state;
+  }
+}
+
+interface JobLane extends TaskLane {
+  job: MonitorJob;
+}
+
+/** A state key identifies a series only within its owner's chat. */
+export function monitorJobLanes(jobs: readonly MonitorJob[]): JobLane[] {
+  const lanes = new Map<string, JobLane>();
+  for (const job of jobs) {
+    const key = JSON.stringify([job.ownerSessionId, job.stateKey]);
+    let lane = lanes.get(key);
+    if (!lane) {
+      lane = { key, job, kind: "work", blocks: [] };
+      lanes.set(key, lane);
+    }
+    lane.job = job;
+    lane.blocks.push({
+      agentTurn: false,
+      task: {
+        id: job.jobId,
+        name: job.label,
+        state: jobState(job),
+        startedAt: job.startedAt,
+        endedAt: job.endedAt,
+      },
+    });
+  }
+  return [...lanes.values()].sort(
+    (a, b) =>
+      Number(isMonitorJobLive(b.job)) - Number(isMonitorJobLive(a.job)) ||
+      (isMonitorJobLive(a.job)
+        ? a.job.startedAt - b.job.startedAt
+        : b.job.startedAt - a.job.startedAt),
+  );
+}
+
+/** Jobs open the chat where their output lands. */
 export function MonitorJobList({
-  jobs,
+  lanes,
+  now,
+  span,
   agentName,
   onOpenOwner,
-  className,
+  renderTrack,
 }: {
-  jobs: readonly MonitorJob[];
+  lanes: readonly JobLane[];
+  now: number;
+  span: number;
   /**
    * The name of the agent of this chat that owns a job, or nothing for a job
    * the chat owns itself, which needs no way in: it is the chat on screen.
    */
   agentName: (sessionId: string) => string | undefined;
   onOpenOwner?: (sessionId: string) => void;
-  className?: string;
+  renderTrack: (
+    lane: TaskLane,
+    owner?: string,
+    onOpen?: () => void,
+  ) => ReactNode;
 }) {
   const { t } = useTranslation("chat");
-  const now = useNow(15_000);
-  if (jobs.length === 0) return null;
+  if (lanes.length === 0) return null;
   return (
-    <ul
-      className={cn("min-w-0 space-y-0.5", className)}
-      data-testid="monitor-job-list"
-    >
-      {jobs.map((job) => {
+    <ul className="min-w-0" data-testid="monitor-job-list">
+      {lanes.map((lane) => {
+        const { job } = lane;
+        if (
+          !isMonitorJobLive(job) &&
+          (job.endedAt ?? job.startedAt) < now - span
+        )
+          return null;
         const { parts, silent } = monitorJobFacts(job, now, t);
         const name = agentName(job.ownerSessionId);
+        const open =
+          name && onOpenOwner
+            ? () => onOpenOwner(job.ownerSessionId)
+            : undefined;
+        const description = [job.label, name, ...parts, silent]
+          .filter(Boolean)
+          .join(" · ");
         const body = (
           <>
-            <span className="font-medium text-foreground">{job.label}</span>
-            {name ? <span> · {name}</span> : null}
-            <span> · {parts.join(" · ")}</span>
-            {silent ? <span className="text-warning"> · {silent}</span> : null}
+            <span className="block truncate">
+              <span className="font-medium text-foreground">{job.label}</span>
+              {name ? <span> · {name}</span> : null}
+            </span>
+            <span className="block truncate text-[11px]">
+              {silent ? (
+                <span className="text-warning">{silent} · </span>
+              ) : null}
+              {parts.join(" · ")}
+            </span>
           </>
         );
         return (
           <li
-            key={job.jobId}
-            className="min-w-0 truncate pl-4 text-xs text-muted-foreground"
+            key={lane.key}
+            className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
             data-testid="monitor-job-row"
-            title={`${job.label} (${job.stateKey})`}
+            title={description}
           >
-            {name && onOpenOwner ? (
+            {open ? (
               <button
                 type="button"
-                className="min-w-0 max-w-full truncate text-left underline-offset-2 hover:text-foreground hover:underline"
-                aria-label={t("conductor.jobs.open", {
-                  name,
-                })}
-                onClick={() => onOpenOwner(job.ownerSessionId)}
+                className="min-w-0 flex-1 pl-4 text-left underline-offset-2 hover:text-foreground hover:underline"
+                aria-label={
+                  isMonitorJobLive(job)
+                    ? [
+                        t("conductor.jobs.open", { name }),
+                        job.label,
+                        ...parts,
+                        silent,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : description
+                }
+                onClick={open}
               >
                 {body}
               </button>
             ) : (
-              body
+              <div className="min-w-0 flex-1 pl-4">{body}</div>
             )}
+            {renderTrack(lane, name, open)}
           </li>
         );
       })}

@@ -128,7 +128,7 @@ import {
   brigadeWaitIndicator,
   withLiveJobStatus,
 } from "@/features/conductor/brigadeActivity";
-import { liveMonitorJobsFor } from "@/features/conductor/monitorJobs";
+import { monitorJobsFor } from "@/features/conductor/monitorJobs";
 import { useMonitorJobStore } from "@/features/conductor/monitorJobStore";
 import { BrigadeWaitIndicator } from "@/features/conductor/ui/BrigadeWaitIndicator";
 import { ConductorBackBanner } from "@/features/conductor/ui/ConductorBackBanner";
@@ -338,12 +338,11 @@ export function ChatView({
     () => withLiveJobStatus(graphChildren, liveJobOwnerIds),
     [graphChildren, liveJobOwnerIds],
   );
-  // The jobs this chat and its agents wait on, for the line above the
-  // composer: what runs, how long, and when it last said anything.
+  // Include ended runs for the timeline. Only live ones count as waiting.
   const jobsById = useMonitorJobStore((state) => state.jobsById);
-  const liveJobs = useMemo(
+  const monitorJobs = useMemo(
     () =>
-      liveMonitorJobsFor(
+      monitorJobsFor(
         jobsById,
         new Set(
           [
@@ -1213,7 +1212,7 @@ export function ChatView({
         <BrigadeWaitIndicator
           chatState={controller.chatState}
           nodes={conductorChildren}
-          jobs={liveJobs}
+          jobs={monitorJobs}
           sessionId={sessionId}
         />
         <BackgroundTasksPanel sessionId={sessionId} />

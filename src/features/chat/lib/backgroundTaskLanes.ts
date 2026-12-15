@@ -194,11 +194,14 @@ const TICK_STEPS = [1, 5, 10, 15, 30, 60, 120, 240].map(
 );
 
 /**
- * The span that shows everything still running from its start, and no less
- * than a quarter of an hour: what has ended may leave the left edge, what
- * runs is never cut off.
+ * Fit live work from its start, up to the largest available span. The
+ * composer's compact tracks can start closer in than the history panel.
  */
-export function fitTimelineSpan(lanes: readonly TaskLane[], now: number) {
+export function fitTimelineSpan(
+  lanes: readonly TaskLane[],
+  now: number,
+  minimum = 15 * MINUTE,
+) {
   let oldest = now;
   for (const lane of lanes) {
     for (const { task } of lane.blocks) {
@@ -206,7 +209,7 @@ export function fitTimelineSpan(lanes: readonly TaskLane[], now: number) {
         oldest = Math.min(oldest, task.startedAt);
     }
   }
-  const needed = Math.max(15 * MINUTE, (now - oldest) * 1.08);
+  const needed = Math.max(minimum, (now - oldest) * 1.08);
   return (
     TIMELINE_SPANS.find((span) => span >= needed) ??
     (TIMELINE_SPANS.at(-1) as number)

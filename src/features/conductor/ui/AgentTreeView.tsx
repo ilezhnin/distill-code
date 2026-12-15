@@ -73,6 +73,8 @@ export interface AgentTreeViewProps {
    * this; the sidebar, which has none, leaves it out.
    */
   renderDetail?: (node: SessionNode) => ReactNode;
+  /** A timeline beside the row in the composer. Keep it aligned at every depth. */
+  renderTrack?: (node: SessionNode) => ReactNode;
   className?: string;
 }
 
@@ -83,6 +85,7 @@ export function AgentTreeView({
   onStop,
   baseIndentPx = 0,
   renderDetail,
+  renderTrack,
   className,
 }: AgentTreeViewProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
@@ -112,6 +115,7 @@ export function AgentTreeView({
           onStop={onStop}
           baseIndentPx={baseIndentPx}
           renderDetail={renderDetail}
+          renderTrack={renderTrack}
         />
       ))}
     </div>
@@ -127,6 +131,7 @@ function AgentTreeBranch({
   onStop,
   baseIndentPx,
   renderDetail,
+  renderTrack,
 }: {
   tree: AgentTreeNode;
   collapsed: ReadonlySet<string>;
@@ -136,6 +141,7 @@ function AgentTreeBranch({
   onStop?: (sessionId: string) => void;
   baseIndentPx: number;
   renderDetail?: (node: SessionNode) => ReactNode;
+  renderTrack?: (node: SessionNode) => ReactNode;
 }) {
   const { t } = useTranslation("chat");
   const { node, children, workingInSubtree } = tree;
@@ -157,11 +163,16 @@ function AgentTreeBranch({
         data-depth={tree.depth}
         data-status={node.status}
         className={cn(
-          "group/agent-row flex min-w-0 items-center gap-0.5 rounded-sm pr-1",
+          "group/agent-row flex min-w-0 items-center gap-0.5 rounded-sm",
+          !renderTrack && "pr-1",
           "hover:bg-[var(--sidebar-row-hover)] focus-within:bg-[var(--sidebar-row-hover)]",
           isActive && "bg-[var(--sidebar-row-active)]",
         )}
-        style={{ paddingLeft: baseIndentPx + tree.depth * 12 }}
+        style={{
+          paddingLeft: renderTrack
+            ? `min(${tree.depth * 12}px, 10%)`
+            : baseIndentPx + tree.depth * 12,
+        }}
       >
         {hasChildren ? (
           <button
@@ -198,7 +209,13 @@ function AgentTreeBranch({
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm py-1 pl-0.5 pr-1 text-left text-xs"
         >
           <AgentAvatar name={node.displayName} />
-          <span className={cn("min-w-0 truncate", !renderDetail && "flex-1")}>
+          <span
+            className={cn(
+              "min-w-0 truncate",
+              !renderDetail && "flex-1",
+              renderTrack && "max-w-[60%]",
+            )}
+          >
             {node.displayName}
           </span>
           {renderDetail ? (
@@ -225,12 +242,17 @@ function AgentTreeBranch({
             data-testid="agent-tree-stop"
             aria-label={t("conductor.stopChild", { name: node.displayName })}
             title={t("conductor.stopChild", { name: node.displayName })}
-            className="shrink-0 opacity-0 group-hover/agent-row:opacity-100 group-focus-within/agent-row:opacity-100"
+            className={cn(
+              "shrink-0",
+              !renderTrack &&
+                "opacity-0 group-hover/agent-row:opacity-100 group-focus-within/agent-row:opacity-100",
+            )}
             onClick={() => onStop(node.sessionId)}
           >
             <IconPlayerStop aria-hidden="true" />
           </Button>
         ) : null}
+        {renderTrack?.(node)}
       </div>
       {hasChildren && !isCollapsed
         ? children.map((child) => (
@@ -244,6 +266,7 @@ function AgentTreeBranch({
               onStop={onStop}
               baseIndentPx={baseIndentPx}
               renderDetail={renderDetail}
+              renderTrack={renderTrack}
             />
           ))
         : null}
