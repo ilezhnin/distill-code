@@ -18,6 +18,7 @@ import type {
 import {
   barColorClass,
   clampUsedPercent,
+  getTightestUsageSection,
   getUsageSections,
   providerMaxUsed,
   remainingDurationLabel,
@@ -71,6 +72,7 @@ function UsageRow({
 }) {
   const { t } = useTranslation("status");
   const sections = getUsageSections(provider);
+  const tightest = getTightestUsageSection(provider);
   const name = providerDisplayName(provider.provider);
   const statusKind = getProviderUsageStatusKind(provider);
   const resetRaw = resetDuration(
@@ -126,21 +128,15 @@ function UsageRow({
             ) : null}
           </>
         ) : mode === "compact" ? (
-          <span className="ml-auto">
-            <UsageMetric
-              label={remainingDurationLabel(
-                sections.reduce((current, candidate) =>
-                  clampUsedPercent(candidate.window.usedPercent) >
-                  clampUsedPercent(current.window.usedPercent)
-                    ? candidate
-                    : current,
-                ).window,
-                now,
-              )}
-              usedPercent={providerMaxUsed(provider)}
-              showBar={false}
-            />
-          </span>
+          tightest ? (
+            <span className="ml-auto">
+              <UsageMetric
+                label={remainingDurationLabel(tightest.window, now)}
+                usedPercent={tightest.window.usedPercent}
+                showBar={false}
+              />
+            </span>
+          ) : null
         ) : reset ? (
           <span className="shrink-0 text-[11px] text-muted-foreground">
             {reset}

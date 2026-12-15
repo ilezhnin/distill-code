@@ -137,7 +137,9 @@ export function LimitMonitor({
   const sections = provider ? getUsageSections(provider) : [];
   const section =
     sections.find((s) => s.key === windowKey) ??
-    (provider ? getTightestUsageSection(provider) : null);
+    (provider ? getTightestUsageSection(provider) : null) ??
+    sections[0] ??
+    null;
   const [depth, setDepth] = useState(1);
   const { formatDate } = useLocaleFormatting();
   const rows = useActiveSessions({

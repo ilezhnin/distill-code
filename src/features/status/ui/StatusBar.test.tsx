@@ -206,6 +206,113 @@ it("shows a refused account as refused, not by its untouched usage windows", () 
   expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
 });
 
+it("excludes exhausted Fable from the bottom bar and compact roster while keeping it in detailed views", async () => {
+  const now = Date.now();
+  const resetsAt = now + (3 * 24 + 19) * 3_600_000;
+  readiness.set("claude-acp", "ready");
+  readiness.set("grok-acp", "ready");
+  recordReadyProviders(new Set(["claude-acp", "grok-acp"]), 1);
+  const snapshot = {
+    updatedAt: now,
+    providers: [
+      {
+        provider: "claude-acp",
+        accountId: "claude-primary",
+        planType: "Ultra",
+        session: null,
+        weekly: {
+          usedPercent: 89,
+          windowMinutes: 10_080,
+          resetsAt,
+          resetDescription: null,
+        },
+        fableWeekly: {
+          usedPercent: 100,
+          windowMinutes: 10_080,
+          resetsAt,
+          resetDescription: null,
+        },
+        updatedAt: now,
+        error: null,
+        status: "ok" as const,
+        configured: true,
+      },
+      {
+        provider: "grok-acp",
+        accountId: "grok-primary",
+        planType: "Grok Pro",
+        session: null,
+        weekly: {
+          usedPercent: 100,
+          windowMinutes: 10_080,
+          resetsAt: now + (5 * 24 + 7) * 3_600_000,
+          resetDescription: null,
+        },
+        updatedAt: now,
+        error: null,
+        status: "ok" as const,
+        configured: true,
+      },
+    ],
+  };
+
+  useProviderRateLimitsStore.setState({ snapshot, usageMode: "compact" });
+  const { unmount } = render(<StatusBar />);
+  const usageButton = screen.getByRole("button", { name: "Usage" });
+  expect(usageButton).toHaveTextContent("89%");
+  expect(usageButton).not.toHaveTextContent(/Fable/i);
+
+  await userEvent.click(usageButton);
+  const menu = screen.getByRole("menu");
+  const providerRows = within(menu)
+    .getAllByRole("menuitem")
+    .filter((item) => item.getAttribute("aria-haspopup") === "menu");
+  // Grok (100%) sorts ahead of Claude Code (89% weekly, Fable excluded).
+  expect(providerRows).toHaveLength(2);
+  expect(providerRows[0]).toHaveTextContent("Grok");
+  expect(providerRows[0]).toHaveTextContent("100%");
+  expect(providerRows[1]).toHaveTextContent("Claude Code");
+  expect(providerRows[1]).toHaveTextContent("89%");
+  expect(providerRows[1]).not.toHaveTextContent("100%");
+
+  // Detailed roster still shows both Weekly and Fable with separate labels.
+  await userEvent.click(within(menu).getByRole("button", { name: "Detailed" }));
+  expect(providerRows[1]).toHaveTextContent("wk");
+  expect(providerRows[1]).toHaveTextContent("89%");
+  expect(providerRows[1]).toHaveTextContent("Fable");
+  expect(providerRows[1]).toHaveTextContent("100%");
+  unmount();
+
+  // Detailed mode in the bottom bar also excludes Fable and sizes the bar to Weekly.
+  useProviderRateLimitsStore.setState({ snapshot, usageMode: "verbose" });
+  const { container } = render(
+    <ProviderSegment
+      provider={snapshot.providers[0]}
+      mode="verbose"
+      now={now}
+    />,
+  );
+  expect(container).toHaveTextContent("89%");
+  expect(container).not.toHaveTextContent("100%");
+  expect(container).not.toHaveTextContent(/Fable/i);
+  const fill = container.querySelector("[data-usage-bar] > span");
+  expect(fill).toHaveStyle({ width: "89%" });
+
+  // A Fable-only status does not show 100% in the bottom bar either.
+  const fableOnly = render(
+    <ProviderSegment
+      provider={{
+        ...snapshot.providers[0],
+        weekly: null,
+      }}
+      mode="compact"
+      now={now}
+    />,
+  );
+  expect(fableOnly.getByText("Connected")).toBeInTheDocument();
+  expect(fableOnly.queryByText(/100%/)).toBeNull();
+});
+
 it("keeps refresh for existing providers without offering bulk setup", async () => {
   readiness.set("claude-acp", "ready");
   // A ready harness is listed once it has been connected; the bar never

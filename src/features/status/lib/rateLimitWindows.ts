@@ -119,10 +119,33 @@ export function getUsageSections(provider: ProviderRateLimits): UsageSection[] {
   return sections;
 }
 
+function isModelScopedSection(section: UsageSection): boolean {
+  return (
+    Boolean(section.modelId) || MODEL_SCOPED_WINDOW_KEYS.includes(section.key)
+  );
+}
+
+/**
+ * Sections shown in the bottom status bar and collapsed into a single headline
+ * percentage. Account-wide quotas take precedence over model-scoped caps (such
+ * as Anthropic's Fable weekly allowance) so an exhausted single-model cap does
+ * not report the whole provider at 100%; providers that only report
+ * model-scoped quotas (such as Antigravity's Gemini windows) keep those
+ * non-Fable windows.
+ */
+export function getStatusBarUsageSections(
+  provider: ProviderRateLimits,
+): UsageSection[] {
+  const sections = getUsageSections(provider);
+  const shared = sections.filter((section) => !isModelScopedSection(section));
+  if (shared.length > 0) return shared;
+  return sections.filter((section) => section.key !== "fableWeekly");
+}
+
 export function getTightestUsageSection(
   provider: ProviderRateLimits,
 ): UsageSection | null {
-  const sections = getUsageSections(provider);
+  const sections = getStatusBarUsageSections(provider);
   if (sections.length === 0) return null;
   return sections.reduce((current, candidate) =>
     clampUsedPercent(candidate.window.usedPercent) >
@@ -133,11 +156,8 @@ export function getTightestUsageSection(
 }
 
 export function providerMaxUsed(provider: ProviderRateLimits): number {
-  const sections = getUsageSections(provider);
-  if (sections.length === 0) return 0;
-  return Math.max(
-    ...sections.map((section) => clampUsedPercent(section.window.usedPercent)),
-  );
+  const tightest = getTightestUsageSection(provider);
+  return tightest ? clampUsedPercent(tightest.window.usedPercent) : 0;
 }
 
 export function formatWindowLength(windowMinutes: number): string {
@@ -257,7 +277,7 @@ export function platformUsedPercent(
   const modelId = options.modelId?.toLowerCase();
   const applicable = getUsageSections(entry).filter(
     (section) =>
-      (!section.modelId && !MODEL_SCOPED_WINDOW_KEYS.includes(section.key)) ||
+      !isModelScopedSection(section) ||
       section.key === options.scopedWindow ||
       (section.modelId && modelId?.includes(section.modelId.toLowerCase())),
   );

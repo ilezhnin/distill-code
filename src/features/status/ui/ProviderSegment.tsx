@@ -8,8 +8,8 @@ import type {
 } from "../lib/rateLimitTypes";
 import {
   clampUsedPercent,
+  getStatusBarUsageSections,
   getTightestUsageSection,
-  getUsageSections,
   remainingDurationLabel,
 } from "../lib/rateLimitWindows";
 import {
@@ -46,7 +46,7 @@ export function ProviderSegment({
   const icon = getProviderIcon(provider.provider, "size-3.5") ?? (
     <span>{providerDisplayName(provider.provider)}</span>
   );
-  const sections = getUsageSections(provider);
+  const sections = getStatusBarUsageSections(provider);
   const tightest = getTightestUsageSection(provider);
   const statusKind = getProviderUsageStatusKind(provider);
   if (statusKind === "ok" && provider.configured && !tightest) {
@@ -143,11 +143,9 @@ export function ProviderSegment({
                       window: remaining,
                     }),
                   })
-                : section.key === "fableWeekly"
-                  ? t("roster.usedFable", { percent })
-                  : remaining === "now"
-                    ? t("roster.usedNow", { percent })
-                    : t("roster.usedWindow", { percent, window: remaining });
+                : remaining === "now"
+                  ? t("roster.usedNow", { percent })
+                  : t("roster.usedWindow", { percent, window: remaining });
               return (
                 <span
                   key={section.key}

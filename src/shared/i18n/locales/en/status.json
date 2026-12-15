@@ -86,7 +86,6 @@
     "monthly": "Monthly",
     "usedNow": "{{percent}} used now",
     "usedWindow": "{{percent}} used {{window}}",
-    "usedFable": "{{percent}} used Fable",
     "percentUsed": "{{percent}} used",
     "usagePaused": "Usage requests paused",
     "usageRetryIn": "Retry in {{minutes}}:{{seconds}}",

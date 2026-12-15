@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProviderRateLimits, RateLimitWindow } from "./rateLimitTypes";
-import { platformLimitState, platformUsedPercent } from "./rateLimitWindows";
+import {
+  getStatusBarUsageSections,
+  getTightestUsageSection,
+  platformLimitState,
+  platformUsedPercent,
+  providerMaxUsed,
+} from "./rateLimitWindows";
 
 function window(usedPercent: number): RateLimitWindow {
   return {
@@ -82,5 +88,53 @@ describe("platformUsedPercent", () => {
     expect(
       platformLimitState(providers, "codex-acp", { nearLimitPercent: 99 }),
     ).toBe("clear");
+  });
+});
+
+describe("status bar summary windows", () => {
+  it("excludes Fable and other single-model caps when account-wide windows exist", () => {
+    const claude = provider({
+      provider: "claude-acp",
+      session: window(20),
+      weekly: window(89),
+      fableWeekly: window(100),
+      modelWindows: [
+        { modelId: "sonnet", period: "weekly", window: window(100) },
+      ],
+    });
+    expect(getStatusBarUsageSections(claude).map((s) => s.key)).toEqual([
+      "session",
+      "weekly",
+    ]);
+    expect(getTightestUsageSection(claude)?.key).toBe("weekly");
+    expect(providerMaxUsed(claude)).toBe(89);
+  });
+
+  it("keeps model-scoped windows for providers without account-wide quotas", () => {
+    const antigravity = provider({
+      provider: "antigravity-acp",
+      modelWindows: [
+        { modelId: "Gemini", period: "session", window: window(15) },
+        { modelId: "Gemini", period: "weekly", window: window(31) },
+      ],
+    });
+    expect(getStatusBarUsageSections(antigravity).map((s) => s.key)).toEqual([
+      "model:Gemini:session",
+      "model:Gemini:weekly",
+    ]);
+    expect(getTightestUsageSection(antigravity)?.key).toBe(
+      "model:Gemini:weekly",
+    );
+    expect(providerMaxUsed(antigravity)).toBe(31);
+  });
+
+  it("never falls back to Fable alone for the summary percentage", () => {
+    const fableOnly = provider({
+      provider: "claude-acp",
+      fableWeekly: window(100),
+    });
+    expect(getStatusBarUsageSections(fableOnly)).toEqual([]);
+    expect(getTightestUsageSection(fableOnly)).toBeNull();
+    expect(providerMaxUsed(fableOnly)).toBe(0);
   });
 });
