@@ -171,13 +171,21 @@ describe.each([false, true])("ACP events, replay=%s", (replay) => {
   });
 });
 
-it("batches a burst of terminal deltas and flushes the last lines before completion", async () => {
+it("locates a late terminal burst once and flushes the last lines before completion", async () => {
   await send({
     sessionUpdate: "tool_call",
     toolCallId: "cmd",
     title: "Run check",
     kind: "execute",
   });
+  const [owner] = messages(false);
+  const later = Array.from({ length: 8000 }, (_, index) => ({
+    ...owner,
+    id: `later-${index}`,
+    content: [{ type: "text" as const, text: "Done" }],
+  }));
+  useChatStore.getState().setMessages(sessionId, [owner, ...later]);
+  const scans = vi.spyOn(messages(false)[1].content, "some");
   let writes = 0;
   const unsubscribe = useChatStore.subscribe(() => {
     writes += 1;
@@ -192,6 +200,7 @@ it("batches a burst of terminal deltas and flushes the last lines before complet
         },
       });
     }
+    expect(scans).toHaveBeenCalledTimes(1);
     expect(writes).toBe(0);
     flushAllBufferedStreamingUpdates();
     expect(writes).toBe(1);
@@ -211,8 +220,32 @@ it("batches a burst of terminal deltas and flushes the last lines before complet
         ?.result,
     ).toBe(`${"line\n".repeat(1000)}last\n`);
   } finally {
+    scans.mockRestore();
     unsubscribe();
   }
+});
+
+it("resolves a reused tool id again when the transcript changes mid-burst", async () => {
+  await send({ sessionUpdate: "tool_call", toolCallId: "cmd", title: "Run" });
+  const [original] = messages(false);
+  const delta = (data: string) =>
+    send({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "cmd",
+      _meta: { terminal_output_delta: { terminal_id: "cmd", data } },
+    });
+  await delta("first");
+  useChatStore
+    .getState()
+    .setMessages(sessionId, [original, { ...original, id: "next" }]);
+  await delta("second");
+  flushAllBufferedStreamingUpdates();
+  expect(messages(false)[0].content[0]).toMatchObject({
+    terminalOutput: "first",
+  });
+  expect(messages(false)[1].content[0]).toMatchObject({
+    terminalOutput: "second",
+  });
 });
 
 it("keeps every text block of a tool result", () => {

@@ -1598,6 +1598,14 @@ function findStreamingMessageId(sessionId: string): string | null {
     .streamingMessageId;
 }
 
+// Late terminal deltas can arrive by the thousand before the next frame.
+// Remember one successful lookup per immutable transcript. A store write or
+// history replacement supplies a new array, and old arrays can be collected.
+const lastToolOwner = new WeakMap<
+  Message[],
+  { toolCallId: string; messageId: string }
+>();
+
 /**
  * Locate the live message that owns a given tool call id by scanning
  * `messagesBySession` from the most recent message backwards. Used by
@@ -1611,13 +1619,17 @@ function findLiveMessageIdWithToolCall(
 ): string | null {
   const messages = useChatStore.getState().messagesBySession[sessionId];
   if (!messages) return null;
+  const cached = lastToolOwner.get(messages);
+  if (cached?.toolCallId === toolCallId) return cached.messageId;
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     if (
       messages[i].content.some(
         (c) => c.type === "toolRequest" && c.id === toolCallId,
       )
     ) {
-      return messages[i].id;
+      const messageId = messages[i].id;
+      lastToolOwner.set(messages, { toolCallId, messageId });
+      return messageId;
     }
   }
   return null;
