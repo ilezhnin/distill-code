@@ -91,11 +91,7 @@ Result:
     const [
       { useChatSessionStore },
       { findProjectOrThrow },
-      {
-        loadAllSessionsForFlockctl,
-        loadRecentSessionsForFlockctl,
-        sessionMetadata,
-      },
+      { loadRecentSessionsForFlockctl, sessionMetadata },
     ] = await Promise.all([
       import("@/features/chat/stores/chatSessionStore"),
       import("../runtime/projects"),
@@ -106,17 +102,16 @@ Result:
     if (args.project_id) {
       await findProjectOrThrow(args.project_id);
     }
-    // A filter can match a session on any page, so those read the whole
-    // table; an unfiltered list stops as soon as it has `limit` rows, or,
-    // without a limit, where the unarchived sessions end. Agents (and
-    // flock-monitor's delivery loop) poll this command, and every page costs
-    // an IPC round-trip plus a session-store write the sidebar renders.
-    const hostSessions =
+    // `listSessions` excludes archived chats (`!session.archivedAt`), and the
+    // host lists every unarchived chat before the archive (`activeComplete`).
+    // A filter can match an unarchived chat on any active page, so filtered
+    // lists read all unarchived pages and still stop before the archive; an
+    // unfiltered `--limit` stops even sooner once `limit` active rows arrive.
+    const hostSessions = await loadRecentSessionsForFlockctl(
       args.project_id || args.query
-        ? await loadAllSessionsForFlockctl()
-        : await loadRecentSessionsForFlockctl(
-            args.limit ?? Number.POSITIVE_INFINITY,
-          );
+        ? Number.POSITIVE_INFINITY
+        : (args.limit ?? Number.POSITIVE_INFINITY),
+    );
     const query = args.query?.toLowerCase();
     const sessions = useChatSessionStore
       .getState()

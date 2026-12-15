@@ -139,7 +139,7 @@ export class HostExt {
   sessionExtensionsRemove(params: { sessionId: string; name: string }) {
     return this.call<Params>("session/extensions/remove", params);
   }
-  sessionMessages(params: { sessionId: string }) {
+  sessionMessages(params: { sessionId: string; limit?: number }) {
     return this.call<SessionTranscript>("session/messages", params);
   }
   sessionImportTranscript(params: { sessionId: string; text: string }) {

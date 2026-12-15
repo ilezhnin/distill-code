@@ -299,7 +299,7 @@ export async function lastSessionMessages(
   sessionId: string,
   limit: number,
 ): Promise<ExportedSessionMessage[]> {
-  const transcript = await readSessionTranscript(sessionId);
+  const transcript = await readSessionTranscript(sessionId, { limit });
   return flattenMessages(transcript.messages, true)
     .slice(-limit)
     .map((msg) => ({ role: msg.role, text: msg.texts.join("\n") }));

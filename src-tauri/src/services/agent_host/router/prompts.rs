@@ -186,7 +186,7 @@ impl Inner {
         self.drain_bridge_events().await?;
         let events = self
             .store
-            .list_events(session_id)
+            .list_carryover_events(session_id)
             .await
             .map_err(protocol::internal)?;
         let block = Self::carryover_block(&events);

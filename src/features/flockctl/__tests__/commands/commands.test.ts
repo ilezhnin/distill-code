@@ -2258,6 +2258,42 @@ describe("sessions.list", () => {
     expect(mocks.acpListSessionsPage).toHaveBeenCalledTimes(2);
   });
 
+  it("stops before archived pages even when filtering by query", async () => {
+    mockSessionPages(
+      {
+        sessions: [
+          makeAcpSession({ sessionId: "open-match", title: "Skyline P14" }),
+          makeAcpSession({
+            sessionId: "archived-match",
+            title: "Skyline P1",
+            archivedAt: "2026-04-01T00:00:00.000Z",
+          }),
+        ],
+        nextCursor: "archived-page-2",
+        activeComplete: true,
+      },
+      {
+        sessions: [
+          makeAcpSession({
+            sessionId: "archived-older",
+            title: "Skyline P0",
+            archivedAt: "2026-03-01T00:00:00.000Z",
+          }),
+        ],
+        nextCursor: null,
+      },
+    );
+
+    const result = (await dispatchCommand(
+      "sessions",
+      { action: "list", query: "skyline" },
+      ctx,
+    )) as { sessions: Array<{ session_id: string }> };
+
+    expect(mocks.acpListSessionsPage).toHaveBeenCalledTimes(1);
+    expect(result.sessions.map((s) => s.session_id)).toEqual(["open-match"]);
+  });
+
   it("leaves the app's own place in the session list where it was", async () => {
     useChatSessionStore.setState({
       hasStartedSessionPaging: true,

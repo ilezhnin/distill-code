@@ -65,10 +65,23 @@ impl Store {
         for index in [
             "CREATE INDEX IF NOT EXISTS attempts_interrupted ON attempts(phase)
              WHERE phase='interrupted'",
+            "CREATE INDEX IF NOT EXISTS attempts_non_terminal ON attempts(phase)
+             WHERE phase<>'terminal'",
+            "CREATE INDEX IF NOT EXISTS attempts_judge_inflight ON attempts(id)
+             WHERE instr(data_json,'\"inFlight\":true')>0 OR instr(data_json,'\"inFlight\":1')>0",
+            "CREATE INDEX IF NOT EXISTS attempts_pending_review ON attempts(run_id)
+             WHERE phase='terminal' AND json_extract(data_json,'$.outcome')='pending_review'",
             "CREATE INDEX IF NOT EXISTS run_plans_active ON run_plans(created_at)
              WHERE state IN ('running','pausing','cancelling')",
             "CREATE INDEX IF NOT EXISTS run_plans_unbaked ON run_plans(created_at,id,paused_ms,request_key)
              WHERE baked_at IS NULL AND paused_since IS NULL",
+            "CREATE TABLE IF NOT EXISTS usage_ledger_cache (
+                version INTEGER PRIMARY KEY,
+                event_mark INTEGER NOT NULL,
+                attempt_mark INTEGER NOT NULL,
+                step_mark INTEGER NOT NULL,
+                runs_json TEXT NOT NULL
+             )",
         ] {
             sqlx::query(index).execute(&pool).await?;
         }

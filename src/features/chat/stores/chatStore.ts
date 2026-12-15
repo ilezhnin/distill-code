@@ -65,11 +65,20 @@ const transcriptCharCounts = new WeakMap<Message[], number>();
 type DispatchReleaseObserver =
   typeof import("../lib/sessionTargetCoordinator").onSessionDispatchReleased;
 let observeDispatchRelease: DispatchReleaseObserver | undefined;
+let isRetainedBackgroundTranscript:
+  | ((sessionId: string) => boolean)
+  | undefined;
 
 export function registerDispatchReleaseObserver(
   observer: DispatchReleaseObserver,
 ) {
   observeDispatchRelease = observer;
+}
+
+export function registerRetainedTranscriptPredicate(
+  predicate: (sessionId: string) => boolean,
+) {
+  isRetainedBackgroundTranscript = predicate;
 }
 
 function countTranscriptChars(messages: Message[]): number {
@@ -253,27 +262,42 @@ function trimMessageSessionCache(
   }
 
   // Least recently opened first: chats that fell out of the recent list, then
-  // the recent ones from the oldest. The chat being opened or written to is
-  // never dropped. Un-opened background workers that cannot be evicted while
-  // running must not evict the operator's recent settled chats unless the
-  // recent/foreground chats themselves exceed MESSAGE_SESSION_CACHE_CHAR_BUDGET.
+  // the recent ones from the oldest, and active background wave conductors
+  // last. Un-opened background workers that cannot be evicted while running do
+  // not evict the operator's recent settled chats or active wave conductors
+  // unless `MESSAGE_SESSION_CACHE_CHAR_BUDGET` is exceeded; settled background
+  // workers still trim down to `MESSAGE_SESSION_CACHE_LIMIT`.
+  const retainedConductorIds = new Set<string>();
+  for (const sessionId of cachedSessionIds) {
+    if (
+      !recentSessionIds.has(sessionId) &&
+      isRetainedBackgroundTranscript?.(sessionId)
+    ) {
+      retainedConductorIds.add(sessionId);
+    }
+  }
+
   const evictionOrder = [
-    ...cachedSessionIds.filter((id) => !recentSessionIds.has(id)),
+    ...cachedSessionIds.filter(
+      (id) => !recentSessionIds.has(id) && !retainedConductorIds.has(id),
+    ),
     ...recentMessageSessionIds
       .filter((id) => Object.hasOwn(state.messagesBySession, id))
       .reverse(),
+    ...cachedSessionIds.filter((id) => retainedConductorIds.has(id)),
   ];
   for (const sessionId of evictionOrder) {
     const isRecent = recentSessionIds.has(sessionId);
+    const isRetainedConductor = retainedConductorIds.has(sessionId);
     const overCharBudget = isRecent
       ? recentCachedChars > MESSAGE_SESSION_CACHE_CHAR_BUDGET
       : cachedChars > MESSAGE_SESSION_CACHE_CHAR_BUDGET;
     if (!overCharBudget && cachedSessionCount <= MESSAGE_SESSION_CACHE_LIMIT) {
       break;
     }
-    // Too many chats alone never drops a recent one: the recent list is
-    // already capped at the same limit.
-    if (!overCharBudget && isRecent) break;
+    // Too many chats alone never drops a recent one or an active wave
+    // conductor: only exceeding MESSAGE_SESSION_CACHE_CHAR_BUDGET may evict them.
+    if (!overCharBudget && (isRecent || isRetainedConductor)) continue;
     if (
       sessionId === activeSessionId ||
       sessionId === displayedChild ||

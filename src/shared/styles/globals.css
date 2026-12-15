@@ -1792,7 +1792,7 @@
 }
 
 .flock-lane-dash[data-marching="true"] {
-  animation: flock-lane-march 0.9s linear infinite;
+  animation: flock-lane-march 1.2s steps(4) infinite;
 }
 
 @keyframes flock-lane-march {
@@ -1802,7 +1802,8 @@
 }
 
 /* The light that runs along a run that is still going. White on either
-   paper: the block under it is tinted, not ink. */
+   paper: the block under it is tinted, not ink. Stepped because monitor lanes
+   stay on screen for hours while background builds and tests run. */
 .flock-lane-shine[data-animated="true"] {
   background-image: linear-gradient(
     90deg,
@@ -1812,7 +1813,7 @@
   );
   background-repeat: no-repeat;
   background-size: 30% 100%;
-  animation: flock-meter-shine 2.4s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+  animation: flock-meter-shine 2.4s steps(8) infinite;
 }
 
 /* The edge of a run that is still going: where now is. */
@@ -1821,16 +1822,12 @@
 }
 
 .flock-lane-tip[data-animated="true"] {
-  animation: flock-lane-tip 1.6s ease-in-out infinite;
+  animation: flock-lane-tip 1.6s steps(4) infinite;
 }
 
 @keyframes flock-lane-tip {
-  0%,
-  100% {
-    opacity: 1;
-  }
   50% {
-    opacity: 0.45;
+    background-color: color-mix(in srgb, var(--info) 45%, transparent);
   }
 }
 

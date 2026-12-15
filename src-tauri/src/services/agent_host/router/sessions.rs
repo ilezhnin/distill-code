@@ -913,11 +913,33 @@ impl Inner {
             .list_session_page(from, SESSION_PAGE_SIZE)
             .await
             .map_err(protocol::internal)?;
-        let mut sessions = Vec::with_capacity(page.sessions.len());
-        for record in &page.sessions {
-            let active = self.reported_run_id(&record.id).await;
-            sessions.push(Self::session_info(record, active.as_deref()));
+        let mut active_runs: std::collections::HashMap<String, String> = {
+            let live = self.sessions.lock().await;
+            live.iter()
+                .filter_map(|(id, runtime)| {
+                    runtime
+                        .active_run_id()
+                        .map(|run_id| (id.clone(), run_id.to_string()))
+                })
+                .collect()
+        };
+        {
+            let follows = self.kimi_follows.lock().await;
+            for (id, follow) in follows.iter() {
+                if !active_runs.contains_key(id) {
+                    if let Some(run_id) = follow.running_reply() {
+                        active_runs.insert(id.clone(), run_id.to_string());
+                    }
+                }
+            }
         }
+        let sessions: Vec<Value> = page
+            .sessions
+            .iter()
+            .map(|record| {
+                Self::session_info(record, active_runs.get(&record.id).map(String::as_str))
+            })
+            .collect();
         // `activeComplete`: every chat that is not archived is on this page or
         // an earlier one. The sidebar reads pages until it is true, and leaves
         // the archive to whoever opens it.

@@ -241,7 +241,9 @@ impl BenchmarkService {
     /// host's records, so the spend is kept and never counts as a vote.
     pub(in crate::services::benchmarks) async fn reconcile_judges(&self) -> Result<()> {
         let ids = sqlx::query_scalar::<_, String>(
-            "SELECT a.id FROM attempts a WHERE EXISTS(SELECT 1 FROM json_each(a.data_json,'$.evaluations') e
+            "SELECT a.id FROM attempts a
+             WHERE (instr(a.data_json,'\"inFlight\":true')>0 OR instr(a.data_json,'\"inFlight\":1')>0)
+               AND EXISTS(SELECT 1 FROM json_each(a.data_json,'$.evaluations') e
                WHERE json_extract(e.value,'$.details.inFlight')=1)",
         )
         .fetch_all(&self.store.pool)

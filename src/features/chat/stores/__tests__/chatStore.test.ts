@@ -15,7 +15,11 @@ import { buildTranscriptItems } from "@/features/chat/transcript/projection/buil
 import type { SessionChatRuntime } from "@/shared/types/chat";
 import type { Message } from "@/shared/types/messages";
 import { useChatSessionStore } from "../chatSessionStore";
-import { onChatSessionReleased, useChatStore } from "../chatStore";
+import {
+  onChatSessionReleased,
+  registerRetainedTranscriptPredicate,
+  useChatStore,
+} from "../chatStore";
 import { useChildChatTabsStore } from "../childChatTabsStore";
 import { loadCachedDrafts } from "../draftPersistence";
 import { loadCachedUnreadSessionIds } from "../unreadPersistence";
@@ -1018,6 +1022,39 @@ describe("chatStore", () => {
 
     expect(useChatStore.getState().sessionStateById).toBe(sessionStateById);
     expect(runtimeScans).toBe(0);
+  });
+
+  it("keeps active background wave conductors cached alongside 9 running workers without evicting recent chats", () => {
+    const retained = new Set(["conductor-1", "conductor-2", "conductor-3"]);
+    registerRetainedTranscriptPredicate((id) => retained.has(id));
+    try {
+      const store = useChatStore.getState();
+      for (let i = 1; i <= 4; i += 1) {
+        const recentId = `recent-${i}`;
+        store.setActiveSession(recentId);
+        store.setMessages(recentId, [makeMessage({ id: `m-r-${i}` })]);
+      }
+      for (let i = 1; i <= 9; i += 1) {
+        const workerId = `worker-${i}`;
+        store.setChatState(workerId, "streaming");
+        store.setMessages(workerId, [makeMessage({ id: `m-w-${i}` })]);
+      }
+      for (const conductorId of retained) {
+        store.setMessages(conductorId, [
+          makeMessage({ id: `m-${conductorId}` }),
+        ]);
+      }
+
+      const cached = useChatStore.getState().messagesBySession;
+      for (const conductorId of retained) {
+        expect(cached[conductorId]).toHaveLength(1);
+      }
+      for (let i = 1; i <= 4; i += 1) {
+        expect(cached[`recent-${i}`]).toHaveLength(1);
+      }
+    } finally {
+      registerRetainedTranscriptPredicate(() => false);
+    }
   });
 });
 

@@ -47,6 +47,7 @@ import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
   onChatSessionReleased,
+  registerRetainedTranscriptPredicate,
   useChatStore,
 } from "@/features/chat/stores/chatStore";
 import { isLegacyReplayReplyId } from "@/shared/api/acpReplayMetadata";
@@ -128,6 +129,7 @@ import {
 } from "./taskMemory";
 import { readConductorTranscript } from "./waveTranscripts";
 import {
+  getWaveEngineState,
   hasWaveTombstone,
   isConductorHeld,
   setWaveEngineState,
@@ -191,6 +193,19 @@ onChatSessionReleased((sessionId) => {
     announcedClosures.delete(waveId);
   }
   announcedClosuresBySession.delete(sessionId);
+});
+
+registerRetainedTranscriptPredicate((sessionId) => {
+  const state = getWaveEngineState();
+  const roadmap = state.roadmaps[sessionId];
+  if (roadmap?.status === "in-progress" && roadmap.continueTurn != null) {
+    return true;
+  }
+  return state.waves.some(
+    (wave) =>
+      wave.conductorSessionId === sessionId &&
+      (wave.phase === "awaitingVerdict" || wave.phase === "dispatchingDigest"),
+  );
 });
 
 /**

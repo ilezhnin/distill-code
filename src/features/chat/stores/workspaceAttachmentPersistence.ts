@@ -146,7 +146,7 @@ function invalidatePersistedChatWorkspaceMetadataCache(): void {
   cachedMetadataBySession = null;
 }
 
-function readAllPersistedChatWorkspaceMetadata(): PersistedChatWorkspaceMetadataBySession {
+export function readAllPersistedChatWorkspaceMetadata(): PersistedChatWorkspaceMetadataBySession {
   if (typeof window === "undefined") return {};
 
   try {

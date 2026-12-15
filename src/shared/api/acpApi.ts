@@ -237,9 +237,14 @@ export async function readHistoryPage(
 
 export async function readSessionTranscript(
   sessionId: string,
+  options?: { limit?: number },
 ): Promise<SessionTranscript> {
   const client = await getClient();
-  return client.host.sessionMessages({ sessionId });
+  return client.host.sessionMessages(
+    options?.limit !== undefined
+      ? { sessionId, limit: options.limit }
+      : { sessionId },
+  );
 }
 
 /** Append an exported chat to a session. The text is the export file. */

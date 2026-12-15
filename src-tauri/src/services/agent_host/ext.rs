@@ -240,16 +240,20 @@ pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Va
         }
         "session/messages" => {
             let id = session_id(&params)?;
+            let limit = params
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize);
             // The updates of a chat that is streaming right now may still be
             // waiting for their commit in the event loop; a transcript read has
             // to wait for them or it stops short of the live reply.
             host.drain_bridge_events().await?;
-            let events = host
+            let messages = host
                 .store
-                .list_events(&id)
+                .read_transcript_messages(&id, limit)
                 .await
                 .map_err(protocol::internal)?;
-            Ok(json!({ "messages": transcript_messages(&events) }))
+            Ok(json!({ "messages": messages }))
         }
         "session/message/update" => {
             let id = session_id(&params)?;
@@ -1075,46 +1079,20 @@ pub fn mcp_server_from_extension(extension: &Value) -> Option<Value> {
 /// consecutive user/agent chunks that share a host message id become one
 /// message. Tool calls, thoughts and images are left out on purpose; this is
 /// the corpus for search and cross-session recall, not a replay.
+#[cfg(test)]
 fn transcript_messages(events: &[Value]) -> Vec<Value> {
-    let mut messages: Vec<(String, &str, Option<String>, String)> = Vec::new();
+    let mut messages: Vec<(String, &'static str, Option<String>, String)> = Vec::new();
     for event in events {
-        let Some(update) = event.get("update") else {
-            continue;
-        };
-        let role = match update.get("sessionUpdate").and_then(Value::as_str) {
-            Some("user_message_chunk") => "user",
-            Some("agent_message_chunk") => "assistant",
-            _ => continue,
-        };
-        let Some(text) = update
-            .get("content")
-            .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-            .and_then(|content| content.get("text"))
-            .and_then(Value::as_str)
+        let Some((role, message_id, created, text)) = super::store::parse_transcript_chunk(event)
         else {
             continue;
         };
-        let meta = update.get("_meta").and_then(|meta| meta.get("distill"));
-        // A reply carries its own id next to the prompt's; older history
-        // stamped agent chunks with the prompt's id only.
-        let own_id = match role {
-            "assistant" => meta.and_then(|meta| meta.get("assistantMessageId")),
-            _ => None,
-        };
-        let message_id = own_id
-            .or_else(|| meta.and_then(|meta| meta.get("messageId")))
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("{role}-{}", messages.len()));
-        let created = meta
-            .and_then(|meta| meta.get("created"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
+        let message_id = message_id.unwrap_or_else(|| format!("{role}-{}", messages.len()));
         match messages.last_mut() {
             Some((id, last_role, _, body)) if *id == message_id && *last_role == role => {
-                body.push_str(text)
+                body.push_str(&text)
             }
-            _ => messages.push((message_id, role, created, text.to_string())),
+            _ => messages.push((message_id, role, created, text)),
         }
     }
     messages

@@ -12,7 +12,11 @@ import {
   normalizeAcpTitle,
 } from "@/features/chat/lib/sessionTitle";
 import { withWorkspaceBackfill } from "@/features/chat/lib/workspaceAttachments";
-import { loadPersistedChatWorkspaceMetadata } from "@/features/chat/stores/workspaceAttachmentPersistence";
+import {
+  loadPersistedChatWorkspaceMetadata,
+  readAllPersistedChatWorkspaceMetadata,
+  type PersistedChatWorkspaceMetadata,
+} from "@/features/chat/stores/workspaceAttachmentPersistence";
 import { executionTargetFromHostSession } from "@/features/chat/lib/hostExecutionTarget";
 
 interface SessionPageState {
@@ -29,10 +33,20 @@ interface SessionPageState {
 }
 
 export function acpSessionToChatSession(session: AcpSessionInfo): ChatSession {
-  const now = new Date().toISOString();
-  const persistedWorkspaceMetadata = loadPersistedChatWorkspaceMetadata(
-    session.sessionId,
-  );
+  return mapAcpSessionToChatSession(session);
+}
+
+function mapAcpSessionToChatSession(
+  session: AcpSessionInfo,
+  batchContext?: {
+    now: string;
+    metadataBySession: Record<string, PersistedChatWorkspaceMetadata>;
+  },
+): ChatSession {
+  const now = batchContext?.now ?? new Date().toISOString();
+  const persistedWorkspaceMetadata = batchContext
+    ? (batchContext.metadataBySession[session.sessionId] ?? null)
+    : loadPersistedChatWorkspaceMetadata(session.sessionId);
   const executionTarget = executionTargetFromHostSession({
     providerId: session.providerId ?? undefined,
     modelId: session.modelId ?? undefined,
@@ -71,6 +85,32 @@ export function acpSessionToChatSession(session: AcpSessionInfo): ChatSession {
   });
 }
 
+function sameChatSessionField(
+  key: keyof ChatSession,
+  left: ChatSession,
+  right: ChatSession,
+): boolean {
+  if (key === "executionOwner") {
+    return (
+      left.executionOwner?.kind === right.executionOwner?.kind &&
+      left.executionOwner?.id === right.executionOwner?.id
+    );
+  }
+  if (key === "executionTarget") {
+    return sameSessionExecutionTarget(
+      left.executionTarget,
+      right.executionTarget,
+    );
+  }
+  if (key === "workspaceAttachments") {
+    return sameWorkspaceAttachmentLists(
+      left.workspaceAttachments,
+      right.workspaceAttachments,
+    );
+  }
+  return left[key] === right[key];
+}
+
 /**
  * Whether two session rows say the same thing.
  *
@@ -83,39 +123,17 @@ export function acpSessionToChatSession(session: AcpSessionInfo): ChatSession {
  * `workspaceAttachments` (normalized into new objects on every backfill).
  */
 function sameChatSession(left: ChatSession, right: ChatSession): boolean {
-  const keys = new Set([
-    ...(Object.keys(left) as (keyof ChatSession)[]),
-    ...(Object.keys(right) as (keyof ChatSession)[]),
-  ]);
-  for (const key of keys) {
-    if (key === "executionOwner") {
-      if (
-        left.executionOwner?.kind !== right.executionOwner?.kind ||
-        left.executionOwner?.id !== right.executionOwner?.id
-      )
-        return false;
-      continue;
+  const leftKeys = Object.keys(left) as (keyof ChatSession)[];
+  for (let i = 0; i < leftKeys.length; i += 1) {
+    const key = leftKeys[i];
+    if (!sameChatSessionField(key, left, right)) return false;
+  }
+  const rightKeys = Object.keys(right) as (keyof ChatSession)[];
+  for (let i = 0; i < rightKeys.length; i += 1) {
+    const key = rightKeys[i];
+    if (!Object.hasOwn(left, key) && !sameChatSessionField(key, left, right)) {
+      return false;
     }
-    if (key === "executionTarget") {
-      if (
-        !sameSessionExecutionTarget(left.executionTarget, right.executionTarget)
-      ) {
-        return false;
-      }
-      continue;
-    }
-    if (key === "workspaceAttachments") {
-      if (
-        !sameWorkspaceAttachmentLists(
-          left.workspaceAttachments,
-          right.workspaceAttachments,
-        )
-      ) {
-        return false;
-      }
-      continue;
-    }
-    if (left[key] !== right[key]) return false;
   }
   return true;
 }
@@ -130,12 +148,17 @@ function sameWorkspaceAttachmentLists(
     const other = right[index];
     if (attachment === other) return true;
     if (!other) return false;
-    const keys = new Set([
-      ...(Object.keys(attachment) as (keyof WorkspaceAttachment)[]),
-      ...(Object.keys(other) as (keyof WorkspaceAttachment)[]),
-    ]);
-    for (const key of keys) {
+    const leftKeys = Object.keys(attachment) as (keyof WorkspaceAttachment)[];
+    for (let i = 0; i < leftKeys.length; i += 1) {
+      const key = leftKeys[i];
       if (attachment[key] !== other[key]) return false;
+    }
+    const rightKeys = Object.keys(other) as (keyof WorkspaceAttachment)[];
+    for (let i = 0; i < rightKeys.length; i += 1) {
+      const key = rightKeys[i];
+      if (!Object.hasOwn(attachment, key) && attachment[key] !== other[key]) {
+        return false;
+      }
     }
     return true;
   });
@@ -148,6 +171,7 @@ function mergeSessionMetadata(
 ): Pick<SessionPageState, "sessions" | "archiveMutationBySessionId"> {
   const byId = new Map<string, ChatSession>();
   const mutationConfirmationBySessionId = new Map<string, boolean>();
+  let anyRowChanged = false;
 
   for (const session of existingSessions) {
     byId.set(session.id, session);
@@ -193,10 +217,12 @@ function mergeSessionMetadata(
     });
     // Keeping the existing object when nothing changed is what keeps a refresh
     // that found no news from re-rendering every list subscriber.
-    byId.set(
-      session.id,
-      existing && sameChatSession(existing, merged) ? existing : merged,
-    );
+    const resolved =
+      existing && sameChatSession(existing, merged) ? existing : merged;
+    if (resolved !== existing) {
+      anyRowChanged = true;
+    }
+    byId.set(session.id, resolved);
   }
 
   let nextArchiveMutationBySessionId = archiveMutationBySessionId;
@@ -208,6 +234,13 @@ function mergeSessionMetadata(
       nextArchiveMutationBySessionId = { ...archiveMutationBySessionId };
     }
     delete nextArchiveMutationBySessionId[sessionId];
+  }
+
+  if (!anyRowChanged && byId.size === existingSessions.length) {
+    return {
+      sessions: existingSessions,
+      archiveMutationBySessionId: nextArchiveMutationBySessionId,
+    };
   }
 
   const sessions = [...byId.values()].sort(compareSessionsByActivityDesc);
@@ -244,9 +277,15 @@ export function mergeAcpSessions(
   state: Pick<SessionPageState, "sessions" | "archiveMutationBySessionId">,
   sessions: AcpSessionInfo[],
 ): Pick<SessionPageState, "sessions" | "archiveMutationBySessionId"> {
+  const batchContext = {
+    now: new Date().toISOString(),
+    metadataBySession: readAllPersistedChatWorkspaceMetadata(),
+  };
   return mergeSessionMetadata(
     state.sessions,
-    sessions.map(acpSessionToChatSession),
+    sessions.map((session) =>
+      mapAcpSessionToChatSession(session, batchContext),
+    ),
     state.archiveMutationBySessionId,
   );
 }

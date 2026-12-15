@@ -140,7 +140,7 @@ export function TaskTimelineAxis(scale: TimelineScale) {
         <span
           key={back}
           className={cn(
-            "absolute top-0.5 -translate-x-1/2 whitespace-nowrap transition-[left] duration-1000 ease-linear",
+            "absolute top-0.5 -translate-x-1/2 whitespace-nowrap",
             // A narrow track has room for every other mark's label.
             index % 2 === 0 && "@max-[26rem]:hidden",
             "@max-[10rem]:hidden",
@@ -250,7 +250,7 @@ export function TaskTimelineTrack({
         {ticks.map((back) => (
           <span
             key={back}
-            className="absolute inset-y-0 border-l border-dashed border-muted-foreground/20 transition-[left] duration-1000 ease-linear"
+            className="absolute inset-y-0 border-l border-dashed border-muted-foreground/20"
             style={{ left: `${at(now - back)}%` }}
           />
         ))}
@@ -269,7 +269,7 @@ export function TaskTimelineTrack({
           <span
             key={`gap-${item.block.task.id}`}
             aria-hidden="true"
-            className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground/60 transition-[left,width] duration-1000 ease-linear"
+            className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground/60"
             style={{
               left: `${previous.right}%`,
               width: `${item.left - previous.right}%`,
@@ -282,7 +282,7 @@ export function TaskTimelineTrack({
           <span
             aria-hidden="true"
             data-marching={motion}
-            className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground transition-[left,width] duration-1000 ease-linear"
+            className="flock-lane-dash absolute top-1/2 h-px -translate-y-1/2 text-muted-foreground"
             style={{
               left: `${last ? last.right : nowAt}%`,
               width: `${Math.max(0, next - (last ? last.right : nowAt))}%`,
@@ -299,7 +299,7 @@ export function TaskTimelineTrack({
               .filter(Boolean)
               .join(" · ")}
             className={cn(
-              "absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background transition-[left] duration-1000 ease-linear",
+              "absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background",
               soon
                 ? "border-info motion-safe:animate-pulse"
                 : "border-muted-foreground",
@@ -328,7 +328,7 @@ export function TaskTimelineTrack({
             title={block.outputRanges ? undefined : describe(lane, block)}
             onClick={() => onSelect?.(selectedId === task.id ? null : task.id)}
             className={cn(
-              "flock-lane-block absolute top-1/2 min-w-1.5 -translate-y-1/2 overflow-hidden outline-none transition-[left,width,background-color] duration-1000 ease-linear animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
+              "flock-lane-block absolute top-1/2 min-w-1.5 -translate-y-1/2 overflow-hidden outline-none transition-colors duration-200 animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
               block.agentTurn ? "h-2.5 rounded-full" : "h-3.5 rounded-[5px]",
               block.outputRanges
                 ? "flock-lane-wait bg-info/10 ring-1 ring-inset ring-info/50"

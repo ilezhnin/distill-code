@@ -138,10 +138,17 @@ impl Store {
     pub async fn usage_ledger(&self) -> Result<Vec<UsageLedgerEntry>> {
         let kept = usage_ledger::kept_for(&self.root);
         let mut kept = kept.lock().await;
+        if kept.is_empty() {
+            usage_ledger::load_cached(&self.pool, &mut kept).await;
+        }
+        let before = kept.marks();
         // One snapshot for the marks and for every row read under them.
         let mut tx = self.pool.begin().await?;
         let ledger = usage_ledger::read(&mut tx, &mut kept).await?;
         tx.commit().await?;
+        if kept.marks() != before {
+            usage_ledger::save_cached(&self.pool, &kept).await;
+        }
         Ok(ledger)
     }
 
@@ -302,15 +309,15 @@ mod usage_ledger {
 
     /// How far a read saw: the newest event, attempt and workflow step in its
     /// snapshot.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    struct Marks {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub(super) struct Marks {
         event: i64,
         attempt: i64,
         step: i64,
     }
 
     /// The rows of one run.
-    #[derive(Default)]
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
     struct RunRows {
         native: Vec<UsageLedgerEntry>,
         /// Judge sessions, each with the rowid of the attempt that holds the
@@ -324,6 +331,65 @@ mod usage_ledger {
     pub(super) struct Kept {
         marks: Option<Marks>,
         runs: HashMap<String, RunRows>,
+    }
+
+    const CACHE_VERSION: i64 = 1;
+
+    impl Kept {
+        pub(super) fn is_empty(&self) -> bool {
+            self.marks.is_none()
+        }
+
+        pub(super) fn marks(&self) -> Option<Marks> {
+            self.marks
+        }
+    }
+
+    pub(super) async fn load_cached(pool: &SqlitePool, kept: &mut Kept) {
+        let row = sqlx::query(
+            "SELECT event_mark, attempt_mark, step_mark, runs_json FROM usage_ledger_cache WHERE version = ?",
+        )
+        .bind(CACHE_VERSION)
+        .fetch_optional(pool)
+        .await;
+        let Ok(Some(row)) = row else {
+            return;
+        };
+        let runs_json: String = row.get(3);
+        let Ok(runs) = serde_json::from_str::<HashMap<String, RunRows>>(&runs_json) else {
+            return;
+        };
+        kept.marks = Some(Marks {
+            event: row.get(0),
+            attempt: row.get(1),
+            step: row.get(2),
+        });
+        kept.runs = runs;
+    }
+
+    pub(super) async fn save_cached(pool: &SqlitePool, kept: &Kept) {
+        let Some(marks) = kept.marks else {
+            return;
+        };
+        let Ok(runs_json) = serde_json::to_string(&kept.runs) else {
+            return;
+        };
+        let _ = sqlx::query(
+            "INSERT INTO usage_ledger_cache(version, event_mark, attempt_mark, step_mark, runs_json)
+             VALUES(?, ?, ?, ?, ?)
+             ON CONFLICT(version) DO UPDATE SET
+               event_mark = excluded.event_mark,
+               attempt_mark = excluded.attempt_mark,
+               step_mark = excluded.step_mark,
+               runs_json = excluded.runs_json",
+        )
+        .bind(CACHE_VERSION)
+        .bind(marks.event)
+        .bind(marks.attempt)
+        .bind(marks.step)
+        .bind(runs_json)
+        .execute(pool)
+        .await;
     }
 
     /// The ledger kept for the store in `root`. It lives here, by folder,
@@ -642,6 +708,21 @@ mod usage_ledger_tests {
         assert_eq!(stepped, whole_ledger(&store).await);
         // Nothing written since: the same rows again.
         assert_eq!(kept_ledger(&store).await, stepped);
+
+        // Simulating a fresh process start: hydrating a blank `Kept` from
+        // `usage_ledger_cache` reproduces `stepped` without a full rescan.
+        let mut restarted_kept = usage_ledger::Kept::default();
+        usage_ledger::load_cached(&store.pool, &mut restarted_kept).await;
+        assert!(!restarted_kept.is_empty());
+        let mut connection = store.pool.acquire().await.unwrap();
+        let from_cache = usage_ledger::read(&mut connection, &mut restarted_kept)
+            .await
+            .unwrap()
+            .iter()
+            .map(|e| serde_json::to_value(e).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(from_cache, stepped);
+        drop(connection);
         dir.close().await;
     }
 }

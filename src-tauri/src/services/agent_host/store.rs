@@ -14,6 +14,11 @@ use super::protocol::now_iso;
 
 pub(super) const SNIPPET_CHARS: usize = 200;
 
+const MAX_PAGE_TERMINAL_HEAD_BYTES: usize = 64 * 1024;
+const MAX_PAGE_TERMINAL_TAIL_BYTES: usize = 192 * 1024;
+const MAX_PAGE_TERMINAL_OUTPUT_BYTES: usize =
+    MAX_PAGE_TERMINAL_HEAD_BYTES + MAX_PAGE_TERMINAL_TAIL_BYTES;
+
 pub(super) fn message_snippet(text: &str) -> Option<String> {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
@@ -23,15 +28,188 @@ pub(super) fn message_snippet(text: &str) -> Option<String> {
     }
 }
 
+pub(super) fn parse_transcript_chunk(
+    event: &Value,
+) -> Option<(&'static str, Option<String>, Option<String>, String)> {
+    let update = event.get("update")?;
+    let role = match update.get("sessionUpdate").and_then(Value::as_str) {
+        Some("user_message_chunk") => "user",
+        Some("agent_message_chunk") => "assistant",
+        _ => return None,
+    };
+    let text = update
+        .get("content")
+        .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
+        .and_then(|content| content.get("text"))
+        .and_then(Value::as_str)?;
+    let meta = update.get("_meta").and_then(|meta| meta.get("distill"));
+    let own_id = match role {
+        "assistant" => meta.and_then(|meta| meta.get("assistantMessageId")),
+        _ => None,
+    };
+    let message_id = own_id
+        .or_else(|| meta.and_then(|meta| meta.get("messageId")))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let created = meta
+        .and_then(|meta| meta.get("created"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Some((role, message_id, created, text.to_string()))
+}
+
+/// Bound per-tool streamed terminal output inside one `history_page` snapshot so
+/// a command that printed tens of megabytes of stdout cannot produce a 35+ MB
+/// WebSocket/JSON.parse stall every time the chat is hydrated. Stored rows in
+/// `session_events` remain untouched.
+fn cap_page_terminal_outputs(mut rows: Vec<String>) -> Vec<String> {
+    let approx_terminal_bytes: usize = rows
+        .iter()
+        .filter(|row| row.contains("\"terminal_output"))
+        .map(String::len)
+        .sum();
+    if approx_terminal_bytes <= MAX_PAGE_TERMINAL_OUTPUT_BYTES {
+        return rows;
+    }
+
+    let mut by_call: std::collections::HashMap<String, (String, Vec<(usize, usize)>)> =
+        std::collections::HashMap::new();
+    for (idx, row) in rows.iter().enumerate() {
+        if !row.contains("\"terminal_output") {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(row) else {
+            continue;
+        };
+        let Some(update) = value.get("update").and_then(Value::as_object) else {
+            continue;
+        };
+        if update.get("sessionUpdate").and_then(Value::as_str) != Some("tool_call_update") {
+            continue;
+        }
+        if update
+            .keys()
+            .any(|key| !matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "_meta"))
+        {
+            continue;
+        }
+        let Some(call_id) = update.get("toolCallId").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(meta) = update.get("_meta").and_then(Value::as_object) else {
+            continue;
+        };
+        if meta.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "distill" | "terminal_output" | "terminal_output_delta"
+            )
+        }) {
+            continue;
+        }
+        let data_len = meta
+            .get("terminal_output_delta")
+            .or_else(|| meta.get("terminal_output"))
+            .and_then(|out| out.get("data"))
+            .and_then(Value::as_str)
+            .map(str::len);
+        let Some(data_len) = data_len else {
+            continue;
+        };
+        let session_id = value
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        by_call
+            .entry(call_id.to_string())
+            .or_insert_with(|| (session_id, Vec::new()))
+            .1
+            .push((idx, data_len));
+    }
+
+    let mut dropped_any = false;
+    for (call_id, (session_id, chunks)) in by_call {
+        let total_bytes: usize = chunks.iter().map(|(_, len)| *len).sum();
+        if total_bytes <= MAX_PAGE_TERMINAL_OUTPUT_BYTES || chunks.len() <= 2 {
+            continue;
+        }
+        let mut head_bytes = 0usize;
+        let mut head_count = 0usize;
+        for &(_, len) in &chunks {
+            head_bytes += len;
+            head_count += 1;
+            if head_bytes >= MAX_PAGE_TERMINAL_HEAD_BYTES {
+                break;
+            }
+        }
+        let mut tail_bytes = 0usize;
+        let mut tail_start = chunks.len();
+        while tail_start > head_count {
+            let len = chunks[tail_start - 1].1;
+            tail_bytes += len;
+            tail_start -= 1;
+            if tail_bytes >= MAX_PAGE_TERMINAL_TAIL_BYTES {
+                break;
+            }
+        }
+        if head_count >= tail_start {
+            continue;
+        }
+        let omitted_bytes: usize = chunks[head_count..tail_start]
+            .iter()
+            .map(|(_, len)| *len)
+            .sum();
+        let marker_idx = chunks[head_count].0;
+        rows[marker_idx] = serde_json::json!({
+            "sessionId": session_id,
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": call_id,
+                "_meta": {
+                    "terminal_output_delta": {
+                        "data": format!("\n… [{omitted_bytes} bytes of terminal output omitted in history preview] …\n"),
+                        "terminal_id": call_id,
+                    }
+                }
+            }
+        })
+        .to_string();
+        for &(drop_idx, _) in &chunks[head_count + 1..tail_start] {
+            rows[drop_idx].clear();
+            dropped_any = true;
+        }
+    }
+    if dropped_any {
+        rows.retain(|row| !row.is_empty());
+    }
+    rows
+}
+
 // Ownership can grow from one probe to thousands of rows between planner
 // maintenance runs. Its unique key must remain a lookup even with stale stats.
 /// One part of the visible session list, most recent activity first. The
 /// argument is `NULL` for chats that are not archived and `NOT NULL` for the
 /// archive.
+#[cfg(test)]
 macro_rules! session_list_sql {
     ($archived_at_is:literal) => {
         concat!(
             "SELECT s.*, o.policy_json AS execution_policy_json, o.owner_purpose AS execution_owner_purpose FROM sessions s INDEXED BY sessions_visible_activity LEFT JOIN session_execution_owners o INDEXED BY sqlite_autoindex_session_execution_owners_1 ON o.session_id = s.id WHERE s.hidden = 0 AND s.archived_at IS ",
+            $archived_at_is,
+            " ORDER BY s.updated_at DESC, s.created_at DESC LIMIT ? OFFSET ?"
+        )
+    };
+}
+
+/// Summary projection for [`SessionStore::list_session_page`]: omits
+/// `s.snapshot_json` (tens of megabytes of bridge config overflow pages across
+/// thousands of sessions) because `session/list` only exposes scalar columns
+/// plus the dedicated `session_execution_owners` binding.
+macro_rules! session_list_page_sql {
+    ($archived_at_is:literal) => {
+        concat!(
+            "SELECT s.id, s.harness, s.account_id, s.bridge_session_id, s.cwd, s.title, s.user_set_name, s.project_id, s.persona_id, s.model_id, s.reasoning_effort, s.fast_mode, s.legacy_model_id, s.hidden, s.created_at, s.updated_at, s.last_message_at, s.archived_at, s.message_count, s.last_snippet, NULL AS snapshot_json, o.policy_json AS execution_policy_json, o.owner_purpose AS execution_owner_purpose FROM sessions s INDEXED BY sessions_visible_activity LEFT JOIN session_execution_owners o INDEXED BY sqlite_autoindex_session_execution_owners_1 ON o.session_id = s.id WHERE s.hidden = 0 AND s.archived_at IS ",
             $archived_at_is,
             " ORDER BY s.updated_at DESC, s.created_at DESC LIMIT ? OFFSET ?"
         )
@@ -1349,8 +1527,8 @@ impl SessionStore {
                         let in_tok = read_obj_u64(usage, "inputTokens");
                         let out_tok = read_obj_u64(usage, "outputTokens");
                         let cw_tok = read_obj_u64(usage, "cacheWriteTokens");
-                        let cache_tok = read_obj_u64(usage, "cacheReadTokens")
-                            .saturating_add(cw_tok);
+                        let cache_tok =
+                            read_obj_u64(usage, "cacheReadTokens").saturating_add(cw_tok);
                         let raw_elapsed = read_obj_u64(usage, "elapsedMs");
                         let multi_call_xai = update
                             .pointer("/_meta/xaiTurnUsage/modelCalls")
@@ -1393,7 +1571,8 @@ impl SessionStore {
                                     cache_tokens = cache_tokens.saturating_add(cache_tok);
                                     cache_write_tokens = cache_write_tokens.saturating_add(cw_tok);
                                     turns = turns.saturating_add(1);
-                                    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&created_at)
+                                    if let Ok(dt) =
+                                        chrono::DateTime::parse_from_rfc3339(&created_at)
                                     {
                                         let ts = dt.timestamp_millis();
                                         last_event_at =
@@ -1500,7 +1679,7 @@ impl SessionStore {
         page_size: i64,
     ) -> Result<SessionListPage, String> {
         let mut sessions = self
-            .list_sessions(from.part, from.offset, page_size)
+            .list_sessions_for_page(from.part, from.offset, page_size)
             .await?;
         let mut next = SessionListPosition {
             part: from.part,
@@ -1508,7 +1687,7 @@ impl SessionStore {
         };
         if from.part == SessionListPart::Active && (sessions.len() as i64) < page_size {
             let archived = self
-                .list_sessions(
+                .list_sessions_for_page(
                     SessionListPart::Archived,
                     0,
                     page_size - sessions.len() as i64,
@@ -1527,9 +1706,29 @@ impl SessionStore {
         })
     }
 
+    async fn list_sessions_for_page(
+        &self,
+        part: SessionListPart,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<SessionRecord>, String> {
+        let sql = match part {
+            SessionListPart::Active => session_list_page_sql!("NULL"),
+            SessionListPart::Archived => session_list_page_sql!("NOT NULL"),
+        };
+        let rows = sqlx::query(sql)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| db_error("failed to list sessions", error))?;
+        rows.iter().map(Self::row_to_owned_session).collect()
+    }
+
     /// One part of the session list, ordered by most recent activity. Hidden
     /// sessions (private background work such as conductor probes) are
     /// excluded.
+    #[cfg(test)]
     async fn list_sessions(
         &self,
         part: SessionListPart,
@@ -2171,6 +2370,7 @@ impl SessionStore {
         Ok(ids)
     }
 
+    #[cfg(test)]
     pub async fn list_events(&self, session_id: &str) -> Result<Vec<Value>, String> {
         let rows = sqlx::query(
             "SELECT payload_json FROM session_events WHERE session_id = ? ORDER BY id ASC",
@@ -2182,6 +2382,197 @@ impl SessionStore {
         Ok(rows
             .iter()
             .filter_map(|row| serde_json::from_str(&row.get::<String, _>("payload_json")).ok())
+            .collect())
+    }
+
+    /// Stream only the events [`Inner::carryover_messages`] inspects (`user_message_chunk`,
+    /// `agent_message_chunk`, and `tool_call`), skipping heavy `tool_call_update`
+    /// and `agent_thought_chunk` payloads before JSON parsing.
+    pub async fn list_carryover_events(&self, session_id: &str) -> Result<Vec<Value>, String> {
+        let mut rows = sqlx::query(
+            "SELECT payload_json FROM session_events WHERE session_id = ? ORDER BY id ASC",
+        )
+        .bind(session_id)
+        .fetch(&self.pool);
+        let mut events = Vec::new();
+        while let Some(row) = rows
+            .try_next()
+            .await
+            .map_err(|error| db_error("failed to read session events", error))?
+        {
+            let payload: String = row.get("payload_json");
+            if !payload.contains("\"user_message_chunk\"")
+                && !payload.contains("\"agent_message_chunk\"")
+                && !payload.contains("\"tool_call\"")
+            {
+                continue;
+            }
+            if let Ok(value) = serde_json::from_str::<Value>(&payload) {
+                events.push(value);
+            }
+        }
+        Ok(events)
+    }
+
+    /// Stream text-bearing conversation messages for `"session/messages"` without
+    /// materializing or parsing tool output and thought rows. When `tail_limit`
+    /// is given (`flockctl session get --messages N`), scan backwards from the
+    /// newest row and stop as soon as `tail_limit` non-empty messages are complete.
+    pub async fn read_transcript_messages(
+        &self,
+        session_id: &str,
+        tail_limit: Option<usize>,
+    ) -> Result<Vec<Value>, String> {
+        if tail_limit == Some(0) {
+            return Ok(Vec::new());
+        }
+        if let Some(limit) = tail_limit {
+            return self
+                .read_recent_transcript_messages(session_id, limit)
+                .await;
+        }
+        let mut rows = sqlx::query(
+            "SELECT payload_json FROM session_events WHERE session_id = ? ORDER BY id ASC",
+        )
+        .bind(session_id)
+        .fetch(&self.pool);
+        let mut messages: Vec<(String, &'static str, Option<String>, String)> = Vec::new();
+        while let Some(row) = rows
+            .try_next()
+            .await
+            .map_err(|error| db_error("failed to read session events", error))?
+        {
+            let payload: String = row.get("payload_json");
+            if !payload.contains("\"user_message_chunk\"")
+                && !payload.contains("\"agent_message_chunk\"")
+            {
+                continue;
+            }
+            let Ok(event) = serde_json::from_str::<Value>(&payload) else {
+                continue;
+            };
+            let Some((role, message_id, created, text)) = parse_transcript_chunk(&event) else {
+                continue;
+            };
+            let resolved_id = message_id.unwrap_or_else(|| format!("{role}-{}", messages.len()));
+            match messages.last_mut() {
+                Some((id, last_role, _, body)) if *id == resolved_id && *last_role == role => {
+                    body.push_str(&text);
+                }
+                _ => messages.push((resolved_id, role, created, text)),
+            }
+        }
+        Ok(messages
+            .into_iter()
+            .map(|(id, role, created, text)| {
+                serde_json::json!({
+                    "id": id,
+                    "role": role,
+                    "created": created,
+                    "content": [{ "type": "text", "text": text }],
+                })
+            })
+            .collect())
+    }
+
+    async fn read_recent_transcript_messages(
+        &self,
+        session_id: &str,
+        limit: usize,
+    ) -> Result<Vec<Value>, String> {
+        struct ReverseRun {
+            key: Option<String>,
+            role: &'static str,
+            first_created: Option<String>,
+            chunks_rev: Vec<String>,
+        }
+        impl ReverseRun {
+            fn into_text(self) -> (Option<String>, &'static str, Option<String>, String) {
+                let total_len: usize = self.chunks_rev.iter().map(String::len).sum();
+                let mut text = String::with_capacity(total_len);
+                for chunk in self.chunks_rev.iter().rev() {
+                    text.push_str(chunk);
+                }
+                (self.key, self.role, self.first_created, text)
+            }
+        }
+
+        let mut rows = sqlx::query(
+            "SELECT payload_json FROM session_events WHERE session_id = ? ORDER BY id DESC",
+        )
+        .bind(session_id)
+        .fetch(&self.pool);
+        let mut finalized_rev: Vec<(Option<String>, &'static str, Option<String>, String)> =
+            Vec::new();
+        let mut non_empty_finalized = 0usize;
+        let mut open: Option<ReverseRun> = None;
+
+        while let Some(row) = rows
+            .try_next()
+            .await
+            .map_err(|error| db_error("failed to read session events", error))?
+        {
+            let payload: String = row.get("payload_json");
+            if !payload.contains("\"user_message_chunk\"")
+                && !payload.contains("\"agent_message_chunk\"")
+            {
+                continue;
+            }
+            let Ok(event) = serde_json::from_str::<Value>(&payload) else {
+                continue;
+            };
+            let Some((role, message_id, created, text)) = parse_transcript_chunk(&event) else {
+                continue;
+            };
+            let joins_open = match (&open, &message_id) {
+                (Some(current), Some(id)) => {
+                    current.role == role && current.key.as_deref() == Some(id.as_str())
+                }
+                _ => false,
+            };
+            if joins_open {
+                if let Some(current) = open.as_mut() {
+                    current.first_created = created;
+                    current.chunks_rev.push(text);
+                }
+                continue;
+            }
+            if let Some(finished) = open.take() {
+                let entry = finished.into_text();
+                if !entry.3.trim().is_empty() {
+                    non_empty_finalized += 1;
+                }
+                finalized_rev.push(entry);
+                if non_empty_finalized >= limit {
+                    break;
+                }
+            }
+            open = Some(ReverseRun {
+                key: message_id,
+                role,
+                first_created: created,
+                chunks_rev: vec![text],
+            });
+        }
+        drop(rows);
+        if non_empty_finalized < limit {
+            if let Some(finished) = open.take() {
+                finalized_rev.push(finished.into_text());
+            }
+        }
+        finalized_rev.reverse();
+        Ok(finalized_rev
+            .into_iter()
+            .enumerate()
+            .map(|(idx, (id, role, created, text))| {
+                let id = id.unwrap_or_else(|| format!("{role}-{idx}"));
+                serde_json::json!({
+                    "id": id,
+                    "role": role,
+                    "created": created,
+                    "content": [{ "type": "text", "text": text }],
+                })
+            })
             .collect())
     }
 
@@ -2829,8 +3220,7 @@ impl SessionStore {
         tx.commit()
             .await
             .map_err(|e| db_error("failed to finish history read", e))?;
-        let events = compactor
-            .finish()
+        let events = cap_page_terminal_outputs(compactor.finish())
             .into_iter()
             .filter_map(|row| serde_json::value::RawValue::from_string(row).ok())
             .collect();
@@ -6552,5 +6942,80 @@ mod tests {
         assert!(!stats(100, 200).vacuum_worthwhile());
         // Half of a small file is still not worth a rewrite.
         assert!(!stats(100_000_000, 50_000_000).vacuum_worthwhile());
+    }
+
+    #[tokio::test]
+    async fn read_transcript_messages_with_limit_reads_tail_and_skips_heavy_tool_rows() {
+        let (dir, store) = store_with_history().await;
+        let events = vec![
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"first "},"_meta":{"distill":{"messageId":"u1","created":"2026-12-14T01:00:00Z"}}}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"prompt"},"_meta":{"distill":{"messageId":"u1","created":"2026-12-14T01:00:01Z"}}}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","rawOutput":"x".repeat(90_000)}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"answer "},"_meta":{"distill":{"messageId":"u1","assistantMessageId":"a1","created":"2026-12-14T01:00:02Z"}}}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"one"},"_meta":{"distill":{"messageId":"u1","assistantMessageId":"a1","created":"2026-12-14T01:00:03Z"}}}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"second"},"_meta":{"distill":{"messageId":"u2","created":"2026-12-14T01:01:00Z"}}}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"two-a"},"_meta":{"distill":{"messageId":"u2","assistantMessageId":"a2","created":"2026-12-14T01:01:01Z"}}}}),
+            serde_json::json!({"sessionId":"tail","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"-b"},"_meta":{"distill":{"messageId":"u2","assistantMessageId":"a2","created":"2026-12-14T01:01:02Z"}}}}),
+        ];
+        store.append_events("tail", &events).await.unwrap();
+
+        let full = store.read_transcript_messages("tail", None).await.unwrap();
+        assert_eq!(full.len(), 4);
+        assert_eq!(full[0]["content"][0]["text"], "first prompt");
+        assert_eq!(full[0]["created"], "2026-12-14T01:00:00Z");
+        assert_eq!(full[1]["content"][0]["text"], "answer one");
+        assert_eq!(full[1]["created"], "2026-12-14T01:00:02Z");
+        assert_eq!(full[3]["content"][0]["text"], "two-a-b");
+        assert_eq!(full[3]["created"], "2026-12-14T01:01:01Z");
+
+        let tail_two = store
+            .read_transcript_messages("tail", Some(2))
+            .await
+            .unwrap();
+        assert_eq!(tail_two, full[2..].to_vec());
+        dir.close().await;
+    }
+
+    #[tokio::test]
+    async fn history_page_caps_megabyte_streamed_terminal_outputs_without_altering_stored_events() {
+        let (dir, store) = store_with_history().await;
+        let mut events = vec![
+            serde_json::json!({"sessionId":"flood","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"run"},"_meta":{"distill":{"messageId":"u1"}}}}),
+            serde_json::json!({"sessionId":"flood","update":{"sessionUpdate":"tool_call","toolCallId":"cmd","title":"Run"}}),
+        ];
+        for i in 0..8 {
+            let chunk = format!("chunk-{i}:{}\n", "z".repeat(70_000));
+            events.push(serde_json::json!({
+                "sessionId": "flood",
+                "update": {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": "cmd",
+                    "_meta": { "terminal_output_delta": { "data": chunk, "terminal_id": "cmd" } }
+                }
+            }));
+        }
+        store.append_events("flood", &events).await.unwrap();
+
+        let page = store.history_page("flood", None).await.unwrap();
+        let page_bytes: usize = page.events.iter().map(|raw| raw.get().len()).sum();
+        assert!(page_bytes < 420_000, "unexpected page_bytes={page_bytes}");
+        let combined: String = page
+            .events
+            .iter()
+            .filter_map(|raw| {
+                let val: Value = serde_json::from_str(raw.get()).ok()?;
+                val.pointer("/update/_meta/terminal_output_delta/data")?
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .collect();
+        assert!(combined.contains("chunk-0:"));
+        assert!(combined.contains("omitted in history preview"));
+        assert!(combined.contains("chunk-7:"));
+        assert_eq!(
+            store.list_events("flood").await.unwrap().len(),
+            events.len()
+        );
+        dir.close().await;
     }
 }
