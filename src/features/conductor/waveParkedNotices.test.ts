@@ -63,4 +63,13 @@ it("restates a parked wave's persisted closure once, after its transcript is loa
   expect(notices("loaded-conductor")).toHaveLength(1);
   // A conductor whose history is not loaded yet gets nothing ahead of it.
   expect(notices("unloaded-conductor")).toHaveLength(0);
+
+  // If the transcript cache evicts the parked conductor and the operator opens
+  // it again later, the notice is restored onto the reloaded history.
+  useChatStore.getState().cleanupSession("loaded-conductor");
+  useChatStore.setState({
+    messagesBySession: { "loaded-conductor": [conversation] },
+  });
+  restoreParkedWaveNotices(state, () => {});
+  expect(notices("loaded-conductor")).toHaveLength(1);
 });

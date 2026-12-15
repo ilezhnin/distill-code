@@ -89,6 +89,27 @@ export function spendForNode(
   return spend;
 }
 
+const workingBudgetedByNodes = new WeakMap<
+  Record<string, SessionNode>,
+  readonly SessionNode[]
+>();
+
+function workingBudgetedNodes(
+  nodesById: Record<string, SessionNode>,
+): readonly SessionNode[] {
+  const cached = workingBudgetedByNodes.get(nodesById);
+  if (cached) return cached;
+  const result: SessionNode[] = [];
+  for (const key in nodesById) {
+    const node = nodesById[key];
+    if (!node || node.sessionId !== key) continue;
+    if (!node.budget || !isWorkingStatus(node.status)) continue;
+    result.push(node);
+  }
+  workingBudgetedByNodes.set(nodesById, result);
+  return result;
+}
+
 /**
  * Every working agent that has passed one of its own ceilings.
  *
@@ -104,10 +125,11 @@ export function breachedBudgets(
     | undefined,
   now: number,
 ): BudgetBreach[] {
+  const candidates = workingBudgetedNodes(nodesById);
+  if (candidates.length === 0) return [];
   const breaches: BudgetBreach[] = [];
-  for (const key in nodesById) {
-    const node = nodesById[key];
-    if (!node || node.sessionId !== key) continue;
+  for (const node of candidates) {
+    // Re-check in case a caller mutated a plain object in tests.
     if (!node.budget || !isWorkingStatus(node.status)) continue;
     const breach = firstBreachedLimit(
       node.budget,

@@ -27,6 +27,7 @@ import { sameSessionExecutionTarget } from "@/features/chat/lib/sessionExecution
 import { sameSessionRunSettings } from "@/features/chat/lib/sessionRunSettings";
 import {
   closeUnstartedWaveExecutor,
+  hasPendingWaveOutcomeRetries,
   prepareWaveExecutor,
   waveExecutorAvailable,
   syncWaveExecutorOutcomes,
@@ -44,7 +45,10 @@ import { sessionBackgroundWorkLive } from "./backgroundWork";
 import { attachedFoldersOf } from "./conductorFolders";
 import { skipConductorNoticeRelay } from "./conductorNoticeRelay";
 import { useChatStore } from "@/features/chat/stores/chatStore";
-import { createSystemNotificationMessage } from "@/shared/types/messages";
+import {
+  createSystemNotificationMessage,
+  type Message,
+} from "@/shared/types/messages";
 
 import {
   hasConductorGraphHydrationFailed,
@@ -212,6 +216,90 @@ const warnedModelPins = new BoundedSet(2_000);
  * engine would re-read every message of every conductor transcript per token.
  */
 const scannedWithoutPlan = new BoundedSet(MAX_REMEMBERED_PLAN_MESSAGES);
+
+interface IndexedWaveGraph {
+  conductors: readonly SessionNode[];
+  knownConductors: ReadonlySet<string>;
+  byWaveId: ReadonlyMap<string, readonly SessionNode[]>;
+  terminalWaveNodes: readonly SessionNode[];
+}
+
+const waveGraphIndexCache = new WeakMap<
+  Record<string, SessionNode>,
+  IndexedWaveGraph
+>();
+
+function indexWaveGraphNodes(
+  nodesById: Record<string, SessionNode>,
+): IndexedWaveGraph {
+  const cached = waveGraphIndexCache.get(nodesById);
+  if (cached) return cached;
+  const conductors: SessionNode[] = [];
+  const knownConductors = new Set<string>();
+  const byWaveId = new Map<string, SessionNode[]>();
+  const terminalWaveNodes: SessionNode[] = [];
+  for (const node of Object.values(nodesById)) {
+    if (node.role === "conductor" && !isBenchmarkSession(node.sessionId)) {
+      conductors.push(node);
+      knownConductors.add(node.sessionId);
+    }
+    if (node.waveId) {
+      const bucket = byWaveId.get(node.waveId);
+      if (bucket) bucket.push(node);
+      else byWaveId.set(node.waveId, [node]);
+    }
+    if (
+      node.managedBy === "wave" &&
+      node.waveId &&
+      node.stepIndex !== undefined &&
+      node.runId &&
+      (node.status === "completed" ||
+        node.status === "failed" ||
+        node.status === "cancelled" ||
+        node.status === "stopped")
+    ) {
+      terminalWaveNodes.push(node);
+    }
+  }
+  const indexed: IndexedWaveGraph = {
+    conductors,
+    knownConductors,
+    byWaveId,
+    terminalWaveNodes,
+  };
+  waveGraphIndexCache.set(nodesById, indexed);
+  return indexed;
+}
+
+function nodesForWave(
+  wave: WaveState,
+  graphIndex: IndexedWaveGraph,
+  nodesById: Record<string, SessionNode>,
+): readonly SessionNode[] {
+  const byWave = graphIndex.byWaveId.get(wave.waveId) ?? [];
+  let extra: SessionNode[] | null = null;
+  for (const step of wave.steps) {
+    if (!step.sessionId) continue;
+    const direct = nodesById[step.sessionId];
+    if (direct && direct.waveId !== wave.waveId) {
+      extra ??= [...byWave];
+      if (!extra.includes(direct)) extra.push(direct);
+    }
+  }
+  return extra ?? byWave;
+}
+
+let cleanPlanTranscripts = new WeakMap<
+  readonly Message[],
+  {
+    held: boolean;
+    length: number;
+    last: Message | undefined;
+    lastStatus: unknown;
+  }
+>();
+let lastOutcomeSyncNodes: Record<string, SessionNode> | null = null;
+let lastOutcomeSyncWaves: WaveEngineState["waves"] | null = null;
 
 /** Re-entrancy guard: spawning writes stores, which call this again. */
 let ticking = false;
@@ -736,11 +824,32 @@ function promoteQueuedWaves(state: WaveEngineState): WaveEngineState {
 function admitCandidates(state: WaveEngineState): WaveEngineState {
   const graph = useConductorGraphStore.getState();
   const chat = useChatStore.getState();
-  const conductors = conductorNodes(Object.values(graph.nodesById));
+  const { conductors } = indexWaveGraphNodes(graph.nodesById);
   if (conductors.length === 0) return state;
 
+  const conductorIdsToScan: string[] = [];
+  for (const node of conductors) {
+    const messages = chat.messagesBySession[node.sessionId];
+    if (!messages?.length) continue;
+    const held = isConductorHeld(state, node.sessionId);
+    const last = messages[messages.length - 1];
+    const lastStatus = last?.metadata?.completionStatus;
+    const clean = cleanPlanTranscripts.get(messages);
+    if (
+      clean &&
+      clean.held === held &&
+      clean.length === messages.length &&
+      clean.last === last &&
+      clean.lastStatus === lastStatus
+    ) {
+      continue;
+    }
+    conductorIdsToScan.push(node.sessionId);
+  }
+  if (conductorIdsToScan.length === 0) return state;
+
   const candidates = detectWavePlanCandidates({
-    conductorSessionIds: conductors.map((node) => node.sessionId),
+    conductorSessionIds: conductorIdsToScan,
     messagesBySession: chat.messagesBySession,
     isProcessed: (planMessageId, context) =>
       scannedWithoutPlan.has(planMessageId) ||
@@ -780,6 +889,22 @@ function admitCandidates(state: WaveEngineState): WaveEngineState {
         held: isConductorHeld(state, context.conductorSessionId),
       }),
   });
+
+  const candidateConductors = new Set(
+    candidates.map((candidate) => candidate.conductorSessionId),
+  );
+  for (const conductorSessionId of conductorIdsToScan) {
+    if (candidateConductors.has(conductorSessionId)) continue;
+    const messages = chat.messagesBySession[conductorSessionId];
+    if (!messages?.length) continue;
+    const last = messages[messages.length - 1];
+    cleanPlanTranscripts.set(messages, {
+      held: isConductorHeld(state, conductorSessionId),
+      length: messages.length,
+      last,
+      lastStatus: last?.metadata?.completionStatus,
+    });
+  }
 
   let next = state;
   for (const candidate of candidates) {
@@ -1621,7 +1746,7 @@ function advanceWaves(state: WaveEngineState): {
   blockedNotes: PendingBlockedNote[];
 } {
   const graph = useConductorGraphStore.getState();
-  const nodes = Object.values(graph.nodesById);
+  const graphIndex = indexWaveGraphNodes(graph.nodesById);
   // Nothing is dispatched — neither a step left `spawning` by the previous
   // process nor a step whose turn has come — until the inputs routing reads
   // have loaded once, or the wait for them has run out. The steps keep their
@@ -1636,9 +1761,7 @@ function advanceWaves(state: WaveEngineState): {
   // there. And a wave is only pruned on its second consecutive orphaned tick,
   // which rides out the conductor draft-id remap racing a tick.
   let next = state;
-  const knownConductors = new Set(
-    conductorNodes(nodes).map((node) => node.sessionId),
-  );
+  const { knownConductors } = graphIndex;
   if (knownConductors.size > 0) {
     const orphaned = state.waves.filter(
       (wave) => !knownConductors.has(wave.conductorSessionId),
@@ -1667,6 +1790,7 @@ function advanceWaves(state: WaveEngineState): {
     // Only a running wave schedules work. Everything past `running` belongs to
     // the digest/verdict pass, which must never see a new spawn appear under it.
     if (wave.phase !== "running") continue;
+    const nodes = nodesForWave(wave, graphIndex, graph.nodesById);
     const inFlight = new Set<number>();
     for (const step of wave.steps) {
       if (inFlightSpawns.has(spawnKey(wave.waveId, step.stepIndex))) {
@@ -2107,30 +2231,53 @@ export function runWaveEngineTick(): void {
     startGoalDispatch(dispatch, runWaveEngineTick);
   }
   const engineState = getWaveEngineState();
-  syncWaveExecutorOutcomes(
-    Object.values(useConductorGraphStore.getState().nodesById).filter(
+  const currentNodesById = useConductorGraphStore.getState().nodesById;
+  if (
+    inFlightSpawns.size > 0 ||
+    hasPendingWaveOutcomeRetries() ||
+    lastOutcomeSyncNodes !== currentNodesById ||
+    lastOutcomeSyncWaves !== engineState.waves
+  ) {
+    if (inFlightSpawns.size === 0) {
+      lastOutcomeSyncNodes = currentNodesById;
+      lastOutcomeSyncWaves = engineState.waves;
+    } else {
+      lastOutcomeSyncNodes = null;
+      lastOutcomeSyncWaves = null;
+    }
+    const wavesById = new Map(
+      engineState.waves.map((wave) => [wave.waveId, wave]),
+    );
+    const terminalNodes = indexWaveGraphNodes(
+      currentNodesById,
+    ).terminalWaveNodes.filter(
       (node) =>
         !node.waveId ||
         node.stepIndex === undefined ||
         !inFlightSpawns.has(spawnKey(node.waveId, node.stepIndex)),
-    ),
-    (node, error) => {
-      if (node.parentSessionId)
-        appendConductorNotice(
-          node.parentSessionId,
-          waveExecutorReconciliationFailureText(benchmarkErrorMessage(error)),
-          false,
-        );
-    },
-    (node) =>
-      engineState.waves
-        .find((wave) => wave.waveId === node.waveId)
-        ?.steps.find(
-          (step) =>
-            step.stepIndex === node.stepIndex &&
-            step.sessionId === node.sessionId,
-        )?.executorKey,
-  );
+    );
+    syncWaveExecutorOutcomes(
+      terminalNodes,
+      (node, error) => {
+        if (node.parentSessionId)
+          appendConductorNotice(
+            node.parentSessionId,
+            waveExecutorReconciliationFailureText(benchmarkErrorMessage(error)),
+            false,
+          );
+      },
+      (node) =>
+        node.waveId
+          ? wavesById
+              .get(node.waveId)
+              ?.steps.find(
+                (step) =>
+                  step.stepIndex === node.stepIndex &&
+                  step.sessionId === node.sessionId,
+              )?.executorKey
+          : undefined,
+    );
+  }
   reportPersistFailureOnce();
 }
 
@@ -2211,6 +2358,9 @@ export function resetWaveRunnerForTests(): void {
   inFlightPlans.clear();
   inFlightSpawns.clear();
   scannedWithoutPlan.clear();
+  cleanPlanTranscripts = new WeakMap();
+  lastOutcomeSyncNodes = null;
+  lastOutcomeSyncWaves = null;
   resetRoadmapSyncForTests();
   ticking = false;
   awaitingWaveHydration = false;

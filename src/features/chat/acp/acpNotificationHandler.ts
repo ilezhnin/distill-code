@@ -140,6 +140,36 @@ const replayPerf = new Map<string, ReplayPerf>();
 const loadingLiveUpdates = new Map<string, SessionNotification[]>();
 const historyBoundaries = new Map<string, number>();
 
+const REPLAY_YIELD_CHECK_INTERVAL = 64;
+const REPLAY_YIELD_BUDGET_MS = 12;
+
+function shouldYieldReplaySlice(
+  sliceStartedAt: number,
+  processedCount: number,
+): boolean {
+  if (processedCount % REPLAY_YIELD_CHECK_INTERVAL !== 0) return false;
+  // Fake timers replace global setTimeout with a manual clock; never suspend on
+  // an unscheduled real-time yield when tests own the clock.
+  if ("clock" in globalThis.setTimeout) return false;
+  return performance.now() - sliceStartedAt >= REPLAY_YIELD_BUDGET_MS;
+}
+
+function yieldReplayToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+function abortStaleHistorySnapshot(sessionId: string): false {
+  if (!loadingLiveUpdates.has(sessionId)) {
+    clearReplayBuffer(sessionId);
+    clearReplaySessionTracking(sessionId);
+    clearReplayAssistantTracking(sessionId);
+    clearSkillReplayChips(sessionId);
+  }
+  return false;
+}
+
 export function beginHistorySnapshot(sessionId: string): void {
   loadingLiveUpdates.set(sessionId, []);
 }
@@ -156,22 +186,40 @@ export async function acceptHistorySnapshot(
   clearSkillReplayChips(sessionId);
   ensureReplayBuffer(sessionId);
   const started = performance.now();
+  let sliceStartedAt = started;
+  let processed = 0;
   for (const event of page.events) {
-    if (loadingLiveUpdates.get(sessionId) !== live) return false;
+    if (loadingLiveUpdates.get(sessionId) !== live)
+      return abortStaleHistorySnapshot(sessionId);
     await handleReplay(sessionId, event.update);
     reconcileToolCompletion(sessionId, event.update);
     settleAutonomousReply(sessionId, event.update);
+    processed += 1;
+    if (shouldYieldReplaySlice(sliceStartedAt, processed)) {
+      await yieldReplayToEventLoop();
+      if (loadingLiveUpdates.get(sessionId) !== live)
+        return abortStaleHistorySnapshot(sessionId);
+      sliceStartedAt = performance.now();
+    }
   }
   // Notifications are published only after commit. Rows at or below the
   // snapshot's boundary have already been replayed, even if delivered later.
   for (let index = 0; index < live.length; index++) {
-    if (loadingLiveUpdates.get(sessionId) !== live) return false;
+    if (loadingLiveUpdates.get(sessionId) !== live)
+      return abortStaleHistorySnapshot(sessionId);
     const update = live[index].update;
     const meta = update._meta?.distill;
     const id = isRecord(meta) ? meta.eventId : undefined;
     if (typeof id === "number" && id <= page.highWaterEventId) continue;
     await handleReplay(sessionId, update);
     settleAutonomousReply(sessionId, update);
+    processed += 1;
+    if (shouldYieldReplaySlice(sliceStartedAt, processed)) {
+      await yieldReplayToEventLoop();
+      if (loadingLiveUpdates.get(sessionId) !== live)
+        return abortStaleHistorySnapshot(sessionId);
+      sliceStartedAt = performance.now();
+    }
   }
   loadingLiveUpdates.delete(sessionId);
   historyBoundaries.set(sessionId, page.highWaterEventId);
@@ -188,8 +236,12 @@ export async function failHistorySnapshot(sessionId: string): Promise<void> {
   loadingLiveUpdates.delete(sessionId);
   for (const event of live) {
     await handleLive(sessionId, event.update);
-    settleAutonomousReply(sessionId, event.update);
+    settleAutonomousReply(sessionId, updateOf(event));
   }
+}
+
+function updateOf(notification: SessionNotification): SessionUpdate {
+  return notification.update;
 }
 
 /** Older pages use an isolated replay buffer and never publish old session state. */
@@ -199,6 +251,8 @@ export async function parseHistoryPage(
   cursor: number,
 ): Promise<Message[]> {
   const bufferId = `${sessionId}:history:${cursor}`;
+  let sliceStartedAt = performance.now();
+  let processed = 0;
   try {
     for (const event of events) {
       if (
@@ -210,6 +264,11 @@ export async function parseHistoryPage(
       )
         continue;
       await handleReplay(bufferId, event.update, sessionId);
+      processed += 1;
+      if (shouldYieldReplaySlice(sliceStartedAt, processed)) {
+        await yieldReplayToEventLoop();
+        sliceStartedAt = performance.now();
+      }
     }
     completeReplayAssistantMessage(bufferId);
     return getReplayBuffer(bufferId) ?? [];
@@ -230,6 +289,48 @@ const pendingReplayAgentBoundaryCandidates = new Map<
 >();
 const replayAssistantMessageIds = new Map<string, string>();
 const replayAgentBoundaryActive = new Set<string>();
+interface ReplayToolLocation {
+  msg: Message;
+  index: number;
+}
+const replayToolLocations = new Map<string, Map<string, ReplayToolLocation>>();
+
+function rememberReplayToolLocation(
+  sessionId: string,
+  toolCallId: string,
+  msg: Message,
+  index: number,
+): void {
+  let byTool = replayToolLocations.get(sessionId);
+  if (!byTool) {
+    byTool = new Map();
+    replayToolLocations.set(sessionId, byTool);
+  }
+  byTool.set(toolCallId, { msg, index });
+}
+
+function findReplayToolLocation(
+  sessionId: string,
+  toolCallId: string,
+): ReplayToolLocation | undefined {
+  const cached = replayToolLocations.get(sessionId)?.get(toolCallId);
+  const cachedBlock = cached?.msg.content[cached.index];
+  if (
+    cached &&
+    cachedBlock?.type === "toolRequest" &&
+    cachedBlock.id === toolCallId
+  ) {
+    return cached;
+  }
+  const msg = findReplayMessageWithToolCall(sessionId, toolCallId);
+  if (!msg) return undefined;
+  const index = msg.content.findIndex(
+    (c) => c.type === "toolRequest" && c.id === toolCallId,
+  );
+  if (index < 0) return undefined;
+  rememberReplayToolLocation(sessionId, toolCallId, msg, index);
+  return { msg, index };
+}
 
 /** The replay bookkeeping above, for one session. */
 function clearReplaySessionTracking(sessionId: string): void {
@@ -237,6 +338,7 @@ function clearReplaySessionTracking(sessionId: string): void {
   pendingReplayAgentBoundaryCandidates.delete(sessionId);
   replayAssistantMessageIds.delete(sessionId);
   replayAgentBoundaryActive.delete(sessionId);
+  replayToolLocations.delete(sessionId);
 }
 
 /**
@@ -956,6 +1058,7 @@ async function handleReplay(
           replayArguments,
           getReplayBuffer(sessionId) ?? [],
         );
+      const terminalData = getTerminalOutputData(update);
       msg.content.push({
         type: "toolRequest",
         id: update.toolCallId,
@@ -965,10 +1068,16 @@ async function handleReplay(
         status: "in_progress",
         ...toolCallUpdatePatch(update),
         startedAt: created ?? Date.now(),
+        ...(terminalData ? { terminalOutput: terminalData } : {}),
         ...(chainSummary ? { chainSummary } : {}),
         ...(replaySubagentContext ?? {}),
       });
-      msg.content = appendTerminalOutput(msg, update).content;
+      rememberReplayToolLocation(
+        sessionId,
+        update.toolCallId,
+        msg,
+        msg.content.length - 1,
+      );
       break;
     }
 
@@ -986,79 +1095,77 @@ async function handleReplay(
         trackedMessageId && trackedMessageId !== replayMessageId
           ? getBufferedMessage(sessionId, trackedMessageId)
           : undefined;
-      const existingMsg = findReplayMessageWithToolCall(
-        sessionId,
-        update.toolCallId,
-      );
+      const toolLocation = findReplayToolLocation(sessionId, update.toolCallId);
+      const existingMsg = toolLocation?.msg;
       const msg = existingMsg ?? replayMsg ?? trackedMsg;
       if (msg) {
-        msg.content = appendTerminalOutput(msg, update).content;
+        const tcIndex =
+          toolLocation?.msg === msg
+            ? toolLocation.index
+            : msg.content.findIndex(
+                (c) => c.type === "toolRequest" && c.id === update.toolCallId,
+              );
+        let tc =
+          tcIndex >= 0
+            ? (msg.content[tcIndex] as ToolRequestContent)
+            : undefined;
+        const terminalData = getTerminalOutputData(update);
+        if (terminalData && tc) {
+          tc.terminalOutput = `${tc.terminalOutput ?? ""}${terminalData}`;
+        }
         if (update.status !== "completed" && update.status !== "failed") {
           const reported = extractToolResultText(update);
-          if (reported)
-            msg.content = setStreamedToolOutputOnMessage(
-              msg,
-              update.toolCallId,
-              reported,
-            ).content;
+          if (reported && tc && tc.terminalOutput !== reported) {
+            tc.terminalOutput = reported;
+          }
         }
         if (created !== undefined && !existingMsg && msg === replayMsg) {
           msg.created = created;
         }
         const patch = toolCallUpdatePatch(update);
         if (
-          update.title ||
-          Object.keys(identity).length > 0 ||
-          Object.keys(patch).length > 0 ||
-          chainSummary
+          tc &&
+          (update.title ||
+            Object.keys(identity).length > 0 ||
+            Object.keys(patch).length > 0 ||
+            chainSummary)
         ) {
-          const tc = msg.content.find(
-            (c) => c.type === "toolRequest" && c.id === update.toolCallId,
-          );
-          if (tc && tc.type === "toolRequest") {
-            Object.assign(tc as ToolRequestContent, {
-              ...(update.title ? { name: update.title } : {}),
-              ...identity,
-              ...toolCallUpdatePatchFor(update, tc),
-              ...(chainSummary ? { chainSummary } : {}),
-            });
-            // The wire tool name can arrive after the initial tool_call
-            // (identity patched in by a later update); resolve the subagent
-            // label now that we know what the tool is.
-            if (
-              identity.toolName &&
-              (tc.subagentAgentName === undefined ||
-                tc.subagentTaskLabel === undefined)
-            ) {
-              const lateContext =
-                getSubagentToolCallContext(tc.toolName, tc.arguments) ??
-                resolveSubagentContext(
-                  tc.toolName,
-                  tc.arguments,
-                  getReplayBuffer(sessionId) ?? [],
-                );
-              if (lateContext) Object.assign(tc, lateContext);
-            }
+          Object.assign(tc, {
+            ...(update.title ? { name: update.title } : {}),
+            ...identity,
+            ...toolCallUpdatePatchFor(update, tc),
+            ...(chainSummary ? { chainSummary } : {}),
+          });
+          // The wire tool name can arrive after the initial tool_call
+          // (identity patched in by a later update); resolve the subagent
+          // label now that we know what the tool is.
+          if (
+            identity.toolName &&
+            (tc.subagentAgentName === undefined ||
+              tc.subagentTaskLabel === undefined)
+          ) {
+            const lateContext =
+              getSubagentToolCallContext(tc.toolName, tc.arguments) ??
+              resolveSubagentContext(
+                tc.toolName,
+                tc.arguments,
+                getReplayBuffer(sessionId) ?? [],
+              );
+            if (lateContext) Object.assign(tc, lateContext);
           }
         }
         if (update.status === "completed" || update.status === "failed") {
-          const tc = msg.content.find(
-            (c) => c.type === "toolRequest" && c.id === update.toolCallId,
-          );
-          if (tc && tc.type === "toolRequest") {
-            const idx = msg.content.indexOf(tc);
-            if (idx >= 0) {
-              msg.content[idx] = {
-                ...tc,
-                ...identity,
-                ...toolCallUpdatePatchFor(update, tc),
-                status: update.status,
-              } as ToolRequestContent;
-            }
+          if (tc && tcIndex >= 0) {
+            tc = {
+              ...tc,
+              ...identity,
+              ...toolCallUpdatePatchFor(update, tc),
+              status: update.status,
+            };
+            msg.content[tcIndex] = tc;
           }
           const resultText =
-            extractToolResultText(update) ||
-            (tc?.type === "toolRequest" ? (tc.terminalOutput ?? "") : "");
+            extractToolResultText(update) || (tc?.terminalOutput ?? "");
           msg.content.push({
             type: "toolResponse",
             ...(isRecord(update._meta?.distill) &&
@@ -1071,7 +1178,7 @@ async function handleReplay(
                 }
               : {}),
             id: update.toolCallId,
-            name: (tc as ToolRequestContent)?.name ?? "",
+            name: tc?.name ?? "",
             result: resultText,
             structuredContent: extractToolStructuredContent(update),
             isError: update.status === "failed",
@@ -1254,38 +1361,29 @@ async function handleLive(
         break;
       }
       // Completion and structural changes must observe all preceding output.
+      // Coalesce terminal output, metadata patches, status flip and toolResponse
+      // into a single store mutation so Zustand subscribers run once per update.
       flushBufferedStreamingUpdatesForSession(sessionId);
-      if (terminalData)
-        store.updateMessage(sessionId, messageId, (msg) =>
-          appendTerminalOutput(msg, update),
-        );
-      // What the tool has printed so far, on an update that is not its
-      // completion: the whole output each time, kept on the request. Without
-      // it a long command showed only its seconds until it ended.
-      if (update.status !== "completed" && update.status !== "failed") {
-        const reported = extractToolResultText(update);
-        if (reported)
-          store.updateMessage(sessionId, messageId, (msg) =>
-            setStreamedToolOutputOnMessage(msg, update.toolCallId, reported),
-          );
-      }
-
-      if (
+      const isTerminalStatus =
+        update.status === "completed" || update.status === "failed";
+      const streamedOutput = !isTerminalStatus
+        ? extractToolResultText(update)
+        : "";
+      const hasMetadataPatch = Boolean(
         update.title ||
-        Object.keys(identity).length > 0 ||
-        Object.keys(patch).length > 0 ||
-        chainSummary
-      ) {
-        // The wire tool name can arrive after the initial tool_call
-        // (identity patched in by a later update); resolve the subagent
-        // label now that we know what the tool is.
-        const storedArguments = identity.toolName
+          Object.keys(identity).length > 0 ||
+          Object.keys(patch).length > 0 ||
+          chainSummary,
+      );
+      const storedArguments =
+        hasMetadataPatch && identity.toolName
           ? (patch.arguments ??
             findLiveToolRequest(sessionId, messageId, update.toolCallId)
               ?.arguments ??
             {})
           : {};
-        const lateSubagentContext = identity.toolName
+      const lateSubagentContext =
+        hasMetadataPatch && identity.toolName
           ? (getSubagentToolCallContext(identity.toolName, storedArguments) ??
             resolveSubagentContext(
               identity.toolName,
@@ -1293,66 +1391,86 @@ async function handleLive(
               useChatStore.getState().messagesBySession[sessionId] ?? [],
             ))
           : undefined;
-        store.updateMessage(sessionId, messageId, (msg) => ({
-          ...msg,
-          content: msg.content.map((c) =>
-            c.type === "toolRequest" && c.id === update.toolCallId
-              ? {
-                  ...c,
-                  ...(update.title ? { name: update.title } : {}),
-                  ...identity,
-                  ...toolCallUpdatePatchFor(update, c),
-                  ...(chainSummary ? { chainSummary } : {}),
-                  ...(lateSubagentContext ?? {}),
-                }
-              : c,
-          ),
-        }));
-      }
+      const terminalResultText = isTerminalStatus
+        ? extractToolResultText(update)
+        : "";
+      const terminalStructuredContent = isTerminalStatus
+        ? extractToolStructuredContent(update)
+        : undefined;
 
-      if (update.status === "completed" || update.status === "failed") {
-        const { status: resolvedStatus } = update;
-        const ownerMessage = useChatStore
-          .getState()
-          .messagesBySession[sessionId]?.find((m) => m.id === messageId);
-        // Look up the request that this update belongs to by exact id —
-        // sibling tools can complete out of order, so the latest unpaired
-        // request isn't necessarily the one we're updating. Mirrors the
-        // replay branch above.
-        const toolRequest =
-          ownerMessage?.content.find(
-            (block): block is ToolRequestContent =>
-              block.type === "toolRequest" && block.id === update.toolCallId,
-          ) ?? null;
-
-        store.updateMessage(sessionId, messageId, (msg) => ({
-          ...msg,
-          content: msg.content.map((block) =>
-            block.type === "toolRequest" && block.id === update.toolCallId
-              ? {
+      if (
+        terminalData ||
+        streamedOutput ||
+        hasMetadataPatch ||
+        isTerminalStatus
+      ) {
+        store.updateMessage(sessionId, messageId, (msg) => {
+          let nextMsg = terminalData ? appendTerminalOutput(msg, update) : msg;
+          if (!isTerminalStatus && streamedOutput) {
+            nextMsg = setStreamedToolOutputOnMessage(
+              nextMsg,
+              update.toolCallId,
+              streamedOutput,
+            );
+          }
+          if (hasMetadataPatch) {
+            nextMsg = {
+              ...nextMsg,
+              content: nextMsg.content.map((c) =>
+                c.type === "toolRequest" && c.id === update.toolCallId
+                  ? {
+                      ...c,
+                      ...(update.title ? { name: update.title } : {}),
+                      ...identity,
+                      ...toolCallUpdatePatchFor(update, c),
+                      ...(chainSummary ? { chainSummary } : {}),
+                      ...(lateSubagentContext ?? {}),
+                    }
+                  : c,
+              ),
+            };
+          }
+          if (isTerminalStatus) {
+            const resolvedStatus = update.status as "completed" | "failed";
+            // Look up the request by exact id: sibling tools can complete out
+            // of order, so the latest unpaired request is not necessarily ours.
+            let matchedRequest: ToolRequestContent | null = null;
+            const updatedContent = nextMsg.content.map((block) => {
+              if (
+                block.type === "toolRequest" &&
+                block.id === update.toolCallId
+              ) {
+                const updatedBlock: ToolRequestContent = {
                   ...block,
                   ...identity,
                   ...toolCallUpdatePatchFor(update, block),
                   status: resolvedStatus,
-                }
-              : block,
-          ),
-        }));
+                };
+                matchedRequest = updatedBlock;
+                return updatedBlock;
+              }
+              return block;
+            });
+            const req = matchedRequest as ToolRequestContent | null;
+            const toolResponse: ToolResponseContent = {
+              type: "toolResponse",
+              id: update.toolCallId,
+              name: req?.name ?? update.title ?? "",
+              result: terminalResultText || req?.terminalOutput || "",
+              structuredContent: terminalStructuredContent,
+              isError: resolvedStatus === "failed",
+            };
+            updatedContent.push(toolResponse);
+            nextMsg = {
+              ...nextMsg,
+              content: updatedContent,
+            };
+          }
+          return nextMsg;
+        });
+      }
 
-        const resultText =
-          extractToolResultText(update) || toolRequest?.terminalOutput || "";
-        const toolResponse: ToolResponseContent = {
-          type: "toolResponse",
-          id: update.toolCallId,
-          name: toolRequest?.name ?? update.title ?? "",
-          result: resultText,
-          structuredContent: extractToolStructuredContent(update),
-          isError: update.status === "failed",
-        };
-        store.updateMessage(sessionId, messageId, (msg) => ({
-          ...msg,
-          content: [...msg.content, toolResponse],
-        }));
+      if (isTerminalStatus) {
         // Append any image blocks the tool returned so image-producing MCPs
         // (e.g. imagegenerator) and file-path generators (Grok image_gen)
         // render inline rather than only as text/JSON.
@@ -1799,6 +1917,7 @@ export function clearMessageTracking(): void {
   pendingReplayAgentBoundaryCandidates.clear();
   replayAssistantMessageIds.clear();
   replayAgentBoundaryActive.clear();
+  replayToolLocations.clear();
   clearStreamingMessageOwners();
   clearActiveMessageTracking();
   clearReplayAssistantTracking();

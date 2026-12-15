@@ -105,6 +105,46 @@ describe("chatStore", () => {
     expect(cached.open).toHaveLength(1);
   });
 
+  it("keeps recent settled user chats cached while busy un-opened workers exceed the budget, then trims the workers once settled", async () => {
+    const chunk = (id: string, chars: number) =>
+      makeMessage({
+        id,
+        content: [{ type: "text", text: "x".repeat(chars) }],
+      });
+    const store = useChatStore.getState();
+    store.setActiveSession("conductor-a");
+    store.setMessages("conductor-a", [chunk("msg-a", 10_000_000)]);
+    store.setActiveSession("conductor-b");
+    store.setMessages("conductor-b", [chunk("msg-b", 10_000_000)]);
+    store.setActiveSession("chat-c");
+    store.setMessages("chat-c", [chunk("msg-c", 8_000_000)]);
+
+    for (let i = 0; i < 8; i += 1) {
+      const workerId = `worker-${i}`;
+      store.setChatState(workerId, "streaming");
+      store.setMessages(workerId, [chunk(`w-msg-${i}`, 4_000_000)]);
+    }
+
+    const whileRunning = useChatStore.getState().messagesBySession;
+    expect(whileRunning["conductor-a"]).toHaveLength(1);
+    expect(whileRunning["conductor-b"]).toHaveLength(1);
+    expect(whileRunning["chat-c"]).toHaveLength(1);
+
+    for (let i = 0; i < 8; i += 1) {
+      store.setChatState(`worker-${i}`, "idle");
+    }
+    await nextTask();
+
+    const afterSettled = useChatStore.getState().messagesBySession;
+    expect(afterSettled["conductor-a"]).toHaveLength(1);
+    expect(afterSettled["conductor-b"]).toHaveLength(1);
+    expect(afterSettled["chat-c"]).toHaveLength(1);
+    const remainingWorkers = Object.keys(afterSettled).filter((id) =>
+      id.startsWith("worker-"),
+    );
+    expect(remainingWorkers.length).toBeLessThanOrEqual(5);
+  });
+
   it("trims a settled wave after its reply readers finish, without another navigation", async () => {
     const store = useChatStore.getState();
     store.setActiveSession("w0");

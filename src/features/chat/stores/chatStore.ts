@@ -222,10 +222,26 @@ function trimMessageSessionCache(
 } {
   const cachedSessionIds = Object.keys(state.messagesBySession);
   const evictedSessionIds: string[] = [];
+  const { activeSessionId } = state;
+  const displayedChild = activeSessionId
+    ? useChildChatTabsStore.getState().activeChildIdBySession[activeSessionId]
+    : null;
+  const recentSessionIds = new Set(recentMessageSessionIds);
+  const charCountBySession = new Map<string, number>();
   let cachedSessionCount = cachedSessionIds.length;
   let cachedChars = 0;
+  let recentCachedChars = 0;
   for (const sessionId of cachedSessionIds) {
-    cachedChars += countTranscriptChars(state.messagesBySession[sessionId]);
+    const chars = countTranscriptChars(state.messagesBySession[sessionId]);
+    charCountBySession.set(sessionId, chars);
+    cachedChars += chars;
+    if (
+      recentSessionIds.has(sessionId) ||
+      sessionId === activeSessionId ||
+      sessionId === displayedChild
+    ) {
+      recentCachedChars += chars;
+    }
   }
   let messagesBySession = state.messagesBySession;
 
@@ -238,12 +254,9 @@ function trimMessageSessionCache(
 
   // Least recently opened first: chats that fell out of the recent list, then
   // the recent ones from the oldest. The chat being opened or written to is
-  // never dropped.
-  const { activeSessionId } = state;
-  const displayedChild = activeSessionId
-    ? useChildChatTabsStore.getState().activeChildIdBySession[activeSessionId]
-    : null;
-  const recentSessionIds = new Set(recentMessageSessionIds);
+  // never dropped. Un-opened background workers that cannot be evicted while
+  // running must not evict the operator's recent settled chats unless the
+  // recent/foreground chats themselves exceed MESSAGE_SESSION_CACHE_CHAR_BUDGET.
   const evictionOrder = [
     ...cachedSessionIds.filter((id) => !recentSessionIds.has(id)),
     ...recentMessageSessionIds
@@ -251,13 +264,16 @@ function trimMessageSessionCache(
       .reverse(),
   ];
   for (const sessionId of evictionOrder) {
-    const overCharBudget = cachedChars > MESSAGE_SESSION_CACHE_CHAR_BUDGET;
+    const isRecent = recentSessionIds.has(sessionId);
+    const overCharBudget = isRecent
+      ? recentCachedChars > MESSAGE_SESSION_CACHE_CHAR_BUDGET
+      : cachedChars > MESSAGE_SESSION_CACHE_CHAR_BUDGET;
     if (!overCharBudget && cachedSessionCount <= MESSAGE_SESSION_CACHE_LIMIT) {
       break;
     }
     // Too many chats alone never drops a recent one: the recent list is
     // already capped at the same limit.
-    if (!overCharBudget && recentSessionIds.has(sessionId)) break;
+    if (!overCharBudget && isRecent) break;
     if (
       sessionId === activeSessionId ||
       sessionId === displayedChild ||
@@ -272,7 +288,11 @@ function trimMessageSessionCache(
     if (messagesBySession === state.messagesBySession) {
       messagesBySession = { ...state.messagesBySession };
     }
-    cachedChars -= countTranscriptChars(messagesBySession[sessionId]);
+    const evictedChars = charCountBySession.get(sessionId) ?? 0;
+    cachedChars -= evictedChars;
+    if (isRecent) {
+      recentCachedChars -= evictedChars;
+    }
     delete messagesBySession[sessionId];
     evictedSessionIds.push(sessionId);
     cachedSessionCount -= 1;

@@ -255,4 +255,103 @@ describe("useConductorGraphSync transcript reads", () => {
       expect.objectContaining({ summary: "The agent was cancelled." }),
     );
   });
+
+  it("does not rescan settled workers or unchanged conductor transcripts when running wave workers stream and update subtitles", async () => {
+    const {
+      useConductorGraphSync,
+      useConductorGraphStore,
+      useChatStore,
+      useChatSessionStore,
+    } = await loadModules();
+    const runStatus = await import("./runStatus");
+    const waveDetection = await import("./waveDetection");
+    const nodesById: Record<string, SessionNode> = {
+      [CONDUCTOR_ID]: {
+        sessionId: CONDUCTOR_ID,
+        projectId: "project",
+        role: "conductor",
+        managedBy: "ui",
+        parentSessionId: null,
+        rootConductorId: CONDUCTOR_ID,
+        runId: null,
+        harnessId: "claude-acp",
+        displayName: "Conductor",
+        status: "completed",
+      },
+    };
+    const reportsByRunId: Record<string, StructuredReport> = {};
+    for (let index = 0; index < 500; index += 1) {
+      const node = stoppedStep(index);
+      if (index < 5) node.status = "running";
+      nodesById[node.sessionId] = node;
+      if (index >= 5) {
+        reportsByRunId[`run-${index}`] = cancelledReport(`run-${index}`);
+      }
+    }
+    useConductorGraphStore.setState({ nodesById, reportsByRunId });
+    useChatSessionStore.setState({
+      sessions: [
+        {
+          id: CONDUCTOR_ID,
+          title: "Conductor",
+          createdAt: "2026-09-30T00:00:00.000Z",
+          updatedAt: "2026-09-30T00:00:00.000Z",
+          messageCount: 100,
+        },
+        ...Array.from({ length: 500 }, (_, i) => ({
+          id: `step-${i}`,
+          title: `Step ${i}`,
+          createdAt: "2026-09-30T00:00:00.000Z",
+          updatedAt: "2026-09-30T00:00:00.000Z",
+          messageCount: 1,
+        })),
+      ],
+    });
+    useChatStore.setState({
+      activeSessionId: CONDUCTOR_ID,
+      isViewingActiveSession: true,
+      messagesBySession: {
+        [CONDUCTOR_ID]: Array.from({ length: 100 }, (_, i) => ({
+          id: `c-msg-${i}`,
+          role: "assistant" as const,
+          created: i + 1,
+          content: [{ type: "text" as const, text: `Prose turn ${i}` }],
+          metadata: { completionStatus: "completed" as const },
+        })),
+        "step-0": [
+          {
+            id: "w-stream-0",
+            role: "assistant",
+            created: 1,
+            content: [{ type: "text", text: "working" }],
+            metadata: { completionStatus: "inProgress" },
+          },
+        ],
+      },
+    });
+    const chat = useChatStore.getState();
+    for (let i = 0; i < 5; i += 1) {
+      chat.setChatState(`step-${i}`, "streaming");
+    }
+    chat.setStreamingMessageId("step-0", "w-stream-0");
+
+    const { unmount } = renderHook(() => useConductorGraphSync());
+    const summaries = vi.spyOn(runStatus, "lastCompletedAssistantSummary");
+    const detectPlans = vi.spyOn(waveDetection, "detectWavePlanCandidates");
+    const reports = vi.spyOn(useConductorGraphStore.getState(), "getReport");
+
+    act(() => {
+      for (let i = 0; i < 10; i += 1) {
+        useChatSessionStore
+          .getState()
+          .patchSession("step-0", { subtitle: `chunk ${i}` });
+        chat.updateStreamingText("step-0", "x");
+      }
+    });
+
+    expect(summaries.mock.calls.length).toBe(50);
+    expect(reports.mock.calls.length).toBe(0);
+    expect(detectPlans).not.toHaveBeenCalled();
+    unmount();
+  });
 });

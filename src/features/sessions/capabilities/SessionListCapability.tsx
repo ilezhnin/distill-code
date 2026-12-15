@@ -23,9 +23,9 @@ import {
   type SessionListActivity,
 } from "@/features/chat/stores/chatSelectors";
 import { useChatStore } from "@/features/chat/stores/chatStore";
-import { selectSessions } from "@/features/chat/stores/chatSessionSelectors";
 import {
   type ChatSession,
+  type ChatSessionStore,
   getVisibleSessions,
   useChatSessionStore,
 } from "@/features/chat/stores/chatSessionStore";
@@ -158,6 +158,48 @@ function validateExpandedProjects(value: unknown): Record<string, boolean> {
     (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
   );
   return Object.fromEntries(entries);
+}
+
+function sameSidebarSession(left: ChatSession, right: ChatSession): boolean {
+  if (left === right) return true;
+  return (
+    left.id === right.id &&
+    left.clientSessionId === right.clientSessionId &&
+    left.title === right.title &&
+    left.projectId === right.projectId &&
+    left.updatedAt === right.updatedAt &&
+    left.lastMessageAt === right.lastMessageAt &&
+    left.archivedAt === right.archivedAt &&
+    left.messageCount === right.messageCount &&
+    left.intent === right.intent &&
+    left.targetAgentDraftSaved === right.targetAgentDraftSaved &&
+    left.executionOwner?.kind === right.executionOwner?.kind &&
+    left.executionOwner?.id === right.executionOwner?.id &&
+    left.workingDir === right.workingDir &&
+    left.activeWorkspaceId === right.activeWorkspaceId &&
+    left.workspaceAttachments === right.workspaceAttachments
+  );
+}
+
+let lastObservedSidebarSessions: ChatSession[] | null = null;
+let lastStableSidebarSessions: ChatSession[] = [];
+
+export function selectSidebarSessions(state: ChatSessionStore): ChatSession[] {
+  const next = state.sessions;
+  if (next === lastObservedSidebarSessions) {
+    return lastStableSidebarSessions;
+  }
+  lastObservedSidebarSessions = next;
+  if (
+    next.length === lastStableSidebarSessions.length &&
+    next.every((session, index) =>
+      sameSidebarSession(lastStableSidebarSessions[index], session),
+    )
+  ) {
+    return lastStableSidebarSessions;
+  }
+  lastStableSidebarSessions = next;
+  return next;
 }
 
 /** The agents a chat started, as the rows nested under it; see `childChatItems`. */
@@ -428,7 +470,7 @@ export const SessionListCapability = memo(function SessionListCapability({
     () => new Set<string>(),
   );
   const sessionStateById = useChatStore(selectSessionListActivityById);
-  const sessions = useChatSessionStore(selectSessions);
+  const sessions = useChatSessionStore(selectSidebarSessions);
   const conductorSessionIdList = useConductorGraphStore(
     useShallow((state) =>
       Object.values(state.nodesById)

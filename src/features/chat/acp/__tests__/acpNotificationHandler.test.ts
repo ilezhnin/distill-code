@@ -1829,4 +1829,130 @@ describe("per-session tracking", () => {
       workspaceObservationMocks.clearWorkspaceToolCallObservations,
     ).toHaveBeenCalledWith(SESSION);
   });
+
+  it("coalesces a completed live tool_call_update into a single transcript store write", async () => {
+    const sessionId = "live-coalesced-tool";
+    await handleSessionNotification({
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "call-1",
+        title: "Terminal",
+        _meta: { distill: { assistantMessageId: "reply-1" } },
+      },
+    });
+    let messageStoreWrites = 0;
+    const unsub = useChatStore.subscribe(
+      (state) => state.messagesBySession,
+      () => {
+        messageStoreWrites += 1;
+      },
+    );
+    try {
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-1",
+          title: "Run focused tests",
+          kind: "execute",
+          rawInput: { command: "pnpm vitest run" },
+          status: "completed",
+          _meta: {
+            claudeCode: { toolName: "Bash" },
+            terminal_output_delta: { data: "All green\n" },
+            distill: { assistantMessageId: "reply-1" },
+          },
+        } as never,
+      });
+    } finally {
+      unsub();
+    }
+
+    expect(messageStoreWrites).toBe(1);
+    const content =
+      useChatStore.getState().messagesBySession[sessionId]?.[0]?.content ?? [];
+    expect(content).toEqual([
+      expect.objectContaining({
+        type: "toolRequest",
+        id: "call-1",
+        name: "Run focused tests",
+        toolName: "Bash",
+        toolKind: "execute",
+        status: "completed",
+        terminalOutput: "All green\n",
+      }),
+      expect.objectContaining({
+        type: "toolResponse",
+        id: "call-1",
+        name: "Run focused tests",
+        result: "All green\n",
+        isError: false,
+      }),
+    ]);
+  });
+
+  it("replays large multi-hundred tool snapshots in indexed order", async () => {
+    const sessionId = "large-tool-replay";
+    useChatStore.getState().setSessionLoading(sessionId, true);
+    beginHistorySnapshot(sessionId);
+    const toolCount = 600;
+    const events = [];
+    for (let i = 0; i < toolCount; i += 1) {
+      events.push({
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call" as const,
+          toolCallId: `tool-${i}`,
+          title: `Step ${i}`,
+          _meta: {
+            terminal_output: { data: `start-${i};` },
+            distill: { assistantMessageId: "big-reply", eventId: i + 1 },
+          },
+        },
+      });
+    }
+    for (let i = toolCount - 1; i >= 0; i -= 1) {
+      events.push({
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call_update" as const,
+          toolCallId: `tool-${i}`,
+          status: "completed" as const,
+          _meta: {
+            terminal_output_delta: { data: `end-${i}` },
+            distill: {
+              assistantMessageId: "big-reply",
+              eventId: toolCount + (toolCount - i),
+            },
+          },
+        },
+      });
+    }
+
+    const accepted = await acceptHistorySnapshot(sessionId, {
+      events: events as never,
+      olderCursor: null,
+      highWaterEventId: toolCount * 2,
+    });
+    expect(accepted).toBe(true);
+    replaceMessagesFromSessionReplay(sessionId, {
+      historyExpectation: "nonempty",
+    });
+    useChatStore.getState().setSessionLoading(sessionId, false);
+
+    const message = useChatStore.getState().messagesBySession[sessionId]?.[0];
+    expect(message?.content).toHaveLength(toolCount * 2);
+    expect(message?.content[0]).toMatchObject({
+      type: "toolRequest",
+      id: "tool-0",
+      status: "completed",
+      terminalOutput: "start-0;end-0",
+    });
+    expect(message?.content[toolCount]).toMatchObject({
+      type: "toolResponse",
+      id: `tool-${toolCount - 1}`,
+      result: `start-${toolCount - 1};end-${toolCount - 1}`,
+    });
+  });
 });

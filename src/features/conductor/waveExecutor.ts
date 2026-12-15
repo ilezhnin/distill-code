@@ -758,6 +758,10 @@ export function syncWaveExecutorOutcomes(
   }
 }
 
+export function hasPendingWaveOutcomeRetries(): boolean {
+  return failedOutcomes.size > 0;
+}
+
 export function resetWaveExecutorOutcomesForTests(): void {
   recordedOutcomes.clear();
   outcomesInFlight.clear();

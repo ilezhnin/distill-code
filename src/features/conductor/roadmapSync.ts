@@ -20,6 +20,7 @@ import {
   type Message,
 } from "@/shared/types/messages";
 
+import type { SessionNode } from "./types";
 import { BoundedSet } from "./boundedSet";
 import { useConductorGraphStore } from "./conductorGraphStore";
 import {
@@ -36,6 +37,31 @@ import { withRoadmap, type WaveEngineState } from "./waveStore";
 
 /** Messages this process already read for a roadmap fence, or found without one. */
 const scanned = new BoundedSet(5_000);
+const conductorsByNodes = new WeakMap<
+  Record<string, SessionNode>,
+  readonly SessionNode[]
+>();
+let cleanRoadmapTranscripts = new WeakMap<
+  readonly Message[],
+  {
+    roadmap: ConductorRoadmap | undefined;
+    length: number;
+    last: Message | undefined;
+    lastStatus: unknown;
+  }
+>();
+
+function conductorNodesOf(
+  nodesById: Record<string, SessionNode>,
+): readonly SessionNode[] {
+  const cached = conductorsByNodes.get(nodesById);
+  if (cached) return cached;
+  const conductors = Object.values(nodesById).filter(
+    (node) => node.role === "conductor",
+  );
+  conductorsByNodes.set(nodesById, conductors);
+  return conductors;
+}
 
 const MENTIONS_ROADMAP_TAG = new RegExp(ROADMAP_FENCE_TAG, "i");
 
@@ -101,10 +127,22 @@ export function processRoadmaps(
   let next = state;
   const chat = useChatStore.getState();
   const graph = useConductorGraphStore.getState();
-  for (const node of Object.values(graph.nodesById)) {
-    if (node.role !== "conductor") continue;
+  for (const node of conductorNodesOf(graph.nodesById)) {
     const messages = chat.messagesBySession[node.sessionId];
     if (!messages?.length) continue;
+    const last = messages[messages.length - 1];
+    const lastStatus = last?.metadata?.completionStatus;
+    const currentRoadmap = next.roadmaps[node.sessionId];
+    const clean = cleanRoadmapTranscripts.get(messages);
+    if (
+      clean &&
+      clean.roadmap === currentRoadmap &&
+      clean.length === messages.length &&
+      clean.last === last &&
+      clean.lastStatus === lastStatus
+    ) {
+      continue;
+    }
     for (const message of messages) {
       if (scanned.has(message.id)) continue;
       if (!isSettledAssistantMessage(message)) continue;
@@ -177,6 +215,12 @@ export function processRoadmaps(
         "warning",
       );
     }
+    cleanRoadmapTranscripts.set(messages, {
+      roadmap: next.roadmaps[node.sessionId],
+      length: messages.length,
+      last,
+      lastStatus,
+    });
   }
   return next;
 }
@@ -184,4 +228,5 @@ export function processRoadmaps(
 /** Clears the process-local scan marks. Tests only. */
 export function resetRoadmapSyncForTests(): void {
   scanned.clear();
+  cleanRoadmapTranscripts = new WeakMap();
 }

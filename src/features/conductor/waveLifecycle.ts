@@ -42,9 +42,13 @@
  */
 
 import { hasNamedSender } from "@/features/chat/lib/queuedMessageOrigin";
+import { hasConversationMessages } from "@/features/chat/lib/sessionReplayReplacement";
 import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
-import { useChatStore } from "@/features/chat/stores/chatStore";
+import {
+  onChatSessionReleased,
+  useChatStore,
+} from "@/features/chat/stores/chatStore";
 import { isLegacyReplayReplyId } from "@/shared/api/acpReplayMetadata";
 import { createSystemNotificationMessage } from "@/shared/types/messages";
 
@@ -163,19 +167,44 @@ function appendNotice(
   return message.id;
 }
 
-/** Parked waves whose closure notice this renderer process has shown. */
+/** Parked waves whose closure notice is present in the cached transcript. */
 const announcedClosures = new Set<string>();
+const announcedClosuresBySession = new Map<string, Set<string>>();
+
+function rememberAnnouncedClosure(
+  conductorSessionId: string,
+  waveId: string,
+): void {
+  announcedClosures.add(waveId);
+  let waveIds = announcedClosuresBySession.get(conductorSessionId);
+  if (!waveIds) {
+    waveIds = new Set();
+    announcedClosuresBySession.set(conductorSessionId, waveIds);
+  }
+  waveIds.add(waveId);
+}
+
+onChatSessionReleased((sessionId) => {
+  const waveIds = announcedClosuresBySession.get(sessionId);
+  if (!waveIds) return;
+  for (const waveId of waveIds) {
+    announcedClosures.delete(waveId);
+  }
+  announcedClosuresBySession.delete(sessionId);
+});
 
 /**
  * Restates why a parked wave was closed after a reload or restart: the
  * live notice is not part of the persisted transcript. Each wave is
- * announced once per renderer process, after its conductor transcript is
- * loaded, so the notice lands after the history instead of before it.
+ * announced once its conductor transcript is loaded in memory (without
+ * forcing eager cold replays of closed historical conductor chats on boot),
+ * so the notice lands after the history instead of before it.
  */
 export function restoreParkedWaveNotices(
   state: WaveEngineState,
-  onHydrated: () => void,
+  _onHydrated?: () => void,
 ): void {
+  const messagesBySession = useChatStore.getState().messagesBySession;
   for (const wave of state.waves) {
     if (
       wave.phase !== "needsOperator" ||
@@ -183,12 +212,9 @@ export function restoreParkedWaveNotices(
       announcedClosures.has(wave.waveId)
     )
       continue;
-    const transcript = readConductorTranscript(
-      wave.conductorSessionId,
-      onHydrated,
-    );
-    if (transcript.kind !== "loaded") continue;
-    announcedClosures.add(wave.waveId);
+    const messages = messagesBySession[wave.conductorSessionId];
+    if (!messages || !hasConversationMessages(messages)) continue;
+    rememberAnnouncedClosure(wave.conductorSessionId, wave.waveId);
     // A restatement for the operator after a restart: the conductor was told
     // when the wave closed, and is not woken to be told again.
     skipConductorNoticeRelay(
@@ -444,7 +470,8 @@ function parkUndecidedWave(
   const parked = decision.closure
     ? { ...phased, closure: decision.closure }
     : phased;
-  if (parked.closure) announcedClosures.add(parked.waveId);
+  if (parked.closure)
+    rememberAnnouncedClosure(wave.conductorSessionId, parked.waveId);
   const next = withWave(state, parked);
   setWaveEngineState(next);
   recordWaveClose(
@@ -630,7 +657,8 @@ function applyVerdictDecision(
     decision.phase === "needsOperator" && decision.closure
       ? { ...phased, closure: decision.closure }
       : phased;
-  if (closed.closure) announcedClosures.add(closed.waveId);
+  if (closed.closure)
+    rememberAnnouncedClosure(wave.conductorSessionId, closed.waveId);
   // P33: the record already holds this wave's steps; this is the one fact it
   // could not know when it was written.
   void recordTaskMemoryVerdict({
@@ -684,7 +712,7 @@ function applyVerdictDecision(
           detail: admission.detail,
         },
       };
-      announcedClosures.add(parked.waveId);
+      rememberAnnouncedClosure(wave.conductorSessionId, parked.waveId);
       next = withWave(next, parked);
       recordWaveClose(parked, "needs-operator", "verdict-invalid");
       appendNotice(
@@ -812,7 +840,7 @@ export function parkInterruptedWave(
   };
   const next = withWave(state, parked);
   setWaveEngineState(next);
-  announcedClosures.add(parked.waveId);
+  rememberAnnouncedClosure(wave.conductorSessionId, parked.waveId);
   recordWaveClose(parked, "needs-operator", closure.reason);
   appendNotice(
     wave.conductorSessionId,
@@ -1391,6 +1419,7 @@ export function resetWaveLifecycleForTests(): void {
   inFlightDigests.clear();
   inFlightGoalTurns.clear();
   announcedClosures.clear();
+  announcedClosuresBySession.clear();
   verdictSilence.clear();
   resetWaveGitProbeForTests();
   resetWaveArtifactProbeForTests();

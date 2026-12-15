@@ -477,4 +477,55 @@ describe("usage ledger change notices on the desktop", () => {
       10_050_000,
     );
   });
+
+  it("debounces large ledgers at 10s while keeping unobserved mutations copy-free and observed snapshots immutable", async () => {
+    const now = Date.now();
+    const sessions: UsageLedger["sessions"] = {};
+    for (let i = 0; i < 2_100; i += 1) {
+      sessions[`s-${i}`] = {
+        providerId: "codex-acp",
+        modelId: null,
+        modelName: null,
+        createdAt: now - 1_000,
+        lastActivityAt: now,
+        messageCount: 1,
+        started: true,
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheTokens: 0,
+        totalTokens: 15,
+        costUsd: null,
+        costCurrency: null,
+        turns: 1,
+        workedMs: 0,
+      };
+    }
+    native.disk = JSON.stringify({
+      version: 1,
+      firstEventAt: now - 1_000,
+      lastUpdatedAt: now,
+      sessions,
+      daily: {},
+    } satisfies UsageLedger);
+
+    const ledger = await hydratedLedger();
+    ledger.recordSessionTokens("s-0", { mode: "add", totalTokens: 5 });
+    ledger.recordSessionTokens("s-1", { mode: "add", totalTokens: 10 });
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(native.writes).toHaveLength(0);
+
+    const observed = ledger.getUsageLedger();
+    const observedS0 = observed.sessions["s-0"];
+    ledger.recordSessionTokens("s-0", { mode: "add", totalTokens: 5 });
+    expect(observed.sessions["s-0"]).toBe(observedS0);
+    expect(observed.sessions["s-0"]?.totalTokens).toBe(20);
+    expect(ledger.getUsageLedger().sessions["s-0"]?.totalTokens).toBe(25);
+
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(native.writes).toHaveLength(1);
+    const saved = JSON.parse(native.writes[0] ?? "{}") as UsageLedger;
+    expect(saved.sessions["s-0"]?.totalTokens).toBe(25);
+    expect(saved.sessions["s-1"]?.totalTokens).toBe(25);
+  });
 });

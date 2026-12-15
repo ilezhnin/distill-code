@@ -32,6 +32,7 @@ import {
   lastFailureReason,
   reportStatusFromRun,
 } from "./runStatus";
+import type { SessionChatRuntime } from "@/shared/types/chat";
 import type { Message } from "@/shared/types/messages";
 
 import type { RunStatus, SessionNode } from "./types";
@@ -431,9 +432,51 @@ function syncOwnedWaveChild(node: SessionNode): void {
 // all other work in order, including native receipt reads and timed retries.
 let unrelatedMessagePass: {
   inputs: readonly object[];
+  sessionStateById: Record<string, SessionChatRuntime>;
   nodes: SessionNode[];
   workersByParent: Map<string, SessionNode[]>;
 } | null = null;
+
+function sameSyncRuntimeFields(
+  left: SessionChatRuntime | undefined,
+  right: SessionChatRuntime | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.chatState === right.chatState &&
+    left.activeRunId === right.activeRunId &&
+    left.isRunCancellationPending === right.isRunCancellationPending &&
+    left.accountQuotaWaitUntil === right.accountQuotaWaitUntil &&
+    left.error === right.error
+  );
+}
+
+function sameSyncRuntimeMap(
+  left: Record<string, SessionChatRuntime>,
+  right: Record<string, SessionChatRuntime>,
+): boolean {
+  if (left === right) return true;
+  const rightKeys = Object.keys(right);
+  if (rightKeys.length !== Object.keys(left).length) return false;
+  for (const key of rightKeys) {
+    if (!Object.hasOwn(left, key)) return false;
+    if (!sameSyncRuntimeFields(left[key], right[key])) return false;
+  }
+  return true;
+}
+
+function hasBudgetedTokenStateChange(
+  left: Record<string, SessionChatRuntime>,
+  right: Record<string, SessionChatRuntime>,
+): boolean {
+  const nodesById = useConductorGraphStore.getState().nodesById;
+  for (const key of Object.keys(right)) {
+    if (left[key]?.tokenState === right[key]?.tokenState) continue;
+    if (nodesById[key]?.budget) return true;
+  }
+  return false;
+}
 
 function syncChildStatuses(unrelatedMessages = false): void {
   if (syncing) {
@@ -459,8 +502,6 @@ function runSyncPass(unrelatedMessages = false): void {
   // A single write can change several slices before their listeners fire.
   const inputs = [
     graph,
-    useChatSessionStore.getState().sessions,
-    chat.sessionStateById,
     chat.queuedMessageBySession,
     chat.loadingSessionIds,
     useBackgroundTasksStore.getState().bySession,
@@ -468,7 +509,11 @@ function runSyncPass(unrelatedMessages = false): void {
   ];
   const previous =
     unrelatedMessages &&
-    unrelatedMessagePass?.inputs.every((input, i) => input === inputs[i])
+    unrelatedMessagePass?.inputs.every((input, i) => input === inputs[i]) &&
+    sameSyncRuntimeMap(
+      unrelatedMessagePass.sessionStateById,
+      chat.sessionStateById,
+    )
       ? unrelatedMessagePass
       : null;
   unrelatedMessagePass = null;
@@ -666,7 +711,36 @@ function runSyncPass(unrelatedMessages = false): void {
     (parentSessionId) => workersByParent.get(parentSessionId) ?? [],
   );
   if (!syncRequestedWhileRunning && chat === useChatStore.getState())
-    unrelatedMessagePass = { inputs, nodes: revisit, workersByParent };
+    unrelatedMessagePass = {
+      inputs,
+      sessionStateById: chat.sessionStateById,
+      nodes: revisit,
+      workersByParent,
+    };
+}
+
+function hasPromotedSessionRelevantChange(
+  previous: ReturnType<typeof useChatSessionStore.getState>["sessions"],
+  next: ReturnType<typeof useChatSessionStore.getState>["sessions"],
+): boolean {
+  if (previous === next) return false;
+  if (previous.length !== next.length) return true;
+  for (let index = 0; index < next.length; index += 1) {
+    const a = previous[index];
+    const b = next[index];
+    if (a === b) continue;
+    if (
+      a.id !== b.id ||
+      a.clientSessionId !== b.clientSessionId ||
+      a.title !== b.title ||
+      a.userSetName !== b.userSetName ||
+      a.executionOwner?.kind !== b.executionOwner?.kind ||
+      a.executionOwner?.id !== b.executionOwner?.id
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function remapPromotedSessions(): void {
@@ -817,19 +891,38 @@ export function useConductorGraphSync(): void {
         const ids = Object.keys(messages);
         syncChildStatuses(
           ids.length === Object.keys(before).length &&
-            ids.every(
-              (id) =>
-                messages[id] === before[id] ||
-                (!nodes[id] &&
-                  state.sessionStateById[id]?.streamingMessageId &&
-                  messages[id].length === before[id]?.length),
-            ),
+            ids.every((id) => {
+              if (messages[id] === before[id]) return true;
+              const runtime = state.sessionStateById[id];
+              if (
+                !runtime?.streamingMessageId ||
+                messages[id].length !== before[id]?.length
+              ) {
+                return false;
+              }
+              const node = nodes[id];
+              return (
+                !node ||
+                (node.role !== "conductor" &&
+                  isWorkingStatus(node.status) &&
+                  isSessionRunning(runtime.chatState))
+              );
+            }),
         );
       },
     );
     const unsubRuntimes = useChatStore.subscribe(
       (state) => state.sessionStateById,
-      onStateChanged,
+      (runtimes, before) => {
+        if (sameSyncRuntimeMap(before, runtimes)) {
+          if (hasBudgetedTokenStateChange(before, runtimes)) {
+            reconcileStaleStatusesOnce();
+            syncChildStatuses(true);
+          }
+          return;
+        }
+        onStateChanged();
+      },
     );
     // A turn that ended under a load of its chat is read when the load is
     // done, and the loader clears this flag after it has written the
@@ -845,7 +938,7 @@ export function useConductorGraphSync(): void {
       onStateChanged,
     );
     const unsubSessions = useChatSessionStore.subscribe((state, previous) => {
-      if (state.sessions !== previous.sessions) {
+      if (hasPromotedSessionRelevantChange(previous.sessions, state.sessions)) {
         unrelatedMessagePass = null;
         remapPromotedSessions();
       }

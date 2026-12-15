@@ -43,11 +43,15 @@ const EMPTY_LEDGER: UsageLedger = {
 };
 
 const LEDGER_WRITE_DEBOUNCE_MS = 1_000;
+const LARGE_LEDGER_SESSION_THRESHOLD = 2_000;
+const LARGE_LEDGER_WRITE_DEBOUNCE_MS = 10_000;
 
 const workStartedAtBySession = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 let cachedLedger: UsageLedger | null = null;
+let cachedLedgerObserved = false;
+let cachedSessionCount = 0;
 let cachedSerialized: string | null = null;
 let removeWindowListener: (() => void) | undefined;
 let pendingWrite: "local" | "merge" | null = null;
@@ -75,6 +79,8 @@ const USAGE_ARCHIVE_DOCUMENT_PATH = "imports/usage-archive-v2.json";
 export async function initializeUsageLedger(): Promise<void> {
   if (!isDesktopRuntime() || nativeReady) return;
   cachedLedger = (await ledgerDocument.read()) ?? cloneLedger(EMPTY_LEDGER);
+  cachedLedgerObserved = false;
+  cachedSessionCount = Object.keys(cachedLedger.sessions).length;
   cachedSerialized = null;
   nativeReady = true;
   try {
@@ -483,14 +489,20 @@ function readLedger(): UsageLedger {
     if (!stored) {
       cachedSerialized = stored;
       cachedLedger = cloneLedger(EMPTY_LEDGER);
+      cachedLedgerObserved = false;
+      cachedSessionCount = 0;
       return cachedLedger;
     }
     const parsed = parseLedger(JSON.parse(stored) as unknown);
     cachedSerialized = stored;
     cachedLedger = parsed ? parsed : cloneLedger(EMPTY_LEDGER);
+    cachedLedgerObserved = false;
+    cachedSessionCount = Object.keys(cachedLedger.sessions).length;
     return cachedLedger;
   } catch {
     cachedLedger = cloneLedger(EMPTY_LEDGER);
+    cachedLedgerObserved = false;
+    cachedSessionCount = 0;
     cachedSerialized = null;
     return cachedLedger;
   }
@@ -544,6 +556,8 @@ export function flushUsageLedger(): void {
   if (!cachedLedger) throw new Error("Cannot save an unloaded usage ledger");
   const pruned = pruneLedger(cachedLedger, Date.now());
   cachedLedger = pruned;
+  cachedLedgerObserved = true;
+  cachedSessionCount = Object.keys(pruned.sessions).length;
   if (nativeReady) {
     ledgerDocument.write(pruned);
     const write = ++nativeWritesStarted;
@@ -567,6 +581,12 @@ export function flushUsageLedger(): void {
   }
 }
 
+function ledgerWriteDebounceMs(): number {
+  return cachedSessionCount > LARGE_LEDGER_SESSION_THRESHOLD
+    ? LARGE_LEDGER_WRITE_DEBOUNCE_MS
+    : LEDGER_WRITE_DEBOUNCE_MS;
+}
+
 /** Arms the flush of a pending write, unless one is already armed. */
 function scheduleLedgerFlush(): void {
   installFlushListeners();
@@ -574,7 +594,7 @@ function scheduleLedgerFlush(): void {
     writeTimer = setTimeout(() => {
       writeTimer = null;
       flushUsageLedger();
-    }, LEDGER_WRITE_DEBOUNCE_MS);
+    }, ledgerWriteDebounceMs());
   }
 }
 
@@ -584,6 +604,7 @@ function writeLedger(next: UsageLedger): void {
     lastUpdatedAt: Date.now(),
   };
   cachedLedger = stamped;
+  cachedLedgerObserved = false;
   if (typeof window === "undefined") {
     notifyListeners();
     return;
@@ -600,10 +621,15 @@ function writeLedger(next: UsageLedger): void {
  * editing them (`recordSessionTokens`, `addSessionWorkedMs`, `addDailyTokens`,
  * `sessionFromSource` all build new ones), so copying the two maps they write
  * into is enough; the untouched records are shared with the previous ledger,
- * which nothing edits either. A deep clone of every record ran on each usage
- * update, prompt completion and idle transition.
+ * which nothing edits either. When no external reader or flush has observed
+ * `cachedLedger` since the last copy, its maps are already private to this
+ * module and can be mutated without spreading tens of thousands of keys per
+ * background token update.
  */
 function draftLedger(ledger: UsageLedger): UsageLedger {
+  if (ledger === cachedLedger && !cachedLedgerObserved) {
+    return { ...ledger };
+  }
   return {
     ...ledger,
     sessions: { ...ledger.sessions },
@@ -825,7 +851,11 @@ function sessionFromSource(
 }
 
 export function getUsageLedger(): UsageLedger {
-  return readLedger();
+  const ledger = readLedger();
+  if (ledger === cachedLedger) {
+    cachedLedgerObserved = true;
+  }
+  return ledger;
 }
 
 function sameModelSlices(
@@ -929,6 +959,9 @@ export function syncUsageSessions(
   if (changed.size === 0 && firstEventAt === ledger.firstEventAt) return;
   mutateLedger((draft) => {
     for (const [id, next] of changed) {
+      if (!Object.hasOwn(draft.sessions, id)) {
+        cachedSessionCount += 1;
+      }
       draft.sessions[id] = next;
     }
     if (draft.archived) {
@@ -1271,6 +1304,9 @@ function applySessionTokens(
     next.costCurrency = updatedCost.costCurrency;
   }
 
+  if (!Object.hasOwn(ledger.sessions, sessionId)) {
+    cachedSessionCount += 1;
+  }
   ledger.sessions[sessionId] = next;
   touchFirstEvent(ledger, next.createdAt || now);
 
@@ -1305,7 +1341,7 @@ export function projectBenchmarkUsage(record: BenchmarkUsageRecord): void {
 export function projectBenchmarkUsageBatch(
   records: readonly BenchmarkUsageRecord[],
 ): void {
-  const ledger = getUsageLedger();
+  const ledger = readLedger();
   let draft: UsageLedger | undefined;
   for (const record of records) {
     const current = (draft ?? ledger).sessions[record.sessionId];
@@ -1365,7 +1401,7 @@ export function reconcileHostSessionUsage(
   records: readonly HostSessionUsageRecord[],
 ): void {
   if (records.length === 0) return;
-  const ledger = getUsageLedger();
+  const ledger = readLedger();
   let draft: UsageLedger | undefined;
 
   for (const record of records) {
@@ -1493,6 +1529,9 @@ export function addSessionWorkedMs(
       started: true,
     };
     if (next.createdAt <= 0) next.createdAt = now;
+    if (!Object.hasOwn(ledger.sessions, sessionId)) {
+      cachedSessionCount += 1;
+    }
     ledger.sessions[sessionId] = next;
     touchFirstEvent(ledger, next.createdAt);
   });
@@ -1766,6 +1805,9 @@ export function adoptUsageArchive(archive: UsageLedger): void {
     if (current?.origin === "benchmark") continue;
     if (!current) {
       draft ??= draftLedger(ledger);
+      if (!Object.hasOwn(draft.sessions, id)) {
+        cachedSessionCount += 1;
+      }
       draft.sessions[id] = cloneSessionRecord(arch);
       continue;
     }
@@ -1958,6 +2000,10 @@ function applyStoredLedger(stored: UsageLedger | null): void {
     // Desktop reads have already loaded the snapshot. Only browser storage
     // can invalidate the cache and lazily reread it on demand.
     cachedLedger = stored ?? (nativeReady ? EMPTY_LEDGER : null);
+    cachedLedgerObserved = false;
+    cachedSessionCount = cachedLedger
+      ? Object.keys(cachedLedger.sessions).length
+      : 0;
     notifyListeners();
     return;
   }
@@ -1968,6 +2014,8 @@ function applyStoredLedger(stored: UsageLedger | null): void {
   // answer each other's write with a write of their own, back to back.
   if (stored && cachedLedger) {
     cachedLedger = mergeUsageLedgers(stored, cachedLedger);
+    cachedLedgerObserved = false;
+    cachedSessionCount = Object.keys(cachedLedger.sessions).length;
   }
   scheduleLedgerFlush();
   notifyListeners();
@@ -2020,6 +2068,8 @@ export function resetUsageLedgerForTests(): void {
   removeFlushListeners?.();
   removeFlushListeners = undefined;
   cachedLedger = cloneLedger(EMPTY_LEDGER);
+  cachedLedgerObserved = false;
+  cachedSessionCount = 0;
   cachedSerialized = null;
   if (typeof window !== "undefined") {
     try {

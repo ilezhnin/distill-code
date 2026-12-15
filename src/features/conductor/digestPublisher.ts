@@ -33,6 +33,22 @@ import { digestDeliveryFailureText } from "./waveNotices";
 
 /** Group keys whose delivery is in flight in this process. */
 const inFlightGroups = new Set<string>();
+const nonWaveChildrenByNodes = new WeakMap<
+  Record<string, SessionNode>,
+  readonly SessionNode[]
+>();
+
+function nonWaveChildNodes(
+  nodesById: Record<string, SessionNode>,
+): readonly SessionNode[] {
+  const cached = nonWaveChildrenByNodes.get(nodesById);
+  if (cached) return cached;
+  const filtered = Object.values(nodesById).filter(
+    (node) => Boolean(node.parentSessionId) && node.managedBy !== "wave",
+  );
+  nonWaveChildrenByNodes.set(nodesById, filtered);
+  return filtered;
+}
 
 function isWorkingStatus(status: SessionNode["status"]): boolean {
   return status === "starting" || status === "running" || status === "waiting";
@@ -49,10 +65,9 @@ export function publishTerminalGroupDigests(
   workersOf: (parentSessionId: string) => readonly SessionNode[],
 ): void {
   const graph = useConductorGraphStore.getState();
-  const groups = groupPublishableTurns(
-    Object.values(graph.nodesById),
-    workersOf,
-  );
+  const candidates = nonWaveChildNodes(graph.nodesById);
+  if (candidates.length === 0) return;
+  const groups = groupPublishableTurns(candidates, workersOf);
 
   for (const { parentSessionId, key, leaves } of groups) {
     // A child pursuing a chat goal reports at the goal transition instead.

@@ -1,19 +1,63 @@
-import { getTextContent, type Message } from "@/shared/types/messages";
+import {
+  getTextContent,
+  type Message,
+  type MessageContent,
+} from "@/shared/types/messages";
 
 import type { RunStatus, StructuredReport } from "./types";
+
+const trimmedTextByContent = new WeakMap<readonly MessageContent[], string>();
+const summaryByTranscript = new WeakMap<
+  readonly Message[],
+  {
+    length: number;
+    last: Message | undefined;
+    lastStatus: unknown;
+    value: string | null;
+  }
+>();
+
+function trimmedMessageText(message: Message): string {
+  const cached = trimmedTextByContent.get(message.content);
+  if (cached !== undefined) return cached;
+  const text = getTextContent(message).trim();
+  trimmedTextByContent.set(message.content, text);
+  return text;
+}
 
 export function lastCompletedAssistantSummary(
   messages: readonly Message[] | undefined,
 ): string | null {
   if (!messages?.length) return null;
+  const last = messages[messages.length - 1];
+  const lastStatus = last?.metadata?.completionStatus;
+  const cached = summaryByTranscript.get(messages);
+  if (
+    cached &&
+    cached.length === messages.length &&
+    cached.last === last &&
+    cached.lastStatus === lastStatus
+  ) {
+    return cached.value;
+  }
+  let summary: string | null = null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role !== "assistant") continue;
     if (message.metadata?.completionStatus === "inProgress") continue;
-    const text = getTextContent(message).trim();
-    if (text.length > 0) return text;
+    const text = trimmedMessageText(message);
+    if (text.length > 0) {
+      summary = text;
+      break;
+    }
   }
-  return null;
+  summaryByTranscript.set(messages, {
+    length: messages.length,
+    last,
+    lastStatus,
+    value: summary,
+  });
+  return summary;
 }
 
 /**
