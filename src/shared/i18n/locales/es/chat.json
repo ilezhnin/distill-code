@@ -671,6 +671,8 @@
       "running": "en marcha desde hace {{duration}}",
       "lastOutput": "última salida hace {{duration}}",
       "noOutput": "sin salida todavía",
+      "outputKey": "Salida",
+      "quietKey": "Sin salida",
       "silent": "en silencio desde hace {{duration}}, se avisó al agente",
       "open": "Abrir {{name}}, que espera esta tarea"
     },

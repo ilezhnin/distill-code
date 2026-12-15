@@ -40,6 +40,11 @@ export interface MonitorJobSilenceNotice {
   detail?: string;
 }
 
+interface OutputRange {
+  start: number;
+  end: number;
+}
+
 export interface MonitorJob {
   /** The monitor's own id for this run; unique per run. */
   jobId: string;
@@ -53,6 +58,8 @@ export interface MonitorJob {
   startedAt: number;
   /** When the producer last printed a line, as of the latest report. */
   lastOutputAt?: number;
+  /** Sampled while live. No output text is retained. */
+  outputRanges?: readonly OutputRange[];
   /** When the app last heard from the job's monitor (the app's clock). */
   lastReportAt: number;
   /** Minutes of silence worth telling the owner about; 0 never; absent is the default. */
@@ -96,6 +103,40 @@ export const MAX_MONITOR_SILENCE_MINUTES = 24 * 60;
 
 /** How often a running job's monitor reports, in the monitor itself. */
 export const MONITOR_HEARTBEAT_MS = 60_000;
+
+const MAX_OUTPUT_RANGES = 120;
+
+/** Old records identify only the most recent sample, never an entire run. */
+export function monitorOutputRanges(job: MonitorJob): readonly OutputRange[] {
+  if (job.outputRanges) return job.outputRanges;
+  const end = job.lastOutputAt;
+  if (end === undefined || end < job.startedAt) return [];
+  return [{ start: Math.max(job.startedAt, end - MONITOR_HEARTBEAT_MS), end }];
+}
+
+// A heartbeat samples the latest line. A repeated timestamp is still quiet,
+// and a missed heartbeat must not turn a long gap into continuous output.
+function recordOutput(job: MonitorJob, previous?: MonitorJob) {
+  const end = job.lastOutputAt;
+  if (!isMonitorJobLive(job) || end === undefined || end < job.startedAt)
+    return;
+  const ranges = previous ? monitorOutputRanges(previous) : [];
+  const last = ranges.at(-1);
+  if (last && end <= last.end) {
+    job.outputRanges = ranges;
+    return;
+  }
+  const start = Math.max(
+    job.startedAt,
+    end - MONITOR_HEARTBEAT_MS,
+    Math.min(previous?.lastReportAt ?? job.startedAt, end),
+  );
+  // Allow for the monitor's whole-second timestamps and report delivery.
+  job.outputRanges =
+    last && start - last.end <= 2_000
+      ? [...ranges.slice(0, -1), { start: last.start, end }]
+      : [...ranges.slice(1 - MAX_OUTPUT_RANGES), { start, end }];
+}
 
 /** How long an ended job stays readable in `flockctl job list`. */
 export const MONITOR_JOB_RETENTION_MS = 3 * 24 * 60 * 60_000;
@@ -157,6 +198,7 @@ export function applyMonitorJobReport(
       ? { silenceNotice: existing.silenceNotice }
       : {}),
   };
+  recordOutput(job, existing);
   const next: Record<string, MonitorJob> = {};
   for (const [jobId, other] of Object.entries(jobsById)) {
     next[jobId] =
@@ -167,6 +209,7 @@ export function applyMonitorJobReport(
         ? {
             ...other,
             state: "lost",
+            outputRanges: undefined,
             endedAt: now,
             detail: "A newer run of the same state key started.",
           }
@@ -197,6 +240,7 @@ export function markLostMonitorJobs(
     next[job.jobId] = {
       ...job,
       state: "lost",
+      outputRanges: undefined,
       endedAt: now,
       detail: "Its monitor process ended without saying how the job ended.",
     };
@@ -388,9 +432,28 @@ export function parseStoredMonitorJob(raw: unknown): MonitorJob | null {
             : {}),
         }
       : undefined;
+  const lastOutputAt = number("lastOutputAt");
+  const ranges = value.outputRanges;
+  const outputRanges =
+    state === "running" &&
+    lastOutputAt !== undefined &&
+    Array.isArray(ranges) &&
+    ranges.length > 0 &&
+    ranges.length <= MAX_OUTPUT_RANGES &&
+    ranges.at(-1)?.end === lastOutputAt &&
+    ranges.every(
+      (range, index) =>
+        Number.isFinite(range?.start) &&
+        Number.isFinite(range?.end) &&
+        range.start >= (index ? ranges[index - 1].end : startedAt) &&
+        range.end >= range.start,
+    )
+      ? ranges
+      : undefined;
   const optional = {
     producerPid: number("producerPid"),
-    lastOutputAt: number("lastOutputAt"),
+    lastOutputAt,
+    outputRanges,
     silenceMinutes: number("silenceMinutes"),
     logPath: text("logPath"),
     endedAt: number("endedAt"),

@@ -7,6 +7,8 @@ import {
 /** One run of a task, as a stretch of its lane. */
 export interface LaneBlock {
   task: BackgroundTask;
+  /** Sampled output spans. An empty list means the monitor has seen no output. */
+  outputRanges?: readonly { start: number; end: number }[];
   /**
    * A turn the agent took with no prompt open: after a wake-up it scheduled,
    * or to read what a background command reported.

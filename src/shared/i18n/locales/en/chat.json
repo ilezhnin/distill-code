@@ -671,6 +671,8 @@
       "running": "running {{duration}}",
       "lastOutput": "last output {{duration}} ago",
       "noOutput": "no output yet",
+      "outputKey": "Output",
+      "quietKey": "No output",
       "silent": "silent for {{duration}}, the agent was told",
       "open": "Open {{name}}, which waits on this job"
     },

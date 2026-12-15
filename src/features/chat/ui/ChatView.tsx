@@ -338,7 +338,7 @@ export function ChatView({
     () => withLiveJobStatus(graphChildren, liveJobOwnerIds),
     [graphChildren, liveJobOwnerIds],
   );
-  // Include ended runs for the timeline. Only live ones count as waiting.
+  // Include the current chat's aliases and its workers when matching job owners.
   const jobsById = useMonitorJobStore((state) => state.jobsById);
   const monitorJobs = useMemo(
     () =>

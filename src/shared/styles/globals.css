@@ -1763,6 +1763,15 @@
 /* ── The background work timeline ─────────────────────────────────────────
    (src/features/chat/ui/BackgroundTaskTimeline.tsx) */
 
+/* Monitor runs are quiet except where a report recorded output. */
+.flock-lane-wait {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--info) 52%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+}
+
 /* What is yet to come, to the right of now: the same paper, hatched. */
 .flock-lane-future {
   background-image: repeating-linear-gradient(

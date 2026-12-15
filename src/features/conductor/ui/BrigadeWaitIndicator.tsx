@@ -224,7 +224,7 @@ function BrigadeTimeline({
     5 * 60_000,
   );
   // Size from the whole timeline so indentation never shifts a child's clock.
-  const trackClass = "w-[47cqw] min-w-0 shrink-0 @max-[26rem]:w-[39cqw]";
+  const trackClass = "w-[56cqw] min-w-0 shrink-0 @max-[26rem]:w-[44cqw]";
   const track = (
     lane: TaskLane,
     owner?: string,
@@ -265,7 +265,6 @@ function BrigadeTimeline({
       <MonitorJobList
         lanes={jobLanes}
         now={now}
-        span={span}
         agentName={(owner) =>
           nodes.find((node) => node.sessionId === owner)?.displayName
         }
@@ -318,8 +317,8 @@ export function BrigadeWaitIndicator({
     chatState,
     children: nodes,
   });
-  const liveJobCount = jobs.filter(isMonitorJobLive).length;
-  const jobsVisible = liveJobCount > 0 && !isSessionRunning(chatState);
+  const liveJobs = useMemo(() => jobs.filter(isMonitorJobLive), [jobs]);
+  const jobsVisible = liveJobs.length > 0 && !isSessionRunning(chatState);
   const { onOpenChild } = useConductorTranscript();
   // The agents start folded into their count line: a brigade of twenty drawn
   // above the composer left no room for the conversation it works for. The
@@ -473,18 +472,16 @@ export function BrigadeWaitIndicator({
             className="flex min-w-0 items-center gap-1 text-left underline-offset-2 hover:text-foreground hover:underline"
           >
             <span className="min-w-0 truncate">
-              {t("conductor.jobs.waiting", { count: liveJobCount })}
+              {t("conductor.jobs.waiting", { count: liveJobs.length })}
             </span>
             <ListChevron open={jobsOpen} />
           </button>
         </div>
       ) : null}
-      {/* Keep recent job runs on an open agent timeline after the last
-      job ends. History alone never keeps the tray open. */}
       {showJobs || showAgents ? (
         <BrigadeTimeline
           nodes={nodes}
-          jobs={jobsOpen ? jobs : NO_JOBS}
+          jobs={showJobs ? liveJobs : NO_JOBS}
           showAgents={showAgents}
           onOpen={
             onOpenChild ? (id) => onOpenChild(id, "openInTab") : undefined

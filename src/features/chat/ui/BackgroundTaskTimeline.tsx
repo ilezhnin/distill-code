@@ -161,6 +161,35 @@ export function TaskTimelineAxis(scale: TimelineScale) {
   );
 }
 
+function OutputIntervals({
+  ranges,
+  from,
+  now,
+}: {
+  ranges: NonNullable<LaneBlock["outputRanges"]>;
+  from: number;
+  now: number;
+}) {
+  const span = Math.max(1, now - from);
+  return ranges.map((range) => {
+    const start = Math.max(from, range.start);
+    const end = Math.min(now, range.end);
+    if (end < start) return null;
+    return (
+      <span
+        key={range.start}
+        aria-hidden="true"
+        data-testid="background-task-output"
+        className="absolute inset-y-0 min-w-0.5 bg-info"
+        style={{
+          left: `${((start - from) / span) * 100}%`,
+          width: `${((end - start) / span) * 100}%`,
+        }}
+      />
+    );
+  });
+}
+
 export function TaskTimelineTrack({
   lane,
   now,
@@ -296,12 +325,14 @@ export function TaskTimelineTrack({
             }
             disabled={!onSelect}
             aria-label={describe(lane, block)}
-            title={describe(lane, block)}
+            title={block.outputRanges ? undefined : describe(lane, block)}
             onClick={() => onSelect?.(selectedId === task.id ? null : task.id)}
             className={cn(
               "flock-lane-block absolute top-1/2 min-w-1.5 -translate-y-1/2 overflow-hidden outline-none transition-[left,width,background-color] duration-1000 ease-linear animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
               block.agentTurn ? "h-2.5 rounded-full" : "h-3.5 rounded-[5px]",
-              BLOCK_TONE[task.state],
+              block.outputRanges
+                ? "flock-lane-wait bg-info/10 ring-1 ring-inset ring-info/50"
+                : BLOCK_TONE[task.state],
               clipped && "flock-lane-clipped rounded-l-none",
               selectedId === task.id &&
                 "ring-2 ring-foreground/80 ring-offset-0",
@@ -311,7 +342,13 @@ export function TaskTimelineTrack({
               width: `${Math.max(0, right - left)}%`,
             }}
           >
-            {task.state === "running" ? (
+            {block.outputRanges ? (
+              <OutputIntervals
+                ranges={block.outputRanges}
+                from={Math.max(from, task.startedAt ?? from)}
+                now={now}
+              />
+            ) : task.state === "running" ? (
               <>
                 <span
                   aria-hidden="true"

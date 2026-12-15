@@ -11,6 +11,7 @@ import {
   type MonitorJob,
   type MonitorJobReport,
   MONITOR_JOB_RETENTION_MS,
+  monitorOutputRanges,
   monitorSilenceNoticeText,
   parseStoredMonitorJob,
   pruneMonitorJobs,
@@ -45,6 +46,61 @@ function recorded(
 }
 
 describe("applyMonitorJobReport", () => {
+  it("keeps output bursts separate through quiet reports and a reload", () => {
+    const samples = recorded([
+      [report(), T0],
+      [report({ lastOutputAt: T0 + MINUTE }), T0 + MINUTE],
+      [report({ lastOutputAt: T0 + MINUTE }), T0 + 2 * MINUTE],
+      [report({ lastOutputAt: T0 + 3 * MINUTE }), T0 + 3 * MINUTE],
+      [report({ lastOutputAt: T0 + 4 * MINUTE }), T0 + 4 * MINUTE],
+      [report({ lastOutputAt: T0 + MINUTE }), T0 + 5 * MINUTE],
+    ]);
+    const job = samples["job-1"];
+    expect(job.outputRanges).toEqual([
+      { start: T0, end: T0 + MINUTE },
+      { start: T0 + 2 * MINUTE, end: T0 + 4 * MINUTE },
+    ]);
+    expect(parseStoredMonitorJob(JSON.parse(JSON.stringify(job)))).toEqual(job);
+    const ended = applyMonitorJobReport(
+      samples,
+      report({ state: "exited" }),
+      T0 + 6 * MINUTE,
+    );
+    expect(ended.job.outputRanges).toBeUndefined();
+  });
+
+  it("never paints a full run from a lone late sample or corrupt history", () => {
+    const job = recorded([[report(), T0]])["job-1"];
+    expect(monitorOutputRanges(job)).toEqual([]);
+    const end = T0 + 10 * MINUTE;
+    const previous = { ...job, lastOutputAt: end, lastReportAt: end };
+    expect(monitorOutputRanges(previous)).toEqual([
+      { start: end - MINUTE, end },
+    ]);
+    expect(
+      parseStoredMonitorJob({
+        ...previous,
+        outputRanges: [
+          null,
+          { start: T0 - 10, end },
+          { start: end, end: T0 },
+          { start: T0, end: end + 1 },
+        ],
+      }),
+    ).toEqual(previous);
+  });
+
+  it("bounds the record even when a job alternates between output and silence", () => {
+    const job = recorded(
+      Array.from({ length: 150 }, (_, i) => {
+        const lastOutputAt = T0 + (i + 1) * 2 * MINUTE;
+        return [report({ lastOutputAt }), lastOutputAt];
+      }),
+    )["job-1"];
+    expect(job.outputRanges).toHaveLength(120);
+    expect(job.outputRanges?.at(-1)?.end).toBe(job.lastOutputAt);
+  });
+
   it("records a started job as running and keeps its last output", () => {
     const jobs = recorded([
       [report(), T0 + 1_000],

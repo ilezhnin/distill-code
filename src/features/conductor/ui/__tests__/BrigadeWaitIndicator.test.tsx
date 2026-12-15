@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,7 +27,7 @@ vi.mock("../../waveStop", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
-      options && "count" in options ? `${key}:${String(options.count)}` : key,
+      [key, ...Object.values(options ?? {})].join(":"),
   }),
 }));
 
@@ -152,7 +152,101 @@ describe("BrigadeWaitIndicator", () => {
     expect(screen.queryByTestId("brigade-hold-button")).toBeNull();
   });
 
-  it("draws the executor and its job runs on one clock and opens their chat", async () => {
+  it("shows one row per live job even with thirty recent runs in history", () => {
+    const id = "conductor-live-jobs";
+    const now = Date.now();
+    const job: MonitorJob = {
+      jobId: "build",
+      ownerSessionId: id,
+      label: "Build",
+      stateKey: "build",
+      monitorPid: 1,
+      state: "running",
+      startedAt: now - 20_000,
+      lastReportAt: now,
+    };
+    const states = ["exited", "failed", "lost", "stopped"] as const;
+    const history = Array.from(
+      { length: 30 },
+      (_, index): MonitorJob => ({
+        ...job,
+        jobId: `past-${index}`,
+        stateKey: `past-${index}`,
+        label: `Past ${index}`,
+        state: states[index % states.length],
+        startedAt: now - 90_000,
+        endedAt: now - 30_000,
+        lastReportAt: now - 30_000,
+      }),
+    );
+    render(
+      <BrigadeWaitIndicator
+        sessionId={id}
+        chatState="idle"
+        nodes={[]}
+        jobs={[
+          ...history,
+          job,
+          { ...job, jobId: "rebuild", label: "Rebuild" },
+          { ...job, jobId: "lint", stateKey: "lint", label: "Lint" },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("monitor-job-toggle")).toHaveTextContent(
+      "conductor.jobs.waiting:3",
+    );
+    const rows = screen.getAllByTestId("monitor-job-row");
+    expect(rows).toHaveLength(3);
+    for (const label of ["Build", "Rebuild", "Lint"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    for (const row of rows) {
+      expect(within(row).getByTestId("background-task-block")).toHaveAttribute(
+        "data-state",
+        "running",
+      );
+    }
+  });
+
+  it("keeps pauses between output samples on a single job bar", () => {
+    const now = Date.now();
+    const id = "output-pauses";
+    render(
+      <BrigadeWaitIndicator
+        sessionId={id}
+        chatState="idle"
+        nodes={[]}
+        jobs={[
+          {
+            jobId: "build",
+            ownerSessionId: id,
+            label: "Build",
+            stateKey: "build",
+            monitorPid: 1,
+            state: "running",
+            startedAt: now - 200_000,
+            lastReportAt: now,
+            lastOutputAt: now - 40_000,
+            outputRanges: [
+              { start: now - 200_000, end: now - 150_000 },
+              { start: now - 80_000, end: now - 40_000 },
+            ],
+          },
+        ]}
+      />,
+    );
+    const bar = screen.getByTestId("background-task-block");
+    expect(bar).toHaveClass("flock-lane-wait");
+    const fills = within(bar).getAllByTestId("background-task-output");
+    expect(fills).toHaveLength(2);
+    expect(Number.parseFloat(fills[0].style.left)).toBe(0);
+    expect(Number.parseFloat(fills[0].style.width)).toBeCloseTo(25, 0);
+    expect(Number.parseFloat(fills[1].style.left)).toBeCloseTo(60, 0);
+    expect(Number.parseFloat(fills[1].style.width)).toBeCloseTo(20, 0);
+  });
+
+  it("draws the executor and its live job on one clock and opens their chat", async () => {
     const user = userEvent.setup();
     const id = "conductor-timeline";
     const now = Date.now();
@@ -164,14 +258,14 @@ describe("BrigadeWaitIndicator", () => {
       stateKey: "build",
       monitorPid: 1,
       state: "running",
-      startedAt: now - 19_000,
+      startedAt: now - 130_000,
       lastReportAt: now,
     };
     const previous: MonitorJob = {
       ...job,
       jobId: "first",
       startedAt: now - 180_000,
-      endedAt: now - 110_000,
+      endedAt: now - 150_000,
       state: "exited",
       exitCode: 1,
     };
@@ -184,20 +278,30 @@ describe("BrigadeWaitIndicator", () => {
       />,
     );
     await user.click(screen.getByTestId("brigade-wait-toggle"));
-    expect(screen.queryAllByTestId("background-task-block")).toHaveLength(3);
+    expect(screen.getAllByTestId("background-task-block")).toHaveLength(2);
     expect(screen.getByTestId("monitor-job-toggle")).toHaveTextContent(
       "conductor.jobs.waiting:1",
     );
     const row = screen.getByTestId("monitor-job-row");
-    expect(row).toHaveTextContent("conductor.jobs.noOutput");
-    const [failed, current] = within(row).getAllByTestId(
-      "background-task-block",
+    expect(row).toHaveTextContent("Build");
+    expect(row).toHaveTextContent("2m");
+    expect(row).not.toHaveTextContent(/Scout 0|conductor\.jobs\./);
+    const label = within(row).getByRole("button", {
+      name: /conductor\.jobs\.noOutput/,
+    });
+    expect(label).toHaveAccessibleName(/Scout 0/);
+    act(() => label.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "conductor.jobs.noOutput",
     );
-    expect(failed).toHaveAttribute("data-state", "failed");
+    const current = within(row).getByTestId("background-task-block");
     expect(current).toHaveAttribute("data-state", "running");
+    expect(current).toHaveClass("flock-lane-wait");
+    expect(within(current).queryByTestId("background-task-output")).toBeNull();
     const agent = within(screen.getByTestId("agent-tree-row")).getByTestId(
       "background-task-block",
     );
+    expect(agent).not.toHaveClass("flock-lane-wait");
     expect(Number.parseFloat(agent.style.width)).toBeGreaterThan(
       Number.parseFloat(current.style.width),
     );
@@ -210,8 +314,7 @@ describe("BrigadeWaitIndicator", () => {
     );
     expect(screen.getByTestId("agent-tree-stop")).toBeEnabled();
 
-    // The worker still runs. Keep its recent job history on the open
-    // timeline without claiming the conductor is waiting on that job.
+    // The worker still runs after its last job ends.
     view.rerender(
       <BrigadeWaitIndicator
         sessionId={id}
@@ -224,10 +327,10 @@ describe("BrigadeWaitIndicator", () => {
       />,
     );
     expect(screen.queryByTestId("monitor-job-toggle")).toBeNull();
-    expect(screen.getByTestId("monitor-job-row")).toHaveTextContent(
-      "backgroundTasks.completed",
+    expect(screen.queryByTestId("monitor-job-row")).toBeNull();
+    expect(screen.getByTestId("background-task-block")).toHaveAccessibleName(
+      /Scout 0/,
     );
-    expect(screen.queryAllByTestId("background-task-block")).toHaveLength(3);
 
     view.rerender(
       <BrigadeWaitIndicator
@@ -240,7 +343,7 @@ describe("BrigadeWaitIndicator", () => {
     expect(screen.queryByTestId("brigade-wait-indicator")).toBeNull();
   });
 
-  it("keeps runs in their owner's lane and folds a nested executor with its track", async () => {
+  it("opens each job's owner and folds a nested executor with its track", async () => {
     const id = "nested-timeline";
     const user = userEvent.setup();
     const [parent, child] = workers(2, id);
@@ -261,7 +364,12 @@ describe("BrigadeWaitIndicator", () => {
     const jobs = monitorJobsFor(
       {
         parent: job,
-        child: { ...job, jobId: "child", ownerSessionId: child.sessionId },
+        child: {
+          ...job,
+          jobId: "child",
+          ownerSessionId: child.sessionId,
+          lastOutputAt: now - 5_000,
+        },
         other: { ...job, jobId: "other", ownerSessionId: "another-chat" },
         past: {
           ...job,
@@ -281,14 +389,20 @@ describe("BrigadeWaitIndicator", () => {
         jobs={jobs}
       />,
     );
-    expect(screen.getAllByTestId("monitor-job-row")).toHaveLength(2);
+    const rows = screen.getAllByTestId("monitor-job-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).not.toHaveTextContent("conductor.jobs.lastOutput");
+    expect(
+      within(rows[1]).getByRole("button", {
+        name: /conductor\.jobs\.lastOutput/,
+      }),
+    ).toHaveAccessibleName(/Scout 1/);
     const blocks = screen.getAllByTestId("background-task-block");
     expect(blocks.map((block) => block.dataset.state)).toEqual([
-      "interrupted",
       "running",
       "running",
     ]);
-    await user.click(blocks[2]);
+    await user.click(blocks[1]);
     expect(mocks.onOpenChild).toHaveBeenCalledWith(
       child.sessionId,
       "openInTab",
