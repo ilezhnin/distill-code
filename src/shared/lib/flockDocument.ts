@@ -39,6 +39,8 @@ export interface FlockDocumentOptions<T> {
   parse: (raw: unknown) => T;
   /** The value to store. */
   serialize: (value: T) => unknown;
+  /** A specialized transport still uses the document's ordered writes and close guard. */
+  writeDesktop?: (value: T, writerId?: string) => Promise<void>;
   /**
    * Called when a queued write could not be made durable.
    *
@@ -58,7 +60,7 @@ export interface FlockDocument<T> {
    * `null` means there is no document. Rejects when one exists but cannot be
    * read, so the caller never mistakes it for an empty one.
    */
-  read: () => Promise<T | null>;
+  read: (onDigest?: (digest: string) => void) => Promise<T | null>;
   /** Check the notice before reading the document back across IPC. */
   isExternalChange: (change: FlockDocumentChange) => boolean;
   /** Queues a write. Returns immediately. */
@@ -138,7 +140,7 @@ export function flockDocument<T>(
   options: FlockDocumentOptions<T>,
 ): FlockDocument<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let pending: unknown = null;
+  let pending: { value: T; serialized: unknown } | null = null;
   let inFlight: Promise<void> = Promise.resolve();
   let revision = 0;
   // A reloaded window must still see a late write from its previous instance.
@@ -161,7 +163,7 @@ export function flockDocument<T>(
     const writingRevision = revision;
     pending = null;
     if (!isDesktopRuntime()) {
-      writeLegacy(options.legacyStorageKey, payload);
+      writeLegacy(options.legacyStorageKey, payload.serialized);
       return inFlight;
     }
     // Chained, not concurrent: two flushes close together would otherwise run
@@ -170,7 +172,13 @@ export function flockDocument<T>(
     // version on disk while memory holds the newer one.
     inFlight = inFlight
       .catch(() => {})
-      .then(() => writeStored(JSON.stringify(payload)))
+      .then(async () => {
+        if (options.writeDesktop) {
+          await options.writeDesktop(payload.value, writerId ?? undefined);
+        } else {
+          await writeStored(JSON.stringify(payload.serialized));
+        }
+      })
       .catch((error: unknown) => {
         // Keep the failed value unless a later write already superseded it.
         if (revision === writingRevision) pending = payload;
@@ -224,13 +232,17 @@ export function flockDocument<T>(
   };
 
   const instance: FlockDocument<T> = {
-    read: async () => {
+    read: async (onDigest) => {
       if (!isDesktopRuntime()) return readLegacyValue();
       // A document that exists but cannot be read is not an empty one: the
       // caller would mark itself hydrated and its next write would replace
       // the operator's data. Throw instead, so the store stays unhydrated,
       // keeps this run's changes in memory, and the next start tries again.
-      return settleStored(await readFlockDocument(options.path));
+      return settleStored(
+        onDigest
+          ? await readFlockDocument(options.path, onDigest)
+          : await readFlockDocument(options.path),
+      );
     },
 
     isExternalChange: (change) =>
@@ -239,7 +251,7 @@ export function flockDocument<T>(
 
     write: (value) => {
       revision += 1;
-      pending = options.serialize(value);
+      pending = { value, serialized: options.serialize(value) };
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {
         void flushNow().catch(() => {});

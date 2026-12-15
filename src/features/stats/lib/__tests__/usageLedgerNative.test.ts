@@ -13,6 +13,7 @@ const native = vi.hoisted(() => ({
   disk: null as string | null,
   archive: null as string | null,
   ledgerReads: 0,
+  patches: [] as string[],
   writes: [] as string[],
   writerId: null as string | null,
   onChanged: null as ((event: { payload: FlockDocumentChange }) => void) | null,
@@ -20,19 +21,35 @@ const native = vi.hoisted(() => ({
 
 vi.mock("@/shared/api/flockStore", () => ({
   isDesktopRuntime: () => true,
-  readFlockDocument: vi.fn(async (path: string) => {
-    if (path === LEDGER_PATH) {
-      native.ledgerReads++;
-      return native.disk;
-    }
-    if (path === ARCHIVE_PATH) return native.archive;
-    return null;
-  }),
+  readFlockDocument: vi.fn(
+    async (path: string, onDigest?: (digest: string) => void) => {
+      if (path === LEDGER_PATH) {
+        native.ledgerReads++;
+        if (native.disk) onDigest?.(native.disk);
+        return native.disk;
+      }
+      if (path === ARCHIVE_PATH) return native.archive;
+      return null;
+    },
+  ),
   writeFlockDocument: vi.fn(
-    async (_path: string, contents: string, writerId?: string) => {
+    async (
+      _path: string,
+      contents: string,
+      writerId?: string,
+      base?: string,
+    ) => {
+      if (base) {
+        native.patches.push(contents);
+        if (base !== native.disk) return null;
+        const data = JSON.parse(contents);
+        data.sessions = { ...JSON.parse(base).sessions, ...data.sessions };
+        contents = JSON.stringify(data);
+      }
       native.disk = contents;
       native.writerId = writerId ?? null;
       native.writes.push(contents);
+      return contents;
     },
   ),
 }));
@@ -91,6 +108,7 @@ describe("usage ledger change notices on the desktop", () => {
     native.disk = null;
     native.archive = null;
     native.ledgerReads = 0;
+    native.patches = [];
     native.writes = [];
     native.writerId = null;
     native.onChanged = null;
@@ -357,11 +375,11 @@ describe("usage ledger change notices on the desktop", () => {
     let complete!: () => void;
     vi.mocked(writeFlockDocument).mockImplementationOnce(
       (_path, contents, writerId) =>
-        new Promise<void>((resolve) => {
+        new Promise<string>((resolve) => {
           complete = () => {
             native.disk = contents;
             native.writerId = writerId ?? null;
-            resolve();
+            resolve(contents);
           };
         }),
     );
@@ -527,5 +545,31 @@ describe("usage ledger change notices on the desktop", () => {
     const saved = JSON.parse(native.writes[0] ?? "{}") as UsageLedger;
     expect(saved.sessions["s-0"]?.totalTokens).toBe(25);
     expect(saved.sessions["s-1"]?.totalTokens).toBe(25);
+    expect(native.patches).toHaveLength(1);
+    expect(Object.keys(JSON.parse(native.patches[0]).sessions)).toEqual([
+      "s-0",
+      "s-1",
+    ]);
+
+    ledger.recordSessionTokens("s-1", { mode: "add", totalTokens: 2 });
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.patches).toHaveLength(2);
+    expect(Object.keys(JSON.parse(native.patches[1]).sessions)).toEqual([
+      "s-1",
+    ]);
+    expect(JSON.parse(native.writes[1]).sessions).toEqual(
+      ledger.getUsageLedger().sessions,
+    );
+
+    // A missing base cannot turn a patch into an incomplete document.
+    native.disk = null;
+    ledger.recordSessionTokens("s-2", { mode: "add", totalTokens: 4 });
+    ledger.flushUsageLedger();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(native.patches).toHaveLength(3);
+    expect(JSON.parse(native.writes[2]).sessions).toEqual(
+      ledger.getUsageLedger().sessions,
+    );
   });
 });

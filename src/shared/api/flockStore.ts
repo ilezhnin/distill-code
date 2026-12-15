@@ -40,20 +40,34 @@ export async function setFlockRoot(path: string): Promise<void> {
   await invoke("set_flock_root", { path });
 }
 
-export async function readFlockDocument(path: string): Promise<string | null> {
+export async function readFlockDocument(
+  path: string,
+  onDigest?: (digest: string) => void,
+): Promise<string | null> {
   if (!isDesktopRuntime()) return null;
   // Startup hydration can race the backend's setup; a read that fails there
   // leaves its store unhydrated for the whole run, so ride out that window.
-  return invokeWithStartupRetry<string | null>("read_flock_document", {
-    path,
-  });
+  const result = await invokeWithStartupRetry<string | [string, string] | null>(
+    "read_flock_document",
+    onDigest ? { path, withDigest: true } : { path },
+  );
+  if (!Array.isArray(result)) return result;
+  onDigest?.(result[1]);
+  return result[0];
 }
 
 export async function writeFlockDocument(
   path: string,
   contents: string,
   writerId?: string,
-): Promise<void> {
-  if (!isDesktopRuntime()) return;
-  await invoke("write_flock_document", { path, contents, writerId });
+  usageBase?: string,
+): Promise<string | null> {
+  if (!isDesktopRuntime()) return null;
+  // Never send a partial document as "contents", even to an older host.
+  return invoke(
+    "write_flock_document",
+    usageBase
+      ? { path, usagePatch: [usageBase, contents], writerId }
+      : { path, contents, writerId },
+  );
 }

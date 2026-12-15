@@ -148,11 +148,28 @@ pub(crate) fn read_document_capped(target: &Path) -> Result<Option<String>, Stri
 pub async fn read_flock_document(
     state: State<'_, FlockRootState>,
     path: String,
-) -> Result<Option<String>, String> {
+    with_digest: Option<bool>,
+) -> Result<Option<DocumentContents>, String> {
     let target = resolve_document_path(&state.root, &path)?;
-    tokio::task::spawn_blocking(move || read_document_capped(&target))
-        .await
-        .map_err(|error| format!("Cannot read '{path}': {error}"))?
+    tokio::task::spawn_blocking(move || {
+        Ok(read_document_capped(&target)?.map(|text| {
+            if with_digest == Some(true) {
+                let digest = document_digest(&text);
+                DocumentContents::Versioned(text, digest)
+            } else {
+                DocumentContents::Text(text)
+            }
+        }))
+    })
+    .await
+    .map_err(|error| format!("Cannot read '{path}': {error}"))?
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub enum DocumentContents {
+    Text(String),
+    Versioned(String, String),
 }
 
 /// Writes one document, atomically.
@@ -182,35 +199,93 @@ pub async fn write_flock_document(
     app: tauri::AppHandle,
     state: State<'_, FlockRootState>,
     path: String,
-    mut contents: String,
+    contents: Option<String>,
     writer_id: Option<String>,
-) -> Result<(), String> {
+    usage_patch: Option<(String, String)>,
+) -> Result<Option<String>, String> {
     let target = resolve_document_path(&state.root, &path)?;
-    if matches!(
+    let ledger = path == "state/usage-ledger.json";
+    let rebase = matches!(
         path.as_str(),
         "conductor/graph.json" | "conductor/waves.json"
-    ) {
+    );
+    let root = state.root.clone();
+    let digest = tokio::task::spawn_blocking(move || match (contents, usage_patch) {
+        (Some(contents), None) => {
+            if ledger {
+                write_document_at(&target, &contents)?;
+                Ok(Some(document_digest(&contents)))
+            } else {
+                write_full_document(&target, contents, rebase.then_some(&root))?;
+                Ok(None)
+            }
+        }
+        (None, Some((base, patch))) if ledger => write_usage_patch(&target, &base, &patch),
+        _ => Err("Expected a document or a usage ledger patch".to_owned()),
+    })
+    .await
+    .map_err(|error| format!("Cannot write '{path}': {error}"))??;
+    if !ledger || digest.is_some() {
+        let _ = app.emit(
+            "flock-document-changed",
+            serde_json::json!({ "path": path, "writerId": writer_id }),
+        );
+    }
+    Ok(digest)
+}
+
+fn document_digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+/// A patch replaces all top-level fields but reuses unchanged session rows.
+/// Keep those rows as raw JSON so we do not materialize every nested record.
+/// None requests a complete snapshot without committing or announcing a patch.
+fn write_usage_patch(target: &Path, base: &str, patch: &str) -> Result<Option<String>, String> {
+    use serde_json::value::RawValue;
+    use std::collections::BTreeMap;
+
+    #[derive(serde::Deserialize)]
+    struct Rows<'a> {
+        #[serde(borrow)]
+        sessions: BTreeMap<String, &'a RawValue>,
+    }
+
+    let Some(previous) = read_document_capped(target)? else {
+        return Ok(None);
+    };
+    if document_digest(&previous) != base {
+        return Ok(None);
+    }
+    let mut rows: Rows = serde_json::from_str(&previous).map_err(|e| e.to_string())?;
+    let changes: Rows = serde_json::from_str(patch).map_err(|e| e.to_string())?;
+    rows.sessions.extend(changes.sessions);
+    let mut next: BTreeMap<String, &RawValue> =
+        serde_json::from_str(patch).map_err(|e| e.to_string())?;
+    let sessions = serde_json::value::to_raw_value(&rows.sessions).map_err(|e| e.to_string())?;
+    next.insert("sessions".into(), &sessions);
+    let text = serde_json::to_string(&next).map_err(|e| e.to_string())?;
+    write_document_at(target, &text)?;
+    Ok(Some(document_digest(&text)))
+}
+
+fn write_full_document(
+    target: &Path,
+    mut contents: String,
+    rebase_root: Option<&Path>,
+) -> Result<(), String> {
+    if let Some(root) = rebase_root {
         if let (Some(home), Ok(mut value)) = (
             dirs::home_dir(),
             serde_json::from_str::<serde_json::Value>(&contents),
         ) {
-            if crate::services::root_migration::rebase_agent_references(
-                &mut value,
-                &home,
-                &state.root,
-            ) {
+            if crate::services::root_migration::rebase_agent_references(&mut value, &home, root) {
                 contents = value.to_string();
             }
         }
     }
-    tokio::task::spawn_blocking(move || write_document_at(&target, &contents))
-        .await
-        .map_err(|error| format!("Cannot write '{path}': {error}"))??;
-    let _ = app.emit(
-        "flock-document-changed",
-        serde_json::json!({ "path": path, "writerId": writer_id }),
-    );
-    Ok(())
+    write_document_at(target, &contents)
 }
 
 fn write_document_at(target: &Path, contents: &str) -> Result<(), String> {
@@ -322,6 +397,27 @@ mod tests {
 
     fn temp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn usage_patch_requires_the_exact_base_and_preserves_unmodified_sessions() {
+        let dir = temp();
+        let file = dir.path().join("ledger.json");
+        let base = r#"{"sessions":{"a":{"spent":2},"b":{"spent":1}},"daily":{},"archived":{}}"#;
+        let patch = r#"{"sessions":{"a":{"spent":3},"c":{}},"daily":{"today":4}}"#;
+        let digest = document_digest(base);
+        assert_eq!(write_usage_patch(&file, &digest, patch).unwrap(), None);
+        write_document_at(&file, base).unwrap();
+        assert!(write_usage_patch(&file, &digest, "{}").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), base);
+        let updated = write_usage_patch(&file, &digest, patch).unwrap();
+        assert_eq!(write_usage_patch(&file, &digest, patch).unwrap(), None);
+        let contents = fs::read_to_string(&file).unwrap();
+        assert_eq!(updated, Some(document_digest(&contents)));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&contents).unwrap(),
+            serde_json::json!({"sessions":{"a":{"spent":3},"b":{"spent":1},"c":{}},"daily":{"today":4}})
+        );
     }
 
     #[test]

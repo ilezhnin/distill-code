@@ -24,6 +24,7 @@ import {
   type FlockDocumentChange,
   isDesktopRuntime,
   readFlockDocument,
+  writeFlockDocument,
 } from "@/shared/api/flockStore";
 import { flockDocument } from "@/shared/lib/flockDocument";
 
@@ -62,8 +63,56 @@ let nativeReady = false;
 let nativeWritesStarted = 0;
 let nativeWritesCompleted = 0;
 let lastLocalWrite = 0;
+const LEDGER_PATH = "state/usage-ledger.json";
+let savedRows: {
+  rows: UsageLedger["sessions"];
+  count: number;
+  digest: string;
+} | null = null;
+
+// Flushed rows are immutable (draftLedger copies on the next mutation).
+// Send only replaced session records for a large snapshot. The host
+// verifies the exact base before reusing any of its rows.
+async function writeUsageLedger(ledger: UsageLedger, writerId?: string) {
+  const rows = ledger.sessions;
+  let digest: string | null = null;
+  let count = 0;
+  if (savedRows) {
+    const sessions: UsageLedger["sessions"] = Object.create(null);
+    let retained = 0;
+    for (const id in rows) {
+      count++;
+      if (Object.hasOwn(savedRows.rows, id)) retained++;
+      if (rows[id] !== savedRows.rows[id]) sessions[id] = rows[id];
+    }
+    if (retained === savedRows.count) {
+      digest = await writeFlockDocument(
+        LEDGER_PATH,
+        JSON.stringify({ ...ledger, sessions }),
+        writerId,
+        savedRows.digest,
+      );
+    }
+  } else {
+    count = Object.keys(rows).length;
+  }
+  // A deletion, another writer, or a missing file needs the full snapshot.
+  if (!digest) {
+    digest = await writeFlockDocument(
+      LEDGER_PATH,
+      JSON.stringify(ledger),
+      writerId,
+    );
+  }
+  savedRows =
+    digest && count > LARGE_LEDGER_SESSION_THRESHOLD
+      ? { rows, count, digest }
+      : null;
+}
+
 const ledgerDocument = flockDocument<UsageLedger>({
-  path: "state/usage-ledger.json",
+  path: LEDGER_PATH,
+  writeDesktop: writeUsageLedger,
   legacyStorageKey: USAGE_LEDGER_STORAGE_KEY,
   parse: (value) => parseLedger(value) ?? cloneLedger(EMPTY_LEDGER),
   serialize: (value) => value,
@@ -78,9 +127,19 @@ const USAGE_ARCHIVE_DOCUMENT_PATH = "imports/usage-archive-v2.json";
 
 export async function initializeUsageLedger(): Promise<void> {
   if (!isDesktopRuntime() || nativeReady) return;
-  cachedLedger = (await ledgerDocument.read()) ?? cloneLedger(EMPTY_LEDGER);
-  cachedLedgerObserved = false;
+  let digest: string | undefined;
+  cachedLedger =
+    (await ledgerDocument.read((hash) => {
+      digest = hash;
+    })) ?? cloneLedger(EMPTY_LEDGER);
   cachedSessionCount = Object.keys(cachedLedger.sessions).length;
+  // Pin the hydrated rows before archive reconciliation or the first event
+  // can mutate their map. The first save then costs the same as later ones.
+  savedRows =
+    digest && cachedSessionCount > LARGE_LEDGER_SESSION_THRESHOLD
+      ? { rows: cachedLedger.sessions, count: cachedSessionCount, digest }
+      : null;
+  cachedLedgerObserved = savedRows !== null;
   cachedSerialized = null;
   nativeReady = true;
   try {
@@ -2056,6 +2115,7 @@ export function useUsageLedger(): UsageLedger {
 }
 
 export function resetUsageLedgerForTests(): void {
+  savedRows = null;
   nativeReady = false;
   nativeWritesStarted = nativeWritesCompleted = lastLocalWrite = 0;
   workStartedAtBySession.clear();
