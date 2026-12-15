@@ -6,7 +6,7 @@ use fs2::FileExt;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,11 +32,15 @@ const LEGACY_FLOCKCTL_BIN_ENV: &str = "DISTILLCTL_BIN";
 const FLOCKCTL_BIN_NAME: &str = "flockctl";
 const LEGACY_FLOCKCTL_BIN_NAME: &str = "distillctl";
 const RETRY_INTERVAL: Duration = Duration::from_secs(15);
+const CONTROL_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const BATCH_WINDOW: Duration = Duration::from_millis(250);
 /// First cut of a pending chunk. The authoritative bound is
 /// `MAX_COMMAND_LINE_CODE_UNITS` — a chunk that still does not fit is split —
 /// but starting under the limit means the common case never needs splitting.
 const MAX_DELIVERY_BYTES: usize = 24_000;
+// A second chunk lets the splitter see whether the first one is the end
+// of the output. The complete backlog lives only in pending.txt.
+const PENDING_WINDOW: usize = 2 * MAX_DELIVERY_BYTES;
 /// `CreateProcessW` refuses a command line of 32,767 UTF-16 units or more with
 /// ERROR_FILENAME_EXCED_RANGE, and the prompt is one of its arguments. Stay
 /// well below it: the flockctl path and the control-lock path are both resolved
@@ -142,6 +146,8 @@ struct PendingState {
     generation: String,
     active_len: usize,
     offset: usize,
+    header_len: usize,
+    payload_len: usize,
     bytes: Vec<u8>,
 }
 
@@ -159,12 +165,32 @@ impl PendingState {
             generation,
             active_len: 0,
             offset: 0,
+            header_len: 0,
+            payload_len: 0,
             bytes: Vec::new(),
         }
     }
 
     fn remaining(&self) -> &[u8] {
-        &self.bytes[self.offset..]
+        &self.bytes
+    }
+
+    fn unread_len(&self) -> usize {
+        self.payload_len - self.offset
+    }
+
+    fn fill_window(&mut self, path: &Path) -> io::Result<()> {
+        let wanted = self.unread_len().min(PENDING_WINDOW);
+        let have = self.bytes.len();
+        if have < wanted {
+            let mut file = File::open(path)?;
+            file.seek(SeekFrom::Start(
+                (self.header_len + self.offset + have) as u64,
+            ))?;
+            self.bytes.resize(wanted, 0);
+            file.read_exact(&mut self.bytes[have..])?;
+        }
+        Ok(())
     }
 
     fn delivery_id(&self, paths: &StatePaths) -> String {
@@ -941,7 +967,7 @@ fn run_producer(
     }
     write_launch_status(paths, launch_token, "ready");
     let stdout = producer.child.stdout.take().expect("stdout was piped");
-    let (sender, receiver) = mpsc::sync_channel::<ProducerOutputEvent>(1024);
+    let (sender, receiver) = mpsc::sync_channel::<ProducerOutputEvent>(64);
     thread::spawn(move || forward_producer_output(stdout, sender));
 
     // The app learns about the job from here on: started now, about once a
@@ -967,19 +993,39 @@ fn run_producer(
 
     let mut batch = Vec::new();
     let mut batch_deadline: Option<Instant> = None;
-    let mut retry_deadline = Instant::now();
+    let mut retries = DeliveryRetry::new();
+    let flush = |pending: &mut PendingState, retries: &mut DeliveryRetry| {
+        flush_pending(
+            paths,
+            pending,
+            label,
+            instructions,
+            session_id,
+            if_running,
+            retries,
+        )
+    };
     let mut producer_status = None;
     let mut receiver_closed = false;
     let mut termination_requested = false;
     let mut stop_seen = false;
     let mut capture_failure = None;
+    // The exclusive owner lock pins this token for the producer's lifetime.
+    // Poll on the same clock for both a silent and a very noisy producer.
+    let stop_path = paths.stop_for(&job.job_id);
+    let mut next_control_poll = Instant::now();
 
     loop {
-        if stop_requested(paths) && !termination_requested {
-            log_line(paths, "stop requested")?;
-            producer.terminate_and_wait();
-            termination_requested = true;
-            stop_seen = true;
+        let now = Instant::now();
+        let poll = now >= next_control_poll;
+        if poll {
+            next_control_poll = now + CONTROL_POLL_INTERVAL;
+            if !termination_requested && stop_path.exists() {
+                log_line(paths, "stop requested")?;
+                producer.terminate_and_wait();
+                termination_requested = true;
+                stop_seen = true;
+            }
         }
         if producer_status.is_none() && Instant::now() >= next_heartbeat {
             reporter.heartbeat(JobState::Running, last_output_at);
@@ -990,29 +1036,10 @@ fn run_producer(
         if batch_deadline.is_some_and(|deadline| now >= deadline) {
             append_batch(paths, &mut pending, &mut batch)?;
             batch_deadline = None;
-            flush_pending(
-                paths,
-                &mut pending,
-                label,
-                instructions,
-                session_id,
-                if_running,
-            )?;
-            retry_deadline = now + RETRY_INTERVAL;
         }
-        if now >= retry_deadline {
-            flush_pending(
-                paths,
-                &mut pending,
-                label,
-                instructions,
-                session_id,
-                if_running,
-            )?;
-            retry_deadline = now + RETRY_INTERVAL;
-        }
+        flush(&mut pending, &mut retries)?;
 
-        if producer_status.is_none() {
+        if producer_status.is_none() && (poll || receiver_closed) {
             producer_status = producer.child.try_wait()?;
         }
         if producer_status.is_some() && receiver_closed {
@@ -1020,36 +1047,26 @@ fn run_producer(
         }
 
         let timeout = batch_deadline
-            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
-            .unwrap_or(Duration::from_millis(100))
-            .min(Duration::from_millis(100));
+            .unwrap_or(next_control_poll)
+            .min(next_control_poll)
+            .saturating_duration_since(Instant::now());
+        if receiver_closed {
+            // A producer may close stdout long before exiting. A disconnected
+            // channel returns immediately, so wait before polling it again.
+            thread::sleep(timeout);
+            continue;
+        }
         match receiver.recv_timeout(timeout) {
             Ok(ProducerOutputEvent::Data(line)) => {
                 last_output_at = Some(epoch_seconds(SystemTime::now()));
                 if !batch.is_empty() && batch.len() + line.len() > MAX_DELIVERY_BYTES {
                     append_batch(paths, &mut pending, &mut batch)?;
-                    flush_pending(
-                        paths,
-                        &mut pending,
-                        label,
-                        instructions,
-                        session_id,
-                        if_running,
-                    )?;
-                    retry_deadline = Instant::now() + RETRY_INTERVAL;
+                    flush(&mut pending, &mut retries)?;
                 }
                 batch.extend_from_slice(&line);
                 if batch.len() >= MAX_DELIVERY_BYTES {
                     append_batch(paths, &mut pending, &mut batch)?;
-                    flush_pending(
-                        paths,
-                        &mut pending,
-                        label,
-                        instructions,
-                        session_id,
-                        if_running,
-                    )?;
-                    retry_deadline = Instant::now() + RETRY_INTERVAL;
+                    flush(&mut pending, &mut retries)?;
                     batch_deadline = None;
                 } else {
                     batch_deadline.get_or_insert(Instant::now() + BATCH_WINDOW);
@@ -1072,44 +1089,29 @@ fn run_producer(
         .map(|(_, message)| format!("[monitor] {message}\n"))
         .unwrap_or_else(|| format!("[monitor] producer exited with status {status}\n"));
     append_pending(&paths.pending, &mut pending, summary.as_bytes())?;
-    flush_pending(
-        paths,
-        &mut pending,
-        label,
-        instructions,
-        session_id,
-        if_running,
-    )?;
+    flush(&mut pending, &mut retries)?;
 
-    // The end is reported after its last output went out, so the owner is
-    // already woken by the time the app stops showing the job as running.
+    // Try to wake the owner before reporting the end. Never leave a process
+    // behind forever just to wait for a broker. Pending data and delivery
+    // IDs survive so the same session and state key can resume safely.
     let final_state = final_job_state(stop_seen, capture_failure.as_ref(), &status);
     let mut end_owed =
         reporter.report_and_wait(final_state.clone(), last_output_at) == ReportOutcome::Unreachable;
-    // Undelivered output keeps the monitor alive as long as it takes; an end
-    // report the app has not heard only for a while, after which the app
-    // finds the monitor gone and says the job's end is unknown.
-    let end_report_deadline = Instant::now() + JOB_END_REPORT_PATIENCE;
-    while (!pending.remaining().is_empty() || (end_owed && Instant::now() < end_report_deadline))
-        && !stop_requested(paths)
+    let deadline = Instant::now() + POST_EXIT_RETRY_WINDOW;
+    while (end_owed || (retries.can_retry() && !pending.remaining().is_empty()))
+        && wait_for_retry(&stop_path, deadline)
     {
-        thread::sleep(RETRY_INTERVAL);
-        flush_pending(
-            paths,
-            &mut pending,
-            label,
-            instructions,
-            session_id,
-            if_running,
-        )?;
+        flush(&mut pending, &mut retries)?;
         if end_owed {
             end_owed = reporter.report_and_wait(final_state.clone(), last_output_at)
                 == ReportOutcome::Unreachable;
         }
     }
-    if !pending.remaining().is_empty() && stop_requested(paths) {
+    if !pending.remaining().is_empty() && stop_path.exists() {
         clear_pending(&paths.pending)?;
         log_line(paths, "discarded undelivered output after explicit stop")?;
+    } else if !pending.remaining().is_empty() {
+        log_line(paths, "delivery paused; output is saved in pending.txt for the next run with this session and state key")?;
     }
     remove_active_stop(paths)?;
     if let Some((kind, message)) = capture_failure {
@@ -1132,7 +1134,7 @@ fn record_capture_failure(
 
 fn forward_producer_output<R: Read>(mut reader: R, sender: mpsc::SyncSender<ProducerOutputEvent>) {
     let mut read_buffer = [0_u8; 8 * 1024];
-    let mut record = Vec::with_capacity(MAX_DELIVERY_BYTES);
+    let mut record = Vec::new();
     loop {
         let read = match reader.read(&mut read_buffer) {
             Ok(0) => break,
@@ -1147,14 +1149,12 @@ fn forward_producer_output<R: Read>(mut reader: R, sender: mpsc::SyncSender<Prod
         };
         for byte in &read_buffer[..read] {
             record.push(*byte);
-            if *byte == b'\n' || record.len() == MAX_DELIVERY_BYTES {
-                if sender
+            if (*byte == b'\n' || record.len() == MAX_DELIVERY_BYTES)
+                && sender
                     .send(ProducerOutputEvent::Data(std::mem::take(&mut record)))
                     .is_err()
-                {
-                    return;
-                }
-                record = Vec::with_capacity(MAX_DELIVERY_BYTES);
+            {
+                return;
             }
         }
     }
@@ -1189,6 +1189,44 @@ fn append_batch(
     Ok(())
 }
 
+// Keep stop responsive during backoff without re-reading the owner file.
+fn wait_for_retry(stop_path: &Path, deadline: Instant) -> bool {
+    let retry_at = (Instant::now() + RETRY_INTERVAL).min(deadline);
+    while !stop_path.exists() {
+        let now = Instant::now();
+        if now >= retry_at {
+            return now < deadline;
+        }
+        thread::sleep((retry_at - now).min(CONTROL_POLL_INTERVAL));
+    }
+    false
+}
+
+// A busy producer must not turn every new batch into another attempt to
+// contact an unavailable broker. Reset the delay only after an actual ACK.
+struct DeliveryRetry {
+    next: Option<Instant>,
+    delay: Duration,
+}
+
+impl DeliveryRetry {
+    fn new() -> Self {
+        Self {
+            next: Some(Instant::now()),
+            delay: RETRY_INTERVAL,
+        }
+    }
+
+    fn can_retry(&self) -> bool {
+        self.next.is_some()
+    }
+
+    fn failed(&mut self, now: Instant) {
+        self.next = Some(now + self.delay);
+        self.delay = (self.delay * 2).min(Duration::from_secs(60));
+    }
+}
+
 fn flush_pending(
     paths: &StatePaths,
     pending: &mut PendingState,
@@ -1196,13 +1234,19 @@ fn flush_pending(
     instructions: &str,
     session_id: &str,
     if_running: RunningMode,
+    retries: &mut DeliveryRetry,
 ) -> io::Result<()> {
-    if pending.remaining().is_empty() {
+    if pending.remaining().is_empty() || retries.next.is_none_or(|at| Instant::now() < at) {
         return Ok(());
     }
     // Resolve the candidates once: the chunk size has to fit the command line
     // of every one of them, so the choice cannot be made per attempt.
     let locks = lock_candidates();
+    if locks.is_empty() {
+        // The process environment cannot acquire a missing broker address.
+        retries.next = None;
+        return log_line(paths, "cannot deliver: no Flock control path was supplied");
+    }
     let binaries = flockctl_candidates();
     while !pending.remaining().is_empty() {
         let proposed = if pending.active_len == 0 {
@@ -1227,6 +1271,7 @@ fn flush_pending(
             })
         });
         let Some(end) = fitted else {
+            retries.next = None;
             log_line(
                 paths,
                 "cannot deliver: no chunk of the buffered output fits the command-line limit",
@@ -1256,9 +1301,13 @@ fn flush_pending(
             binaries.clone(),
             DELIVERY_TIMEOUT,
         ) {
-            log_line(paths, "delivery failed; buffered output will be retried")?;
+            if retries.delay == RETRY_INTERVAL {
+                log_line(paths, "delivery failed; buffered output will be retried")?;
+            }
+            retries.failed(Instant::now());
             return Ok(());
         }
+        *retries = DeliveryRetry::new();
         acknowledge_pending(&paths.pending, pending)?;
         log_line(paths, "delivered one event batch")?;
     }
@@ -1431,10 +1480,9 @@ const JOB_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const JOB_REPORT_TIMEOUT: Duration = Duration::from_secs(8);
 /// How long the producer loop waits on one end report.
 const JOB_END_REPORT_WAIT: Duration = Duration::from_secs(30);
-/// How long a monitor whose output all went out stays alive only to tell the
-/// app how its job ended. Past it the app finds the monitor gone and marks
-/// the job lost instead.
-const JOB_END_REPORT_PATIENCE: Duration = Duration::from_secs(10 * 60);
+/// After producer exit, stop scheduling delivery and end-report retries
+/// after this long. Unacknowledged output stays on disk for the next run.
+const POST_EXIT_RETRY_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// The app's bounds for the reported fields (`flockctl job report`).
 const MAX_SILENCE_MINUTES: u32 = 24 * 60;
 const MAX_JOB_DETAIL_CHARS: usize = 500;
@@ -1758,7 +1806,12 @@ fn run_job_reporter(
 }
 
 fn lock_candidates() -> Vec<PathBuf> {
-    let Some(explicit) = env::var_os("FLOCKCTL_LOCK").map(PathBuf::from) else {
+    let Some(explicit) = ["FLOCKCTL_LOCK", "DISTILLCTL_LOCK"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .find(|value| !value.is_empty())
+        .map(PathBuf::from)
+    else {
         return Vec::new();
     };
     lock_candidates_for(&explicit)
@@ -1874,30 +1927,39 @@ fn pending_chunk_end(pending: &[u8], limit: usize) -> usize {
     end.max(1)
 }
 
-fn read_optional(path: &Path) -> io::Result<Vec<u8>> {
-    match File::open(path) {
-        Ok(mut file) => {
-            let mut contents = Vec::new();
-            file.read_to_end(&mut contents)?;
-            Ok(contents)
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(error),
+fn read_cursor(path: &Path) -> io::Result<String> {
+    let mut cursor = String::new();
+    File::open(path)?.take(1024).read_to_string(&mut cursor)?;
+    if cursor.len() == 1024 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid pending cursor",
+        ));
     }
+    Ok(cursor)
 }
 
 fn read_pending(path: &Path) -> io::Result<PendingState> {
-    let mut contents = read_optional(path)?;
-    if contents.is_empty() {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(PendingState::empty()),
+        Err(error) => return Err(error),
+    };
+    let file_len = usize::try_from(file.metadata()?.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "pending file too large"))?;
+    if file_len == 0 {
         return Ok(PendingState::empty());
     }
+    let mut contents = Vec::new();
+    file.take(512).read_to_end(&mut contents)?;
     if !contents.starts_with(PENDING_HEADER_PREFIX.as_bytes()) {
         // Pre-V1 output has no persistent generation to bind a cursor to.
-        let pending = PendingState {
-            bytes: contents,
+        let mut pending = PendingState {
+            payload_len: file_len,
             ..PendingState::empty()
         };
-        write_payload(path, &pending)?;
+        rewrite_payload(path, &mut pending, &[])?;
+        pending.fill_window(path)?;
         return Ok(pending);
     }
     let header_end = contents
@@ -1918,24 +1980,28 @@ fn read_pending(path: &Path) -> io::Result<PendingState> {
         Some(origin) => (number(origin)?, 0, false),
         None => (0, number(length)?, true),
     };
-    if generation.is_empty() || active_len > contents.len() - header_end - 1 {
+    if generation.is_empty()
+        || active_len > MAX_DELIVERY_BYTES
+        || active_len > file_len - header_end - 1
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid pending delivery state",
         ));
     }
     let generation = generation.to_owned();
-    contents.drain(..=header_end);
     let mut pending = PendingState {
         payload_generation: generation.clone(),
         payload_start,
         generation,
         active_len,
         offset: 0,
-        bytes: contents,
+        header_len: header_end + 1,
+        payload_len: file_len - header_end - 1,
+        bytes: Vec::new(),
     };
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid pending cursor");
-    let cursor = match fs::read_to_string(path.with_extension("cursor")) {
+    let cursor = match read_cursor(&path.with_extension("cursor")) {
         Ok(cursor) => cursor,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if !legacy {
@@ -1944,7 +2010,8 @@ fn read_pending(path: &Path) -> io::Result<PendingState> {
                     "pending output is missing its delivery cursor",
                 ));
             }
-            write_payload(path, &pending)?;
+            rewrite_payload(path, &mut pending, &[])?;
+            pending.fill_window(path)?;
             return Ok(pending);
         }
         Err(error) => return Err(error),
@@ -1964,26 +2031,32 @@ fn read_pending(path: &Path) -> io::Result<PendingState> {
         pending.active_len = active_len.parse().map_err(|_| invalid())?;
         // A new queue has no selected chunk until its first delivery.
         if (position == 0) != (payload == generation)
-            || pending.offset >= pending.bytes.len()
+            || pending.offset >= pending.payload_len
             || (position != 0 && pending.active_len == 0)
-            || pending.active_len > pending.remaining().len()
+            || pending.active_len > MAX_DELIVERY_BYTES
+            || pending.active_len > pending.unread_len()
         {
             return Err(invalid());
         }
         pending.generation = (*generation).to_owned();
     }
     if legacy {
-        write_payload(path, &pending)?;
+        rewrite_payload(path, &mut pending, &[])?;
     }
+    pending.fill_window(path)?;
     Ok(pending)
 }
 
 fn acknowledge_pending(path: &Path, pending: &mut PendingState) -> io::Result<()> {
     pending.offset += pending.active_len;
-    if pending.remaining().is_empty() {
+    if pending.unread_len() == 0 {
         clear_pending(path)?;
         *pending = PendingState::empty();
         return Ok(());
+    }
+    pending.bytes.drain(..pending.active_len);
+    if pending.bytes.len() <= MAX_DELIVERY_BYTES {
+        pending.fill_window(path)?;
     }
     pending.generation = next_pending_generation();
     // Checkpoint the next chunk with this ACK, before its first attempt.
@@ -2015,44 +2088,68 @@ fn persist_pending(path: &Path, pending: &PendingState) -> io::Result<()> {
     atomic_write(&path.with_extension("cursor"), cursor.as_bytes())
 }
 
-fn write_payload(path: &Path, pending: &PendingState) -> io::Result<()> {
-    // Publish the cursor first. A crash can leave an orphan cursor or a
-    // readable legacy file, never a new payload with an optional cursor.
-    if pending.payload_start == 0 {
+// Migration and compaction stream directly between files. Only the next
+// delivery needs to be resident, even after a long broker outage.
+fn rewrite_payload(path: &Path, pending: &mut PendingState, data: &[u8]) -> io::Result<()> {
+    let start = pending
+        .payload_start
+        .checked_add(pending.offset)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "pending position overflow"))?;
+    if start == 0 {
+        // A crash may leave a cursor with no file, never a payload without a cursor.
         persist_pending(path, pending)?;
     }
-    // Legacy readers forward unknown headers as raw output. Keep the prefix
-    // and tag the length so they fail closed rather than replaying the queue.
-    let mut contents = format!(
-        "{PENDING_HEADER_PREFIX}{} cursor:{}\n",
-        pending.payload_generation, pending.payload_start
-    )
-    .into_bytes();
-    contents.extend_from_slice(&pending.bytes);
-    atomic_write(path, &contents)
+    // A legacy reader must refuse the tagged length rather than replay the queue.
+    let header = format!(
+        "{PENDING_HEADER_PREFIX}{} cursor:{start}\n",
+        pending.payload_generation
+    );
+    let unread = pending.unread_len();
+    atomic_replace(
+        path,
+        |file| {
+            file.write_all(header.as_bytes())?;
+            if unread != 0 {
+                let mut old = File::open(path)?;
+                old.seek(SeekFrom::Start(
+                    (pending.header_len + pending.offset) as u64,
+                ))?;
+                if io::copy(&mut old.take(unread as u64), file)? != unread as u64 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "pending file truncated",
+                    ));
+                }
+            }
+            file.write_all(data)
+        },
+        replace_file_atomically,
+    )?;
+    pending.header_len = header.len();
+    pending.payload_start = start;
+    pending.offset = 0;
+    pending.payload_len = unread;
+    Ok(())
 }
 
 fn append_pending(path: &Path, pending: &mut PendingState, data: &[u8]) -> io::Result<()> {
     if data.is_empty() {
         return Ok(());
     }
-    // Start a new payload or compact one only on append. Copy a tail only
-    // if at least as many bytes have been acknowledged since the last copy.
-    if pending.offset >= pending.remaining().len() {
-        // The absolute position has already been checked and checkpointed.
-        pending.payload_start += pending.offset;
-        pending.bytes.drain(..pending.offset);
-        pending.offset = 0;
-        pending.bytes.extend_from_slice(data);
-        write_payload(path, pending)
+    // Compact only when at least as much was acknowledged as we need to copy.
+    if pending.offset >= pending.unread_len() {
+        rewrite_payload(path, pending, data)?;
     } else {
         let mut file = OpenOptions::new().append(true).open(path)?;
         file.write_all(data)?;
-        // A durable cursor must not point beyond a buffered append.
         file.sync_data()?;
-        pending.bytes.extend_from_slice(data);
-        Ok(())
     }
+    if pending.bytes.len() == pending.unread_len() {
+        let keep = data.len().min(PENDING_WINDOW - pending.bytes.len());
+        pending.bytes.extend_from_slice(&data[..keep]);
+    }
+    pending.payload_len += data.len();
+    Ok(())
 }
 
 fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -2064,17 +2161,24 @@ fn atomic_write_with(
     data: &[u8],
     replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    atomic_replace(path, |file| file.write_all(data), replace)
+}
+
+fn atomic_replace(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+    replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     let temporary = path.with_extension(format!("tmp.{}", std::process::id()));
     let mut file = OpenOptions::new()
         .create(true)
         .truncate(true)
         .write(true)
         .open(&temporary)?;
-    file.write_all(data)?;
-    file.sync_all()?;
+    let result = write(&mut file).and_then(|()| file.sync_all());
     drop(file);
 
-    if let Err(error) = replace(&temporary, path) {
+    if let Err(error) = result.and_then(|()| replace(&temporary, path)) {
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }
@@ -2215,6 +2319,60 @@ mod tests {
         fs::write(&cursor, "other another 6 5\n").unwrap();
         assert!(matches!(read_pending(&path), Err(e) if e.kind() == io::ErrorKind::InvalidData));
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn backlog_only_keeps_the_next_delivery_in_memory() {
+        let base = temp_state_base("large-backlog");
+        let path = base.join("pending.txt");
+        let mut pending = PendingState::empty();
+        let data = vec![b'x'; MAX_DELIVERY_BYTES];
+        for _ in 0..12 {
+            append_pending(&path, &mut pending, &data).unwrap();
+        }
+        let bytes_after_append = pending.bytes.capacity();
+        let mut pending = read_pending(&path).unwrap();
+        let bytes_after_restart = pending.bytes.capacity();
+        for _ in 0..8 {
+            assert_eq!(&pending.remaining()[..MAX_DELIVERY_BYTES], data);
+            pending.active_len = MAX_DELIVERY_BYTES;
+            persist_pending(&path, &pending).unwrap();
+            acknowledge_pending(&path, &mut pending).unwrap();
+        }
+        let in_flight = pending.generation.clone();
+        append_pending(&path, &mut pending, b"last\n").unwrap();
+        let mut pending = read_pending(&path).unwrap();
+        assert_eq!(pending.generation, in_flight);
+        for _ in 0..4 {
+            assert_eq!(&pending.remaining()[..pending.active_len], data);
+            acknowledge_pending(&path, &mut pending).unwrap();
+        }
+        assert_eq!(pending.remaining(), b"last\n");
+        acknowledge_pending(&path, &mut pending).unwrap();
+        assert!(!path.exists());
+        fs::remove_dir_all(base).unwrap();
+        assert!(
+            bytes_after_append <= 4 * MAX_DELIVERY_BYTES,
+            "{bytes_after_append}"
+        );
+        assert!(
+            bytes_after_restart <= 4 * MAX_DELIVERY_BYTES,
+            "{bytes_after_restart}"
+        );
+    }
+
+    #[test]
+    fn a_line_queue_does_not_reserve_a_full_batch_for_every_short_line() {
+        let (tx, rx) = mpsc::sync_channel(32);
+        forward_producer_output("ok\n".repeat(32).as_bytes(), tx);
+        let reserved: usize = rx
+            .into_iter()
+            .map(|event| match event {
+                ProducerOutputEvent::Data(bytes) => bytes.capacity(),
+                ProducerOutputEvent::ReadError(e) => panic!("{e}"),
+            })
+            .sum();
+        assert!(reserved < MAX_DELIVERY_BYTES, "{reserved}");
     }
 
     #[test]
@@ -2812,8 +2970,20 @@ mod tests {
     }
 
     #[test]
+    fn delivery_retries_back_off_and_stop_waiting_at_the_deadline() {
+        let mut retry = DeliveryRetry::new();
+        let mut now = Instant::now();
+        for seconds in [15, 30, 60, 60] {
+            retry.failed(now);
+            now += Duration::from_secs(seconds);
+            assert_eq!(retry.next, Some(now));
+        }
+        assert!(!wait_for_retry(Path::new(""), Instant::now()));
+    }
+
+    #[test]
     fn a_monitor_outside_flock_has_no_app_to_report_to() {
-        if env::var_os("FLOCKCTL_LOCK").is_some() {
+        if !lock_candidates().is_empty() {
             return;
         }
         assert_eq!(

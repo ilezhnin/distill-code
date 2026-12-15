@@ -142,8 +142,60 @@ fn monitor(state: &Path) -> Command {
         .env_remove("DISTILL_MONITOR_FOREGROUND")
         .env_remove("DISTILL_MONITOR_LAUNCH_TOKEN")
         .env_remove("FLOCKCTL_LOCK")
+        .env_remove("DISTILLCTL_LOCK")
         .stdin(Stdio::null());
     command
+}
+
+#[test]
+fn a_finished_producer_without_a_broker_releases_its_monitor_and_keeps_output() {
+    let state = std::env::temp_dir().join(format!(
+        "flock-monitor-no-broker-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&state).unwrap();
+    let mut child = monitor(&state)
+        .env("DISTILL_MONITOR_FOREGROUND", "1")
+        .args([
+            "run",
+            "--session-id",
+            SESSION,
+            "--state-key",
+            STATE_KEY,
+            "--label",
+            "offline",
+            "--",
+            "cmd.exe",
+            "/d",
+            "/c",
+            "echo saved-output",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .unwrap();
+    let exited = wait_until_gone(child.id(), Duration::from_secs(4));
+    if !exited {
+        let _ = child.kill();
+    }
+    child.wait().unwrap();
+    let dir = fs::read_dir(&state)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let pending = fs::read_to_string(dir.join("pending.txt")).unwrap();
+    fs::remove_dir_all(state).unwrap();
+    assert!(pending.contains("saved-output"));
+    assert!(pending.contains("producer exited with status"));
+    assert!(
+        exited,
+        "a finished monitor cannot wait for an environment variable to appear"
+    );
 }
 
 #[test]

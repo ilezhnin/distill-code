@@ -205,6 +205,14 @@ never hold up delivery; a refusal that is not transient turns reporting off
 for that monitor, and the end report is retried while the monitor lives.
 The job id is the monitor's launch token.
 
+The monitor keeps the unacknowledged stream in `pending.txt` with a durable
+delivery cursor. It reads up to two chunks into memory and backs off after
+failures even if new output arrives. After producer exit it schedules retries
+of buffered delivery and the end report for at most ten minutes. Without a
+control path there is no broker to retry. A later run with the same session
+and state key resumes delivery from the saved cursor. An explicit stop
+discards undelivered output.
+
 A job outlives the app. An agent's shell runs in the job object Flock keeps
 each agent bridge in, which kills its members when Flock exits, so the
 monitor starts its detached self with `CREATE_BREAKAWAY_FROM_JOB`. When a

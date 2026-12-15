@@ -17,6 +17,12 @@ failures, and sends complete stdout lines to the exact originating session.
 Run short, bounded commands normally. Do not hold a turn open with `sleep`,
 polling, log tailing, or a foreground timeout.
 
+Before starting a heavy build or test, check the running jobs and their
+producers, available RAM and remaining system commit. After a restart, check
+whether the original job is still running before launching a replacement.
+If memory is tight, report what is already using it and reuse the existing
+job's completion notice. Avoid launching another process just to wait.
+
 ## Start
 
 ```bash
@@ -56,8 +62,11 @@ normal turn. Use `--if-running queue` to always wait for the current turn.
 never blindly resend either outcome with a fresh delivery id. A timeout does
 not prove that the provider rejected an event. Monitor messages use a compact
 background-task preview; expand it to inspect the complete output.
-Pending events retry without being dropped, and a trailing partial line is
-delivered when the producer exits.
+The monitor buffers a trailing partial line at exit. It retries failed
+delivery while the producer runs and for up to ten minutes afterwards.
+Without a Flock control path it saves the output and exits with the producer.
+The next run with the same session and state key resumes pending delivery.
+Check the job result before repeating any command with side effects.
 
 Delivered messages carry the sender label `flock-monitor` and read as a
 "Background task update" in the chat. Stop a monitor with:
@@ -65,6 +74,10 @@ Delivered messages carry the sender label `flock-monitor` and read as a
 ```bash
 flock-monitor stop --session-id <your session id> --state-key <stable-key>
 ```
+
+An explicit stop discards undelivered output. Windows Task Manager can group
+the producer and its children under the monitor. Check individual process
+memory before stopping a group, as this can terminate an active build.
 
 ## The app sees the job
 
@@ -76,10 +89,9 @@ has run and when it last printed a line, so ending your turn after starting
 a job does not make the session look idle.
 
 The monitor and its producer keep running when Flock closes or restarts. The
-app finds the job again when it starts, and the monitor's next report reaches
-it. Lines the producer printed meanwhile are delivered then. A job that ends
-while Flock is closed for more than about ten minutes is listed as `lost`,
-because nobody was there to hear how it ended.
+app finds a running job again when it starts, and the monitor's next report
+reaches it. If Flock stays closed for more than ten minutes after the producer
+exits, the app can list the job as `lost` because it missed the end report.
 
 `flockctl job list --session-id <your session id>` lists your running jobs;
 `--include-ended` adds the ones that ended in the last three days. A job whose
