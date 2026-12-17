@@ -95,9 +95,10 @@ import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore
 import { pickUniqueDisplayName } from "@/features/conductor/pickUniqueDisplayName";
 import {
   DEFAULT_CONDUCTOR_ROLE_ID,
-  fileStemFromPersonaId,
+  filterConductorPersonas,
+  isConductorEligiblePersona,
   resolveDefaultConductorPersona,
-  roleById,
+  roleForPersona,
 } from "@/features/conductor/roleCatalog";
 import { registerConductorSession } from "@/features/conductor/spawnOrchestrator";
 import { ConductorAgentPickerDialog } from "@/features/conductor/ui/ConductorAgentPickerDialog";
@@ -745,6 +746,14 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   );
   const patchSession = useChatSessionStore((s) => s.patchSession);
   const personas = useAgentStore((state) => state.personas);
+  const conductorPersonas = useMemo(
+    () => filterConductorPersonas(personas),
+    [personas],
+  );
+  const defaultConductorPersona = useMemo(
+    () => resolveDefaultConductorPersona(conductorPersonas),
+    [conductorPersonas],
+  );
   const setActiveSession = useChatSessionStore((s) => s.setActiveSession);
   // The one way to open an existing chat: the sidebar, search, Home's
   // "While you were away" list and completion notifications all land here.
@@ -2886,7 +2895,9 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         return;
       }
       const chosen =
-        persona ?? resolveDefaultConductorPersona(personas) ?? null;
+        persona && isConductorEligiblePersona(persona)
+          ? persona
+          : (defaultConductorPersona ?? null);
       const displayName = pickUniqueDisplayName(
         chosen?.displayName ?? "Producer",
         Object.values(useConductorGraphStore.getState().nodesById).map(
@@ -2911,8 +2922,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
               modelId: session.executionTarget?.modelId,
               personaId: chosen?.id,
               roleId: chosen
-                ? (roleById(fileStemFromPersonaId(chosen.id))?.id ??
-                  DEFAULT_CONDUCTOR_ROLE_ID)
+                ? (roleForPersona(chosen)?.id ?? DEFAULT_CONDUCTOR_ROLE_ID)
                 : DEFAULT_CONDUCTOR_ROLE_ID,
             });
           })
@@ -2924,8 +2934,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     [
       conductorPickerProjectId,
       createNewProjectDraft,
+      defaultConductorPersona,
       guardAppNavigation,
-      personas,
       projects,
     ],
   );
@@ -4325,8 +4335,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
       />
       <ConductorAgentPickerDialog
         open={conductorPickerProjectId != null}
-        personas={personas}
-        defaultPersonaId={resolveDefaultConductorPersona(personas)?.id ?? null}
+        personas={conductorPersonas}
+        defaultPersonaId={defaultConductorPersona?.id ?? null}
         onOpenChange={(open) => {
           if (!open) setConductorPickerProjectId(null);
         }}

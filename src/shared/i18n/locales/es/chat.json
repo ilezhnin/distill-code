@@ -642,7 +642,7 @@
     "pickAgentDescription": "El conductor es uno de tus agentes. Elegirá otros agentes para orquestadores y trabajadores.",
     "pickAgentConfirm": "Iniciar conductor",
     "pickAgentCancel": "Cancelar",
-    "pickAgentEmpty": "Aún no hay agentes. Flock empezará con Producer.",
+    "pickAgentEmpty": "No hay agentes aptos para orquestar. Flock empezará con Producer.",
     "openTranscript": "Abrir transcripción",
     "backToConductor": "Volver a {{name}}",
     "openChild": "{{name}}, {{status}}",

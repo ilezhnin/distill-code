@@ -642,7 +642,7 @@
     "pickAgentDescription": "The conductor is one of your agents. It will pick other agents for orchestrators and workers.",
     "pickAgentConfirm": "Start conductor",
     "pickAgentCancel": "Cancel",
-    "pickAgentEmpty": "No agents yet. Flock will start with Producer.",
+    "pickAgentEmpty": "No orchestration-ready agents available. Flock will start with Producer.",
     "openTranscript": "Open transcript",
     "backToConductor": "Back to {{name}}",
     "openChild": "{{name}}, {{status}}",

@@ -2,14 +2,18 @@ import { describe, expect, it } from "vitest";
 import { BUNDLED_SOURCE_METADATA_KEYS } from "@/shared/lib/agentSpawns";
 import type { Persona } from "@/shared/types/agents";
 import {
+  filterConductorPersonas,
+  isConductorEligiblePersona,
   resolveDefaultConductorPersona,
   resolvePersonaForRole,
+  roleForPersona,
 } from "./roleCatalog";
 
 function persona(
   id: string,
   displayName: string,
   metadata?: Record<string, unknown>,
+  extra?: Partial<Persona>,
 ): Persona {
   return {
     id,
@@ -18,6 +22,7 @@ function persona(
     isBuiltin: false,
     writable: true,
     sourceProperties: metadata ? { metadata } : undefined,
+    ...extra,
   };
 }
 
@@ -70,8 +75,149 @@ describe("resolvePersonaForRole", () => {
   });
 });
 
+describe("roleForPersona", () => {
+  it("resolves catalog roles via bundled source, .persona.md/.md stem, and display name", () => {
+    expect(
+      roleForPersona(
+        persona("/x/.distill/agents/lead.md", "Delivery Lead", {
+          [BUNDLED_SOURCE_METADATA_KEYS[2]]: "producer",
+        }),
+      )?.id,
+    ).toBe("producer");
+    expect(
+      roleForPersona(persona("/x/.distill/agents/planner.persona.md", "Custom"))
+        ?.id,
+    ).toBe("planner");
+    expect(
+      roleForPersona(persona("/x/.distill/agents/other.md", "Producer"))?.id,
+    ).toBe("producer");
+    expect(
+      roleForPersona(persona("/x/.distill/agents/custom.md", "Custom Helper")),
+    ).toBeUndefined();
+  });
+});
+
+describe("isConductorEligiblePersona / filterConductorPersonas", () => {
+  it("includes only conductor-layer catalog roles and personas with explicit spawn grants", () => {
+    const producer = persona("/x/.distill/agents/producer.md", "Producer", {
+      [BUNDLED_SOURCE_METADATA_KEYS[0]]: "producer",
+    });
+    const renamedPlanner = persona(
+      "/x/.distill/agents/my-plan.md",
+      "Sprint Planner",
+      { [BUNDLED_SOURCE_METADATA_KEYS[2]]: "planner" },
+    );
+    const architect = persona("/x/.distill/agents/architect.md", "Architect", {
+      [BUNDLED_SOURCE_METADATA_KEYS[0]]: "architect",
+    });
+    const integrator = persona(
+      "/x/.distill/agents/integrator.md",
+      "Integrator",
+      { [BUNDLED_SOURCE_METADATA_KEYS[0]]: "integrator" },
+    );
+    const brigade = persona("/x/.distill/agents/brigade.md", "Brigade", {
+      [BUNDLED_SOURCE_METADATA_KEYS[0]]: "brigade",
+    });
+    const customHelper = persona("/x/.distill/agents/helper.md", "Helper");
+    const customOrchestrator = persona(
+      "/x/.distill/agents/custom-lead.md",
+      "Custom Lead",
+      undefined,
+      { spawns: ["worker"] },
+    );
+    const customNamedOrchestrator = persona(
+      "/x/.distill/agents/named-lead.md",
+      "Named Lead",
+      undefined,
+      { spawnsAgents: ["scout", "writer"] },
+    );
+    const conductorOnlySpawn = persona(
+      "/x/.distill/agents/meta.md",
+      "Meta Only",
+      undefined,
+      { spawns: ["conductor"] },
+    );
+
+    const eligible = filterConductorPersonas([
+      producer,
+      renamedPlanner,
+      architect,
+      integrator,
+      brigade,
+      customHelper,
+      customOrchestrator,
+      customNamedOrchestrator,
+      conductorOnlySpawn,
+    ]);
+
+    expect(eligible.map((item) => item.id)).toEqual([
+      producer.id,
+      renamedPlanner.id,
+      customOrchestrator.id,
+      customNamedOrchestrator.id,
+    ]);
+  });
+
+  it("disqualifies a persona whose spawn ACL explicitly forbids spawning", () => {
+    const blockedProducer = persona(
+      "/x/.distill/agents/producer.md",
+      "Producer",
+      { [BUNDLED_SOURCE_METADATA_KEYS[0]]: "producer" },
+      { spawns: [] },
+    );
+    const emptyAllowlistPlanner = persona(
+      "/x/.distill/agents/planner.md",
+      "Planner",
+      { [BUNDLED_SOURCE_METADATA_KEYS[0]]: "planner" },
+      { spawnsAgents: [] },
+    );
+    const conflictingDenyLayers = persona(
+      "/x/.distill/agents/lead.md",
+      "Lead",
+      undefined,
+      { spawns: [], spawnsAgents: ["scout"] },
+    );
+    const conflictingDenyAgents = persona(
+      "/x/.distill/agents/lead2.md",
+      "Lead 2",
+      undefined,
+      { spawns: ["worker"], spawnsAgents: [] },
+    );
+
+    expect(isConductorEligiblePersona(blockedProducer)).toBe(false);
+    expect(isConductorEligiblePersona(emptyAllowlistPlanner)).toBe(false);
+    expect(isConductorEligiblePersona(conflictingDenyLayers)).toBe(false);
+    expect(isConductorEligiblePersona(conflictingDenyAgents)).toBe(false);
+  });
+});
+
 describe("resolveDefaultConductorPersona", () => {
-  it("falls back to any persona attributed to a bundled agent by an earlier build", () => {
+  it("falls back to an eligible bundled persona attributed by an earlier build", () => {
+    const personas = [
+      persona("/x/.distill/agents/mine.md", "Mine", undefined, {
+        spawns: ["worker"],
+      }),
+      persona("/x/.distill/agents/scout.md", "Scout", {
+        [BUNDLED_SOURCE_METADATA_KEYS[2]]: "scout",
+      }),
+      persona(
+        "/x/.distill/agents/custom-lead.md",
+        "Custom Lead",
+        {
+          [BUNDLED_SOURCE_METADATA_KEYS[2]]: "lead",
+        },
+        {
+          spawns: ["orchestrator", "worker"],
+        },
+      ),
+    ];
+
+    expect(resolveDefaultConductorPersona(personas)?.id).toBe(
+      "/x/.distill/agents/custom-lead.md",
+    );
+  });
+
+  it("returns undefined instead of a worker persona when no persona is eligible", () => {
     const personas = [
       persona("/x/.distill/agents/mine.md", "Mine"),
       persona("/x/.distill/agents/scout.md", "Scout", {
@@ -79,8 +225,6 @@ describe("resolveDefaultConductorPersona", () => {
       }),
     ];
 
-    expect(resolveDefaultConductorPersona(personas)?.id).toBe(
-      "/x/.distill/agents/scout.md",
-    );
+    expect(resolveDefaultConductorPersona(personas)).toBeUndefined();
   });
 });

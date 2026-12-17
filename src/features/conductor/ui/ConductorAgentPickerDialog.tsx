@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { resolveAgentIcon } from "@/features/agents/lib/resolveAgentIcon";
+import {
+  filterConductorPersonas,
+  resolveDefaultConductorPersona,
+} from "@/features/conductor/roleCatalog";
 import { Button } from "@/shared/ui/button";
 import {
   Dialog,
@@ -29,19 +33,36 @@ export function ConductorAgentPickerDialog({
   onConfirm: (persona: Persona | null) => void;
 }) {
   const { t } = useTranslation("chat");
+  const eligiblePersonas = useMemo(
+    () => filterConductorPersonas(personas),
+    [personas],
+  );
+  const resolvedDefaultId = useMemo(() => {
+    if (
+      defaultPersonaId &&
+      eligiblePersonas.some((persona) => persona.id === defaultPersonaId)
+    ) {
+      return defaultPersonaId;
+    }
+    return (
+      resolveDefaultConductorPersona(eligiblePersonas)?.id ??
+      eligiblePersonas[0]?.id ??
+      null
+    );
+  }, [defaultPersonaId, eligiblePersonas]);
   const [selectedId, setSelectedId] = useState<string | null>(
-    defaultPersonaId ?? null,
+    resolvedDefaultId,
   );
 
   useEffect(() => {
     if (open) {
-      setSelectedId(defaultPersonaId ?? personas[0]?.id ?? null);
+      setSelectedId(resolvedDefaultId);
     }
-  }, [defaultPersonaId, open, personas]);
+  }, [open, resolvedDefaultId]);
 
   const selected = useMemo(
-    () => personas.find((persona) => persona.id === selectedId) ?? null,
-    [personas, selectedId],
+    () => eligiblePersonas.find((persona) => persona.id === selectedId) ?? null,
+    [eligiblePersonas, selectedId],
   );
 
   return (
@@ -54,12 +75,12 @@ export function ConductorAgentPickerDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-1">
-          {personas.length === 0 ? (
+          {eligiblePersonas.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("conductor.pickAgentEmpty")}
             </p>
           ) : (
-            personas.map((persona) => {
+            eligiblePersonas.map((persona) => {
               const active = persona.id === selectedId;
               return (
                 <button

@@ -1,4 +1,8 @@
-import { readBundledSource } from "@/shared/lib/agentSpawns";
+import {
+  parseSpawnAgents,
+  parseSpawnLayers,
+  readBundledSource,
+} from "@/shared/lib/agentSpawns";
 import type { AgentSpawnLayer, Persona } from "@/shared/types/agents";
 
 /**
@@ -434,7 +438,10 @@ export function rolesForLayer(layer: RoleLayer): RoleDefinition[] {
 export function fileStemFromPersonaId(personaId: string): string {
   const base =
     personaId.replace(/\\/g, "/").split("/").pop()?.trim() ?? personaId.trim();
-  return base.replace(/\.md$/i, "").toLowerCase();
+  return base
+    .replace(/\.persona\.md$/i, "")
+    .replace(/\.md$/i, "")
+    .toLowerCase();
 }
 
 /**
@@ -443,6 +450,69 @@ export function fileStemFromPersonaId(personaId: string): string {
  */
 function metadataBundledSource(persona: Persona): string | undefined {
   return readBundledSource(persona.sourceProperties?.metadata);
+}
+
+/**
+ * Resolves a persona to its catalog role entry, if it maps to one:
+ * bundled source attribution first, then file stem, then display name.
+ */
+export function roleForPersona(persona: Persona): RoleDefinition | undefined {
+  const bundledSource = metadataBundledSource(persona)?.toLowerCase();
+  if (bundledSource) {
+    const bySource = roleById(bundledSource);
+    if (bySource) return bySource;
+  }
+  const byStem = roleById(fileStemFromPersonaId(persona.id));
+  if (byStem) return byStem;
+  const displayName = persona.displayName.trim().toLowerCase();
+  if (!displayName) return undefined;
+  return ROLE_CATALOG.find(
+    (role) => role.displayName.toLowerCase() === displayName,
+  );
+}
+
+/**
+ * Whether a persona is eligible to run as a conductor in the conductor picker.
+ *
+ * - An explicit empty `spawns_agents` allowlist denies every spawn in code,
+ *   so the persona cannot orchestrate work.
+ * - An explicit `spawns` override on the persona is authoritative: denying
+ *   both `orchestrator` and `worker` disqualifies even a conductor catalog
+ *   role, while granting either opts a custom persona in.
+ * - An explicit non-empty `spawns_agents` allowlist (without a denying
+ *   `spawns` override) also opts a custom persona in.
+ * - Otherwise, eligibility comes from `ROLE_CATALOG`: only roles whose
+ *   `layers` include `"conductor"` qualify.
+ */
+export function isConductorEligiblePersona(persona: Persona): boolean {
+  const allowedAgents =
+    persona.spawnsAgents !== undefined
+      ? parseSpawnAgents(persona.spawnsAgents)
+      : undefined;
+  if (allowedAgents !== undefined && allowedAgents.length === 0) {
+    return false;
+  }
+
+  const allowedLayers =
+    persona.spawns !== undefined ? parseSpawnLayers(persona.spawns) : undefined;
+  if (allowedLayers !== undefined) {
+    return (
+      allowedLayers.includes("orchestrator") || allowedLayers.includes("worker")
+    );
+  }
+
+  if (allowedAgents !== undefined && allowedAgents.length > 0) {
+    return true;
+  }
+
+  const role = roleForPersona(persona);
+  return role?.layers.includes("conductor") === true;
+}
+
+export function filterConductorPersonas(
+  personas: readonly Persona[],
+): Persona[] {
+  return personas.filter(isConductorEligiblePersona);
 }
 
 export function resolvePersonaForRole(
@@ -469,12 +539,13 @@ export function resolvePersonaForRole(
 export function resolveDefaultConductorPersona(
   personas: readonly Persona[],
 ): Persona | undefined {
+  const eligible = filterConductorPersonas(personas);
   return (
-    resolvePersonaForRole(DEFAULT_CONDUCTOR_ROLE_ID, personas) ??
-    resolvePersonaForRole(DEFAULT_ORCHESTRATOR_ROLE_ID, personas) ??
-    personas.find((persona) =>
+    resolvePersonaForRole(DEFAULT_CONDUCTOR_ROLE_ID, eligible) ??
+    resolvePersonaForRole(DEFAULT_ORCHESTRATOR_ROLE_ID, eligible) ??
+    eligible.find((persona) =>
       Boolean(metadataBundledSource(persona) || persona.isBuiltin),
     ) ??
-    personas[0]
+    eligible[0]
   );
 }
