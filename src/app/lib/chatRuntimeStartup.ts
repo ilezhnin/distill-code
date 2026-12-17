@@ -225,10 +225,15 @@ async function startChatRuntime(
   await Promise.allSettled([loadPersonas(), loadSessionState()]);
   void flockStoresReady
     .then(async () => {
-      const { restoreChatAutomation } = await import(
-        "@/features/chat-automation/goalRecovery"
-      );
-      await restoreChatAutomation();
+      const [{ restoreChatAutomation }, { restoreAndStartCronScheduler }] =
+        await Promise.all([
+          import("@/features/chat-automation/goalRecovery"),
+          import("@/features/cron/cronRuntime"),
+        ]);
+      await Promise.all([
+        restoreChatAutomation(),
+        restoreAndStartCronScheduler(),
+      ]);
     })
     .catch((error) =>
       console.error("Could not restore chat automation:", error),

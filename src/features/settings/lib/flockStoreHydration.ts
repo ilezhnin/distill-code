@@ -31,6 +31,7 @@ import {
   flushMonitorJobWrites,
   hydrateMonitorJobStore,
 } from "@/features/conductor/monitorJobStore";
+import { flushCronWrites, hydrateCronStore } from "@/features/cron/cronStore";
 import {
   flushWaveEngineWrites,
   hasWaveEngineStateHydrationFailed,
@@ -203,6 +204,8 @@ async function readFlockStores(): Promise<void> {
     // The flock-monitor jobs, so a chat waiting on one still reads as
     // waiting after a restart, and the watch checks each one is still there.
     hydrateMonitorJobStore(),
+    // Built-in cron schedules, restored before the scheduler wakes.
+    hydrateCronStore(),
   ]);
   for (const result of results) {
     if (result.status === "rejected") {
@@ -249,6 +252,7 @@ export function flushFlockStores(): void {
     flushWaveTelemetryWrites,
     flushRoutingPolicyWrites,
     flushMonitorJobWrites,
+    flushCronWrites,
   ];
   for (const flush of flushes) {
     try {

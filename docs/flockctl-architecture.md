@@ -149,11 +149,17 @@ Required command properties:
   `restart` change only a wave the proven chat conducts. Without the token
   an agent's call is refused (`spawn_not_allowed`, `wave_not_allowed`); the
   operator's terminal needs none
-- chat commands stay the operator's: `/goal` and `/loop` are commands only
-  where the operator typed them. A prompt that `session send` or
-  `session create` delivers, or that `wave steer` steers, reaches the agent
-  as text and starts, changes or stops nothing (`automationCommand` in
-  `src/features/chat-automation/commands.ts`)
+- chat commands stay the operator's in free-text messages: `/cron`, `/goal`
+  and `/loop` in a message delivered by `session send`, `session create`, or
+  `wave steer` remain plain text (`automationCommand` in
+  `src/features/chat-automation/commands.ts`). Agents manage scheduling,
+  automation, and runtime settings through explicit structured commands
+  (`flockctl cron`, `flockctl loop`, `flockctl goal`, and `flockctl session
+  configure`), all gated by `assertFlockctlCanControlSession` in
+  `runtime/spawnGate.ts`: every session receives its own `--session-token`
+  and may mutate only itself and descendants in its own subtree (never a
+  parent, sibling, or unrelated chat; refusals instruct the agent to send a
+  request via `flockctl session send` instead).
 
 Delete, bulk, silent, invisible, or destructive verbs require reopening the
 auth/confirmation design before implementation: until the broker can

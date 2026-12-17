@@ -130,6 +130,7 @@ import {
 } from "@/features/conductor/brigadeActivity";
 import { monitorJobsFor } from "@/features/conductor/monitorJobs";
 import { useMonitorJobStore } from "@/features/conductor/monitorJobStore";
+import { cronJobsForSessions, useCronStore } from "@/features/cron/cronStore";
 import { BrigadeWaitIndicator } from "@/features/conductor/ui/BrigadeWaitIndicator";
 import { ConductorBackBanner } from "@/features/conductor/ui/ConductorBackBanner";
 
@@ -340,28 +341,31 @@ export function ChatView({
   );
   // Include the current chat's aliases and its workers when matching job owners.
   const jobsById = useMonitorJobStore((state) => state.jobsById);
-  const monitorJobs = useMemo(
+  const cronJobsById = useCronStore((state) => state.jobsById);
+  const jobOwnerIds = useMemo(
     () =>
-      monitorJobsFor(
-        jobsById,
-        new Set(
-          [
-            sessionId,
-            effectiveSession?.id,
-            effectiveSession?.clientSessionId,
-            ...graphChildren.map((node) => node.sessionId),
-          ].filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          ),
-        ),
+      new Set(
+        [
+          sessionId,
+          effectiveSession?.id,
+          effectiveSession?.clientSessionId,
+          ...graphChildren.map((node) => node.sessionId),
+        ].filter((id): id is string => typeof id === "string" && id.length > 0),
       ),
     [
       effectiveSession?.clientSessionId,
       effectiveSession?.id,
       graphChildren,
-      jobsById,
       sessionId,
     ],
+  );
+  const monitorJobs = useMemo(
+    () => monitorJobsFor(jobsById, jobOwnerIds),
+    [jobsById, jobOwnerIds],
+  );
+  const cronJobs = useMemo(
+    () => cronJobsForSessions(cronJobsById, jobOwnerIds),
+    [cronJobsById, jobOwnerIds],
   );
   const conductorReportsByRunId = useConductorGraphStore(
     (state) => state.reportsByRunId,
@@ -1213,6 +1217,7 @@ export function ChatView({
           chatState={controller.chatState}
           nodes={conductorChildren}
           jobs={monitorJobs}
+          cronJobs={cronJobs}
           sessionId={sessionId}
         />
         <BackgroundTasksPanel sessionId={sessionId} />

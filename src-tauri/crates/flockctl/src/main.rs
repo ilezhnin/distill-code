@@ -205,6 +205,45 @@ mod tests {
                 "1",
             ],
             vec!["flockctl", "session", "stop", "--session-id", "s"],
+            vec![
+                "flockctl",
+                "session",
+                "configure",
+                "--session-id",
+                "s",
+                "--computer-use",
+                "on",
+            ],
+            vec![
+                "flockctl",
+                "cron",
+                "create",
+                "--schedule",
+                "*/30 * * * *",
+                "--command",
+                "echo hi",
+            ],
+            vec!["flockctl", "cron", "pause", "--job-id", "j"],
+            vec![
+                "flockctl",
+                "loop",
+                "create",
+                "--session-id",
+                "s",
+                "--interval",
+                "10m",
+                "--prompt",
+                "check",
+            ],
+            vec![
+                "flockctl",
+                "goal",
+                "set",
+                "--session-id",
+                "s",
+                "--objective",
+                "ship",
+            ],
         ] {
             assert_eq!(
                 body_of(&owned, Some("invented.0000"))["session_token"],
@@ -433,6 +472,25 @@ mod tests {
             ("session", "fork") => vec!["--session-id", "s"],
             ("session", "archive") => vec!["--session-id", "s"],
             ("session", "stop") => vec!["--session-id", "s"],
+            ("session", "configure") => vec!["--session-id", "s", "--computer-use", "on"],
+            ("cron", "create") => vec!["--schedule", "30m", "--command", "echo ok"],
+            ("cron", "list") => vec![],
+            ("cron", "get") => vec!["--job-id", "j"],
+            ("cron", "pause") => vec!["--job-id", "j"],
+            ("cron", "resume") => vec!["--job-id", "j"],
+            ("cron", "stop") => vec!["--job-id", "j"],
+            ("cron", "run") => vec!["--job-id", "j"],
+            ("cron", "runs") => vec!["--job-id", "j"],
+            ("loop", "create") => vec!["--prompt", "check"],
+            ("loop", "list") => vec!["--session-id", "s"],
+            ("loop", "pause") => vec![],
+            ("loop", "resume") => vec![],
+            ("loop", "stop") => vec!["--all"],
+            ("goal", "set") => vec!["--objective", "ship"],
+            ("goal", "status") => vec!["--session-id", "s"],
+            ("goal", "pause") => vec![],
+            ("goal", "resume") => vec![],
+            ("goal", "clear") => vec![],
             ("project", "create") => vec!["--name", "n"],
             ("project", "list") => vec![],
             ("project", "get") => vec!["--project-id", "p"],
@@ -742,6 +800,10 @@ Options:
           reports with "supports_fast": true, so it requires --model-id. Omit it
           to keep the model's default.
 
+      --computer-use
+          Enable Flock computer use on the new session before sending its first
+          prompt.
+
       --agent-id <AGENT_ID>
           Id of the agent (persona) to use (from `flockctl agent list`).
 
@@ -898,7 +960,9 @@ Result:
     fn top_level_long_help_matches_expected() {
         let rendered = rendered_long_help(&[]);
         assert!(!rendered.contains("feedback"));
-        for command in ["session", "folder", "project", "agent", "skill", "info"] {
+        for command in [
+            "session", "cron", "loop", "goal", "folder", "project", "agent", "skill", "info",
+        ] {
             assert!(
                 rendered
                     .lines()

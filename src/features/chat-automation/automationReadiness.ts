@@ -13,7 +13,6 @@ import {
   isWaveEngineStateHydrated,
 } from "@/features/conductor/waveStore";
 import { isWaveLive } from "@/features/conductor/waveVerdict";
-import { isWaveExecutorSession } from "@/features/memory/lib/memoryWriteAccess";
 import { useMemoryStore } from "@/features/memory/stores/memoryStore";
 import { isDesktopRuntime } from "@/shared/api/flockStore";
 
@@ -40,13 +39,7 @@ export async function prepareAutomationGuards() {
 
 export function automationWithheld(id: string) {
   const session = useChatSessionStore.getState().getSession(id);
-  if (
-    !session ||
-    session.archivedAt ||
-    !automationGuardsReady() ||
-    isWaveExecutorSession(id)
-  )
-    return true;
+  if (!session || session.archivedAt || !automationGuardsReady()) return true;
   const waves = getWaveEngineState();
   const root = useConductorGraphStore.getState().nodesById[id]?.rootConductorId;
   return (

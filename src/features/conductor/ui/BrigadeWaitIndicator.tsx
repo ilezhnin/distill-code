@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { IconChevronRight } from "@tabler/icons-react";
+import { Clock } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 
 import { useRunningClock } from "@/features/chat/hooks/useRunningClock";
 import {
+  type PendingWakeup,
   type TaskLane,
   fitTimelineSpan,
 } from "@/features/chat/lib/backgroundTaskLanes";
@@ -21,6 +23,11 @@ import { Button } from "@/shared/ui/button";
 import { ActiveChatPulseDot } from "@/shared/ui/SessionActivityIndicator";
 
 import { buildAgentForest, flattenAgentForest } from "../agentTree";
+import {
+  type CronJob,
+  isCronJobRunning,
+  isCronJobVisibleInTray,
+} from "@/features/cron/cronTypes";
 import { isMonitorJobLive, type MonitorJob } from "../monitorJobs";
 import { brigadeWaitIndicator } from "../brigadeActivity";
 import {
@@ -46,6 +53,7 @@ import type { WavePhase } from "../waveEngine";
 import { AgentTreeView } from "./AgentTreeView";
 import { stopOrchestratorSession } from "../orchestratorControls";
 import { useBrigadeChipSummary } from "./useBrigadeChipSummary";
+import { CronJobList, cronJobLanes } from "./CronJobList";
 import { MonitorJobList, monitorJobLanes } from "./MonitorJobList";
 
 /**
@@ -110,6 +118,7 @@ function waveWaitLabelKey(phase: WavePhase): string | null {
 }
 
 const NO_JOBS: readonly MonitorJob[] = [];
+const NO_CRON_JOBS: readonly CronJob[] = [];
 
 /**
  * What the operator last chose for each list above a chat's composer, kept
@@ -189,11 +198,13 @@ function agentLane(node: SessionNode): TaskLane {
 function BrigadeTimeline({
   nodes,
   jobs,
+  cronJobs,
   showAgents,
   onOpen,
 }: {
   nodes: readonly SessionNode[];
   jobs: readonly MonitorJob[];
+  cronJobs: readonly CronJob[];
   showAgents: boolean;
   onOpen?: (sessionId: string) => void;
 }) {
@@ -202,6 +213,10 @@ function BrigadeTimeline({
   const reducedMotion = useReducedMotion();
   const animationPreference = useWorkingIndicatorAnimationPreference();
   const jobLanes = useMemo(() => monitorJobLanes(jobs), [jobs]);
+  const scheduledLanes = useMemo(
+    () => cronJobLanes(cronJobs, now),
+    [cronJobs, now],
+  );
   const forest = useMemo(() => {
     if (!showAgents) return [];
     const byId: Record<string, SessionNode> = {};
@@ -219,7 +234,7 @@ function BrigadeTimeline({
     [forest],
   );
   const span = fitTimelineSpan(
-    [...jobLanes, ...Object.values(agents)],
+    [...jobLanes, ...scheduledLanes, ...Object.values(agents)],
     now,
     5 * 60_000,
   );
@@ -228,14 +243,16 @@ function BrigadeTimeline({
   const track = (
     lane: TaskLane,
     owner?: string,
-    open?: () => void,
+    open?: (id: string | null) => void,
     status?: string,
+    wakeup?: PendingWakeup | null,
   ) => (
     <div className={trackClass}>
       <TaskTimelineTrack
         lane={lane}
         now={now}
         span={span}
+        wakeup={wakeup}
         animated={animationPreference.enabled && !reducedMotion}
         onSelect={open}
         describe={(_, { task }) =>
@@ -271,6 +288,15 @@ function BrigadeTimeline({
         onOpenOwner={onOpen}
         renderTrack={track}
       />
+      <CronJobList
+        lanes={scheduledLanes}
+        now={now}
+        agentName={(owner) =>
+          nodes.find((node) => node.sessionId === owner)?.displayName
+        }
+        onOpenOwner={onOpen}
+        renderTrack={track}
+      />
       {showAgents && onOpen ? (
         <AgentTreeView
           forest={forest}
@@ -297,6 +323,7 @@ export function BrigadeWaitIndicator({
   chatState,
   nodes,
   jobs = NO_JOBS,
+  cronJobs = NO_CRON_JOBS,
   sessionId,
   className,
 }: {
@@ -308,6 +335,8 @@ export function BrigadeWaitIndicator({
    * waiting on its agents is, and the line says so with the jobs listed.
    */
   jobs?: readonly MonitorJob[];
+  /** Built-in Flock cron jobs owned by this chat or its descendants. */
+  cronJobs?: readonly CronJob[];
   /** Session the poke is sent to. Omit and no poke is offered. */
   sessionId?: string;
   className?: string;
@@ -318,7 +347,15 @@ export function BrigadeWaitIndicator({
     children: nodes,
   });
   const liveJobs = useMemo(() => jobs.filter(isMonitorJobLive), [jobs]);
-  const jobsVisible = liveJobs.length > 0 && !isSessionRunning(chatState);
+  const visibleCronJobs = useMemo(
+    () => cronJobs.filter(isCronJobVisibleInTray),
+    [cronJobs],
+  );
+  const monitorJobsVisible =
+    liveJobs.length > 0 && !isSessionRunning(chatState);
+  const jobsVisible = monitorJobsVisible || visibleCronJobs.length > 0;
+  const anyJobRunning =
+    monitorJobsVisible || visibleCronJobs.some(isCronJobRunning);
   const { onOpenChild } = useConductorTranscript();
   // The agents start folded into their count line: a brigade of twenty drawn
   // above the composer left no room for the conversation it works for. The
@@ -463,7 +500,11 @@ export function BrigadeWaitIndicator({
       ) : null}
       {jobsVisible ? (
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <ActiveChatPulseDot className="shrink-0" />
+          {anyJobRunning ? (
+            <ActiveChatPulseDot className="shrink-0" />
+          ) : (
+            <Clock aria-hidden="true" className="size-3 shrink-0" />
+          )}
           <button
             type="button"
             data-testid="monitor-job-toggle"
@@ -472,7 +513,16 @@ export function BrigadeWaitIndicator({
             className="flex min-w-0 items-center gap-1 text-left underline-offset-2 hover:text-foreground hover:underline"
           >
             <span className="min-w-0 truncate">
-              {t("conductor.jobs.waiting", { count: liveJobs.length })}
+              {monitorJobsVisible && visibleCronJobs.length > 0
+                ? t("conductor.jobs.waitingWithScheduled", {
+                    count: liveJobs.length,
+                    scheduled: visibleCronJobs.length,
+                  })
+                : monitorJobsVisible
+                  ? t("conductor.jobs.waiting", { count: liveJobs.length })
+                  : t("conductor.jobs.scheduled", {
+                      count: visibleCronJobs.length,
+                    })}
             </span>
             <ListChevron open={jobsOpen} />
           </button>
@@ -481,7 +531,8 @@ export function BrigadeWaitIndicator({
       {showJobs || showAgents ? (
         <BrigadeTimeline
           nodes={nodes}
-          jobs={showJobs ? liveJobs : NO_JOBS}
+          jobs={showJobs && monitorJobsVisible ? liveJobs : NO_JOBS}
+          cronJobs={showJobs ? visibleCronJobs : NO_CRON_JOBS}
           showAgents={showAgents}
           onOpen={
             onOpenChild ? (id) => onOpenChild(id, "openInTab") : undefined

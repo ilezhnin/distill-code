@@ -304,6 +304,7 @@ pub fn run() {
             app.manage(DistroBundleState::new(app.handle()));
             app.manage(bundled_skills::BundledSkillsState::default());
             app.manage(commands::terminal::TerminalState::default());
+            app.manage(services::cron_runner::CronRunnerState::default());
             app.manage(services::agent_host::AgentHost::new());
             app.manage(services::benchmarks::BenchmarkState::default());
             app.manage(commands::agent_setup::AgentSetupRegistry::default());
@@ -610,6 +611,8 @@ pub fn run() {
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,
             commands::terminal::stop_terminal,
+            commands::cron::cron_run_command,
+            commands::cron::cron_cancel_run,
             commands::agent_skills::list_agent_skills,
             commands::agent_skills::list_flock_app_skills,
             commands::workspace_context::load_workspace_context,
@@ -619,6 +622,7 @@ pub fn run() {
         .run(move |app, event| match event {
             RunEvent::Exit => {
                 app.state::<commands::terminal::TerminalState>().stop_all();
+                app.state::<services::cron_runner::CronRunnerState>().stop_all();
                 app.state::<services::agent_host::AgentHost>().shutdown();
             }
             RunEvent::Ready => {

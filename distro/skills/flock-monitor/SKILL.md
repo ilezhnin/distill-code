@@ -17,6 +17,11 @@ failures, and sends complete stdout lines to the exact originating session.
 Run short, bounded commands normally. Do not hold a turn open with `sleep`,
 polling, log tailing, or a foreground timeout.
 
+For recurring or scheduled work (for example "every 30 minutes"), use Flock's
+built-in cron (`flockctl cron create`) instead of wrapping a `sleep` loop in
+`flock-monitor`. Reserve `flock-monitor` for one-shot commands or event streams
+that outlive a turn.
+
 Before starting a heavy build or test, check the running jobs and their
 producers, available RAM and remaining system commit. After a restart, check
 whether the original job is still running before launching a replacement.

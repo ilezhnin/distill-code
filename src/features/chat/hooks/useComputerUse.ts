@@ -13,6 +13,20 @@ interface ComputerUseControl {
   toggle: () => Promise<void>;
 }
 
+const COMPUTER_USE_CHANGED_EVENT = "flock:computer-use-changed";
+
+export function notifyComputerUseChanged(
+  sessionId: string,
+  enabled: boolean,
+): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(COMPUTER_USE_CHANGED_EVENT, {
+      detail: { sessionId, enabled },
+    }),
+  );
+}
+
 /**
  * A chat's computer use switch. The host owns the value: it is read for the
  * chat on mount and taken from the host's answer after every change, so the
@@ -39,8 +53,22 @@ export function useComputerUse(
         // A host without computer use has no switch to show.
         if (!cancelled) setStored(null);
       });
+    const onExternalChange = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ sessionId?: string; enabled?: boolean }>
+      ).detail;
+      if (
+        !cancelled &&
+        detail?.sessionId === sessionId &&
+        typeof detail.enabled === "boolean"
+      ) {
+        setStored({ sessionId, enabled: detail.enabled });
+      }
+    };
+    window.addEventListener(COMPUTER_USE_CHANGED_EVENT, onExternalChange);
     return () => {
       cancelled = true;
+      window.removeEventListener(COMPUTER_USE_CHANGED_EVENT, onExternalChange);
     };
   }, [sessionId]);
 

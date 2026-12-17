@@ -17,6 +17,13 @@ type LocalHandler = (
   metadata?: Partial<MessageMetadata>,
 ) => void;
 const handlers = {
+  cron: async (): Promise<LocalHandler> => {
+    const { handleCronCommand, prepareCronDispatch } = await import(
+      "@/features/cron/cronCommands"
+    );
+    await prepareCronDispatch();
+    return handleCronCommand;
+  },
   loop: async (): Promise<LocalHandler> => {
     const { handleLoopCommand, prepareLoopDispatch } = await import(
       "./loopRuntime"

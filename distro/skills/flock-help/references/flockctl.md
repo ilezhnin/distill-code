@@ -44,9 +44,14 @@ when its turn ends, so it does not need to be told to report back. Leave
 the token is still needed.
 
 A message you give another session, as the first prompt of `session create`,
-with `session send` or with `wave steer`, reaches its agent as text. `/goal`
-and `/loop` are chat commands only where the user types them, so sent from
-here they start, change or stop nothing. Messages that sessions and tools
+with `session send` or with `wave steer`, reaches its agent as text. Slash
+commands (`/cron`, `/goal`, `/loop`) typed by the user run in the composer,
+while agents manage them explicitly via `flockctl cron`, `flockctl loop`,
+`flockctl goal`, and `flockctl session configure` using `--session-token`.
+An agent may change settings or automation only on its own session and
+descendants in its subtree — never on a parent, sibling, or unrelated chat.
+If another session needs a change outside your subtree, send it a request via
+`flockctl session send` explaining why so it can decide or ask the operator. Messages that sessions and tools
 queue for a busy session reach its agent together when it is free, as one
 turn that numbers them and names each sender; a message the user typed in
 that chat goes first.

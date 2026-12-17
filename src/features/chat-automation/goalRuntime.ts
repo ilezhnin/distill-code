@@ -21,7 +21,6 @@ import {
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { useMemoryStore } from "@/features/memory/stores/memoryStore";
 import { subscribeWaveEngineState } from "@/features/conductor/waveStore";
-import { isWaveExecutorSession } from "@/features/memory/lib/memoryWriteAccess";
 import {
   automationNotice as notice,
   automationTransitionNotice,
@@ -83,7 +82,6 @@ export function handleGoalCommand(
   const parsed = parseGoalCommand(args);
   let result: string;
   if (!automationGuardsReady()) result = copy("loading");
-  else if (isWaveExecutorSession(id)) result = copy("workerGoal");
   else if (parsed.action === "invalid") result = parsed.reason;
   else if (parsed.action === "set" && roadmapActive(id))
     result = copy("roadmap");

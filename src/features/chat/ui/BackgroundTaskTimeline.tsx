@@ -233,7 +233,9 @@ export function TaskTimelineTrack({
   });
   const last = shown.at(-1);
   const next =
-    lane.kind === "wakeups" && wakeup && wakeup.at > now
+    (lane.kind === "wakeups" || lane.kind === "cron") &&
+    wakeup &&
+    wakeup.at > now
       ? // A wake-up further off than the timeline reaches waits at its edge.
         Math.min(99, at(wakeup.at))
       : undefined;

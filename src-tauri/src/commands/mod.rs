@@ -5,6 +5,7 @@ pub mod agents;
 pub mod avatars;
 pub mod benchmarks;
 pub mod cache;
+pub mod cron;
 pub mod diagnostics;
 pub mod distro;
 #[allow(dead_code)]

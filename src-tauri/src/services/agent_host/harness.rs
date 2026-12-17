@@ -110,9 +110,13 @@ const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
 /// claude-agent-acp 0.109.0+ also enables next-prompt suggestions whenever a
 /// client declares the AIR extensions (as Flock does); Flock shows none, so
 /// the request is disabled both in env and in `session_base_meta`.
+///
+/// Recurring tasks belong to Flock's built-in cron scheduler (`flockctl cron`)
+/// and `/loop`, not to Claude Code's session-local cron (`CLAUDE_CODE_DISABLE_CRON=1`).
 const CLAUDE_BRIDGE_ENV: &[(&str, &str)] = &[
     ("CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS", "2000000000"),
     ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false"),
+    ("CLAUDE_CODE_DISABLE_CRON", "1"),
 ];
 
 /// codex-acp 2.5.0 asks the model to predict the operator's next prompt after
@@ -519,7 +523,8 @@ pub const HARNESSES: &[HarnessSpec] = &[
         command: "kimi",
         args: &["acp"],
         env_remove: &[],
-        env: &[],
+        // Recurring tasks belong to Flock's built-in cron scheduler, not Kimi's local cron.
+        env: &[("KIMI_DISABLE_CRON", "1")],
         // Kimi's engine uses auto for unattended operation and yolo for
         // routine approvals while retaining questions and sensitive-action gates.
         modes: &[
@@ -1075,6 +1080,7 @@ mod tests {
         assert!(claude
             .env
             .contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false")));
+        assert!(claude.env.contains(&("CLAUDE_CODE_DISABLE_CRON", "1")));
     }
 
     #[test]
@@ -1082,6 +1088,7 @@ mod tests {
         let spec = harness("kimi-acp").unwrap();
         assert_eq!(spec.command, "kimi");
         assert_eq!(spec.args, ["acp"]);
+        assert!(spec.env.contains(&("KIMI_DISABLE_CRON", "1")));
         for (mode, expected) in [
             ("auto", "auto"),
             ("approve", "default"),

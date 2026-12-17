@@ -3,7 +3,7 @@
   "nouns": {
     "session": {
       "group": "sessions",
-      "about": "Manage chat sessions: create, send, open, list, get, rename, move, clear project, fork, archive, stop",
+      "about": "Manage chat sessions: create, send, open, list, get, rename, move, clear project, fork, archive, stop, configure",
       "verbs": {
         "create": {
           "action": "create",
@@ -59,6 +59,11 @@
           "action": "stop",
           "about": "Stop a session another chat started: end its turn, drop its queue",
           "afterHelp": "Example:\n  flockctl session stop --session-id <child-session-id> --session-token <your-session-token> \\\n    --from \"Parent chat\" --reason \"provider out of quota\"\n\nResult:\n  {\"ok\": true, \"session_id\": \"...\", \"outcome\": \"stopped\"|\"already_finished\"}\n  \"stopped\": the session was working or had queued messages; it was told to stop.\n  \"already_finished\": it had already finished, failed or been stopped; nothing changed.\n  Refused with \"spawn_not_allowed\" for an agent that did not start the session."
+        },
+        "configure": {
+          "action": "configure",
+          "about": "Configure computer use, model, effort, or fast mode on a session",
+          "afterHelp": "Examples:\n  flockctl session configure --session-id <child-id> --computer-use on --session-token <token>\n  flockctl session configure --session-id <id> --effort high --fast-mode off --session-token <token>"
         }
       }
     },
@@ -225,6 +230,114 @@
           "action": "report",
           "about": "Record the state of a flock-monitor job (sent by flock-monitor)",
           "afterHelp": "Example:\n  flockctl job report --session-id <session-id> --job-id 4242-1762600000 \\\n    --state-key build --label \"nightly build\" --state running \\\n    --monitor-pid 4242 --producer-pid 4250 --started-at 1762600000 \\\n    --last-output-at 1762600300 --json\n\nResult:\n  {\"job_id\": \"...\", \"state\": \"running\"|\"exited\"|\"stopped\"|\"failed\"|\"lost\"}\n  \"state\" is the job's state in the app after the report: a job that already\n  ended keeps the state it ended in. The first report of a job is refused\n  with session_not_found when --session-id names no session."
+        }
+      }
+    },
+    "cron": {
+      "group": "cron",
+      "about": "Manage built-in Flock cron schedules: create, list, get, pause, resume, stop, run, runs",
+      "verbs": {
+        "create": {
+          "action": "create",
+          "about": "Create a recurring or one-shot built-in Flock cron job",
+          "afterHelp": "Examples:\n  flockctl cron create --name \"Session archiver\" --schedule \"*/30 * * * *\" \\\n    --command \"pwsh -File C:/scripts/archive.ps1\" --session-token <token>\n  flockctl cron create --name \"CI triage\" --schedule \"every 2h\" \\\n    --prompt \"Check recent red CI runs and summarize root causes.\" --session-token <token>"
+        },
+        "list": {
+          "action": "list",
+          "about": "List built-in Flock cron jobs",
+          "afterHelp": "Example:\n  flockctl cron list --json\n  flockctl cron list --session-id <session-id> --include-stopped --json"
+        },
+        "get": {
+          "action": "get",
+          "about": "Inspect one built-in Flock cron job and its recent runs",
+          "afterHelp": "Example:\n  flockctl cron get --job-id <id-or-prefix> --json"
+        },
+        "pause": {
+          "action": "pause",
+          "about": "Pause a built-in Flock cron job",
+          "afterHelp": "Example:\n  flockctl cron pause --job-id <id> --reason \"Waiting on deploy\" --session-token <token>"
+        },
+        "resume": {
+          "action": "resume",
+          "about": "Resume a paused built-in Flock cron job",
+          "afterHelp": "Example:\n  flockctl cron resume --job-id <id> --session-token <token>"
+        },
+        "stop": {
+          "action": "stop",
+          "about": "Stop and cancel a built-in Flock cron job",
+          "afterHelp": "Example:\n  flockctl cron stop --job-id <id> --reason \"No longer needed\" --session-token <token>"
+        },
+        "run": {
+          "action": "run",
+          "about": "Trigger a built-in Flock cron job immediately",
+          "afterHelp": "Example:\n  flockctl cron run --job-id <id> --session-token <token>"
+        },
+        "runs": {
+          "action": "runs",
+          "about": "List recent run history for a built-in Flock cron job",
+          "afterHelp": "Example:\n  flockctl cron runs --job-id <id> --limit 10 --json"
+        }
+      }
+    },
+    "loop": {
+      "group": "loops",
+      "about": "Manage in-chat /loop schedules: create, list, pause, resume, stop",
+      "verbs": {
+        "create": {
+          "action": "create",
+          "about": "Start an in-chat /loop on your session or a child session",
+          "afterHelp": "Example:\n  flockctl loop create --prompt \"Check the build status\" --interval 10m --session-token <token>"
+        },
+        "list": {
+          "action": "list",
+          "about": "List in-chat /loop schedules on a session",
+          "afterHelp": "Example:\n  flockctl loop list --session-id <session-id> --json"
+        },
+        "pause": {
+          "action": "pause",
+          "about": "Pause one or all in-chat /loop schedules",
+          "afterHelp": "Example:\n  flockctl loop pause --session-id <id> --number 1 --session-token <token>"
+        },
+        "resume": {
+          "action": "resume",
+          "about": "Resume one or all paused in-chat /loop schedules",
+          "afterHelp": "Example:\n  flockctl loop resume --session-id <id> --number 1 --session-token <token>"
+        },
+        "stop": {
+          "action": "stop",
+          "about": "Stop one or all in-chat /loop schedules",
+          "afterHelp": "Example:\n  flockctl loop stop --session-id <id> --number 1 --session-token <token>\n  flockctl loop stop --session-id <id> --all --session-token <token>"
+        }
+      }
+    },
+    "goal": {
+      "group": "goals",
+      "about": "Manage autonomous /goal objectives: set, status, pause, resume, clear",
+      "verbs": {
+        "set": {
+          "action": "set",
+          "about": "Set or replace an autonomous /goal objective on a chat",
+          "afterHelp": "Example:\n  flockctl goal set --objective \"Fix all failing tests\" --max-turns 12 --session-token <token>"
+        },
+        "status": {
+          "action": "status",
+          "about": "Read the current /goal status on a session",
+          "afterHelp": "Example:\n  flockctl goal status --session-id <session-id> --json"
+        },
+        "pause": {
+          "action": "pause",
+          "about": "Pause an active /goal on a session",
+          "afterHelp": "Example:\n  flockctl goal pause --session-id <id> --session-token <token>"
+        },
+        "resume": {
+          "action": "resume",
+          "about": "Resume a paused /goal on a session",
+          "afterHelp": "Example:\n  flockctl goal resume --session-id <id> --session-token <token>"
+        },
+        "clear": {
+          "action": "clear",
+          "about": "Clear the /goal on a session",
+          "afterHelp": "Example:\n  flockctl goal clear --session-id <id> --session-token <token>"
         }
       }
     },

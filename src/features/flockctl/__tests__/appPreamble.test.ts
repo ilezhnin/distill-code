@@ -83,6 +83,9 @@ describe("getFlockctlPreamble", () => {
       "change a wave you conduct (`wave cancel`, `steer`, `amend`, `skip`, `restart`)",
     );
     expect(preamble).toContain(
+      "manage `cron`, `loop`, `goal` and `session configure`",
+    );
+    expect(preamble).toContain(
       "Never ask the user to run something from their own terminal",
     );
     expect(preamble).not.toContain("no other session's to use");
@@ -96,30 +99,30 @@ describe("formatFlockctlPreamble", () => {
     );
   });
 
-  it("tells a session that starts nobody so, and how to ask for more hands", () => {
-    const worker = formatFlockctlPreamble(SESSION_ID, false);
+  it("tells a session that starts nobody so, while giving it its own token for cron/loop/goal/configure", () => {
+    const worker = formatFlockctlPreamble(SESSION_ID, false, "s.tok");
     // Its own id is still the one thing nothing else tells it.
     expect(worker).toContain(`Your own session id is ${SESSION_ID}.`);
     // The line that invited it to spawn is gone: it contradicted the spawn
     // rule the same session reads, and the worker learned which one held
     // from a refusal.
     expect(worker).not.toContain("--parent-session-id");
-    // Nor is it given a token: it has no call to prove.
-    expect(worker).not.toContain("--session-token");
-    expect(formatFlockctlPreamble(SESSION_ID, false, "x.y")).not.toContain(
-      "--session-token",
-    );
+    // Workers receive their own session token so they can manage cron/loop/goal
+    // and settings on themselves while still forbidden from spawning sessions.
+    expect(worker).toContain("--session-token s.tok");
+    expect(worker).toContain("FLOCK_SESSION_TOKEN=s.tok");
     expect(worker).toContain("disposable probes");
     expect(worker).toContain(
       "verification logs and resume or handoff material",
     );
     expect(worker).toContain("This session starts no other sessions");
-    // Nor does it stop one or change a wave: both ask for the token it has
-    // not got.
     expect(worker).toContain(
       "Nor are `flockctl session stop` and the `wave` verbs that change a wave",
     );
     expect(worker).toContain("`needsOperator`, `nextSuggestedTask`");
+    expect(formatFlockctlPreamble(SESSION_ID, false)).not.toContain(
+      "--session-token",
+    );
   });
 });
 

@@ -1,6 +1,25 @@
-# Goals and loops
+# Cron, goals, and loops
 
-Use these commands at the start of a message in any Flock chat that accepts independent work. Type `/` in the composer to see the commands. Keep Flock running for automatic turns. You can switch to another chat or view while it works. The session list marks active goals and loops next to the chat title. When an automatic turn starts a new chat, its objective or loop prompt supplies the title. History previews and search snippets show the task and reply without the state instructions or state block.
+Flock has three built-in automation tools, usable both from the composer (`/` commands) and by agents through `flockctl` (`cron`, `loop`, `goal`):
+
+- **`/cron` / `flockctl cron`**: Durable scheduled jobs (5-field cron expressions like `*/30 * * * *`, intervals like `30m`, or one-shot `in 2h` / ISO time). Supports `--command` (zero LLM tokens, runs scripts/commands natively with per-run logs and live `flockctl` shims) and `--prompt` (fresh isolated session or target chat). No 7-day auto-expiry. Displayed in the Jobs timeline above the composer with Pause/Resume and Stop controls, run history, and next-run marker.
+- **`/loop` / `flockctl loop`**: Short-lived in-chat repeating prompt (minimum 1m, up to 5 per chat, 7-day expiry).
+- **`/goal` / `flockctl goal`**: Autonomous multi-turn objective in a chat with turn and token caps.
+
+Keep Flock running for automatic ticks. State survives restarts under the Flock root (`state/cron-jobs.json`, `state/chat-goals.json`, `state/chat-loops.json`), and overdue schedules coalesce into one catch-up run.
+
+## Built-in cron
+
+| Command | Result |
+| --- | --- |
+| `/cron 30m --cmd pwsh -File archive.ps1` | Runs the shell command every 30 minutes with zero LLM tokens. |
+| `/cron */30 * * * * Check open PRs` | Runs an isolated LLM turn every 30 minutes and reports back. |
+| `/cron` or `/cron list` | Lists active and paused cron jobs for this chat. |
+| `/cron pause <id>` / `/cron resume <id>` | Pauses or resumes a cron job while keeping it visible in Jobs. |
+| `/cron stop <id>` | Cancels any live run and stops the schedule. |
+| `/cron run <id>` | Triggers one manual run immediately. |
+
+Agents use `flockctl cron create|list|get|pause|resume|stop|run|runs` with `--session-token`. Agents can manage `cron`, `loop`, `goal`, and `session configure` only for their own session and descendants in their subtree; to affect a parent, sibling, or unrelated chat, they must send a request via `flockctl session send`.
 
 ## Work toward an objective
 
@@ -27,4 +46,4 @@ A chat can have five loops, including paused ones. Each expires seven days after
 
 ## Conductors and wave workers
 
-A conductor waits during a live wave or a hold. A hold on the root conductor also withholds automatic turns in its child chats. An active roadmap prevents starting a goal and defers an existing goal. Wave workers follow their assigned steps and refuse both commands. An independent child chat reports a pause or ending to its parent. Archiving or deleting a chat removes its goals and loops.
+A conductor waits during a live wave or a hold. A hold on the root conductor also withholds automatic turns in its child chats. An active roadmap prevents starting a goal and defers an existing goal. Wave workers and subagents can create cron jobs, loops, and goals on their own sessions (honoring any conductor hold); standing cron jobs do not block wave completion and transfer to the live parent or root conductor if the worker chat is archived. An independent child chat reports a pause or ending to its parent. Archiving or deleting a chat removes its goals and loops (and deleting a chat stops its cron jobs).

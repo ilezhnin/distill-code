@@ -1,10 +1,12 @@
 {
   "automation": {
     "hint": {
+      "cron": "Flock · <schedule> [--cmd <command> | <prompt>]",
       "goal": "Flock · <objective> [--max-turns N] [--budget tokens]",
       "loop": "Flock · [interval] <prompt>"
     },
     "turn": {
+      "cron": "Sent by Flock for a scheduled cron job",
       "goal": "Sent by Flock for the goal",
       "loop": "Sent by Flock for the loop"
     },
@@ -668,6 +670,10 @@
     "jobs": {
       "waiting_one": "Waiting on 1 job",
       "waiting_other": "Waiting on {{count}} jobs",
+      "scheduled_one": "1 scheduled job",
+      "scheduled_other": "{{count}} scheduled jobs",
+      "waitingWithScheduled_one": "Waiting on 1 job · {{scheduled}} scheduled",
+      "waitingWithScheduled_other": "Waiting on {{count}} jobs · {{scheduled}} scheduled",
       "running": "running {{duration}}",
       "lastOutput": "last output {{duration}} ago",
       "noOutput": "no output yet",
@@ -675,6 +681,26 @@
       "quietKey": "No output",
       "silent": "silent for {{duration}}, the agent was told",
       "open": "Open {{name}}, which waits on this job"
+    },
+    "cron": {
+      "paused": "Paused",
+      "waiting": "Scheduled",
+      "nextIn": "next in {{time}}",
+      "modeCommand": "script",
+      "modePrompt": "agent",
+      "runCount_one": "1 run",
+      "runCount_other": "{{count}} runs",
+      "pause": "Pause schedule",
+      "resume": "Resume schedule",
+      "stop": "Stop and cancel schedule",
+      "pauseJob": "Pause {{name}}",
+      "resumeJob": "Resume {{name}}",
+      "stopJob": "Stop {{name}}",
+      "pausedByUser": "Paused by operator.",
+      "stoppedByUser": "Stopped by operator.",
+      "runNow": "Run now",
+      "lastRun": "Last run: {{state}}",
+      "openRunChat": "Open run chat"
     },
     "stopChild": "Stop {{name}}",
     "persist": {

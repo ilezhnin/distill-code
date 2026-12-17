@@ -23,7 +23,10 @@ flockctl talks to the running Levocat Flock desktop app and acts on what the
 user sees there:
 
   session   chat sessions        create, open, list, get, rename, move,
-                                  send, clear-project, fork, archive
+                                  send, configure, stop, clear-project, fork, archive
+  cron      scheduled jobs       create, list, get, pause, resume, stop, run, runs
+  loop      session loops        create, list, pause, resume, stop
+  goal      session goals        set, status, pause, resume, clear
   project   projects             create, list, get, set-startup-mode, archive
   agent     agents (personas)    create, list
   skill     skills (SKILL.md)    create, list, get

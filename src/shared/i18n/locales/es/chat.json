@@ -1,10 +1,12 @@
 {
   "automation": {
     "hint": {
+      "cron": "Flock · <horario> [--cmd <comando> | <instrucción>]",
       "goal": "Flock · <objetivo> [--max-turns N] [--budget tokens]",
       "loop": "Flock · [intervalo] <instrucción>"
     },
     "turn": {
+      "cron": "Enviado por Flock para una tarea cron programada",
       "goal": "Enviado por Flock para el objetivo",
       "loop": "Enviado por Flock para el bucle"
     },
@@ -668,6 +670,10 @@
     "jobs": {
       "waiting_one": "Esperando 1 tarea",
       "waiting_other": "Esperando {{count}} tareas",
+      "scheduled_one": "1 tarea programada",
+      "scheduled_other": "{{count}} tareas programadas",
+      "waitingWithScheduled_one": "Esperando 1 tarea · {{scheduled}} programadas",
+      "waitingWithScheduled_other": "Esperando {{count}} tareas · {{scheduled}} programadas",
       "running": "en marcha desde hace {{duration}}",
       "lastOutput": "última salida hace {{duration}}",
       "noOutput": "sin salida todavía",
@@ -675,6 +681,26 @@
       "quietKey": "Sin salida",
       "silent": "en silencio desde hace {{duration}}, se avisó al agente",
       "open": "Abrir {{name}}, que espera esta tarea"
+    },
+    "cron": {
+      "paused": "En pausa",
+      "waiting": "Programada",
+      "nextIn": "próxima en {{time}}",
+      "modeCommand": "script",
+      "modePrompt": "agente",
+      "runCount_one": "1 ejecución",
+      "runCount_other": "{{count}} ejecuciones",
+      "pause": "Pausar programación",
+      "resume": "Reanudar programación",
+      "stop": "Detener y cancelar programación",
+      "pauseJob": "Pausar {{name}}",
+      "resumeJob": "Reanudar {{name}}",
+      "stopJob": "Detener {{name}}",
+      "pausedByUser": "Pausada por el operador.",
+      "stoppedByUser": "Detenida por el operador.",
+      "runNow": "Ejecutar ahora",
+      "lastRun": "Última ejecución: {{state}}",
+      "openRunChat": "Abrir chat de ejecución"
     },
     "stopChild": "Detener {{name}}",
     "persist": {

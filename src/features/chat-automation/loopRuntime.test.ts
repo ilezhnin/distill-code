@@ -499,11 +499,11 @@ it("Stop during a tick pauses only its owning loop", async () => {
   expect(loop().pending).toBeUndefined();
 });
 
-it("withholds a due tick through a conductor hold and a live wave, then releases it once", async () => {
+it("allows executor loops and withholds a due tick through a conductor hold and a live wave, then releases it once", async () => {
   useMemoryStore.setState({ waveExecutorSessionIds: [id] });
-  await command("1m Refused");
-  expect(list()).toEqual([]);
-  expect(notices().at(-1)).toContain("Wave executors");
+  await command("1m ExecutorLoop");
+  expect(list()).toHaveLength(1);
+  useChatLoopStore.getState().clear(id);
   useMemoryStore.setState({ waveExecutorSessionIds: [] });
   const empty = emptyWaveEngineState();
   const wave = createWaveState({

@@ -52,6 +52,12 @@ const createSessionSchema = z
           'reports with "supports_fast": true, so it requires --model-id. ' +
           "Omit it to keep the model's default.",
       ),
+    computer_use: z
+      .boolean()
+      .optional()
+      .describe(
+        "Enable Flock computer use on the new session before sending its first prompt.",
+      ),
     agent_id: z
       .string()
       .trim()
@@ -131,6 +137,7 @@ interface CreateSessionResult {
   model_id: string | null;
   effort: string | null;
   fast_mode: boolean | null;
+  computer_use?: boolean;
   parent_session_id: string | null;
   send_status: "dispatched";
   deprecated?: string;
@@ -389,6 +396,17 @@ Result:
       );
       await bindSessionScratch(session.id, parentSessionId);
     }
+    let computerUseEnabled: boolean | undefined;
+    if (args.computer_use) {
+      const [{ setComputerUse }, { notifyComputerUseChanged }] =
+        await Promise.all([
+          import("@/shared/api/acpApi"),
+          import("@/features/chat/hooks/useComputerUse"),
+        ]);
+      const state = await setComputerUse(session.id, true);
+      computerUseEnabled = state.enabled;
+      notifyComputerUseChanged(session.id, state.enabled);
+    }
     registerFlockctlChildNode({
       parentSessionId,
       sessionId: session.id,
@@ -428,6 +446,9 @@ Result:
       model_id: selection.modelId ?? null,
       effort: selection.effort ?? null,
       fast_mode: selection.fastMode ?? null,
+      ...(computerUseEnabled !== undefined
+        ? { computer_use: computerUseEnabled }
+        : {}),
       parent_session_id: parentSessionId ?? null,
       send_status: "dispatched" as const,
       ...(selection.deprecated ? { deprecated: selection.deprecated } : {}),

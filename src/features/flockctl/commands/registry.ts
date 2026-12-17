@@ -2,12 +2,31 @@ import type { ZodError } from "zod/v4";
 
 import { archiveProjectCommand } from "./impl/archiveProject";
 import { archiveSessionCommand } from "./impl/archiveSession";
+import { configureSessionCommand } from "./impl/configureSession";
 import { stopSessionCommand } from "./impl/stopSession";
 import { attachSessionFolderCommand } from "./impl/attachSessionFolder";
+import { clearGoalCommand } from "./impl/clearGoal";
+import { createCronCommand } from "./impl/createCron";
+import { createLoopCommand } from "./impl/createLoop";
 import { detachSessionFolderCommand } from "./impl/detachSessionFolder";
+import { getCronCommand } from "./impl/getCron";
+import { getGoalCommand } from "./impl/getGoal";
+import { listCronRunsCommand } from "./impl/listCronRuns";
+import { listCronsCommand } from "./impl/listCrons";
+import { listLoopsCommand } from "./impl/listLoops";
 import { listSessionFoldersCommand } from "./impl/listSessionFolders";
+import { pauseCronCommand } from "./impl/pauseCron";
+import { pauseGoalCommand } from "./impl/pauseGoal";
+import { pauseLoopCommand } from "./impl/pauseLoop";
 import { replaceSessionFolderCommand } from "./impl/replaceSessionFolder";
+import { resumeCronCommand } from "./impl/resumeCron";
+import { resumeGoalCommand } from "./impl/resumeGoal";
+import { resumeLoopCommand } from "./impl/resumeLoop";
+import { runCronCommand } from "./impl/runCron";
+import { setGoalCommand } from "./impl/setGoal";
 import { setSessionFolderCwdCommand } from "./impl/setSessionFolderCwd";
+import { stopCronCommand } from "./impl/stopCron";
+import { stopLoopCommand } from "./impl/stopLoop";
 import { clearSessionProjectCommand } from "./impl/clearSessionProject";
 import { createAgentCommand } from "./impl/createAgent";
 import { createProjectCommand } from "./impl/createProject";
@@ -64,11 +83,11 @@ export const ALL_TOOL_GROUPS = {
     description:
       "Manage the user's chat sessions: create (fire-and-forget, on any " +
       "installed agent harness), send, open, list, get, rename, move, " +
-      "clear project, fork, archive, stop.",
+      "clear project, fork, archive, stop, configure.",
     cli: {
       noun: "session",
       about:
-        "Manage chat sessions: create, send, open, list, get, rename, move, clear project, fork, archive, stop",
+        "Manage chat sessions: create, send, open, list, get, rename, move, clear project, fork, archive, stop, configure",
       verbs: {
         create: "create",
         send: "send",
@@ -81,6 +100,7 @@ export const ALL_TOOL_GROUPS = {
         fork: "fork",
         archive: "archive",
         stop: "stop",
+        configure: "configure",
       },
     },
     actions: {
@@ -95,6 +115,7 @@ export const ALL_TOOL_GROUPS = {
       fork: forkSessionCommand,
       archive: archiveSessionCommand,
       stop: stopSessionCommand,
+      configure: configureSessionCommand,
     },
   },
   folders: {
@@ -203,6 +224,82 @@ export const ALL_TOOL_GROUPS = {
     actions: {
       list: listJobsCommand,
       report: reportJobCommand,
+    },
+  },
+  cron: {
+    description:
+      "Built-in scheduled jobs (cron expressions, intervals, one-shot) that run " +
+      "shell commands with zero tokens or LLM prompts, displayed in the Jobs timeline.",
+    cli: {
+      noun: "cron",
+      about:
+        "Manage built-in Flock cron schedules: create, list, get, pause, resume, stop, run, runs",
+      verbs: {
+        create: "create",
+        list: "list",
+        get: "get",
+        pause: "pause",
+        resume: "resume",
+        stop: "stop",
+        run: "run",
+        runs: "runs",
+      },
+    },
+    actions: {
+      create: createCronCommand,
+      list: listCronsCommand,
+      get: getCronCommand,
+      pause: pauseCronCommand,
+      resume: resumeCronCommand,
+      stop: stopCronCommand,
+      run: runCronCommand,
+      runs: listCronRunsCommand,
+    },
+  },
+  loops: {
+    description:
+      "In-chat repeating /loop schedules on a session or its descendants.",
+    cli: {
+      noun: "loop",
+      about:
+        "Manage in-chat /loop schedules: create, list, pause, resume, stop",
+      verbs: {
+        create: "create",
+        list: "list",
+        pause: "pause",
+        resume: "resume",
+        stop: "stop",
+      },
+    },
+    actions: {
+      create: createLoopCommand,
+      list: listLoopsCommand,
+      pause: pauseLoopCommand,
+      resume: resumeLoopCommand,
+      stop: stopLoopCommand,
+    },
+  },
+  goals: {
+    description:
+      "Autonomous multi-turn /goal objectives on a session or its descendants.",
+    cli: {
+      noun: "goal",
+      about:
+        "Manage autonomous /goal objectives: set, status, pause, resume, clear",
+      verbs: {
+        set: "set",
+        status: "status",
+        pause: "pause",
+        resume: "resume",
+        clear: "clear",
+      },
+    },
+    actions: {
+      set: setGoalCommand,
+      status: getGoalCommand,
+      pause: pauseGoalCommand,
+      resume: resumeGoalCommand,
+      clear: clearGoalCommand,
     },
   },
   info: {

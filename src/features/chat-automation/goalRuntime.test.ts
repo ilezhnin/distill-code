@@ -555,12 +555,12 @@ it("Stop during an automated turn pauses the goal before ACP can settle it", asy
   hook.unmount();
 });
 
-it("refuses executor and roadmap goals and wakes only after both live wave and hold clear", async () => {
+it("allows executor goals, refuses roadmap goals, and wakes only after both live wave and hold clear", async () => {
   const waves = emptyWaveEngineState();
   useMemoryStore.setState({ waveExecutorSessionIds: [id] });
   await command("work");
-  expect(notices().at(-1)).toContain("Wave executors");
-  expect(goal()).toBeUndefined();
+  expect(goal()?.objective).toBe("work");
+  useChatGoalStore.getState().clear(id);
   useMemoryStore.setState({ waveExecutorSessionIds: [] });
   setWaveEngineState({
     ...waves,

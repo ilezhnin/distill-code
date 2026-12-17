@@ -12,7 +12,6 @@ import { getWorkspaceRepository } from "@/features/workspaces/workspaceRepositor
 import { useProjectStore } from "@/features/projects/stores/projectStore";
 import { listSkills } from "@/features/skills/api/skills";
 import { resolveSkillSlashCommand } from "@/features/skills/lib/skillChatPrompt";
-import { isWaveExecutorSession } from "@/features/memory/lib/memoryWriteAccess";
 import {
   getTextContent,
   type Message,
@@ -70,7 +69,6 @@ export function handleLoopCommand(
   const store = useChatLoopStore.getState();
   let result: string;
   if (!automationGuardsReady()) result = copy("loading");
-  else if (isWaveExecutorSession(id)) result = copy("workerLoop");
   else if (command.action === "invalid") result = command.reason;
   else if (command.action === "create") {
     const loop = store.start(id, command.prompt, command.intervalMs);

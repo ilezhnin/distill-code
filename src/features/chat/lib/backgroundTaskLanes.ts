@@ -23,7 +23,7 @@ export interface LaneBlock {
  */
 export interface TaskLane {
   key: string;
-  kind: "work" | "wakeups" | "agent";
+  kind: "work" | "wakeups" | "agent" | "cron";
   /** A command's own words. The other lanes are named by the view. */
   title?: string;
   /** Oldest first. */

@@ -362,6 +362,49 @@ export async function resolveFlockctlCaller(args: {
 }
 
 /**
+ * Downward-subtree authorization for commands that mutate a chat session's
+ * automation or settings (`cron`, `loop`, `goal`, `session configure`):
+ * - Operator (no agent mark) may act on any session.
+ * - An agent proven by `--session-token` may act on its own session or any
+ *   descendant started under its subtree (never a parent, sibling, or
+ *   unrelated chat).
+ * - Outside that subtree, refuses with a message instructing the agent to send
+ *   a request via `flockctl session send` explaining why, so the target can
+ *   decide or ask the operator.
+ */
+export async function assertFlockctlCanControlSession(args: {
+  ctx: { actor?: string; fromAgent?: boolean };
+  sessionToken?: string | null;
+  targetSessionId: string;
+  actionDescription: string;
+}): Promise<{ kind: "operator" } | { kind: "session"; sessionId: string }> {
+  const caller = await resolveFlockctlCaller({
+    actor: args.ctx.actor,
+    fromAgent: args.ctx.fromAgent,
+    sessionToken: args.sessionToken,
+  });
+  if (caller.kind === "operator") {
+    return caller;
+  }
+  if (caller.kind === "bad-token") {
+    throw new CommandError("session_not_allowed", TOKEN_NOT_THIS_APPS);
+  }
+  if (caller.kind === "unproven") {
+    throw new CommandError(
+      "session_not_allowed",
+      `This call comes from an agent's shell and does not prove which session makes it. ${TOKEN_WHERE}`,
+    );
+  }
+  if (!isInSessionTree(args.targetSessionId, caller.sessionId)) {
+    throw new CommandError(
+      "session_not_allowed",
+      `Session "${caller.sessionId}" cannot ${args.actionDescription} for session "${args.targetSessionId}": an agent may only change its own session or sessions started under its subtree (never a parent, sibling, or unrelated chat). Send a request to "${args.targetSessionId}" via \`flockctl session send\` explaining why this change is needed so it can decide or ask the operator.`,
+    );
+  }
+  return caller;
+}
+
+/**
  * The parent's message the new session was started from: its latest assistant
  * reply, which is the turn running the command. The parent's chat shows the
  * child on that message, and a child with no anchor falls back to the

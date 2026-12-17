@@ -3,7 +3,7 @@
   "protocolVersion": 8,
   "groups": {
     "sessions": {
-      "description": "Manage the user's chat sessions: create (fire-and-forget, on any installed agent harness), send, open, list, get, rename, move, clear project, fork, archive, stop.",
+      "description": "Manage the user's chat sessions: create (fire-and-forget, on any installed agent harness), send, open, list, get, rename, move, clear project, fork, archive, stop, configure.",
       "actions": {
         "create": {
           "description": "Create a new chat session on any installed agent harness and send the prompt in it. Fire-and-forget: returns the session id immediately and the session runs in the background without changing what the user sees; the user can open it themselves. Model, reasoning effort and fast mode are separate choices, each checked against what `flockctl info models` reports for the chosen model. Use --from to give the delegating session or tool a concise visible label on the initial message. The prompt is delivered as a message: a leading /goal or /loop is text for the new session's agent, not a chat command. When the new session takes on part of your own work, pass your session id as --parent-session-id: it is shown under your chat rather than as a chat of its own, your chat shows it working, and its result is delivered back to your chat when its turn ends, so do not ask it to report back itself. Only check on it later (action \"get\") if the user asks.",
@@ -43,6 +43,12 @@
               "required": false,
               "kind": "boolean",
               "description": "Run the model in fast mode. Only for a model `flockctl info models` reports with \"supports_fast\": true, so it requires --model-id. Omit it to keep the model's default."
+            },
+            {
+              "name": "computer_use",
+              "required": false,
+              "kind": "boolean",
+              "description": "Enable Flock computer use on the new session before sending its first prompt."
             },
             {
               "name": "agent_id",
@@ -119,6 +125,10 @@
               },
               "fast_mode": {
                 "description": "Run the model in fast mode. Only for a model `flockctl info models` reports with \"supports_fast\": true, so it requires --model-id. Omit it to keep the model's default.",
+                "type": "boolean"
+              },
+              "computer_use": {
+                "description": "Enable Flock computer use on the new session before sending its first prompt.",
                 "type": "boolean"
               },
               "agent_id": {
@@ -621,6 +631,99 @@
               },
               "session_token": {
                 "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that started this session. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["session_id"],
+            "additionalProperties": false
+          }
+        },
+        "configure": {
+          "description": "Update runtime settings on your own session or any descendant started under your subtree (e.g. an orchestrator enabling computer use or setting effort on a child worker). Refused for parents, siblings, or unrelated chats: send them a request via `flockctl session send` instead.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": true,
+              "kind": "string",
+              "description": "Session id to configure (your own session or any descendant started under your subtree).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "computer_use",
+              "required": false,
+              "kind": "string",
+              "description": "Turn Flock computer use on or off for this chat (applies from its next turn).",
+              "values": ["on", "off"]
+            },
+            {
+              "name": "model_id",
+              "required": false,
+              "kind": "string",
+              "description": "Model id to switch this chat to (from `flockctl info models`).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "effort",
+              "required": false,
+              "kind": "string",
+              "description": "Reasoning effort to apply (e.g. 'high', 'xhigh', 'persistent' on Codex models that advertise it, or 'ultracode' on Claude Code).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "fast_mode",
+              "required": false,
+              "kind": "string",
+              "description": "Turn fast mode on or off (for models that support fast mode).",
+              "values": ["on", "off"]
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Session id to configure (your own session or any descendant started under your subtree)."
+              },
+              "computer_use": {
+                "description": "Turn Flock computer use on or off for this chat (applies from its next turn).",
+                "type": "string",
+                "enum": ["on", "off"]
+              },
+              "model_id": {
+                "description": "Model id to switch this chat to (from `flockctl info models`).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "effort": {
+                "description": "Reasoning effort to apply (e.g. 'high', 'xhigh', 'persistent' on Codex models that advertise it, or 'ultracode' on Claude Code).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "fast_mode": {
+                "description": "Turn fast mode on or off (for models that support fast mode).",
+                "type": "string",
+                "enum": ["on", "off"]
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 232
@@ -1904,6 +2007,1131 @@
               "monitor_pid",
               "started_at"
             ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "cron": {
+      "description": "Built-in scheduled jobs (cron expressions, intervals, one-shot) that run shell commands with zero tokens or LLM prompts, displayed in the Jobs timeline.",
+      "actions": {
+        "create": {
+          "description": "Schedule a recurring or one-shot task in Flock's built-in cron scheduler and display it in the Jobs timeline with Pause/Resume and Stop controls. Pass --command for zero-token script/command execution, or --prompt for LLM execution in a fresh isolated session (default) or target chat. An agent may schedule jobs only for its own session or descendants in its subtree.",
+          "fields": [
+            {
+              "name": "schedule",
+              "required": true,
+              "kind": "string",
+              "description": "When to run: 5-field cron ('*/30 * * * *', '0 7 * * *'), @hourly/@daily/@weekly, interval ('30m', '2h', 'every 30m', minimum 1m), or one-shot ('in 2h', ISO timestamp).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "command",
+              "required": false,
+              "kind": "string",
+              "description": "Shell command to run directly with zero LLM tokens (mutually exclusive with --prompt).",
+              "min": 1,
+              "max": 16384
+            },
+            {
+              "name": "prompt",
+              "required": false,
+              "kind": "string",
+              "description": "Prompt to run on an LLM harness (mutually exclusive with --command).",
+              "min": 1,
+              "max": 50000
+            },
+            {
+              "name": "name",
+              "required": false,
+              "kind": "string",
+              "description": "Short human label shown in the Jobs timeline.",
+              "min": 1,
+              "max": 120
+            },
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Owning session id (defaults to your own session proven by --session-token; required from the operator's terminal).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "cwd",
+              "required": false,
+              "kind": "string",
+              "description": "Working directory for command or isolated prompt runs.",
+              "min": 1,
+              "max": 4096
+            },
+            {
+              "name": "timeout_seconds",
+              "required": false,
+              "kind": "number",
+              "description": "Timeout in seconds for --command runs (1-3600, default 300).",
+              "min": 1,
+              "max": 3600
+            },
+            {
+              "name": "target",
+              "required": false,
+              "kind": "string",
+              "description": "For --prompt jobs: 'isolated' (default, fresh child session per run) or 'session' (queue a turn into --target-session-id / owning chat).",
+              "values": ["isolated", "session"]
+            },
+            {
+              "name": "target_session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target chat id when --target session is used.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "harness_id",
+              "required": false,
+              "kind": "string",
+              "description": "Agent harness override for isolated --prompt runs.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "model_id",
+              "required": false,
+              "kind": "string",
+              "description": "Model id override for isolated --prompt runs.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "effort",
+              "required": false,
+              "kind": "string",
+              "description": "Reasoning effort override for isolated --prompt runs.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "fast_mode",
+              "required": false,
+              "kind": "boolean",
+              "description": "Enable fast mode for isolated --prompt runs."
+            },
+            {
+              "name": "agent_id",
+              "required": false,
+              "kind": "string",
+              "description": "Agent/persona id override for isolated --prompt runs.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "project_id",
+              "required": false,
+              "kind": "string",
+              "description": "Project id override for isolated --prompt runs.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "notify_on",
+              "required": false,
+              "kind": "string",
+              "description": "When to notify the owning chat: error (default for --command), output, always (default for --prompt), or never.",
+              "values": ["error", "output", "always", "never"]
+            },
+            {
+              "name": "max_runs",
+              "required": false,
+              "kind": "number",
+              "description": "Stop automatically after this many runs.",
+              "min": 1,
+              "max": 10000
+            },
+            {
+              "name": "expires_in",
+              "required": false,
+              "kind": "string",
+              "description": "Optional lifetime from now (e.g. '7d', '24h'). Omit for no expiry.",
+              "min": 1,
+              "max": 64
+            },
+            {
+              "name": "timezone",
+              "required": false,
+              "kind": "string",
+              "description": "Optional IANA timezone for 5-field cron schedules (e.g. 'America/Los_Angeles').",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "schedule": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "When to run: 5-field cron ('*/30 * * * *', '0 7 * * *'), @hourly/@daily/@weekly, interval ('30m', '2h', 'every 30m', minimum 1m), or one-shot ('in 2h', ISO timestamp)."
+              },
+              "command": {
+                "description": "Shell command to run directly with zero LLM tokens (mutually exclusive with --prompt).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384
+              },
+              "prompt": {
+                "description": "Prompt to run on an LLM harness (mutually exclusive with --command).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "name": {
+                "description": "Short human label shown in the Jobs timeline.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "session_id": {
+                "description": "Owning session id (defaults to your own session proven by --session-token; required from the operator's terminal).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "cwd": {
+                "description": "Working directory for command or isolated prompt runs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "timeout_seconds": {
+                "description": "Timeout in seconds for --command runs (1-3600, default 300).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600
+              },
+              "target": {
+                "description": "For --prompt jobs: 'isolated' (default, fresh child session per run) or 'session' (queue a turn into --target-session-id / owning chat).",
+                "type": "string",
+                "enum": ["isolated", "session"]
+              },
+              "target_session_id": {
+                "description": "Target chat id when --target session is used.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "harness_id": {
+                "description": "Agent harness override for isolated --prompt runs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "model_id": {
+                "description": "Model id override for isolated --prompt runs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "effort": {
+                "description": "Reasoning effort override for isolated --prompt runs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "fast_mode": {
+                "description": "Enable fast mode for isolated --prompt runs.",
+                "type": "boolean"
+              },
+              "agent_id": {
+                "description": "Agent/persona id override for isolated --prompt runs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "project_id": {
+                "description": "Project id override for isolated --prompt runs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "notify_on": {
+                "description": "When to notify the owning chat: error (default for --command), output, always (default for --prompt), or never.",
+                "type": "string",
+                "enum": ["error", "output", "always", "never"]
+              },
+              "max_runs": {
+                "description": "Stop automatically after this many runs.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "expires_in": {
+                "description": "Optional lifetime from now (e.g. '7d', '24h'). Omit for no expiry.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "timezone": {
+                "description": "Optional IANA timezone for 5-field cron schedules (e.g. 'America/Los_Angeles').",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["schedule"],
+            "additionalProperties": false
+          }
+        },
+        "list": {
+          "description": "List active and paused built-in cron jobs (add --include-stopped for recently stopped or completed jobs). Does not modify app state.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Only list cron jobs owned by this session. Omit for all jobs.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "include_stopped",
+              "required": false,
+              "kind": "boolean",
+              "description": "Include stopped and completed jobs retained from the last seven days."
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Only list cron jobs owned by this session. Omit for all jobs.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "include_stopped": {
+                "default": false,
+                "description": "Include stopped and completed jobs retained from the last seven days.",
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "get": {
+          "description": "Return full configuration, status, next run time, and recent run history for one built-in cron job.",
+          "fields": [
+            {
+              "name": "job_id",
+              "required": true,
+              "kind": "string",
+              "description": "Cron job id, unambiguous id prefix, or exact job name.",
+              "min": 1,
+              "max": 200
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Cron job id, unambiguous id prefix, or exact job name."
+              }
+            },
+            "required": ["job_id"],
+            "additionalProperties": false
+          }
+        },
+        "pause": {
+          "description": "Pause future scheduled runs of a cron job while keeping it visible in the Jobs timeline so it can be resumed later.",
+          "fields": [
+            {
+              "name": "job_id",
+              "required": true,
+              "kind": "string",
+              "description": "Cron job id, unambiguous prefix, or exact name.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "reason",
+              "required": false,
+              "kind": "string",
+              "description": "Optional reason recorded on the paused job.",
+              "min": 1,
+              "max": 1024
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Cron job id, unambiguous prefix, or exact name."
+              },
+              "reason": {
+                "description": "Optional reason recorded on the paused job.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["job_id"],
+            "additionalProperties": false
+          }
+        },
+        "resume": {
+          "description": "Resume a paused cron job, resetting its consecutive failure count and computing the next scheduled run time from now.",
+          "fields": [
+            {
+              "name": "job_id",
+              "required": true,
+              "kind": "string",
+              "description": "Cron job id, unambiguous prefix, or exact name.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Cron job id, unambiguous prefix, or exact name."
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["job_id"],
+            "additionalProperties": false
+          }
+        },
+        "stop": {
+          "description": "Cancel any in-flight run of this cron job and stop future scheduled runs. The job leaves the active Jobs timeline while keeping its recent run history.",
+          "fields": [
+            {
+              "name": "job_id",
+              "required": true,
+              "kind": "string",
+              "description": "Cron job id, unambiguous prefix, or exact name.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "reason",
+              "required": false,
+              "kind": "string",
+              "description": "Optional reason recorded on the stopped job.",
+              "min": 1,
+              "max": 1024
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Cron job id, unambiguous prefix, or exact name."
+              },
+              "reason": {
+                "description": "Optional reason recorded on the stopped job.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["job_id"],
+            "additionalProperties": false
+          }
+        },
+        "run": {
+          "description": "Start one immediate manual run of a cron job without disturbing its regular schedule. Returns immediately once the run starts.",
+          "fields": [
+            {
+              "name": "job_id",
+              "required": true,
+              "kind": "string",
+              "description": "Cron job id, unambiguous prefix, or exact name.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Cron job id, unambiguous prefix, or exact name."
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["job_id"],
+            "additionalProperties": false
+          }
+        },
+        "runs": {
+          "description": "Return recent runs (newest last) with status, exit code, summary, log path, and isolated child session id when applicable.",
+          "fields": [
+            {
+              "name": "job_id",
+              "required": true,
+              "kind": "string",
+              "description": "Cron job id, unambiguous prefix, or exact name.",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "limit",
+              "required": false,
+              "kind": "number",
+              "description": "Maximum number of most recent runs to return (1-30, default 10).",
+              "min": 1,
+              "max": 30
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Cron job id, unambiguous prefix, or exact name."
+              },
+              "limit": {
+                "default": 10,
+                "description": "Maximum number of most recent runs to return (1-30, default 10).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              }
+            },
+            "required": ["job_id"],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "loops": {
+      "description": "In-chat repeating /loop schedules on a session or its descendants.",
+      "actions": {
+        "create": {
+          "description": "Create a Flock chat loop (up to 5 per chat, 7-day expiry) in your own chat or any descendant in your subtree. For durable schedules without 7-day expiry or zero-token shell scripts, prefer `flockctl cron create`.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token; may also be any descendant in your subtree).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "prompt",
+              "required": true,
+              "kind": "string",
+              "description": "Prompt repeated on each loop tick.",
+              "min": 1,
+              "max": 50000
+            },
+            {
+              "name": "interval",
+              "required": false,
+              "kind": "string",
+              "description": "Fixed interval (e.g. '5m', '2h', minimum 1m). Omit for a self-paced loop.",
+              "min": 1,
+              "max": 64
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token; may also be any descendant in your subtree).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000,
+                "description": "Prompt repeated on each loop tick."
+              },
+              "interval": {
+                "description": "Fixed interval (e.g. '5m', '2h', minimum 1m). Omit for a self-paced loop.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["prompt"],
+            "additionalProperties": false
+          }
+        },
+        "list": {
+          "description": "Return active and paused chat loops on the named session.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": true,
+              "kind": "string",
+              "description": "Session id to list active and paused chat loops for.",
+              "min": 1,
+              "max": 200
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Session id to list active and paused chat loops for."
+              }
+            },
+            "required": ["session_id"],
+            "additionalProperties": false
+          }
+        },
+        "pause": {
+          "description": "Pause one numbered loop or all loops on your session or a descendant.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "number",
+              "required": false,
+              "kind": "number",
+              "description": "Loop number to pause. Omit to pause every loop in the chat.",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "reason",
+              "required": false,
+              "kind": "string",
+              "description": "Optional reason recorded on the paused loop.",
+              "min": 1,
+              "max": 1024
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "number": {
+                "description": "Loop number to pause. Omit to pause every loop in the chat.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "reason": {
+                "description": "Optional reason recorded on the paused loop.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "resume": {
+          "description": "Resume one numbered loop or all paused loops on your session or a descendant.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "number",
+              "required": false,
+              "kind": "number",
+              "description": "Loop number to resume. Omit to resume every paused loop in the chat.",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "number": {
+                "description": "Loop number to resume. Omit to resume every paused loop in the chat.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "stop": {
+          "description": "End one numbered loop or all loops on your session or a descendant.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "number",
+              "required": false,
+              "kind": "number",
+              "description": "Loop number to stop (required unless --all is passed).",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "all",
+              "required": false,
+              "kind": "boolean",
+              "description": "Stop every loop on the target session."
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "number": {
+                "description": "Loop number to stop (required unless --all is passed).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "all": {
+                "description": "Stop every loop on the target session.",
+                "type": "boolean"
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "goals": {
+      "description": "Autonomous multi-turn /goal objectives on a session or its descendants.",
+      "actions": {
+        "set": {
+          "description": "Set an autonomous multi-turn objective on your own session or a descendant session in your subtree. Replaces any existing goal on that chat.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token; may also be any descendant in your subtree).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "objective",
+              "required": true,
+              "kind": "string",
+              "description": "Objective the chat keeps working toward across turns.",
+              "min": 1,
+              "max": 50000
+            },
+            {
+              "name": "max_turns",
+              "required": false,
+              "kind": "number",
+              "description": "Turn allowance before the goal pauses (1-200, default 30).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "budget",
+              "required": false,
+              "kind": "number",
+              "description": "Optional token budget cap before the goal pauses.",
+              "min": 1,
+              "max": 100000000
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token; may also be any descendant in your subtree).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "objective": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000,
+                "description": "Objective the chat keeps working toward across turns."
+              },
+              "max_turns": {
+                "default": 30,
+                "description": "Turn allowance before the goal pauses (1-200, default 30).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "budget": {
+                "description": "Optional token budget cap before the goal pauses.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000000
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "required": ["objective"],
+            "additionalProperties": false
+          }
+        },
+        "status": {
+          "description": "Return the active, paused, or reached goal on a chat, or null if none.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": true,
+              "kind": "string",
+              "description": "Session id to inspect the current /goal for.",
+              "min": 1,
+              "max": 200
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Session id to inspect the current /goal for."
+              }
+            },
+            "required": ["session_id"],
+            "additionalProperties": false
+          }
+        },
+        "pause": {
+          "description": "Pause the current goal on your own session or a descendant.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "reason",
+              "required": false,
+              "kind": "string",
+              "description": "Optional pause reason.",
+              "min": 1,
+              "max": 1024
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reason": {
+                "description": "Optional pause reason.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "resume": {
+          "description": "Resume a paused goal on your own session or a descendant, renewing its turn and token allowances.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "clear": {
+          "description": "Remove the current goal from your own session or a descendant.",
+          "fields": [
+            {
+              "name": "session_id",
+              "required": false,
+              "kind": "string",
+              "description": "Target session id (defaults to your own session from --session-token).",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "session_token",
+              "required": false,
+              "kind": "string",
+              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+              "min": 1,
+              "max": 232
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "description": "Target session id (defaults to your own session from --session-token).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "session_token": {
+                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 232
+              }
+            },
             "additionalProperties": false
           }
         }

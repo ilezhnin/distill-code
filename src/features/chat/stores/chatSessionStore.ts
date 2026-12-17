@@ -1202,6 +1202,10 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
     });
     useChatGoalStore.getState().clear(id);
     useChatLoopStore.getState().clear(id, automationCopy("chatDeleted"));
+    void import("@/features/cron/cronRuntime").then(
+      ({ handleSessionClosedForCron }) =>
+        handleSessionClosedForCron(id, "deleted"),
+    );
     removePersistedChatWorkspaceMetadata(id);
   },
 
@@ -1241,6 +1245,10 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
       if (get().archiveMutationBySessionId[id]?.operationId === operationId) {
         useChatGoalStore.getState().clear(id);
         useChatLoopStore.getState().clear(id, automationCopy("chatArchived"));
+        void import("@/features/cron/cronRuntime").then(
+          ({ handleSessionClosedForCron }) =>
+            handleSessionClosedForCron(id, "archived"),
+        );
       }
       set((state) => recordArchiveMutationSuccess(state, id, mutation));
     } catch (error) {
