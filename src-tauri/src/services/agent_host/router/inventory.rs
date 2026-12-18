@@ -32,35 +32,47 @@ impl Inner {
         Box::pin(async move {
             let native = NativeProvider::for_harness(provider)
                 .ok_or("capability_missing: provider has no isolated benchmark runtime")?;
-            let catalog = ext::model_inventory(self, provider, Some(account), refresh, unattended)
-                .await
-                .map_err(|error| error_text(&error))?;
+            // Reject ineligible (API-key, signed-out, or mid-update) leased
+            // accounts locally before checking sandbox proofs or probing the
+            // host CLI, so ineligible accounts never trigger policy renewals
+            // or live provider API model probes.
+            if crate::services::credential_lease::leased(native) {
+                crate::services::credential_lease::read(
+                    &self.app,
+                    native,
+                    account,
+                    chrono::Utc::now().timestamp_millis(),
+                )
+                .map_err(|error| {
+                    app_sign_in::changing(&error)
+                        .unwrap_or_else(|| format!("capability_missing: {error}"))
+                })?;
+            }
             // A repository-only provider (Antigravity) cannot open a tool-free
             // text probe session; its benchmark inventory comes from the
             // account catalogue once its sign-in and repository sandbox are
             // ready.
             if native.text_refusal().is_some() {
-                if crate::services::credential_lease::leased(native) {
-                    crate::services::credential_lease::read(
-                        &self.app,
-                        native,
-                        account,
-                        chrono::Utc::now().timestamp_millis(),
-                    )
-                    .map_err(|error| {
-                        app_sign_in::changing(&error)
-                            .unwrap_or_else(|| format!("capability_missing: {error}"))
-                    })?;
-                }
                 let status = repository_execution::readiness(native, account).await?;
+                let catalog =
+                    ext::model_inventory(self, provider, Some(account), refresh, unattended)
+                        .await
+                        .map_err(|error| error_text(&error))?;
                 let revision = repository_execution::revision(native, &status);
                 return Ok(repository_only_inventory(
                     provider, account, &catalog, &revision,
                 ));
             }
+            // Check local sandbox and policy-proof readiness before refreshing
+            // the host CLI model catalogue so stale proofs never hammer live
+            // provider APIs.
+            let status = text_execution::readiness(native, account).await?;
+            let catalog = ext::model_inventory(self, provider, Some(account), refresh, unattended)
+                .await
+                .map_err(|error| error_text(&error))?;
             // The listing runs on a lease of the account's Flock sign-in:
             // one too short for its session below, or whose renewal waits,
-            // is renewed first.
+            // is renewed right before the session starts.
             let until = crate::services::benchmark_sandbox::admission_deadline(
                 chrono::Utc::now().timestamp_millis(),
                 120,
@@ -71,7 +83,6 @@ impl Inner {
             .saturating_add(240_000);
             self.renew_app_sign_in(provider, account, until, app_sign_in::Asker::New)
                 .await?;
-            let status = text_execution::readiness(native, account).await?;
             let revision = text_execution::revision(native, &status);
             let cache_key = format!(
                 "{}\u{1f}{revision}\u{1f}{}",

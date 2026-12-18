@@ -118,3 +118,82 @@ test("the policy probe reads the router files the app binds", () => {
   const probed = [...probe[1].matchAll(/"([a-z_]+)"/gu)].map((m) => m[1]);
   assert.deepEqual(probed, bound);
 });
+
+test("the app and driver package the same probe allowlist for every file the probes read", () => {
+  const rust = read("src-tauri/src/services/benchmark_policy_check.rs");
+  const inputsBlock = rust.match(/const INPUTS:[^=]*=\s*&\[([\s\S]*?)\];/u);
+  assert.ok(inputsBlock, "benchmark_policy_check.rs declares INPUTS");
+  const rustInputs = [
+    ...inputsBlock[1].matchAll(/\(\s*"([^"]+)"\s*,\s*include_str!\(/gu),
+  ].map((match) => match[1]);
+
+  const driver = read("scripts/benchmark-linux-text-policy-probe.mjs");
+  const allowedBlock = driver.match(/const allowed = \[([\s\S]*?)\];/u);
+  assert.ok(allowedBlock, "driver declares allowed");
+  const driverAllowed = [
+    ...allowedBlock[1].matchAll(/(?:"([^"]+)"|`\$\{resources\}([^`]+)`)/gu),
+  ].map((match) => (match[1] ? match[1] : `src-tauri/resources/${match[2]}`));
+
+  assert.deepEqual(rustInputs, driverAllowed);
+  for (const path of driverAllowed) {
+    assert.match(path, /^[a-zA-Z0-9_./-]+$/u, `unsafe tar path: ${path}`);
+    assert.ok(!path.split("/").includes(".."), `parent traversal in ${path}`);
+    assert.ok(
+      Buffer.byteLength(path) < 100,
+      `ustar header limit exceeded: ${path}`,
+    );
+  }
+
+  const allowSet = new Set(driverAllowed);
+  const probeScripts = driverAllowed.filter((path) =>
+    path.startsWith("scripts/"),
+  );
+  assert.ok(probeScripts.length >= 3);
+  const referenced = new Set();
+  for (const script of probeScripts) {
+    const source = read(script);
+    for (const match of source.matchAll(
+      /src-tauri\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+/gu,
+    )) {
+      referenced.add(match[0]);
+      assert.ok(
+        allowSet.has(match[0]),
+        `${script} reads ${match[0]}, which is missing from the probe allowlist`,
+      );
+    }
+    for (const match of source.matchAll(
+      /(?<![A-Za-z0-9_.-])(benchmark-[a-z0-9-]+\.(?:mjs|json))(?![A-Za-z0-9_.-])/gu,
+    )) {
+      if (allowSet.has(`scripts/${match[1]}`)) continue;
+      const resource = `src-tauri/resources/${match[1]}`;
+      referenced.add(resource);
+      assert.ok(
+        allowSet.has(resource),
+        `${script} references ${resource}, which is missing from the probe allowlist`,
+      );
+    }
+  }
+  assert.ok(
+    referenced.has("src-tauri/src/services/agent_host/text_execution.rs"),
+  );
+  assert.ok(
+    referenced.has("src-tauri/resources/benchmark-linux-text-kimi.mjs"),
+  );
+  assert.ok(referenced.size >= 9);
+});
+
+test("every script strips the extended path prefix before passing BasePath to DriveInfo", () => {
+  for (const script of SCRIPTS) {
+    const source = read(script);
+    if (!source.includes("DriveInfo")) continue;
+    assert.ok(
+      !source.includes("GetPathRoot($distro.BasePath)"),
+      `${script} passes Lxss BasePath directly to DriveInfo without stripping \\\\?\\`,
+    );
+    assert.ok(
+      source.includes("StartsWith('\\\\?\\')") &&
+        source.includes(".Substring(4)"),
+      `${script} must strip \\\\?\\ before calling DriveInfo`,
+    );
+  }
+});

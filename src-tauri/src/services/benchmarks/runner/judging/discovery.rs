@@ -260,7 +260,8 @@ impl DiscoveredJudgePanel {
         (!renewing.is_empty()).then(|| format!("{JUDGE_POLICY_RENEWAL}: {}", renewing.join(", ")))
     }
 
-    /// What a saved panel nobody can complete does: `None` when the panel
+    /// What a panel nobody can complete does (a saved panel missing a seat, or
+    /// a new panel waiting on another lab's quota reset): `None` when the panel
     /// has its judges, the wait to record while a stale sandbox check is
     /// renewed, or the error once there is no renewal to wait for. A judge
     /// whose check went stale can take the seat as soon as it is renewed.
@@ -304,6 +305,34 @@ pub(in super::super) fn quota_seats(
                 .map(move |(_, judge)| (until, judge))
         })
         .collect()
+}
+
+/// Resolves a new ordinary panel, preserving a quota wait beside any stale
+/// sandbox check diagnostics so the caller renews stale checks before
+/// waiting for another lab's quota reset.
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn discover_ordinary_panel(
+    panel: Vec<Configuration>,
+    candidates: &[&Configuration],
+    draft: &BenchmarkDraft,
+    quota: Vec<(i64, Configuration)>,
+    deferred: Option<BenchmarkError>,
+    diagnostics: Vec<JudgeDiscoveryIssue>,
+    pool: &[crate::services::benchmarks::judge_pool::Entry],
+    max_seats: usize,
+) -> Result<DiscoveredJudgePanel> {
+    match resolve_quota_panel(panel, candidates, draft, quota, deferred) {
+        Ok(mut panel) => {
+            panel.truncate(max_seats);
+            Ok(DiscoveredJudgePanel::discovered(panel, diagnostics, pool))
+        }
+        Err(error) if error.code == JUDGE_QUOTA_WAIT => {
+            let mut short = DiscoveredJudgePanel::discovered(Vec::new(), diagnostics, pool);
+            short.unavailable = Some(error);
+            Ok(short)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// A quota only defers a panel if the same eligibility rules could seat enough
@@ -494,8 +523,34 @@ impl NativeBackend {
                 Err(error) => return Err(error),
             }
         } else {
-            let panel = ordinary_judges(&candidates, draft, offered);
-            resolve_quota_panel(panel, &candidates, draft, quota, deferred)?
+            let discovered = discover_ordinary_panel(
+                ordinary_judges(&candidates, draft, offered),
+                &candidates,
+                draft,
+                quota,
+                deferred,
+                diagnostics,
+                &pool,
+                crate::services::benchmarks::judge_execution_count(draft),
+            )?;
+            if discovered.unavailable.is_none() {
+                log::info!(
+                    "[benchmarks] judge panel for attempt {}: {} of offered {}",
+                    attempt.id,
+                    discovered
+                        .seats
+                        .iter()
+                        .map(|judge| format!(
+                            "{}@{}",
+                            judge.model_id,
+                            judge.account_id.as_deref().unwrap_or_default()
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    seats.join(", ")
+                );
+            }
+            return Ok(discovered);
         };
         log::info!(
             "[benchmarks] judge panel for attempt {}: {} of offered {}",
@@ -511,12 +566,6 @@ impl NativeBackend {
                 .join(", "),
             seats.join(", ")
         );
-        let mut panel = panel;
-        // Older tasks may have reserved two seats for their calibration panel.
-        // Rotate identities without enlarging that run's admitted call budget.
-        if open.is_none() {
-            panel.truncate(crate::services::benchmarks::judge_execution_count(draft));
-        }
         Ok(DiscoveredJudgePanel::discovered(panel, diagnostics, &pool))
     }
 
@@ -1037,6 +1086,34 @@ mod tests {
         let run = s.start_run(request(&s).await).await.unwrap();
         s.store.set_run_state(&run.id, "paused").await.unwrap();
         // An update of the app: a new runtime whose check is stale.
+        *backend.inventory_revision.lock().unwrap() = Some("fake-v2".into());
+        backend.stale_policy_check.store(true, Ordering::SeqCst);
+        let resumed = s.control(&run.id, "resume").await.unwrap();
+        assert_eq!(resumed.state, "running");
+        assert_eq!(backend.policy_renewals.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            resumed.request.configurations[0]
+                .inventory_revision
+                .as_deref(),
+            Some("fake-v2")
+        );
+        dir.close().await;
+    }
+
+    #[tokio::test]
+    async fn resume_renews_stale_checks_without_calling_renewal_for_antigravity() {
+        let (dir, s, backend) = setup().await;
+        let mut req = request(&s).await;
+        let mut antigravity = req.configurations[0].clone();
+        antigravity.id = "antigravity-repo".into();
+        antigravity.provider_id = "antigravity-acp".into();
+        antigravity.account_id = Some("cli-login-antigravity-acp".into());
+        antigravity.model_id = "gemini-4-neon".into();
+        antigravity.inventory_revision = None;
+        req.configurations.push(antigravity);
+        req.max_executions = 4;
+        let run = s.start_run(req).await.unwrap();
+        s.store.set_run_state(&run.id, "paused").await.unwrap();
         *backend.inventory_revision.lock().unwrap() = Some("fake-v2".into());
         backend.stale_policy_check.store(true, Ordering::SeqCst);
         let resumed = s.control(&run.id, "resume").await.unwrap();

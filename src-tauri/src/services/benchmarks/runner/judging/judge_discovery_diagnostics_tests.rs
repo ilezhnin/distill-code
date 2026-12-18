@@ -373,6 +373,67 @@ fn judge_diagnostics_do_not_replace_quota_or_resource_deferrals() {
     assert_eq!(error.details, busy.details);
 }
 
+#[test]
+fn a_new_panel_renews_stale_sandbox_checks_before_waiting_for_another_labs_quota_reset() {
+    use crate::services::benchmark_policy_check::Automatic;
+    let candidate = judge("codex-acp");
+    let draft = crate::services::benchmarks::seeds::definitions()
+        .into_iter()
+        .find(|draft| draft.work_class_id == "creative")
+        .unwrap();
+    let until = now() + 3 * 24 * 60 * 60 * 1000;
+    let discover = || {
+        discover_ordinary_panel(
+            vec![judge("codex-acp")],
+            &[&candidate],
+            &draft,
+            vec![(until, judge("grok-acp"))],
+            None,
+            vec![issue(
+                "claude-acp",
+                BenchmarkError::new("capability_missing", PROOF),
+            )],
+            &[pool("claude-acp")],
+            3,
+        )
+        .unwrap()
+    };
+    let mut panel = discover();
+    assert_eq!(
+        panel
+            .saved_panel_wait(|_| Automatic::Running)
+            .unwrap()
+            .unwrap(),
+        "Updating the sandbox check before judging: Claude"
+    );
+    // Once renewal fails recently, the quota wait stands with its reset time.
+    let mut panel = discover();
+    let wait = panel
+        .saved_panel_wait(|_| Automatic::Failed)
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(wait.code, JUDGE_QUOTA_WAIT);
+    assert_eq!(wait.details.unwrap()["nextReset"], until);
+    // A resource deferral still propagates directly without being swallowed.
+    let busy = BenchmarkError::new("resource_busy", "invented busy resource");
+    let error = discover_ordinary_panel(
+        vec![judge("codex-acp")],
+        &[&candidate],
+        &draft,
+        Vec::new(),
+        Some(busy),
+        vec![issue(
+            "claude-acp",
+            BenchmarkError::new("capability_missing", PROOF),
+        )],
+        &[pool("claude-acp")],
+        3,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "resource_busy");
+}
+
 #[tokio::test]
 async fn judge_diagnostics_survive_summary_without_replaying_or_changing_paid_evidence() {
     let (dir, service, backend) = setup().await;

@@ -37,6 +37,10 @@ const INPUTS: &[(&str, &str)] = &[
         include_str!("agent_host/execution.rs"),
     ),
     (
+        "src-tauri/src/services/agent_host/text_execution.rs",
+        include_str!("agent_host/text_execution.rs"),
+    ),
+    (
         "src-tauri/resources/benchmark-native-policies.json",
         include_str!("../../resources/benchmark-native-policies.json"),
     ),
@@ -370,6 +374,66 @@ mod tests {
                 .components()
                 .any(|c| c == std::path::Component::ParentDir));
         }
+    }
+
+    #[test]
+    fn packaged_probe_includes_every_repo_file_the_probe_scripts_read() {
+        let packaged: std::collections::BTreeSet<&str> =
+            INPUTS.iter().map(|(path, _)| *path).collect();
+        let mut referenced = std::collections::BTreeSet::new();
+        let is_path_byte =
+            |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-');
+        let is_name_byte = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
+        for (script, source) in INPUTS
+            .iter()
+            .filter(|(path, _)| path.starts_with("scripts/"))
+        {
+            // Scan directly from each `src-tauri/` occurrence so escaped quotes
+            // or single-quoted strings earlier in the file never desynchronize
+            // extraction.
+            for (start, _) in source.match_indices("src-tauri/") {
+                let rest = &source[start..];
+                let end = rest.bytes().take_while(|&b| is_path_byte(b)).count();
+                let path = rest[..end].trim_end_matches('.');
+                if path.contains('.') && !path.ends_with('/') {
+                    referenced.insert(path.to_owned());
+                    assert!(
+                        packaged.contains(path),
+                        "{script} reads {path}, which is missing from benchmark_policy_check::INPUTS"
+                    );
+                }
+            }
+            // Also catch resource adapters selected inside template literals
+            // such as `src-tauri/resources/${linux ? "benchmark-linux-text-kimi.mjs" : ...}`.
+            for (start, _) in source.match_indices("benchmark-") {
+                if start > 0 && is_name_byte(source.as_bytes()[start - 1]) {
+                    continue;
+                }
+                let rest = &source[start..];
+                let end = rest.bytes().take_while(|&b| is_name_byte(b)).count();
+                let name = &rest[..end];
+                if name.ends_with(".mjs") || name.ends_with(".json") {
+                    let is_script = packaged.contains(&format!("scripts/{name}") as &str);
+                    let resource = format!("src-tauri/resources/{name}");
+                    if !is_script {
+                        referenced.insert(resource.clone());
+                        assert!(
+                            packaged.contains(resource.as_str()),
+                            "{script} references {resource}, which is missing from benchmark_policy_check::INPUTS"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            referenced.contains("src-tauri/src/services/agent_host/text_execution.rs"),
+            "expected text_execution.rs among referenced probe inputs: {referenced:?}"
+        );
+        assert!(
+            referenced.contains("src-tauri/resources/benchmark-linux-text-kimi.mjs"),
+            "expected template-literal Kimi adapter among referenced probe inputs: {referenced:?}"
+        );
+        assert!(referenced.len() >= 9, "{referenced:?}");
     }
 
     /// Every fixture of the Grok control writes the one marker file, and the

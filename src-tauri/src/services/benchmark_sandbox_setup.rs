@@ -455,6 +455,9 @@ async fn perform(reporter: &Reporter, step: Need, location: &Path) -> Result<(),
 }
 
 async fn renew_policy(reporter: &Reporter, provider: NativeProvider) -> Result<(), String> {
+    if provider.text_refusal().is_some() {
+        return Ok(());
+    }
     let status = sandbox::observe_now()
         .await
         .map_err(|error| error.to_string())?;
@@ -1245,5 +1248,13 @@ mod tests {
         for (name, bytes) in sandbox::FILES {
             assert_eq!(entries[*name], linux_text(bytes), "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn repository_only_providers_skip_text_policy_renewal_during_setup() {
+        let reporter = Reporter { app: None };
+        renew_policy(&reporter, NativeProvider::Antigravity)
+            .await
+            .unwrap();
     }
 }

@@ -593,6 +593,79 @@ it("offers the sandbox check again when resume could not renew it, then lets the
   expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
 });
 
+it("renews sandbox checks for protected_repository runs on text-gated providers while skipping repository-only providers", async () => {
+  const user = userEvent.setup();
+  const claudeRepository = {
+    ...configuration,
+    id: "claude-repository",
+    executionProfile: "protected_repository",
+  };
+  const repositoryOnly = {
+    ...configuration,
+    id: "antigravity-repository",
+    providerId: "antigravity-acp",
+    accountId: "cli-login-antigravity-acp",
+    modelId: "gemini-4-neon",
+    executionProfile: "protected_repository",
+  };
+  vi.mocked(benchmarkApi.resumeRun).mockRejectedValue(
+    "capability_missing: Linux text policy proof is absent, stale or its pinned runtime changed; run the isolated loopback policy probe",
+  );
+  vi.mocked(benchmarkApi.renewPolicyCheck).mockResolvedValue(undefined);
+  show({
+    ...run,
+    id: "run-mixed-proof",
+    state: "paused",
+    request: {
+      ...run.request,
+      configurations: [claudeRepository, repositoryOnly],
+    },
+    attempts: attempts(),
+  });
+  await user.click(await screen.findByRole("button", { name: "Resume" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Update sandbox check" }),
+  );
+  await waitFor(() =>
+    expect(benchmarkApi.renewPolicyCheck).toHaveBeenCalledTimes(1),
+  );
+  expect(benchmarkApi.renewPolicyCheck).toHaveBeenCalledWith(
+    configuration.providerId,
+  );
+});
+
+it("does not offer Update sandbox check for an antigravity-only run", async () => {
+  const user = userEvent.setup();
+  const repositoryOnly = {
+    ...configuration,
+    id: "antigravity-repository",
+    providerId: "antigravity-acp",
+    accountId: "cli-login-antigravity-acp",
+    modelId: "gemini-4-neon",
+    executionProfile: "protected_repository",
+  };
+  vi.mocked(benchmarkApi.resumeRun).mockRejectedValue(
+    "capability_missing: Linux text policy proof is absent, stale or its pinned runtime changed; run the isolated loopback policy probe",
+  );
+  show({
+    ...run,
+    id: "run-antigravity-only",
+    state: "paused",
+    request: {
+      ...run.request,
+      configurations: [repositoryOnly],
+    },
+    attempts: attempts(),
+  });
+  await user.click(await screen.findByRole("button", { name: "Resume" }));
+  expect(
+    await screen.findByText(/Linux text policy proof/),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Update sandbox check" }),
+  ).toBeNull();
+});
+
 it("says that Resume checks the sandbox first while a slow resume runs", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

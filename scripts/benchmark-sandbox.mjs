@@ -272,7 +272,9 @@ $os=Get-CimInstance Win32_OperatingSystem
 $memory=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
 $distro=Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' | Get-ItemProperty | Where-Object DistributionName -eq 'distill-bench'
 if (@($distro).Count -ne 1) { throw 'Sandbox registration is missing or ambiguous' }
-$volume=[System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($distro.BasePath))
+$basePath=$distro.BasePath
+if ($basePath.StartsWith('\\?\')) { $basePath=$basePath.Substring(4) }
+$volume=[System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($basePath))
 $ram=[uint64]$os.FreePhysicalMemory*1024
 $commit=[uint64]$memory.CommitLimit-[uint64]$memory.CommittedBytes
 $disk=[uint64]$volume.AvailableFreeSpace

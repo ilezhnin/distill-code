@@ -342,7 +342,7 @@ impl NativeBackend {
         let textual = shown.textual;
         trace.stage = "judge_panel_selection";
         // A calibration seats its one judge; a panel needs two.
-        let discovered = match &*evidence {
+        let mut discovered = match &*evidence {
             JudgeEvidence::Calibration { judge, .. } => {
                 DiscoveredJudgePanel::fixed(vec![judge.as_ref().clone()])
             }
@@ -351,6 +351,16 @@ impl NativeBackend {
                     .await?
             }
         };
+        // A judge whose sandbox check went stale can complete the panel in
+        // minutes: renew and wait for it before parking on another lab's
+        // quota reset, as a saved panel already does.
+        if let Some(wait) = discovered
+            .saved_panel_wait(crate::services::benchmark_policy_check::renew_automatically)
+        {
+            attempt.reason = Some(wait?);
+            attempt.wait_until = Some(now() + JUDGE_POLICY_RETRY.as_millis() as i64);
+            return Ok(None);
+        }
         let issue = discovered.issue(!rejected.is_empty());
         // Renewed only for a panel that would otherwise stop here.
         let renewing = issue.as_ref().and_then(|_| {

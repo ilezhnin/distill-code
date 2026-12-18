@@ -77,16 +77,7 @@ impl BenchmarkService {
             Err(error) if runner::stale_policy_check(&error) => error,
             refreshed => return refreshed,
         };
-        let mut providers = run
-            .request
-            .configurations
-            .iter()
-            .filter(|c| c.execution_profile == "native_text")
-            .map(|c| c.provider_id.as_str())
-            .collect::<Vec<_>>();
-        providers.sort_unstable();
-        providers.dedup();
-        for provider in providers {
+        for provider in renewable_policy_providers(&run.request.configurations) {
             if let Err(renewal) = self.backend.renew_stale_policy_check(provider).await {
                 return Err(BenchmarkError::new(
                     &error.code,
@@ -179,5 +170,62 @@ impl BenchmarkService {
                 .await?;
         }
         Ok(())
+    }
+}
+
+/// Providers in `configurations` whose inventory requires a Linux text policy
+/// proof (every text-capable provider, regardless of whether the run uses
+/// `native_text`, `protected_repository`, or legacy `native_text_auxiliary`;
+/// repository-only providers like Antigravity have no text policy proof).
+fn renewable_policy_providers(configurations: &[Configuration]) -> Vec<&str> {
+    let mut providers = configurations
+        .iter()
+        .filter(|c| {
+            crate::services::agent_host::execution::NativeProvider::for_harness(&c.provider_id)
+                .is_none_or(|provider| provider.text_refusal().is_none())
+        })
+        .map(|c| c.provider_id.as_str())
+        .collect::<Vec<_>>();
+    providers.sort_unstable();
+    providers.dedup();
+    providers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(provider: &str, profile: &str) -> Configuration {
+        Configuration {
+            id: format!("{provider}:{profile}"),
+            provider_id: provider.into(),
+            account_id: Some("account".into()),
+            model_id: "model".into(),
+            effort: Some("high".into()),
+            fast_mode: Some(false),
+            billing_mode: "subscription".into(),
+            execution_profile: profile.into(),
+            inventory_revision: Some("rev-1".into()),
+            model_name: None,
+        }
+    }
+
+    #[test]
+    fn renewable_policy_providers_cover_repository_runs_and_skip_antigravity() {
+        let configs = vec![
+            config("claude-acp", "protected_repository"),
+            config("claude-acp", "native_text"),
+            config("codex-acp", "native_text_auxiliary"),
+            config("grok-acp", "protected_repository"),
+            config("antigravity-acp", "protected_repository"),
+        ];
+        assert_eq!(
+            renewable_policy_providers(&configs),
+            vec!["claude-acp", "codex-acp", "grok-acp"]
+        );
+        assert!(
+            renewable_policy_providers(&[config("antigravity-acp", "protected_repository")])
+                .is_empty()
+        );
     }
 }
