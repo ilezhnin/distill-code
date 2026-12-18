@@ -34,6 +34,7 @@ import { attemptsAtWork } from "../lib/benchmarkActivity";
 import { stalePin } from "../lib/benchmarkCatchUp";
 import { configurationLabel } from "../lib/benchmarkDraft";
 import { explicitEffort } from "../lib/benchmarkEffort";
+import { modelKey } from "../lib/benchmarkModels";
 import {
   attentionLabel,
   modelDisplayName,
@@ -58,17 +59,6 @@ import {
   BenchmarkWorkflowActivity,
   BenchmarkWorkflowProgress,
 } from "./BenchmarkWorkflowProgress";
-
-/** The model a configuration runs, whatever its execution profile. */
-function modelIdentity(configuration: Configuration): string {
-  return JSON.stringify([
-    configuration.providerId,
-    configuration.accountId ?? null,
-    configuration.modelId,
-    explicitEffort(configuration.effort),
-    configuration.fastMode ?? false,
-  ]);
-}
 
 /**
  * One frozen run: its progress, every test in the order the run takes them
@@ -269,7 +259,7 @@ export function BenchmarkRunDrawer({
   const models = useMemo(() => {
     const grouped = new Map<string, Configuration[]>();
     for (const configuration of configurations) {
-      const key = modelIdentity(configuration);
+      const key = modelKey(configuration);
       grouped.set(key, [...(grouped.get(key) ?? []), configuration]);
     }
     return [...grouped.entries()];
@@ -495,8 +485,7 @@ export function BenchmarkRunDrawer({
                   attempts={attempts}
                   // A step's model is named only where it is not the run's.
                   showModel={(configuration) =>
-                    !single ||
-                    modelIdentity(configuration) !== modelIdentity(single)
+                    !single || modelKey(configuration) !== modelKey(single)
                   }
                 />
               ) : null}

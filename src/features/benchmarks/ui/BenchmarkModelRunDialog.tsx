@@ -87,15 +87,13 @@ import {
 /** Sorts a test the plan does not order after every test it does. */
 const UNORDERED = Number.MAX_SAFE_INTEGER;
 
-/** Whether an attempt ran on the model, effort and fast mode a row names. */
+/**
+ * Whether an attempt or planned configuration belongs to the model a row names.
+ * Accounts of one provider are quota pools of the same model, so quota failover
+ * moves attempts between accounts without changing which model ran.
+ */
 function sameConfiguration(a: Configuration, b: Configuration): boolean {
-  return (
-    a.providerId === b.providerId &&
-    (a.accountId ?? null) === (b.accountId ?? null) &&
-    a.modelId === b.modelId &&
-    explicitEffort(a.effort) === explicitEffort(b.effort) &&
-    (a.fastMode ?? false) === (b.fastMode ?? false)
-  );
+  return modelKey(a) === modelKey(b);
 }
 
 // The controls change when the window closes, not every second. A paused

@@ -53,7 +53,7 @@ import {
 } from "./BenchmarkManagementDialogs";
 import { Button } from "@/shared/ui/button";
 import { rowKey } from "../lib/benchmarkBoards";
-import { reportModels } from "../lib/benchmarkModels";
+import { modelKey, reportModels } from "../lib/benchmarkModels";
 import { BenchmarkActivity } from "./BenchmarkActivity";
 import { BenchmarkConfigurationPage } from "./BenchmarkConfigurationPage";
 import { DesignBenchView } from "./DesignBenchView";
@@ -430,8 +430,9 @@ export function BenchmarksView({
           // configuration of the model, so the dialog owes what the board
           // owes, never what one configuration alone lacks.
           row={
-            models.find((model) => rowKey(model.row) === rowKey(modelRun.row))
-              ?.row ?? modelRun.row
+            models.find(
+              (model) => model.key === modelKey(modelRun.row.configuration),
+            )?.row ?? modelRun.row
           }
           definitions={definitions.data ?? []}
           runId={modelRun.runId}

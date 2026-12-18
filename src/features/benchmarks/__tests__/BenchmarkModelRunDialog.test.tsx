@@ -1997,3 +1997,63 @@ it("starts legacy one-repetition runs afresh instead of paying to extend an unus
   );
   expect(benchmarkApi.extendRun).not.toHaveBeenCalled();
 });
+
+it("finishes a run whose attempts failed over to another account without re-joining carried profiles", async () => {
+  const user = userEvent.setup();
+  bothProfiles("repository-now");
+  const plannedText = {
+    ...configuration,
+    id: "config-1-account-a-text",
+    accountId: "account-a",
+    executionProfile: "native_text",
+    inventoryRevision: "runtime-old",
+  };
+  const plannedRepository = {
+    ...configuration,
+    id: "config-1-account-a-repository",
+    accountId: "account-a",
+    executionProfile: "protected_repository",
+    inventoryRevision: "repository-now",
+  };
+  const stopped = stoppedRun("cancelled", [
+    { versionId: "version-1", outcome: "pending_review", score: null },
+    { versionId: "version-2", outcome: "pass", score: 1 },
+  ]);
+  stopped.run.request.configurations = [plannedText, plannedRepository];
+  // Quota failover moved the text attempts onto account-b while the repository
+  // attempts remained on the planned account-a; the row names account-b.
+  stopped.run.attempts = stopped.run.attempts.map((entry) =>
+    entry.versionId === "version-1"
+      ? {
+          ...entry,
+          configuration: { ...plannedText, accountId: "account-b" },
+        }
+      : { ...entry, configuration: plannedRepository },
+  );
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
+  vi.mocked(benchmarkApi.extendRun).mockResolvedValue({
+    ...stopped.run,
+    state: "running",
+  });
+  show({
+    runId: "run-2",
+    configuration: { ...configuration, accountId: "account-b" },
+    definitions: [test(1, "Alpha"), repositoryTest(2, "Ledger")],
+  });
+  await waitFor(() =>
+    expect(screen.getByText("Measured").nextElementSibling).toHaveTextContent(
+      "1",
+    ),
+  );
+  expect(screen.getByText("Remaining").nextElementSibling).toHaveTextContent(
+    "1",
+  );
+  expect(
+    await screen.findByText(/The execution environment changed/),
+  ).toBeInTheDocument();
+  const finish = await screen.findByRole("button", { name: "Start run" });
+  await waitFor(() => expect(finish).toBeEnabled());
+  await user.click(finish);
+  expect(benchmarkApi.extendRun).toHaveBeenCalledWith("run-2", [], []);
+});

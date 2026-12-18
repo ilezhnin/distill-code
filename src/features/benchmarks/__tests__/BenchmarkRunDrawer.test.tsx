@@ -799,3 +799,49 @@ it("shows a model's run on both execution profiles as one model with one grid", 
       }),
     ).toHaveLength(1);
 });
+
+it("keeps one model and grid when a second profile joined from another account", async () => {
+  const plannedText = { ...configuration, accountId: "account-a" };
+  const joinedRepository = {
+    ...configuration,
+    id: "config-1-repository-account-b",
+    accountId: "account-b",
+    executionProfile: "protected_repository",
+  };
+  show({
+    ...run,
+    id: "run-failover",
+    state: "paused",
+    request: {
+      ...run.request,
+      configurations: [plannedText, joinedRepository],
+    },
+    attempts: [
+      ...attempts()
+        .slice(0, 2)
+        .map((entry) => ({
+          ...entry,
+          configuration: { ...plannedText, accountId: "account-b" },
+        })),
+      at({
+        id: "a-5",
+        versionId: "version-c",
+        configuration: joinedRepository,
+        phase: "pending",
+        outcome: null,
+        startedAt: null,
+        finishedAt: null,
+        durationMs: null,
+      }),
+    ],
+  });
+  expect(await found("Charlie")).toBeInTheDocument();
+  expect(screen.queryByText("Run run-fail")).toBeNull();
+  expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+  for (const name of ["Alpha", "Bravo", "Charlie"])
+    expect(
+      screen.getAllByRole("button", {
+        name: new RegExp(`^Task \\d+: ${name}$`),
+      }),
+    ).toHaveLength(1);
+});
