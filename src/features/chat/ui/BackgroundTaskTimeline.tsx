@@ -236,8 +236,9 @@ export function TaskTimelineTrack({
     (lane.kind === "wakeups" || lane.kind === "cron") &&
     wakeup &&
     wakeup.at > now
-      ? // A wake-up further off than the timeline reaches waits at its edge.
-        Math.min(99, at(wakeup.at))
+      ? // Keep the upcoming marker visibly past "now" even on a 12h-24h axis,
+        // and clamp distant wake-ups to the right edge of the future zone.
+        Math.max(nowAt + 2, Math.min(99, at(wakeup.at)))
       : undefined;
   const soon =
     next !== undefined &&
@@ -337,8 +338,13 @@ export function TaskTimelineTrack({
             title={block.outputRanges ? undefined : describe(lane, block)}
             onClick={() => onSelect?.(selectedId === task.id ? null : task.id)}
             className={cn(
-              "flock-lane-block absolute top-1/2 min-w-1.5 -translate-y-1/2 overflow-hidden outline-none transition-colors duration-200 animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
-              block.agentTurn ? "h-2.5 rounded-full" : "h-3.5 rounded-[5px]",
+              "flock-lane-block absolute top-1/2 -translate-y-1/2 overflow-hidden outline-none transition-colors duration-200 animate-in fade-in-0 focus-visible:ring-2 focus-visible:ring-ring",
+              lane.kind === "cron" ? "min-w-1" : "min-w-1.5",
+              block.agentTurn
+                ? "h-2.5 rounded-full"
+                : lane.kind === "cron"
+                  ? "h-3.5 rounded-[3px]"
+                  : "h-3.5 rounded-[5px]",
               block.outputRanges
                 ? "flock-lane-wait bg-info/10 ring-1 ring-inset ring-info/50"
                 : BLOCK_TONE[task.state],

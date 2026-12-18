@@ -4,7 +4,7 @@ import type { CronScheduleKind } from "./cronSchedule";
 
 export const CRON_DOCUMENT_PATH = "state/cron-jobs.json";
 export const MAX_CRON_JOBS = 100;
-export const MAX_RUNS_PER_JOB = 30;
+export const MAX_RUNS_PER_JOB = 100;
 export const CRON_CONSECUTIVE_FAILURE_PAUSE = 5;
 export const DEFAULT_CRON_TIMEOUT_SECONDS = 300;
 export const MAX_CRON_TIMEOUT_SECONDS = 3600;

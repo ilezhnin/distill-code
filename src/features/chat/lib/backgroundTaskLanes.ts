@@ -204,11 +204,22 @@ export function fitTimelineSpan(
   now: number,
   minimum = 15 * MINUTE,
 ) {
+  const maxSpan = TIMELINE_SPANS.at(-1) as number;
+  const horizon = now - maxSpan;
   let oldest = now;
   for (const lane of lanes) {
     for (const { task } of lane.blocks) {
-      if (isBackgroundTaskLive(task) && task.startedAt !== undefined)
+      if (task.startedAt === undefined) continue;
+      if (isBackgroundTaskLive(task)) {
         oldest = Math.min(oldest, task.startedAt);
+        continue;
+      }
+      if (lane.kind === "cron") {
+        const end = task.endedAt ?? task.startedAt;
+        if (end >= horizon) {
+          oldest = Math.min(oldest, Math.max(horizon, task.startedAt));
+        }
+      }
     }
   }
   const needed = Math.max(minimum, (now - oldest) * 1.08);

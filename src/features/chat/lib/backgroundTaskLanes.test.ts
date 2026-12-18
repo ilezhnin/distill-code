@@ -8,6 +8,7 @@ import {
   laneHead,
   laneRuns,
   latestScheduledWakeup,
+  type TaskLane,
   timelineTicks,
 } from "./backgroundTaskLanes";
 
@@ -235,6 +236,52 @@ describe("the timeline's span", () => {
     // What has ended may leave the left edge.
     expect(fitTimelineSpan(lanes(600, "completed"), NOW)).toBe(15 * MINUTE);
     expect(fitTimelineSpan(lanes(5000, "running"), NOW)).toBe(1440 * MINUTE);
+  });
+
+  it("expands to include recent completed activations on cron lanes", () => {
+    const cronLane: TaskLane = {
+      key: "cron:archiver",
+      kind: "cron",
+      title: "Archive finished child sessions",
+      blocks: Array.from({ length: 30 }, (_, index) => {
+        // 30 runs every 15 minutes; latest ended 14.5 minutes ago.
+        const minutesAgo = 14.5 + (29 - index) * 15;
+        const startedAt = NOW - minutesAgo * MINUTE;
+        return {
+          agentTurn: false,
+          task: {
+            id: `run-${index}`,
+            name: "Archive finished child sessions",
+            state: "completed",
+            startedAt,
+            endedAt: startedAt + 550,
+          },
+        };
+      }),
+    };
+
+    // 7.5h of activation history expands the axis to 12h instead of collapsing to 5m.
+    expect(fitTimelineSpan([cronLane], NOW, 5 * MINUTE)).toBe(720 * MINUTE);
+
+    // Completed cron runs older than the 24h horizon do not stretch an empty axis.
+    const staleCronLane: TaskLane = {
+      key: "cron:stale",
+      kind: "cron",
+      title: "Stale schedule",
+      blocks: [
+        {
+          agentTurn: false,
+          task: {
+            id: "old-run",
+            name: "Stale schedule",
+            state: "completed",
+            startedAt: NOW - 48 * 60 * MINUTE,
+            endedAt: NOW - 48 * 60 * MINUTE + 500,
+          },
+        },
+      ],
+    };
+    expect(fitTimelineSpan([staleCronLane], NOW, 5 * MINUTE)).toBe(5 * MINUTE);
   });
 
   it("marks the axis at no more than six distances back from now", () => {

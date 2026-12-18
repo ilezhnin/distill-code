@@ -28,7 +28,7 @@ const MIN_TIMEOUT_SECONDS: u64 = 1;
 const MAX_TIMEOUT_SECONDS: u64 = 3600;
 const MAX_TAIL_BYTES: usize = 8 * 1024;
 const MAX_LOG_BYTES: usize = 4 * 1024 * 1024;
-const MAX_LOGS_PER_JOB: usize = 50;
+const MAX_LOGS_PER_JOB: usize = 100;
 const MAX_SEGMENT_LEN: usize = 96;
 
 #[derive(Debug, Clone, Deserialize)]

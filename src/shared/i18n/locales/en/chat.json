@@ -700,6 +700,7 @@
       "stoppedByUser": "Stopped by operator.",
       "runNow": "Run now",
       "lastRun": "Last run: {{state}}",
+      "recentRuns": "Recent runs",
       "openRunChat": "Open run chat"
     },
     "stopChild": "Stop {{name}}",

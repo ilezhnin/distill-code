@@ -88,4 +88,62 @@ describe("CronJobList in BrigadeWaitIndicator", () => {
     expect(getCronJob(job.id)?.status).toBe("stopped");
     expect(screen.queryByTestId("cron-job-row")).toBeNull();
   });
+
+  it("displays historical cron activations beyond 5 minutes and lets you inspect any run pill", async () => {
+    const user = userEvent.setup();
+    const now = Date.now();
+    const minute = 60_000;
+    const job = createCronJob({
+      name: "Archive finished child sessions",
+      ownerSessionId: "owner-1",
+      schedule: "*/15 * * * *",
+      mode: "command",
+      command: "python archive_finished_children.py",
+    });
+
+    const runs = Array.from({ length: 12 }, (_, index) => {
+      // Latest run was 14m 30s ago; next run is 30s from now (matches screenshot).
+      const startedAt = now - (14.5 + (11 - index) * 15) * minute;
+      return {
+        runId: `run-${index + 1}`,
+        startedAt,
+        endedAt: startedAt + 550,
+        state: index === 3 ? ("failed" as const) : ("completed" as const),
+        exitCode: index === 3 ? 1 : 0,
+        summary: `Run #${index + 1} summary`,
+        logPath: `C:/logs/run-${index + 1}.log`,
+      };
+    });
+
+    useCronStore.setState((state) => ({
+      ...state,
+      jobsById: {
+        ...state.jobsById,
+        [job.id]: {
+          ...job,
+          runCount: 44,
+          nextRunAt: now + 30_000,
+          runs,
+        },
+      },
+    }));
+
+    renderWithCron();
+
+    const blocks = screen.getAllByTestId("background-task-block");
+    expect(blocks).toHaveLength(12);
+    // Past pills describe their own activation state/summary, not the "next in" countdown.
+    expect(blocks[0]).toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("Run #1 summary"),
+    );
+    expect(blocks[0].getAttribute("aria-label")).not.toMatch(/next in/i);
+
+    // Clicking a specific historical activation pill selects and inspects that run.
+    await user.click(blocks[3]);
+    const detail = screen.getByTestId("cron-job-detail");
+    expect(detail).toHaveTextContent("44 runs");
+    expect(detail).toHaveTextContent("Run #4 summary");
+    expect(blocks[3]).toHaveAttribute("aria-pressed", "true");
+  });
 });

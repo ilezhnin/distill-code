@@ -15,10 +15,10 @@ const listCronRunsSchema = z
       .number()
       .int()
       .min(1)
-      .max(30)
+      .max(100)
       .default(10)
       .describe(
-        "Maximum number of most recent runs to return (1-30, default 10).",
+        "Maximum number of most recent runs to return (1-100, default 10).",
       ),
   })
   .strict();

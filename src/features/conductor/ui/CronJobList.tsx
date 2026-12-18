@@ -14,6 +14,7 @@ import type {
   TaskLane,
 } from "@/features/chat/lib/backgroundTaskLanes";
 import {
+  StateIcon,
   clockTime,
   timeUntil,
 } from "@/features/chat/ui/BackgroundTaskTimeline";
@@ -74,6 +75,15 @@ function shortAge(ms: number): string {
   return ms >= 60_000 ? text.replace(/ \d+s$/, "") : text;
 }
 
+function formatRunElapsed(
+  startedAt: number,
+  endedAt: number | undefined,
+  now: number,
+): string {
+  const ms = Math.max(0, (endedAt ?? now) - startedAt);
+  return ms >= 1000 ? formatRunDuration(ms) : `${Math.round(ms)}ms`;
+}
+
 export function CronJobList({
   lanes,
   now,
@@ -91,16 +101,27 @@ export function CronJobList({
     onSelect?: (id: string | null) => void,
     status?: string,
     wakeup?: PendingWakeup | null,
+    selectedId?: string | null,
   ) => ReactNode;
 }) {
   const { t } = useTranslation("chat");
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{
+    jobId: string;
+    runId: string | null;
+  } | null>(null);
 
   if (lanes.length === 0) return null;
 
-  const selectedLane = lanes.find((lane) => lane.job.id === selectedJobId);
+  const selectedLane = lanes.find((lane) => lane.job.id === selected?.jobId);
   const selectedJob = selectedLane?.job;
-  const selectedLatest = selectedJob?.runs.at(-1);
+  const activeRun = selectedJob
+    ? ((selected?.runId
+        ? selectedJob.runs.find((run) => run.runId === selected.runId)
+        : undefined) ?? selectedJob.runs.at(-1))
+    : undefined;
+  const recentRuns = selectedJob
+    ? [...selectedJob.runs].reverse().slice(0, 20)
+    : [];
 
   return (
     <div data-testid="cron-job-section">
@@ -169,8 +190,13 @@ export function CronJobList({
                         paused ? "text-muted-foreground" : "text-foreground",
                       )}
                       onClick={() =>
-                        setSelectedJobId((current) =>
-                          current === job.id ? null : job.id,
+                        setSelected((current) =>
+                          current?.jobId === job.id
+                            ? null
+                            : {
+                                jobId: job.id,
+                                runId: job.runs.at(-1)?.runId ?? null,
+                              },
                         )
                       }
                     >
@@ -235,7 +261,7 @@ export function CronJobList({
                     aria-label={t("conductor.cron.stopJob", { name: job.name })}
                     title={t("conductor.cron.stop")}
                     onClick={() => {
-                      if (selectedJobId === job.id) setSelectedJobId(null);
+                      if (selected?.jobId === job.id) setSelected(null);
                       void stopCronJob(
                         job.id,
                         t("conductor.cron.stoppedByUser"),
@@ -249,12 +275,18 @@ export function CronJobList({
               {renderTrack(
                 lane,
                 ownerName,
-                () =>
-                  setSelectedJobId((current) =>
-                    current === job.id ? null : job.id,
+                (runId) =>
+                  setSelected((current) =>
+                    current?.jobId === job.id && current.runId === runId
+                      ? null
+                      : {
+                          jobId: job.id,
+                          runId: runId ?? job.runs.at(-1)?.runId ?? null,
+                        },
                   ),
-                statusText,
+                undefined,
                 lane.nextWakeup,
+                selected?.jobId === job.id ? selected.runId : null,
               )}
             </li>
           );
@@ -274,7 +306,8 @@ export function CronJobList({
               {selectedJob.schedule} ·{" "}
               {selectedJob.mode === "command"
                 ? t("conductor.cron.modeCommand")
-                : t("conductor.cron.modePrompt")}
+                : t("conductor.cron.modePrompt")}{" "}
+              · {t("conductor.cron.runCount", { count: selectedJob.runCount })}
             </span>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <Button
@@ -294,7 +327,7 @@ export function CronJobList({
                 size="icon-xxs"
                 aria-label={t("backgroundTasks.closeDetail")}
                 title={t("backgroundTasks.closeDetail")}
-                onClick={() => setSelectedJobId(null)}
+                onClick={() => setSelected(null)}
               >
                 <X aria-hidden="true" className="size-3" />
               </Button>
@@ -308,15 +341,26 @@ export function CronJobList({
           {selectedJob.status === "paused" && selectedJob.pausedReason ? (
             <p className="text-warning">{selectedJob.pausedReason}</p>
           ) : null}
-          {selectedLatest ? (
+          {activeRun ? (
             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-              <span>
-                {t("conductor.cron.lastRun", {
-                  state: t(`backgroundTasks.${selectedLatest.state}`),
-                })}
-                {selectedLatest.summary ? ` · ${selectedLatest.summary}` : ""}
+              <span className="inline-flex items-center gap-1.5">
+                <StateIcon state={activeRun.state} />
+                <span className="tabular-nums text-foreground">
+                  {clockTime(activeRun.startedAt)}
+                </span>
+                <span>
+                  {t(`backgroundTasks.${activeRun.state}`)} ·{" "}
+                  {formatRunElapsed(
+                    activeRun.startedAt,
+                    activeRun.endedAt,
+                    now,
+                  )}
+                </span>
+                {activeRun.summary ? (
+                  <span className="truncate">· {activeRun.summary}</span>
+                ) : null}
               </span>
-              {selectedLatest.logPath ? (
+              {activeRun.logPath ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -326,23 +370,23 @@ export function CronJobList({
                     <FolderOpen aria-hidden="true" className="size-3" />
                   }
                   onClick={() => {
-                    if (selectedLatest.logPath) {
-                      void revealInFileManager(selectedLatest.logPath);
+                    if (activeRun.logPath) {
+                      void revealInFileManager(activeRun.logPath);
                     }
                   }}
                 >
                   {t("backgroundTasks.showOutput")}
                 </Button>
               ) : null}
-              {selectedLatest.childSessionId && onOpenOwner ? (
+              {activeRun.childSessionId && onOpenOwner ? (
                 <Button
                   type="button"
                   variant="ghost"
                   flush
                   size="xxs"
                   onClick={() => {
-                    if (selectedLatest.childSessionId) {
-                      onOpenOwner(selectedLatest.childSessionId);
+                    if (activeRun.childSessionId) {
+                      onOpenOwner(activeRun.childSessionId);
                     }
                   }}
                 >
@@ -350,6 +394,44 @@ export function CronJobList({
                 </Button>
               ) : null}
             </div>
+          ) : null}
+          {recentRuns.length > 1 ? (
+            <ul
+              className="mt-1 max-h-24 space-y-0.5 overflow-y-auto border-t border-border/60 pt-1"
+              aria-label={t("conductor.cron.recentRuns")}
+              data-testid="cron-job-runs-list"
+            >
+              {recentRuns.map((run) => {
+                const isSelected = activeRun?.runId === run.runId;
+                return (
+                  <li key={run.runId}>
+                    <button
+                      type="button"
+                      className={cn(
+                        "flex w-full items-center gap-1.5 rounded-xs px-1 py-0.5 text-left text-[11px] hover:bg-muted/60",
+                        isSelected
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground",
+                      )}
+                      onClick={() =>
+                        setSelected({ jobId: selectedJob.id, runId: run.runId })
+                      }
+                    >
+                      <StateIcon state={run.state} />
+                      <span className="shrink-0 tabular-nums">
+                        {clockTime(run.startedAt)}
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatRunElapsed(run.startedAt, run.endedAt, now)}
+                      </span>
+                      <span className="min-w-0 truncate">
+                        {run.summary ?? t(`backgroundTasks.${run.state}`)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
         </div>
       ) : null}

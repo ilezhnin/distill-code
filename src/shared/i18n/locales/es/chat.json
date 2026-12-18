@@ -700,6 +700,7 @@
       "stoppedByUser": "Detenida por el operador.",
       "runNow": "Ejecutar ahora",
       "lastRun": "Última ejecución: {{state}}",
+      "recentRuns": "Ejecuciones recientes",
       "openRunChat": "Abrir chat de ejecución"
     },
     "stopChild": "Detener {{name}}",

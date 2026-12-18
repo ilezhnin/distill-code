@@ -13,6 +13,7 @@ import {
 import {
   TaskTimelineAxis,
   TaskTimelineTrack,
+  clockTime,
   taskTime,
 } from "@/features/chat/ui/BackgroundTaskTimeline";
 import { useWorkingIndicatorAnimationPreference } from "@/shared/preferences/workingIndicatorAnimationPreference";
@@ -233,10 +234,11 @@ function BrigadeTimeline({
       ),
     [forest],
   );
+  const minimumSpan = scheduledLanes.length > 0 ? 60 * 60_000 : 5 * 60_000;
   const span = fitTimelineSpan(
     [...jobLanes, ...scheduledLanes, ...Object.values(agents)],
     now,
-    5 * 60_000,
+    minimumSpan,
   );
   // Size from the whole timeline so indentation never shifts a child's clock.
   const trackClass = "w-[56cqw] min-w-0 shrink-0 @max-[26rem]:w-[44cqw]";
@@ -246,6 +248,7 @@ function BrigadeTimeline({
     open?: (id: string | null) => void,
     status?: string,
     wakeup?: PendingWakeup | null,
+    selectedId?: string | null,
   ) => (
     <div className={trackClass}>
       <TaskTimelineTrack
@@ -253,17 +256,29 @@ function BrigadeTimeline({
         now={now}
         span={span}
         wakeup={wakeup}
+        selectedId={selectedId}
         animated={animationPreference.enabled && !reducedMotion}
         onSelect={open}
         describe={(_, { task }) =>
-          [
-            task.name,
-            owner,
-            status ?? t(`backgroundTasks.${task.state}`),
-            taskTime(task, now),
-          ]
-            .filter(Boolean)
-            .join(" · ")
+          lane.kind === "cron"
+            ? [
+                task.name,
+                owner,
+                task.startedAt !== undefined ? clockTime(task.startedAt) : null,
+                t(`backgroundTasks.${task.state}`),
+                taskTime(task, now),
+                task.summary,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : [
+                task.name,
+                owner,
+                status ?? t(`backgroundTasks.${task.state}`),
+                taskTime(task, now),
+              ]
+                .filter(Boolean)
+                .join(" · ")
         }
       />
     </div>
