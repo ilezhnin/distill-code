@@ -958,3 +958,97 @@ async fn a_root_whose_store_takes_every_save_keeps_its_clock() {
     );
     dir.close().await;
 }
+
+#[tokio::test]
+async fn a_preparation_infrastructure_failure_is_measured_again_by_its_run() {
+    let (dir, service, backend) = setup().await;
+    backend
+        .preparation_infrastructure_failures
+        .store(1, Ordering::SeqCst);
+    let run = service.start_run(one_cell(&service).await).await.unwrap();
+    let settled = settle(&service, &run.id).await;
+    assert_eq!(settled.state, "completed");
+    let failed = set_aside(&settled);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].reason.as_deref(), Some(MEASURED_AGAIN));
+    let measured = counted(&settled);
+    assert_eq!(measured.len(), 1);
+    assert_eq!(measured[0].outcome.as_deref(), Some("pass"));
+    assert_eq!(measured[0].repetition, failed[0].repetition);
+    assert_eq!(measured[0].infrastructure_retries, 1);
+    assert_eq!(measured[0].reason, None);
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_preparation_infrastructure_failure_stops_retrying_at_its_bound_and_never_retries_when_forbidden(
+) {
+    let (dir, service, backend) = setup().await;
+    backend
+        .preparation_infrastructure_failures
+        .store(u64::MAX, Ordering::SeqCst);
+    let run = service.start_run(one_cell(&service).await).await.unwrap();
+    let settled = settle(&service, &run.id).await;
+    assert_eq!(settled.state, "completed");
+    assert_eq!(set_aside(&settled).len() as u32, INFRASTRUCTURE_RETRIES);
+    let last = counted(&settled);
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].outcome.as_deref(), Some("infrastructure_failure"));
+    assert_eq!(last[0].infrastructure_retries, INFRASTRUCTURE_RETRIES);
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+
+    let mut no_retry = one_cell(&service).await;
+    no_retry.request_key = "invented-no-retry-prep".into();
+    no_retry.execution_limits = Some(RunExecutionLimits {
+        retry_policy: RunRetryPolicy::None,
+        dispatch_not_after_ms: None,
+    });
+    let strict = service.start_run(no_retry).await.unwrap();
+    let settled_strict = settle(&service, &strict.id).await;
+    assert_eq!(settled_strict.attempts.len(), 1);
+    assert_eq!(
+        settled_strict.attempts[0].outcome.as_deref(),
+        Some("infrastructure_failure")
+    );
+    assert_eq!(settled_strict.attempts[0].infrastructure_retries, 0);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_post_dispatch_try_failed_infrastructure_error_is_never_auto_retried() {
+    let (dir, service, _backend) = setup().await;
+    let run = service.start_run(one_cell(&service).await).await.unwrap();
+    let dispatched = run.attempts[0].clone();
+    let version = service.store.version(&dispatched.version_id).await.unwrap();
+    let mut running = dispatched.clone();
+    running.phase = "running".into();
+    running.started_at = Some(now());
+    running.session_id = Some(format!("invented-session-{}", running.id));
+    running.host_run_id = Some(format!("invented-turn-{}", running.id));
+    running.observed = Some(running.configuration.clone());
+    service.store.save_attempt(&running).await.unwrap();
+
+    service
+        .try_failed(
+            &run,
+            &dispatched,
+            &version,
+            BenchmarkError::new("infrastructure_failure", "read dispatch duration: busy"),
+        )
+        .await
+        .unwrap();
+
+    let after = service.store.run(&run.id).await.unwrap();
+    assert_eq!(
+        after.attempts.len(),
+        1,
+        "a dispatched turn error must never auto-buy a replacement attempt"
+    );
+    assert_eq!(after.attempts[0].phase, "terminal");
+    assert_eq!(
+        after.attempts[0].outcome.as_deref(),
+        Some("infrastructure_failure")
+    );
+    dir.close().await;
+}

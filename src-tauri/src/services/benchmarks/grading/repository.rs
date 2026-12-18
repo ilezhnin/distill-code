@@ -607,6 +607,162 @@ pub fn is_repository_case(manifest: &BenchmarkDraft) -> bool {
     manifest.evaluator.kind == EVALUATOR
 }
 
+/// Transient Windows `git.exe` exits with empty stderr (e.g. concurrent
+/// process startup failures against a bare snapshot store) on read-only
+/// snapshot reads.
+const SOURCE_GIT_EMPTY_STDERR_RETRIES: u32 = 2;
+const SOURCE_GIT_RETRY_BASE_MS: u64 = if cfg!(test) { 10 } else { 150 };
+
+enum GitAttempt {
+    Ok(Vec<u8>),
+    EmptyStderr(String),
+    Failed(BenchmarkError),
+}
+
+/// The git subcommand in `args`, skipping leading global options such as
+/// `--git-dir <path>` or `-c <key=value>` so failure messages name what failed.
+fn git_subcommand<'a>(args: &'a [&'a str]) -> &'a str {
+    let mut index = 0;
+    while let Some(&arg) = args.get(index) {
+        if matches!(
+            arg,
+            "-c" | "-C"
+                | "--git-dir"
+                | "--work-tree"
+                | "--namespace"
+                | "--config-env"
+                | "--super-prefix"
+        ) {
+            index += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            index += 1;
+            continue;
+        }
+        return arg;
+    }
+    args.first().copied().unwrap_or("")
+}
+
+fn format_git_failure(args: &[&str], status: std::process::ExitStatus, stderr: &[u8]) -> String {
+    let subcommand = git_subcommand(args);
+    let message = String::from_utf8_lossy(stderr).trim().to_owned();
+    if !message.is_empty() {
+        return format!("git {subcommand} failed: {message}");
+    }
+    match status.code() {
+        Some(code) if code < 0 => format!(
+            "git {subcommand} failed (exit code {code} / {:#010x})",
+            code as u32
+        ),
+        Some(code) => format!("git {subcommand} failed (exit code {code})"),
+        None => format!("git {subcommand} failed (terminated by signal)"),
+    }
+}
+
+async fn run_with_empty_stderr_retry<F, Fut>(
+    max_retries: u32,
+    base_delay_ms: u64,
+    mut run: F,
+) -> Result<Vec<u8>>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<GitAttempt>>,
+{
+    let mut retries = 0;
+    loop {
+        match run().await? {
+            GitAttempt::Ok(stdout) => return Ok(stdout),
+            GitAttempt::Failed(error) => return Err(error),
+            GitAttempt::EmptyStderr(message) if retries < max_retries => {
+                retries += 1;
+                log::warn!(
+                    "[benchmarks] {message}; retrying read-only git command ({retries}/{max_retries})"
+                );
+                tokio::time::sleep(Duration::from_millis(base_delay_ms * u64::from(retries))).await;
+            }
+            GitAttempt::EmptyStderr(message) => {
+                return Err(BenchmarkError::new("infrastructure_failure", message));
+            }
+        }
+    }
+}
+
+async fn git_once(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<GitAttempt> {
+    let mut command = tokio::process::Command::new("git");
+    command
+        .args([
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.hooksPath=",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.attributesFile=",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    crate::services::process::apply_no_window_async(&mut command);
+    let mut child = command.spawn()?;
+    let tree = crate::services::process::ProcessTree::contain(&child);
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take().expect("piped git stdout");
+    let stderr = child.stderr.take().expect("piped git stderr");
+    let run = async {
+        let (written, out, err, status) = tokio::join!(
+            async {
+                if let (Some(bytes), Some(mut stdin)) = (input, stdin) {
+                    stdin.write_all(bytes).await?;
+                    stdin.shutdown().await?;
+                }
+                Ok::<_, std::io::Error>(())
+            },
+            sandbox::read_tail(stdout, MAX_SNAPSHOT_BYTES),
+            sandbox::read_tail(stderr, 8192),
+            child.wait()
+        );
+        let status = status?;
+        if status.success() {
+            written?;
+        }
+        Ok::<_, BenchmarkError>((status, out?, err?.0))
+    };
+    let output = tokio::time::timeout(Duration::from_secs(120), run)
+        .await
+        .map_err(|_| BenchmarkError::new("infrastructure_failure", "git did not finish"))??;
+    drop(tree);
+    let (status, (stdout, truncated), stderr) = output;
+    if !status.success() {
+        let message = format_git_failure(args, status, &stderr);
+        if status.code().is_some() && String::from_utf8_lossy(&stderr).trim().is_empty() {
+            return Ok(GitAttempt::EmptyStderr(message));
+        }
+        return Ok(GitAttempt::Failed(BenchmarkError::new(
+            "infrastructure_failure",
+            message,
+        )));
+    }
+    if truncated {
+        return Ok(GitAttempt::Failed(BenchmarkError::new(
+            "validation",
+            "Repository snapshot exceeds 256 MiB",
+        )));
+    }
+    Ok(GitAttempt::Ok(stdout))
+}
+
 /// A git command in `dir`, with no window, no prompt, no line ending
 /// conversion, no hooks and no host-wide attributes, failing after two
 /// minutes. The sandbox helpers export with the same attribute isolation, so a
@@ -615,84 +771,32 @@ pub fn is_repository_case(manifest: &BenchmarkDraft) -> bool {
 /// Boxed like the sandbox's own process calls: its streams would otherwise
 /// sit inline in every repository step that awaits it, and an unoptimized
 /// build gives each awaiting poll a stack slot for them.
+fn run_git<'a>(
+    dir: &'a Path,
+    args: &'a [&'a str],
+    input: Option<&'a [u8]>,
+    retry_empty_stderr: bool,
+) -> BoxFuture<'a, Result<Vec<u8>>> {
+    Box::pin(async move {
+        let retries = if retry_empty_stderr {
+            SOURCE_GIT_EMPTY_STDERR_RETRIES
+        } else {
+            0
+        };
+        run_with_empty_stderr_retry(retries, SOURCE_GIT_RETRY_BASE_MS, || {
+            git_once(dir, args, input)
+        })
+        .await
+    })
+}
+
+#[cfg(test)]
 fn git<'a>(
     dir: &'a Path,
     args: &'a [&'a str],
     input: Option<&'a [u8]>,
 ) -> BoxFuture<'a, Result<Vec<u8>>> {
-    Box::pin(async move {
-        let mut command = tokio::process::Command::new("git");
-        command
-            .args([
-                "-c",
-                "core.autocrlf=false",
-                "-c",
-                "core.hooksPath=",
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "core.attributesFile=",
-            ])
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ATTR_NOSYSTEM", "1")
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        crate::services::process::apply_no_window_async(&mut command);
-        let mut child = command.spawn()?;
-        let tree = crate::services::process::ProcessTree::contain(&child);
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take().expect("piped git stdout");
-        let stderr = child.stderr.take().expect("piped git stderr");
-        let run = async {
-            let (written, out, err, status) = tokio::join!(
-                async {
-                    if let (Some(bytes), Some(mut stdin)) = (input, stdin) {
-                        stdin.write_all(bytes).await?;
-                        stdin.shutdown().await?;
-                    }
-                    Ok::<_, std::io::Error>(())
-                },
-                sandbox::read_tail(stdout, MAX_SNAPSHOT_BYTES),
-                sandbox::read_tail(stderr, 8192),
-                child.wait()
-            );
-            let status = status?;
-            if status.success() {
-                written?;
-            }
-            Ok::<_, BenchmarkError>((status, out?, err?.0))
-        };
-        let output = tokio::time::timeout(Duration::from_secs(120), run)
-            .await
-            .map_err(|_| BenchmarkError::new("infrastructure_failure", "git did not finish"))??;
-        drop(tree);
-        let (status, (stdout, truncated), stderr) = output;
-        if !status.success() {
-            return Err(BenchmarkError::new(
-                "infrastructure_failure",
-                format!(
-                    "git {} failed: {}",
-                    args.first().unwrap_or(&""),
-                    String::from_utf8_lossy(&stderr).trim()
-                ),
-            ));
-        }
-        if truncated {
-            return Err(BenchmarkError::new(
-                "validation",
-                "Repository snapshot exceeds 256 MiB",
-            ));
-        }
-        Ok(stdout)
-    })
+    run_git(dir, args, input, false)
 }
 
 /// A git command against the snapshot's repository: a working repository
@@ -711,13 +815,13 @@ async fn source_git(snapshot: &Snapshot, args: &[&str]) -> Result<Vec<u8>> {
         ));
     }
     if snapshot.path.join(".git").exists() {
-        return git(&snapshot.path, args, None).await;
+        return run_git(&snapshot.path, args, None, true).await;
     }
     let git_dir = snapshot.path.to_string_lossy().into_owned();
     let mut bare = vec!["--git-dir", git_dir.as_str()];
     bare.extend_from_slice(args);
     let cwd = snapshot.path.parent().unwrap_or(&snapshot.path);
-    git(cwd, &bare, None).await
+    run_git(cwd, &bare, None, true).await
 }
 
 /// Verify the frozen tree and export only its files. Archiving the tree also
@@ -2242,5 +2346,119 @@ require('node:readline').createInterface({input:socket}).on('line',line=>{const 
             "{}",
             scored.reason
         );
+    }
+
+    #[test]
+    fn git_failure_message_names_subcommand_and_exit_code_when_stderr_is_empty() {
+        assert_eq!(
+            git_subcommand(&["--git-dir", "/store/snapshots.git", "rev-parse", "HEAD"]),
+            "rev-parse"
+        );
+        assert_eq!(
+            git_subcommand(&[
+                "--git-dir",
+                "/store/snapshots.git",
+                "-c",
+                "core.eol=lf",
+                "archive",
+                "--format=tar",
+                "deadbeef",
+            ]),
+            "archive"
+        );
+        assert_eq!(
+            git_subcommand(&["--git-dir=/store", "rev-parse"]),
+            "rev-parse"
+        );
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::ExitStatusExt;
+            let ntstatus = std::process::ExitStatus::from_raw(0xC000_0142);
+            let formatted = format_git_failure(
+                &["--git-dir", "/store", "rev-parse", "abc^{tree}"],
+                ntstatus,
+                b"",
+            );
+            assert!(
+                formatted.contains("git rev-parse failed (exit code")
+                    && formatted.contains("0xc0000142"),
+                "{formatted}"
+            );
+            let with_stderr = format_git_failure(
+                &["--git-dir", "/store", "-c", "core.eol=lf", "archive"],
+                std::process::ExitStatus::from_raw(128),
+                b"fatal: not a valid object name\n",
+            );
+            assert_eq!(
+                with_stderr,
+                "git archive failed: fatal: not a valid object name"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            let exited = std::process::ExitStatus::from_raw(1 << 8);
+            assert_eq!(
+                format_git_failure(&["--git-dir", "/store", "rev-parse"], exited, b""),
+                "git rev-parse failed (exit code 1)"
+            );
+            let killed = std::process::ExitStatus::from_raw(9);
+            assert_eq!(
+                format_git_failure(&["--git-dir", "/store", "archive"], killed, b""),
+                "git archive failed (terminated by signal)"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn read_only_git_retries_empty_stderr_failures_but_never_real_git_errors() {
+        let mut calls = 0u32;
+        let recovered = run_with_empty_stderr_retry(2, 1, || {
+            calls += 1;
+            async move {
+                if calls < 3 {
+                    Ok(GitAttempt::EmptyStderr(
+                        "git rev-parse failed (exit code 1)".into(),
+                    ))
+                } else {
+                    Ok(GitAttempt::Ok(b"tree-hash\n".to_vec()))
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(calls, 3);
+        assert_eq!(recovered, b"tree-hash\n");
+
+        let mut real_error_calls = 0u32;
+        let error = run_with_empty_stderr_retry(2, 1, || {
+            real_error_calls += 1;
+            async move {
+                Ok(GitAttempt::Failed(BenchmarkError::new(
+                    "infrastructure_failure",
+                    "git rev-parse failed: fatal: bad object",
+                )))
+            }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(real_error_calls, 1);
+        assert_eq!(error.message, "git rev-parse failed: fatal: bad object");
+
+        let mut exhausted_calls = 0u32;
+        let exhausted = run_with_empty_stderr_retry(2, 1, || {
+            exhausted_calls += 1;
+            async move {
+                Ok(GitAttempt::EmptyStderr(
+                    "git archive failed (exit code 1)".into(),
+                ))
+            }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(exhausted_calls, 3);
+        assert_eq!(exhausted.code, "infrastructure_failure");
+        assert_eq!(exhausted.message, "git archive failed (exit code 1)");
     }
 }

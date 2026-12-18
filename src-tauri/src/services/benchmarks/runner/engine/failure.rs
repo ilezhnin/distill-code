@@ -658,6 +658,7 @@ impl BenchmarkService {
         mut failed: Attempt,
         for_run: ForRun,
     ) -> Result<()> {
+        let unstarted = failed.phase == "preparing" && !reached_provider(&failed);
         let (outcome, reason) = if owes_its_check(&failed) && !failure.workflow() {
             (
                 "evaluation_error".into(),
@@ -672,7 +673,27 @@ impl BenchmarkService {
         failed.finished_at = Some(now());
         self.store.save_attempt(&failed).await?;
         match for_run {
-            ForRun::Nothing => Ok(()),
+            ForRun::Nothing => {
+                // Local preparation failures before any provider session started
+                // go through `try_failed` instead of `Ok(completed)` in
+                // `run_attempt`; apply the same bounded `measure_again` retry
+                // only while the attempt is still unstarted, never after a
+                // provider turn was dispatched.
+                if unstarted && failed.outcome.as_deref() == Some("infrastructure_failure") {
+                    let scope = quota_scope(&failure.dispatched.configuration);
+                    let streak = infrastructure_streak(&failure.run.id, &scope, true);
+                    if measured_again_by_itself(
+                        &failure.run.request,
+                        failure.version,
+                        &failed,
+                        streak,
+                    ) && self.store.run_state(&failure.run.id).await? == "running"
+                    {
+                        self.measure_again(failure.run, failed).await?;
+                    }
+                }
+                Ok(())
+            }
             ForRun::Lost => {
                 let scope = quota_scope(&failure.dispatched.configuration);
                 self.cell_lost(failure.run, &scope).await

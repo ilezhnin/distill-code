@@ -107,6 +107,11 @@ pub struct FakeBackend {
     /// the provider's words for it (a lost bridge when none are set).
     #[cfg(test)]
     pub(in crate::services::benchmarks) infrastructure_turn_failures: std::sync::atomic::AtomicU64,
+    /// Attempts whose local preparation fails with `infrastructure_failure`
+    /// before any provider session starts (e.g. a transient git or sandbox error).
+    #[cfg(test)]
+    pub(in crate::services::benchmarks) preparation_infrastructure_failures:
+        std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(in crate::services::benchmarks) infrastructure_turn_words: std::sync::Mutex<Option<String>>,
     /// Once this many turns ran (zero: never), the next one waits, once, for
@@ -470,6 +475,13 @@ impl ExecutionBackend for FakeBackend {
                 ));
             }
             sign_in_admitted(&a);
+            #[cfg(test)]
+            if take(&self.preparation_infrastructure_failures) {
+                return Err(BenchmarkError::new(
+                    "infrastructure_failure",
+                    "git rev-parse failed (exit code 1)",
+                ));
+            }
             if take(&self.busy_accounts) {
                 return Err(BenchmarkError::new(
                     ACCOUNT_BUSY,
