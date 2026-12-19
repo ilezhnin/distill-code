@@ -211,6 +211,8 @@ const rawCssColorAllowlist = new Set([
   "dot-color-base",
   // The lead bird's red: the flock mark, the running dot, the working line
   "flock-lead",
+  // Top-tier reasoning effort accent (Ultracode, Ultra, Persistent)
+  "effort-top-tier",
 ]);
 
 // Color tokens that are intentionally theme-invariant: they carry a single

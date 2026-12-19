@@ -50,4 +50,26 @@ describe("Claude model names", () => {
       order("claude-opus-4-8"),
     );
   });
+
+  it("keeps Gemini Helium, Orchestrators, and separate Gemini tiers in current", () => {
+    const model = (id: string) => ({ id, name: id });
+    const { current, legacy } = groupModelsByGeneration([
+      model("gemini-5-neon"),
+      model("gemini-4-neon"),
+      model("gemini-4-carbon"),
+      model("gemini-4-hydrogen"),
+      model("gemini-helium"),
+      model("gemini-pro-orchestrator-neon"),
+      model("gemini-pro-orchestrator"),
+    ]);
+    expect(current.map((entry) => entry.id)).toEqual([
+      "gemini-5-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-helium",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+    ]);
+    expect(legacy.map((entry) => entry.id)).toEqual(["gemini-4-neon"]);
+  });
 });

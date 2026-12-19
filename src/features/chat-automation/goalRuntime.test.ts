@@ -255,6 +255,49 @@ it("runs /goal and /loop only for the operator: typed in the composer or sent fr
   }
 });
 
+it("dispatches namespaced /antigravity:goal to Antigravity without starting Flock's own /goal", async () => {
+  useChatSessionStore
+    .getState()
+    .replaceSessionExecutionTarget(id, { harnessId: "antigravity-acp" });
+  respond("running antigravity goal");
+  await dispatchPrompt(id, "/goal Ship release", {
+    displayText: "/antigravity:goal Ship release",
+    commandOrigin: "composer",
+    providerId: "antigravity-acp",
+    nativeCommand: { name: "goal", providerId: "antigravity-acp" },
+  });
+  expect(goal()).toBeUndefined();
+  expect(vi.mocked(acpSendMessage)).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(acpSendMessage).mock.calls[0][1]).toBe("/goal Ship release");
+  expect(vi.mocked(acpSendMessage).mock.calls[0][2]).toMatchObject({
+    nativeCommand: { name: "goal" },
+    promptMeta: expect.objectContaining({
+      flockNativeCommand: { name: "goal" },
+    }),
+  });
+
+  // If the session moved off Antigravity before dispatch, drop the native tag
+  // and send the original displayText as ordinary prose (never bare `/goal`).
+  useChatSessionStore
+    .getState()
+    .replaceSessionExecutionTarget(id, { harnessId: "codex-acp" });
+  respond("noted");
+  await dispatchPrompt(id, "/goal Ship release", {
+    displayText: "/antigravity:goal Ship release",
+    commandOrigin: "composer",
+    providerId: "codex-acp",
+    nativeCommand: { name: "goal", providerId: "antigravity-acp" },
+  });
+  expect(goal()).toBeUndefined();
+  expect(vi.mocked(acpSendMessage)).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(acpSendMessage).mock.calls[1][1]).toBe(
+    "/antigravity:goal Ship release",
+  );
+  expect(
+    vi.mocked(acpSendMessage).mock.calls[1][2]?.nativeCommand,
+  ).toBeUndefined();
+});
+
 it("reads a command only from the operator: what another session sent is text for the agent", async () => {
   const fromAnotherSession = {
     userMessageMetadata: { origin: "distillctl_cross_session" as const },

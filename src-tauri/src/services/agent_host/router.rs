@@ -588,6 +588,9 @@ pub struct SessionRuntime {
     /// What the bridge would not do when this session was last put on its
     /// selections, as `_meta.substitutions` entries (see `apply_selection`).
     substitutions: Vec<Value>,
+    /// Latest normalized `availableCommands` advertised by the bridge for this
+    /// live session (in memory only, never persisted to SQLite).
+    available_commands: Option<Arc<Value>>,
     /// When the chat was last used: attached or opened, a turn ending, a
     /// setting written, an update of its transcript arriving. What
     /// [`Inner::session_is_evictable`] measures an idle chat by. A running or
@@ -889,6 +892,8 @@ impl ClientRequest {
     }
 }
 
+type PendingAvailableCommands = HashMap<(String, u64, String), (std::time::Instant, Arc<Value>)>;
+
 pub struct Inner {
     pub app: tauri::AppHandle,
     pub store: SessionStore,
@@ -920,6 +925,10 @@ pub struct Inner {
     /// Reply text of the throwaway naming sessions `summarize_title` has open,
     /// by `naming_key` (harness and bridge session id).
     naming_replies: StdMutex<HashMap<String, String>>,
+    /// Normalized `availableCommands` that arrived before the host registered
+    /// a newly opened bridge session, keyed by `(route_key, generation, bridge_session_id)`
+    /// with insertion timestamp for FIFO eviction.
+    pending_available_commands: StdMutex<PendingAvailableCommands>,
     /// Whether the lazy split of folded model ids still runs: 0 not read yet,
     /// 1 on, 2 off. Every session load asks, so the kv row behind it is read
     /// once per run.

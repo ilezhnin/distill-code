@@ -459,7 +459,11 @@ function subagentTitle(
   const agentNames = info.agentNames;
   const taskLabel = info.label ?? resolvedTaskLabel;
   if (agentNames) {
-    return t("tools.subagent.waitingAgents", { names: agentNames.join(", ") });
+    const multiAgentKey =
+      info.activity === "cancelling"
+        ? "tools.subagent.cancellingAgents"
+        : "tools.subagent.waitingAgents";
+    return t(multiAgentKey, { names: agentNames.join(", ") });
   }
   if (agentName && (info.sourceDefinesTask || resolvedTaskIsConfigured)) {
     return t(configuredTaskKeys[info.activity], { name: agentName });

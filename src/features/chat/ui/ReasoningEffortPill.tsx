@@ -1,33 +1,32 @@
-import {
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from "react";
-import { Infinity as InfinityIcon } from "lucide-react";
+import { Fragment, useId, useState, type KeyboardEvent } from "react";
+import { ChevronDown, Infinity as InfinityIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/cn";
 import { ComposerActionButton } from "@/shared/ui/composer-action-button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
-import { Switch } from "@/shared/ui/switch";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
 import type { ChatSessionReasoningEffortConfig } from "../stores/chatSessionStore";
 import type { SessionRunSettingsNotice } from "../lib/sessionRunSettings";
 import {
+  buildEffortStops,
+  formatEffortStopLabel,
   hasSelectableReasoningEffort,
   isPersistentEffortId,
   isTopTierEffortId,
-  resolvePersistentRestoreEffort,
-  selectedReasoningEffortLabel,
-  toSentenceCaseLabel,
-  type EffectivePersistentMode,
+  type EffortStop,
 } from "../lib/effectiveReasoningEffort";
 
 interface ReasoningEffortPillProps {
   config?: ChatSessionReasoningEffortConfig;
   onSelect?: (value: string) => void;
-  persistent?: EffectivePersistentMode;
-  onTogglePersistent?: () => void;
   /**
    * Why the current model is not running at the chosen effort. Only an effort
    * notice with a stop in force renders here; the rest has no control to sit
@@ -40,18 +39,67 @@ interface ReasoningEffortPillProps {
   onOpenChange?: (open: boolean) => void;
 }
 
+const METER_BAR_HEIGHTS = ["h-1", "h-1.5", "h-2.5", "h-3"] as const;
+
+function EffortMeter({
+  level,
+  topTier = false,
+  className,
+}: {
+  level: 0 | 1 | 2 | 3 | 4;
+  topTier?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="effort-meter"
+      data-level={level}
+      data-tier={topTier ? "top" : "standard"}
+      className={cn(
+        "effort-meter inline-flex h-3 items-end gap-[2px]",
+        className,
+      )}
+    >
+      {METER_BAR_HEIGHTS.map((heightClass, index) => (
+        <span
+          key={heightClass}
+          data-filled={index < level ? "true" : "false"}
+          className={cn("effort-meter-bar w-[2px] rounded-full", heightClass)}
+        />
+      ))}
+    </span>
+  );
+}
+
+function StopGlyph({
+  stop,
+}: {
+  stop: Pick<EffortStop, "isPersistent" | "meterLevel" | "topTier">;
+}) {
+  if (stop.isPersistent) {
+    return (
+      <InfinityIcon
+        aria-hidden="true"
+        className={cn(
+          "size-3.5 shrink-0",
+          stop.topTier && "effort-top-tier-ink",
+        )}
+      />
+    );
+  }
+  return <EffortMeter level={stop.meterLevel} topTier={stop.topTier} />;
+}
+
 /**
- * Compact composer pill exposing the session's reasoning-effort options as a
- * horizontal stop track (the Claude Code effort widget): one stop per option
- * in the order received, the selected stop rendered as a knob. Hidden when
- * the session offers fewer than two options; an "off" selection still shows
- * the pill so effort can be turned back up.
+ * Compact composer pill exposing the session's reasoning-effort levels as a
+ * labeled dropdown menu with ascending signal bars, concise descriptions,
+ * digit shortcuts (1..N), and top-tier modes (`ultracode`, `ultra`,
+ * `persistent`) separated at the end. Hidden when fewer than two options exist.
  */
 export function ReasoningEffortPill({
   config,
   onSelect,
-  persistent: externalPersistent,
-  onTogglePersistent,
   notice = null,
   disabled = false,
   triggerTabIndex,
@@ -59,9 +107,8 @@ export function ReasoningEffortPill({
   onOpenChange,
 }: ReasoningEffortPillProps) {
   const { t } = useTranslation("chat");
-  const persistentSwitchId = useId();
+  const menuId = useId();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const trackRef = useRef<HTMLDivElement>(null);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = (nextOpen: boolean) => {
     if (controlledOpen === undefined) {
@@ -74,130 +121,70 @@ export function ReasoningEffortPill({
     return null;
   }
 
-  const inlinePersistentOption = config.options.find((option) =>
-    isPersistentEffortId(option.id),
-  );
-  const scaleOptions = inlinePersistentOption
-    ? config.options.filter((option) => !isPersistentEffortId(option.id))
-    : config.options;
-  const persistent: EffectivePersistentMode | undefined =
-    externalPersistent ??
-    (inlinePersistentOption
-      ? {
-          id: inlinePersistentOption.id,
-          name: inlinePersistentOption.name,
-          ...(inlinePersistentOption.description
-            ? { description: inlinePersistentOption.description }
-            : {}),
-          enabled: isPersistentEffortId(config.currentValue),
-        }
-      : undefined);
-  const persistentActive =
-    persistent?.enabled ?? isPersistentEffortId(config.currentValue);
+  const stops = buildEffortStops(config, t);
+  const selectedStop = stops.find((stop) => stop.id === config.currentValue);
+  const currentLabel =
+    selectedStop?.label ??
+    formatEffortStopLabel(config.currentValue, config.options, t);
+  const currentTopTier =
+    selectedStop?.topTier ?? isTopTierEffortId(config.currentValue);
+  const currentGlyph: Pick<
+    EffortStop,
+    "isPersistent" | "meterLevel" | "topTier"
+  > = selectedStop ?? {
+    isPersistent: isPersistentEffortId(config.currentValue),
+    topTier: currentTopTier,
+    meterLevel: currentTopTier ? 4 : 0,
+  };
 
-  const selectedIndex = persistentActive
-    ? -1
-    : scaleOptions.findIndex((option) => option.id === config.currentValue);
-  const currentLabel = persistentActive
-    ? toSentenceCaseLabel(persistent?.name ?? config.currentValue) ||
-      t("toolbar.persistentMode")
-    : selectedReasoningEffortLabel({ ...config, options: scaleOptions });
-  // When the dedicated `∞ Persistent` pill sits beside this control, show
-  // muted "Effort" on the trigger while Persistent is active so the toolbar
-  // neither repeats "Persistent" twice nor shifts controls under the pointer.
-  const triggerText =
-    persistentActive && onTogglePersistent != null
-      ? t("toolbar.effort")
-      : currentLabel;
-  // The top-tier stop is the reference widget's violet one; the theme has no
-  // brand accent token, so the tint is explicit for both schemes.
-  const ultracodeSelected =
-    !persistentActive && isTopTierEffortId(config.currentValue);
-  const headerAccented = ultracodeSelected || persistentActive;
-  // How far the fill runs, as a share of the distance between the first and
-  // last stop centres. A selection the config doesn't list (including
-  // Persistent mode, which locks reasoning effort on the wire) leaves the rail
-  // empty rather than guessing a position for it.
-  const fillRatio =
-    selectedIndex > 0 && scaleOptions.length > 1
-      ? selectedIndex / (scaleOptions.length - 1)
-      : 0;
+  const firstTopTierIndex = stops.findIndex((stop) => stop.topTier);
+  const showTopTierSeparator = firstTopTierIndex > 0;
+  const showDigitShortcuts = stops.length <= 9;
 
-  const optionLabel = (id: string) =>
-    toSentenceCaseLabel(
-      scaleOptions.find((option) => option.id === id)?.name ??
-        (persistent?.id === id ? persistent.name : undefined) ??
-        id,
-    );
-  // The chosen value is the INTENT the operator keeps across models; the track
+  const handleSelectValue = (nextValue: string) => {
+    if (!nextValue || nextValue === config.currentValue) {
+      return;
+    }
+    onSelect?.(nextValue);
+  };
+
+  const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !showDigitShortcuts ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    if (!/^[1-9]$/.test(event.key)) {
+      return;
+    }
+    const index = Number(event.key) - 1;
+    const stop = stops[index];
+    if (!stop) {
+      return;
+    }
+    event.preventDefault();
+    handleSelectValue(stop.id);
+    setOpen(false);
+  };
+
+  // The chosen value is the INTENT the operator keeps across models; the menu
   // shows the stop the model acknowledged, and this row says why they differ.
   const noticeText =
     notice?.kind === "effort" && notice.actual != null
       ? t("toolbar.effortUnavailable", {
           model: notice.modelName || t("toolbar.model"),
-          wanted: optionLabel(notice.wanted),
-          actual: optionLabel(notice.actual),
+          wanted: formatEffortStopLabel(notice.wanted, config.options, t),
+          actual: formatEffortStopLabel(notice.actual, config.options, t),
         })
       : null;
 
-  const selectIndex = (index: number) => {
-    const option = scaleOptions[index];
-    if (!option || option.id === config.currentValue) {
-      return;
-    }
-    onSelect?.(option.id);
-    // Keep keyboard focus on the stop that now holds the roving tabindex.
-    requestAnimationFrame(() => {
-      trackRef.current
-        ?.querySelector<HTMLElement>(`[data-effort-index="${index}"]`)
-        ?.focus();
-    });
-  };
-
-  const handleTrackKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const lastIndex = scaleOptions.length - 1;
-    const fromIndex = selectedIndex < 0 ? 0 : selectedIndex;
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-      nextIndex = Math.max(0, fromIndex - 1);
-    } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-      nextIndex = Math.min(lastIndex, fromIndex + 1);
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = lastIndex;
-    }
-    if (nextIndex === null) {
-      return;
-    }
-    event.preventDefault();
-    selectIndex(nextIndex);
-  };
-
-  const handleTogglePersistent = () => {
-    if (onTogglePersistent) {
-      onTogglePersistent();
-      return;
-    }
-    if (!persistent || !onSelect) {
-      return;
-    }
-    if (!persistent.enabled) {
-      onSelect(persistent.id);
-      return;
-    }
-    const restore = resolvePersistentRestoreEffort({ options: scaleOptions });
-    if (restore) {
-      onSelect(restore);
-    }
-  };
-  const persistentLabel = persistent
-    ? toSentenceCaseLabel(persistent.name) || t("toolbar.persistentMode")
-    : "";
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
         <ComposerActionButton
           type="button"
           size="sm"
@@ -207,154 +194,100 @@ export function ReasoningEffortPill({
             value: currentLabel,
           })}
           tooltip={t("toolbar.reasoningEffort")}
-          className="shrink-0"
+          className="shrink-0 gap-1.5"
         >
+          <StopGlyph stop={currentGlyph} />
           <span
-            className={cn(
-              ultracodeSelected && "effort-accent-ink",
-              persistentActive &&
-                onTogglePersistent != null &&
-                "text-muted-foreground",
-              persistentActive &&
-                onTogglePersistent == null &&
-                "effort-accent-ink",
-            )}
-          >
-            {triggerText}
-          </span>
-        </ComposerActionButton>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        className="w-60 p-3"
-      >
-        <div className="flex items-baseline gap-1.5 text-sm">
-          <span className="text-muted-foreground">{t("toolbar.effort")}</span>
-          <span
-            className={cn(
-              "font-semibold",
-              headerAccented ? "effort-accent-ink" : "text-foreground",
-            )}
+            className={cn(currentTopTier && "effort-top-tier-ink font-medium")}
           >
             {currentLabel}
           </span>
-        </div>
-        <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span>{t("toolbar.effortFaster")}</span>
-          <span>{t("toolbar.effortSmarter")}</span>
-        </div>
-        <div
-          className={cn(
-            "effort-track relative mt-1.5",
-            ultracodeSelected && "effort-track-ultracode",
-          )}
-          style={
-            {
-              "--effort-fill": `calc((100% - 1.5rem) * ${fillRatio})`,
-            } as CSSProperties
-          }
+          <ChevronDown
+            aria-hidden="true"
+            className="size-3 shrink-0 opacity-50"
+          />
+        </ComposerActionButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        className="w-72 p-1.5"
+        onKeyDown={handleMenuKeyDown}
+      >
+        <DropdownMenuLabel className="px-2 py-1 text-xs font-medium text-muted-foreground">
+          {t("toolbar.reasoningEffortMenuLabel")}
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={config.currentValue}
+          onValueChange={handleSelectValue}
         >
-          <div aria-hidden="true" className="effort-rail" />
-          <div aria-hidden="true" className="effort-fill" />
-          {ultracodeSelected ? (
-            <div aria-hidden="true" className="effort-sheen" />
-          ) : null}
-          <div
-            ref={trackRef}
-            role="radiogroup"
-            aria-label={t("toolbar.reasoningEffort")}
-            className="relative flex items-center justify-between"
-            onKeyDown={handleTrackKeyDown}
-          >
-            {scaleOptions.map((option, index) => {
-              const isSelected =
-                !persistentActive &&
-                (selectedIndex < 0
-                  ? option.id === config.currentValue
-                  : index === selectedIndex);
-              const optionLabel = toSentenceCaseLabel(option.name ?? option.id);
-              return (
-                // biome-ignore lint/a11y/useSemanticElements: deliberate ARIA radio pattern — an <input type="radio"> cannot host this icon-only roving-tabindex segmented control, and the wrapper already carries role="radiogroup"
-                <button
-                  key={option.id}
-                  type="button"
-                  role="radio"
-                  data-effort-index={index}
-                  aria-checked={isSelected}
-                  aria-label={optionLabel}
-                  title={
-                    option.description
-                      ? `${optionLabel} — ${option.description}`
-                      : optionLabel
-                  }
-                  tabIndex={
-                    isSelected || (selectedIndex < 0 && index === 0) ? 0 : -1
-                  }
-                  onClick={() => selectIndex(index)}
-                  className="group flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          {stops.map((stop, index) => {
+            const descriptionId = stop.description
+              ? `${menuId}-desc-${stop.id}`
+              : undefined;
+            return (
+              <Fragment key={stop.id}>
+                {showTopTierSeparator && index === firstTopTierIndex ? (
+                  <DropdownMenuSeparator />
+                ) : null}
+                <DropdownMenuRadioItem
+                  value={stop.id}
+                  indicatorSide="end"
+                  aria-label={stop.label}
+                  aria-describedby={descriptionId}
+                  data-effort-id={stop.id}
+                  data-effort-tier={stop.topTier ? "top" : "standard"}
+                  className="items-start gap-2.5 py-2"
                 >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "relative rounded-full transition-[width,height,background-color] duration-150",
-                      isSelected
-                        ? cn("effort-knob h-4 w-2", "bg-foreground")
-                        : cn(
-                            "effort-stop-dot size-1.5",
-                            isTopTierEffortId(option.id)
-                              ? "effort-stop-dot-top-tier"
-                              : "bg-muted-foreground/50 group-hover:bg-muted-foreground",
-                          ),
-                    )}
-                  />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        {persistent && (onTogglePersistent != null || onSelect != null) ? (
-          <div className="mt-3 border-t pt-2.5">
-            <div className="flex items-center justify-between gap-2 text-sm">
-              <label
-                htmlFor={persistentSwitchId}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5"
-              >
-                <InfinityIcon
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                />
-                <span className="truncate">{persistentLabel}</span>
-              </label>
-              <Switch
-                id={persistentSwitchId}
-                checked={persistent.enabled}
-                onCheckedChange={() => handleTogglePersistent()}
-                title={
-                  persistent.enabled
-                    ? t("toolbar.persistentModeDisable", {
-                        name: persistentLabel,
-                      })
-                    : t("toolbar.persistentModeEnable", {
-                        name: persistentLabel,
-                      })
-                }
-              />
-            </div>
-            {persistent.description ? (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {persistent.description}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
+                  <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                    <StopGlyph stop={stop} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span
+                      className={cn(
+                        "truncate text-sm leading-tight",
+                        stop.topTier
+                          ? "effort-top-tier-ink font-medium"
+                          : "font-normal",
+                      )}
+                    >
+                      {stop.label}
+                    </span>
+                    {stop.description ? (
+                      <span
+                        id={descriptionId}
+                        className="line-clamp-2 text-xs leading-snug text-muted-foreground"
+                      >
+                        {stop.description}
+                      </span>
+                    ) : null}
+                  </span>
+                  {showDigitShortcuts ? (
+                    <DropdownMenuShortcut
+                      aria-hidden="true"
+                      className="mt-0.5 pl-1 font-mono text-[11px] opacity-60"
+                    >
+                      {index + 1}
+                    </DropdownMenuShortcut>
+                  ) : null}
+                </DropdownMenuRadioItem>
+              </Fragment>
+            );
+          })}
+        </DropdownMenuRadioGroup>
         {noticeText ? (
-          <p role="status" className="mt-3 text-xs text-muted-foreground">
-            {noticeText}
-          </p>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel
+              aria-live="polite"
+              className="px-2 py-1.5 text-xs font-normal text-muted-foreground"
+            >
+              {noticeText}
+            </DropdownMenuLabel>
+          </>
         ) : null}
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

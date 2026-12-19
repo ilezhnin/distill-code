@@ -384,6 +384,7 @@ async fn run_local_checks(
     app: &AppHandle,
     registry: &LocalDoctorRegistry<'_>,
     captured_shell_env: &HashMap<String, String>,
+    check_freshness: bool,
 ) -> Vec<DoctorCheck> {
     let check_count =
         registry.path_checks.len() + registry.command_checks.len() + registry.custom_checks.len();
@@ -395,7 +396,16 @@ async fn run_local_checks(
     let mut results = Vec::with_capacity(check_count);
 
     for check in registry.path_checks {
-        results.push(run_local_path_check(app, check, extended_path, captured_shell_env).await);
+        results.push(
+            run_local_path_check(
+                app,
+                check,
+                extended_path,
+                captured_shell_env,
+                check_freshness,
+            )
+            .await,
+        );
     }
     for check in registry.command_checks {
         results.push(run_local_command_check(check, extended_path).await);
@@ -412,6 +422,7 @@ async fn run_local_path_check(
     check: &LocalPathCheck,
     extended_path: &str,
     captured_shell_env: &HashMap<String, String>,
+    check_freshness: bool,
 ) -> DoctorCheck {
     let path = resolve_binary_path(check.binary_name, extended_path).await;
     let auth_status = match (&path, &check.auth) {
@@ -430,7 +441,75 @@ async fn run_local_path_check(
         }),
         _ => None,
     };
-    local_path_check_result(check, path, auth_status)
+    let mut result = local_path_check_result(check, path.clone(), auth_status);
+    if check.meta.id == "ai-agent-antigravity" {
+        if let Some(binary_path) = path.as_deref() {
+            let installed = crate::services::agent_host::antigravity::installed_version(
+                Path::new(binary_path),
+                captured_shell_env,
+            )
+            .await;
+            let latest = if check_freshness {
+                crate::services::agent_host::antigravity::latest_release_version().await
+            } else {
+                None
+            };
+            apply_antigravity_version_info(&mut result, installed, latest);
+        }
+    }
+    result
+}
+
+fn apply_antigravity_version_info(
+    result: &mut DoctorCheck,
+    installed: Option<String>,
+    latest: Option<String>,
+) {
+    let update_available = match (&installed, &latest) {
+        (Some(cur), Some(lat)) => {
+            Some(crate::services::agent_host::antigravity::version_update_available(cur, lat))
+        }
+        _ => None,
+    };
+    let below_min = installed
+        .as_deref()
+        .is_some_and(|v| !crate::services::agent_host::antigravity::supports_usage(v.as_bytes()));
+    let actionable_update = update_available == Some(true) || below_min;
+    if below_min && result.status == CheckStatus::Pass {
+        result.status = CheckStatus::Warn;
+        if let Some(version) = installed.as_deref() {
+            result.message = format!(
+                "Antigravity CLI {version} is outdated (requires >= {}); update to enable usage and latest models",
+                crate::services::agent_host::antigravity::MIN_SUPPORTED_VERSION
+            );
+        }
+    }
+    result.installed_version = installed.clone();
+    result.latest_version = latest.clone();
+    result.update_available = if below_min {
+        Some(true)
+    } else {
+        update_available
+    };
+    result.self_updating = Some(false);
+    if actionable_update && result.fix_type.is_none() {
+        result.fix_type = Some(FixType::UpdateMain);
+        result.fix_command =
+            Some(crate::services::agent_host::antigravity::UPDATE_COMMAND.to_string());
+    }
+    if installed.is_some() || latest.is_some() {
+        result.main = Some(AgentVersionInfo {
+            install_source: None,
+            installed_version: installed,
+            latest_version: latest,
+            update_available: result.update_available,
+            self_updating: Some(false),
+            update_command: actionable_update
+                .then(|| crate::services::agent_host::antigravity::UPDATE_COMMAND.to_string()),
+            update_fix_type: actionable_update.then_some(FixType::UpdateMain),
+            bundled: Some(false),
+        });
+    }
 }
 
 /// A missing binary offers its install fix; an installed agent with a sign-in
@@ -480,6 +559,7 @@ pub(crate) async fn run_local_agent_check(
     app: &AppHandle,
     check_id: &str,
     env: &HashMap<String, String>,
+    check_freshness: bool,
 ) -> Option<doctor::DoctorCheck> {
     let check = LOCAL_PATH_CHECKS
         .iter()
@@ -489,6 +569,7 @@ pub(crate) async fn run_local_agent_check(
         check,
         env_key::get(env, "PATH").unwrap_or_default(),
         env,
+        check_freshness,
     )
     .await;
     Some(result.into())
@@ -515,6 +596,9 @@ pub(crate) fn local_agent_has_auth(check_id: &str) -> bool {
 pub(crate) fn local_agent_fix_command(check_id: &str, fix_type: &FixType) -> Option<&'static str> {
     if *fix_type == FixType::Auth {
         return local_agent_login_command(check_id);
+    }
+    if check_id == "ai-agent-antigravity" && *fix_type == FixType::UpdateMain {
+        return Some(crate::services::agent_host::antigravity::UPDATE_COMMAND);
     }
     find_local_fix(&LOCAL_DOCTOR_REGISTRY, check_id, fix_type).map(|fix| fix.command)
 }
@@ -1202,8 +1286,13 @@ async fn run_doctor_impl(
         report.checks
     };
     if doctor_internal_tooling_checks_enabled(runtime_config) {
-        let local_checks =
-            run_local_checks(app, registry, &doctor_env_vars.into_iter().collect()).await;
+        let local_checks = run_local_checks(
+            app,
+            registry,
+            &doctor_env_vars.into_iter().collect(),
+            check_freshness,
+        )
+        .await;
         checks.extend(local_checks.into_iter().map(doctor::DoctorCheck::from));
     }
     apply_managed_account_checks(app, &mut checks);
@@ -1627,7 +1716,7 @@ async fn offered_local_fix_for_check(app_handle: &AppHandle, check_id: &str) -> 
         .find(|check| check.meta.id == check_id)?;
     let env = managed_acp_tools::provider_env(app_handle).await;
     if check_id == "ai-agent-antigravity" {
-        return run_local_agent_check(app_handle, check_id, &env)
+        return run_local_agent_check(app_handle, check_id, &env, true)
             .await?
             .fix_type;
     }

@@ -489,6 +489,12 @@
     "loadingPaths": "Loading paths...",
     "noMatches": "No matches",
     "loadError": "Couldn't load paths",
+    "groups": {
+      "flock": "Flock",
+      "skills": "Skills",
+      "harness": "Harness commands",
+      "harnessNamed": "{{provider}} commands"
+    },
     "status": {
       "loadingPaths": "Loading paths",
       "referencesAvailable_one": "{{count}} reference available",
@@ -498,6 +504,10 @@
     },
     "enterKey": "Enter",
     "toInsert": "to insert"
+  },
+  "nativeCommand": {
+    "attachmentsUnsupported": "{{command}} runs directly in the harness and cannot include attachments or skills. Remove them and try again.",
+    "foreignHarness": "{{command}} belongs to {{expectedProvider}}, but this chat is on {{currentProvider}}."
   },
   "notifications": {
     "compactionComplete": "Conversation compacted. Older context was summarized.",
@@ -1062,13 +1072,57 @@
     "recommended": "Recommended",
     "reasoningEffort": "Reasoning effort",
     "reasoningEffortCurrent": "Reasoning effort: {{value}}",
-    "effort": "Effort",
-    "effortFaster": "Faster",
-    "effortSmarter": "Smarter",
-    "persistentMode": "Persistent",
-    "persistentModeEnable": "Turn on {{name}} mode",
-    "persistentModeEnableWithDescription": "Turn on {{name}} mode — {{description}}",
-    "persistentModeDisable": "Turn off {{name}} mode",
+    "reasoningEffortMenuLabel": "Reasoning effort",
+    "effortStops": {
+      "off": {
+        "label": "Off",
+        "description": "No extra reasoning"
+      },
+      "none": {
+        "label": "None",
+        "description": "Direct replies without extra reasoning"
+      },
+      "default": {
+        "label": "Default",
+        "description": "Use the model's default reasoning depth"
+      },
+      "minimal": {
+        "label": "Minimal",
+        "description": "Fastest replies with minimal thinking"
+      },
+      "low": {
+        "label": "Low",
+        "description": "Quick answers for straightforward tasks"
+      },
+      "medium": {
+        "label": "Medium",
+        "description": "Balanced speed and reasoning depth"
+      },
+      "high": {
+        "label": "High",
+        "description": "Deeper analysis for complex tasks"
+      },
+      "xhigh": {
+        "label": "Extra high",
+        "description": "Thorough reasoning for difficult problems"
+      },
+      "max": {
+        "label": "Max",
+        "description": "Maximum reasoning depth for the hardest work"
+      },
+      "ultra": {
+        "label": "Ultra",
+        "description": "Extended deep thinking past standard limits"
+      },
+      "ultracode": {
+        "label": "Ultracode",
+        "description": "Max effort with standing multi-agent workflow"
+      },
+      "persistent": {
+        "label": "Persistent",
+        "description": "Autonomous mode for long-running tasks"
+      }
+    },
     "fastMode": "Fast",
     "fastModeEnable": "Turn on {{name}} mode",
     "fastModeDisable": "Turn off {{name}} mode",
@@ -1162,6 +1216,7 @@
       "checkingAgent": "Checking on {{name}}",
       "checkingAgentLabeled": "Checking on {{name}} · {{label}}",
       "cancelling": "Cancelling a subagent",
+      "cancellingAgents": "Cancelling {{names}}",
       "cancellingLabeled": "Cancelling subagent #{{label}}",
       "cancellingAgent": "Cancelling {{name}}",
       "cancellingAgentLabeled": "Cancelling {{name}} · {{label}}",

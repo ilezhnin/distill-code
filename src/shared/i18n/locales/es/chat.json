@@ -489,6 +489,12 @@
     "loadingPaths": "Cargando rutas...",
     "noMatches": "Sin resultados",
     "loadError": "No se pudieron cargar las rutas",
+    "groups": {
+      "flock": "Flock",
+      "skills": "Habilidades",
+      "harness": "Comandos del motor",
+      "harnessNamed": "Comandos de {{provider}}"
+    },
     "status": {
       "loadingPaths": "Cargando rutas",
       "referencesAvailable_one": "{{count}} referencia disponible",
@@ -498,6 +504,10 @@
     },
     "enterKey": "Enter",
     "toInsert": "para insertar"
+  },
+  "nativeCommand": {
+    "attachmentsUnsupported": "{{command}} se ejecuta directamente en el motor y no admite archivos adjuntos ni habilidades. Quítalos e inténtalo de nuevo.",
+    "foreignHarness": "{{command}} pertenece a {{expectedProvider}}, pero este chat usa {{currentProvider}}."
   },
   "notifications": {
     "compactionComplete": "Conversacion compactada. El contexto anterior se resumio.",
@@ -1062,13 +1072,57 @@
     "recommended": "Recomendados",
     "reasoningEffort": "Esfuerzo de razonamiento",
     "reasoningEffortCurrent": "Esfuerzo de razonamiento: {{value}}",
-    "effort": "Esfuerzo",
-    "effortFaster": "Más rápido",
-    "effortSmarter": "Más inteligente",
-    "persistentMode": "Persistente",
-    "persistentModeEnable": "Activar modo {{name}}",
-    "persistentModeEnableWithDescription": "Activar modo {{name}} — {{description}}",
-    "persistentModeDisable": "Desactivar modo {{name}}",
+    "reasoningEffortMenuLabel": "Esfuerzo de razonamiento",
+    "effortStops": {
+      "off": {
+        "label": "Desactivado",
+        "description": "Sin razonamiento adicional"
+      },
+      "none": {
+        "label": "Ninguno",
+        "description": "Respuestas directas sin razonamiento adicional"
+      },
+      "default": {
+        "label": "Predeterminado",
+        "description": "Usa el nivel de razonamiento predeterminado del modelo"
+      },
+      "minimal": {
+        "label": "Mínimo",
+        "description": "Respuestas más rápidas con razonamiento mínimo"
+      },
+      "low": {
+        "label": "Bajo",
+        "description": "Respuestas rápidas para tareas sencillas"
+      },
+      "medium": {
+        "label": "Medio",
+        "description": "Equilibrio entre velocidad y profundidad"
+      },
+      "high": {
+        "label": "Alto",
+        "description": "Análisis más profundo para tareas complejas"
+      },
+      "xhigh": {
+        "label": "Extra alto",
+        "description": "Razonamiento exhaustivo para problemas difíciles"
+      },
+      "max": {
+        "label": "Máximo",
+        "description": "Máxima profundidad de razonamiento"
+      },
+      "ultra": {
+        "label": "Ultra",
+        "description": "Pensamiento profundo extendido más allá de los límites estándar"
+      },
+      "ultracode": {
+        "label": "Ultracode",
+        "description": "Máximo esfuerzo con flujo multiagente continuo"
+      },
+      "persistent": {
+        "label": "Persistente",
+        "description": "Modo autónomo para tareas de larga duración"
+      }
+    },
     "fastMode": "Rápido",
     "fastModeEnable": "Activar modo {{name}}",
     "fastModeDisable": "Desactivar modo {{name}}",
@@ -1162,6 +1216,7 @@
       "checkingAgent": "Consultando a {{name}}",
       "checkingAgentLabeled": "Consultando a {{name}} · {{label}}",
       "cancelling": "Cancelando un subagente",
+      "cancellingAgents": "Cancelando a {{names}}",
       "cancellingLabeled": "Cancelando al subagente n.º {{label}}",
       "cancellingAgent": "Cancelando a {{name}}",
       "cancellingAgentLabeled": "Cancelando a {{name}} · {{label}}",

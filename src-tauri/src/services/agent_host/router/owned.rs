@@ -266,6 +266,7 @@ impl Inner {
                 has_model_option: Self::has_model_option(&snapshot),
                 snapshot,
                 substitutions: substitutions.clone(),
+                available_commands: None,
                 last_active: std::time::Instant::now(),
             },
         )

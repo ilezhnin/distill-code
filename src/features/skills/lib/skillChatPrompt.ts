@@ -113,7 +113,7 @@ function formatProviderSkillContextLine(
     case "claude":
       return "These are Claude Code-compatible Agent Skills. Treat the loaded SKILL.md content as the active skill instructions for this request.";
     case "gemini":
-      return "These are Gemini CLI-compatible Agent Skills. Treat the loaded SKILL.md content as the active skill instructions for this request.";
+      return "These are Gemini and Antigravity-compatible Agent Skills. Treat the loaded SKILL.md content as the active skill instructions for this request.";
     case "standard":
       return "These are Agent Skills in the SKILL.md format. Treat the loaded content as the active skill instructions for this request.";
   }

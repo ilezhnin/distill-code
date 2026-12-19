@@ -20,6 +20,11 @@ import {
   type FileMentionPathEntry,
 } from "@/shared/api/system";
 import type { Persona } from "@/shared/types/agents";
+import {
+  type ResolvedNativeCommand,
+  resolveNativeCommands,
+} from "../lib/nativeSlashCommands";
+import type { NativeSlashCommand } from "../stores/nativeCommandStore";
 import type {
   FileMentionItem,
   MentionItem,
@@ -33,6 +38,8 @@ interface MentionHandlersOptions {
   skillProjectDirs?: string[] | undefined;
   fileMentionProjectDirs?: string[] | undefined;
   skillProviderId?: string | null | undefined;
+  nativeCommandProviderId?: string | null | undefined;
+  nativeCommands?: readonly NativeSlashCommand[] | undefined;
   skillsEnabled?: boolean;
   fileMentionsEnabled?: boolean;
   text: string;
@@ -380,6 +387,8 @@ export function useMentionHandlers({
   skillProjectDirs,
   fileMentionProjectDirs,
   skillProviderId,
+  nativeCommandProviderId,
+  nativeCommands,
   skillsEnabled = true,
   fileMentionsEnabled = true,
   text,
@@ -535,6 +544,26 @@ export function useMentionHandlers({
     normalizedFileMentionRoots,
   ]);
 
+  const skillNameSet = useMemo(
+    () =>
+      new Set(
+        skillMentionItems
+          .map((skill) => skill.name.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    [skillMentionItems],
+  );
+
+  const resolvedNativeCommands = useMemo(
+    () =>
+      resolveNativeCommands(
+        nativeCommands ?? [],
+        nativeCommandProviderId ?? skillProviderId,
+        skillNameSet,
+      ),
+    [nativeCommands, nativeCommandProviderId, skillProviderId, skillNameSet],
+  );
+
   const {
     mentionOpen,
     mentionTrigger,
@@ -544,6 +573,7 @@ export function useMentionHandlers({
     mentionSelectedIndex,
     filteredPersonas,
     filteredCommands,
+    filteredNativeCommands,
     filteredSkills,
     filteredFiles,
     detectMention,
@@ -561,6 +591,7 @@ export function useMentionHandlers({
     fileMentionItems,
     defaultAtMentionCategory,
     text,
+    resolvedNativeCommands,
   );
 
   const pathMentionQuery = mentionQuery.trim();
@@ -822,10 +853,19 @@ export function useMentionHandlers({
     [insertSlashName, onSkillMentionSelect],
   );
 
+  const handleNativeCommandSelect = useCallback(
+    (command: ResolvedNativeCommand) => {
+      insertSlashName(command.insertName);
+    },
+    [insertSlashName],
+  );
+
   const handleMentionConfirm = useCallback(
     (item: MentionItem, options?: { completeDirectories?: boolean }) => {
       if (item.type === "command") {
         insertSlashName(item.name);
+      } else if (item.type === "native") {
+        handleNativeCommandSelect(item.command);
       } else if (item.type === "persona") {
         handlePersonaMentionSelect(item.persona);
       } else if (item.type === "skill") {
@@ -841,6 +881,7 @@ export function useMentionHandlers({
     },
     [
       insertSlashName,
+      handleNativeCommandSelect,
       handlePersonaMentionSelect,
       handleSkillMentionSelect,
       handleFileMentionComplete,
@@ -850,8 +891,10 @@ export function useMentionHandlers({
 
   return {
     handleCommandSelect: insertSlashName,
+    handleNativeCommandSelect,
     fileMentionItems,
     skillMentionItems,
+    skillNameSet,
     mentionOpen,
     mentionTrigger,
     atMentionCategory,
@@ -860,6 +903,7 @@ export function useMentionHandlers({
     mentionSelectedIndex,
     filteredPersonas,
     filteredCommands,
+    filteredNativeCommands,
     filteredSkills,
     filteredFiles,
     fileMentionsLoading,

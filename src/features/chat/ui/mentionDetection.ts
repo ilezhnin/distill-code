@@ -10,6 +10,7 @@ import {
   automationCommandNames,
   type CommandName,
 } from "@/features/chat-automation/commands";
+import type { ResolvedNativeCommand } from "../lib/nativeSlashCommands";
 
 const MAX_TEXT_MENTION_QUERY_LENGTH = 50;
 const MAX_PATH_MENTION_QUERY_LENGTH = 256;
@@ -65,6 +66,7 @@ type IndexedSkillMention = {
 
 export type MentionItem =
   | { type: "command"; name: CommandName }
+  | { type: "native"; command: ResolvedNativeCommand }
   | { type: "persona"; persona: Persona }
   | { type: "skill"; skill: SkillMentionItem }
   | { type: "file"; file: FileMentionItem };
@@ -418,12 +420,45 @@ function rankSkillMentions(
   return rankedSkills;
 }
 
+function rankNativeCommands(
+  commands: readonly ResolvedNativeCommand[],
+  query: string,
+): ResolvedNativeCommand[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...commands];
+  const exactOrPrefix: ResolvedNativeCommand[] = [];
+  const substring: ResolvedNativeCommand[] = [];
+  const descriptionOrFuzzy: ResolvedNativeCommand[] = [];
+  for (const command of commands) {
+    const insertLower = command.insertName.toLowerCase();
+    const nameLower = command.name.toLowerCase();
+    if (
+      insertLower === q ||
+      nameLower === q ||
+      insertLower.startsWith(q) ||
+      nameLower.startsWith(q)
+    ) {
+      exactOrPrefix.push(command);
+    } else if (insertLower.includes(q) || nameLower.includes(q)) {
+      substring.push(command);
+    } else if (
+      command.description.toLowerCase().includes(q) ||
+      fuzzyMatch(q, insertLower) ||
+      fuzzyMatch(q, nameLower)
+    ) {
+      descriptionOrFuzzy.push(command);
+    }
+  }
+  return [...exactOrPrefix, ...substring, ...descriptionOrFuzzy];
+}
+
 export function useMentionDetection(
   personas: Persona[] = [],
   skills: SkillMentionItem[] = [],
   files: FileMentionItem[] = [],
   defaultAtMentionCategory: AtMentionDefaultCategory = "agents",
   currentText?: string,
+  nativeCommands: readonly ResolvedNativeCommand[] = [],
 ) {
   const [mentionState, setMentionState] = useState<{
     isOpen: boolean;
@@ -541,17 +576,37 @@ export function useMentionDetection(
         : [],
     [mentionState, currentText],
   );
+  const filteredNativeCommands = useMemo(
+    () =>
+      mentionState.isOpen &&
+      mentionState.trigger === "/" &&
+      mentionState.category === "skills" &&
+      isPromptStart(currentText ?? "", mentionState.startIndex)
+        ? rankNativeCommands(nativeCommands, mentionState.query)
+        : [],
+    [mentionState, currentText, nativeCommands],
+  );
   const totalCount =
     filteredFiles.length +
     filteredPersonas.length +
     filteredSkills.length +
-    filteredCommands.length;
+    filteredCommands.length +
+    filteredNativeCommands.length;
   const filteredItemKeys = useMemo(
     () => [
       ...filteredCommands.map((name) => `command:${name}`),
       ...mentionItemKeys(filteredFiles, filteredPersonas, filteredSkills),
+      ...filteredNativeCommands.map(
+        (command) => `native:${command.providerId}:${command.insertName}`,
+      ),
     ],
-    [filteredFiles, filteredPersonas, filteredSkills, filteredCommands],
+    [
+      filteredFiles,
+      filteredPersonas,
+      filteredSkills,
+      filteredCommands,
+      filteredNativeCommands,
+    ],
   );
   const previousItemKeysRef = useRef<string[]>(filteredItemKeys);
 
@@ -612,12 +667,20 @@ export function useMentionDetection(
       dismissedMentionRef.current = null;
 
       if (lastSlash > lastAt) {
+        const lowerQuery = query.toLowerCase();
+        const matchesNativeCommand =
+          isPromptStart(beforeCursor, lastSlash) &&
+          nativeCommands.some(
+            (command) =>
+              command.insertName.toLowerCase().startsWith(lowerQuery) ||
+              command.name.toLowerCase().startsWith(lowerQuery),
+          );
         if (
           (!isPromptStart(beforeCursor, lastSlash) && query.length === 0) ||
           query.includes(" ") ||
           isPathShapedSlashMentionQuery(query) ||
           query.length > MAX_TEXT_MENTION_QUERY_LENGTH ||
-          isReservedSlashCommand(query)
+          (isReservedSlashCommand(query) && !matchesNativeCommand)
         ) {
           if (mentionState.isOpen) closeMentionState(setMentionState);
           return;
@@ -664,7 +727,7 @@ export function useMentionDetection(
           prev.query !== query || prev.trigger !== "@" ? 0 : prev.selectedIndex,
       }));
     },
-    [defaultAtMentionCategory, mentionState.isOpen],
+    [defaultAtMentionCategory, mentionState.isOpen, nativeCommands],
   );
 
   const closeMention = useCallback(() => {
@@ -798,9 +861,14 @@ export function useMentionDetection(
     if (skillIdx < filteredSkills.length) {
       return { type: "skill", skill: filteredSkills[skillIdx] };
     }
+    const nativeIdx = skillIdx - filteredSkills.length;
+    if (nativeIdx < filteredNativeCommands.length) {
+      return { type: "native", command: filteredNativeCommands[nativeIdx] };
+    }
     return null;
   }, [
     filteredCommands,
+    filteredNativeCommands,
     mentionState.isOpen,
     mentionState.selectedIndex,
     totalCount,
@@ -811,6 +879,7 @@ export function useMentionDetection(
 
   return {
     filteredCommands,
+    filteredNativeCommands,
     mentionOpen: mentionState.isOpen,
     mentionTrigger: mentionState.trigger,
     atMentionCategory: mentionState.category,

@@ -49,6 +49,16 @@ can be set with `KIMI_SHELL_PATH`.
 
 Reference: https://www.kimi.com/code/docs/en/kimi-code-cli/guides/getting-started
 
+## Google Antigravity
+
+Google Antigravity (`antigravity-acp`) connects Flock to the official `agy` CLI over ACP and discovers live Google models dynamically from the installed CLI: **Gemini Neon**, **Gemini Carbon**, **Gemini Helium**, **Gemini Hydrogen**, **Orchestrator (Neon)**, and **Orchestrator (Carbon)** (along with any partner models the account exposes). Standard Gemini models offer selectable reasoning effort (`low`, `medium`, `high`, `xhigh`); Orchestrator models run with fixed harness-managed orchestration and expose no effort selector.
+
+In Settings > AI providers or Doctor, Flock checks the installed `agy` version against the official release manifest and provides an update fix (`agy update`) when a newer release is available.
+
+Antigravity sessions expose native CLI slash commands in the composer's `/` menu under the **Google Antigravity** group: `/swarm`, `/boost`, `/teamwork`, `/run-workflow`, `/plan`, `/grill-me`, `/browser`, `/learn`, `/compact`, `/schedule`, `/usage`, and `/antigravity:goal` (namespaced because bare `/goal`, `/loop`, and `/cron` always belong to Flock). Submit native commands as standalone messages without attachments or skill chips.
+
+Any agent or session can delegate a task to Google Antigravity (including Gemini Helium or an Orchestrator) with `flockctl session create --harness-id antigravity-acp --model-id <model-id> --prompt "<task>"`.
+
 ## Connection troubleshooting
 
 A provider connects a session's chosen model to Flock. After credentials are

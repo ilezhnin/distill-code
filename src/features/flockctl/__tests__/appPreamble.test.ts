@@ -124,6 +124,21 @@ describe("formatFlockctlPreamble", () => {
       "--session-token",
     );
   });
+
+  it("includes concise Antigravity native-command guidance only for antigravity-acp sessions", () => {
+    const agy = formatFlockctlPreamble(
+      SESSION_ID,
+      true,
+      undefined,
+      "antigravity-acp",
+    );
+    expect(agy).toContain("Google Antigravity native tools and slash commands");
+    expect(agy).toContain("/swarm");
+    expect(agy).toContain("/antigravity:goal");
+    expect(
+      formatFlockctlPreamble(SESSION_ID, true, undefined, "claude-acp"),
+    ).not.toContain("Google Antigravity native tools");
+  });
 });
 
 describe("FLOCKCTL_PREAMBLE content", () => {

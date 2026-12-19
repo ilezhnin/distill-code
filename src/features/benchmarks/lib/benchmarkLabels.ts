@@ -262,7 +262,7 @@ const VENDORS: [RegExp, string][] = [
   [/codex|openai|chatgpt/, "OpenAI"],
   [/grok|xai/, "xAI"],
   [/kimi|moonshot/, "Moonshot AI"],
-  [/gemini|google/, "Google"],
+  [/gemini|google|antigravity/, "Google"],
   [/copilot/, "GitHub"],
   [/cursor/, "Cursor"],
   [/amp/, "Sourcegraph"],

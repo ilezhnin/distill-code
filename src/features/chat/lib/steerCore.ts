@@ -51,7 +51,10 @@ export async function steerPromptInSession(
     sendOptions?.acpPromptMetadata?.flockLoopId
   )
     return false;
-  if (automationCommand(text, sendOptions?.commandOrigin)) {
+  if (
+    automationCommand(text, sendOptions?.commandOrigin) ||
+    sendOptions?.nativeCommand
+  ) {
     if (!options.queueIfUnavailable) return false;
     const accepted = useChatStore
       .getState()

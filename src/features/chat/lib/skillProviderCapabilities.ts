@@ -15,7 +15,8 @@ export function getSkillProviderCapabilities(
     ? "codex"
     : normalizedProviderId.includes("claude")
       ? "claude"
-      : normalizedProviderId.includes("gemini")
+      : normalizedProviderId.includes("gemini") ||
+          normalizedProviderId.includes("antigravity")
         ? "gemini"
         : "standard";
 

@@ -29,6 +29,10 @@ import {
 } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
+  parseAvailableCommands,
+  useNativeCommandStore,
+} from "@/features/chat/stores/nativeCommandStore";
+import {
   bufferReplayTokenState,
   clearReplayBuffer,
   ensureReplayBuffer,
@@ -1208,6 +1212,7 @@ async function handleReplay(
     case "session_info_update":
     case "config_option_update":
     case "usage_update":
+    case "available_commands_update":
       handleShared(sessionId, update, true);
       break;
 
@@ -1493,6 +1498,10 @@ async function handleLive(
       handleShared(sessionId, update, false);
       break;
 
+    case "available_commands_update":
+      handleShared(sessionId, update, false);
+      break;
+
     default:
       break;
   }
@@ -1628,6 +1637,16 @@ function handleShared(
       applyChatSessionConfigOptionsSnapshot(sessionId, update, {
         origin: "notification",
       });
+      break;
+    }
+
+    case "available_commands_update": {
+      const parsed = parseAvailableCommands(
+        (update as { availableCommands?: unknown }).availableCommands,
+      );
+      if (parsed) {
+        useNativeCommandStore.getState().setSessionCommands(sessionId, parsed);
+      }
       break;
     }
 
@@ -1923,6 +1942,7 @@ export function clearMessageTracking(): void {
   clearReplayAssistantTracking();
   clearSkillReplayChips();
   clearWorkspaceToolCallObservations();
+  useNativeCommandStore.setState({ bySession: {} });
 }
 
 /**
@@ -1940,6 +1960,7 @@ export function forgetSessionMessageTracking(sessionId: string): void {
   clearReplayAssistantTracking(sessionId);
   releaseStreamingSession(sessionId);
   clearWorkspaceToolCallObservations(sessionId);
+  useNativeCommandStore.getState().clearSessionCommands(sessionId);
 }
 
 onChatSessionReleased(forgetSessionMessageTracking);

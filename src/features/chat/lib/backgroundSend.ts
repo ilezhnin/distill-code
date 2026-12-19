@@ -140,6 +140,7 @@ export async function sendPromptInBackground(
     userMessageMetadata: sendOptions.userMessageMetadata,
     acpPromptMetadata: sendOptions.acpPromptMetadata,
     commandOrigin: sendOptions.commandOrigin,
+    nativeCommand: sendOptions.nativeCommand,
     executorRequestKey: sendOptions.executorRequestKey,
     // Compose only caller-provided target-session context, the requested
     // persona and the operator protocols (scoped to the target session) —

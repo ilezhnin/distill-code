@@ -122,6 +122,8 @@ export interface SendCoreOptions {
   acpPromptMetadata?: Record<string, unknown>;
   /** The operator's origin that lets /goal and /loop run; see ChatSendOptions. */
   commandOrigin?: AutomationCommandOrigin;
+  /** Harness-native ACP slash command resolved at composer submit time. */
+  nativeCommand?: { name: string; providerId: string };
   /** Pending-assistant provider; defaults to the active agent's provider. */
   providerId?: string;
   /**
@@ -261,7 +263,11 @@ export async function dispatchPrompt(
   text: string,
   opts: SendCoreOptions,
 ): Promise<void> {
-  const command = automationCommand(text, opts.commandOrigin);
+  // Explicitly namespaced harness-native commands (e.g. `/antigravity:goal`,
+  // rewritten on the wire to `/goal`) bypass Flock's local automation parser.
+  const command = opts.nativeCommand
+    ? null
+    : automationCommand(text, opts.commandOrigin);
   if (command) {
     throwIfAborted(opts.signal);
     const handle = await loadAutomationHandler(command.name);
@@ -485,20 +491,12 @@ export async function dispatchPrompt(
       background ? publicText : publicText.trim(),
       attachments,
     );
-    // Armed Ultracode sessions opt every turn in through the SDK's per-turn
-    // keyword trigger; the transcript keeps the user's own text (displayText
-    // precedent) while the wire prompt carries the opt-in.
-    const sessionAtSend = useChatSessionStore.getState().getSession(sessionId);
-    const promptWithUltracode =
-      sessionAtSend?.ultracodeArmed &&
-      supportsUltracode(
-        sessionAtSend.executionTarget?.harnessId,
-        sessionAtSend.reasoningEffort,
-      )
-        ? appendUltracodeKeyword(promptWithPaths)
-        : promptWithPaths;
-    const acpPrompt =
-      promptWithUltracode || (images?.length ? " " : promptWithUltracode);
+    const nativeCommandCandidate =
+      opts.nativeCommand &&
+      opts.commandOrigin === "composer" &&
+      !opts.userMessageMetadata?.distillSenderLabel
+        ? opts.nativeCommand
+        : undefined;
     // Wave sends already carry the shared decision prepared by their owner.
     // Ordinary accepted chat tasks use this same native boundary here.
     if (!acpPromptMetadata?.executorSelection) {
@@ -522,7 +520,7 @@ export async function dispatchPrompt(
           opts.executorRequestKey ??
           `chat:${sessionId}:message:${userMessageId}`,
         prompt:
-          acpPrompt.trim() ||
+          promptWithPaths.trim() ||
           (images?.length ? "Image attachments" : (assistantPrompt ?? "")),
         systemPrompt: effectiveSystemPrompt,
         assistantPrompt,
@@ -534,6 +532,57 @@ export async function dispatchPrompt(
       });
       throwIfAborted(signal);
     }
+    // Re-read the session after executor preparation so native-command tagging
+    // and Ultracode opt-in match the harness the turn actually runs on.
+    const sessionAtSend = useChatSessionStore.getState().getSession(sessionId);
+    const activeHarnessId = (
+      sessionAtSend?.executionTarget?.harnessId ??
+      providerId ??
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    const expectedSlashPrefix = nativeCommandCandidate
+      ? `/${nativeCommandCandidate.name.trim().toLowerCase()}`
+      : "";
+    const trimmedWireText = promptWithPaths.trimStart().toLowerCase();
+    const matchesExpectedSlash =
+      expectedSlashPrefix.length > 1 &&
+      (trimmedWireText === expectedSlashPrefix ||
+        (trimmedWireText.startsWith(expectedSlashPrefix) &&
+          /\s/.test(trimmedWireText[expectedSlashPrefix.length] ?? "")));
+    const activeNativeCommand =
+      nativeCommandCandidate &&
+      !images?.length &&
+      matchesExpectedSlash &&
+      activeHarnessId === nativeCommandCandidate.providerId.trim().toLowerCase()
+        ? { name: nativeCommandCandidate.name }
+        : undefined;
+    // If a queued native command (such as `/antigravity:goal ...`) lost its
+    // native target because the chat moved to another harness before dispatch,
+    // send the operator's original text (`displayText`) as ordinary prose
+    // rather than the stripped wire command (`/goal ...`).
+    const effectiveWireBase =
+      opts.nativeCommand && !activeNativeCommand && displayText
+        ? appendAttachmentPaths(
+            background ? displayText : displayText.trim(),
+            attachments,
+          )
+        : promptWithPaths;
+    // Armed Ultracode sessions opt every ordinary turn in through the SDK's
+    // per-turn keyword trigger; the transcript keeps the user's own text
+    // (displayText precedent) while the wire prompt carries the opt-in.
+    const promptWithUltracode =
+      !activeNativeCommand &&
+      sessionAtSend?.ultracodeArmed &&
+      supportsUltracode(
+        sessionAtSend.executionTarget?.harnessId,
+        sessionAtSend.reasoningEffort,
+      )
+        ? appendUltracodeKeyword(effectiveWireBase)
+        : effectiveWireBase;
+    const acpPrompt =
+      promptWithUltracode || (images?.length ? " " : promptWithUltracode);
     const tAcp = performance.now();
     if (!background) {
       perfLog(
@@ -543,12 +592,16 @@ export async function dispatchPrompt(
     const promptPromise = acpSendMessage(sessionId, acpPrompt, {
       systemPrompt: effectiveSystemPrompt,
       ...(assistantPrompt ? { assistantPrompt } : {}),
+      ...(activeNativeCommand ? { nativeCommand: activeNativeCommand } : {}),
       personaId: persona?.id,
       personaName: persona?.name,
       promptMeta: {
         ...acpPromptMetadata,
         ...(preparedExecutor
           ? { executorSelection: preparedExecutor.metadata }
+          : {}),
+        ...(activeNativeCommand
+          ? { flockNativeCommand: activeNativeCommand }
           : {}),
         messageId: userMessageId,
       },

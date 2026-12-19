@@ -424,6 +424,7 @@ async fn find_check_with_options(
         app,
         &target,
         &managed_acp_tools::provider_env(app).await,
+        check_freshness,
     )
     .await
     .ok_or_else(|| format!("Unknown agent provider '{provider_id}'"))

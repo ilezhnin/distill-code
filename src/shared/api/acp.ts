@@ -67,6 +67,13 @@ export interface AcpSendMessageOptions {
   /** Image attachments as [base64Data, mimeType] pairs. */
   images?: [string, string][];
   /** Fires after ACP setup/client acquisition, immediately before transport. */
+  /**
+   * Native harness slash command (e.g. `/swarm`, `/plan`, `/usage` on
+   * Antigravity). Sent as a single pure text block without prepending the
+   * assistant handoff preamble so bridges that parse a leading `/` execute it;
+   * persona/app handoff remains owed for the next ordinary turn.
+   */
+  nativeCommand?: { name: string };
   onPromptDispatching?: () => void;
   onPromptSettled?: (stopReason: string) => void;
   /** Fires after ACP setup completes and the external prompt invocation starts. */
@@ -166,56 +173,63 @@ async function acpSendMessageNow(
     personaName,
     promptMeta,
     images,
+    nativeCommand,
     onPromptDispatching,
     onPromptDispatched,
   } = options;
   const sid = logSessionId(sessionId);
   const tStart = performance.now();
 
-  // ACP agents expose no system-prompt channel, so the persona and the app
-  // context are handed off in-band on the first prompt under that agent.
-  // See acpPersonaHandoff.
-  const [flockctlPreamble, styleGuidelines] = await Promise.all([
-    getFlockctlPreamble(sessionId, personaId),
-    sessionStyleGuidelinesPrompt(sessionId),
-  ]);
-  const appPreamble = [
-    INTERACTION_NORMS_PREAMBLE,
-    styleGuidelines,
-    flockctlPreamble,
-  ]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .join("\n\n");
-  const personaHandoffClaim: PersonaHandoffClaim | null = preparePersonaHandoff(
-    sessionId,
-    providerId,
-    systemPrompt,
-    appPreamble,
-  );
-
-  // Merge the persona handoff (when present) with any skill/builder assistant
-  // prompt into a single assistant-audience block, persona first.
-  const assistantPromptParts = [
-    personaHandoffClaim?.preamble,
-    assistantPrompt?.trim(),
-  ].filter((part): part is string => Boolean(part?.trim()));
-  const mergedAssistantPrompt =
-    assistantPromptParts.length > 0
-      ? assistantPromptParts.join("\n\n")
-      : undefined;
-
+  let personaHandoffClaim: PersonaHandoffClaim | null = null;
   const content: ContentBlock[] = [];
-  if (mergedAssistantPrompt) {
-    content.push({
-      type: "text",
-      text: mergedAssistantPrompt,
-      annotations: { audience: ["assistant"] },
-    });
-  }
-  content.push({ type: "text", text: prompt });
-  if (images) {
-    for (const [data, mimeType] of images) {
-      content.push({ type: "image", data, mimeType } as ContentBlock);
+
+  if (nativeCommand) {
+    content.push({ type: "text", text: prompt });
+  } else {
+    // ACP agents expose no system-prompt channel, so the persona and the app
+    // context are handed off in-band on the first prompt under that agent.
+    // See acpPersonaHandoff.
+    const [flockctlPreamble, styleGuidelines] = await Promise.all([
+      getFlockctlPreamble(sessionId, personaId, providerId),
+      sessionStyleGuidelinesPrompt(sessionId),
+    ]);
+    const appPreamble = [
+      INTERACTION_NORMS_PREAMBLE,
+      styleGuidelines,
+      flockctlPreamble,
+    ]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join("\n\n");
+    personaHandoffClaim = preparePersonaHandoff(
+      sessionId,
+      providerId,
+      systemPrompt,
+      appPreamble,
+    );
+
+    // Merge the persona handoff (when present) with any skill/builder assistant
+    // prompt into a single assistant-audience block, persona first.
+    const assistantPromptParts = [
+      personaHandoffClaim?.preamble,
+      assistantPrompt?.trim(),
+    ].filter((part): part is string => Boolean(part?.trim()));
+    const mergedAssistantPrompt =
+      assistantPromptParts.length > 0
+        ? assistantPromptParts.join("\n\n")
+        : undefined;
+
+    if (mergedAssistantPrompt) {
+      content.push({
+        type: "text",
+        text: mergedAssistantPrompt,
+        annotations: { audience: ["assistant"] },
+      });
+    }
+    content.push({ type: "text", text: prompt });
+    if (images) {
+      for (const [data, mimeType] of images) {
+        content.push({ type: "image", data, mimeType } as ContentBlock);
+      }
     }
   }
 

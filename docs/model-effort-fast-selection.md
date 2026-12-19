@@ -318,7 +318,8 @@ session tokens when `GROK_CLI_CHAT_PROXY_BASE_URL` is closed.
   `fast-mode` directly, keep the legacy `model_config` on/off fallback while
   excluding `ultracode`, and never match `ultrafast-mode`.
 - **Codex ACP 2.14.0 adds `persistent` effort on GPT-6.3 Astra** (ranked
-  above `ultra` in `effortOrder.ts` and accented in
+  above `ultra` in `effortOrder.ts`, surfaced as the final top-tier stop on the
+  reasoning effort dropdown matching Anthropic's `ultracode`, and accented in
   `effectiveReasoningEffort.ts`) and bundles `@agentclientprotocol/sdk`
   2.14.0, so `bridge.rs` applies the 32 MiB `ndJsonStream` message limit to
   both `claude-acp` and `codex-acp`. Because `persistent` injects

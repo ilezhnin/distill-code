@@ -9,6 +9,7 @@ import { AvatarVisual } from "@/shared/ui/avatar-visual";
 import { PopoverContent } from "@/shared/ui/popover";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import type { Persona } from "@/shared/types/agents";
+import type { ResolvedNativeCommand } from "../lib/nativeSlashCommands";
 import type {
   AtMentionCategory,
   FileMentionItem,
@@ -25,6 +26,9 @@ export type {
 interface MentionAutocompleteProps {
   filteredCommands?: CommandName[];
   onSelectCommand?: (name: CommandName) => void;
+  filteredNativeCommands?: ResolvedNativeCommand[];
+  onSelectNativeCommand?: (command: ResolvedNativeCommand) => void;
+  nativeCommandProviderLabel?: string;
   /** Pre-filtered personas from the hook. */
   filteredPersonas: Persona[];
   /** Pre-filtered skills from the hook. */
@@ -49,6 +53,9 @@ export function MentionAutocomplete({
   filteredSkills = [],
   filteredCommands = [],
   onSelectCommand,
+  filteredNativeCommands = [],
+  onSelectNativeCommand,
+  nativeCommandProviderLabel,
   filteredFiles = [],
   isOpen,
   onSelectPersona,
@@ -83,6 +90,9 @@ export function MentionAutocomplete({
       for (const skill of filteredSkills) {
         result.push({ type: "skill" as const, skill });
       }
+      for (const command of filteredNativeCommands) {
+        result.push({ type: "native" as const, command });
+      }
       return result;
     }
     if (atCategory === "files") {
@@ -101,11 +111,13 @@ export function MentionAutocomplete({
     filteredSkills,
     filteredFiles,
     filteredCommands,
+    filteredNativeCommands,
   ]);
 
   const handleSelect = useCallback(
     (item: MentionItem) => {
       if (item.type === "command") onSelectCommand?.(item.name);
+      else if (item.type === "native") onSelectNativeCommand?.(item.command);
       else if (item.type === "persona") {
         onSelectPersona(item.persona);
       } else if (item.type === "skill") {
@@ -114,7 +126,13 @@ export function MentionAutocomplete({
         onSelectFile?.(item.file);
       }
     },
-    [onSelectCommand, onSelectPersona, onSelectSkill, onSelectFile],
+    [
+      onSelectCommand,
+      onSelectNativeCommand,
+      onSelectPersona,
+      onSelectSkill,
+      onSelectFile,
+    ],
   );
 
   if (!isOpen) return null;
@@ -123,8 +141,12 @@ export function MentionAutocomplete({
   const visibleFiles = showFileStates ? filteredFiles : [];
   const visiblePersonas = atCategory === "agents" ? filteredPersonas : [];
   const slashItems = items.filter(
-    (item) => item.type === "skill" || item.type === "command",
+    (item) =>
+      item.type === "skill" ||
+      item.type === "command" ||
+      item.type === "native",
   );
+  const showSlashGroupHeaders = filteredNativeCommands.length > 0;
   const hasResults = items.length > 0;
   const showEmpty =
     (!showFileStates || (!pathsLoading && !pathsError)) && !hasResults;
@@ -294,55 +316,159 @@ export function MentionAutocomplete({
             );
           })}
 
-          {slashItems.map((item, i) => {
-            const globalIndex = i;
-            return (
-              <button
-                key={
-                  item.type === "command"
-                    ? `command:${item.name}`
-                    : item.skill.id
-                }
-                ref={(el) => {
-                  if (el) itemRefs.current.set(globalIndex, el);
-                  else itemRefs.current.delete(globalIndex);
-                }}
-                type="button"
-                role="option"
-                id={`${listboxId}-option-${globalIndex}`}
-                tabIndex={-1}
-                aria-selected={globalIndex === selectedIndex}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors",
-                  globalIndex === selectedIndex
-                    ? "bg-accent text-foreground"
-                    : "text-foreground hover:bg-accent",
-                )}
-                onClick={() => handleSelect(item)}
-                onMouseEnter={() => setInternalIndex(globalIndex)}
-              >
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center">
-                  {item.type === "command" ? (
-                    <Terminal className="size-4 shrink-0" />
-                  ) : (
-                    <IconBook className="size-4 shrink-0" />
-                  )}
-                </div>
-                <div className="flex min-w-0 flex-col">
-                  <span className="text-sm font-normal">
-                    {item.type === "command"
-                      ? `/${item.name}`
-                      : item.skill.name}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {item.type === "command"
-                      ? t(`automation.hint.${item.name}`)
-                      : item.skill.description || item.skill.sourceLabel}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
+          {showSlashGroupHeaders
+            ? (["command", "skill", "native"] as const).map((groupType) => {
+                const groupEntries = slashItems
+                  .map((item, globalIndex) => ({ item, globalIndex }))
+                  .filter(({ item }) => item.type === groupType);
+                if (groupEntries.length === 0) return null;
+                const groupHeaderId = `${listboxId}-group-${groupType}`;
+                const groupLabel =
+                  groupType === "command"
+                    ? t("mention.groups.flock")
+                    : groupType === "skill"
+                      ? t("mention.groups.skills")
+                      : nativeCommandProviderLabel
+                        ? t("mention.groups.harnessNamed", {
+                            provider: nativeCommandProviderLabel,
+                          })
+                        : t("mention.groups.harness");
+                const isFirstGroup = groupEntries[0].globalIndex === 0;
+                return (
+                  // biome-ignore lint/a11y/useSemanticElements: WAI-ARIA listbox group container (fieldset is invalid inside role="listbox")
+                  <div
+                    key={groupType}
+                    role="group"
+                    aria-labelledby={groupHeaderId}
+                  >
+                    <div
+                      id={groupHeaderId}
+                      role="presentation"
+                      className={cn(
+                        "px-2 pb-1 text-[11px] font-medium text-muted-foreground",
+                        isFirstGroup ? "pt-0.5" : "pt-2",
+                      )}
+                    >
+                      {groupLabel}
+                    </div>
+                    {groupEntries.map(({ item, globalIndex }) => (
+                      <button
+                        key={
+                          item.type === "command"
+                            ? `command:${item.name}`
+                            : item.type === "native"
+                              ? `native:${item.command.providerId}:${item.command.insertName}`
+                              : item.skill.id
+                        }
+                        ref={(el) => {
+                          if (el) itemRefs.current.set(globalIndex, el);
+                          else itemRefs.current.delete(globalIndex);
+                        }}
+                        type="button"
+                        role="option"
+                        id={`${listboxId}-option-${globalIndex}`}
+                        tabIndex={-1}
+                        aria-selected={globalIndex === selectedIndex}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors",
+                          globalIndex === selectedIndex
+                            ? "bg-accent text-foreground"
+                            : "text-foreground hover:bg-accent",
+                        )}
+                        onClick={() => handleSelect(item)}
+                        onMouseEnter={() => setInternalIndex(globalIndex)}
+                      >
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center">
+                          {item.type === "command" || item.type === "native" ? (
+                            <Terminal className="size-4 shrink-0" />
+                          ) : (
+                            <IconBook className="size-4 shrink-0" />
+                          )}
+                        </div>
+                        <div className="flex min-w-0 flex-col">
+                          <span className="flex items-baseline gap-1.5 truncate text-sm font-normal">
+                            <span>
+                              {item.type === "command"
+                                ? `/${item.name}`
+                                : item.type === "native"
+                                  ? `/${item.command.insertName}`
+                                  : item.skill.name}
+                            </span>
+                            {item.type === "native" && item.command.hint ? (
+                              <span className="truncate text-xs text-muted-foreground/75">
+                                {item.command.hint}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {item.type === "command"
+                              ? t(`automation.hint.${item.name}`)
+                              : item.type === "native"
+                                ? item.command.description
+                                : item.skill.description ||
+                                  item.skill.sourceLabel}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })
+            : slashItems.map((item, i) => {
+                const globalIndex = i;
+                return (
+                  <button
+                    key={
+                      item.type === "command"
+                        ? `command:${item.name}`
+                        : item.type === "native"
+                          ? `native:${item.command.providerId}:${item.command.insertName}`
+                          : item.skill.id
+                    }
+                    ref={(el) => {
+                      if (el) itemRefs.current.set(globalIndex, el);
+                      else itemRefs.current.delete(globalIndex);
+                    }}
+                    type="button"
+                    role="option"
+                    id={`${listboxId}-option-${globalIndex}`}
+                    tabIndex={-1}
+                    aria-selected={globalIndex === selectedIndex}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors",
+                      globalIndex === selectedIndex
+                        ? "bg-accent text-foreground"
+                        : "text-foreground hover:bg-accent",
+                    )}
+                    onClick={() => handleSelect(item)}
+                    onMouseEnter={() => setInternalIndex(globalIndex)}
+                  >
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center">
+                      {item.type === "command" || item.type === "native" ? (
+                        <Terminal className="size-4 shrink-0" />
+                      ) : (
+                        <IconBook className="size-4 shrink-0" />
+                      )}
+                    </div>
+                    <div className="flex min-w-0 flex-col">
+                      <span className="text-sm font-normal">
+                        {item.type === "command"
+                          ? `/${item.name}`
+                          : item.type === "native"
+                            ? `/${item.command.insertName}`
+                            : item.skill.name}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {item.type === "command"
+                          ? t(`automation.hint.${item.name}`)
+                          : item.type === "native"
+                            ? item.command.description
+                            : item.skill.description || item.skill.sourceLabel}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
         </div>
         {showFileStates && pathsLoading && (
           <div

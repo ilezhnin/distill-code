@@ -1,4 +1,7 @@
-import type { ChatSessionReasoningEffortConfig } from "../stores/chatSessionStore";
+import type {
+  ChatSessionReasoningEffortConfig,
+  ChatSessionReasoningEffortOption,
+} from "../stores/chatSessionStore";
 
 export interface EffectiveReasoningEffortInput {
   /** The harness owning this config; option ids are not provider identities. */
@@ -15,101 +18,56 @@ export interface EffectiveReasoningEffortInput {
   };
 }
 
-export interface EffectivePersistentMode {
-  /** The harness's own option value (`"persistent"`). */
-  id: string;
-  /** Display name reported by the harness (`"Persistent"`). */
-  name: string;
-  /** Harness description (`"Keep working on long-running tasks"`), when stated. */
-  description?: string;
-  /** True while the session or draft is running in Persistent mode. */
-  enabled: boolean;
-}
-
 export interface EffectiveReasoningEffort {
-  /** Selectable config powering the reasoning-effort stop track. */
+  /** Selectable config powering the reasoning-effort switcher. */
   config: ChatSessionReasoningEffortConfig | undefined;
-  /**
-   * Separate Persistent-mode toggle when the harness offers `persistent` on its
-   * `thought_level` option (Codex GPT-6.3 Astra+). Codex transmits Persistent
-   * mode through `reasoning_effort = "persistent"` because standard reasoning
-   * effort and Persistent mode are mutually exclusive on the wire, while the
-   * Codex App surfaces Persistent as an infinity (`∞`) toggle beside the
-   * reasoning slider rather than a stop on `Faster <-> Smarter`.
-   */
-  persistent?: EffectivePersistentMode;
-  /** Applies an effort or Persistent selection over the session config channel. */
+  /** Applies an effort selection over the session config channel. */
   onSelect: (value: string) => void;
 }
 
 /**
  * Derives the reasoning-effort control for a composer surface from the one
  * place a harness states it: the session's own `thought_level` config — `effort`
- * on claude, `reasoning_effort` on codex and grok — applied back over the same
- * config channel under the bridge's own id.
+ * on claude, `reasoning_effort` on codex and grok, `thought_level` on
+ * antigravity — applied back over the same config channel under the bridge's
+ * own id.
  *
- * Nothing else is a source. The model id no longer carries an effort (the host
- * stopped folding one in), so there is no model list to collapse and no model
- * id to re-compose; and grok advertises a real writable `reasoning_effort`, so
- * the static ladder that used to stand in for it would only address a config id
- * grok rejects. With no session config there is no control at all.
+ * All stops stay on one unified scale: standard stops in bridge order followed
+ * by top-tier stops (`ultracode`, `ultra`, `persistent`) at the end.
  */
 export function resolveEffectiveReasoningEffort(
   input: EffectiveReasoningEffortInput,
 ): EffectiveReasoningEffort {
   const sessionConfig = input.sessionReasoningEffort?.config;
-  const persistentOption = sessionConfig?.options.find((option) =>
-    isPersistentEffortId(option.id),
-  );
-  const scaleConfig =
-    sessionConfig && persistentOption
-      ? {
-          ...sessionConfig,
-          options: sessionConfig.options.filter(
-            (option) => !isPersistentEffortId(option.id),
-          ),
-        }
-      : sessionConfig;
   const ultracode = input.sessionReasoningEffort?.ultracode;
   const ultracodeCapable =
-    ultracode != null && supportsUltracode(input.harnessId, scaleConfig);
+    ultracode != null && supportsUltracode(input.harnessId, sessionConfig);
   const config =
-    ultracodeCapable && scaleConfig
+    ultracodeCapable && sessionConfig
       ? {
-          ...scaleConfig,
+          ...sessionConfig,
           currentValue: ultracode.armed
             ? ULTRACODE_OPTION_ID
-            : scaleConfig.currentValue,
+            : sessionConfig.currentValue,
           options: [
-            ...scaleConfig.options,
+            ...sessionConfig.options,
             { id: ULTRACODE_OPTION_ID, name: "Ultracode" },
           ],
         }
-      : scaleConfig;
-  const persistent: EffectivePersistentMode | undefined =
-    persistentOption && sessionConfig
-      ? {
-          id: persistentOption.id,
-          name: persistentOption.name,
-          ...(persistentOption.description
-            ? { description: persistentOption.description }
-            : {}),
-          enabled: isPersistentEffortId(sessionConfig.currentValue),
-        }
-      : undefined;
+      : sessionConfig;
 
   const onSelect = (value: string) => {
-    const isSelectable =
-      Boolean(config?.options.some((option) => option.id === value)) ||
-      (persistentOption != null && value === persistentOption.id);
+    const isSelectable = Boolean(
+      config?.options.some((option) => option.id === value),
+    );
     if (!isSelectable) return;
-    if (ultracodeCapable && scaleConfig) {
+    if (ultracodeCapable && sessionConfig) {
       if (value === ULTRACODE_OPTION_ID) {
         // Ultracode rides on the model's top real effort; the per-send
         // keyword opt-in (see appendUltracodeKeyword) arms the standing
         // workflow orchestration the SDK couples to it.
-        const top = topUltracodeEffortId(scaleConfig);
-        if (top && scaleConfig.currentValue !== top) {
+        const top = topUltracodeEffortId(sessionConfig);
+        if (top && sessionConfig.currentValue !== top) {
           input.sessionReasoningEffort?.onChange?.(top);
         }
         ultracode.setArmed(true);
@@ -124,7 +82,6 @@ export function resolveEffectiveReasoningEffort(
 
   return {
     config,
-    ...(persistent ? { persistent } : {}),
     onSelect,
   };
 }
@@ -137,60 +94,26 @@ export function isPersistentEffortId(id: string | undefined | null): boolean {
 }
 
 /**
- * Picks the standard reasoning effort to return to when Persistent mode is
- * turned off: the chat's last non-persistent effort first, then the model's
- * advertised default effort, then `"medium"` / `"high"` / the first standard stop.
- */
-export function resolvePersistentRestoreEffort(input: {
-  options: ReadonlyArray<{ id: string }> | undefined;
-  rememberedEffort?: string | null;
-  defaultEffort?: string | null;
-}): string | undefined {
-  const standard = (input.options ?? []).filter(
-    (option) =>
-      !isPersistentEffortId(option.id) && option.id !== ULTRACODE_OPTION_ID,
-  );
-  if (standard.length === 0) {
-    return undefined;
-  }
-  const has = (id: string | null | undefined): id is string =>
-    Boolean(id) && standard.some((option) => option.id === id);
-  if (has(input.rememberedEffort)) {
-    return input.rememberedEffort;
-  }
-  if (has(input.defaultEffort)) {
-    return input.defaultEffort;
-  }
-  if (has("medium")) {
-    return "medium";
-  }
-  if (has("high")) {
-    return "high";
-  }
-  return standard[0]?.id;
-}
-
-/**
- * Synthetic top slider stop for Claude Code sessions. Selecting it pins the
- * model's highest real effort level and arms the per-send `ultracode` keyword
- * — the SDK's official per-turn opt-in that upgrades the turn to standing
- * multi-agent workflow orchestration. Flock drives it per turn through the
- * keyword rather than the bridge's session-wide `ultracode` model_config knob.
+ * Synthetic top stop for Claude Code sessions. Selecting it pins the model's
+ * highest real effort level and arms the per-send `ultracode` keyword — the
+ * SDK's official per-turn opt-in that upgrades the turn to standing multi-agent
+ * workflow orchestration.
  */
 export const ULTRACODE_OPTION_ID = "ultracode";
 export const ULTRACODE_KEYWORD = "ultracode";
 
 /**
  * Stops that sit past the top of an ordinary effort scale and earn the accented
- * treatment on the track. Claude Code's synthetic Ultracode is one; codex's own
- * `ultra` effort value (Astra, Sol, Terra) is the same tier by another name, and
- * looked oddly plain next to it.
+ * treatment at the end of the reasoning menu: Claude Code's synthetic
+ * Ultracode, Codex's `ultra`, and Codex's `persistent` (always last).
  */
-const TOP_TIER_EFFORT_IDS: ReadonlySet<string> = new Set([
+const TOP_TIER_EFFORT_ORDER = [
   ULTRACODE_OPTION_ID,
   "ultra",
-  "persistent",
-]);
+  PERSISTENT_EFFORT_ID,
+] as const;
+
+const TOP_TIER_EFFORT_IDS: ReadonlySet<string> = new Set(TOP_TIER_EFFORT_ORDER);
 
 export function isTopTierEffortId(id: string | undefined | null): boolean {
   return id != null && TOP_TIER_EFFORT_IDS.has(id.trim().toLowerCase());
@@ -240,13 +163,7 @@ export function appendUltracodeKeyword(text: string): string {
 export function hasSelectableReasoningEffort(
   config: ChatSessionReasoningEffortConfig | undefined,
 ): config is ChatSessionReasoningEffortConfig {
-  if (!config?.configId) {
-    return false;
-  }
-  const scaleCount = config.options.filter(
-    (option) => !isPersistentEffortId(option.id),
-  ).length;
-  return scaleCount > 1;
+  return Boolean(config?.configId && config.options.length > 1);
 }
 
 export function toSentenceCaseLabel(value: string | undefined): string {
@@ -266,12 +183,201 @@ export function toSentenceCaseLabel(value: string | undefined): string {
   return normalized.charAt(0).toUpperCase() + normalized.slice(1).toLowerCase();
 }
 
-/** Display label for the currently selected effort, sentence-cased. */
+const KNOWN_EFFORT_STOP_IDS: ReadonlySet<string> = new Set([
+  "off",
+  "none",
+  "default",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "ultracode",
+  "persistent",
+]);
+
+const KNOWN_METER_LEVELS: Readonly<Record<string, 0 | 1 | 2 | 3 | 4>> = {
+  off: 0,
+  none: 0,
+  default: 0,
+  minimal: 1,
+  low: 1,
+  medium: 2,
+  high: 3,
+  xhigh: 4,
+  max: 4,
+  ultra: 4,
+  ultracode: 4,
+  persistent: 4,
+};
+
+export interface EffortStop {
+  id: string;
+  label: string;
+  description?: string;
+  topTier: boolean;
+  isPersistent: boolean;
+  meterLevel: 0 | 1 | 2 | 3 | 4;
+}
+
+type EffortTranslate = (key: string) => string;
+
+function resolveStopLabel(
+  id: string,
+  bridgeName: string | undefined,
+  t?: EffortTranslate,
+): string {
+  const normalizedId = id.trim().toLowerCase();
+  const trimmedBridgeName = bridgeName?.trim();
+  const compactId = normalizedId.replace(/[\s_-]+/g, "");
+  const isRedundantBridgeName =
+    !trimmedBridgeName ||
+    trimmedBridgeName.toLowerCase().replace(/[\s_-]+/g, "") === compactId;
+
+  if (isRedundantBridgeName && t && KNOWN_EFFORT_STOP_IDS.has(normalizedId)) {
+    const localized = t(`toolbar.effortStops.${normalizedId}.label`);
+    if (
+      localized &&
+      localized !== `toolbar.effortStops.${normalizedId}.label`
+    ) {
+      return localized;
+    }
+  }
+
+  if (trimmedBridgeName) {
+    return toSentenceCaseLabel(trimmedBridgeName);
+  }
+  if (t && KNOWN_EFFORT_STOP_IDS.has(normalizedId)) {
+    const localized = t(`toolbar.effortStops.${normalizedId}.label`);
+    if (
+      localized &&
+      localized !== `toolbar.effortStops.${normalizedId}.label`
+    ) {
+      return localized;
+    }
+  }
+  return toSentenceCaseLabel(id);
+}
+
+function resolveStopDescription(
+  id: string,
+  bridgeDescription: string | undefined,
+  t?: EffortTranslate,
+): string | undefined {
+  const trimmed = bridgeDescription?.trim();
+  if (trimmed) {
+    return trimmed;
+  }
+  const normalizedId = id.trim().toLowerCase();
+  if (t && KNOWN_EFFORT_STOP_IDS.has(normalizedId)) {
+    const localized = t(`toolbar.effortStops.${normalizedId}.description`);
+    if (
+      localized &&
+      localized !== `toolbar.effortStops.${normalizedId}.description`
+    ) {
+      return localized;
+    }
+  }
+  return undefined;
+}
+
+function topTierRank(id: string): number {
+  const normalized = id.trim().toLowerCase();
+  const idx = TOP_TIER_EFFORT_ORDER.indexOf(
+    normalized as (typeof TOP_TIER_EFFORT_ORDER)[number],
+  );
+  return idx >= 0 ? idx : TOP_TIER_EFFORT_ORDER.length;
+}
+
+function meterLevelForStop(
+  id: string,
+  standardIndex: number,
+  standardCount: number,
+  topTier: boolean,
+): 0 | 1 | 2 | 3 | 4 {
+  if (topTier) return 4;
+  const known = KNOWN_METER_LEVELS[id.trim().toLowerCase()];
+  if (known !== undefined) return known;
+  if (standardCount <= 1) return 2;
+  const ratio = (standardIndex + 1) / standardCount;
+  return Math.max(1, Math.min(4, Math.ceil(ratio * 4))) as 1 | 2 | 3 | 4;
+}
+
+/**
+ * Builds the ordered list of reasoning stops for display: standard stops first
+ * in bridge order, followed by top-tier stops (`ultracode`, `ultra`,
+ * `persistent`) in fixed order so `persistent` is always the final stop.
+ */
+export function buildEffortStops(
+  config: ChatSessionReasoningEffortConfig,
+  t?: EffortTranslate,
+): EffortStop[] {
+  const standardOptions: ChatSessionReasoningEffortOption[] = [];
+  const topTierOptions: ChatSessionReasoningEffortOption[] = [];
+  for (const option of config.options) {
+    if (isTopTierEffortId(option.id)) {
+      topTierOptions.push(option);
+    } else {
+      standardOptions.push(option);
+    }
+  }
+  topTierOptions.sort((a, b) => topTierRank(a.id) - topTierRank(b.id));
+
+  const stops: EffortStop[] = [];
+  standardOptions.forEach((option, index) => {
+    const description = resolveStopDescription(
+      option.id,
+      option.description,
+      t,
+    );
+    stops.push({
+      id: option.id,
+      label: resolveStopLabel(option.id, option.name, t),
+      ...(description ? { description } : {}),
+      topTier: false,
+      isPersistent: false,
+      meterLevel: meterLevelForStop(
+        option.id,
+        index,
+        standardOptions.length,
+        false,
+      ),
+    });
+  });
+  for (const option of topTierOptions) {
+    const description = resolveStopDescription(
+      option.id,
+      option.description,
+      t,
+    );
+    stops.push({
+      id: option.id,
+      label: resolveStopLabel(option.id, option.name, t),
+      ...(description ? { description } : {}),
+      topTier: true,
+      isPersistent: isPersistentEffortId(option.id),
+      meterLevel: 4,
+    });
+  }
+  return stops;
+}
+
+/** Human display label for a stop id, using known localized labels (e.g. `xhigh` -> `Extra high`). */
+export function formatEffortStopLabel(
+  id: string,
+  options?: ReadonlyArray<ChatSessionReasoningEffortOption>,
+  t?: EffortTranslate,
+): string {
+  const matched = options?.find((option) => option.id === id);
+  return resolveStopLabel(id, matched?.name, t);
+}
+
+/** Display label for the currently selected effort. */
 export function selectedReasoningEffortLabel(
   config: ChatSessionReasoningEffortConfig,
+  t?: EffortTranslate,
 ): string {
-  const selected = config.options.find(
-    (option) => option.id === config.currentValue,
-  );
-  return toSentenceCaseLabel(selected?.name ?? config.currentValue);
+  return formatEffortStopLabel(config.currentValue, config.options, t);
 }

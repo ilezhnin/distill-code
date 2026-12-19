@@ -49,10 +49,10 @@ it.each([
   expect(screen.queryByText("Ultracode")).not.toBeInTheDocument();
   expect(
     screen
-      .getAllByRole("radio")
-      .map((radio) => radio.getAttribute("aria-label")),
-  ).toEqual(["Low", "High", "Max"]);
-  await user.click(screen.getByRole("radio", { name: "High" }));
+      .getAllByRole("menuitemradio")
+      .map((item) => item.getAttribute("data-effort-id")),
+  ).toEqual(["low", "high", "max"]);
+  await user.click(screen.getByRole("menuitemradio", { name: /High/ }));
   expect(onChange).toHaveBeenCalledWith("high");
   expect(setArmed).not.toHaveBeenCalled();
 });
@@ -81,7 +81,7 @@ it("keeps Ultracode on Claude and removes it immediately when switching to GLM",
   await user.click(
     screen.getByRole("button", { name: "Reasoning effort: High" }),
   );
-  await user.click(screen.getByRole("radio", { name: "Ultracode" }));
+  await user.click(screen.getByRole("menuitemradio", { name: /Ultracode/ }));
   expect(reasoningEffort.onChange).toHaveBeenCalledWith("max");
   expect(reasoningEffort.ultracode.setArmed).toHaveBeenCalledWith(true);
   rerender(
@@ -90,7 +90,7 @@ it("keeps Ultracode on Claude and removes it immediately when switching to GLM",
   expect(screen.queryByText("Ultracode")).not.toBeInTheDocument();
 });
 
-it("renders Codex Persistent as a dedicated composer toggle pill and restores the previous effort when toggled off", async () => {
+it("places Codex Persistent as the final reasoning stop with no separate Persistent toolbar button", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   const astraOptions = [
@@ -123,12 +123,18 @@ it("renders Codex Persistent as a dedicated composer toggle pill and restores th
   );
 
   expect(
-    screen.getByRole("button", { name: "Reasoning effort: Xhigh" }),
-  ).toHaveTextContent("Xhigh");
-  const persistentPill = screen.getByRole("button", { name: "Persistent" });
-  expect(persistentPill).toHaveAttribute("aria-pressed", "false");
+    screen.getByRole("button", { name: "Reasoning effort: Extra high" }),
+  ).toHaveTextContent("Extra high");
+  expect(
+    screen.queryByRole("button", { name: "Persistent" }),
+  ).not.toBeInTheDocument();
 
-  await user.click(persistentPill);
+  await user.click(
+    screen.getByRole("button", { name: "Reasoning effort: Extra high" }),
+  );
+  const items = screen.getAllByRole("menuitemradio");
+  expect(items.at(-1)?.getAttribute("data-effort-id")).toBe("persistent");
+  await user.click(screen.getByRole("menuitemradio", { name: /Persistent/ }));
   expect(onChange).toHaveBeenCalledWith("persistent");
 
   onChange.mockClear();
@@ -149,30 +155,11 @@ it("renders Codex Persistent as a dedicated composer toggle pill and restores th
 
   expect(
     screen.getByRole("button", { name: "Reasoning effort: Persistent" }),
-  ).toHaveTextContent("Effort");
-  expect(screen.getByRole("button", { name: "Persistent" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  ).toHaveTextContent("Persistent");
 
-  await user.click(screen.getByRole("button", { name: "Persistent" }));
+  await user.click(
+    screen.getByRole("button", { name: "Reasoning effort: Persistent" }),
+  );
+  await user.click(screen.getByRole("menuitemradio", { name: /Extra high/ }));
   expect(onChange).toHaveBeenCalledWith("xhigh");
-
-  rerender(
-    <ChatInput
-      composerActions={{ onSend: vi.fn() }}
-      agentModelPicker={{ selectedProvider: "codex-acp" }}
-      reasoningEffort={{
-        config: {
-          configId: "reasoning_effort",
-          currentValue: "high",
-          options: astraOptions.filter((option) => option.id !== "persistent"),
-        },
-        onChange,
-      }}
-    />,
-  );
-  expect(
-    screen.queryByRole("button", { name: "Persistent" }),
-  ).not.toBeInTheDocument();
 });

@@ -212,11 +212,98 @@ pub(crate) async fn auth_status(app: &AppHandle, env: HashMap<String, String>) -
     }
 }
 
-fn supports_usage(version: &[u8]) -> bool {
+pub(crate) const MIN_SUPPORTED_VERSION: &str = "1.5.18";
+pub(crate) const UPDATE_COMMAND: &str = "agy update";
+
+fn parse_version_text(raw: &str) -> Option<semver::Version> {
+    let token = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
+    semver::Version::parse(token).ok()
+}
+
+pub(crate) fn supports_usage(version: &[u8]) -> bool {
     std::str::from_utf8(version)
         .ok()
-        .and_then(|s| semver::Version::parse(s.trim()).ok())
+        .and_then(parse_version_text)
         .is_some_and(|v| v >= semver::Version::new(1, 5, 18))
+}
+
+pub(crate) fn version_update_available(installed: &str, latest: &str) -> bool {
+    match (parse_version_text(installed), parse_version_text(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
+
+fn manifest_platform() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some("windows_amd64"),
+        ("windows", "aarch64") => Some("windows_arm64"),
+        ("macos", "aarch64") => Some("darwin_arm64"),
+        ("macos", "x86_64") => Some("darwin_amd64"),
+        ("linux", "x86_64") => Some("linux_amd64"),
+        ("linux", "aarch64") => Some("linux_arm64"),
+        _ => None,
+    }
+}
+
+/// Read the installed `agy` semver locally without touching the network.
+pub(crate) async fn installed_version(
+    executable: &Path,
+    shell_env: &HashMap<String, String>,
+) -> Option<String> {
+    let env = SpawnEnv {
+        shell_env: shell_env.clone(),
+        prepend_dirs: vec![],
+        extra_env: vec![],
+        remove_env: vec![],
+    };
+    let cwd = std::env::temp_dir();
+    let (ok, out) = tokio::time::timeout(
+        Duration::from_secs(5),
+        cli_output(executable, &env, &cwd, &["--version"], 256),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !ok {
+        return None;
+    }
+    let raw = std::str::from_utf8(&out).ok()?;
+    parse_version_text(raw).map(|v| v.to_string())
+}
+
+/// Query the official Antigravity CLI auto-updater manifest (`agy update`
+/// endpoint embedded in the Google Antigravity CLI) for the latest release.
+/// Called only on explicit freshness checks, never on local-first doctor reads.
+pub(crate) async fn latest_release_version() -> Option<String> {
+    let platform = manifest_platform()?;
+    let url = format!(
+        "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json"
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let mut response = client
+        .get(url)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if body.len().saturating_add(chunk.len()) > 16 * 1024 {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let doc: Value = serde_json::from_slice(&body).ok()?;
+    let version = doc.get("version").and_then(Value::as_str)?;
+    parse_version_text(version).map(|v| v.to_string())
 }
 
 /// Capture only the bounded stdout of a native agy command. Stderr can
@@ -846,5 +933,16 @@ mod tests {
         assert!(
             validate_refreshed_grant(wrong_method.to_string().as_bytes(), before, now).is_err()
         );
+    }
+
+    #[test]
+    fn antigravity_version_checks_handle_prereleases_and_updates() {
+        assert!(supports_usage(b"1.6.1\n"));
+        assert!(supports_usage(b"1.6.1-rc.1"));
+        assert!(!supports_usage(b"1.5.18-beta.1"));
+        assert!(!supports_usage(b"1.5.17"));
+        assert!(version_update_available("1.6.0", "1.6.1"));
+        assert!(!version_update_available("1.6.1", "1.6.1"));
+        assert!(!version_update_available("1.6.2", "1.6.1"));
     }
 }

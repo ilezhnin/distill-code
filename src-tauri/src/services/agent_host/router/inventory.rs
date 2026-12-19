@@ -608,6 +608,13 @@ impl Inner {
                 row["defaultEffort"] = json!(value);
             }
             row["efforts"] = json!(efforts);
+        } else if row["capabilitySource"].as_str() != Some("probed") {
+            // A model that returned configOptions with no effort choices (e.g.
+            // Antigravity Orchestrators) manages effort itself; clear stale
+            // non-probed metadata without overwriting models-block efforts
+            // explicitly advertised by Grok (`apply_advertised_details`).
+            row["efforts"] = json!([]);
+            row["defaultEffort"] = Value::Null;
         }
         row["supportsFast"] = json!(options.iter().any(Self::is_fast_option));
         row["capabilitySource"] = json!("probed");

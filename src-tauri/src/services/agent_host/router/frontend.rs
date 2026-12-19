@@ -159,6 +159,7 @@ impl Inner {
             kimi_follows: Mutex::new(HashMap::new()),
             attach_locks: Mutex::new(HashMap::new()),
             naming_replies: StdMutex::new(HashMap::new()),
+            pending_available_commands: StdMutex::new(HashMap::new()),
             selection_split: AtomicU8::new(0),
             shutdown_prepared: AtomicBool::new(false),
             owned_locks: Mutex::new(HashMap::new()),

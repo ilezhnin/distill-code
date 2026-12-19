@@ -138,6 +138,12 @@ export interface ChatSendOptions {
    * queued record, so a command waits its turn like any message.
    */
   commandOrigin?: AutomationCommandOrigin;
+  /**
+   * Harness-native ACP slash command resolved at composer submit time. Only
+   * dispatched cleanly as a native command when `commandOrigin === "composer"`
+   * and the target session's harness still matches `providerId`.
+   */
+  nativeCommand?: { name: string; providerId: string };
 }
 
 export type ChatInputSendHandler = (

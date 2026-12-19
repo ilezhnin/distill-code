@@ -908,6 +908,7 @@ fn a_close_counts_chats_and_benchmark_turns_apart() {
         snapshot: json!({}),
         has_model_option: false,
         substitutions: Vec::new(),
+        available_commands: None,
         last_active: std::time::Instant::now(),
     };
     let sessions = [
@@ -2975,6 +2976,7 @@ fn runtime_on(bridge_session_id: &str) -> SessionRuntime {
         snapshot: claude_session(),
         has_model_option: true,
         substitutions: Vec::new(),
+        available_commands: None,
         last_active: std::time::Instant::now(),
     }
 }
@@ -3045,6 +3047,7 @@ fn runtime(harness: &str, bridge_session_id: &str, generation: u64) -> SessionRu
         snapshot: Value::Null,
         has_model_option: false,
         substitutions: Vec::new(),
+        available_commands: None,
         last_active: std::time::Instant::now(),
     }
 }
@@ -4488,4 +4491,140 @@ fn unknown_session_uses_resource_not_found_and_escapes_control_chars() {
     let error = Inner::unknown_session_error("session-1\r");
     assert_eq!(error["code"], protocol::RESOURCE_NOT_FOUND);
     assert_eq!(error["message"], "Unknown session \"session-1\\r\"");
+}
+
+#[test]
+fn antigravity_envelope_terminates_assistant_blocks_and_preserves_native_slash() {
+    let scratch = json!({
+        "type": "text",
+        "annotations": { "audience": ["assistant"] },
+        "text": "Flock session scratch directory: C:\\work"
+    });
+    let preamble = json!({
+        "type": "text",
+        "annotations": { "audience": ["assistant"] },
+        "text": "[Flock] preamble."
+    });
+    let user = json!({ "type": "text", "text": "Hello" });
+    let slash = json!({ "type": "text", "text": "/swarm split tasks" });
+
+    // Normal Antigravity turn gets "\n\n" terminators on assistant-audience blocks.
+    let agy_normal = Inner::envelope(
+        "antigravity-acp",
+        json!([preamble.clone(), user.clone()]),
+        vec![scratch.clone()],
+        false,
+    );
+    assert_eq!(
+        agy_normal[0]["text"],
+        "Flock session scratch directory: C:\\work\n\n"
+    );
+    assert_eq!(agy_normal[1]["text"], "[Flock] preamble.\n\n");
+    assert_eq!(agy_normal[2]["text"], "Hello");
+
+    // Native command turn passes the single slash block untouched.
+    assert!(Inner::is_native_slash_prompt(
+        "antigravity-acp",
+        &json!([slash.clone()])
+    ));
+    assert!(!Inner::is_native_slash_prompt(
+        "claude-acp",
+        &json!([slash.clone()])
+    ));
+    assert!(!Inner::is_native_slash_prompt(
+        "antigravity-acp",
+        &json!([user.clone()])
+    ));
+    assert!(!Inner::is_native_slash_prompt(
+        "antigravity-acp",
+        &json!([slash.clone(), user.clone()])
+    ));
+    let agy_native = Inner::envelope(
+        "antigravity-acp",
+        json!([slash.clone()]),
+        vec![scratch.clone()],
+        true,
+    );
+    assert_eq!(agy_native, json!([slash]));
+
+    // Adjacent user text blocks also get separated on Antigravity so they cannot glue together.
+    let agy_two_user = Inner::envelope(
+        "antigravity-acp",
+        json!([
+            { "type": "text", "text": "Part A" },
+            { "type": "text", "text": "Part B" }
+        ]),
+        vec![],
+        false,
+    );
+    assert_eq!(agy_two_user[0]["text"], "Part A\n\n");
+    assert_eq!(agy_two_user[1]["text"], "Part B");
+
+    // Claude and Codex prompts stay byte-identical (no injected newline).
+    let claude_normal =
+        Inner::envelope("claude-acp", json!([preamble, user]), vec![scratch], false);
+    assert_eq!(
+        claude_normal[0]["text"],
+        "Flock session scratch directory: C:\\work"
+    );
+    assert_eq!(claude_normal[1]["text"], "[Flock] preamble.");
+
+    // take_native_command extracts and strips the internal marker.
+    let mut meta = json!({
+        "personaId": "p1",
+        "flockNativeCommand": { "name": "swarm" }
+    });
+    assert_eq!(
+        Inner::take_native_command(&mut meta).as_deref(),
+        Some("swarm")
+    );
+    assert!(meta.get("flockNativeCommand").is_none());
+    assert_eq!(meta["personaId"], "p1");
+}
+
+#[test]
+fn normalize_available_commands_bounds_entries_and_descriptions() {
+    let long_desc = "x".repeat(250);
+    let mut commands = vec![
+        json!({ "name": "  swarm ", "description": long_desc, "input": { "hint": "task" } }),
+        json!({ "name": "", "description": "ignored" }),
+    ];
+    for idx in 0..520 {
+        commands.push(json!({ "name": format!("cmd-{idx}"), "description": "ok" }));
+    }
+    let normalized = Inner::normalize_available_commands(&json!({
+        "update": {
+            "sessionUpdate": "available_commands_update",
+            "availableCommands": commands,
+        }
+    }))
+    .unwrap();
+    let list = normalized.as_array().unwrap();
+    assert_eq!(list.len(), 500);
+    assert_eq!(list[0]["name"], "swarm");
+    assert_eq!(
+        list[0]["description"].as_str().unwrap().chars().count(),
+        200
+    );
+    assert!(list[0]["description"].as_str().unwrap().ends_with('…'));
+    assert_eq!(list[0]["input"]["hint"], "task");
+}
+
+#[test]
+fn orchestrator_capabilities_clear_stale_efforts() {
+    let mut row = Inner::probe_row(
+        "gemini-pro-orchestrator-neon",
+        Some("Orchestrator (Neon)"),
+        None,
+    );
+    row["efforts"] = json!([{ "value": "high", "name": "High" }]);
+    row["defaultEffort"] = json!("high");
+    let answer = json!({
+        "configOptions": [
+            { "id": "model", "category": "model", "type": "select", "currentValue": "gemini-pro-orchestrator-neon", "options": [] }
+        ]
+    });
+    Inner::record_capabilities(&mut row, &answer);
+    assert_eq!(row["efforts"], json!([]));
+    assert!(row["defaultEffort"].is_null());
 }

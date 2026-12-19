@@ -53,10 +53,8 @@ struct SkillRoot {
 }
 
 fn is_gemini_provider(provider_id: Option<&str>) -> bool {
-    provider_id
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .contains("gemini")
+    let id = provider_id.unwrap_or_default().to_ascii_lowercase();
+    id.contains("gemini") || id.contains("antigravity")
 }
 
 fn expand_home_prefix(path: &str) -> PathBuf {

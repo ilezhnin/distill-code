@@ -322,6 +322,12 @@ impl Inner {
             bridge.close_session(&bridge_session_id).await;
             return Err(protocol::internal(error));
         }
+        let route_key = account_route_key(&harness_id, account_id.as_deref());
+        let initial_commands = self.take_pending_available_commands(
+            &route_key,
+            bridge.generation(),
+            &bridge_session_id,
+        );
         sessions.insert(
             session_id.clone(),
             SessionRuntime {
@@ -339,9 +345,14 @@ impl Inner {
                 snapshot: snapshot.clone(),
                 has_model_option,
                 substitutions: substitutions.clone(),
+                available_commands: initial_commands.clone(),
                 last_active: std::time::Instant::now(),
             },
         );
+        drop(sessions);
+        if let Some(commands) = initial_commands {
+            self.emit_available_commands(&session_id, &commands);
+        }
         let mut response = Self::presented_snapshot(&harness_id, &snapshot, has_model_option);
         response["sessionId"] = json!(session_id);
         response["_meta"] = json!({
@@ -350,6 +361,7 @@ impl Inner {
             "modelId": record.model_id,
             "reasoningEffort": record.reasoning_effort,
             "fastMode": record.fast_mode,
+            "nativeSlashCommands": harness::joins_text_blocks(&harness_id),
         });
         Ok(Self::with_substitutions(response, &substitutions))
     }
@@ -527,6 +539,7 @@ impl Inner {
                 snapshot: snapshot.clone(),
                 has_model_option: Self::has_model_option(&snapshot),
                 substitutions: Vec::new(),
+                available_commands: None,
                 last_active: std::time::Instant::now(),
             },
         );
@@ -675,18 +688,33 @@ impl Inner {
             None
         };
         self.drain_bridge_events().await?;
-        {
+        let route_key = account_route_key(&record.harness, record.account_id.as_deref());
+        let ready_commands = {
             let mut sessions = self.sessions.lock().await;
+            let pending_commands = self.take_pending_available_commands(
+                &route_key,
+                bridge.generation(),
+                &bridge_session_id,
+            );
             if let Some(runtime) = sessions.rebind(&record.id, bridge_session_id.clone()) {
                 if let Some(parent) = parent {
                     runtime.background.allow(&parent);
+                }
+                if runtime.available_commands.is_none() {
+                    runtime.available_commands = pending_commands;
                 }
                 runtime.loading = false;
                 runtime.snapshot = snapshot;
                 runtime.has_model_option = has_model_option;
                 runtime.substitutions = substitutions;
                 runtime.touch();
+                runtime.available_commands.clone()
+            } else {
+                None
             }
+        };
+        if let Some(commands) = ready_commands {
+            self.emit_available_commands(&record.id, &commands);
         }
         Ok((Arc::clone(bridge), bridge_session_id))
     }
@@ -767,16 +795,22 @@ impl Inner {
             history.as_ref().map_or(0, |page| page.events.len()),
             history.as_ref().map_or(0, |page| page.events.iter().map(|event| event.get().len()).sum::<usize>()),
         );
-        let background_tasks = self
-            .sessions
-            .lock()
-            .await
-            .get(&session_id)
-            .map(|runtime| runtime.background.snapshot())
-            .unwrap_or_else(|| json!([]));
+        let (background_tasks, cached_commands) = {
+            let sessions = self.sessions.lock().await;
+            let runtime = sessions.get(&session_id);
+            (
+                runtime
+                    .map(|rt| rt.background.snapshot())
+                    .unwrap_or_else(|| json!([])),
+                runtime.and_then(|rt| rt.available_commands.clone()),
+            )
+        };
         self.notify_frontend("session/update", json!({"sessionId": session_id, "update": {
             "sessionUpdate": "session_info_update", "_meta": {"backgroundTasks": background_tasks}
         }}));
+        if let Some(commands) = cached_commands {
+            self.emit_available_commands(&session_id, &commands);
+        }
         let attached = self.attached_route(&session_id).await.is_some();
         if attached {
             // Opening a chat whose agent is already awake counts as using it.
@@ -796,7 +830,11 @@ impl Inner {
                 }
             };
         let mut response = Self::presented_snapshot(&record.harness, &snapshot, has_model_option);
-        response["_meta"] = json!({ "providerId": record.harness, "accountId": record.account_id });
+        response["_meta"] = json!({
+            "providerId": record.harness,
+            "accountId": record.account_id,
+            "nativeSlashCommands": harness::joins_text_blocks(&record.harness),
+        });
         if owned {
             response["_meta"]["executionOwner"] = record
                 .snapshot

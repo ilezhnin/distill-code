@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
+import { X } from "lucide-react";
 import { IconArrowUp, IconPlus } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { useProviderSelection } from "@/features/agents/hooks/useProviderSelection";
@@ -26,12 +27,14 @@ import { ChatInputSelectionChips } from "@/features/chat/ui/ChatInputSelectionCh
 import { MentionAutocomplete } from "@/features/chat/ui/MentionAutocomplete";
 import { AgentModelPicker } from "@/features/chat/ui/AgentModelPicker";
 import { ReasoningEffortPill } from "@/features/chat/ui/ReasoningEffortPill";
-import {
-  PersistentModePill,
-  usePersistentModeToggle,
-} from "@/features/chat/ui/PersistentModePill";
 import { FastModePill } from "@/features/chat/ui/FastModePill";
 import { resolveEffectiveReasoningEffort } from "@/features/chat/lib/effectiveReasoningEffort";
+import {
+  effectiveNativeCommandsForComposer,
+  resolveSubmittedNativeCommand,
+} from "@/features/chat/lib/nativeSlashCommands";
+import type { NativeCommandRefusal } from "@/features/chat/lib/submitComposerMessage";
+import { formatProviderLabel } from "@/shared/ui/icons/ProviderIcons";
 import { ProjectInputSelector } from "@/features/chat/ui/ProjectInputSelector";
 import type { SkillMentionItem } from "@/features/chat/ui/mentionDetection";
 import { isModelAlias } from "@/features/chat/lib/modelAliases";
@@ -798,10 +801,27 @@ export function GlobalComposerPill({
       }),
     [activeReasoningEffort, selectedAgentId],
   );
-  const togglePersistentMode = usePersistentModeToggle({
-    effectiveReasoning,
-    defaultEffort: selectedModelOption?.defaultEffort,
-  });
+  const effectiveProviderId =
+    modelOverride?.modelProviderId ??
+    providerOverride ??
+    selectedProviderForPicker ??
+    selectedAgentId;
+  const effectiveNativeCommands = useMemo(
+    () => effectiveNativeCommandsForComposer(effectiveProviderId, undefined),
+    [effectiveProviderId],
+  );
+  const nativeRefusalDraftKey = `${effectiveProviderId ?? ""}\0${text}\0${attachments.length}\0${selectedSkills.length}`;
+  const [nativeCommandRefusalState, setNativeCommandRefusalState] = useState<{
+    draftKey: string;
+    refusal: NativeCommandRefusal;
+  } | null>(null);
+  const nativeCommandRefusal =
+    nativeCommandRefusalState?.draftKey === nativeRefusalDraftKey
+      ? nativeCommandRefusalState.refusal
+      : null;
+  const nativeProviderLabel =
+    pickerAgents.find((agent) => agent.id === effectiveProviderId)?.label ??
+    formatProviderLabel(effectiveProviderId);
 
   const {
     mentionOpen,
@@ -810,7 +830,10 @@ export function GlobalComposerPill({
     filteredPersonas,
     filteredSkills,
     filteredCommands,
+    filteredNativeCommands,
+    skillNameSet,
     handleCommandSelect,
+    handleNativeCommandSelect,
     filteredFiles,
     fileMentionsLoading,
     fileMentionsError,
@@ -834,10 +857,9 @@ export function GlobalComposerPill({
     onPersonaChange: handlePersonaChange,
     onSkillMentionSelect: handleSkillMentionSelected,
     onFileMentionSelect: handleFileMentionAttachmentSelect,
-    skillProviderId:
-      modelOverride?.modelProviderId ??
-      providerOverride ??
-      selectedProviderForPicker,
+    skillProviderId: effectiveProviderId,
+    nativeCommandProviderId: effectiveProviderId,
+    nativeCommands: effectiveNativeCommands,
   });
   const mentionListboxId = useId();
   const mentionStatusId = useId();
@@ -845,7 +867,8 @@ export function GlobalComposerPill({
     filteredFiles.length +
     filteredPersonas.length +
     filteredSkills.length +
-    filteredCommands.length;
+    filteredCommands.length +
+    filteredNativeCommands.length;
   const mentionStatusText = mentionOpen
     ? fileMentionsLoading
       ? t("mention.status.loadingPaths")
@@ -869,6 +892,22 @@ export function GlobalComposerPill({
         return false;
       }
 
+      const nativeResolution = resolveSubmittedNativeCommand({
+        text: trimmed,
+        providerId: effectiveProviderId,
+        commands: effectiveNativeCommands,
+        skillNames: skillNameSet,
+        hasAttachments: attachments.length > 0,
+        hasSkills: selectedSkills.length > 0,
+      });
+      if (nativeResolution.kind === "refuse") {
+        setNativeCommandRefusalState({
+          draftKey: nativeRefusalDraftKey,
+          refusal: nativeResolution,
+        });
+        return false;
+      }
+
       const options: GlobalComposeOptions = {};
       if (attachments.length > 0) {
         options.attachments = attachments;
@@ -881,20 +920,30 @@ export function GlobalComposerPill({
       if (composeRunSettings) {
         options.runSettings = composeRunSettings;
       }
-      const { messageText, sendOptions } = buildSkillSendPayload(
-        trimmed,
-        selectedSkills,
-        null,
-        {
-          providerId:
-            modelOverride?.modelProviderId ??
-            providerOverride ??
-            selectedProviderForPicker,
-        },
-      );
-      // Typed here, so it is the operator's: a new chat's first message may
-      // be /goal or /loop, like one typed in the chat's own composer.
-      options.sendOptions = { ...sendOptions, commandOrigin: "composer" };
+      let messageText: string;
+      if (nativeResolution.kind === "native") {
+        messageText = nativeResolution.wireText;
+        options.sendOptions = {
+          displayText: nativeResolution.displayText,
+          commandOrigin: "composer",
+          nativeCommand: {
+            name: nativeResolution.name,
+            providerId: nativeResolution.providerId,
+          },
+        };
+      } else {
+        const { messageText: skillMessageText, sendOptions } =
+          buildSkillSendPayload(trimmed, selectedSkills, null, {
+            providerId:
+              modelOverride?.modelProviderId ??
+              providerOverride ??
+              selectedProviderForPicker,
+          });
+        messageText = skillMessageText;
+        // Typed here, so it is the operator's: a new chat's first message may
+        // be /goal or /loop, like one typed in the chat's own composer.
+        options.sendOptions = { ...sendOptions, commandOrigin: "composer" };
+      }
 
       if (placement === "centered") {
         const rect = containerRef.current?.getBoundingClientRect();
@@ -923,7 +972,10 @@ export function GlobalComposerPill({
       clearComposerSelections,
       clearSentContent,
       effectiveExecutionTarget,
+      effectiveNativeCommands,
+      effectiveProviderId,
       modelOverride,
+      nativeRefusalDraftKey,
       onHandoffStart,
       onSend,
       providerOverride,
@@ -933,6 +985,7 @@ export function GlobalComposerPill({
       selectedProjectId,
       selectedProviderForPicker,
       selectedSkills,
+      skillNameSet,
     ],
   );
 
@@ -1215,6 +1268,38 @@ export function GlobalComposerPill({
         </div>
       ) : null}
 
+      {nativeCommandRefusal ? (
+        <div
+          role="alert"
+          data-slot="native-command-refusal"
+          className="mx-2 mb-1 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+        >
+          <span className="min-w-0 flex-1">
+            {nativeCommandRefusal.code === "attachmentsUnsupported"
+              ? t("nativeCommand.attachmentsUnsupported", {
+                  command: `/${nativeCommandRefusal.commandName}`,
+                })
+              : t("nativeCommand.foreignHarness", {
+                  command: `/${nativeCommandRefusal.namespace}:${nativeCommandRefusal.commandName}`,
+                  expectedProvider: formatProviderLabel(
+                    nativeCommandRefusal.expectedProviderId ??
+                      nativeCommandRefusal.namespace ??
+                      "",
+                  ),
+                  currentProvider: nativeProviderLabel,
+                })}
+          </span>
+          <button
+            type="button"
+            onClick={() => setNativeCommandRefusalState(null)}
+            className="shrink-0 rounded-full p-0.5 text-current opacity-75 hover:opacity-100"
+            aria-label={t("common:actions.close")}
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
       <div
         className={cn(
           "relative w-full px-2",
@@ -1339,6 +1424,9 @@ export function GlobalComposerPill({
               filteredSkills={filteredSkills}
               filteredCommands={filteredCommands}
               onSelectCommand={handleCommandSelect}
+              filteredNativeCommands={filteredNativeCommands}
+              onSelectNativeCommand={handleNativeCommandSelect}
+              nativeCommandProviderLabel={nativeProviderLabel}
               filteredFiles={filteredFiles}
               atCategory={atMentionCategory}
               onAtCategoryChange={setAtMentionCategory}
@@ -1419,16 +1507,7 @@ export function GlobalComposerPill({
           <ReasoningEffortPill
             config={effectiveReasoning.config}
             onSelect={effectiveReasoning.onSelect}
-            persistent={effectiveReasoning.persistent}
-            onTogglePersistent={togglePersistentMode}
             notice={activeRunSettingsNotice}
-            disabled={handoffActive}
-            triggerTabIndex={expanded ? 0 : -1}
-          />
-
-          <PersistentModePill
-            persistent={effectiveReasoning.persistent}
-            onToggle={togglePersistentMode}
             disabled={handoffActive}
             triggerTabIndex={expanded ? 0 : -1}
           />

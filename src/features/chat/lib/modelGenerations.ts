@@ -112,10 +112,13 @@ const GENERATION_PATTERNS: GenerationPattern[] = [
     major: 1,
     minor: 2,
   },
-  // gemini-2.5-pro, gemini-3-flash
+  // gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-2.5-pro, gemini-3-flash.
+  // Keep named tiers in separate families so a newer generation of one tier
+  // does not demote sibling tiers into legacy; versionless codenames like
+  // `gemini-helium` and `gemini-pro-orchestrator*` stay unparsed (current).
   {
-    pattern: /^gemini-(\d+)(?:\.(\d+))?(?:-|$)/,
-    family: () => "gemini",
+    pattern: /^gemini-(\d+)(?:\.(\d+))?(?:-([a-z]+))?(?:-|$)/,
+    family: (match) => (match[3] ? `gemini-${match[3]}` : "gemini"),
     major: 1,
     minor: 2,
   },

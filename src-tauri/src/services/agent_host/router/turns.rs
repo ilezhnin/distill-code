@@ -78,11 +78,21 @@ impl Inner {
             .get_mut("prompt")
             .map(Value::take)
             .unwrap_or_else(|| Value::Array(vec![]));
-        let meta = params
+        let mut meta = params
             .get_mut("_meta")
             .map(Value::take)
             .unwrap_or_else(|| json!({}));
         drop(params);
+        // Always strip the renderer-internal marker first so it never leaks
+        // into bridge `_meta` or stored transcript events, even on steers or
+        // owned turns. Only honor it when the prompt is an unsteered, non-owned
+        // single leading-`/` text block on a harness that parses native slash
+        // commands.
+        let had_native_marker = Self::take_native_command(&mut meta).is_some();
+        let native_command = had_native_marker
+            && !steer
+            && task_admission.is_none()
+            && Self::is_native_slash_prompt(&current.harness, &prompt);
         let executor_link = ExecutorLink::take(&mut meta.clone()).map_err(invalid_params)?;
         if executor_link
             .as_ref()
@@ -113,11 +123,19 @@ impl Inner {
         // freshly opened bridge session says about itself meanwhile would be
         // stamped onto the run as something the turn produced — which is what
         // stops a prompt the bridge then rejects from being withdrawn.
-        let carryover = self.pending_carryover(&session_id).await?;
+        // On a native slash-command turn, leave carryover and import handoff
+        // untouched so both remain owed for the next ordinary turn.
+        let carryover = if native_command {
+            None
+        } else {
+            self.pending_carryover(&session_id).await?
+        };
         // A chat loaded from a file owes the agent that transcript once. A
         // session that is already handing over its whole log covers the loaded
         // messages, so the extra block would only say them twice.
-        let import_handoff = if carryover.is_some() {
+        let import_handoff = if native_command {
+            None
+        } else if carryover.is_some() {
             if let Err(error) = self
                 .store
                 .kv_delete(
@@ -247,15 +265,15 @@ impl Inner {
         // opens with what it missed.
         let carried = carryover.is_some();
         let imported = import_handoff.is_some();
-        let sent = match carryover.or(import_handoff) {
-            Some(block) => Self::prompt_after(block, prompt),
-            None => prompt,
-        };
+        let mut owed = Vec::new();
         #[cfg(windows)]
-        let sent = match &scratch {
-            Some(room) => Self::prompt_after(room.block(), sent),
-            None => sent,
-        };
+        if let Some(room) = &scratch {
+            owed.push(room.block());
+        }
+        if let Some(block) = carryover.or(import_handoff) {
+            owed.push(block);
+        }
+        let sent = Self::envelope(&current.harness, prompt, owed, native_command);
         let mut result = self
             .run_prompt_with_admission(
                 &bridge,
@@ -460,6 +478,9 @@ impl Inner {
                 turn.reopen(&queued.ids.run_id);
                 queued
             };
+            let mut queued = queued;
+            let queued_native = Self::take_native_command(&mut queued.meta).is_some()
+                && Self::is_native_slash_prompt(&current.harness, &queued.prompt);
             let recorded = match self
                 .record_user_prompt(&session_id, &queued.prompt, &queued.meta, &queued.ids, true)
                 .await
@@ -473,12 +494,16 @@ impl Inner {
                     return Err(error);
                 }
             };
-            #[cfg(windows)]
             let queued = {
-                let mut queued = queued;
-                if let Some(room) = &scratch {
-                    queued.prompt = Self::prompt_after(room.block(), queued.prompt);
+                let mut owed = Vec::new();
+                #[cfg(windows)]
+                if !queued_native {
+                    if let Some(room) = &scratch {
+                        owed.push(room.block());
+                    }
                 }
+                queued.prompt =
+                    Self::envelope(&current.harness, queued.prompt, owed, queued_native);
                 queued
             };
             result = self

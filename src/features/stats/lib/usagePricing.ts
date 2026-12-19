@@ -264,8 +264,7 @@ const CATALOG_RULES: readonly CatalogModelRule[] = [
     providers: ANTHROPIC_PROVIDERS,
     bucket: "claude-3-5-haiku",
     label: "Claude Haiku 3.5",
-    match: (id, name) =>
-      id.includes("3-5-haiku") || name.includes("haiku 3.5"),
+    match: (id, name) => id.includes("3-5-haiku") || name.includes("haiku 3.5"),
     rates: rates(0.8, 4.0, 0.08, 1.0),
   },
 
@@ -516,6 +515,13 @@ const CATALOG_RULES: readonly CatalogModelRule[] = [
     label: "Gemini 4 Carbon",
     match: (id) => id === "gemini-4-carbon",
     rates: rates(4.0, 20.0, 0.2),
+  },
+  {
+    providers: ANTIGRAVITY_PROVIDERS,
+    bucket: "gemini-helium",
+    label: "Gemini Helium",
+    match: (id) => id === "gemini-helium" || id === "gemini-4-helium",
+    rates: rates(1.5, 7.5, 0.075),
   },
   {
     providers: ANTIGRAVITY_PROVIDERS,

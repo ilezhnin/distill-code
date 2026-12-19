@@ -217,6 +217,7 @@ export function useChat(
           userMessageMetadata: sendOptions?.userMessageMetadata,
           acpPromptMetadata: sendOptions?.acpPromptMetadata,
           commandOrigin: sendOptions?.commandOrigin,
+          nativeCommand: sendOptions?.nativeCommand,
           executorRequestKey: sendOptions?.executorRequestKey,
           providerId,
           systemPrompt,

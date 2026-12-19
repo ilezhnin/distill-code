@@ -53,6 +53,16 @@ pub struct ModelDecl {
     pub granted_only: bool,
 }
 
+/// Prompt wire quirks specific to a harness's ACP server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptQuirks {
+    None,
+    /// `agy acp` concatenates adjacent `session/prompt` text blocks with no
+    /// separator and recognizes native slash commands (`/swarm`, `/plan`,
+    /// `/usage`, …) only when the combined prompt starts with `/`.
+    JoinsTextBlocksAndNativeSlash,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct HarnessSpec {
     /// Stable id used by the frontend (`providerId` / `harnessId`).
@@ -73,6 +83,8 @@ pub struct HarnessSpec {
     /// `_meta` for `session/new` / `session/load` that opens a session on a
     /// given model, for harnesses with `opens_on_model` rows.
     pub session_model_meta: Option<fn(&str) -> Value>,
+    /// Prompt block-joining and native slash-command quirks for this bridge.
+    pub prompt_quirks: PromptQuirks,
 }
 
 /// The Grok CLI's switches for what it imports from Claude Code's, Codex's
@@ -476,6 +488,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
             },
         ],
         session_model_meta: Some(claude_session_model_meta),
+        prompt_quirks: PromptQuirks::None,
     },
     HarnessSpec {
         id: "codex-acp",
@@ -496,6 +509,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         // models well enough: every row the bridge lists is probed.
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::None,
     },
     HarnessSpec {
         id: "grok-acp",
@@ -515,6 +529,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         // models well enough: every row the bridge lists is probed.
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::None,
     },
     HarnessSpec {
         id: "kimi-acp",
@@ -535,6 +550,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         ],
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::None,
     },
     HarnessSpec {
         id: "zai-acp",
@@ -552,6 +568,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         ],
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::None,
     },
     HarnessSpec {
         id: "copilot-acp",
@@ -571,6 +588,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         // models well enough: every row the bridge lists is probed.
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::None,
     },
     HarnessSpec {
         id: "antigravity-acp",
@@ -617,6 +635,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         ],
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::JoinsTextBlocksAndNativeSlash,
     },
     HarnessSpec {
         id: "amp-acp",
@@ -636,6 +655,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         // models well enough: every row the bridge lists is probed.
         models: &[],
         session_model_meta: None,
+        prompt_quirks: PromptQuirks::None,
     },
 ];
 
@@ -643,6 +663,11 @@ pub const DEFAULT_AGENT_MODE: &str = "auto";
 
 pub fn harness(id: &str) -> Option<&'static HarnessSpec> {
     HARNESSES.iter().find(|spec| spec.id == id)
+}
+
+pub fn joins_text_blocks(id: &str) -> bool {
+    harness(id)
+        .is_some_and(|spec| spec.prompt_quirks == PromptQuirks::JoinsTextBlocksAndNativeSlash)
 }
 
 pub fn bridge_mode(spec: &HarnessSpec, agent_mode: &str) -> Option<&'static str> {

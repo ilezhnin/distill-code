@@ -10,6 +10,8 @@
  * - Claude Code: `Task` / `Agent` tool (via `_meta.claudeCode.toolName`).
  * - Codex: collaboration lifecycle tools such as `spawn_agent`,
  *   `followup_task`, and `wait_agent` (via `_meta.codex.collaboration`).
+ * - Google Antigravity: `invoke_subagent`, `swarm`, `manage_subagents`,
+ *   `send_message` (PascalCase `Recipient`/`Message`), and `run_workflow`.
  *
  * Tool names arrive on `ToolRequestContent.toolName` (extracted from `_meta`
  * at the ACP edge by `getToolCallIdentity`). Titles are server-authored and
@@ -43,6 +45,14 @@ export interface SubagentToolCallInfo {
 
 /** Background-task ids look like `20260807_72`. */
 const GOOSE_TASK_ID_PATTERN = /^\d{8}_\w+$/;
+
+/** Standard UUID v4/generic pattern (never display raw UUIDs as human agent names). */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value.trim());
+}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -81,18 +91,77 @@ export interface ResolvedSubagentContext {
 }
 
 /**
- * For a `load <task-id>` tool call, recover the known subagent identity and
- * task description from the paired delegate in the session transcript.
+ * For a `load <task-id>`, `send_message`, or `manage_subagents` tool call,
+ * recover the known human subagent identity and task description from the
+ * paired spawn (`delegate` or `invoke_subagent`) in the session transcript.
  */
 export function resolveSubagentContext(
   toolName: string | undefined,
   args: Record<string, unknown>,
   messages: ReadonlyArray<{ content: readonly MessageContent[] }>,
 ): ResolvedSubagentContext | undefined {
-  if (toolName !== "load") return undefined;
-  const source = stringArg(args, "source")?.trim();
-  if (!source || !GOOSE_TASK_ID_PATTERN.test(source)) return undefined;
-  return resolveDelegateContextForTask(messages, source);
+  if (toolName === "load") {
+    const source = stringArg(args, "source")?.trim();
+    if (!source || !GOOSE_TASK_ID_PATTERN.test(source)) return undefined;
+    return resolveDelegateContextForTask(messages, source);
+  }
+  if (toolName === "send_message") {
+    const recipient = stringArg(args, "Recipient")?.trim();
+    if (!recipient || !isUuid(recipient)) return undefined;
+    return resolveAntigravitySubagentContext(messages, recipient);
+  }
+  if (toolName === "manage_subagents") {
+    const ids = stringArrayArg(args, "ConversationIds");
+    if (!ids || ids.length !== 1 || !isUuid(ids[0])) return undefined;
+    return resolveAntigravitySubagentContext(messages, ids[0]);
+  }
+  return undefined;
+}
+
+function findInvokeSubagentRequestForConversation(
+  messages: ReadonlyArray<{ content: readonly MessageContent[] }>,
+  conversationId: string,
+): Extract<MessageContent, { type: "toolRequest" }> | undefined {
+  const matchingResponseIds = new Set<string>();
+  for (let m = messages.length - 1; m >= 0; m -= 1) {
+    const content = messages[m].content;
+    for (let b = content.length - 1; b >= 0; b -= 1) {
+      const block = content[b];
+      if (
+        block.type === "toolResponse" &&
+        toolResponseMentionsTask(block, conversationId)
+      ) {
+        matchingResponseIds.add(block.id);
+      } else if (
+        block.type === "toolRequest" &&
+        block.toolName === "invoke_subagent" &&
+        matchingResponseIds.has(block.id)
+      ) {
+        return block;
+      }
+    }
+  }
+  return undefined;
+}
+
+function resolveAntigravitySubagentContext(
+  messages: ReadonlyArray<{ content: readonly MessageContent[] }>,
+  conversationId: string,
+): ResolvedSubagentContext | undefined {
+  const request = findInvokeSubagentRequestForConversation(
+    messages,
+    conversationId,
+  );
+  if (!request) return undefined;
+  const agentName =
+    stringArg(request.arguments, "Role")?.trim() ??
+    stringArg(request.arguments, "TypeName")?.trim();
+  const prompt = stringArg(request.arguments, "Prompt");
+  const context: ResolvedSubagentContext = {
+    ...(agentName ? { subagentAgentName: agentName } : {}),
+    ...(prompt ? { subagentTaskLabel: truncateLabel(prompt) } : {}),
+  };
+  return Object.keys(context).length > 0 ? context : undefined;
 }
 
 /**
@@ -305,13 +374,20 @@ export function getSubagentToolCallInfo(input: {
     };
   }
 
-  // Codex message delivery does not start a turn. Keep it distinct from
-  // follow-up delegation while retaining the recipient and message text.
+  // Codex / Antigravity message delivery does not start a turn. Keep it
+  // distinct from follow-up delegation while retaining the recipient and
+  // message text. Antigravity passes PascalCase `Recipient` (often a UUID,
+  // resolved from the transcript instead of shown raw) and `Message`.
   if (toolName === "send_message") {
+    const rawRecipient = stringArg(args, "Recipient")?.trim();
     const agentName =
       stringArg(args, "target") ??
-      soleStringArrayArg(args, "receiverThreadIds");
-    const label = stringArg(args, "message") ?? stringArg(args, "prompt");
+      soleStringArrayArg(args, "receiverThreadIds") ??
+      (rawRecipient && !isUuid(rawRecipient) ? rawRecipient : undefined);
+    const label =
+      stringArg(args, "message") ??
+      stringArg(args, "Message") ??
+      stringArg(args, "prompt");
     return {
       activity: "messaging",
       ...(agentName ? { agentName: agentName.trim() } : {}),
@@ -371,6 +447,80 @@ export function getSubagentToolCallInfo(input: {
     return {
       activity: "interrupting",
       ...(agentName ? { agentName: agentName.trim() } : {}),
+    };
+  }
+
+  // Google Antigravity: invoke_subagent launches a background subagent.
+  if (toolName === "invoke_subagent") {
+    const agentName = stringArg(args, "Role") ?? stringArg(args, "TypeName");
+    const label = stringArg(args, "Prompt");
+    return {
+      activity: "delegating",
+      ...(agentName ? { agentName: agentName.trim() } : {}),
+      ...(label ? { label: truncateLabel(label) } : {}),
+    };
+  }
+
+  // Google Antigravity: swarm orchestrates named workers on a shared board.
+  if (toolName === "swarm") {
+    const action = stringArg(args, "action")?.trim().toLowerCase();
+    const workerName = stringArg(args, "name")?.trim();
+    if (action === "add") {
+      const label = stringArg(args, "brief") ?? stringArg(args, "title");
+      return {
+        activity: "delegating",
+        ...(workerName ? { agentName: workerName } : {}),
+        ...(label ? { label: truncateLabel(label) } : {}),
+      };
+    }
+    if (action === "kill") {
+      return {
+        activity: "cancelling",
+        ...(workerName ? { agentName: workerName } : {}),
+      };
+    }
+    if (action === "status" || action === "models") {
+      return {
+        activity: "checking",
+        ...(workerName ? { agentName: workerName } : {}),
+      };
+    }
+    return undefined;
+  }
+
+  // Google Antigravity: manage_subagents lists or kills direct subagents.
+  if (toolName === "manage_subagents") {
+    const action = stringArg(args, "Action")?.trim().toLowerCase();
+    if (action === "kill_all") {
+      return {
+        activity: "cancelling",
+        agentName: "all subagents",
+      };
+    }
+    if (action === "kill") {
+      const ids = stringArrayArg(args, "ConversationIds");
+      const humanNames = ids?.filter((id) => !isUuid(id));
+      return {
+        activity: "cancelling",
+        ...(humanNames?.length === 1 ? { agentName: humanNames[0] } : {}),
+        ...(humanNames && humanNames.length > 1
+          ? { agentNames: humanNames }
+          : {}),
+      };
+    }
+    if (action === "list" || action === "status") {
+      return { activity: "checking" };
+    }
+    return undefined;
+  }
+
+  // Google Antigravity: run_workflow orchestrates parallel/staged agents.
+  if (toolName === "run_workflow") {
+    const label = stringArg(args, "Description");
+    return {
+      activity: "delegating",
+      agentName: "Workflow",
+      ...(label ? { label: truncateLabel(label) } : {}),
     };
   }
 

@@ -89,30 +89,52 @@ impl Inner {
         };
         // The session it used to be is nobody's any more: cancel and close it
         // so the old agent stops holding its context.
+        let previously_had_commands = previously
+            .as_ref()
+            .and_then(|runtime| runtime.available_commands.as_ref())
+            .is_some();
         if let Some(previously) = previously {
             self.let_go_of(&previously).await;
         }
         let has_model_option = Self::has_model_option(&snapshot);
-        self.sessions.lock().await.insert(
-            session_id.to_string(),
-            SessionRuntime {
-                harness: harness_id.to_string(),
-                account_id: account_id.clone(),
-                execution_profile: None,
-                bridge_session_id,
-                generation: bridge.generation(),
-                loading: false,
-                run: None,
-                background: Default::default(),
-                context: Default::default(),
-                steer_queue: VecDeque::new(),
-                native_steers: Vec::new(),
-                snapshot: snapshot.clone(),
-                has_model_option,
-                substitutions: Vec::new(),
-                last_active: std::time::Instant::now(),
-            },
-        );
+        let route_key = account_route_key(harness_id, account_id.as_deref());
+        let initial_commands = {
+            let mut sessions = self.sessions.lock().await;
+            let initial_commands = self.take_pending_available_commands(
+                &route_key,
+                bridge.generation(),
+                &bridge_session_id,
+            );
+            sessions.insert(
+                session_id.to_string(),
+                SessionRuntime {
+                    harness: harness_id.to_string(),
+                    account_id: account_id.clone(),
+                    execution_profile: None,
+                    bridge_session_id,
+                    generation: bridge.generation(),
+                    loading: false,
+                    run: None,
+                    background: Default::default(),
+                    context: Default::default(),
+                    steer_queue: VecDeque::new(),
+                    native_steers: Vec::new(),
+                    snapshot: snapshot.clone(),
+                    has_model_option,
+                    substitutions: Vec::new(),
+                    available_commands: initial_commands.clone(),
+                    last_active: std::time::Instant::now(),
+                },
+            );
+            initial_commands
+        };
+        if let Some(commands) = initial_commands {
+            self.emit_available_commands(session_id, &commands);
+        } else if previously_had_commands && !harness::joins_text_blocks(harness_id) {
+            // Clear stale commands from the previous harness when moving onto
+            // a harness that does not use Antigravity's native slash menu.
+            self.emit_available_commands(session_id, &json!([]));
+        }
         log::info!(
             "[agent-host] session {session_id} moved from {} to {harness_id}{}",
             record.harness,
@@ -302,26 +324,40 @@ impl Inner {
                 .await;
         }
         let has_model_option = Self::has_model_option(&snapshot);
-        self.sessions.lock().await.insert(
-            session_id.to_string(),
-            SessionRuntime {
-                harness: record.harness.clone(),
-                account_id: Some(selected.id.clone()),
-                execution_profile: None,
-                bridge_session_id,
-                generation: bridge.generation(),
-                loading: false,
-                run: None,
-                background: Default::default(),
-                context: Default::default(),
-                steer_queue: VecDeque::new(),
-                native_steers: Vec::new(),
-                snapshot: snapshot.clone(),
-                has_model_option,
-                substitutions: substitutions.clone(),
-                last_active: std::time::Instant::now(),
-            },
-        );
+        let route_key = account_route_key(&record.harness, Some(selected.id.as_str()));
+        let initial_commands = {
+            let mut sessions = self.sessions.lock().await;
+            let initial_commands = self.take_pending_available_commands(
+                &route_key,
+                bridge.generation(),
+                &bridge_session_id,
+            );
+            sessions.insert(
+                session_id.to_string(),
+                SessionRuntime {
+                    harness: record.harness.clone(),
+                    account_id: Some(selected.id.clone()),
+                    execution_profile: None,
+                    bridge_session_id,
+                    generation: bridge.generation(),
+                    loading: false,
+                    run: None,
+                    background: Default::default(),
+                    context: Default::default(),
+                    steer_queue: VecDeque::new(),
+                    native_steers: Vec::new(),
+                    snapshot: snapshot.clone(),
+                    has_model_option,
+                    substitutions: substitutions.clone(),
+                    available_commands: initial_commands.clone(),
+                    last_active: std::time::Instant::now(),
+                },
+            );
+            initial_commands
+        };
+        if let Some(commands) = initial_commands {
+            self.emit_available_commands(session_id, &commands);
+        }
         let meta = json!({"providerId":record.harness,"accountId":selected.id,"contextTransfer":"transcript"});
         self.notify_frontend("session/update", json!({"sessionId":session_id,"update":{"sessionUpdate":"session_info_update","_meta":meta}}));
         let mut response = Self::presented_snapshot(&record.harness, &snapshot, has_model_option);

@@ -90,6 +90,7 @@ describe("benchmark copy", () => {
     expect(configurationOrigin({ providerId: "zai-acp" })).toBe(
       "Z.ai · zai-acp",
     );
+    expect(providerVendor("antigravity-acp")).toBe("Google");
   });
 
   it("names only the overall board and describes a class board by its rule", () => {

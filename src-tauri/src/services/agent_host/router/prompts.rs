@@ -163,12 +163,91 @@ impl Inner {
         }))
     }
 
+    /// Extract and strip the renderer's internal native-command marker from
+    /// prompt `_meta` so it never leaks to the bridge.
+    pub(super) fn take_native_command(meta: &mut Value) -> Option<String> {
+        let obj = meta.as_object_mut()?;
+        let entry = obj.remove("flockNativeCommand")?;
+        entry
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+    }
+
     /// `prompt` with `block` ahead of everything else in it.
+    #[cfg(test)]
     pub(super) fn prompt_after(block: Value, prompt: Value) -> Value {
         let Value::Array(mut blocks) = prompt else {
             return Value::Array(vec![block]);
         };
         blocks.insert(0, block);
+        Value::Array(blocks)
+    }
+
+    /// True only when the target harness parses leading `/` commands and the
+    /// prompt is a single text block whose text starts with `/`. Guards against
+    /// skipping carryover/scratch/preamble blocks on non-slash or multi-block
+    /// prompts (or after a chat moved onto another harness).
+    pub(super) fn is_native_slash_prompt(harness_id: &str, prompt: &Value) -> bool {
+        if !harness::joins_text_blocks(harness_id) {
+            return false;
+        }
+        let Some(blocks) = prompt.as_array() else {
+            return false;
+        };
+        if blocks.len() != 1 {
+            return false;
+        }
+        let block = &blocks[0];
+        block.get("type").and_then(Value::as_str) == Some("text")
+            && block
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.trim_start().starts_with('/'))
+    }
+
+    /// Combines owed host context blocks with the turn's prompt blocks.
+    ///
+    /// - When `native_command` is true, returns the caller's prompt blocks
+    ///   untouched so bridges that parse a leading `/` (such as `agy acp`)
+    ///   execute the command cleanly; callers leave carryover/import owed.
+    /// - Otherwise prepend `owed` blocks ahead of `prompt`. For harnesses that
+    ///   concatenate adjacent text blocks without a separator
+    ///   (`PromptQuirks::JoinsTextBlocksAndNativeSlash`), ensure every text
+    ///   block followed by another block ends with `"\n\n"` so injected
+    ///   preambles or adjacent blocks never glue together.
+    /// - Other harnesses receive byte-identical prompt blocks.
+    pub(super) fn envelope(
+        harness_id: &str,
+        prompt: Value,
+        owed: Vec<Value>,
+        native_command: bool,
+    ) -> Value {
+        if native_command {
+            return prompt;
+        }
+        let mut blocks = owed;
+        match prompt {
+            Value::Array(rest) => blocks.extend(rest),
+            other if !other.is_null() => blocks.push(other),
+            _ => {}
+        }
+        if harness::joins_text_blocks(harness_id) && blocks.len() > 1 {
+            let last_idx = blocks.len() - 1;
+            for block in &mut blocks[..last_idx] {
+                if block.get("type").and_then(Value::as_str) != Some("text") {
+                    continue;
+                }
+                if let Some(text) = block.get("text").and_then(Value::as_str) {
+                    if !text.ends_with("\n\n") {
+                        let sep = if text.ends_with('\n') { "\n" } else { "\n\n" };
+                        block["text"] = Value::String(format!("{text}{sep}"));
+                    }
+                }
+            }
+        }
         Value::Array(blocks)
     }
 

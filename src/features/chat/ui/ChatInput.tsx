@@ -39,6 +39,12 @@ import { useChatInputFilePicker } from "../hooks/useChatInputFilePicker";
 import { ChatInputAttachments } from "./ChatInputAttachments";
 import { ChatInputSelectionChips } from "./ChatInputSelectionChips";
 import { useChatInputSubmit } from "../hooks/useChatInputSubmit";
+import {
+  effectiveNativeCommandsForComposer,
+  resolveSubmittedNativeCommand,
+} from "../lib/nativeSlashCommands";
+import type { NativeCommandRefusal } from "../lib/submitComposerMessage";
+import { useNativeCommandStore } from "../stores/nativeCommandStore";
 import { resolveDisplayModelLabel } from "../lib/modelDisplayLabel";
 import {
   personaIntentFromComposer,
@@ -91,6 +97,8 @@ function getManualEditQueuedSendOptions(
     acpPromptMetadata,
     executionSystemPrompt: _executionSystemPrompt,
     capturedPersonaSystemPrompt: _capturedPersonaSystemPrompt,
+    nativeCommand: previousNativeCommand,
+    displayText,
     ...rest
   } = sendOptions;
   const nextUserMessageMetadata = stripCrossSessionOrigin(userMessageMetadata);
@@ -98,6 +106,11 @@ function getManualEditQueuedSendOptions(
 
   return {
     ...rest,
+    // Drop displayText inherited from a native command so editing `/antigravity:goal`
+    // into ordinary text does not carry stale native-command metadata.
+    ...(!previousNativeCommand && displayText !== undefined
+      ? { displayText }
+      : {}),
     ...(nextUserMessageMetadata
       ? { userMessageMetadata: nextUserMessageMetadata }
       : {}),
@@ -505,20 +518,39 @@ export function ChatInput({
     visibleSelectedSkills.length > 0;
   const hasComposedMessage = text.trim().length > 0 || hasDraftContext;
   const hasDraftContent = text.length > 0 || hasDraftContext;
+  const effectiveNativeProviderId = skillProviderId ?? selectedProvider;
+  const liveSessionId = agentModelPicker?.accountSessionId;
+  const liveSessionNativeCommands = useNativeCommandStore((state) =>
+    liveSessionId ? state.bySession[liveSessionId] : undefined,
+  );
+  const effectiveNativeCommands = useMemo(
+    () =>
+      effectiveNativeCommandsForComposer(
+        effectiveNativeProviderId,
+        liveSessionNativeCommands,
+      ),
+    [effectiveNativeProviderId, liveSessionNativeCommands],
+  );
+  const nativeRefusalDraftKey = `${effectiveNativeProviderId ?? ""}\0${text}\0${attachments.length}\0${visibleSelectedSkills.length}`;
+  const [nativeCommandRefusalState, setNativeCommandRefusalState] = useState<{
+    draftKey: string;
+    refusal: NativeCommandRefusal;
+  } | null>(null);
+  const nativeCommandRefusal =
+    nativeCommandRefusalState?.draftKey === nativeRefusalDraftKey
+      ? nativeCommandRefusalState.refusal
+      : null;
+  const handleNativeCommandRefused = useCallback(
+    (refusal: NativeCommandRefusal) => {
+      setNativeCommandRefusalState({
+        draftKey: nativeRefusalDraftKey,
+        refusal,
+      });
+    },
+    [nativeRefusalDraftKey],
+  );
   const canQueueMessage =
     hasComposedMessage && !disabled && !sendDisabled && !attachmentWorkPending;
-  const canSteerCurrentMessage =
-    hasComposedMessage &&
-    !disabled &&
-    !sendDisabled &&
-    !attachmentWorkPending &&
-    isStreaming &&
-    canSteerMessage &&
-    visibleQueuedMessages.length === 0 &&
-    // The composer holds a transcript message being edited, not something
-    // to say to the agent.
-    editingMessage === null &&
-    Boolean(onSteerMessage);
   // Steering acts on the true queue head, so it is only offered when that
   // head is also the message the user can see. In practice hidden records
   // (reliable startup handoffs) cannot coexist with an active run today;
@@ -614,7 +646,10 @@ export function ChatInput({
     filteredPersonas,
     filteredSkills,
     filteredCommands,
+    filteredNativeCommands,
+    skillNameSet,
     handleCommandSelect,
+    handleNativeCommandSelect,
     filteredFiles,
     fileMentionsLoading,
     fileMentionsError,
@@ -634,6 +669,8 @@ export function ChatInput({
     skillProjectDirs: skillMentionProjectDirs,
     fileMentionProjectDirs,
     skillProviderId,
+    nativeCommandProviderId: effectiveNativeProviderId,
+    nativeCommands: effectiveNativeCommands,
     skillsEnabled: scopedControls.skills,
     fileMentionsEnabled: scopedControls.fileMentions,
     text,
@@ -648,11 +685,37 @@ export function ChatInput({
   });
   const mentionListboxId = useId();
   const mentionStatusId = useId();
+  const draftLooksLikeNativeCommand = useMemo(
+    () =>
+      resolveSubmittedNativeCommand({
+        text,
+        providerId: effectiveNativeProviderId,
+        commands: effectiveNativeCommands,
+        skillNames: skillNameSet,
+        hasAttachments: false,
+        hasSkills: false,
+      }).kind === "native",
+    [text, effectiveNativeProviderId, effectiveNativeCommands, skillNameSet],
+  );
+  const canSteerCurrentMessage =
+    hasComposedMessage &&
+    !disabled &&
+    !sendDisabled &&
+    !attachmentWorkPending &&
+    isStreaming &&
+    canSteerMessage &&
+    visibleQueuedMessages.length === 0 &&
+    // The composer holds a transcript message being edited, not something
+    // to say to the agent.
+    editingMessage === null &&
+    !draftLooksLikeNativeCommand &&
+    Boolean(onSteerMessage);
   const mentionOptionCount =
     filteredFiles.length +
     filteredPersonas.length +
     filteredSkills.length +
-    filteredCommands.length;
+    filteredCommands.length +
+    filteredNativeCommands.length;
   const mentionStatusText = mentionOpen
     ? fileMentionsLoading
       ? t("mention.status.loadingPaths")
@@ -693,6 +756,10 @@ export function ChatInput({
     selectedChipsRef: selectedMessageChipsRef,
     selectedPersonaId,
     skillProviderId,
+    nativeCommandProviderId: effectiveNativeProviderId,
+    nativeCommands: effectiveNativeCommands,
+    skillNames: skillNameSet,
+    onNativeCommandRefused: handleNativeCommandRefused,
     onSend,
     resolveSkillSlashCommand,
   });
@@ -787,27 +854,62 @@ export function ChatInput({
         }
         return updated !== false;
       }
+      // Re-classify native slash commands when saving or re-submitting an
+      // edited/restored queued message so stale native metadata can never
+      // survive edits and `/antigravity:goal` still resolves cleanly.
+      const revalidatedNative =
+        editingQueuedRecordId || restoredSendOptions
+          ? resolveSubmittedNativeCommand({
+              text: submittedText,
+              providerId: effectiveNativeProviderId,
+              commands: effectiveNativeCommands,
+              skillNames: skillNameSet,
+              hasAttachments: submittedAttachments.length > 0,
+              hasSkills: submittedSkills.length > 0,
+            })
+          : null;
+      if (revalidatedNative?.kind === "refuse") {
+        handleNativeCommandRefused(revalidatedNative);
+        return false;
+      }
       const accepted =
         editingQueuedRecordId && onUpdateQueue
           ? onUpdateQueue(editingQueuedRecordId, {
-              text: submittedText.trim() || " ",
+              text:
+                revalidatedNative?.kind === "native"
+                  ? revalidatedNative.wireText
+                  : submittedText.trim() || " ",
               persona:
                 editingQueuedPersona ??
                 personaIntentFromComposer(selectedPersonaId),
               attachments:
-                submittedAttachments.length > 0
-                  ? submittedAttachments
-                  : undefined,
-              sendOptions: restoredSendOptions
-                ? {
-                    ...restoredSendOptions,
-                    ...(restoredSendOptions.displayText === undefined
-                      ? {}
-                      : { displayText: submittedText.trim() }),
-                  }
-                : undefined,
+                revalidatedNative?.kind === "native"
+                  ? undefined
+                  : submittedAttachments.length > 0
+                    ? submittedAttachments
+                    : undefined,
+              sendOptions:
+                revalidatedNative?.kind === "native"
+                  ? {
+                      ...(restoredSendOptions ?? {}),
+                      assistantPrompt: undefined,
+                      displayText: revalidatedNative.displayText,
+                      commandOrigin: "composer",
+                      nativeCommand: {
+                        name: revalidatedNative.name,
+                        providerId: revalidatedNative.providerId,
+                      },
+                    }
+                  : restoredSendOptions
+                    ? {
+                        ...restoredSendOptions,
+                        ...(restoredSendOptions.displayText === undefined
+                          ? {}
+                          : { displayText: submittedText.trim() }),
+                      }
+                    : undefined,
             })
-          : restoredSendOptions
+          : restoredSendOptions && revalidatedNative?.kind !== "native"
             ? await submitRestoredQueuedMessage(
                 submittedText,
                 submittedAttachments,
@@ -853,6 +955,9 @@ export function ChatInput({
       clearAttachments,
       editingMessage,
       editingQueuedRecordId,
+      effectiveNativeCommands,
+      effectiveNativeProviderId,
+      handleNativeCommandRefused,
       onUpdateMessage,
       onUpdateQueue,
       scopedControls.attachments,
@@ -862,6 +967,7 @@ export function ChatInput({
       restoredQueuedSendOptions,
       editingQueuedPersona,
       selectedPersonaId,
+      skillNameSet,
       submitRestoredQueuedMessage,
       submitChatInputMessage,
       text,
@@ -1288,6 +1394,9 @@ export function ChatInput({
   const providerDisplayName =
     providers.find((provider) => provider.id === selectedProvider)?.label ??
     formatProviderLabel(selectedProvider);
+  const nativeProviderDisplayName =
+    providers.find((provider) => provider.id === effectiveNativeProviderId)
+      ?.label ?? formatProviderLabel(effectiveNativeProviderId);
   const accountQuotaWaitUntil = useAccountQuotaWaitUntil(
     agentModelPicker?.accountSessionId,
   );
@@ -1404,6 +1513,9 @@ export function ChatInput({
                 filteredPersonas={filteredPersonas}
                 filteredCommands={filteredCommands}
                 onSelectCommand={handleCommandSelect}
+                filteredNativeCommands={filteredNativeCommands}
+                onSelectNativeCommand={handleNativeCommandSelect}
+                nativeCommandProviderLabel={nativeProviderDisplayName}
                 filteredSkills={filteredSkills}
                 filteredFiles={filteredFiles}
                 isOpen={mentionOpen}
@@ -1418,6 +1530,38 @@ export function ChatInput({
                 pathsLoading={fileMentionsLoading}
                 pathsError={fileMentionsError}
               />
+
+              {nativeCommandRefusal ? (
+                <div
+                  role="alert"
+                  data-slot="native-command-refusal"
+                  className="-mx-1 mb-2 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+                >
+                  <span className="min-w-0 flex-1">
+                    {nativeCommandRefusal.code === "attachmentsUnsupported"
+                      ? t("nativeCommand.attachmentsUnsupported", {
+                          command: `/${nativeCommandRefusal.commandName}`,
+                        })
+                      : t("nativeCommand.foreignHarness", {
+                          command: `/${nativeCommandRefusal.namespace}:${nativeCommandRefusal.commandName}`,
+                          expectedProvider: formatProviderLabel(
+                            nativeCommandRefusal.expectedProviderId ??
+                              nativeCommandRefusal.namespace ??
+                              "",
+                          ),
+                          currentProvider: nativeProviderDisplayName,
+                        })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setNativeCommandRefusalState(null)}
+                    className="shrink-0 rounded-full p-0.5 text-current opacity-75 hover:opacity-100"
+                    aria-label={t("common:actions.close")}
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
 
               <ChatInputAttachments
                 attachments={scopedControls.attachments ? attachments : []}

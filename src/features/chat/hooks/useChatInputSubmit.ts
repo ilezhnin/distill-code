@@ -1,13 +1,21 @@
 import { useCallback, type RefObject } from "react";
 import type { SkillCommandMatch } from "@/features/skills/lib/skillChatPrompt";
 import type { ChatAttachmentDraft, MessageChip } from "@/shared/types/messages";
-import { submitComposerMessage } from "../lib/submitComposerMessage";
+import {
+  type NativeCommandRefusal,
+  submitComposerMessage,
+} from "../lib/submitComposerMessage";
+import type { NativeSlashCommand } from "../stores/nativeCommandStore";
 import type { ChatInputSendHandler, ChatSkillDraft } from "../types";
 
 interface UseChatInputSubmitOptions {
   selectedChipsRef: RefObject<MessageChip[]>;
   skillProviderId?: string | null;
+  nativeCommandProviderId?: string | null;
   selectedPersonaId?: string | null;
+  nativeCommands?: readonly NativeSlashCommand[];
+  skillNames?: ReadonlySet<string>;
+  onNativeCommandRefused?: (refusal: NativeCommandRefusal) => void;
   onSend: ChatInputSendHandler;
   resolveSkillSlashCommand: (
     message: string,
@@ -17,7 +25,11 @@ interface UseChatInputSubmitOptions {
 export function useChatInputSubmit({
   selectedChipsRef,
   skillProviderId,
+  nativeCommandProviderId,
   selectedPersonaId,
+  nativeCommands,
+  skillNames,
+  onNativeCommandRefused,
   onSend,
   resolveSkillSlashCommand,
 }: UseChatInputSubmitOptions) {
@@ -34,16 +46,24 @@ export function useChatInputSubmit({
         skills: submittedSkills,
         chips: selectedChipsRef.current,
         skillProviderId,
+        nativeCommandProviderId,
         selectedPersonaId,
+        nativeCommands,
+        skillNames,
+        onNativeCommandRefused,
         onSend: submitHandler,
         resolveSkillSlashCommand,
       }),
     [
+      nativeCommands,
+      onNativeCommandRefused,
       onSend,
       resolveSkillSlashCommand,
       selectedChipsRef,
       selectedPersonaId,
+      skillNames,
       skillProviderId,
+      nativeCommandProviderId,
     ],
   );
 

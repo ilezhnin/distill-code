@@ -136,7 +136,18 @@ const SPAWN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "Task",
   "Agent",
   "spawn_agent",
+  "invoke_subagent",
+  "run_workflow",
 ]);
+
+function isSubagentSpawnCall(
+  toolName: string | undefined,
+  info: SubagentToolCallInfo,
+): boolean {
+  if (!toolName) return false;
+  if (SPAWN_TOOL_NAMES.has(toolName)) return true;
+  return toolName === "swarm" && info.activity === "delegating";
+}
 
 /** Stage-0 contract #4: the fixed tool-status → run-status mapping. */
 const RUN_STATUS_BY_TOOL_STATUS: Record<ToolCallStatus, RunStatus> = {
@@ -337,7 +348,7 @@ export function selectHarnessBrigade(
 
     const agentNames = callAgentNames(info);
 
-    if (SPAWN_TOOL_NAMES.has(block.toolName ?? "")) {
+    if (isSubagentSpawnCall(block.toolName, info)) {
       upsert(
         drafts,
         block.id,
@@ -352,14 +363,28 @@ export function selectHarnessBrigade(
       continue;
     }
 
+    // Read-only swarm/subagent inspection calls (`swarm status/models`,
+    // `manage_subagents list`) do not represent a subagent worker of their own.
+    if (
+      info.activity === "checking" &&
+      (block.toolName === "swarm" || block.toolName === "manage_subagents")
+    ) {
+      continue;
+    }
+
     // A follow-up call on an existing agent (Codex `wait_agent`,
-    // `followup_task`, `close_agent`, …). It updates the spawn entry it names
-    // and only mints an entry of its own when this turn never saw the spawn.
+    // `followup_task`, `close_agent`, Antigravity UUID-addressed
+    // `send_message` / `manage_subagents`, …). It updates the spawn entry it
+    // names and only mints an entry of its own when this turn never saw the spawn.
     if (agentNames.length === 0) {
+      const resolvedName = block.subagentAgentName;
+      const matched = resolvedName
+        ? findEntryByAgentName(drafts, resolvedName)
+        : undefined;
       upsert(
         drafts,
-        block.id,
-        { agentName: block.subagentAgentName, label, ...timing },
+        matched?.key ?? block.id,
+        { agentName: resolvedName, label, ...timing },
         status,
         block.id,
       );

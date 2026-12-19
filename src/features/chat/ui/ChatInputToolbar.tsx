@@ -19,10 +19,6 @@ import { Progress } from "@/shared/ui/progress";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/shared/ui/tooltip";
 import { AgentModelPicker } from "./AgentModelPicker";
 import { ReasoningEffortPill } from "./ReasoningEffortPill";
-import {
-  PersistentModePill,
-  usePersistentModeToggle,
-} from "./PersistentModePill";
 import { FastModePill } from "./FastModePill";
 import { ComputerUsePill } from "./ComputerUsePill";
 import { modelMatchesSelection } from "./AgentModelPickerLists";
@@ -236,10 +232,6 @@ export function ChatInputToolbar({
       currentModelProviderId ?? null,
     ),
   );
-  const togglePersistentMode = usePersistentModeToggle({
-    effectiveReasoning,
-    defaultEffort: selectedModel?.defaultEffort,
-  });
 
   const contextProgress =
     contextLimit > 0 ? Math.min(contextTokens / contextLimit, 1) : 0;
@@ -397,20 +389,10 @@ export function ChatInputToolbar({
           <ReasoningEffortPill
             config={effectiveReasoning.config}
             onSelect={effectiveReasoning.onSelect}
-            persistent={effectiveReasoning.persistent}
-            onTogglePersistent={togglePersistentMode}
             notice={runSettingsNotice}
             disabled={disabled}
             open={openMenu === "effort"}
             onOpenChange={handleMenuOpenChange("effort")}
-          />
-        ) : null}
-
-        {agentModelPickerEnabled ? (
-          <PersistentModePill
-            persistent={effectiveReasoning.persistent}
-            onToggle={togglePersistentMode}
-            disabled={disabled}
           />
         ) : null}
 

@@ -390,12 +390,31 @@ impl Inner {
             params["update"] = end;
         }
         let bridge_session_id = protocol::session_id(&params)?;
-        let Some(session_id) = self
-            .host_session_for(harness, generation, &bridge_session_id)
-            .await
-        else {
-            // Probe sessions and history replays we asked for are not
-            // surfaced to the renderer; a naming session's reply is kept.
+        let session_id = {
+            let sessions = self.sessions.lock().await;
+            if let Some(id) =
+                sessions.host_session_for_generation(harness, generation, &bridge_session_id)
+            {
+                Some(id.to_string())
+            } else {
+                // Buffer early `available_commands_update` frames while holding
+                // `sessions` so `session/new` / `move_to_harness` cannot race
+                // between runtime insertion and taking pending commands. Never
+                // buffer for benchmark bridges.
+                if !benchmark && Self::is_command_list_update(&params) {
+                    if let Some(normalized) = Self::normalize_available_commands(&params) {
+                        self.stash_pending_available_commands(
+                            harness,
+                            generation,
+                            &bridge_session_id,
+                            Arc::new(normalized),
+                        );
+                    }
+                }
+                None
+            }
+        };
+        let Some(session_id) = session_id else {
             self.capture_naming_reply(harness, &bridge_session_id, &params);
             return None;
         };
@@ -436,7 +455,19 @@ impl Inner {
                         params["update"]["_meta"]["benchmarkRawUsage"] = raw;
                     }
                 }
-                if runtime.loading || runtime.generation != generation {
+                if runtime.generation != generation {
+                    return None;
+                }
+                if runtime.execution_profile.is_none() && Self::is_command_list_update(&params) {
+                    if let Some(normalized) = Self::normalize_available_commands(&params) {
+                        runtime.available_commands = Some(Arc::new(normalized.clone()));
+                        params["update"]["availableCommands"] = normalized;
+                    }
+                    if runtime.loading {
+                        return None;
+                    }
+                }
+                if runtime.loading {
                     return None;
                 }
                 if method != "session/update"
@@ -784,6 +815,130 @@ impl Inner {
             .and_then(|update| update.get("sessionUpdate"))
             .and_then(Value::as_str)
             == Some("available_commands_update")
+    }
+
+    /// Normalize a bridge's `availableCommands` list to bounded
+    /// `[{ name, description, input?: { hint } }]` entries so a noisy bridge
+    /// cannot bloat renderer state.
+    pub(super) fn normalize_available_commands(params: &Value) -> Option<Value> {
+        const MAX_COMMANDS: usize = 500;
+        const MAX_DESCRIPTION_CHARS: usize = 200;
+        let items = params
+            .pointer("/update/availableCommands")
+            .and_then(Value::as_array)?;
+        let mut normalized = Vec::with_capacity(items.len().min(MAX_COMMANDS));
+        let mut truncated_list = false;
+        let mut truncated_desc = false;
+        for item in items {
+            if normalized.len() >= MAX_COMMANDS {
+                truncated_list = true;
+                break;
+            }
+            let Some(name) = item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let raw_desc = item
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            let desc = if raw_desc.chars().count() > MAX_DESCRIPTION_CHARS {
+                truncated_desc = true;
+                let cut: String = raw_desc.chars().take(MAX_DESCRIPTION_CHARS - 1).collect();
+                format!("{cut}…")
+            } else {
+                raw_desc.to_string()
+            };
+            let hint = item
+                .pointer("/input/hint")
+                .or_else(|| item.get("hint"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let mut entry = json!({
+                "name": name,
+                "description": desc,
+            });
+            if let Some(hint) = hint {
+                let bounded_hint: String = hint.chars().take(MAX_DESCRIPTION_CHARS).collect();
+                entry["input"] = json!({ "hint": bounded_hint });
+            }
+            normalized.push(entry);
+        }
+        if truncated_list || truncated_desc {
+            log::debug!(
+                "[agent-host] truncated availableCommands (list_capped={truncated_list}, desc_capped={truncated_desc}, count={})",
+                normalized.len()
+            );
+        }
+        Some(Value::Array(normalized))
+    }
+
+    pub(super) fn stash_pending_available_commands(
+        &self,
+        route_key: &str,
+        generation: u64,
+        bridge_session_id: &str,
+        commands: Arc<Value>,
+    ) {
+        const MAX_PENDING: usize = 64;
+        if let Ok(mut pending) = self.pending_available_commands.lock() {
+            if pending.len() >= MAX_PENDING {
+                pending.retain(|(route, gen, _), _| !(route == route_key && *gen < generation));
+                if pending.len() >= MAX_PENDING {
+                    if let Some(oldest) = pending
+                        .iter()
+                        .min_by_key(|(_, (inserted_at, _))| *inserted_at)
+                        .map(|(key, _)| key.clone())
+                    {
+                        pending.remove(&oldest);
+                    }
+                }
+            }
+            pending.insert(
+                (
+                    route_key.to_string(),
+                    generation,
+                    bridge_session_id.to_string(),
+                ),
+                (std::time::Instant::now(), commands),
+            );
+        }
+    }
+
+    pub(super) fn take_pending_available_commands(
+        &self,
+        route_key: &str,
+        generation: u64,
+        bridge_session_id: &str,
+    ) -> Option<Arc<Value>> {
+        self.pending_available_commands
+            .lock()
+            .ok()?
+            .remove(&(
+                route_key.to_string(),
+                generation,
+                bridge_session_id.to_string(),
+            ))
+            .map(|(_, commands)| commands)
+    }
+
+    pub(super) fn emit_available_commands(&self, session_id: &str, commands: &Value) {
+        self.notify_frontend(
+            "session/update",
+            json!({
+                "sessionId": session_id,
+                "update": {
+                    "sessionUpdate": "available_commands_update",
+                    "availableCommands": commands,
+                }
+            }),
+        );
     }
 
     /// The option list a `config_option_update` carries, as the bridge sent

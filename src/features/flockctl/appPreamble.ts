@@ -62,10 +62,13 @@ For recurring or scheduled tasks, ALWAYS use \`flockctl cron\` (\`--command\` fo
  * as a ban on handing it to its own dispatcher script, refused, and asked
  * the operator to run the script from a terminal (11-16).
  */
+const ANTIGRAVITY_HARNESS_GUIDANCE = `Google Antigravity native tools and slash commands (\`/swarm\`, \`/boost\`, \`/teamwork\`, \`/run-workflow\`, \`/plan\`, \`/grill-me\`, \`/browser\`, \`/learn\`, \`/compact\`, \`/usage\`, plus \`invoke_subagent\` and \`run_workflow\`) work directly inside Flock for in-turn orchestration (use \`/antigravity:goal\` for Antigravity's own goal command). Durable schedules, repeating loops, Flock multi-turn goals, and cross-provider or cross-chat work still use \`flockctl cron\`/\`loop\`/\`goal\` and \`flockctl session\`.`;
+
 export function formatFlockctlPreamble(
   sessionId: string,
   maySpawn = true,
   sessionToken?: string | null,
+  providerId?: string | null,
 ): string {
   const id = sessionId.trim();
   if (!id) return FLOCKCTL_PREAMBLE;
@@ -80,10 +83,14 @@ export function formatFlockctlPreamble(
     : sessionToken
       ? `Pass \`--session-token ${sessionToken}\` (or set \`FLOCK_SESSION_TOKEN=${sessionToken}\` in scripts you start) to manage \`cron\`, \`loop\`, \`goal\` and \`session configure\` on your own session; changes to a parent, sibling or unrelated chat are refused (send a request via \`flockctl session send\` instead). This session starts no other sessions: \`flockctl session create\` and \`flockctl session fork\` are not yours to run, under your own id or another chat's. Nor are \`flockctl session stop\` and the \`wave\` verbs that change a wave (cancel, steer, amend, skip, restart): they act only for the chat that started the session or conducts the wave. If the work needs more hands than you have, say so in your report (\`needsOperator\`, \`nextSuggestedTask\`) and the chat that gave you the task decides.`
       : `This session starts no other sessions: \`flockctl session create\` and \`flockctl session fork\` are not yours to run, under your own id or another chat's. Nor are \`flockctl session stop\` and the \`wave\` verbs that change a wave (cancel, steer, amend, skip, restart): they act only for the chat that started the session or conducts the wave. If the work needs more hands than you have, say so in your report (\`needsOperator\`, \`nextSuggestedTask\`) and the chat that gave you the task decides.`;
+  const harnessNote =
+    providerId?.trim().toLowerCase() === "antigravity-acp"
+      ? `\n\n${ANTIGRAVITY_HARNESS_GUIDANCE}`
+      : "";
   return `${FLOCKCTL_PREAMBLE}
 
 Your own session id is ${id}. Pass it explicitly as \`--session-id ${id}\` whenever a flockctl or flock-monitor command needs your session; there is no environment variable for it, \`flockctl info context\` without --session-id reports the chat the user is viewing (not necessarily this one), and the working directory never identifies a session. \`flockctl wave list --conductor-session-id ${id}\` lists the waves this chat planned with the session running each step.
-${spawning}`;
+${spawning}${harnessNote}`;
 }
 
 /** Set once an invoke rejection shows the plugin is not in this build or
@@ -103,6 +110,7 @@ let pluginUnavailable = false;
 export async function getFlockctlPreamble(
   sessionId: string,
   personaId?: string | null,
+  providerId?: string | null,
 ): Promise<string | null> {
   if (pluginUnavailable || !window.__TAURI_INTERNALS__) {
     return null;
@@ -119,6 +127,7 @@ export async function getFlockctlPreamble(
       sessionId,
       maySpawn,
       await sessionTokenFor(sessionId),
+      providerId,
     );
   } catch (error) {
     if (isPluginUnavailableError(error)) {
