@@ -1,4 +1,10 @@
-import { CheckCircle2, ChevronDown, CircleAlert, Clock3 } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  Clock3,
+} from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocaleFormatting } from "@/shared/i18n";
@@ -11,12 +17,14 @@ import { formatDuration } from "../lib/rateLimitWindows";
 export function LimitPlan({
   used,
   at,
+  now,
   end,
   stale,
   trend,
 }: {
   used: number;
   at: number;
+  now: number;
   end: number | null;
   stale: boolean;
   trend: ReturnType<typeof estimatePace>;
@@ -76,64 +84,80 @@ export function LimitPlan({
   const scenario =
     end && valid && input ? projectUsage(used, at, end, rate / unit) : null;
   return (
-    <section className="space-y-3 rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
-      <div
-        role="status"
-        className={cn(
-          "flex items-center gap-2 text-sm font-medium",
-          risk
-            ? "text-[color-mix(in_srgb,var(--destructive)_70%,var(--foreground))]"
-            : trend?.rate
-              ? "text-[color-mix(in_srgb,var(--success)_75%,var(--foreground))]"
-              : "text-muted-foreground",
-        )}
-      >
-        <Icon aria-hidden="true" className="size-4 shrink-0" />
-        {status}
-      </div>
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 text-xs text-muted-foreground">
+    <section className="space-y-3 border-b border-border pb-3">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3 text-xs text-muted-foreground">
         <div>
           <dt>{t("pace.remaining")}</dt>
-          <dd className="my-1 text-xl sm:text-2xl font-semibold text-foreground">
-            {percent(remaining)}
+          <dd className="mt-1 flex flex-wrap items-baseline gap-x-2">
+            <span className="text-2xl font-semibold text-foreground">
+              {percent(remaining)}
+            </span>
+            {end && !stale && (
+              <span>
+                {t("pace.forDuration", { duration: formatDuration(end - now) })}
+              </span>
+            )}
           </dd>
-          <dd>{t("roster.percentUsed", { percent: percent(used) })}</dd>
         </div>
         {trend && (
-          <div>
-            <dt>{t("pace.rate")}</dt>
-            <dd className="my-1">
-              <span className="text-xl sm:text-2xl font-semibold text-foreground">
+          <div
+            title={
+              trend.basis === "recent"
+                ? t("pace.recent", { duration: formatDuration(trend.elapsed) })
+                : undefined
+            }
+          >
+            <dt>
+              {trend.basis === "cycle" ? t("pace.average") : t("pace.rate")}
+            </dt>
+            <dd className="mt-1 flex flex-wrap items-baseline gap-x-1">
+              <span className="text-2xl font-semibold text-foreground">
                 {percent(trend.rate * unit)}
-              </span>{" "}
-              <span className="ml-1 inline-block">{per}</span>
-            </dd>
-            <dd>
-              {trend.basis === "cycle"
-                ? t("pace.average")
-                : t("pace.recent", { duration: formatDuration(trend.elapsed) })}
+              </span>
+              <span>{per}</span>
             </dd>
           </div>
         )}
         {budget !== null && !spent && (
           <div>
-            <dt>{t("pace.budget")}</dt>
-            <dd className="my-1">
-              <span className="text-xl sm:text-2xl font-semibold text-foreground">
+            <dt className="flex flex-wrap items-center gap-x-2">
+              {t("pace.budget")}
+              {!!reduction && (
+                <span
+                  className="text-foreground"
+                  title={t("pace.reduce", { percent: percent(reduction) })}
+                >
+                  ↓ {percent(reduction)}
+                </span>
+              )}
+            </dt>
+            <dd className="mt-1 flex flex-wrap items-baseline gap-x-1">
+              <span className="text-2xl font-semibold text-foreground">
                 {percent(target || budget * unit)}
-              </span>{" "}
-              <span className="ml-1 inline-block">{per}</span>
-            </dd>
-            <dd>
-              {reduction
-                ? t("pace.reduce", { percent: percent(reduction) })
-                : t("pace.untilReset")}
+              </span>
+              <span>{per}</span>
             </dd>
           </div>
         )}
       </dl>
-      {budget !== null && !spent && (
-        <>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div
+          role="status"
+          title={at ? t("pace.updated", { date: date(at) }) : undefined}
+          className={cn(
+            "flex items-center gap-2 text-sm font-medium",
+            risk
+              ? "text-[color-mix(in_srgb,var(--destructive)_70%,var(--foreground))]"
+              : trend?.rate
+                ? "text-[color-mix(in_srgb,var(--success)_75%,var(--foreground))]"
+                : "text-muted-foreground",
+          )}
+        >
+          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          {status}
+        </div>
+
+        {budget !== null && !spent && (
           <DisclosureButton
             type="button"
             aria-expanded={open}
@@ -142,41 +166,45 @@ export function LimitPlan({
           >
             {t("pace.try")}
           </DisclosureButton>
-          {open && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <div className="flex items-center gap-2">
-                <Input
-                  inputMode="decimal"
-                  className="h-8 w-24"
-                  value={input}
-                  aria-label={t("pace.scenario", { per })}
-                  aria-invalid={!valid}
-                  placeholder={formatNumber(target, {
-                    maximumFractionDigits: 2,
-                  })}
-                  onChange={(event) =>
-                    setScenarioInput({ value: event.target.value, unit })
-                  }
-                />
-                % {per}
-              </div>
-              <span
-                aria-live="polite"
-                className={cn(
-                  !valid || scenario?.hit
-                    ? "text-destructive"
-                    : "text-foreground",
-                )}
-              >
-                {!valid
-                  ? t("pace.invalid")
-                  : scenario
-                    ? verdict(scenario)
-                    : t("pace.simulation")}
-              </span>
-            </div>
+        )}
+      </div>
+      {budget !== null && !spent && open && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <div className="flex items-center gap-2">
+            <Input
+              inputMode="decimal"
+              className="h-8 w-24"
+              value={input}
+              aria-label={t("pace.scenario", { per })}
+              aria-invalid={!valid}
+              placeholder={formatNumber(target, {
+                maximumFractionDigits: 2,
+              })}
+              onChange={(event) =>
+                setScenarioInput({ value: event.target.value, unit })
+              }
+            />
+            % {per}
+          </div>
+          {scenario && (
+            <ArrowRight
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
           )}
-        </>
+          <span
+            aria-live="polite"
+            className={cn(
+              !valid || scenario?.hit ? "text-destructive" : "text-foreground",
+            )}
+          >
+            {!valid
+              ? t("pace.invalid")
+              : scenario
+                ? verdict(scenario)
+                : t("pace.simulation")}
+          </span>
+        </div>
       )}
     </section>
   );

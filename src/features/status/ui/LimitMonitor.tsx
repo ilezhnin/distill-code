@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
@@ -34,7 +34,6 @@ import {
   weeklyAxis,
 } from "../lib/limitHistory";
 import {
-  formatDuration,
   getUsageSections,
   getTightestUsageSection,
 } from "../lib/rateLimitWindows";
@@ -121,7 +120,6 @@ export function LimitMonitor({
   const accounts = useProviderAccountsStore((state) => state.accounts);
   const statuses = useProviderAccountsStore((state) => state.statuses);
   const { history, failed, range, recovery } = useLimitHistory();
-  const weekHint = useId();
   const choices = accounts
     .filter((a) => a.enabled)
     .map((a) => ({ ...accountUsageFor(a, statuses[a.id]), accountId: a.id }))
@@ -193,7 +191,6 @@ export function LimitMonitor({
   const visible = valid ? periods : periods.filter((p) => p.end <= now);
   const charts = chartHistory(visible, now, weekly ? week : null);
   const count = Math.min(depth, charts.length - 1);
-  const axis = charts[0];
   const date = (time: number) =>
     formatDate(time, {
       month: "short",
@@ -217,19 +214,15 @@ export function LimitMonitor({
           event.preventDefault();
           (event.currentTarget as HTMLElement).focus();
         }}
-        className="rounded-xl border border-border bg-card text-foreground tabular-nums outline-none"
+        className="rounded-xl border border-border bg-card text-foreground tabular-nums outline-none [&_[data-slot=dialog-close]]:top-6"
       >
-        <DialogHeader>
-          <DialogTitle className="pr-6 text-left text-lg">
-            {t("pace.title")}
-          </DialogTitle>
+        <DialogHeader className="group-has-data-[slot=dialog-body]/dialog:pt-4">
+          <DialogTitle className="sr-only">{t("pace.title")}</DialogTitle>
           <DialogDescription className="sr-only">
             {t("pace.description")}
           </DialogDescription>
-        </DialogHeader>
-        <DialogBody className="space-y-3 overflow-x-hidden">
           {choices.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 pr-8">
               <Select
                 value={accountId ?? ""}
                 onValueChange={(value) => {
@@ -267,7 +260,10 @@ export function LimitMonitor({
                     size="sm"
                     aria-label={t("pace.period")}
                   >
-                    <SelectValue />
+                    <SelectValue>
+                      {section.modelId && `${section.modelId} · `}
+                      {t(`roster.${section.label}`)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {sections.map((s) => (
@@ -282,9 +278,15 @@ export function LimitMonitor({
                   </SelectContent>
                 </Select>
               )}
+              {end && end > now && (
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {t("pace.reset", { date: date(end) })}
+                </span>
+              )}
             </div>
           )}
-
+        </DialogHeader>
+        <DialogBody className="space-y-4 overflow-x-hidden">
           {restoring === "loading" && (
             <p className="text-sm text-muted-foreground">
               {t("pace.restoring")}
@@ -310,134 +312,112 @@ export function LimitMonitor({
               <LimitPlan
                 key={`${key}-${end}`}
                 used={section.window.usedPercent}
+                now={now}
                 at={at}
                 end={valid?.end ?? null}
                 stale={stale}
                 trend={trend}
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                {end && end > now && (
-                  <span>
-                    {t("pace.reset", {
-                      date: date(end),
-                      duration: formatDuration(end - now),
-                    })}
-                  </span>
-                )}
-                {!!at && <span>{t("pace.updated", { date: date(at) })}</span>}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-                <h3 className="mr-auto text-sm font-medium">
-                  {t("pace.history")}
-                </h3>
-                {charts.length > 1 && (
-                  <Select
-                    value={String(count)}
-                    onValueChange={(value) => setDepth(Number(value))}
-                  >
-                    <SelectTrigger size="sm" aria-label={t("pace.compare")}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {charts.map((chart, n) => (
-                        <SelectItem key={chart.end} value={String(n)}>
-                          {n
-                            ? t("pace.overlay", { count: n })
-                            : t(count ? "pace.current" : "pace.compare")}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-                <ToggleGroup
-                  type="single"
-                  value={weekly ? "week" : "day"}
-                  onValueChange={(value) => {
-                    if (value === "day" || value === "week")
-                      useLimitHistory.setState({ range: value });
-                  }}
-                  variant="outline"
-                  size="sm"
-                  aria-label={t("pace.range")}
-                  aria-describedby={!week ? weekHint : undefined}
-                >
-                  <ToggleGroupItem value="day" className="px-3">
-                    {t("pace.day")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="week"
-                    className="px-3"
-                    disabled={!week}
-                  >
-                    {t("pace.week")}
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
-              {!week && (
-                <p id={weekHint} className="text-xs text-muted-foreground">
-                  {t("pace.noWeek")}
-                </p>
-              )}
               <LimitChart
-                key={`${key}-${axis.end}-${weekly}`}
+                key={key}
                 charts={charts.slice(0, count + 1)}
                 weekly={weekly}
                 now={now}
                 trend={trend}
                 cycle={valid}
-              />
-              <div className="space-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                {rows.length ? (
+                controls={
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-medium text-foreground">
-                        {t("pace.active", { count: rows.length })}
-                      </h3>
-                      <span>
-                        {t(currentTurn ? "pace.turnTokens" : "pace.tokens")}
-                      </span>
-                    </div>
-                    <ul className="max-h-36 overflow-y-auto">
-                      {rows.map((row) => {
-                        const tokens =
-                          row.total === null
-                            ? "—"
-                            : formatUsageTokens(row.total);
-                        return (
-                          <li
-                            key={row.id}
-                            className="flex justify-between gap-4 py-1 text-sm text-foreground"
-                            title={
-                              row.total === null
-                                ? `${row.title} · ${t("pace.pending")}`
-                                : t(
-                                    currentTurn
-                                      ? "pace.turnInfo"
-                                      : "pace.sessionInfo",
-                                    {
-                                      name: row.title,
-                                      total: tokens,
-                                      cache: formatUsageTokens(row.cache ?? 0),
-                                      output:
-                                        row.output == null
-                                          ? "—"
-                                          : formatUsageTokens(row.output),
-                                    },
-                                  )
-                            }
-                          >
-                            <span className="truncate">{row.title}</span>
-                            <span>{tokens}</span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    <p>{t("pace.attribution")}</p>
+                    {charts.length > 1 && (
+                      <Select
+                        value={String(count)}
+                        onValueChange={(value) => setDepth(Number(value))}
+                      >
+                        <SelectTrigger
+                          size="sm"
+                          className="px-2 text-xs"
+                          aria-label={t("pace.compare")}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {charts.map((chart, n) => (
+                            <SelectItem key={chart.end} value={String(n)}>
+                              {n
+                                ? t("pace.overlay", { count: n })
+                                : t(count ? "pace.current" : "pace.compare")}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    {week && (
+                      <ToggleGroup
+                        type="single"
+                        value={weekly ? "week" : "day"}
+                        onValueChange={(value) => {
+                          if (value === "day" || value === "week")
+                            useLimitHistory.setState({ range: value });
+                        }}
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("pace.range")}
+                      >
+                        <ToggleGroupItem value="day" className="px-3">
+                          {t("pace.day")}
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="week" className="px-3">
+                          {t("pace.week")}
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    )}
                   </>
-                ) : (
-                  <p>{t("pace.idle")}</p>
-                )}
-              </div>
+                }
+              />
+              {rows.length > 0 && (
+                <div className="space-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-medium text-foreground">
+                      {t("pace.active", { count: rows.length })}
+                    </h3>
+                    <span title={t("pace.attribution")}>
+                      {t(currentTurn ? "pace.turnTokens" : "pace.tokens")}
+                    </span>
+                  </div>
+                  <ul className="max-h-36 overflow-y-auto">
+                    {rows.map((row) => {
+                      const tokens =
+                        row.total === null ? "—" : formatUsageTokens(row.total);
+                      return (
+                        <li
+                          key={row.id}
+                          className="flex justify-between gap-4 py-1 text-sm text-foreground"
+                          title={
+                            row.total === null
+                              ? `${row.title} · ${t("pace.pending")}`
+                              : t(
+                                  currentTurn
+                                    ? "pace.turnInfo"
+                                    : "pace.sessionInfo",
+                                  {
+                                    name: row.title,
+                                    total: tokens,
+                                    cache: formatUsageTokens(row.cache ?? 0),
+                                    output:
+                                      row.output == null
+                                        ? "—"
+                                        : formatUsageTokens(row.output),
+                                  },
+                                )
+                          }
+                        >
+                          <span className="truncate">{row.title}</span>
+                          <span>{tokens}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
             </>
           )}
         </DialogBody>

@@ -425,7 +425,7 @@ it("switches the local limit chart between day and reset week without refreshing
     useProviderAccountsStore.setState({ statuses: { primary: spent } }),
   );
   expect(chart.getByRole("status")).toHaveTextContent("Limit reached");
-  expect(modal).not.toHaveTextContent("Forecast needs fresh readings");
+  expect(modal).not.toHaveTextContent("Forecast needs");
   act(() =>
     useProviderAccountsStore.setState({
       statuses: { primary: { ...spent, stale: true } },
@@ -485,10 +485,8 @@ it("plans around the remaining weekly budget and previews other rates without ch
   expect(status).toHaveTextContent("3d 16h early");
   expect(chart.getByText("12%")).toBeVisible();
   expect(chart.getByText("1%")).toBeVisible();
-  expect(chart.getByText("Cut usage by 92%")).toBeVisible();
-  await userEvent.click(
-    chart.getByRole("button", { name: "Try another pace" }),
-  );
+  expect(chart.getByTitle("Cut usage by 92%")).toBeVisible();
+  await userEvent.click(chart.getByRole("button", { name: "What if?" }));
   const input = chart.getByRole("textbox", {
     name: "Percent of limit per day",
   });

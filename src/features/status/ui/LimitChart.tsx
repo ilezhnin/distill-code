@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocaleFormatting } from "@/shared/i18n";
 import { cn } from "@/shared/lib/cn";
@@ -14,12 +14,14 @@ export function LimitChart({
   now,
   trend,
   cycle,
+  controls,
 }: {
   charts: ReturnType<typeof chartHistory>;
   weekly: boolean;
   now: number;
   trend: ReturnType<typeof estimatePace>;
   cycle: { minutes: number; end: number } | null;
+  controls: ReactNode;
 }) {
   const { t } = useTranslation("status");
   const { formatDate, formatNumber } = useLocaleFormatting();
@@ -54,6 +56,8 @@ export function LimitChart({
       ? nearest
       : null;
   const pct = (v: number) => `${100 * v}%`;
+  const usage = (used: number) =>
+    t("roster.percentUsed", { percent: `${formatNumber(used)}%` });
   const x = (time: number) => progress(axis, time);
   const y = (used: number) => 100 - used;
   const targetStart =
@@ -79,37 +83,48 @@ export function LimitChart({
   ];
   return (
     <div className="space-y-4 text-xs text-muted-foreground">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="flex items-center gap-1.5">
-          <span className="w-4 border-t-2 border-info" />
-          {t("pace.actual")}
-        </span>
-        {projection && (
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="flex items-center gap-1.5">
-            <span
-              className="w-4 border-t-2 border-dashed"
-              style={{ borderColor: forecastColor }}
-            />
-            {t("pace.forecast")}
+            <span className="w-4 border-t-2 border-info" />
+            {latest ? usage(latest.used) : t("pace.actual")}
           </span>
+          {projection && (
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-4 border-t-2 border-dashed"
+                style={{ borderColor: forecastColor }}
+              />
+              {t("pace.forecast")}
+            </span>
+          )}
+          {cycle && (
+            <span className="flex items-center gap-1.5">
+              <span className="w-4 border-t border-dashed border-current" />
+              {t("pace.even", {
+                percent: formatNumber(progress(cycle, now), {
+                  style: "percent",
+                }),
+              })}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-foreground">
+          {controls}
+        </div>
+        {previous.length > 0 && (
+          <div className="flex basis-full flex-wrap gap-x-3 gap-y-1">
+            {previous.map((p, i) => (
+              <span key={p.end} className="flex items-center gap-1.5">
+                <span
+                  className="w-4 border-t-2"
+                  style={{ borderColor: historyColors[i] }}
+                />
+                {stamp(p.end - p.minutes * 60000)}
+              </span>
+            ))}
+          </div>
         )}
-        {cycle && (
-          <span className="flex items-center gap-1.5">
-            <span className="w-4 border-t border-dashed border-current" />
-            {t("pace.even", {
-              percent: formatNumber(progress(cycle, now), { style: "percent" }),
-            })}
-          </span>
-        )}
-        {previous.map((p, i) => (
-          <span key={p.end} className="flex items-center gap-1.5">
-            <span
-              className="w-4 border-t-2"
-              style={{ borderColor: historyColors[i] }}
-            />
-            {stamp(p.end - p.minutes * 60000)}
-          </span>
-        ))}
       </div>
       <div className="relative mr-1 ml-10 h-36">
         {[0, 25, 50, 75, 100].map((value) => (
@@ -219,21 +234,22 @@ export function LimitChart({
           />
         )}
         {highlight && (
-          <div
-            className="pointer-events-none absolute inset-y-0 border-l border-muted-foreground"
-            style={{ left: pct(highlight.x) }}
-          >
+          <div className="pointer-events-none absolute inset-0">
+            <span
+              className="absolute inset-y-0 border-l border-muted-foreground"
+              style={{ left: pct(highlight.x) }}
+            />
             <span
               className={cn(
-                "absolute whitespace-nowrap rounded bg-popover px-2 py-1 text-popover-foreground shadow-sm",
-                highlight.x > 0.5 ? "right-1" : "left-1",
+                "absolute w-max max-w-full rounded bg-popover px-2 py-1 text-popover-foreground shadow-sm",
                 highlight.used > 50 ? "bottom-1" : "top-1",
               )}
+              style={{
+                left: pct(highlight.x),
+                transform: `translateX(-${pct(highlight.x)})`,
+              }}
             >
-              {stamp(start + highlight.x * span)} ·{" "}
-              {t("roster.percentUsed", {
-                percent: `${formatNumber(highlight.used)}%`,
-              })}
+              {stamp(start + highlight.x * span)} · {usage(highlight.used)}
             </span>
           </div>
         )}
