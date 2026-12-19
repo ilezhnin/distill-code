@@ -15,6 +15,8 @@ import { providerModelState, providerModels } from "@/test/providerModels";
 import { useProviderCatalogStore } from "@/features/providers/stores/providerCatalogStore";
 import { useAgentSetupStore } from "@/features/providers/stores/agentSetupStore";
 import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
+import { chartHistory, type Period } from "../lib/limitHistory";
+import { LimitDay } from "./LimitDay";
 import { useLimitHistory } from "../stores/limitHistoryStore";
 import { useProviderRateLimitsStore } from "../stores/providerRateLimitsStore";
 import { ProviderSegment } from "./ProviderSegment";
@@ -405,7 +407,7 @@ it("switches the local limit chart between day and reset week without refreshing
   const day = chart.getByRole("radio", { name: "Day" });
   const week = chart.getByRole("radio", { name: "Week" });
   expect(week).toHaveAttribute("aria-checked", "true");
-  expect(chart.queryByText("06:00")).toBeNull();
+  expect(chart.queryByText("Hourly usage")).toBeNull();
   expect(chart.getByRole("status")).toHaveTextContent("3.17% left at reset");
   expect(
     chart.getByRole("img", { name: /percentage of the selected limit used/i }),
@@ -414,6 +416,9 @@ it("switches the local limit chart between day and reset week without refreshing
   await userEvent.click(day);
   expect(day).toHaveAttribute("aria-checked", "true");
   expect(chart.getAllByText("06:00")).toHaveLength(2);
+  expect(chart.getByRole("img", { name: /hourly share/i })).toBeVisible();
+  expect(chart.getByText("Two readings today needed")).toBeVisible();
+  expect(chart.queryByText("Left today")).toBeNull();
   await userEvent.click(week);
   expect(week).toHaveAttribute("aria-checked", "true");
   const { primary } = useProviderAccountsStore.getState().statuses;
@@ -592,4 +597,38 @@ it("reports only current Codex input and output, keeping cache and earlier runs 
   useChatStore.setState({ sessionStateById: {} });
   useChatSessionStore.setState({ sessions: [] });
   resetUsageLedgerForTests();
+});
+
+it("shows the daily balance and peak from the same hourly readings", () => {
+  const start = new Date(2026, 5, 10, 6).getTime();
+  const hour = 3600000;
+  const now = start + 3 * hour;
+  const cycle: Period = {
+    end: start + 96 * hour,
+    minutes: 10080,
+    samples: [
+      [start, 60],
+      [start + hour, 61],
+      [start + 2 * hour, 65],
+      [now, 66],
+    ],
+  };
+  const props = {
+    periods: [cycle],
+    charts: chartHistory([cycle], now, null),
+    now,
+    cycle,
+    detail: true,
+  };
+  const { rerender } = render(<LimitDay {...props} stale={false} />);
+  expect(screen.getByText("Used since 06:00").parentElement).toHaveTextContent(
+    /6%\s*of 10% budget/,
+  );
+  expect(screen.getByText("Left today").parentElement).toHaveTextContent("4%");
+  expect(screen.getByText("Peak hour").parentElement).toHaveTextContent(
+    "07:00–08:00",
+  );
+  rerender(<LimitDay {...props} stale />);
+  expect(screen.queryByText("Left today")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Cached reading");
 });

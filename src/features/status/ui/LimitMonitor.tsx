@@ -30,6 +30,7 @@ import {
   seriesKey,
   appendReading,
   chartHistory,
+  isWeeklyQuota,
   estimatePace,
   weeklyAxis,
 } from "../lib/limitHistory";
@@ -42,8 +43,8 @@ import {
   restoreLimitHistory,
   useLimitHistory,
 } from "../stores/limitHistoryStore";
-import { useLocaleFormatting } from "@/shared/i18n";
 import { LimitPlan } from "./LimitPlan";
+import { LimitDay } from "./LimitDay";
 import { LimitChart } from "./LimitChart";
 
 function useActiveSessions({
@@ -142,7 +143,6 @@ export function LimitMonitor({
     sections[0] ??
     null;
   const [depth, setDepth] = useState(0);
-  const { formatDate } = useLocaleFormatting();
   const rows = useActiveSessions({
     accountId: accountId ?? "",
     provider: provider?.provider ?? "",
@@ -191,13 +191,12 @@ export function LimitMonitor({
   const visible = valid ? periods : periods.filter((p) => p.end <= now);
   const charts = chartHistory(visible, now, weekly ? week : null);
   const count = Math.min(depth, charts.length - 1);
-  const date = (time: number) =>
-    formatDate(time, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
+  const dayDetail =
+    !weekly &&
+    !!week &&
+    !!section &&
+    isWeeklyQuota(section.window.windowMinutes);
+  const displayed = charts.slice(0, count + 1);
   const currentTurn = provider?.provider === "codex-acp";
 
   return (
@@ -208,7 +207,7 @@ export function LimitMonitor({
       }}
     >
       <DialogContent
-        size="xl"
+        size="2xl"
         surface="solid"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -278,11 +277,53 @@ export function LimitMonitor({
                   </SelectContent>
                 </Select>
               )}
-              {end && end > now && (
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {t("pace.reset", { date: date(end) })}
-                </span>
-              )}
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {charts.length > 1 && (
+                  <Select
+                    value={String(count)}
+                    onValueChange={(value) => setDepth(Number(value))}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      className="px-2 text-xs"
+                      aria-label={t("pace.compare")}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {charts.map((chart, n) => (
+                        <SelectItem key={chart.end} value={String(n)}>
+                          {n
+                            ? t("pace.overlay", { count: n })
+                            : t(count ? "pace.current" : "pace.compare")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {week && (
+                  <ToggleGroup
+                    type="single"
+                    value={weekly ? "week" : "day"}
+                    onValueChange={(value) => {
+                      if (value === "day" || value === "week") {
+                        useLimitHistory.setState({ range: value });
+                        setDepth(0);
+                      }
+                    }}
+                    variant="outline"
+                    size="sm"
+                    aria-label={t("pace.range")}
+                  >
+                    <ToggleGroupItem value="day" className="px-3">
+                      {t("pace.day")}
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="week" className="px-3">
+                      {t("pace.week")}
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                )}
+              </div>
             </div>
           )}
         </DialogHeader>
@@ -309,70 +350,36 @@ export function LimitMonitor({
             </p>
           ) : (
             <>
-              <LimitPlan
-                key={`${key}-${end}`}
-                used={section.window.usedPercent}
-                now={now}
-                at={at}
-                end={valid?.end ?? null}
-                stale={stale}
-                trend={trend}
-              />
-              <LimitChart
-                key={key}
-                charts={charts.slice(0, count + 1)}
-                weekly={weekly}
-                now={now}
-                trend={trend}
-                cycle={valid}
-                controls={
-                  <>
-                    {charts.length > 1 && (
-                      <Select
-                        value={String(count)}
-                        onValueChange={(value) => setDepth(Number(value))}
-                      >
-                        <SelectTrigger
-                          size="sm"
-                          className="px-2 text-xs"
-                          aria-label={t("pace.compare")}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {charts.map((chart, n) => (
-                            <SelectItem key={chart.end} value={String(n)}>
-                              {n
-                                ? t("pace.overlay", { count: n })
-                                : t(count ? "pace.current" : "pace.compare")}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                    {week && (
-                      <ToggleGroup
-                        type="single"
-                        value={weekly ? "week" : "day"}
-                        onValueChange={(value) => {
-                          if (value === "day" || value === "week")
-                            useLimitHistory.setState({ range: value });
-                        }}
-                        variant="outline"
-                        size="sm"
-                        aria-label={t("pace.range")}
-                      >
-                        <ToggleGroupItem value="day" className="px-3">
-                          {t("pace.day")}
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="week" className="px-3">
-                          {t("pace.week")}
-                        </ToggleGroupItem>
-                      </ToggleGroup>
-                    )}
-                  </>
-                }
-              />
+              {!dayDetail && (
+                <LimitPlan
+                  key={`${key}-${end}`}
+                  used={section.window.usedPercent}
+                  now={now}
+                  at={at}
+                  end={valid?.end ?? null}
+                  stale={stale}
+                  trend={trend}
+                />
+              )}
+              {weekly ? (
+                <LimitChart
+                  key={key}
+                  charts={displayed}
+                  now={now}
+                  trend={trend}
+                  cycle={valid}
+                />
+              ) : (
+                <LimitDay
+                  key={key}
+                  periods={visible}
+                  charts={displayed}
+                  cycle={valid}
+                  now={now}
+                  stale={stale}
+                  detail={dayDetail}
+                />
+              )}
               {rows.length > 0 && (
                 <div className="space-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
                   <div className="flex flex-wrap items-center justify-between gap-2">

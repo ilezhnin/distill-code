@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocaleFormatting } from "@/shared/i18n";
 import { cn } from "@/shared/lib/cn";
@@ -10,18 +10,14 @@ import {
 
 export function LimitChart({
   charts,
-  weekly,
   now,
   trend,
   cycle,
-  controls,
 }: {
   charts: ReturnType<typeof chartHistory>;
-  weekly: boolean;
   now: number;
   trend: ReturnType<typeof estimatePace>;
   cycle: { minutes: number; end: number } | null;
-  controls: ReactNode;
 }) {
   const { t } = useTranslation("status");
   const { formatDate, formatNumber } = useLocaleFormatting();
@@ -38,7 +34,15 @@ export function LimitChart({
       minute: "2-digit",
       hourCycle: "h23",
     });
-  const divisions = weekly ? 7 : 8;
+  // Anchor subdivisions to the local clock, including through DST changes.
+  const ticks: number[] = [];
+  const tick = new Date(start);
+  tick.setHours(6 * (1 + Math.floor(tick.getHours() / 6)), 0, 0, 0);
+  while (tick.getTime() < axis.end) {
+    ticks.push(tick.getTime());
+    tick.setHours(tick.getHours() + 6);
+  }
+  const lastMidnight = new Date(axis.end).setHours(0, 0, 0, 0);
   const measured = axis.curves.flat();
   const latest = measured.at(-1);
   const nearest =
@@ -52,7 +56,7 @@ export function LimitChart({
           undefined,
         );
   const highlight =
-    nearest && cursor !== null && Math.abs(nearest.x - cursor) < 0.04
+    nearest && cursor !== null && Math.abs(nearest.x - cursor) * span < 3600000
       ? nearest
       : null;
   const pct = (v: number) => `${100 * v}%`;
@@ -109,9 +113,7 @@ export function LimitChart({
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-foreground">
-          {controls}
-        </div>
+
         {previous.length > 0 && (
           <div className="flex basis-full flex-wrap gap-x-3 gap-y-1">
             {previous.map((p, i) => (
@@ -126,7 +128,24 @@ export function LimitChart({
           </div>
         )}
       </div>
-      <div className="relative mr-1 ml-10 h-36">
+      <div className="relative mr-1 ml-10 h-40">
+        {ticks.map((time) => {
+          const h = new Date(time).getHours();
+          return (
+            <span
+              key={time}
+              className={cn(
+                "absolute bottom-0 border-l",
+                h === 0
+                  ? "h-full border-border"
+                  : h === 12
+                    ? "h-3 border-muted-foreground/70"
+                    : "h-1.5 border-muted-foreground/50",
+              )}
+              style={{ left: pct(x(time)) }}
+            />
+          );
+        })}
         {[0, 25, 50, 75, 100].map((value) => (
           <div
             key={value}
@@ -146,7 +165,9 @@ export function LimitChart({
           className="absolute h-full w-full overflow-visible"
           onPointerMove={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
-            setCursor((e.clientX - rect.left) / rect.width);
+            setCursor(
+              Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+            );
           }}
           onPointerLeave={() => setCursor(null)}
         >
@@ -233,58 +254,74 @@ export function LimitChart({
             style={{ left: pct(latest.x), top: `${y(latest.used)}%` }}
           />
         )}
-        {highlight && (
+        {cursor !== null && (
           <div className="pointer-events-none absolute inset-0">
             <span
               className="absolute inset-y-0 border-l border-muted-foreground"
-              style={{ left: pct(highlight.x) }}
+              style={{ left: pct(highlight?.x ?? cursor) }}
             />
             <span
               className={cn(
                 "absolute w-max max-w-full rounded bg-popover px-2 py-1 text-popover-foreground shadow-sm",
-                highlight.used > 50 ? "bottom-1" : "top-1",
+                highlight && highlight.used > 50 ? "bottom-1" : "top-1",
               )}
               style={{
-                left: pct(highlight.x),
-                transform: `translateX(-${pct(highlight.x)})`,
+                left: pct(highlight?.x ?? cursor),
+                transform: `translateX(-${pct(highlight?.x ?? cursor)})`,
               }}
             >
-              {stamp(start + highlight.x * span)} · {usage(highlight.used)}
+              {stamp(start + (highlight?.x ?? cursor) * span)}
+              {highlight && ` · ${usage(highlight.used)}`}
             </span>
           </div>
         )}
         {!latest && (
-          <div className="absolute inset-0 grid place-items-center">
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="bg-card px-2">{t("pace.empty")}</span>
           </div>
         )}
       </div>
       <div className="relative mr-1 ml-10 h-4">
-        {Array.from({ length: divisions + 1 }, (_, i) => {
-          const tick = new Date(start);
-          const time = weekly
-            ? start + (span * i) / divisions
-            : tick.setHours(tick.getHours() + 3 * i);
+        {[start, ...ticks, axis.end].map((time) => {
+          const hour = new Date(time).getHours();
+          const edge = time === start || time === axis.end;
+          const pos = x(time);
+          if (
+            !edge &&
+            ((hour !== 0 && hour !== 12) ||
+              pos < 0.06 ||
+              time >= lastMidnight ||
+              (hour === 12 && pos > 0.86))
+          )
+            return null;
           return (
             <span
               key={time}
               className={cn(
                 "absolute whitespace-nowrap",
-                i === divisions
-                  ? "-translate-x-full"
-                  : i > 0 && "-translate-x-1/2",
-                i < divisions &&
-                  (i % 2 === 1 || i === divisions - 1) &&
-                  "hidden sm:block",
+                time === axis.end ? "-translate-x-full" : "-translate-x-1/2",
+                !edge &&
+                  (hour === 12
+                    ? "hidden min-[890px]:block text-muted-foreground/75"
+                    : pos < 0.095 || pos > 0.8
+                      ? "hidden min-[890px]:block"
+                      : "hidden sm:block"),
               )}
-              style={{ left: pct(x(time)) }}
+              style={{ left: pct(pos) }}
+              title={
+                time === axis.end && cycle?.end === time
+                  ? t("pace.reset", { date: stamp(time) })
+                  : stamp(time)
+              }
             >
-              {formatDate(
-                time,
-                weekly
-                  ? { month: "short", day: "numeric" }
-                  : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
-              )}
+              {time === axis.end
+                ? stamp(time)
+                : formatDate(
+                    time,
+                    !edge && hour === 12
+                      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+                      : { month: "short", day: "numeric" },
+                  )}
             </span>
           );
         })}

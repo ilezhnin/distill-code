@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   appendReading,
   chartHistory,
+  dayUsage,
   estimatePace,
   mergeReadings,
   forecast,
@@ -496,4 +497,73 @@ it("withholds forecasts across stale reads, drops, long gaps and fresh starts", 
       forecast({ ...p, samples: samples as Period["samples"] }, now),
     ).toBeNull();
   }
+});
+
+const dayStart = new Date(2026, 5, 10, 6).getTime();
+const hour = 60 * minute;
+const day = { end: dayStart + 24 * hour, minutes: 1440 };
+const atHour = (n: number) => dayStart + n * hour;
+
+it("budgets the observed part of the day and leaves unmeasured hours blank", () => {
+  const week: Period = {
+    minutes: 10080,
+    end: atHour(102),
+    samples: [
+      [atHour(-1), 10],
+      [atHour(2), 50],
+      [atHour(2.5), 51],
+      [atHour(3), 54],
+      [atHour(4), 54],
+      [atHour(7), 59],
+      [atHour(8), 82],
+    ],
+  };
+  const usage = dayUsage([week], day, atHour(7));
+  expect(usage.first).toBe(atHour(2));
+  expect(usage.total).toBe(9);
+  expect(usage.budget).toBe(11);
+  expect(usage.unassigned).toBe(5);
+  expect(usage.hours.slice(0, 8)).toEqual([
+    null,
+    null,
+    4,
+    0,
+    null,
+    null,
+    null,
+    null,
+  ]);
+  expect(dayUsage([week], day, atHour(2)).total).toBeNull();
+});
+
+it("caps the daily budget at reset, splits cycles and ignores negative deltas", () => {
+  const before: Period = {
+    minutes: 10080,
+    end: atHour(3),
+    samples: [
+      [atHour(0), 91],
+      [atHour(1), 93],
+    ],
+  };
+  expect(dayUsage([before], day, atHour(2)).budget).toBe(9);
+  const after: Period = {
+    minutes: 10080,
+    end: atHour(171),
+    samples: [
+      [atHour(3), 1],
+      [atHour(4), 4],
+      [atHour(4.5), 2],
+      [atHour(5), 3],
+    ],
+  };
+  const usage = dayUsage([after, before], day, atHour(5));
+  expect(usage.total).toBe(6);
+  expect(usage.hours.slice(0, 5)).toEqual([2, null, null, 3, 1]);
+  expect(usage.budget).toBeNull();
+  expect(dayUsage([after], day, atHour(5)).budget).toBeNull();
+});
+
+it.each([23, 25])("keeps all %i elapsed hours on clock changes", (length) => {
+  const axis = { end: atHour(length), minutes: length * 60 };
+  expect(dayUsage([], axis, axis.end).hours).toHaveLength(length);
 });

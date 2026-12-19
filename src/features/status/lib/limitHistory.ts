@@ -220,6 +220,47 @@ function localDay(now: number): Axis {
   return { end, minutes: (end - start) / 60000 };
 }
 
+// A long gap tells us how much changed but not which hour to charge.
+// Null hours have no observations, distinct from a measured zero.
+export function dayUsage(periods: Period[], axis: Axis, now: number) {
+  const start = axis.end - axis.minutes * 60000;
+  const hours = Array<number | null>(Math.ceil(axis.minutes / 60)).fill(null);
+  let first: number | null = null;
+  let budget: number | null = null;
+  let total: number | null = null;
+  let unassigned = 0;
+  for (const p of periods) {
+    if (p.end <= start || p.end - p.minutes * 60000 >= axis.end) continue;
+    let prev: Period["samples"][number] | undefined;
+    for (const sample of p.samples) {
+      const [at, used] = sample;
+      if (at < start || at >= axis.end || at > now || at >= p.end) continue;
+      if (!prev) {
+        // Prorate from the first observed balance, never across resets.
+        budget =
+          first === null && p.minutes >= 1440
+            ? ((100 - used) * (Math.min(axis.end, p.end) - at)) / (p.end - at)
+            : null;
+        first = Math.min(first ?? at, at);
+      } else if (at > prev[0]) {
+        const delta = used - prev[1];
+        if (delta < 0) budget = null;
+        else {
+          total = (total ?? 0) + delta;
+          if (at - prev[0] > hour) unassigned += delta;
+          else {
+            // A reading at exactly 10:00 closes the 09:00–10:00 interval.
+            const index = Math.ceil((at - start) / hour) - 1;
+            hours[index] = (hours[index] ?? 0) + delta;
+          }
+        }
+      }
+      prev = sample;
+    }
+  }
+  return { start, hours, total, first, budget, unassigned };
+}
+
 // The chart range changes the time scale, never the quota or reset clock.
 export function chartHistory(
   periods: Period[],

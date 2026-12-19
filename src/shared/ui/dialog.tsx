@@ -23,7 +23,7 @@ import { cn } from "@/shared/lib/cn";
  * separate components (industry-standard single-dialog model):
  *
  * - `DialogContent` owns the glass surface, close button, and a `size`
- *   preset ("md" | "lg" | "xl") instead of ad-hoc `max-w-*` classes.
+ *   preset ("md" | "lg" | "xl" | "2xl") instead of ad-hoc `max-w-*` classes.
  * - Simple dialogs: `DialogHeader` + content + `DialogFooter`, everything
  *   scrolls together (default).
  * - Content-heavy dialogs: add `DialogBody` around the scrollable middle.
@@ -36,12 +36,13 @@ import { cn } from "@/shared/lib/cn";
  * and `ConfirmDialog` (yes/no preset). Everything else is this Dialog.
  */
 
-type DialogSize = "md" | "lg" | "xl";
+type DialogSize = "md" | "lg" | "xl" | "2xl";
 
 const DIALOG_SIZE_TO_MAX_W: Record<DialogSize, string> = {
   md: "max-w-md",
   lg: "max-w-lg",
   xl: "max-w-2xl",
+  "2xl": "max-w-4xl",
 };
 
 function Dialog({
