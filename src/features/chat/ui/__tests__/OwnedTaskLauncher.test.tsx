@@ -1292,18 +1292,15 @@ it("discloses protected repository permissions and sends only exact source refs 
     "native_text",
   );
   expect(
-    screen.queryByRole("checkbox", { name: "Google Antigravity" }),
-  ).toBeNull();
+    screen.getByRole("checkbox", { name: "Google Antigravity" }),
+  ).toBeChecked();
   await user.selectOptions(
     screen.getByLabelText("Supported native profile"),
     "protected_repository",
   );
   expect(
     screen.getByRole("checkbox", { name: "Google Antigravity" }),
-  ).not.toBeChecked();
-  await user.click(
-    screen.getByRole("checkbox", { name: "Google Antigravity" }),
-  );
+  ).toBeChecked();
   expect(
     screen.getByRole("button", { name: "Inspect native contract" }),
   ).toBeDisabled();

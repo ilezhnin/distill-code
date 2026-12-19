@@ -50,8 +50,14 @@ import {
   type PendingOwnedTaskIntentV2,
 } from "../lib/ownedTaskIntent";
 
-const TEXT_PROVIDERS = ["claude-acp", "codex-acp", "grok-acp", "kimi-acp"];
-const REPOSITORY_PROVIDERS = [...TEXT_PROVIDERS, "antigravity-acp"];
+const TEXT_PROVIDERS = [
+  "claude-acp",
+  "codex-acp",
+  "grok-acp",
+  "kimi-acp",
+  "antigravity-acp",
+];
+const REPOSITORY_PROVIDERS = TEXT_PROVIDERS;
 
 function modeMatches(
   mode: OwnedTaskModeEnvelope | null,

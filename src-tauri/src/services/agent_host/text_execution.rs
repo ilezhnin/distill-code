@@ -117,9 +117,6 @@ pub(crate) async fn readiness(
     provider: NativeProvider,
     account: &str,
 ) -> Result<sandbox::Status, String> {
-    if let Some(reason) = provider.text_refusal() {
-        return Err(admission_error(reason));
-    }
     let status = sandbox::ready().await.map_err(admission_error)?;
     if requires_sandbox_sign_in(provider) {
         status
@@ -150,9 +147,6 @@ pub(crate) async fn require_proof(
     provider: NativeProvider,
     status: &sandbox::Status,
 ) -> Result<Value, String> {
-    if let Some(reason) = provider.text_refusal() {
-        return Err(admission_error(reason));
-    }
     PROOFS
         .get((provider.key(), status.revision.clone()), false, || {
             verify_proof(provider, status)
@@ -270,7 +264,14 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
         NativeProvider::Kimi => {
             env.push(("KIMI_CODE_HOME".into(), "/home/candidate/.kimi-code".into()));
         }
-        NativeProvider::Antigravity => unreachable!("repository-only provider"),
+        NativeProvider::Antigravity => {
+            env.push(("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()));
+            env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "1".into()));
+            env.push((
+                "DISTILL_BENCH_ANTIGRAVITY_ADAPTER".into(),
+                execution::ANTIGRAVITY_ADAPTER.into(),
+            ));
+        }
         NativeProvider::Zai => env.extend(super::zai::sandbox_env(
             &provider.policy_config().expect("Z.ai configuration"),
             adapter(provider).expect("Z.ai policy plugin"),
@@ -306,9 +307,25 @@ pub(super) fn launch(
             .map(|(key, value)| format!("{key}={value}")),
     );
     args.push("--".into());
-    // OpenCode and Grok are native executables; the others are Node bridges
-    // that load their adapter before their entrypoint.
-    if provider == NativeProvider::Zai {
+    // Antigravity runs its standalone ACP adapter over headless agy; OpenCode
+    // and Grok are native executables; the others are Node bridges that load
+    // their adapter before their entrypoint.
+    if provider == NativeProvider::Antigravity {
+        args.extend(
+            [
+                "/usr/local/bin/node",
+                "/tmp/benchmark-antigravity-acp.mjs",
+                "--profile",
+                "text",
+                "--model",
+            ]
+            .map(str::to_owned),
+        );
+        args.push(request.model_id.clone());
+        if let Some(effort) = request.reasoning_effort.as_ref() {
+            args.extend(["--effort".into(), effort.clone()]);
+        }
+    } else if provider == NativeProvider::Zai {
         args.extend(["/opt/distill-tools/bin/opencode", "acp"].map(str::to_owned));
     } else if let Some(adapter) = adapter(provider) {
         let adapter_url = format!(
@@ -385,10 +402,7 @@ mod tests {
 
     #[test]
     fn every_text_provider_uses_a_private_linux_launch_without_repository_tools() {
-        for &provider in NativeProvider::ALL
-            .iter()
-            .filter(|p| p.text_refusal().is_none())
-        {
+        for &provider in NativeProvider::ALL {
             let request = OwnedSessionRequest {
                 owner_id: "invented-owner".into(),
                 provider_id: provider.harness_id().into(),
@@ -421,6 +435,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn antigravity_text_launch_runs_text_profile_adapter_with_selected_model_and_effort() {
+        let request = OwnedSessionRequest {
+            owner_id: "invented-owner".into(),
+            provider_id: "antigravity-acp".into(),
+            account_id: "cli-login-antigravity-acp".into(),
+            model_id: "gemini-4-neon".into(),
+            reasoning_effort: Some("low".into()),
+            fast_mode: Some(false),
+            cwd: "/workspace".into(),
+            title: "Synthetic text task".into(),
+            profile: ExecutionProfile::NativeTextV1,
+        };
+        let launch = launch(&request, NativeProvider::Antigravity, "revision".into());
+        assert!(launch.args.contains(
+            &"DISTILL_BENCH_ACCOUNT_HOME=/home/candidate/accounts/cli-login-antigravity-acp/antigravity".into()
+        ));
+        assert!(launch
+            .args
+            .contains(&"DISTILL_BENCH_TEXT_PROVIDER=antigravity".into()));
+        assert!(launch.args.ends_with(&[
+            "--".into(),
+            "/usr/local/bin/node".into(),
+            "/tmp/benchmark-antigravity-acp.mjs".into(),
+            "--profile".into(),
+            "text".into(),
+            "--model".into(),
+            "gemini-4-neon".into(),
+            "--effort".into(),
+            "low".into(),
+        ]));
+        assert_eq!(
+            adapter(NativeProvider::Antigravity),
+            Some(execution::ANTIGRAVITY_ADAPTER)
+        );
+    }
+
     /// A leased session's launch names its account only as the provider and
     /// egress selector: its sign-in is staged on standard input, never on the
     /// command line `wsl.exe` shows every process. Only Kimi still needs a
@@ -432,10 +483,7 @@ mod tests {
             None,
         )
         .unwrap();
-        for &provider in NativeProvider::ALL
-            .iter()
-            .filter(|p| p.text_refusal().is_none())
-        {
+        for &provider in NativeProvider::ALL {
             let request = OwnedSessionRequest {
                 owner_id: "invented-owner".into(),
                 provider_id: provider.harness_id().into(),

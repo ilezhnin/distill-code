@@ -729,9 +729,7 @@ impl ExecutionBackend for NativeBackend {
     }
     fn renew_stale_policy_check<'a>(&'a self, provider: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let Some(provider) =
-                NativeProvider::for_harness(provider).filter(|p| p.text_refusal().is_none())
-            else {
+            let Some(provider) = NativeProvider::for_harness(provider) else {
                 return Ok(());
             };
             crate::services::benchmark_policy_check::renew_if_stale(provider)

@@ -166,6 +166,7 @@ node scripts/benchmark-linux-text-policy-probe.mjs claude
 node scripts/benchmark-linux-text-policy-probe.mjs grok
 node scripts/benchmark-linux-text-policy-probe.mjs kimi
 node scripts/benchmark-linux-text-policy-probe.mjs zai
+node scripts/benchmark-linux-text-policy-probe.mjs antigravity
 ```
 
 The browser readiness receipt binds the browser broker and the confinement

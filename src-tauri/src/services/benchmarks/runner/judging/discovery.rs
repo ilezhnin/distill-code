@@ -1101,7 +1101,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_renews_stale_checks_without_calling_renewal_for_antigravity() {
+    async fn resume_renews_stale_checks_for_antigravity_too() {
         let (dir, s, backend) = setup().await;
         let mut req = request(&s).await;
         let mut antigravity = req.configurations[0].clone();
@@ -1118,7 +1118,7 @@ mod tests {
         backend.stale_policy_check.store(true, Ordering::SeqCst);
         let resumed = s.control(&run.id, "resume").await.unwrap();
         assert_eq!(resumed.state, "running");
-        assert_eq!(backend.policy_renewals.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.policy_renewals.load(Ordering::SeqCst), 2);
         assert_eq!(
             resumed.request.configurations[0]
                 .inventory_revision

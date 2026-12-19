@@ -720,10 +720,7 @@ it.each([
   arrive([
     {
       providerId,
-      executionProfile:
-        providerId === "antigravity-acp"
-          ? "protected_repository"
-          : "native_text",
+      executionProfile: "native_text",
       supported: true,
       reason: "Verified",
       cliAccountId: `cli-login-${providerId}`,

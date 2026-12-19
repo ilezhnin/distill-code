@@ -283,7 +283,9 @@ impl NativeBackend {
                     .and_then(Value::as_str)?;
                 let efforts = offered_efforts(row, excluded);
                 let name = row["name"].as_str().unwrap_or(id);
-                let reason = row["unavailable"].as_str().map(str::to_owned);
+                let reason = native
+                    .and_then(|provider| provider.model_refusal(id).map(str::to_owned))
+                    .or_else(|| row["unavailable"].as_str().map(str::to_owned));
                 Some(InventoryModel {
                     configuration: Configuration {
                         id: format!("{provider}:{account}:{id}"),
@@ -316,12 +318,9 @@ impl NativeBackend {
                 ),
                 Err(error) => (None, Some(host_error(error).message)),
             };
-            // Other native providers use their text readiness gate for both profiles.
-            // Antigravity's explicit tool-free refusal applies only to text.
-            let shared_issue = unavailable
-                .as_ref()
-                .filter(|_| provider.text_refusal().is_none());
-            let repository_issue = reason.or_else(|| shared_issue.cloned());
+            // Every native provider uses its text readiness gate for both
+            // profiles, so stale proofs block both consistently.
+            let repository_issue = reason.or_else(|| unavailable.clone());
             let repository_rows = rows
                 .iter()
                 .cloned()

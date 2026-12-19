@@ -322,11 +322,15 @@ fn latest<'a>(all: &'a [Calibration], entry: &Entry) -> Option<&'a Calibration> 
 /// reads private rubrics and the conditions a right answer meets, so a
 /// provider that may train on submitted data never judges.
 fn refusal(entry: &Entry, calibration: Option<&Calibration>, data_use: &DataUse) -> Option<String> {
-    let Some(provider) = NativeProvider::for_harness(&entry.provider_id) else {
+    let Some(_provider) = NativeProvider::for_harness(&entry.provider_id) else {
         return Some("Its provider has no native judge profile".into());
     };
-    if let Some(reason) = provider.text_refusal() {
-        return Some(reason.into());
+    if entry.provider_id == "antigravity-acp"
+        && entry
+            .model()
+            .is_some_and(|model| !model.to_ascii_lowercase().starts_with("gemini-"))
+    {
+        return Some("Only Gemini models can represent Google on a judge panel".into());
     }
     if let Some(reason) = data_use.judge_refusal(&entry.provider_id) {
         return Some(reason);

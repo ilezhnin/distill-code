@@ -146,16 +146,13 @@ export function BenchmarkRunDrawer({
   const run = query.data;
   // A resume the sandbox refuses until its policy check is renewed for this
   // version of Flock: the run offers the same free check as starting one,
-  // for each text-gated provider it runs (including protected_repository runs
-  // of those providers, but never repository-only Antigravity), and keeps its
-  // results.
+  // for each provider it runs (including protected_repository runs), and keeps
+  // its results.
   const [renewingPolicy, setRenewingPolicy] = useState(false);
   const renewableProviders = useMemo(
     () => [
       ...new Set(
-        (run?.request.configurations ?? [])
-          .map((entry) => entry.providerId)
-          .filter((providerId) => providerId !== "antigravity-acp"),
+        (run?.request.configurations ?? []).map((entry) => entry.providerId),
       ),
     ],
     [run?.request.configurations],

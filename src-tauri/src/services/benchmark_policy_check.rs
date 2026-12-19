@@ -68,6 +68,14 @@ const INPUTS: &[(&str, &str)] = &[
         "src-tauri/resources/benchmark-zai-policy.mjs",
         include_str!("../../resources/benchmark-zai-policy.mjs"),
     ),
+    (
+        "src-tauri/resources/benchmark-antigravity-acp.mjs",
+        include_str!("../../resources/benchmark-antigravity-acp.mjs"),
+    ),
+    (
+        "src-tauri/resources/benchmark-sandbox/bench-enter",
+        include_str!("../../resources/benchmark-sandbox/bench-enter"),
+    ),
 ];
 
 fn archive() -> Result<Vec<u8>, String> {
@@ -260,9 +268,6 @@ pub(crate) async fn renew(provider: NativeProvider) -> Result<(), String> {
 
 /// Runs the offline check under `CHECK`, which the caller holds.
 async fn check(provider: NativeProvider, status: sandbox::Status) -> Result<(), String> {
-    if let Some(reason) = provider.text_refusal() {
-        return Err(reason.to_owned());
-    }
     let artifacts = decode(&attest(&["inspect", provider.key()], None).await?)?;
     let id = format!("policy-{}-{}", provider.key(), uuid::Uuid::new_v4());
     let mut cleanup = sandbox::Cleanup(Some(id.clone()));
@@ -285,7 +290,9 @@ async fn check(provider: NativeProvider, status: sandbox::Status) -> Result<(), 
             NativeProvider::Grok => artifacts["grokNative"]["path"]
                 .as_str()
                 .ok_or("Missing Grok runtime")?,
-            NativeProvider::Antigravity => unreachable!("repository-only provider"),
+            NativeProvider::Antigravity => artifacts["entrypoint"]["path"]
+                .as_str()
+                .ok_or("Missing Antigravity runtime")?,
             NativeProvider::Zai => artifacts["entrypoint"]["path"]
                 .as_str()
                 .ok_or("Missing Z.ai runtime")?,
@@ -395,7 +402,9 @@ mod tests {
                 let rest = &source[start..];
                 let end = rest.bytes().take_while(|&b| is_path_byte(b)).count();
                 let path = rest[..end].trim_end_matches('.');
-                if path.contains('.') && !path.ends_with('/') {
+                let is_sandbox_helper = path.starts_with("src-tauri/resources/benchmark-sandbox/")
+                    && path.len() > "src-tauri/resources/benchmark-sandbox/".len();
+                if (path.contains('.') || is_sandbox_helper) && !path.ends_with('/') {
                     referenced.insert(path.to_owned());
                     assert!(
                         packaged.contains(path),
@@ -433,7 +442,15 @@ mod tests {
             referenced.contains("src-tauri/resources/benchmark-linux-text-kimi.mjs"),
             "expected template-literal Kimi adapter among referenced probe inputs: {referenced:?}"
         );
-        assert!(referenced.len() >= 9, "{referenced:?}");
+        assert!(
+            referenced.contains("src-tauri/resources/benchmark-antigravity-acp.mjs"),
+            "expected Antigravity adapter among referenced probe inputs: {referenced:?}"
+        );
+        assert!(
+            referenced.contains("src-tauri/resources/benchmark-sandbox/bench-enter"),
+            "expected bench-enter among referenced probe inputs: {referenced:?}"
+        );
+        assert!(referenced.len() >= 11, "{referenced:?}");
     }
 
     /// Every fixture of the Grok control writes the one marker file, and the

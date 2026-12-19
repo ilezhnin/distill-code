@@ -51,7 +51,7 @@ fn inventory_keeps_only_the_trusted_pre_spawn_refusal_retryable() {
 }
 
 #[test]
-fn repository_only_inventory_keeps_account_models_and_repository_revision() {
+fn catalog_inventory_keeps_account_models_and_runtime_revision() {
     let catalog = json!({
         "providerId": "antigravity-acp",
         "models": [
@@ -59,17 +59,17 @@ fn repository_only_inventory_keeps_account_models_and_repository_revision() {
             {"id": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)", "efforts": []}
         ]
     });
-    let result = inventory::repository_only_inventory(
+    let result = inventory::catalog_inventory(
         "antigravity-acp",
         "cli-login-antigravity-acp",
         &catalog,
-        "repo-rev-1",
+        "text-rev-1",
     );
     assert_eq!(result["providerId"], "antigravity-acp");
     assert_eq!(result["accountId"], "cli-login-antigravity-acp");
     assert_eq!(
         result["executable"],
-        json!({"sandbox": "distill-bench", "revision": "repo-rev-1"})
+        json!({"sandbox": "distill-bench", "revision": "text-rev-1"})
     );
     assert_eq!(result["models"], catalog["models"]);
     assert!(result["observedAt"].as_str().is_some_and(|s| !s.is_empty()));

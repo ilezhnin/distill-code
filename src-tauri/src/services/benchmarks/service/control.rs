@@ -176,16 +176,11 @@ impl BenchmarkService {
 }
 
 /// Providers in `configurations` whose inventory requires a Linux text policy
-/// proof (every text-capable provider, regardless of whether the run uses
-/// `native_text`, `protected_repository`, or legacy `native_text_auxiliary`;
-/// repository-only providers like Antigravity have no text policy proof).
+/// proof (every native provider, regardless of whether the run uses
+/// `native_text`, `protected_repository`, or legacy `native_text_auxiliary`).
 fn renewable_policy_providers(configurations: &[Configuration]) -> Vec<&str> {
     let mut providers = configurations
         .iter()
-        .filter(|c| {
-            crate::services::agent_host::execution::NativeProvider::for_harness(&c.provider_id)
-                .is_none_or(|provider| provider.text_refusal().is_none())
-        })
         .map(|c| c.provider_id.as_str())
         .collect::<Vec<_>>();
     providers.sort_unstable();
@@ -213,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn renewable_policy_providers_cover_repository_runs_and_skip_antigravity() {
+    fn renewable_policy_providers_cover_every_native_provider_and_profile() {
         let configs = vec![
             config("claude-acp", "protected_repository"),
             config("claude-acp", "native_text"),
@@ -223,11 +218,11 @@ mod tests {
         ];
         assert_eq!(
             renewable_policy_providers(&configs),
-            vec!["claude-acp", "codex-acp", "grok-acp"]
+            vec!["antigravity-acp", "claude-acp", "codex-acp", "grok-acp"]
         );
-        assert!(
-            renewable_policy_providers(&[config("antigravity-acp", "protected_repository")])
-                .is_empty()
+        assert_eq!(
+            renewable_policy_providers(&[config("antigravity-acp", "protected_repository")]),
+            vec!["antigravity-acp"]
         );
     }
 }

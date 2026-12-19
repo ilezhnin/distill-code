@@ -28,10 +28,12 @@ Sign in. The CLI opens Google's personal-account authorization and keeps
 that sign-in under the Flock root. Chats and conductor roles use the models
 and options the CLI advertises for the subscription. A model that Google
 removes from the account is no longer available for new selections.
-For benchmarks, Antigravity can run protected repository tasks as a candidate.
-Its CLI adds agent tools and instructions, so Flock disables text-only runs
-and judging for this provider. Each repository attempt receives a short-lived
-access token. The refresh token stays in the app's account profile.
+For benchmarks, Antigravity can run both tool-free text tasks and protected
+repository tasks as a candidate using its isolated Linux sandbox agent profiles
+(`flock-benchmark-text` and `flock-benchmark`). By default Flock assumes
+Antigravity may train on submissions and keeps it off judge panels. Each
+attempt receives a short-lived access token; the refresh token stays in the
+app's account profile and is renewed on demand without interrupting open chats.
 
 Grok, Kimi Code, Copilot and Amp keep one sign-in in their own CLI. Flock
 names that sign-in as the provider's one account (`cli-login-<provider>`),

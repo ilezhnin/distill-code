@@ -1,7 +1,7 @@
 //! What a harness can run: model listings, probes and stored model ids.
 use super::*;
 
-pub(super) fn repository_only_inventory(
+pub(super) fn catalog_inventory(
     provider: &str,
     account: &str,
     catalog: &Value,
@@ -48,21 +48,6 @@ impl Inner {
                         .unwrap_or_else(|| format!("capability_missing: {error}"))
                 })?;
             }
-            // A repository-only provider (Antigravity) cannot open a tool-free
-            // text probe session; its benchmark inventory comes from the
-            // account catalogue once its sign-in and repository sandbox are
-            // ready.
-            if native.text_refusal().is_some() {
-                let status = repository_execution::readiness(native, account).await?;
-                let catalog =
-                    ext::model_inventory(self, provider, Some(account), refresh, unattended)
-                        .await
-                        .map_err(|error| error_text(&error))?;
-                let revision = repository_execution::revision(native, &status);
-                return Ok(repository_only_inventory(
-                    provider, account, &catalog, &revision,
-                ));
-            }
             // Check local sandbox and policy-proof readiness before refreshing
             // the host CLI model catalogue so stale proofs never hammer live
             // provider APIs.
@@ -70,6 +55,15 @@ impl Inner {
             let catalog = ext::model_inventory(self, provider, Some(account), refresh, unattended)
                 .await
                 .map_err(|error| error_text(&error))?;
+            let revision = text_execution::revision(native, &status);
+            // Antigravity's benchmark adapter always requires a concrete
+            // --model and agy fetches its model list dynamically from the
+            // Google account catalogue; text_execution::readiness above has
+            // already verified the Linux sandbox, agy binary digest and text
+            // policy proof receipt.
+            if native == NativeProvider::Antigravity {
+                return Ok(catalog_inventory(provider, account, &catalog, &revision));
+            }
             // The listing runs on a lease of the account's Flock sign-in:
             // one too short for its session below, or whose renewal waits,
             // is renewed right before the session starts.
@@ -83,7 +77,6 @@ impl Inner {
             .saturating_add(240_000);
             self.renew_app_sign_in(provider, account, until, app_sign_in::Asker::New)
                 .await?;
-            let revision = text_execution::revision(native, &status);
             let cache_key = format!(
                 "{}\u{1f}{revision}\u{1f}{}",
                 account_route_key(provider, Some(account)),
@@ -225,14 +218,6 @@ impl Inner {
         let Some(provider) = NativeProvider::for_harness(provider) else {
             return Value::Null;
         };
-        if provider.text_refusal().is_some() {
-            return match repository_execution::readiness(provider, account).await {
-                Ok(status) => {
-                    json!({"sandbox":"distill-bench","revision":repository_execution::revision(provider, &status)})
-                }
-                Err(_) => Value::Null,
-            };
-        }
         match text_execution::readiness(provider, account).await {
             Ok(status) => {
                 json!({"sandbox":"distill-bench","revision":text_execution::revision(provider, &status)})

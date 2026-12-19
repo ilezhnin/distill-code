@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 pub(super) const PROMPT: &str = "Complete the supplied repository task in /workspace. Use tools to inspect and change files. Do not delegate to other agents. Finish when the requested change is ready.";
 const CODEX: &str = include_str!("../../../resources/benchmark-repository-codex.mjs");
-const ANTIGRAVITY: &str = include_str!("../../../resources/benchmark-antigravity-acp.mjs");
+const ANTIGRAVITY: &str = execution::ANTIGRAVITY_ADAPTER;
 const KIMI: &str = include_str!("../../../resources/benchmark-repository-kimi.mjs");
 
 pub(crate) fn attempt_id(owner: &str) -> String {

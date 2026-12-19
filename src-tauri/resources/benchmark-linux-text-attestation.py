@@ -17,7 +17,7 @@ import tempfile
 ROOT = Path('/opt/distill-tools')
 RECEIPTS = ROOT / 'text-policy-proofs'
 CACHE = Path('/run/distill-text-proof-cache')
-PROVIDERS = ('claude', 'codex', 'grok', 'kimi', 'zai')
+PROVIDERS = ('claude', 'codex', 'grok', 'kimi', 'zai', 'antigravity')
 
 
 def protected_info(info, directory=False):
@@ -136,7 +136,8 @@ def collect(provider, cache=None):
     if provider not in PROVIDERS:
         raise ValueError('unknown provider')
     entry = {'claude': 'claude-agent-acp', 'codex': 'codex-acp',
-             'grok': 'grok', 'kimi': 'kimi', 'zai': 'opencode'}[provider]
+             'grok': 'grok', 'kimi': 'kimi', 'zai': 'opencode',
+             'antigravity': 'agy'}[provider]
     result = {'entrypoint': artifact(launcher_target(entry), cache)}
     if provider == 'claude':
         result['claudeCli'] = artifact(launcher_target('claude'), cache)

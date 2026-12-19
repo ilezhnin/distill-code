@@ -42,6 +42,13 @@ pub(crate) const CODEX_REFRESH_AGE_MS: i64 = 8 * 24 * 60 * 60 * 1000;
 /// first minutes of each grant.
 pub(crate) const GROK_TURN_CAP_MS: i64 = 60 * 60 * 1000;
 
+/// The longest part of an Antigravity turn its lease must cover: Google
+/// consumer access tokens expire after 60 minutes, so capping the required
+/// lease span at 30 minutes (`30 + 9 + 2 = 41 min <= 60 min`) allows runs
+/// with longer global time limits (such as 90 minutes) to admit tests while
+/// still keeping every admitted turn on a fresh token.
+pub(crate) const ANTIGRAVITY_TURN_CAP_MS: i64 = 30 * 60 * 1000;
+
 /// What a session holds its lease for beyond its turn: the start margin a
 /// staged lease must cover (480 s past the turn), the cleanup after it, and
 /// a minute for the checks between admission and the start.
@@ -79,12 +86,13 @@ pub(crate) fn required_expiry(provider: NativeProvider, until_ms: i64) -> i64 {
 }
 
 /// How much of a turn of `turn_ms` a lease of `provider` must cover: all of
-/// it, but at most [`GROK_TURN_CAP_MS`] of a Grok turn.
+/// it, except at most [`GROK_TURN_CAP_MS`] for Grok and
+/// [`ANTIGRAVITY_TURN_CAP_MS`] for Antigravity.
 pub(crate) fn lease_span_ms(provider: NativeProvider, turn_ms: i64) -> i64 {
-    if provider == NativeProvider::Grok {
-        turn_ms.min(GROK_TURN_CAP_MS)
-    } else {
-        turn_ms
+    match provider {
+        NativeProvider::Grok => turn_ms.min(GROK_TURN_CAP_MS),
+        NativeProvider::Antigravity => turn_ms.min(ANTIGRAVITY_TURN_CAP_MS),
+        _ => turn_ms,
     }
 }
 
@@ -871,10 +879,16 @@ mod tests {
             GROK_TURN_CAP_MS
         );
         assert_eq!(
+            lease_span_ms(NativeProvider::Antigravity, 90 * 60_000),
+            ANTIGRAVITY_TURN_CAP_MS
+        );
+        assert_eq!(
             lease_span_ms(NativeProvider::Claude, 4 * 3_600_000),
             4 * 3_600_000
         );
         assert!(fresh_grant_covers(NativeProvider::Grok, 24 * 3600));
+        assert!(fresh_grant_covers(NativeProvider::Antigravity, 90 * 60));
+        assert!(fresh_grant_covers(NativeProvider::Antigravity, 24 * 3600));
         assert!(fresh_grant_covers(NativeProvider::Claude, 7 * 3600));
         assert!(!fresh_grant_covers(NativeProvider::Claude, 8 * 3600));
         assert!(fresh_grant_covers(NativeProvider::Zai, u32::MAX));

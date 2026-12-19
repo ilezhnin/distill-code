@@ -106,6 +106,13 @@ pub(super) trait RenewalIo: Send {
     fn now(&self) -> i64;
 }
 
+/// Google consumer OAuth refresh tokens do not rotate, and minting a fresh
+/// 60-minute access token in an isolated staging home does not revoke active
+/// access tokens held by Flock chats or live sandbox leases.
+fn non_revoking_refresh(provider: NativeProvider) -> bool {
+    provider == NativeProvider::Antigravity
+}
+
 /// Makes the app's grant of `provider`'s account `key` last until `until_ms`
 /// for a lease (see [`credential_lease::covers`]), renewing it when it does
 /// not, and returns its expiry. The caller holds the account's renewal gate
@@ -153,23 +160,17 @@ pub(super) async fn ensure(
         ));
     }
     let natural = io.now() >= expiry.saturating_sub(credential_lease::natural_window_ms(provider));
-    // agy refreshes an expired Google grant when its account is read.
-    // It has no command to rotate a still-valid grant ahead of schedule.
-    if provider == NativeProvider::Antigravity && !natural {
-        return if lasts {
-            Ok(Some(expiry))
-        } else {
-            Err("sign_in_wait: Waiting for Antigravity CLI to renew its Google sign-in before this test starts".into())
-        };
-    }
-    // A forced renewal rotates the refresh token; a chat or CLI of the
-    // account that still holds the old one could replay it. Whether each CLI
-    // reads its store again before it refreshes is not verified, so a forced
-    // renewal waits until none of them runs. A renewal in the CLI's own window
-    // is the refresh every CLI of the account would make anyway.
+    let non_revoking = non_revoking_refresh(provider);
+    // A forced renewal rotates the refresh token for Claude, Codex and Grok; a
+    // chat or CLI of the account that still holds the old one could replay it.
+    // Whether each CLI reads its store again before it refreshes is not
+    // verified, so a forced renewal waits until none of them runs. A renewal in
+    // the CLI's own window is the refresh every CLI of the account would make
+    // anyway, and a non-revoking refresh (Antigravity) keeps existing access
+    // tokens and the refresh token valid.
     // Checked before the drain: a renewal that cannot run yet must not make
     // the account drain for it.
-    if !natural && !lasts {
+    if !natural && !lasts && !non_revoking {
         io.retire_idle_holders().await;
         let others = io.other_holders().await;
         if others > 0 {
@@ -191,7 +192,8 @@ pub(super) async fn ensure(
         && half_spent(provider, expiry, needed, io.now())
         && !renewals.failed_for(key, expiry);
     if !ahead {
-        match renewals.step(key, expiry, needed, live) {
+        let blocking_leases = if non_revoking { 0 } else { live };
+        match renewals.step(key, expiry, needed, blocking_leases) {
             Step::Covered => return Ok(Some(expiry)),
             Step::Wait => return Err(format!("sign_in_wait: {APP_SIGN_IN_DRAIN}")),
             Step::Renew => {}
@@ -199,7 +201,7 @@ pub(super) async fn ensure(
     }
     // A grant that still lasts renews only for a drain other waiters asked
     // for; that renewal waits for the same holders, and the drain ends.
-    if !natural && lasts {
+    if !natural && lasts && !non_revoking {
         io.retire_idle_holders().await;
         if io.other_holders().await > 0 {
             renewals.settle(key);
@@ -242,10 +244,9 @@ pub(super) async fn ensure(
         ));
     }
     renewals.clear_failure(key);
-    if let Some(after) = after {
-        credential_lease::record_fresh_lifetime(provider, after.saturating_sub(io.now()));
+    if !non_revoking {
+        io.renewed().await;
     }
-    io.renewed().await;
     log::info!(
         "[agent-host] Flock {} sign-in of {key} renewed",
         provider.key()
@@ -255,6 +256,12 @@ pub(super) async fn ensure(
             "capability_missing: The renewed {} sign-in does not last as long as this test may run",
             provider.key()
         ));
+    }
+    // Record the observed lifetime only after confirming the renewed grant
+    // actually covers the requested lease, so a transient short token cannot
+    // permanently poison the process-wide fresh lifetime estimate.
+    if let Some(after) = after {
+        credential_lease::record_fresh_lifetime(provider, after.saturating_sub(io.now()));
     }
     Ok(after)
 }
@@ -358,25 +365,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn antigravity_waits_for_a_due_grant_then_checks_the_refreshed_expiry() {
+    async fn antigravity_renews_ahead_of_expiry_without_waiting_on_chats_or_live_leases() {
         let renewals = SignInRenewals::default();
-        let renewed = NOW + HOUR + 60_000;
-        let mut io = Scripted::new(Some(NOW + 60_000), Some(renewed));
-        let needed = NOW + 600_000;
+        let renewed = NOW + HOUR;
+        let mut io = Scripted::new(Some(NOW + 20 * 60_000), Some(renewed));
+        io.holders = 2;
+        io.leases = 3;
+        let needed = NOW + 39 * 60_000;
         let provider = NativeProvider::Antigravity;
-        let short = ensure(
-            &renewals,
-            "antigravity",
-            provider,
-            needed,
-            Asker::Test,
-            &mut io,
-        )
-        .await
-        .unwrap_err();
-        assert!(short.starts_with("sign_in_wait:"));
-        assert!(io.renewals.is_empty());
-        io.now += 60_000;
         assert_eq!(
             ensure(
                 &renewals,
@@ -389,7 +385,8 @@ mod tests {
             .await,
             Ok(Some(renewed))
         );
-        assert_eq!(io.renewals, [true]);
+        assert_eq!(io.renewals, [false]);
+        assert_eq!(io.retired, 0);
     }
 
     #[tokio::test]

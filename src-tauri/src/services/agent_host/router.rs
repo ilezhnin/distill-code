@@ -1187,13 +1187,15 @@ impl app_sign_in::RenewalIo for AppRenewal<'_> {
     fn renew(&mut self, natural: bool) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             if self.native == NativeProvider::Antigravity {
-                let env = crate::services::managed_acp_tools::provider_env(&self.host.app).await;
-                if super::antigravity::auth_status(&self.host.app, env).await
-                    == doctor::types::AuthStatus::Authenticated
-                {
-                    return Ok(());
+                let renewed = super::antigravity::renew_grant(&self.host.app).await;
+                if renewed.is_ok() {
+                    crate::services::provider_account_status::invalidate(
+                        &self.host.app,
+                        self.account,
+                    )
+                    .await;
                 }
-                return Err("Antigravity CLI could not renew its Google sign-in".into());
+                return renewed;
             }
             if self.native == NativeProvider::Grok {
                 let expiry = self.expiry()?.unwrap_or_default();

@@ -591,6 +591,8 @@ pub const HARNESSES: &[HarnessSpec] = &[
             "GOOGLE_CLOUD_LOCATION",
             "GOOGLE_GENAI_USE_VERTEXAI",
             "GOOGLE_GEMINI_BASE_URL",
+            "CLOUD_CODE_URL",
+            "USER_INFO_OVERRIDE_URL",
             "ANTIGRAVITY_GEMINI_DIR",
             "ANTIGRAVITY_PROJECT_ID",
             "AGY_ACCOUNT",

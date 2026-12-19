@@ -28,6 +28,16 @@ pub(crate) const GRANT: &str = ".gemini/antigravity-cli/antigravity-oauth-token"
 static ACCOUNT_REQUEST: Mutex<()> = Mutex::const_new(());
 const SIGN_IN: &str =
     "Sign in to Google Antigravity with your personal Google account in Settings > AI providers";
+const USAGE_ARGS: &[&str] = &[
+    "--settings",
+    r#"{"disableSlashCommands":false,"useG1Credits":false,"modelProvider":""}"#,
+    "-p",
+    "/usage",
+    "--output-format",
+    "json",
+    "--print-timeout",
+    "12s",
+];
 
 fn profile(root: &Path) -> PathBuf {
     root.join("provider-accounts").join(ACCOUNT_ID)
@@ -266,16 +276,6 @@ async fn cli_output(
 /// the saved CLI settings.
 pub(crate) async fn usage(app: &AppHandle) -> Result<Value, String> {
     use crate::services::{env_key, path_env};
-    const ARGS: &[&str] = &[
-        "--settings",
-        r#"{"disableSlashCommands":false,"useG1Credits":false,"modelProvider":""}"#,
-        "-p",
-        "/usage",
-        "--output-format",
-        "json",
-        "--print-timeout",
-        "12s",
-    ];
     let root = flock_root::app_root(app)?;
     let operation = async {
         let _account = ACCOUNT_REQUEST.lock().await;
@@ -301,7 +301,7 @@ pub(crate) async fn usage(app: &AppHandle) -> Result<Value, String> {
         if !ok || !supports_usage(&version) {
             return Err("Reading usage requires Antigravity CLI 1.5.18 or newer".into());
         }
-        let (ok, bytes) = cli_output(&executable, &env, &cwd, ARGS, 1024 * 1024).await?;
+        let (ok, bytes) = cli_output(&executable, &env, &cwd, USAGE_ARGS, 1024 * 1024).await?;
         let value: Value =
             serde_json::from_slice(&bytes).map_err(|_| "Invalid Antigravity CLI usage response")?;
         if !ok && value["status"] != "ERROR" {
@@ -312,6 +312,290 @@ pub(crate) async fn usage(app: &AppHandle) -> Result<Value, String> {
     timeout(Duration::from_secs(25), operation)
         .await
         .map_err(|_| "Antigravity CLI usage request timed out")?
+}
+
+/// Private staging folder inside the Flock Antigravity profile that wipes its
+/// staged OAuth grant copy in place and removes itself on drop.
+struct RenewalStaging {
+    root: PathBuf,
+    dir: PathBuf,
+}
+
+fn wipe_and_remove_staging(root: &Path, dir: &Path) {
+    use std::io::Write;
+    let grant = dir.join(GRANT);
+    if flock_root::reject_document_links(root, &grant).is_ok() {
+        if let Ok(meta) = fs::symlink_metadata(&grant) {
+            if meta.is_file() {
+                let len = usize::try_from(meta.len().min(256 * 1024)).unwrap_or(0);
+                if let Ok(mut file) = fs::OpenOptions::new().write(true).open(&grant) {
+                    let _ = file.write_all(&vec![0_u8; len]);
+                    let _ = file.sync_data();
+                }
+            }
+            if let Err(error) = fs::remove_file(&grant) {
+                log::warn!("[antigravity] could not remove staged renewal grant: {error}");
+            }
+        }
+    }
+    if let Err(error) = fs::remove_dir_all(dir) {
+        if error.kind() != ErrorKind::NotFound {
+            log::warn!(
+                "[antigravity] could not remove staging directory {}: {error}",
+                dir.display()
+            );
+        }
+    }
+}
+
+impl Drop for RenewalStaging {
+    fn drop(&mut self) {
+        wipe_and_remove_staging(&self.root, &self.dir);
+    }
+}
+
+/// Removes any leftover `.renew-*` staging folders left behind by a prior
+/// crash or process kill before starting a new renewal.
+fn cleanup_stale_renewals(root: &Path) {
+    let home = profile(root);
+    let Ok(entries) = fs::read_dir(&home) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with(".renew-") {
+            continue;
+        }
+        let path = entry.path();
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            wipe_and_remove_staging(root, &path);
+        }
+    }
+}
+
+fn parse_grant_expiry_ms(grant: &Value) -> Option<i64> {
+    grant
+        .pointer("/token/expiry")
+        .and_then(Value::as_str)
+        .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
+        .map(|stamp| stamp.timestamp_millis())
+}
+
+/// Rewrites a consumer grant copy with an empty access token and epoch expiry
+/// so `agy -p /usage` refreshes it immediately in an isolated staging home
+/// without touching the live grant until the refreshed file is validated.
+fn prepare_forced_refresh_grant(raw: &[u8]) -> Result<(Vec<u8>, i64, String), String> {
+    let mut doc: Value =
+        serde_json::from_slice(raw).map_err(|_| "Cannot parse the Antigravity sign-in")?;
+    if doc["auth_method"] != "consumer" {
+        return Err(SIGN_IN.into());
+    }
+    let before_expiry = parse_grant_expiry_ms(&doc).unwrap_or(0);
+    let token = doc
+        .get_mut("token")
+        .and_then(Value::as_object_mut)
+        .ok_or("Cannot parse the Antigravity sign-in")?;
+    let before_refresh = token
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .ok_or(
+            "Antigravity sign-in has no refresh token; sign in again in Settings > AI providers",
+        )?;
+    token.insert("access_token".into(), json!(""));
+    token.insert("expiry".into(), json!("1970-01-01T00:00:00Z"));
+    let bytes = serde_json::to_vec(&doc).map_err(|error| error.to_string())?;
+    Ok((bytes, before_expiry, before_refresh))
+}
+
+/// Decides whether the refreshed grant may replace the current canonical grant:
+/// fails closed if the canonical grant was deleted, unreadable, or switched to
+/// a different Google account while renewal ran; skips writing when another
+/// process already saved an equal or newer expiry for the same account.
+fn canonical_commit_allowed(
+    current_raw: Option<&[u8]>,
+    expected_refresh_token: &str,
+    after_expiry_ms: i64,
+) -> Result<bool, String> {
+    let Some(current_raw) = current_raw else {
+        return Err(SIGN_IN.into());
+    };
+    let doc: Value =
+        serde_json::from_slice(current_raw).map_err(|_| "Cannot parse the Antigravity sign-in")?;
+    if doc["auth_method"] != "consumer" {
+        return Err(SIGN_IN.into());
+    }
+    let current_refresh = doc
+        .pointer("/token/refresh_token")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or("Antigravity sign-in changed during renewal")?;
+    if current_refresh != expected_refresh_token {
+        return Err(provider_accounts::AUTHORIZATION_CHANGING.into());
+    }
+    let current_expiry = parse_grant_expiry_ms(&doc).unwrap_or(0);
+    Ok(after_expiry_ms > current_expiry)
+}
+
+fn validate_refreshed_grant(raw: &[u8], before_expiry_ms: i64, now_ms: i64) -> Result<i64, String> {
+    let doc: Value = serde_json::from_slice(raw)
+        .map_err(|_| "Antigravity CLI wrote an unreadable refreshed sign-in")?;
+    if doc["auth_method"] != "consumer"
+        || doc.pointer("/token/token_type").and_then(Value::as_str) != Some("Bearer")
+    {
+        return Err("Antigravity CLI did not return a personal Google sign-in".into());
+    }
+    if doc
+        .pointer("/token/access_token")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+    {
+        return Err("Antigravity CLI did not return a new access token".into());
+    }
+    if doc
+        .pointer("/token/refresh_token")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+    {
+        return Err("Antigravity CLI dropped the refresh token during renewal".into());
+    }
+    let after_expiry =
+        parse_grant_expiry_ms(&doc).ok_or("Antigravity CLI returned an invalid token expiry")?;
+    if after_expiry <= before_expiry_ms || after_expiry <= now_ms {
+        return Err("Antigravity CLI returned no newer Google access token".into());
+    }
+    Ok(after_expiry)
+}
+
+/// Refreshes the Flock Antigravity consumer OAuth grant in a private staging
+/// directory via `agy -p /usage` (zero model calls) and atomically replaces
+/// the canonical grant once validated. Google consumer refresh tokens are
+/// non-rotating and issuing a fresh access token does not revoke active tokens
+/// held by open chats or live sandbox leases.
+pub(crate) async fn renew_grant(app: &AppHandle) -> Result<(), String> {
+    use crate::services::{env_key, path_env};
+    let root = flock_root::app_root(app)?;
+    let operation = async {
+        let _account = ACCOUNT_REQUEST.lock().await;
+        cleanup_stale_renewals(&root);
+        if provider_accounts::account_change_in_progress(ACCOUNT_ID) {
+            return Err(provider_accounts::AUTHORIZATION_CHANGING.into());
+        }
+        let mut before_raw = read_grant(&root)?.ok_or_else(|| SIGN_IN.to_owned())?;
+        let prepared = prepare_forced_refresh_grant(&before_raw);
+        credential_lease::wipe(&mut before_raw);
+        let (mut staged_bytes, before_expiry, before_refresh) = prepared?;
+        let mut before_refresh_bytes = before_refresh.into_bytes();
+
+        let home = profile(&root);
+        flock_root::reject_document_links(&root, &home.join(GRANT))?;
+        fs::create_dir_all(&home).map_err(|_| "Cannot create the Antigravity account directory")?;
+        provider_accounts::protect_directory(&home)?;
+
+        let staging_dir = home.join(format!(".renew-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&staging_dir).map_err(|_| "Cannot create Antigravity renewal directory")?;
+        let _cleanup = RenewalStaging {
+            root: root.clone(),
+            dir: staging_dir.clone(),
+        };
+        provider_accounts::protect_directory(&staging_dir)?;
+
+        let staged_grant = staging_dir.join(GRANT);
+        flock_root::reject_document_links(&root, &staged_grant)?;
+        fs::create_dir_all(staged_grant.parent().expect("staged grant directory"))
+            .map_err(|_| "Cannot prepare Antigravity renewal directory")?;
+        let write_staged = provider_accounts::atomic_write(&staged_grant, &staged_bytes);
+        credential_lease::wipe(&mut staged_bytes);
+        write_staged?;
+
+        let mut env = SpawnEnv {
+            shell_env: managed_acp_tools::provider_env(app).await,
+            extra_env: vec![],
+            prepend_dirs: vec![],
+            remove_env: vec![],
+        };
+        for key in ["HOME", "USERPROFILE"] {
+            env.extra_env
+                .push((key.to_owned(), staging_dir.to_string_lossy().into_owned()));
+        }
+        let spec = harness::harness(ID).expect("registered Antigravity harness");
+        let executable = path_env::resolve_executable(
+            spec.command,
+            &env.prepend_dirs,
+            env_key::get(&env.shell_env, "PATH"),
+        )
+        .ok_or("Antigravity CLI is not installed")?;
+        let (ok, version) =
+            cli_output(&executable, &env, &staging_dir, &["--version"], 256).await?;
+        if !ok || !supports_usage(&version) {
+            return Err("Renewing Google sign-in requires Antigravity CLI 1.5.18 or newer".into());
+        }
+        let _ = cli_output(&executable, &env, &staging_dir, USAGE_ARGS, 1024 * 1024).await?;
+
+        flock_root::reject_document_links(&root, &staged_grant)?;
+        let file = fs::File::open(&staged_grant)
+            .map_err(|_| "Antigravity CLI did not produce a refreshed sign-in")?;
+        let mut refreshed_raw = Vec::new();
+        let read = file.take(256 * 1024 + 1).read_to_end(&mut refreshed_raw);
+        if read.is_err() || refreshed_raw.len() > 256 * 1024 {
+            credential_lease::wipe(&mut refreshed_raw);
+            return Err("Invalid Antigravity refreshed sign-in file".into());
+        }
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let validated = validate_refreshed_grant(&refreshed_raw, before_expiry, now_ms);
+        let after_expiry = match validated {
+            Ok(expiry) => expiry,
+            Err(error) => {
+                credential_lease::wipe(&mut refreshed_raw);
+                return Err(error);
+            }
+        };
+
+        if provider_accounts::account_change_in_progress(ACCOUNT_ID) {
+            credential_lease::wipe(&mut refreshed_raw);
+            credential_lease::wipe(&mut before_refresh_bytes);
+            return Err(provider_accounts::AUTHORIZATION_CHANGING.into());
+        }
+        // Fail closed if the canonical grant was deleted, unreadable, or
+        // replaced by another Google sign-in while renewal ran; skip writing
+        // if another active process already saved a newer expiry.
+        let current = read_grant(&root);
+        let expected_refresh = std::str::from_utf8(&before_refresh_bytes).unwrap_or("");
+        let should_commit = match current {
+            Ok(Some(mut current_raw)) => {
+                let decision =
+                    canonical_commit_allowed(Some(&current_raw), expected_refresh, after_expiry);
+                credential_lease::wipe(&mut current_raw);
+                decision
+            }
+            Ok(None) => canonical_commit_allowed(None, expected_refresh, after_expiry),
+            Err(error) => Err(error),
+        };
+        credential_lease::wipe(&mut before_refresh_bytes);
+        match should_commit {
+            Ok(false) => {
+                credential_lease::wipe(&mut refreshed_raw);
+                return Ok(());
+            }
+            Err(error) => {
+                credential_lease::wipe(&mut refreshed_raw);
+                return Err(error);
+            }
+            Ok(true) => {}
+        }
+        let canonical = home.join(GRANT);
+        flock_root::reject_document_links(&root, &canonical)?;
+        let commit = provider_accounts::atomic_write(&canonical, &refreshed_raw);
+        credential_lease::wipe(&mut refreshed_raw);
+        commit
+    };
+    timeout(Duration::from_secs(25), operation)
+        .await
+        .map_err(|_| "Antigravity CLI sign-in renewal timed out")?
 }
 
 pub(crate) async fn login(app: &AppHandle) -> Result<(), String> {
@@ -477,5 +761,90 @@ mod tests {
         // With auto-update on, the bridge launches a second agy on its first
         // session, and Windows hands that console to a terminal window.
         assert!(harness.env.contains(&("AGY_CLI_DISABLE_AUTO_UPDATE", "1")));
+    }
+
+    #[test]
+    fn forced_refresh_staging_and_validation_preserve_consumer_grant() {
+        let original = json!({
+            "auth_method": "consumer",
+            "id_token_email": "test@example.invalid",
+            "token": {
+                "access_token": "old-access",
+                "refresh_token": "kept-refresh",
+                "token_type": "Bearer",
+                "expiry": "2026-12-19T06:00:00Z"
+            }
+        });
+        let (staged, before, before_refresh) =
+            prepare_forced_refresh_grant(original.to_string().as_bytes()).unwrap();
+        let staged_doc: Value = serde_json::from_slice(&staged).unwrap();
+        assert_eq!(staged_doc["auth_method"], "consumer");
+        assert_eq!(staged_doc["id_token_email"], "test@example.invalid");
+        assert_eq!(staged_doc["token"]["access_token"], "");
+        assert_eq!(staged_doc["token"]["refresh_token"], "kept-refresh");
+        assert_eq!(before_refresh, "kept-refresh");
+        assert_eq!(staged_doc["token"]["expiry"], "1970-01-01T00:00:00Z");
+
+        // Refreshed grant with newer expiry succeeds.
+        let refreshed = json!({
+            "auth_method": "consumer",
+            "id_token_email": "test@example.invalid",
+            "token": {
+                "access_token": "new-access",
+                "refresh_token": "kept-refresh",
+                "token_type": "Bearer",
+                "expiry": "2026-12-19T07:00:00Z"
+            }
+        });
+        let now = before - 10 * 60_000;
+        let after =
+            validate_refreshed_grant(refreshed.to_string().as_bytes(), before, now).unwrap();
+        assert!(after > before);
+
+        // Canonical commit fails closed if deleted or switched to another
+        // refresh token, and skips overwriting a newer token for the same account.
+        assert!(canonical_commit_allowed(None, "kept-refresh", after).is_err());
+        assert_eq!(
+            canonical_commit_allowed(Some(original.to_string().as_bytes()), "kept-refresh", after),
+            Ok(true)
+        );
+        assert_eq!(
+            canonical_commit_allowed(
+                Some(refreshed.to_string().as_bytes()),
+                "kept-refresh",
+                after
+            ),
+            Ok(false)
+        );
+        let mut other_account = original.clone();
+        other_account["token"]["refresh_token"] = json!("different-account-refresh");
+        assert!(canonical_commit_allowed(
+            Some(other_account.to_string().as_bytes()),
+            "kept-refresh",
+            after
+        )
+        .is_err());
+
+        // Stale `.renew-*` staging folders are cleaned up safely.
+        let dir = tempfile::tempdir().unwrap();
+        let stale = profile(dir.path()).join(".renew-stale-test");
+        let stale_grant = stale.join(GRANT);
+        fs::create_dir_all(stale_grant.parent().unwrap()).unwrap();
+        fs::write(&stale_grant, original.to_string()).unwrap();
+        cleanup_stale_renewals(dir.path());
+        assert!(!stale.exists());
+
+        // Missing refresh token, dropped refresh token, or non-advancing expiry are refused.
+        let mut no_refresh = original.clone();
+        no_refresh["token"]["refresh_token"] = json!("");
+        assert!(prepare_forced_refresh_grant(no_refresh.to_string().as_bytes()).is_err());
+        assert!(validate_refreshed_grant(no_refresh.to_string().as_bytes(), before, now).is_err());
+        assert!(validate_refreshed_grant(original.to_string().as_bytes(), before, now).is_err());
+
+        let mut wrong_method = refreshed.clone();
+        wrong_method["auth_method"] = json!("oauth-business");
+        assert!(
+            validate_refreshed_grant(wrong_method.to_string().as_bytes(), before, now).is_err()
+        );
     }
 }

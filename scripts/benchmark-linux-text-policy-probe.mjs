@@ -2,7 +2,7 @@
 // It copies only this allowlist of public infrastructure into a fresh offline
 // Linux probe namespace. Synthetic credentials and loopback requests prove the
 // policy; a protected local receipt binds the source and Linux executables.
-// Usage: node scripts/benchmark-linux-text-policy-probe.mjs claude|codex|grok|kimi|zai
+// Usage: node scripts/benchmark-linux-text-policy-probe.mjs claude|codex|grok|kimi|zai|antigravity
 //        node scripts/benchmark-linux-text-policy-probe.mjs --self-test
 //        node scripts/benchmark-linux-text-policy-probe.mjs --measure-cache codex
 // Add --diagnostic to run the suite without installing a proof receipt.
@@ -57,6 +57,7 @@ const adapters = {
   codex: "benchmark-codex-policy.mjs",
   kimi: "benchmark-linux-text-kimi.mjs",
   zai: "benchmark-zai-policy.mjs",
+  antigravity: "benchmark-antigravity-acp.mjs",
 };
 const resources = "src-tauri/resources/";
 const allowed = [
@@ -72,6 +73,8 @@ const allowed = [
   `${resources}benchmark-linux-text-kimi.mjs`,
   `${resources}benchmark-linux-text-bootstrap.mjs`,
   `${resources}benchmark-zai-policy.mjs`,
+  `${resources}benchmark-antigravity-acp.mjs`,
+  `${resources}benchmark-sandbox/bench-enter`,
 ];
 
 function tar(files) {
@@ -310,8 +313,10 @@ const PREPARE = await source(
 
 async function qualify(provider) {
   assert(
-    ["claude", "codex", "grok", "kimi", "zai"].includes(provider),
-    "Choose claude, codex, grok, kimi or zai",
+    ["claude", "codex", "grok", "kimi", "zai", "antigravity"].includes(
+      provider,
+    ),
+    "Choose claude, codex, grok, kimi, zai or antigravity",
   );
   const { fingerprint, revision, expected } = await inputs(provider);
   const attestation = await source(
@@ -339,6 +344,7 @@ async function qualify(provider) {
       kimi: "/opt/distill-tools/kimi/node_modules/@moonshot-ai/kimi-code",
       grok: artifacts.grokNative?.path,
       zai: artifacts.entrypoint?.path,
+      antigravity: artifacts.entrypoint?.path,
     }[provider];
     const script =
       provider === "claude"
@@ -422,9 +428,9 @@ async function selfTest() {
   assert.equal(archive.subarray(512, 529).toString(), "invented fixture\n");
   assert.throws(() => tar([["../escape", "bad"]]));
   const values = await Promise.all(
-    ["claude", "codex", "grok", "kimi", "zai"].map(inputs),
+    ["claude", "codex", "grok", "kimi", "zai", "antigravity"].map(inputs),
   );
-  assert.equal(new Set(values.map((value) => value.fingerprint)).size, 5);
+  assert.equal(new Set(values.map((value) => value.fingerprint)).size, 6);
   assert.equal(new Set(values.map((value) => value.revision)).size, 1);
   // A sandbox reports the operator's heavy-job cap besides the pinned lines.
   checkStatus(
@@ -441,7 +447,11 @@ async function selfTest() {
 }
 
 async function measureCache(provider) {
-  assert(["claude", "codex", "grok", "kimi", "zai"].includes(provider));
+  assert(
+    ["claude", "codex", "grok", "kimi", "zai", "antigravity"].includes(
+      provider,
+    ),
+  );
   const { fingerprint, revision, expected } = await inputs(provider);
   checkStatus((await gated("/usr/local/sbin/bench-status")).stdout, expected);
   const script = await source(

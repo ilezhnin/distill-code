@@ -10,8 +10,11 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 pub const NATIVE_TEXT_POLICY_REVISION: &str = "distill-native-text-policy-v2";
+pub const ANTIGRAVITY_TEXT_POLICY_REVISION: &str = "distill-native-text-antigravity-v1";
 pub const NATIVE_TEXT_ADAPTER: &str =
     include_str!("../../../resources/benchmark-claude-policy.mjs");
+pub const ANTIGRAVITY_ADAPTER: &str =
+    include_str!("../../../resources/benchmark-antigravity-acp.mjs");
 const CODEX_ADAPTER: &str = include_str!("../../../resources/benchmark-codex-policy.mjs");
 const KIMI_ADAPTER: &str = include_str!("../../../resources/benchmark-kimi-policy.mjs");
 /// OpenCode's policy plugin for Z.ai, loaded in place of a Node preload.
@@ -220,11 +223,6 @@ impl NativeProvider {
         NativeProvider::Antigravity,
     ];
 
-    /// agy adds its own system instructions and tools to every ACP turn.
-    pub(crate) fn text_refusal(self) -> Option<&'static str> {
-        (self == Self::Antigravity).then_some("Antigravity runs repository tasks with tools. Its CLI cannot provide the tool-free text profile required for text tasks and judging.")
-    }
-
     pub(crate) fn model_refusal(self, model: &str) -> Option<&'static str> {
         (self == Self::Antigravity && model.to_ascii_lowercase().contains("orchestrator"))
             .then_some(
@@ -274,24 +272,29 @@ impl NativeProvider {
     }
 
     pub fn policy_revision(self) -> &'static str {
-        self.policy()
-            .map_or(NATIVE_TEXT_POLICY_REVISION, |policy| &policy.revision)
+        match self {
+            Self::Claude => NATIVE_TEXT_POLICY_REVISION,
+            Self::Antigravity => ANTIGRAVITY_TEXT_POLICY_REVISION,
+            _ => &self.policy().expect("configured provider policy").revision,
+        }
     }
 
     /// The policy module the bridge loads: the preload that edits a Node
-    /// bridge as Node loads it, or the plugin OpenCode loads for Z.ai.
+    /// bridge as Node loads it, the OpenCode plugin for Z.ai, or the
+    /// standalone ACP adapter for Antigravity.
     pub fn adapter(self) -> Option<&'static str> {
         match self {
             Self::Claude => Some(NATIVE_TEXT_ADAPTER),
             Self::Codex => Some(CODEX_ADAPTER),
             Self::Kimi => Some(KIMI_ADAPTER),
             Self::Zai => Some(ZAI_ADAPTER),
-            Self::Grok | Self::Antigravity => None,
+            Self::Antigravity => Some(ANTIGRAVITY_ADAPTER),
+            Self::Grok => None,
         }
     }
 
     /// The sha256 of the provider's entry as the resource writes it, without
-    /// its probe record: what the probe hashes. `None` for Claude.
+    /// its probe record: what the probe hashes. `None` for Claude and Antigravity.
     fn policy_digest(self) -> Option<String> {
         let mut entry = POLICY_DOCUMENT.get(self.key())?.as_object()?.clone();
         entry.remove("verified");
@@ -301,12 +304,9 @@ impl NativeProvider {
     /// Why this profile may not run benchmark work yet: the loopback policy
     /// probe has not passed on exactly the runtime, entry and adapter this
     /// build ships, so whether the CLI honours them is unproven. `None` for
-    /// Claude, whose inline policy has its own probe
-    /// (`scripts/benchmark-native-policy-probe.mjs`).
+    /// Claude (inline policy) and Antigravity (Linux-only policy gated by
+    /// `text_execution::require_proof`).
     pub fn admission_issue(self) -> Option<String> {
-        if let Some(reason) = self.text_refusal() {
-            return Some(reason.into());
-        }
         let policy = self.policy()?;
         probe_record_issue(
             self.harness_label(),
@@ -317,15 +317,19 @@ impl NativeProvider {
     }
 
     /// `session/new` `_meta`: the provider's own spelling of the no-tool,
-    /// clean-context policy. Codex, Kimi and Z.ai read none of it (their
-    /// policy reaches the process through the environment and the adapter); Grok's
-    /// replaces the system prompt and gives the session an agent profile
-    /// without tools, rules or context. The revision is kept as evidence.
+    /// clean-context policy. Codex, Kimi, Z.ai and Antigravity read none of
+    /// it (their policy reaches the process through the environment, agent
+    /// file and adapter); Grok's replaces the system prompt and gives the
+    /// session an agent profile without tools, rules or context. The revision
+    /// is kept as evidence.
     pub fn session_meta(self, model: &str) -> Value {
-        let Some(policy) = self.policy() else {
+        if self == Self::Claude {
             return native_text_meta(model);
-        };
-        let mut meta = policy.session_meta.clone().unwrap_or_default();
+        }
+        let mut meta = self
+            .policy()
+            .and_then(|policy| policy.session_meta.clone())
+            .unwrap_or_default();
         let mut evidence = json!({ "revision": self.policy_revision() });
         if let Some(adapter) = self.adapter() {
             evidence["adapterHash"] = json!(digest(adapter));
@@ -342,15 +346,19 @@ impl NativeProvider {
     }
 
     /// The mode set with `session/set_mode` right after `session/new`; `None`
-    /// skips the call for a provider that declares no modes (Grok; with no
-    /// tools nothing asks, and the host refuses and tags any request). Codex
-    /// refuses `default`, and its `agent` mode sends approvals to a reviewer
-    /// model. Kimi's `default` asks the host for every approval. Z.ai's mode
-    /// is the OpenCode agent its configuration defines.
+    /// skips the call for a provider that declares no modes (Grok and
+    /// Antigravity; with no tools nothing asks, and any tool attempt is
+    /// refused and tagged). Codex refuses `default`, and its `agent` mode
+    /// sends approvals to a reviewer model. Kimi's `default` asks the host
+    /// for every approval. Z.ai's mode is the OpenCode agent its configuration
+    /// defines.
     pub fn permission_mode(self) -> Option<&'static str> {
-        match self.policy() {
-            None => Some("default"),
-            Some(policy) => policy.permission_mode.as_deref(),
+        match self {
+            Self::Claude => Some("default"),
+            Self::Antigravity => None,
+            _ => self
+                .policy()
+                .and_then(|policy| policy.permission_mode.as_deref()),
         }
     }
 
@@ -409,14 +417,23 @@ impl NativeProvider {
     /// bridge is given and the runtime it must be. No secret or machine path
     /// enters it.
     pub fn policy_hash(self, request: &OwnedSessionRequest) -> Result<String, String> {
-        let input = match self.policy() {
-            None => json!({
+        let input = match self {
+            Self::Claude => json!({
                 "request":request,
                 "nativePolicy":native_text_meta(&request.model_id),
                 "processPolicy":"clear-environment-no-distill-shims-v1",
                 "bridgeVersion":"0.117.1", "sdkVersion":"0.3.341"
             }),
-            Some(policy) => self.configured_hash_input(policy, request),
+            Self::Antigravity => json!({
+                "request": request,
+                "provider": self.key(),
+                "revision": ANTIGRAVITY_TEXT_POLICY_REVISION,
+                "systemPrompt": SYSTEM_PROMPT,
+                "adapterHash": digest(ANTIGRAVITY_ADAPTER),
+                "processPolicy": "linux-antigravity-text-v1",
+            }),
+            _ => self
+                .configured_hash_input(self.policy().expect("configured provider policy"), request),
         };
         Ok(digest(
             serde_json::to_vec(&input).map_err(|error| error.to_string())?,
@@ -704,11 +721,6 @@ pub(super) fn validate_request(request: &OwnedSessionRequest) -> Result<NativePr
     let provider = NativeProvider::for_harness(&request.provider_id).ok_or(
         "capability_missing: this provider has no verified native no-tool execution profile",
     )?;
-    if request.profile == ExecutionProfile::NativeTextV1 {
-        if let Some(reason) = provider.text_refusal() {
-            return Err(format!("capability_missing: {reason}"));
-        }
-    }
     if let Some(reason) = provider.model_refusal(&request.model_id) {
         return Err(format!("capability_missing: {reason}"));
     }
@@ -853,7 +865,10 @@ mod tests {
         .unwrap();
         for provider in NativeProvider::ALL {
             let Some(policy) = provider.policy() else {
-                assert!(*provider == NativeProvider::Claude || provider.text_refusal().is_some());
+                assert!(matches!(
+                    *provider,
+                    NativeProvider::Claude | NativeProvider::Antigravity
+                ));
                 continue;
             };
             assert!(resource.get(provider.key()).is_some(), "{provider:?}");
@@ -1129,10 +1144,6 @@ mod tests {
     fn owned_text_never_accepts_a_host_workspace_or_unsafe_account_path() {
         for &provider in NativeProvider::ALL {
             let mut owned = request(provider.harness_id());
-            if provider.text_refusal().is_some() {
-                assert!(validate_request(&owned).is_err());
-                owned.profile = ExecutionProfile::ProtectedRepositoryV1;
-            }
             assert_eq!(validate_request(&owned), Ok(provider));
             owned.cwd = "C:/Users/invented/private".into();
             assert!(validate_request(&owned)
@@ -1144,6 +1155,29 @@ mod tests {
                 .unwrap_err()
                 .starts_with("validation:"));
         }
+    }
+
+    #[test]
+    fn antigravity_text_policy_uses_standalone_adapter_and_no_modes() {
+        let ag = NativeProvider::Antigravity;
+        assert_eq!(ag.admission_issue(), None);
+        assert_eq!(ag.policy_revision(), ANTIGRAVITY_TEXT_POLICY_REVISION);
+        assert_eq!(ag.adapter(), Some(ANTIGRAVITY_ADAPTER));
+        assert_eq!(ag.permission_mode(), None);
+        assert!(!ag.judges_images());
+        assert_eq!(
+            ag.session_meta("gemini-4-neon"),
+            json!({"distillNativePolicy": {
+                "revision": ANTIGRAVITY_TEXT_POLICY_REVISION,
+                "adapterHash": digest(ANTIGRAVITY_ADAPTER),
+            }})
+        );
+        let req = request("antigravity-acp");
+        assert_eq!(validate_request(&req), Ok(ag));
+        assert_ne!(
+            ag.policy_hash(&req).unwrap(),
+            NativeProvider::Claude.policy_hash(&req).unwrap()
+        );
     }
 
     #[test]

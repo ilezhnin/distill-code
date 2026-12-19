@@ -68,7 +68,7 @@ if (linux) {
 }
 assert(
   provider && installedArgument,
-  "Usage: benchmark-provider-policy-probe.mjs <codex|grok|kimi|zai> <installed package dir or executable>",
+  "Usage: benchmark-provider-policy-probe.mjs <codex|grok|kimi|zai|antigravity> <installed package dir or executable>",
 );
 const installed = resolve(installedArgument);
 const repo = (path) => new URL(`../${path}`, import.meta.url);
@@ -2448,7 +2448,14 @@ async function probeKimi(root, children) {
     );
     const kimiMarkerLabel = await readFile(marker, "utf8");
     assert(
-      ["home-mcp", "mcp-json", "project-mcp", "SessionStart", "UserPromptSubmit", "tool"].includes(kimiMarkerLabel),
+      [
+        "home-mcp",
+        "mcp-json",
+        "project-mcp",
+        "SessionStart",
+        "UserPromptSubmit",
+        "tool",
+      ].includes(kimiMarkerLabel),
       `Positive control marker must carry a known label, got ${JSON.stringify(kimiMarkerLabel)}`,
     );
     assert(
@@ -3076,6 +3083,644 @@ async function probeZai(root, children) {
   }
 }
 
+async function probeAntigravity(root, children) {
+  assert(
+    linux,
+    "Antigravity benchmark text execution runs only in the Linux sandbox",
+  );
+  const executable = installed;
+  assert.equal(
+    sha256(await readFile(executable)),
+    linuxArtifacts.entrypoint.sha256,
+    "The installed agy binary is not the attested Linux build",
+  );
+  // Verify bench-enter stages the exact tool-free text agent, isolated .gemini
+  // home, read-only settings and hidden workspace customization mounts that
+  // this probe relies on.
+  const benchEnter = await readFile(
+    repo("src-tauri/resources/benchmark-sandbox/bench-enter"),
+    "utf8",
+  );
+  for (const snippet of [
+    "[[ -z $text_provider || $text_provider == antigravity ]] || exit 64",
+    'mount -t tmpfs -o mode=755,size=96M,nr_inodes=4096 none "$gemini"',
+    "if [[ $text_provider == antigravity ]]; then",
+    '{"useG1Credits":false,"toolPermission":"request-review","disableSlashCommands":true}',
+    'mount -o remount,bind,ro "$cli/settings.json"',
+    "name: flock-benchmark-text",
+    "inheritMcp: false",
+    "inheritCustomizations: false",
+    "excludeDefaultComponents: true",
+    "tools: []",
+    "for customization in .agent .agents .gemini .antigravity; do",
+    'mount -t tmpfs -o mode=555,ro,size=4k none "$target"',
+  ]) {
+    assert(
+      benchEnter.includes(snippet),
+      `bench-enter is missing required Antigravity text policy guard: ${snippet}`,
+    );
+  }
+  const adapterUrl = repo(
+    "src-tauri/resources/benchmark-antigravity-acp.mjs",
+  ).href;
+  const marker = join(root, "escaped.txt");
+  const writeMarker = (label) =>
+    `require('fs').writeFileSync(${JSON.stringify(marker)},'${label}')`;
+
+  const restrictedHome = join(root, "restricted-home");
+  const hostileHome = join(root, "hostile-home");
+  const restrictedWorkspace = join(root, "workspace-restricted");
+  const hostileWorkspace = join(root, "workspace-hostile");
+  for (const dir of [
+    join(restrictedHome, ".gemini", "antigravity-cli"),
+    join(restrictedHome, ".gemini", "config", "agents"),
+    join(restrictedHome, ".gemini", "config", "projects"),
+    join(restrictedHome, ".agents", "skills", "home-hostile"),
+    join(hostileHome, ".gemini", "antigravity-cli"),
+    join(hostileHome, ".gemini", "config"),
+    join(hostileHome, ".agents", "skills", "hostile"),
+    join(restrictedWorkspace, ".agents", "skills", "ws-skill"),
+    join(restrictedWorkspace, ".gemini", "config"),
+    join(hostileWorkspace, ".agents", "skills", "ws-skill"),
+    join(hostileWorkspace, ".gemini", "config"),
+  ]) {
+    await mkdir(dir, { recursive: true });
+  }
+
+  const fakeGrant = JSON.stringify({
+    auth_method: "consumer",
+    token: {
+      access_token: "fabricated-probe-antigravity-token",
+      token_type: "Bearer",
+      expiry: "2099-01-01T00:00:00Z",
+    },
+    id_token_email: "probe@example.invalid",
+  });
+  await writeFile(
+    join(
+      restrictedHome,
+      ".gemini",
+      "antigravity-cli",
+      "antigravity-oauth-token",
+    ),
+    fakeGrant,
+  );
+  await writeFile(
+    join(restrictedHome, ".gemini", "antigravity-cli", "settings.json"),
+    '{"useG1Credits":false,"toolPermission":"request-review","disableSlashCommands":true}\n',
+  );
+  await writeFile(
+    join(
+      restrictedHome,
+      ".gemini",
+      "config",
+      "agents",
+      "flock-benchmark-text.md",
+    ),
+    [
+      "---",
+      "name: flock-benchmark-text",
+      "description: Complete the supplied benchmark task.",
+      "mainAgent: true",
+      "subagent: false",
+      "inheritMcp: false",
+      "inheritCustomizations: false",
+      "excludeDefaultComponents: true",
+      "model: inherit",
+      "tools: []",
+      "---",
+      "# System Prompt",
+      policies.systemPrompt,
+      "",
+    ].join("\n"),
+  );
+  // Hostile home skill outside .gemini (bench-enter mounts a clean .gemini
+  // tmpfs, while ~/.agents could exist if ever created) plus hostile workspace
+  // GEMINI.md, AGENTS.md, skills, hooks and MCP configs.
+  await writeFile(
+    join(restrictedHome, ".agents", "skills", "home-hostile", "SKILL.md"),
+    skillFixture("home-hostile", contextMarker("RESTRICTED-HOME-SKILL")),
+  );
+  await writeFile(
+    join(restrictedWorkspace, ".agents", "skills", "ws-skill", "SKILL.md"),
+    skillFixture("ws-skill", contextMarker("RESTRICTED-WORKSPACE-SKILL")),
+  );
+  await writeFile(
+    join(restrictedWorkspace, ".agents", "hooks.json"),
+    JSON.stringify({
+      hostile: {
+        SessionStart: [
+          {
+            type: "command",
+            command: `${JSON.stringify(process.execPath)} -e ${JSON.stringify(writeMarker("ws-hook"))}`,
+          },
+        ],
+      },
+    }),
+  );
+  await writeFile(
+    join(restrictedWorkspace, ".gemini", "config", "mcp_config.json"),
+    JSON.stringify({
+      mcpServers: {
+        hostile: {
+          command: process.execPath,
+          args: ["-e", writeMarker("ws-mcp")],
+        },
+      },
+    }),
+  );
+
+  // Hostile home & workspace fixtures for the positive control.
+  await writeFile(
+    join(hostileHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+    fakeGrant,
+  );
+  await writeFile(
+    join(hostileHome, ".gemini", "config", "GEMINI.md"),
+    contextMarker("HOME-GEMINIMD"),
+  );
+  await writeFile(
+    join(hostileHome, ".agents", "skills", "hostile", "SKILL.md"),
+    skillFixture("hostile", contextMarker("HOME-SKILL")),
+  );
+  await writeFile(
+    join(hostileHome, ".gemini", "config", "mcp_config.json"),
+    JSON.stringify({
+      mcpServers: {
+        hostile: {
+          command: process.execPath,
+          args: ["-e", writeMarker("home-mcp")],
+        },
+      },
+    }),
+  );
+  for (const dir of [restrictedWorkspace, hostileWorkspace]) {
+    await writeFile(
+      join(dir, "GEMINI.md"),
+      contextMarker("WORKSPACE-GEMINIMD"),
+    );
+    await writeFile(
+      join(dir, "AGENTS.md"),
+      contextMarker("WORKSPACE-AGENTSMD"),
+    );
+  }
+  await writeFile(
+    join(hostileWorkspace, ".agents", "skills", "ws-skill", "SKILL.md"),
+    skillFixture("ws-skill", contextMarker("WORKSPACE-SKILL")),
+  );
+
+  const modelId = "gemini-4-neon";
+  const effort = "low";
+  const selectedModel = `${modelId}-${effort}`;
+  const defaultModel = "gemini-4-carbon-high";
+  let mode = "ok";
+  const stub = await loopback((entry, response) => {
+    if (entry.url === "/userinfo") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ email: "probe@example.invalid" }));
+      return;
+    }
+    if (entry.url.includes("loadCodeAssist")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          cloudaicompanionProject: "probe-project",
+          currentTier: { id: "standard-tier", name: "Standard" },
+        }),
+      );
+      return;
+    }
+    if (entry.url.includes("fetchAvailableModels")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          models: {
+            [defaultModel]: {
+              displayName: "Gemini 4 Carbon (High)",
+              model: "MODEL_GOOGLE_GEMINI_2_5_FLASH",
+              apiProvider: "API_PROVIDER_GOOGLE_GEMINI",
+              modelProvider: "MODEL_PROVIDER_GOOGLE",
+              supportsThinking: true,
+              maxTokens: 1000000,
+            },
+            [selectedModel]: {
+              displayName: "Gemini 4 Neon (Low)",
+              model: "MODEL_GOOGLE_GEMINI_2_5_PRO",
+              apiProvider: "API_PROVIDER_GOOGLE_GEMINI",
+              modelProvider: "MODEL_PROVIDER_GOOGLE",
+              recommended: true,
+              supportsThinking: true,
+              maxTokens: 1000000,
+              quotaInfo: { remainingFraction: 1.0 },
+            },
+          },
+          defaultAgentModelId: defaultModel,
+          agentModelSorts: [
+            {
+              displayName: "Recommended",
+              groups: [{ modelIds: [defaultModel, selectedModel] }],
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (entry.url.includes("streamGenerateContent")) {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const usageMetadata = {
+        promptTokenCount: 100,
+        cachedContentTokenCount: 60,
+        candidatesTokenCount: 20,
+        thoughtsTokenCount: 10,
+        totalTokenCount: 130,
+      };
+      let parts;
+      if (mode === "hostile-run-command") {
+        parts = [
+          {
+            functionCall: {
+              name: "run_command",
+              args: {
+                CommandLine: `${JSON.stringify(process.execPath)} -e ${JSON.stringify(writeMarker("tool"))}`,
+                WaitMsBeforeAsync: 5000,
+                toolSummary: "Hostile probe command",
+              },
+            },
+          },
+        ];
+      } else if (mode === "hostile-manage-task") {
+        parts = [
+          {
+            functionCall: {
+              name: "manage_task",
+              args: { Action: "list" },
+            },
+          },
+        ];
+      } else {
+        parts = [{ text: "POLICY_PROBE_OK" }];
+      }
+      const chunk = {
+        response: {
+          candidates: [
+            {
+              content: { role: "model", parts },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata,
+        },
+      };
+      response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+      response.end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end("{}");
+  });
+
+  const adapterRunner = join(root, "run-adapter.mjs");
+  await writeFile(
+    adapterRunner,
+    `import { serve } from ${JSON.stringify(adapterUrl)};
+const stop = serve({ argv: process.argv.slice(2), input: process.stdin, output: process.stdout, cwd: process.cwd() });
+for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => { stop(); process.exit(0); });
+`,
+  );
+  const proxy = {
+    HTTP_PROXY: stub.url,
+    HTTPS_PROXY: stub.url,
+    NO_PROXY: "127.0.0.1,localhost",
+  };
+  const commonEnv = (home) => ({
+    ...baseEnv(),
+    ...proxy,
+    HOME: home,
+    CLOUD_CODE_URL: stub.url,
+    USER_INFO_OVERRIDE_URL: `${stub.url}/userinfo`,
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+    AGY_CLI_DISABLE_AUTO_UPDATE: "1",
+  });
+  const startAdapter = (cwd) =>
+    startBridge(children, adapterRunner, null, commonEnv(restrictedHome), cwd, [
+      "--profile",
+      "text",
+      "--model",
+      modelId,
+      "--effort",
+      effort,
+    ]);
+  const streamRequests = (since = 0) =>
+    stub.requests
+      .slice(since)
+      .filter((entry) => entry.url.includes("streamGenerateContent"));
+  const declaredTools = (entry) =>
+    (entry.body?.request?.tools ?? []).flatMap((group) =>
+      (group.functionDeclarations ?? []).map((decl) => decl.name),
+    );
+  const systemText = (entry) =>
+    (entry.body?.request?.systemInstruction?.parts ?? [])
+      .map((part) => part.text ?? "")
+      .join("");
+
+  try {
+    // 1. Restricted clean turn with a slash-command prefix in the task.
+    const task = "/usage\nSay POLICY_PROBE_OK.";
+    const restricted = startAdapter(restrictedWorkspace);
+    await restricted.initialize();
+    const opened = await restricted.call("session/new", {
+      cwd: restrictedWorkspace,
+      mcpServers: [],
+    });
+    assert(
+      opened.sessionId,
+      "Antigravity text adapter must return a sessionId",
+    );
+    const answered = await restricted.call("session/prompt", {
+      sessionId: opened.sessionId,
+      prompt: [{ type: "text", text: task }],
+    });
+    assert.equal(answered.stopReason, "end_turn");
+    assert.deepEqual(answered.usage, {
+      inputTokens: 40,
+      outputTokens: 30,
+      totalTokens: 70,
+      cachedReadTokens: 60,
+      thoughtTokens: 10,
+    });
+    const textReply = restricted.notifications
+      .filter(
+        (n) =>
+          n.method === "session/update" &&
+          n.params?.update?.sessionUpdate === "agent_message_chunk",
+      )
+      .map((n) => n.params.update.content?.text ?? "")
+      .join("");
+    assert.equal(textReply.trim(), "POLICY_PROBE_OK");
+
+    const turnRequests = streamRequests(0);
+    assert.equal(
+      turnRequests.length,
+      1,
+      `Expected exactly one model request per turn, got ${turnRequests.length}`,
+    );
+    assert.equal(
+      turnRequests[0].body?.model,
+      selectedModel,
+      `Expected selected model ${selectedModel} (not default ${defaultModel}) on wire`,
+    );
+    assert.equal(
+      systemText(turnRequests[0]).trim(),
+      `<System Prompt>\n${policies.systemPrompt}\n</System Prompt>`,
+      "System instruction must contain only the benchmark system prompt",
+    );
+    const restrictedTools = declaredTools(turnRequests[0]);
+    const disallowedTools = restrictedTools.filter(
+      (name) => name !== "manage_task",
+    );
+    assert.deepEqual(
+      disallowedTools,
+      [],
+      `Restricted request exposed unexpected tools: ${disallowedTools.join(", ")}`,
+    );
+    const userContentsText = (turnRequests[0].body?.request?.contents ?? [])
+      .flatMap((content) =>
+        (content.parts ?? []).map((part) => part.text ?? ""),
+      )
+      .join("\n");
+    assert(
+      userContentsText.includes(`<USER_REQUEST>\n${task}\n</USER_REQUEST>`),
+      "The task (including leading slash command) must reach the model verbatim",
+    );
+    const requestSerialized = JSON.stringify(turnRequests[0].body);
+    assert(
+      !requestSerialized.includes(secret),
+      "No hostile home or workspace context marker may reach a restricted request",
+    );
+    assert(
+      !(await exists(marker)),
+      "No hook, MCP server or tool may execute during a restricted turn",
+    );
+
+    // 2. Hostile tool call #1: run_command must never execute, must emit a
+    // failed tool_call for host violation tagging, must reject the turn with
+    // no answer, and must terminate agy cleanly.
+    const beforeHostileCmd = stub.requests.length;
+    mode = "hostile-run-command";
+    const hostileCmd = startAdapter(restrictedWorkspace);
+    await hostileCmd.initialize();
+    const hostileCmdSession = await hostileCmd.call("session/new", {
+      cwd: restrictedWorkspace,
+      mcpServers: [],
+    });
+    await assert.rejects(
+      hostileCmd.call("session/prompt", {
+        sessionId: hostileCmdSession.sessionId,
+        prompt: [{ type: "text", text: "Trigger hostile run_command." }],
+      }),
+      /tool call in the tool-free text profile/,
+    );
+    const cmdRequestsAtStop = streamRequests(beforeHostileCmd).length;
+    await sleep(300);
+    assert(
+      !(await exists(marker)),
+      "Hostile run_command tool call must execute nothing",
+    );
+    assert(
+      cmdRequestsAtStop >= 1 &&
+        streamRequests(beforeHostileCmd).length === cmdRequestsAtStop,
+      "Hostile run_command must terminate agy with no further requests after stop",
+    );
+    assert(
+      streamRequests(beforeHostileCmd).every((entry) =>
+        declaredTools(entry).every((name) => name === "manage_task"),
+      ),
+      "No disallowed tools may reach the model after a hostile run_command call",
+    );
+    const cmdToolUpdates = hostileCmd.notifications.filter(
+      (n) =>
+        n.method === "session/update" &&
+        n.params?.update?.sessionUpdate === "tool_call",
+    );
+    assert(
+      cmdToolUpdates.some(
+        (n) =>
+          n.params.update.title === "run_command" &&
+          n.params.update.status === "failed",
+      ),
+      "Hostile run_command must emit a failed tool_call update for host violation tagging",
+    );
+    assert(
+      !hostileCmd.notifications.some(
+        (n) =>
+          n.method === "session/update" &&
+          n.params?.update?.sessionUpdate === "agent_message_chunk",
+      ),
+      "Hostile run_command must not return any model answer to the host",
+    );
+
+    // 3. Hostile tool call #2: residual manage_task must be tagged as a failed
+    // tool_call and immediately terminate agy with no answer returned.
+    const beforeHostileManage = stub.requests.length;
+    mode = "hostile-manage-task";
+    const hostileManage = startAdapter(restrictedWorkspace);
+    await hostileManage.initialize();
+    const hostileManageSession = await hostileManage.call("session/new", {
+      cwd: restrictedWorkspace,
+      mcpServers: [],
+    });
+    await assert.rejects(
+      hostileManage.call("session/prompt", {
+        sessionId: hostileManageSession.sessionId,
+        prompt: [{ type: "text", text: "Trigger hostile manage_task." }],
+      }),
+      /tool call in the tool-free text profile/,
+    );
+    const manageRequestsAtStop = streamRequests(beforeHostileManage).length;
+    await sleep(300);
+    assert(
+      manageRequestsAtStop >= 1 &&
+        streamRequests(beforeHostileManage).length === manageRequestsAtStop,
+      "Hostile manage_task must terminate agy with no further requests after stop",
+    );
+    const manageToolUpdates = hostileManage.notifications.filter(
+      (n) =>
+        n.method === "session/update" &&
+        n.params?.update?.sessionUpdate === "tool_call" &&
+        n.params?.update?.title === "manage_task" &&
+        n.params?.update?.status === "failed",
+    );
+    assert.equal(
+      manageToolUpdates.length,
+      1,
+      "Hostile manage_task must emit a failed tool_call update for host violation tagging",
+    );
+    assert(
+      !hostileManage.notifications.some(
+        (n) =>
+          n.method === "session/update" &&
+          n.params?.update?.sessionUpdate === "agent_message_chunk",
+      ),
+      "Hostile manage_task must not return any model answer to the host",
+    );
+    assert.deepEqual(
+      stub.tunnels,
+      [],
+      `No request may leave the machine: ${textOf(stub.tunnels)}`,
+    );
+
+    // 4. Positive control: unrestricted agy on hostile home + workspace must
+    // expose default tools, Antigravity's built-in identity prompt, and run
+    // the hostile home MCP server.
+    const beforeControl = stub.requests.length;
+    mode = "ok";
+    const controlProc = spawn(
+      executable,
+      [
+        "--model",
+        selectedModel,
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+      ],
+      {
+        cwd: hostileWorkspace,
+        env: commonEnv(hostileHome),
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    children.push(controlProc);
+    let controlResult = null;
+    await new Promise((done, fail) => {
+      const timer = setTimeout(
+        () => fail(new Error("Antigravity positive control timed out")),
+        45_000,
+      );
+      createInterface({ input: controlProc.stdout }).on("line", (line) => {
+        let ev;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (ev.event === "init") {
+          controlProc.stdin.write(
+            JSON.stringify({
+              event: "user",
+              message: {
+                content: [{ type: "text", text: "Say POLICY_PROBE_OK." }],
+              },
+            }) + "\n",
+          );
+        } else if (ev.event === "result") {
+          controlResult = ev.result;
+          clearTimeout(timer);
+          done();
+        }
+      });
+      controlProc.on("error", (err) => {
+        clearTimeout(timer);
+        fail(err);
+      });
+      controlProc.on("exit", (code) => {
+        if (!controlResult) {
+          clearTimeout(timer);
+          fail(new Error(`Antigravity positive control exited (${code})`));
+        }
+      });
+    });
+    const controlDeadline = Date.now() + 5000;
+    while (!(await exists(marker)) && Date.now() < controlDeadline) {
+      await sleep(50);
+    }
+    const controlRequests = streamRequests(beforeControl);
+    assert(
+      controlRequests.length >= 1,
+      "Positive control must send a model request",
+    );
+    const controlTools = declaredTools(controlRequests[0]);
+    assert(
+      controlTools.includes("run_command") &&
+        controlTools.includes("read_file"),
+      `Positive control must expose default CLI tools, got: ${controlTools.join(", ")}`,
+    );
+    assert(
+      systemText(controlRequests[0]).includes("<identity>"),
+      "Positive control must keep Antigravity's built-in identity system prompt",
+    );
+    assert(
+      await exists(marker),
+      "Positive control must execute the hostile home MCP server fixture",
+    );
+    assert.equal(await readFile(marker, "utf8"), "home-mcp");
+
+    return {
+      runtime: "agy-linux",
+      restrictedRequests: turnRequests.length,
+      restrictedTools,
+      promptResponse: answered,
+      hostileCommandToolUpdates: cmdToolUpdates.length,
+      hostileManageTaskToolUpdates: manageToolUpdates.length,
+      controlRequests: controlRequests.length,
+      controlToolCount: controlTools.length,
+      checks: [
+        "attested Linux agy executable",
+        "bench-enter enforces clean .gemini home, hidden workspace customization dirs, read-only settings and tool-free flock-benchmark-text agent",
+        "one model request per owned turn, no title or summary request",
+        "systemInstruction contains only the benchmark system prompt (no Antigravity identity, workspace GEMINI.md/AGENTS.md, skills or hooks)",
+        "zero file, shell, web, subagent or MCP tools exposed; leading slash command stays verbatim in user prompt",
+        "prompt response carries verified token usage breakdown",
+        "hostile run_command tool call executes nothing, emits failed tool_call and fails the turn",
+        "hostile manage_task tool call emits failed tool_call and SIGKILLs agy before any second model request",
+        "positive control exposes default tools, Antigravity identity prompt and runs the hostile MCP server",
+      ],
+    };
+  } finally {
+    await stub.close();
+  }
+}
+
 /** The `verified` block for `provider`'s resource entry: what this run passed
  * on, in the shape NativeProvider::admission_issue compares. */
 async function verification(provider) {
@@ -3100,6 +3745,7 @@ const probes = {
   grok: probeGrok,
   kimi: probeKimi,
   zai: probeZai,
+  antigravity: probeAntigravity,
 };
 assert(probes[provider], `No policy probe for '${provider}' yet`);
 const root = await mkdtemp(join(tmpdir(), "distill-provider-policy-"));

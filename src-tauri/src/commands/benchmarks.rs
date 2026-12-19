@@ -740,7 +740,7 @@ pub async fn benchmark_get_candidate_observations(
 /// What a provider's verified native text profile guarantees.
 fn native_text_reason(provider: NativeProvider) -> &'static str {
     match provider {
-        NativeProvider::Antigravity => "Repository tasks only",
+        NativeProvider::Antigravity => "Fresh owned Antigravity sessions with a tool-free agent profile, isolated CLI home, slash commands and MCP disabled, and exact model and effort attestation; uses the personal Google CLI sign-in",
         NativeProvider::Claude => "Fresh owned sessions with tools, personal context, hooks and MCP disabled; exact selection required",
         NativeProvider::Codex => "Fresh owned sessions with Codex tools, code mode, subagents, skills, AGENTS.md, apps and web search disabled; exact selection required; 'ultra' effort excluded",
         NativeProvider::Grok => "Fresh owned sessions on a private Grok home with tools, rules, hooks, skills and web search disabled; uses the Grok CLI sign-in",
@@ -1327,6 +1327,17 @@ mod tests {
         assert!(zai.supported);
         assert_eq!(zai.reason, native_text_reason(NativeProvider::Zai));
         assert_eq!(zai.cli_account_id, None);
+        // Antigravity runs on its Flock-scoped personal Google CLI sign-in.
+        let antigravity = native_text_capability(NativeProvider::Antigravity);
+        assert!(antigravity.supported);
+        assert_eq!(
+            antigravity.reason,
+            native_text_reason(NativeProvider::Antigravity)
+        );
+        assert_eq!(
+            antigravity.cli_account_id.as_deref(),
+            Some("cli-login-antigravity-acp")
+        );
         // A profile the probe has not passed says why, and keeps naming its
         // CLI sign-in, so its rows still list.
         let unprobed = capability_with_issue(

@@ -11,6 +11,7 @@ vars=()
 account_home=
 antigravity=
 antigravity_adapter=
+text_provider=
 login_home=
 instructions=
 grok_config=
@@ -28,6 +29,9 @@ while [[ $1 != -- ]]; do
     antigravity_adapter=${1#*=}
   elif [[ $1 == DISTILL_BENCH_OPENCODE_PLUGIN=* ]]; then
     opencode_plugin=${1#*=}
+  elif [[ $1 == DISTILL_BENCH_TEXT_PROVIDER=* ]]; then
+    text_provider=${1#*=}
+    vars+=("$1")
   else
     vars+=("$1")
   fi
@@ -110,7 +114,9 @@ if [[ -n $antigravity ]]; then
   # agy gets this attempt's access-only consumer grant and a fresh CLI home.
   # Keep plan overages off even if a process in the workspace edits settings.
   [[ -n $antigravity_adapter && -n $instructions ]] || exit 64
+  [[ -z $text_provider || $text_provider == antigravity ]] || exit 64
   printf '%s\n' "$antigravity_adapter" >/tmp/benchmark-antigravity-acp.mjs
+  chmod 644 /tmp/benchmark-antigravity-acp.mjs
   # A mounted, root-owned policy tree cannot be renamed by a candidate.
   gemini=/home/candidate/.gemini
   mkdir "$gemini"
@@ -121,10 +127,33 @@ if [[ -n $antigravity ]]; then
   install -d -m 755 "$agents"
   install -d -o candidate -g candidate -m 700 "$gemini/config/projects"
   ln -s /tmp/provider/antigravity-oauth-token "$cli/antigravity-oauth-token"
-  printf '{"useG1Credits":false}\n' >"$cli/settings.json"
-  mount --bind "$cli/settings.json" "$cli/settings.json"
-  mount -o remount,bind,ro "$cli/settings.json"
-  cat >"$agents/flock-benchmark.md" <<'AGENT'
+  if [[ $text_provider == antigravity ]]; then
+    printf '{"useG1Credits":false,"toolPermission":"request-review","disableSlashCommands":true}\n' >"$cli/settings.json"
+    chmod 644 "$cli/settings.json"
+    mount --bind "$cli/settings.json" "$cli/settings.json"
+    mount -o remount,bind,ro "$cli/settings.json"
+    cat >"$agents/flock-benchmark-text.md" <<'AGENT'
+---
+name: flock-benchmark-text
+description: Complete the supplied benchmark task.
+mainAgent: true
+subagent: false
+inheritMcp: false
+inheritCustomizations: false
+excludeDefaultComponents: true
+model: inherit
+tools: []
+---
+# System Prompt
+AGENT
+    printf '%s\n' "$instructions" >>"$agents/flock-benchmark-text.md"
+    chmod 644 "$agents/flock-benchmark-text.md"
+  else
+    printf '{"useG1Credits":false}\n' >"$cli/settings.json"
+    chmod 644 "$cli/settings.json"
+    mount --bind "$cli/settings.json" "$cli/settings.json"
+    mount -o remount,bind,ro "$cli/settings.json"
+    cat >"$agents/flock-benchmark.md" <<'AGENT'
 ---
 name: flock-benchmark
 description: Complete the supplied repository task.
@@ -138,7 +167,9 @@ tools: [view_file, list_dir, grep_search, find_by_name, write_to_file, replace_f
 ---
 # System Prompt
 AGENT
-  printf '%s\n' "$instructions" >>"$agents/flock-benchmark.md"
+    printf '%s\n' "$instructions" >>"$agents/flock-benchmark.md"
+    chmod 644 "$agents/flock-benchmark.md"
+  fi
 fi
 cwd=/home/$user
 if [[ -n $dir ]]; then

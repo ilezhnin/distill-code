@@ -1,11 +1,13 @@
-// One sandboxed repository attempt. Flock selects the account, model and
-// effort before launch. Antigravity's headless CLI loads the runner's agent
-// profile and identifies it before seeing the task.
+// One sandboxed Antigravity attempt (protected repository or tool-free text).
+// Flock selects the account, model and effort before launch. Antigravity's
+// headless CLI loads the runner's agent profile and identifies it before seeing
+// the task.
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const AGENT = "flock-benchmark";
+const REPOSITORY_AGENT = "flock-benchmark";
+const TEXT_AGENT = "flock-benchmark-text";
 const MAX_LINE = 16 * 1024 * 1024;
 const toolKinds = new Map([
   ["read_file", "read"],
@@ -14,6 +16,41 @@ const toolKinds = new Map([
   ["run_command", "execute"],
   ["manage_task", "other"],
 ]);
+
+// Do not relay command output, prompts or credential paths in errors.
+function classifyError(detail) {
+  if (
+    /UNAUTHENTICATED|\b401\b|authentication required|authentication failed|invalid_grant/i.test(
+      detail,
+    )
+  ) {
+    return {
+      code: -32000,
+      message: "Authentication required: Antigravity sign-in expired",
+    };
+  }
+  if (/quota|exhausted your capacity|usage limit/i.test(detail)) {
+    return {
+      code: -32603,
+      message: "Antigravity quota limit reached",
+      data: { errorKind: "quota_exhausted" },
+    };
+  }
+  if (
+    /RESOURCE_EXHAUSTED|\b429\b|rate limit|overloaded|too many requests/i.test(
+      detail,
+    )
+  ) {
+    return {
+      code: -32603,
+      message: "Antigravity rate limit reached",
+    };
+  }
+  return {
+    code: -32603,
+    message: "Antigravity did not complete this benchmark turn",
+  };
+}
 
 // Both pipes are NDJSON. Bound even an unterminated line.
 function readLines(stream, consume, fail) {
@@ -43,14 +80,23 @@ export function serve({
   launch = spawn,
   cwd = "/workspace",
 }) {
-  const [modelFlag, model, effortFlag, effort] = argv;
+  let profile = "repository";
+  let rest = argv;
+  if (rest[0] === "--profile") {
+    if (rest[1] !== "repository" && rest[1] !== "text") {
+      throw Error("Expected --profile repository or text");
+    }
+    profile = rest[1];
+    rest = rest.slice(2);
+  }
+  const [modelFlag, model, effortFlag, effort] = rest;
   if (
     modelFlag !== "--model" ||
     !model ||
     model.startsWith("-") ||
     !(
-      argv.length === 2 ||
-      (argv.length === 4 &&
+      rest.length === 2 ||
+      (rest.length === 4 &&
         effortFlag === "--effort" &&
         ["low", "medium", "high", "xhigh", "max"].includes(effort))
     )
@@ -59,12 +105,15 @@ export function serve({
       "Expected one benchmark model and an optional supported effort",
     );
   }
+  const isText = profile === "text";
+  const agent = isText ? TEXT_AGENT : REPOSITORY_AGENT;
   // The CLI acknowledges only its model ID in the init event. Select the
   // effort-qualified model itself so init can attest the complete selection.
   const selectedModel =
     effort && !model.endsWith(`-${effort}`) ? `${model}-${effort}` : model;
   let child, session, opening, turn;
   const toolCalls = new Map();
+  const responseSteps = new Set();
   const option = (id, category, value) => ({
     id,
     category,
@@ -79,32 +128,46 @@ export function serve({
   const send = (obj) =>
     output.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\n");
   const ok = (id, result) => send({ id, result });
-  const reject = (id, message, code = -32602) =>
-    send({ id, error: { code, message } });
+  const reject = (id, message, code = -32602, data) =>
+    send({
+      id,
+      error: data === undefined ? { code, message } : { code, message, data },
+    });
   const update = (payload) =>
     send({
       method: "session/update",
       params: { sessionId: session, update: payload },
     });
-  function stop(reason) {
+  function stop(reason, code = -32603, data) {
     const running = child;
     child = session = undefined;
     running?.kill("SIGKILL");
-    if (opening !== undefined) reject(opening, reason, -32603);
-    if (turn !== undefined) reject(turn, reason, -32603);
+    if (opening !== undefined) reject(opening, reason, code, data);
+    if (turn !== undefined) reject(turn, reason, code, data);
     opening = turn = undefined;
   }
   function onEvent(event) {
     if (opening !== undefined && event.event === "result") {
-      stop(
-        "capability_missing: Antigravity could not start the selected benchmark model, effort and agent",
-      );
+      const detail =
+        typeof event.result?.error === "string" ? event.result.error : "";
+      const classified = classifyError(detail);
+      if (
+        classified.code === -32000 ||
+        classified.data?.errorKind === "quota_exhausted" ||
+        classified.message === "Antigravity rate limit reached"
+      ) {
+        stop(classified.message, classified.code, classified.data);
+      } else {
+        stop(
+          "capability_missing: Antigravity could not start the selected benchmark model, effort and agent",
+        );
+      }
       return;
     }
     if (event.event === "init") {
       if (
         opening === undefined ||
-        event.init?.agent !== AGENT ||
+        event.init?.agent !== agent ||
         event.init?.cwd !== cwd ||
         event.init?.model !== selectedModel ||
         typeof event.conversation_id !== "string" ||
@@ -123,8 +186,64 @@ export function serve({
     if (turn === undefined) return;
     if (event.event === "step_update") {
       const step = event.step_update;
-      if (step?.conversation_id !== session || step.step_type !== "tool")
+      if (step?.conversation_id !== session) {
+        if (isText) {
+          stop(
+            "Antigravity reported an event from another conversation in the tool-free text profile",
+          );
+        }
         return;
+      }
+      if (isText) {
+        if (
+          step.step_type === "user_input" ||
+          step.step_type === "error_message"
+        ) {
+          return;
+        }
+        if (step.step_type === "agent_response") {
+          if (!Number.isSafeInteger(step.step_index) || step.step_index < 0) {
+            stop("Antigravity reported an invalid text response event");
+            return;
+          }
+          responseSteps.add(step.step_index);
+          if (responseSteps.size > 1) {
+            stop(
+              "Antigravity produced multiple responses in one tool-free text turn",
+            );
+          }
+          return;
+        }
+        if (step.step_type === "tool") {
+          const name =
+            (typeof step.tool_name === "string" && step.tool_name) ||
+            (typeof step.tool_info?.name === "string" && step.tool_info.name) ||
+            "unknown_tool";
+          const toolCallId =
+            Number.isSafeInteger(step.step_index) && step.step_index >= 0
+              ? String(step.step_index)
+              : "text-tool-violation";
+          update({
+            sessionUpdate: "tool_call",
+            toolCallId,
+            title: name,
+            kind: toolKinds.get(name) ?? "other",
+            status: "failed",
+          });
+          toolCalls.set(toolCallId, { name, status: "failed" });
+          // Terminate immediately before agy can send a follow-up model request
+          // (for example after executing its built-in manage_task tool).
+          stop(
+            "Antigravity attempted a tool call in the tool-free text profile",
+          );
+          return;
+        }
+        stop(
+          "Antigravity reported an unexpected step type in the tool-free text profile",
+        );
+        return;
+      }
+      if (step.step_type !== "tool") return;
       const name = step.tool_name ?? step.tool_info?.name;
       if (
         typeof name !== "string" ||
@@ -176,15 +295,13 @@ export function serve({
       typeof r.response !== "string" ||
       !Number.isSafeInteger(r.num_turns) ||
       r.num_turns < 1 ||
+      (isText &&
+        (r.num_turns !== 1 || toolCalls.size > 0 || responseSteps.size > 1)) ||
       Array.from(toolCalls.values()).some((t) => t.status === "in_progress")
     ) {
-      // Do not relay command output, prompts or credential paths in errors.
       const detail = typeof r?.error === "string" ? r.error : "";
-      stop(
-        /RESOURCE_EXHAUSTED|\b429\b|rate limit/i.test(detail)
-          ? "Antigravity rate limit reached"
-          : "Antigravity did not complete this benchmark turn",
-      );
+      const classified = classifyError(detail);
+      stop(classified.message, classified.code, classified.data);
       return;
     }
     const u = r.usage;
@@ -227,15 +344,25 @@ export function serve({
         !Array.isArray(params.mcpServers) ||
         params.mcpServers.length
       ) {
-        reject(id, "Expected a new isolated repository session");
+        reject(id, "Expected a new isolated benchmark session");
         return;
       }
       opening = id;
+      const settings = isText
+        ? {
+            useG1Credits: false,
+            toolPermission: "request-review",
+            disableSlashCommands: true,
+          }
+        : {
+            useG1Credits: false,
+            toolPermission: "always-proceed",
+          };
       const proc = launch(
         "/opt/distill-tools/antigravity/agy",
         [
           "--agent",
-          AGENT,
+          agent,
           "--model",
           selectedModel,
           "--input-format",
@@ -244,10 +371,7 @@ export function serve({
           "stream-json",
           "--disable-slash-commands",
           "--settings",
-          JSON.stringify({
-            useG1Credits: false,
-            toolPermission: "always-proceed",
-          }),
+          JSON.stringify(settings),
         ],
         {
           cwd,
@@ -293,11 +417,12 @@ export function serve({
           (p) => p?.type === "text" && typeof p.text === "string",
         )
       ) {
-        reject(id, "Expected one text prompt in an idle repository session");
+        reject(id, "Expected one text prompt in an idle benchmark session");
         return;
       }
       turn = id;
       toolCalls.clear();
+      responseSteps.clear();
       child.stdin.write(
         JSON.stringify({
           event: "user",
