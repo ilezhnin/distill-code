@@ -230,24 +230,32 @@ impl BenchmarkService {
         // An answer recorded with the broken streams of a reconnect in front
         // of it is read again from its sealed turn, and evaluated as the
         // model gave it. Nothing is saved unless the evaluation is.
-        if let Some(answer) = runner::reconnect::rebuilt_answer(
-            &self.store.root,
-            &a,
-            v.manifest.limits.max_artifact_bytes,
-        )
-        .await
-        {
-            log::info!(
-                "[benchmarks] attempt {id}: answer read again from its sealed turn without the streams a reconnect broke ({} of {} bytes)",
-                answer.len(),
-                a.output.as_deref().map_or(0, str::len)
-            );
-            a.output = Some(answer);
+        if v.manifest.evaluator.kind != repository::EVALUATOR {
+            if let Some(answer) = runner::reconnect::rebuilt_answer(
+                &self.store.root,
+                &a,
+                v.manifest.limits.max_artifact_bytes,
+            )
+            .await
+            {
+                log::info!(
+                    "[benchmarks] attempt {id}: answer read again from its sealed turn without the streams a reconnect broke ({} of {} bytes)",
+                    answer.len(),
+                    a.output.as_deref().map_or(0, str::len)
+                );
+                a.output = Some(answer);
+            }
         }
         let output = a.output.as_deref().ok_or_else(|| {
             BenchmarkError::new("evidence_missing", "Attempt has no sealed output")
         })?;
-        let e = runner::evaluate(&v.manifest, output).await?;
+        let e = match runner::evaluate(&v.manifest, output).await {
+            Ok(e) => e,
+            Err(error) if error.code == CANDIDATE_LIMIT => {
+                candidate_limit_evaluation(&v.manifest, error)
+            }
+            Err(error) => return Err(error),
+        };
         // A creative brief goes back to the judge panel; its objective verdict
         // ("review required") is already on record and says nothing new.
         if v.manifest.evaluator.kind == "rubric" && e.verdict == "pending_review" {
@@ -311,6 +319,9 @@ impl BenchmarkService {
                 ));
             }
         } else {
+            if matches!(e.verdict.as_str(), "pass" | "fail") {
+                a.reason = None;
+            }
             a.outcome = Some(e.verdict.clone());
             a.evaluations.push(e);
         }

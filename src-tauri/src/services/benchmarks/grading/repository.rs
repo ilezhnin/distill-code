@@ -1150,9 +1150,15 @@ fn snapshot_refusal(error: std::io::Error) -> BenchmarkError {
 /// Publication must run even an empty known-bad answer against the real
 /// check. Otherwise a check that always succeeds could pass publication.
 pub async fn evaluate_reference(manifest: &BenchmarkDraft, patch: &str) -> Result<Evaluation> {
-    let status = sandbox::ready()
-        .await
-        .map_err(|error| BenchmarkError::new("capability_missing", error.to_string()))?;
+    let status = sandbox::ready().await.map_err(|error| {
+        if error.kind() == std::io::ErrorKind::WouldBlock
+            && error.to_string().starts_with("resource_busy:")
+        {
+            BenchmarkError::new("resource_busy", error.to_string())
+        } else {
+            BenchmarkError::new("capability_missing", error.to_string())
+        }
+    })?;
     let check = hidden_check(&manifest.evaluator)?;
     let snapshot = snapshot(manifest)?;
     verify(&snapshot).await?;
@@ -1161,8 +1167,10 @@ pub async fn evaluate_reference(manifest: &BenchmarkDraft, patch: &str) -> Resul
     let mut details = Some(
         serde_json::json!({"sandbox": sandbox::DISTRIBUTION, "runtimeRevision": status.revision, "checkId": id}),
     );
+    let mut staged = false;
     let result = async {
         let prepared = prepare_check(&id, &snapshot, patch, &check).await?;
+        staged = true;
         if prepared.code == Some(2) {
             return Ok(evaluation(
                 manifest,
@@ -1222,6 +1230,16 @@ pub async fn evaluate_reference(manifest: &BenchmarkDraft, patch: &str) -> Resul
         }
     }
     .await;
+    if result
+        .as_ref()
+        .is_err_and(|error| error.code == "resource_busy")
+    {
+        if staged {
+            let _ = sandbox::clean(&id).await;
+        }
+        cleanup.0 = None;
+        return result;
+    }
     sandbox::clean(&id).await.map_err(sandbox_error)?;
     cleanup.0 = None;
     result

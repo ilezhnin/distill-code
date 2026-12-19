@@ -367,13 +367,12 @@ pub(in crate::services::benchmarks) fn carried_evaluator(
     if current.evaluator.revision == next.evaluator.revision {
         return refuse("Give the changed evaluator a revision of its own");
     }
-    if !matches!(
-        next.evaluator.kind.as_str(),
-        "exact" | "json" | "javascript" | "browser"
-    ) || current.evaluator.kind != next.evaluator.kind
+    if !crate::services::benchmarks::service::CARRIED_EVALUATORS
+        .contains(&next.evaluator.kind.as_str())
+        || current.evaluator.kind != next.evaluator.kind
     {
         return refuse(
-            "Measured answers are kept for text, JSON, JavaScript and web page checks of the same kind",
+            "Measured answers are kept for text, JSON, JavaScript, web page and repository checks of the same kind",
         );
     }
     Ok(())
@@ -417,6 +416,42 @@ mod tests {
         let mut structured = fixed;
         structured.evaluator.kind = "json".into();
         assert!(carried_evaluator(Some(&draft), &structured).is_err());
+    }
+    #[test]
+    fn repository_evaluator_only_republication_keeps_measured_answers() {
+        let mut draft = crate::services::benchmarks::seeds::definitions()
+            .into_iter()
+            .find(|draft| draft.evaluator.kind == "exact")
+            .unwrap();
+        draft.execution_profile = "protected_repository".into();
+        draft.evaluator.kind = "repository".into();
+        draft.evaluator.revision = "repo-check-v1".into();
+        draft.evaluator.expected = r#"{"command":["python3","check.py"],"files":[]}"#.into();
+        draft.environment = serde_json::json!({
+            "repository": {
+                "path": "snapshots.git",
+                "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+        });
+        let mut fixed = draft.clone();
+        fixed.evaluator.expected = r#"{"command":["python3","check_v2.py"],"files":[]}"#.into();
+        fixed.evaluator.revision = "repo-check-v2".into();
+        assert!(evaluator_only(&draft, &fixed));
+        assert!(carried_evaluator(Some(&draft), &fixed).is_ok());
+
+        let mut same_revision = fixed.clone();
+        same_revision.evaluator.revision = draft.evaluator.revision.clone();
+        assert!(carried_evaluator(Some(&draft), &same_revision).is_err());
+
+        let mut moved_snapshot = fixed.clone();
+        moved_snapshot.environment["repository"]["commit"] =
+            serde_json::json!("cccccccccccccccccccccccccccccccccccccccc");
+        assert!(carried_evaluator(Some(&draft), &moved_snapshot).is_err());
+
+        let mut changed_kind = fixed;
+        changed_kind.evaluator.kind = "rubric".into();
+        assert!(carried_evaluator(Some(&draft), &changed_kind).is_err());
     }
     #[tokio::test]
     async fn manifests_and_drafts_are_parsed_once_and_read_again_when_they_change() {

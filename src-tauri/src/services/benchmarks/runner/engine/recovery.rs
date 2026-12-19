@@ -27,7 +27,7 @@ impl BenchmarkService {
                 continue;
             }
             let run = self.store.run(&a.run_id).await?;
-            let version = self.store.version(&a.version_id).await?;
+            let version = self.store.carried_version(&a.version_id).await?;
             let scope = evaluation_preparation_scope(&root_scope, &version.manifest);
             let job = format!("evaluation:{}", a.id);
             let Some(preparing) = admission_window::begin(&scope, &job) else {

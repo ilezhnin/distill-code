@@ -211,3 +211,230 @@ async fn a_publication_waits_for_a_concurrent_write_instead_of_failing() {
     assert_eq!(second.carries_from.as_deref(), Some(first.id.as_str()));
     dir.close().await;
 }
+
+#[tokio::test]
+async fn repository_carried_version_tracks_saved_patches_in_activity_and_status() {
+    let (dir, s, _backend) = setup().await;
+    let req = request(&s).await;
+    let run = s.start_run(req).await.unwrap();
+    let template = run.attempts[0].clone();
+
+    let mut v1_manifest = s
+        .store
+        .version(&template.version_id)
+        .await
+        .unwrap()
+        .manifest;
+    v1_manifest.name = "Invented repository carry test".into();
+    v1_manifest.task_family = "invented-repo-carry".into();
+    v1_manifest.execution_profile = "protected_repository".into();
+    v1_manifest.evaluator.kind = "repository".into();
+    v1_manifest.evaluator.revision = "repo-v1".into();
+    v1_manifest.evaluator.expected = r#"{"command":["python3","check.py"],"files":[]}"#.into();
+    v1_manifest.facets.difficulty = Some("hard".into());
+    let def = s
+        .store
+        .save_draft(None, None, v1_manifest.clone())
+        .await
+        .unwrap();
+
+    let mut v2_manifest = v1_manifest.clone();
+    v2_manifest.evaluator.revision = "repo-v2".into();
+    v2_manifest.evaluator.expected = r#"{"command":["python3","check_v2.py"],"files":[]}"#.into();
+    let v1_id = "invented-repo-v1";
+    let v2_id = "invented-repo-v2";
+    let t = now();
+    sqlx::query(
+        "INSERT INTO benchmark_versions(id,definition_id,content_hash,manifest_json,published_at,carries_from) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(v1_id)
+    .bind(&def.id)
+    .bind("hash-repo-v1")
+    .bind(serde_json::to_string(&v1_manifest).unwrap())
+    .bind(t)
+    .bind(Option::<String>::None)
+    .execute(&s.store.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO benchmark_versions(id,definition_id,content_hash,manifest_json,published_at,carries_from) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(v2_id)
+    .bind(&def.id)
+    .bind("hash-repo-v2")
+    .bind(serde_json::to_string(&v2_manifest).unwrap())
+    .bind(t + 1)
+    .bind(Some(v1_id))
+    .execute(&s.store.pool)
+    .await
+    .unwrap();
+
+    let mut saved = template;
+    saved.version_id = v1_id.into();
+    saved.phase = "terminal".into();
+    saved.outcome = Some("fail".into());
+    saved.output = Some("diff --git a/planner.py b/planner.py\n".into());
+    saved.evaluations = vec![Evaluation {
+        id: "eval-v1".into(),
+        evaluator_revision: "repo-v1".into(),
+        verdict: "fail".into(),
+        score: Some(0.0),
+        reason: "old checker failure".into(),
+        created_at: t,
+        provenance: "objective".into(),
+        artifacts: vec![],
+        details: None,
+        judge: None,
+        usage: None,
+    }];
+    s.store.save_attempt(&saved).await.unwrap();
+    sqlx::query("UPDATE attempts SET version_id=? WHERE id=?")
+        .bind(v1_id)
+        .bind(&saved.id)
+        .execute(&s.store.pool)
+        .await
+        .unwrap();
+
+    assert_eq!(s.carrying_version(v2_id).await.unwrap().id, v2_id);
+    s.store
+        .require_continuable_versions(&[v1_id.into()])
+        .await
+        .unwrap();
+    let status = s.carry_status(v2_id).await.unwrap();
+    assert_eq!(
+        (status.total, status.evaluated, status.running),
+        (1, 0, false)
+    );
+    assert_eq!(
+        s.carry_activity().await.unwrap(),
+        vec![CarryActivity {
+            definition_id: def.id.clone(),
+            name: v2_manifest.name.clone(),
+            status,
+        }]
+    );
+
+    saved.outcome = Some("pass".into());
+    saved.evaluations.push(Evaluation {
+        id: "eval-v2".into(),
+        evaluator_revision: "repo-v2".into(),
+        verdict: "pass".into(),
+        score: Some(1.0),
+        reason: "new checker pass".into(),
+        created_at: t + 2,
+        provenance: "objective".into(),
+        artifacts: vec![],
+        details: Some(json!({"carriedTo": v2_id})),
+        judge: None,
+        usage: None,
+    });
+    s.store.save_attempt(&saved).await.unwrap();
+
+    let after = s.carry_status(v2_id).await.unwrap();
+    assert_eq!((after.total, after.evaluated, after.running), (1, 1, false));
+    assert!(s.carry_activity().await.unwrap().is_empty());
+
+    // A non-evaluated fail attempt (provider refusal / policy violation, empty
+    // evaluations) is excluded from carried re-evaluation so its refusal is
+    // never overwritten with no_answer.
+    let mut unevaluated = s.store.attempt(&saved.id).await.unwrap();
+    unevaluated.outcome = Some("fail".into());
+    unevaluated.evaluations.clear();
+    unevaluated.output = Some(String::new());
+    s.store.save_attempt(&unevaluated).await.unwrap();
+    let skipped = s.carry_status(v2_id).await.unwrap();
+    assert_eq!((skipped.total, skipped.evaluated), (0, 0));
+
+    // A superseded carried version (v2 replaced by v3) refuses to write back
+    // into saved attempts so a slow v2 carry can never overwrite v3's verdict.
+    let mut v3_manifest = v2_manifest.clone();
+    v3_manifest.evaluator.revision = "repo-v3".into();
+    v3_manifest.evaluator.expected = r#"{"command":["python3","check_v3.py"],"files":[]}"#.into();
+    let v3_id = "invented-repo-v3";
+    sqlx::query(
+        "INSERT INTO benchmark_versions(id,definition_id,content_hash,manifest_json,published_at,carries_from) VALUES(?,?,?,?,?,?)",
+    )
+    .bind(v3_id)
+    .bind(&def.id)
+    .bind("hash-repo-v3")
+    .bind(serde_json::to_string(&v3_manifest).unwrap())
+    .bind(t + 3)
+    .bind(Some(v2_id))
+    .execute(&s.store.pool)
+    .await
+    .unwrap();
+    let v2 = s.store.version(v2_id).await.unwrap();
+    assert_eq!(
+        s.evaluate_carried_answer(&v2, &saved.id)
+            .await
+            .unwrap_err()
+            .code,
+        "version_retired"
+    );
+
+    // Candidate limit errors during carried evaluation settle as a 0-score
+    // fail evaluation (preserving as_of history and future carryability)
+    // recognized by evaluated_by and scoring.
+    let limit_eval = super::super::super::service::candidate_limit_evaluation(
+        &v3_manifest,
+        BenchmarkError::new(CANDIDATE_LIMIT, "memory ceiling"),
+    );
+    assert_eq!(limit_eval.verdict, "fail");
+    assert_eq!(limit_eval.score, Some(0.0));
+    assert_eq!(
+        limit_eval.details.as_ref().unwrap()["candidateLimit"],
+        json!(true)
+    );
+    assert!(super::super::super::service::evaluated_by(
+        std::slice::from_ref(&limit_eval),
+        "repo-v3"
+    ));
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn recovery_evaluates_interrupted_attempt_with_carrying_version() {
+    let (dir, s, _backend) = setup().await;
+    let mut req = request(&s).await;
+    req.repetitions = 1;
+    req.max_executions = 1;
+    let run = s.start_run(req).await.unwrap();
+    let first = s.store.version(&run.request.version_ids[0]).await.unwrap();
+    let next_answer = json!({"invented": "recovered on carrying evaluator"}).to_string();
+
+    let mut interrupted = run.attempts[0].clone();
+    interrupted.phase = "interrupted".into();
+    interrupted.outcome = Some("completed".into());
+    interrupted.output = Some(next_answer.clone());
+    interrupted.started_at = Some(now());
+    interrupted.finished_at = Some(now());
+    interrupted.evidence_hash = Some(
+        fixtures::seal(&s.store.root, &interrupted, &json!({}))
+            .await
+            .unwrap(),
+    );
+    s.store.save_attempt(&interrupted).await.unwrap();
+
+    let mut changed = first.manifest.clone();
+    changed.evaluator.expected = next_answer.clone();
+    changed.evaluator.known_good = next_answer;
+    changed.evaluator.known_bad = "null".into();
+    changed.evaluator.revision = "invented-recovery-v2".into();
+    let second = s.republish_evaluator(changed).await.unwrap();
+    assert_eq!(second.carries_from.as_deref(), Some(first.id.as_str()));
+
+    for _ in 0..20 {
+        s.tick().await.unwrap();
+        let current = s.store.attempt(&interrupted.id).await.unwrap();
+        if current.phase == "terminal" {
+            assert_eq!(current.outcome.as_deref(), Some("pass"));
+            assert_eq!(
+                current.evaluations.last().unwrap().evaluator_revision,
+                "invented-recovery-v2"
+            );
+            dir.close().await;
+            return;
+        }
+    }
+    panic!("interrupted attempt did not settle during recovery");
+}

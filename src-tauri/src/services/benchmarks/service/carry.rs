@@ -10,8 +10,8 @@ pub(in super::super) const CARRY_BUSY_PAUSE: std::time::Duration =
 pub(in super::super) const CARRY_BUSY_RETRIES: u32 = 40;
 
 /// The checks that evaluate saved answers without a model.
-pub(in super::super) const CARRIED_EVALUATORS: [&str; 4] =
-    ["exact", "json", "javascript", "browser"];
+pub(in super::super) const CARRIED_EVALUATORS: [&str; 5] =
+    ["exact", "json", "javascript", "browser", "repository"];
 
 /// The carried evaluations under way, and why the last one of each version
 /// stopped, by store and version.
@@ -27,6 +27,36 @@ pub(in super::super) fn carrying() -> std::sync::MutexGuard<'static, Carrying> {
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+struct RunningGuard(String);
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        carrying().running.remove(&self.0);
+    }
+}
+
+/// Converts a candidate sandbox limit error (OOM/PID/output ceiling hit by the
+/// candidate's own code during evaluation) into a settled 0-score evaluation so
+/// carried re-evaluation and manual rescore match live settlement.
+pub(in super::super) fn candidate_limit_evaluation(
+    manifest: &BenchmarkDraft,
+    error: BenchmarkError,
+) -> Evaluation {
+    Evaluation {
+        id: uuid::Uuid::new_v4().to_string(),
+        evaluator_revision: manifest.evaluator.revision.clone(),
+        verdict: "fail".into(),
+        score: Some(0.0),
+        reason: error.message,
+        created_at: now(),
+        provenance: "objective".into(),
+        artifacts: vec![],
+        details: Some(serde_json::json!({"candidateLimit": true})),
+        judge: None,
+        usage: None,
+    }
 }
 
 /// Whether the evaluator of `revision` has given `evaluations` its verdict.
@@ -125,7 +155,13 @@ impl BenchmarkService {
             let rows = sqlx::query(
                 "SELECT id,json_extract(data_json,'$.evaluations') FROM attempts WHERE version_id=?
                  AND json_extract(data_json,'$.phase')='terminal'
-                 AND json_extract(data_json,'$.outcome') IN ('pass','fail','completed','evaluation_error')
+                 AND (
+                     json_extract(data_json,'$.outcome') IN ('pass','completed','evaluation_error')
+                     OR (
+                         json_extract(data_json,'$.outcome')='fail'
+                         AND COALESCE(json_array_length(data_json,'$.evaluations'),0)>0
+                     )
+                 )
                  AND json_type(data_json,'$.output')='text'
                  AND NOT EXISTS(SELECT 1 FROM workflow_steps w WHERE w.attempt_id=attempts.id)
                  ORDER BY rowid",
@@ -185,7 +221,7 @@ impl BenchmarkService {
         if !CARRIED_EVALUATORS.contains(&version.manifest.evaluator.kind.as_str()) {
             return Err(BenchmarkError::new(
                 "validation",
-                "Only text, JSON, JavaScript and web page checks evaluate saved answers without a model",
+                "Only text, JSON, JavaScript, web page and repository checks evaluate saved answers without a model",
             ));
         }
         Ok(version)
@@ -233,12 +269,20 @@ impl BenchmarkService {
     pub async fn evaluate_carried(&self, version_id: &str) -> Result<CarryStatus> {
         let version = self.carrying_version(version_id).await?;
         let key = self.carry_key(version_id);
-        if !carrying().running.insert(key.clone()) {
+        let inserted = {
+            let mut state = carrying();
+            let inserted = state.running.insert(key.clone());
+            if inserted {
+                state.errors.remove(&key);
+            }
+            inserted
+        };
+        if !inserted {
             return self.carry_status(version_id).await;
         }
-        carrying().errors.remove(&key);
+        let running = RunningGuard(key.clone());
         let passed = self.evaluate_carried_answers(&version).await;
-        carrying().running.remove(&key);
+        drop(running);
         if let Err(error) = passed {
             log::warn!(
                 "[benchmarks] evaluating the answers version {version_id} carries stopped: {}",
@@ -259,10 +303,26 @@ impl BenchmarkService {
             if evaluated {
                 continue;
             }
+            // Stop immediately if a newer version superseded this one while
+            // earlier answers were running.
+            self.store
+                .require_current_versions(std::slice::from_ref(&version.id))
+                .await?;
             match self.evaluate_carried_answer(version, &id).await {
                 Ok(()) => self.changed().await,
-                // Without the sandbox's renderer no answer can be evaluated.
-                Err(error) if error.code == "capability_missing" => return Err(error),
+                // Without the sandbox runtime, snapshot storage, or currency,
+                // no further answer in this batch can be evaluated.
+                Err(error)
+                    if matches!(
+                        error.code.as_str(),
+                        "capability_missing"
+                            | "version_retired"
+                            | "storage_unavailable"
+                            | "evidence_missing"
+                    ) =>
+                {
+                    return Err(error);
+                }
                 // One answer's failure leaves it for the next request.
                 Err(error) => {
                     log::warn!(
@@ -283,17 +343,23 @@ impl BenchmarkService {
     ) -> Result<()> {
         let lock = evaluation_lock(id);
         let _guard = lock.lock().await;
+        self.store
+            .require_current_versions(std::slice::from_ref(&version.id))
+            .await?;
         let mut a = self.store.attempt(id).await?;
         // An answer recorded with a reconnect's broken streams in front of it
         // is evaluated as the model gave it, as "Evaluate again" does.
-        if let Some(answer) = runner::reconnect::rebuilt_answer(
-            &self.store.root,
-            &a,
-            version.manifest.limits.max_artifact_bytes,
-        )
-        .await
-        {
-            a.output = Some(answer);
+        // Repository attempts store a sealed git patch, not streamed turn text.
+        if version.manifest.evaluator.kind != repository::EVALUATOR {
+            if let Some(answer) = runner::reconnect::rebuilt_answer(
+                &self.store.root,
+                &a,
+                version.manifest.limits.max_artifact_bytes,
+            )
+            .await
+            {
+                a.output = Some(answer);
+            }
         }
         let Some(output) = a.output.clone() else {
             return Ok(());
@@ -314,14 +380,25 @@ impl BenchmarkService {
                     busy += 1;
                     tokio::time::sleep(CARRY_BUSY_PAUSE).await;
                 }
+                Err(error) if error.code == CANDIDATE_LIMIT => {
+                    break candidate_limit_evaluation(&version.manifest, error);
+                }
                 evaluated => break evaluated?,
             }
         };
+        // Re-check currency after the potentially long sandbox run so a
+        // superseded carry never overwrites a newer version's verdict.
+        self.store
+            .require_current_versions(std::slice::from_ref(&version.id))
+            .await?;
         match e.details.get_or_insert_with(|| serde_json::json!({})) {
             serde_json::Value::Object(details) => {
                 details.insert("carriedTo".into(), serde_json::json!(version.id));
             }
             other => *other = serde_json::json!({"carriedTo": version.id, "details": other.take()}),
+        }
+        if matches!(e.verdict.as_str(), "pass" | "fail") {
+            a.reason = None;
         }
         a.outcome = Some(e.verdict.clone());
         a.evaluations.push(e);
