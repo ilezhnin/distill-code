@@ -603,10 +603,58 @@ export function BenchmarkModelRunDialog({
   const chosen = eligible.filter((version) => isChecked(version.id));
   // The tests a finish adds to the run.
   const added = chosen.filter((version) => !inRunIds.has(version.id));
+  const attemptsByVersion = useMemo(() => {
+    const byVersion = new Map<string, Attempt[]>();
+    for (const attempt of mine) {
+      byVersion.set(attempt.versionId, [
+        ...(byVersion.get(attempt.versionId) ?? []),
+        attempt,
+      ]);
+    }
+    return byVersion;
+  }, [mine]);
+  const plannedRepetitions = Math.max(run.data?.request.repetitions ?? 1, 1);
+  // A test whose planned repetitions are already scored or sealed for judges
+  // will never run the candidate model again, so a runtime change does not
+  // apply to it (mirrors `refresh_run_runtime` in service/control.rs).
+  const needsCandidateRuntime = (versionId: string) => {
+    const list = attemptsByVersion.get(versionId) ?? [];
+    let covered = 0;
+    for (const entry of list) {
+      const sealedAnswer =
+        entry.evidenceHash != null &&
+        (entry.outcome === "pending_review" ||
+          (entry.outcome === "completed" &&
+            (entry.phase === "collecting" || entry.phase === "interrupted")));
+      const measuredOutcome =
+        scores.get(entry.id) != null ||
+        (entry.phase === "terminal" &&
+          (entry.outcome === "pass" ||
+            entry.outcome === "fail" ||
+            entry.outcome === "budget_reached" ||
+            entry.outcome === "budget_timeout"));
+      const settled =
+        measuredOutcome ||
+        entry.outcome === "excluded" ||
+        entry.outcome === "unsupported" ||
+        sealedAnswer;
+      if (
+        entry.phase === "pending" ||
+        (entry.phase === "terminal" && !settled)
+      ) {
+        return true;
+      }
+      if (settled) {
+        covered += 1;
+      }
+    }
+    return covered < plannedRepetitions;
+  };
   // The changed runtime matters only to what the run goes on with: its own
-  // unfinished tests and the ones checked to join it. A test it never
-  // planned, left unchecked because the board already holds it, is nothing
-  // to continue, and the notice would ask for an action no button offers.
+  // unfinished tests that still need candidate execution and the ones checked
+  // to join it. A test it never planned, left unchecked because the board
+  // already holds it, or a test whose answers are all sealed for judges is
+  // nothing to refresh, and the notice would ask for an action that changes nothing.
   const outdated =
     !expired &&
     !legacyRun &&
@@ -615,7 +663,9 @@ export function BenchmarkModelRunDialog({
     [
       ...eligible.filter(
         (version) =>
-          inRunIds.has(version.id) && !cells.complete.has(version.id),
+          inRunIds.has(version.id) &&
+          !cells.complete.has(version.id) &&
+          needsCandidateRuntime(version.id),
       ),
       ...added,
     ].some((version) =>
@@ -640,16 +690,6 @@ export function BenchmarkModelRunDialog({
     if (wasActive.current && !runActive) setOverrides(new Map());
     wasActive.current = runActive;
   }, [runActive]);
-  const attemptsByVersion = useMemo(() => {
-    const byVersion = new Map<string, Attempt[]>();
-    for (const attempt of mine) {
-      byVersion.set(attempt.versionId, [
-        ...(byVersion.get(attempt.versionId) ?? []),
-        attempt,
-      ]);
-    }
-    return byVersion;
-  }, [mine]);
   const statuses = useMemo(
     () =>
       new Map(

@@ -209,6 +209,9 @@ impl BenchmarkService {
         let stop = JudgeStop::run(&run.id, cancel_rx);
         let mut judged = self.ask_judges(attempt, &version, judge_budget, stop).await;
         judged.phase = self.settled_phase(run, &judged).await?.into();
+        if judged.phase == "terminal" {
+            judged.wait_until = None;
+        }
         // A panel still waiting on busy judges records nothing new.
         if serde_json::to_value(&judged)? != serde_json::to_value(&waiting)? {
             self.store.save_attempt(&judged).await?;

@@ -819,8 +819,10 @@ impl BenchmarkService {
         }
         if run.state != "running" {
             // A stopped run going on again asks every waiting account again;
-            // one still running keeps what its turns learned.
-            runner::reset_account_waits(&self.store, &run).await?;
+            // one still running keeps what its turns learned. Reload after
+            // `restart_unfinished_cells` so reopened attempts are seen.
+            let current = self.store.run(id).await?;
+            runner::reset_account_waits(&self.store, &current).await?;
             runner::forget_quota_waits(id);
             self.store.set_run_state(id, "running").await?;
         }
@@ -873,6 +875,7 @@ impl BenchmarkService {
                 fixtures::restore_sealed_output(&self.store.root, &mut waiting).await?;
                 waiting.phase = AWAITING_JUDGES.into();
                 waiting.reason = None;
+                waiting.wait_until = None;
                 self.store.save_attempt(&waiting).await?;
                 unfinished = true;
             }

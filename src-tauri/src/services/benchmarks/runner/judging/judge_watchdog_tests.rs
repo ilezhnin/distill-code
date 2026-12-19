@@ -159,6 +159,7 @@ async fn stalled_queue_pauses_normally_and_preserves_answers_without_new_calls()
     let mut run = full_run(&service, &run.id).await;
     // Repeated scheduling probes must not renew the queue's deadline.
     for attempt in &mut run.attempts {
+        attempt.wait_until = Some(at + 200 * QUEUE_LIMIT_MS);
         mark_phase(attempt, "judgeStarted");
         mark_phase(attempt, "judgeFinished");
         service.store.save_attempt(attempt).await.unwrap();
@@ -167,14 +168,12 @@ async fn stalled_queue_pauses_normally_and_preserves_answers_without_new_calls()
         .await
         .unwrap());
     assert_eq!(service.store.run_state(&run.id).await.unwrap(), "pausing");
-    assert!(service
-        .store
-        .attempt(&run.attempts[0].id)
-        .await
-        .unwrap()
-        .reason
-        .unwrap()
-        .contains("run paused after 10 min"));
+    let stalled = service.store.attempt(&run.attempts[0].id).await.unwrap();
+    assert!(stalled.reason.unwrap().contains("run paused after 10 min"));
+    assert_eq!(
+        stalled.wait_until, None,
+        "pausing a stalled judge queue must not keep a stale wait_until"
+    );
     for original in &run.attempts {
         let current = service.store.attempt(&original.id).await.unwrap();
         assert_eq!(current.phase, AWAITING_JUDGES);

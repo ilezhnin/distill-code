@@ -2016,7 +2016,7 @@ it("finishes a run whose attempts failed over to another account without re-join
     inventoryRevision: "repository-now",
   };
   const stopped = stoppedRun("cancelled", [
-    { versionId: "version-1", outcome: "pending_review", score: null },
+    { versionId: "version-1", outcome: null, score: null },
     { versionId: "version-2", outcome: "pass", score: 1 },
   ]);
   stopped.run.request.configurations = [plannedText, plannedRepository];
@@ -2056,4 +2056,76 @@ it("finishes a run whose attempts failed over to another account without re-join
   await waitFor(() => expect(finish).toBeEnabled());
   await user.click(finish);
   expect(benchmarkApi.extendRun).toHaveBeenCalledWith("run-2", [], []);
+});
+
+it("omits the runtime update notice when unfinished tests only await judges on sealed answers", async () => {
+  const waiting = stoppedRun("running", [
+    { versionId: "version-1", outcome: "pending_review", score: null },
+    { versionId: "version-3", outcome: "pass", score: 1 },
+  ]);
+  waiting.run.request.configurations = waiting.run.request.configurations.map(
+    (entry) => ({ ...entry, inventoryRevision: "older-sandbox" }),
+  );
+  waiting.run.attempts = waiting.run.attempts.map((entry) =>
+    entry.versionId === "version-1"
+      ? {
+          ...entry,
+          phase: "awaiting_judges",
+          outcome: "pending_review",
+          evidenceHash: "sealed-answer",
+        }
+      : entry,
+  );
+  waiting.summaries = waiting.summaries.map((entry) =>
+    entry.versionId === "version-1"
+      ? { ...entry, phase: "awaiting_judges", outcome: "pending_review" }
+      : entry,
+  );
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(waiting.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(waiting.summaries);
+  show({ runId: "run-2" });
+  await waitFor(() =>
+    expect(screen.getByText("Measured").nextElementSibling).toHaveTextContent(
+      "1",
+    ),
+  );
+  expect(screen.getByText("Remaining").nextElementSibling).toHaveTextContent(
+    "1",
+  );
+  expect(screen.queryByText(/The execution environment changed/)).toBeNull();
+});
+
+it("keeps the runtime update notice when a test has sealed answers plus a pending repetition", async () => {
+  const mixed = stoppedRun("paused", [
+    { versionId: "version-1", outcome: "pending_review", score: null },
+    { versionId: "version-3", outcome: "pass", score: 1 },
+  ]);
+  mixed.run.request.configurations = mixed.run.request.configurations.map(
+    (entry) => ({ ...entry, inventoryRevision: "older-sandbox" }),
+  );
+  mixed.run.attempts = mixed.run.attempts.map((entry) =>
+    entry.versionId === "version-1"
+      ? entry.repetition === 2
+        ? { ...entry, phase: "pending", outcome: null, evidenceHash: null }
+        : {
+            ...entry,
+            phase: "awaiting_judges",
+            outcome: "pending_review",
+            evidenceHash: "sealed-answer",
+          }
+      : entry,
+  );
+  mixed.summaries = mixed.summaries.map((entry) =>
+    entry.versionId === "version-1"
+      ? entry.repetition === 2
+        ? { ...entry, phase: "pending", outcome: null }
+        : { ...entry, phase: "awaiting_judges", outcome: "pending_review" }
+      : entry,
+  );
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(mixed.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(mixed.summaries);
+  show({ runId: "run-2" });
+  expect(
+    await screen.findByText(/The execution environment changed/),
+  ).toBeInTheDocument();
 });

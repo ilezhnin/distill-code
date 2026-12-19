@@ -96,6 +96,11 @@ pub(in crate::services::benchmarks) async fn reset_account_waits(
         let reason = attempt.reason.as_deref().unwrap_or_default();
         let account_wait = reason == SIGN_IN_WAIT_REASON
             || judge_quota_waiting(attempt)
+            || (attempt.phase == AWAITING_JUDGES
+                && (attempt.reason.is_none()
+                    || judge_policy_waiting(attempt)
+                    || reason == JUDGING_STOPPED
+                    || judge_watchdog::queue_stalled(attempt)))
             || reason == crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY
             || serde_json::from_str::<Value>(reason).is_ok_and(|error| {
                 let data = error.get("data").unwrap_or(&error);

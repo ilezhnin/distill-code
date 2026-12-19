@@ -252,12 +252,14 @@ impl BenchmarkService {
             if a.phase == "pending" {
                 a.phase = "terminal".into();
                 a.outcome = Some("cancelled".into());
+                a.wait_until = None;
                 a.finished_at = Some(now());
                 self.store.save_attempt(&a).await?;
             } else if a.phase == AWAITING_JUDGES {
                 let mut waiting = self.store.attempt(&a.id).await?;
                 waiting.phase = "terminal".into();
                 waiting.reason = Some(JUDGING_STOPPED.into());
+                waiting.wait_until = None;
                 self.store.save_attempt(&waiting).await?;
             }
         }

@@ -6,7 +6,14 @@ pub(in super::super) const PREPARATION_LIMIT: Duration = Duration::from_secs(5 *
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 const QUEUE_LIMIT_MS: i64 = 10 * 60 * 1000;
 const QUEUE_SINCE: &str = "judgeQueueSince";
+const QUEUE_PAUSED: &str = "run paused after 10 min without a completed judge call";
 const PREPARATION_TIMEOUT: &str = "judge_preparation_timeout";
+
+pub(in super::super) fn queue_stalled(attempt: &Attempt) -> bool {
+    attempt.reason.as_deref().is_some_and(|reason| {
+        reason.starts_with(JUDGE_DISCOVERY_WAIT) && reason.contains(QUEUE_PAUSED)
+    })
+}
 
 #[derive(Default, PartialEq, Eq)]
 struct Progress {
@@ -255,8 +262,9 @@ pub(in super::super) async fn check_queue(
             }
             let wait = attempt.reason.as_deref().unwrap_or("no judge was admitted");
             attempt.reason = Some(format!(
-                "{JUDGE_DISCOVERY_WAIT}: run paused after 10 min without a completed judge call ({wait}). Saved answers and votes are preserved; resolve this wait, then resume."
+                "{JUDGE_DISCOVERY_WAIT}: {QUEUE_PAUSED} ({wait}). Saved answers and votes are preserved; resolve this wait, then resume."
             ));
+            attempt.wait_until = None;
             mark_phase(&mut attempt, "judgeQueueStalled");
             service.store.save_attempt(&attempt).await?;
             service.changed().await;

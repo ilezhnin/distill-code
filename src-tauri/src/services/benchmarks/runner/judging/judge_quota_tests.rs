@@ -511,3 +511,143 @@ async fn judge_quota_resume_never_reopens_terminal_uncertain_or_unsealed_receipt
     released(&service).await;
     dir.close().await;
 }
+
+#[tokio::test]
+async fn judge_quota_cancel_and_resume_clears_stale_wait_until_and_judges_immediately() {
+    for use_extend in [false, true] {
+        let (dir, service, backend) = setup().await;
+        let until = now() + 2 * 24 * 60 * 60 * 1000;
+        backend.judge_quota_until.store(until, Ordering::SeqCst);
+        let mut request = creative_request(&service).await;
+        request.execution_limits = Some(RunExecutionLimits {
+            retry_policy: RunRetryPolicy::Automatic,
+            dispatch_not_after_ms: None,
+        });
+        let run = service.start_run(request).await.unwrap();
+        tick(&service).await;
+        let waiting = service.store.attempt(&run.attempts[0].id).await.unwrap();
+        assert_eq!(waiting.phase, AWAITING_JUDGES);
+        assert_eq!(waiting.wait_until, Some(until));
+        let sealed = seal(&waiting);
+
+        service.control(&run.id, "cancel").await.unwrap();
+        tick(&service).await;
+        let mut cancelled = service.store.attempt(&waiting.id).await.unwrap();
+        assert_eq!(cancelled.phase, "terminal");
+        assert_eq!(cancelled.reason.as_deref(), Some(JUDGING_STOPPED));
+        assert_eq!(
+            cancelled.wait_until, None,
+            "cancelling must drop the old judge wait"
+        );
+
+        // Also cover a run cancelled by an earlier build whose terminal
+        // pending_review attempt still carries an old future wait_until.
+        cancelled.wait_until = Some(until);
+        service.store.save_attempt(&cancelled).await.unwrap();
+        backend.judge_quota_until.store(0, Ordering::SeqCst);
+
+        if use_extend {
+            service.extend_run(&run.id, &[], &[]).await.unwrap();
+        } else {
+            service.control(&run.id, "resume").await.unwrap();
+        }
+        let reopened = service.store.attempt(&waiting.id).await.unwrap();
+        assert_eq!(reopened.phase, AWAITING_JUDGES, "extend={use_extend}");
+        assert_eq!(
+            reopened.wait_until, None,
+            "reopening must clear any stale wait_until (extend={use_extend})"
+        );
+        tick(&service).await;
+        let finished = service.store.attempt(&waiting.id).await.unwrap();
+        assert_eq!(finished.phase, "terminal", "extend={use_extend}");
+        assert_eq!(finished.wait_until, None, "extend={use_extend}");
+        assert_eq!(seal(&finished), sealed, "extend={use_extend}");
+        assert_eq!(
+            backend.calls.load(Ordering::SeqCst),
+            1,
+            "extend={use_extend}"
+        );
+        assert_eq!(
+            backend.judges.load(Ordering::SeqCst),
+            1,
+            "extend={use_extend}"
+        );
+        released(&service).await;
+        dir.close().await;
+    }
+}
+
+#[tokio::test]
+async fn judge_quota_resume_clears_orphaned_and_policy_waits_on_awaiting_judges() {
+    let cases = [
+        None,
+        Some(format!("{JUDGE_POLICY_RENEWAL}: Claude")),
+        Some(JUDGING_STOPPED.to_string()),
+        Some(format!(
+            "{JUDGE_DISCOVERY_WAIT}: run paused after 10 min without a completed judge call (no judge was admitted). Saved answers and votes are preserved; resolve this wait, then resume."
+        )),
+    ];
+    for reason in cases {
+        let (dir, service, backend) = setup().await;
+        let until = now() + 2 * 24 * 60 * 60 * 1000;
+        backend.judge_quota_until.store(until, Ordering::SeqCst);
+        let run = service
+            .start_run(creative_request(&service).await)
+            .await
+            .unwrap();
+        tick(&service).await;
+        service.control(&run.id, "pause").await.unwrap();
+        tick(&service).await;
+        let mut waiting = service.store.attempt(&run.attempts[0].id).await.unwrap();
+        let sealed = seal(&waiting);
+        waiting.reason = reason.clone();
+        waiting.wait_until = Some(until);
+        service.store.save_attempt(&waiting).await.unwrap();
+        backend.judge_quota_until.store(0, Ordering::SeqCst);
+
+        service.control(&run.id, "resume").await.unwrap();
+        let resumed = service.store.attempt(&waiting.id).await.unwrap();
+        assert_eq!(resumed.phase, AWAITING_JUDGES, "reason={reason:?}");
+        assert_eq!(resumed.wait_until, None, "reason={reason:?}");
+        tick(&service).await;
+        let finished = service.store.attempt(&waiting.id).await.unwrap();
+        assert_eq!(finished.phase, "terminal", "reason={reason:?}");
+        assert_eq!(finished.wait_until, None, "reason={reason:?}");
+        assert_eq!(seal(&finished), sealed, "reason={reason:?}");
+        assert_eq!(backend.calls.load(Ordering::SeqCst), 1, "reason={reason:?}");
+        assert_eq!(
+            backend.judges.load(Ordering::SeqCst),
+            1,
+            "reason={reason:?}"
+        );
+        released(&service).await;
+        dir.close().await;
+    }
+
+    // Legitimate non-account judge backoffs remain intact across explicit resume.
+    for preserved in [
+        JUDGES_BUSY.to_string(),
+        RENDERER_BUSY.to_string(),
+        format!("{JUDGE_DISCOVERY_WAIT}: measured CPU load"),
+    ] {
+        let (dir, service, backend) = setup().await;
+        let until = now() + 60_000;
+        backend.judge_quota_until.store(until, Ordering::SeqCst);
+        let run = service
+            .start_run(creative_request(&service).await)
+            .await
+            .unwrap();
+        tick(&service).await;
+        service.control(&run.id, "pause").await.unwrap();
+        tick(&service).await;
+        let mut waiting = service.store.attempt(&run.attempts[0].id).await.unwrap();
+        waiting.reason = Some(preserved.clone());
+        waiting.wait_until = Some(until);
+        service.store.save_attempt(&waiting).await.unwrap();
+
+        service.control(&run.id, "resume").await.unwrap();
+        let resumed = service.store.attempt(&waiting.id).await.unwrap();
+        assert_eq!(resumed.wait_until, Some(until), "preserved={preserved}");
+        dir.close().await;
+    }
+}

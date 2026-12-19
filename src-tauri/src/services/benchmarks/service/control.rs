@@ -39,7 +39,9 @@ impl BenchmarkService {
                     ));
                 }
                 // The operator's resume asks every waiting account again.
-                runner::reset_account_waits(&self.store, &run).await?;
+                // Reload after `restart_unfinished_cells` so reopened attempts are seen.
+                let current = self.store.run(id).await?;
+                runner::reset_account_waits(&self.store, &current).await?;
                 runner::forget_quota_waits(id);
                 "running"
             }
