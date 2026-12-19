@@ -16,9 +16,9 @@ import { getUsageSections } from "../lib/rateLimitWindows";
 export const useLimitHistory = create<{
   history: History;
   failed: boolean;
-  range: "day" | "week";
+  range: "day" | "week" | null;
   recovery: Record<string, "loading" | "done" | "failed">;
-}>(() => ({ history: {}, failed: false, range: "day", recovery: {} }));
+}>(() => ({ history: {}, failed: false, range: null, recovery: {} }));
 const storage = flockDocument<History>({
   path: "state/limit-history.json",
   legacyStorageKey: "flock:limit-history",

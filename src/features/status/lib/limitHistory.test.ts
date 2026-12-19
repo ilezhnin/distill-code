@@ -1,8 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  aboveBudget,
   appendReading,
-  burnRates,
   chartHistory,
   estimatePace,
   mergeReadings,
@@ -18,52 +16,31 @@ import type { UsageSection } from "./rateLimitTypes";
 const minute = 60000;
 const end = 1800000000000;
 
-it("measures percentage points per hour without joining gaps or refunds", () => {
-  const at = (n: number) => end - (300 - n) * minute;
-  const curves = burnRates({
+it("shows isolated readings and splits gaps and refunds without drawing future usage", () => {
+  const start = new Date(2026, 5, 10, 6).getTime();
+  const at = (n: number) => start + n * minute;
+  const cycle: Period = {
     minutes: 300,
-    end,
+    end: at(300),
     samples: [
-      [at(0), 10],
       [at(5), 12],
       [at(15), 13],
       [at(20), 13],
       [at(50), 35],
-      [at(60), 36],
       [at(65), 0],
       [at(70), 1],
+      [at(71), 5],
     ],
-  });
-  expect(curves.map((segment) => segment.map((p) => p.rate))).toEqual([
-    [24, 12, 4],
-    [6],
-    [12],
+  };
+  const [today] = chartHistory([cycle], at(70), null);
+  expect(today.curves.map((line) => line.map((s) => s.used))).toEqual([
+    [12, 13, 13],
+    [35],
+    [0, 1],
   ]);
-  expect(curves[0][0].x).toBeCloseTo(5 / 300);
+  expect(today.curves[0][0].x).toBe(progress(today, at(5)));
 });
 
-it("clips the shaded intervals at the same crossings as the plotted line", () => {
-  expect(
-    aboveBudget(
-      [
-        [
-          { x: 0, rate: 0 },
-          { x: 0.25, rate: 40 },
-          { x: 0.5, rate: 40 },
-          { x: 0.75, rate: 0 },
-        ],
-        [
-          { x: 0.9, rate: 30 },
-          { x: 1, rate: 30 },
-        ],
-      ],
-      20,
-    ),
-  ).toEqual([
-    { start: 0.125, end: 0.625 },
-    { start: 0.9, end: 1 },
-  ]);
-});
 const section: UsageSection = {
   key: "session",
   label: "fiveHour",
@@ -183,7 +160,7 @@ it("marks an initial reset-cycle estimate separately and never invents historica
   expect(estimatePace(p, end - 120 * minute)?.basis).toBe("recent");
 });
 
-it("draws the interval measured by two readings without projecting it across a gap", () => {
+it("draws actual percentages at both ends of a measured interval", () => {
   const now = end - 150 * 60 * minute;
   const cycle: Period = {
     end,
@@ -195,12 +172,12 @@ it("draws the interval measured by two readings without projecting it across a g
   };
   const [chart] = chartHistory([cycle], now, cycle);
   expect(chart.curves[0]).toEqual([
-    { x: progress(cycle, now - 3 * minute), rate: 20 },
-    { x: progress(cycle, now), rate: 20 },
+    { x: progress(cycle, now - 3 * minute), used: 28 },
+    { x: progress(cycle, now), used: 29 },
   ]);
 });
 
-it("clips a lone measured interval at 06:00 even with a later sub-minute update", () => {
+it("keeps sub-minute updates without inventing a reading at the day boundary", () => {
   const start = new Date(2026, 5, 10, 6).getTime();
   const at = start + 5 * minute;
   const cycle: Period = {
@@ -215,8 +192,8 @@ it("clips a lone measured interval at 06:00 even with a later sub-minute update"
   const [today] = chartHistory([cycle], at + 1000, null);
   expect(today.curves).toEqual([
     [
-      { x: 0, rate: 4 },
-      { x: progress(today, at), rate: 4 },
+      { x: progress(today, at), used: 29 },
+      { x: progress(today, at + 1000), used: 29 },
     ],
   ]);
 });
@@ -235,8 +212,8 @@ it("clips a monthly quota to the selected week without replacing its reset clock
   const [chart] = chartHistory([monthly], now, week);
   expect(chart.curves).toEqual([
     [
-      { x: progress(week, now - 60 * minute), rate: 1 },
-      { x: progress(week, now), rate: 1 },
+      { x: progress(week, now - 60 * minute), used: 20 },
+      { x: progress(week, now), used: 21 },
     ],
   ]);
 });
@@ -317,7 +294,7 @@ it("uses the matching weekly reset, never an expired, missing or unrelated one",
   ).toBe(fable.window.resetsAt);
 });
 
-it("zooms a weekly rate into the 6am day and compares like days without changing its slope", () => {
+it("shows the same weekly percentages on the local days and the full week", () => {
   const start = new Date(2026, 5, 10, 6).getTime();
   const week = {
     minutes: 10080,
@@ -331,13 +308,13 @@ it("zooms a weekly rate into the 6am day and compares like days without changing
   };
   const now = start + 60 * minute;
   const [today, yesterday] = chartHistory([week], now, null);
-  expect(today.curves.flat().map((v) => v.rate)).toEqual([6, 6]);
+  expect(today.curves.flat().map((v) => v.used)).toEqual([20, 26]);
   expect(today.curves[0][0].x).toBe(0);
   expect(today.curves[0][1].x).toBeCloseTo(1 / 24);
-  expect(yesterday.curves.flat().map((point) => point.rate)).toEqual([6, 6]);
+  expect(yesterday.curves.flat().map((v) => v.used)).toEqual([18, 19]);
   expect(yesterday.end).toBe(start);
   const [whole] = chartHistory([week], now, week);
-  expect(whole.curves).toEqual(burnRates(week));
+  expect(whole.curves.flat().map((v) => v.used)).toEqual([18, 19, 20, 26]);
   expect(whole.end).toBe(week.end);
 });
 
@@ -363,7 +340,7 @@ it("compares actual reset weeks even when the provider reset a week early", () =
   ]);
   expect(charts.map((chart) => chart.curves.length)).toEqual([1, 1, 1]);
   expect(charts[1].curves[0][1].x).toBeCloseTo(20 / 10080);
-  expect(charts[1].curves[0][1].rate).toBe(16);
+  expect(charts[1].curves[0][1].used).toBe(4);
   const noCurrent = chartHistory([before], end - oneDay, current);
   expect(noCurrent[0].curves).toEqual([]);
   expect(noCurrent[1].end).toBe(before.end);
@@ -390,12 +367,12 @@ it("keeps a bounded history of short cycles throughout a week without bridging r
     minutes: 10080,
   });
   expect(week.curves).toHaveLength(34);
-  expect(week.curves.every((curve) => curve.length === 2)).toBe(true);
+  expect(week.curves.every((curve) => curve.length === 3)).toBe(true);
   expect(week.curves.flat().every(({ x }) => x >= 0 && x <= 1)).toBe(true);
   expect(week.curves[0][0].x).toBeLessThan(week.curves[33][0].x);
 });
 
-it("keeps the live five-hour rate and refunds at the original resolution", () => {
+it("keeps the live five-hour usage and refunds at the original resolution", () => {
   let periods: Period[] = [];
   for (const [i, used] of [20, 23, 10, 15, 18].entries()) {
     const limit = {
@@ -404,9 +381,10 @@ it("keeps the live five-hour rate and refunds at the original resolution", () =>
     };
     periods = appendReading(periods, limit, end - (5 - i) * minute);
   }
-  expect(burnRates(periods[0]).map((line) => line.map((s) => s.rate))).toEqual([
-    [180],
-    [300, 240],
+  const [week] = chartHistory(periods, end - minute, { end, minutes: 10080 });
+  expect(week.curves.map((line) => line.map((s) => s.used))).toEqual([
+    [20, 23],
+    [10, 15, 18],
   ]);
 });
 

@@ -15,6 +15,7 @@ import { providerModelState, providerModels } from "@/test/providerModels";
 import { useProviderCatalogStore } from "@/features/providers/stores/providerCatalogStore";
 import { useAgentSetupStore } from "@/features/providers/stores/agentSetupStore";
 import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
+import { useLimitHistory } from "../stores/limitHistoryStore";
 import { useProviderRateLimitsStore } from "../stores/providerRateLimitsStore";
 import { ProviderSegment } from "./ProviderSegment";
 import { StatusBar } from "./StatusBar";
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   readiness.clear();
+  useLimitHistory.setState(useLimitHistory.getInitialState());
   useProviderAccountsStore.setState(
     providerModelState(providerModels(["antigravity-acp", "amp-acp"], [])),
   );
@@ -397,25 +399,23 @@ it("switches the local limit chart between day and reset week without refreshing
   expect(modal).toHaveTextContent("Weekly");
   expect(modal).toHaveTextContent("83%");
   expect(modal).toHaveTextContent("Cycle average");
-  expect(modal).toHaveTextContent("expected at reset");
-  expect(modal).toHaveTextContent("1 reading");
+  expect(modal).toHaveTextContent("13.83%");
+  expect(modal).toHaveTextContent("17%");
   const chart = within(modal);
   const day = chart.getByRole("radio", { name: "Day" });
   const week = chart.getByRole("radio", { name: "Week" });
-  expect(day).toHaveAttribute("aria-checked", "true");
-  expect(chart.getAllByText("06:00")).toHaveLength(2);
-
-  await userEvent.click(week);
   expect(week).toHaveAttribute("aria-checked", "true");
   expect(chart.queryByText("06:00")).toBeNull();
-  expect(chart.getByRole("status")).toHaveTextContent("expected at reset");
+  expect(chart.getByRole("status")).toHaveTextContent("3.17% left at reset");
   expect(
-    chart.getByRole("img", { name: /percentage points per hour/i }),
+    chart.getByRole("img", { name: /percentage of the selected limit used/i }),
   ).toBeVisible();
 
   await userEvent.click(day);
   expect(day).toHaveAttribute("aria-checked", "true");
   expect(chart.getAllByText("06:00")).toHaveLength(2);
+  await userEvent.click(week);
+  expect(week).toHaveAttribute("aria-checked", "true");
   const { primary } = useProviderAccountsStore.getState().statuses;
   const spent = {
     ...primary,
@@ -436,6 +436,78 @@ it("switches the local limit chart between day and reset week without refreshing
   expect(refresh).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("plans around the remaining weekly budget and previews other rates without changing the forecast", async () => {
+  const chart = within(await openWeeklyChart("claude-acp"));
+  const { primary } = useProviderAccountsStore.getState().statuses;
+  const now = primary.lastUpdatedAt;
+  const hour = 3600000;
+  const end = now + 96 * hour;
+  const weekly = {
+    ...primary.limits[0],
+    usedPercent: 96,
+    remaining: 4,
+    resetsAt: end,
+  };
+  act(() => {
+    useLimitHistory.setState({
+      history: {
+        [JSON.stringify(["claude-acp", "primary", "weekly"])]: [
+          {
+            minutes: 10080,
+            end,
+            samples: [[now - 2 * hour, 95]],
+          },
+        ],
+      },
+    });
+    useProviderAccountsStore.setState({
+      statuses: {
+        primary: {
+          ...primary,
+          limits: [
+            {
+              ...weekly,
+              id: "session",
+              windowMinutes: 300,
+              usedPercent: 98,
+              remaining: 2,
+              resetsAt: now + hour,
+            },
+            weekly,
+          ],
+        },
+      },
+    });
+  });
+  const status = chart.getByRole("status");
+  expect(status).toHaveTextContent("3d 16h early");
+  expect(chart.getByText("12%")).toBeVisible();
+  expect(chart.getByText("1%")).toBeVisible();
+  expect(chart.getByText("Cut usage by 92%")).toBeVisible();
+  await userEvent.click(
+    chart.getByRole("button", { name: "Try another pace" }),
+  );
+  const input = chart.getByRole("textbox", {
+    name: "Percent of limit per day",
+  });
+  await userEvent.type(input, "0,5");
+  expect(chart.getByText(/2% left at reset/)).toBeVisible();
+  await userEvent.clear(input);
+  await userEvent.type(input, "1");
+  expect(chart.getByText(/0% left at reset/)).toBeVisible();
+  await userEvent.type(input, "-");
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(status).toHaveTextContent("3d 16h early");
+  act(() =>
+    useProviderAccountsStore.setState({
+      statuses: { primary: { ...primary, stale: true, limits: [weekly] } },
+    }),
+  );
+  expect(chart.queryByRole("textbox")).toBeNull();
+  expect(chart.queryByText("Sustainable pace")).toBeNull();
+  await userEvent.keyboard("{Escape}");
 });
 
 it("reports only current Codex input and output, keeping cache and earlier runs out of the total", async () => {

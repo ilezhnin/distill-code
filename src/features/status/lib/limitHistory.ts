@@ -155,51 +155,27 @@ export function progress(p: Axis, at: number) {
   return Math.max(0, Math.min(1, 1 - (p.end - at) / (p.minutes * 60000)));
 }
 
-// A trailing 5% of the window (15 minutes for a five-hour quota)
-// smooths providers reporting only whole percentages. Never average
-// across a refund, a missing stretch or a different reset period.
-export function burnRates(
-  period: Period,
-  axis: Axis = period,
-  showIntervals = false,
-) {
-  const span = period.minutes * 60000;
-  const width = Math.min(span / 20, 6 * hour);
+// Only draw reported percentages. Keep isolated readings as dots, with no
+// implied usage before the first observation or across gaps and refunds.
+function usageCurves(period: Period, axis: Axis, now: number) {
+  const maxGap = Math.min((period.minutes * 60000) / 20, 6 * hour);
   const from = axis.end - axis.minutes * 60000;
-  const segments: { x: number; rate: number }[][] = [];
-  let segment: (typeof segments)[number] = [];
-  let intervalStart = 0;
-  const finishSegment = () => {
-    if (!segment.length) return;
-    // A single point is invisible in an SVG polyline. Show only the
-    // measured interval, clipped to the visible day or week.
-    if (showIntervals && segment.length === 1 && segment[0].x > 0)
-      segment.unshift({
-        x: progress(axis, intervalStart),
-        rate: segment[0].rate,
-      });
-    segments.push(segment);
-    segment = [];
-  };
-  let first = 0;
-  for (let i = 1; i < period.samples.length; i++) {
-    const [at, used] = period.samples[i];
-    const [prev, prior] = period.samples[i - 1];
-    if (at <= prev || at - prev > width || used < prior) {
-      finishSegment();
-      first = i;
-      continue;
+  const segments: { x: number; used: number }[][] = [];
+  for (const [i, [at, used]] of period.samples.entries()) {
+    if (at < from || at >= axis.end || at > now) continue;
+    const previous = period.samples[i - 1];
+    let segment = segments.at(-1);
+    if (
+      !segment ||
+      at <= previous[0] ||
+      at - previous[0] > maxGap ||
+      used < previous[1]
+    ) {
+      segment = [];
+      segments.push(segment);
     }
-    while (at - period.samples[first][0] > width) first++;
-    const [start, base] = period.samples[first];
-    if (at < from || at >= axis.end || at - start < 60000) continue;
-    if (!segment.length) intervalStart = start;
-    segment.push({
-      x: progress(axis, at),
-      rate: ((used - base) * hour) / (at - start),
-    });
+    segment.push({ x: progress(axis, at), used });
   }
-  finishSegment();
   return segments;
 }
 
@@ -244,8 +220,7 @@ function localDay(now: number): Axis {
   return { end, minutes: (end - start) / 60000 };
 }
 
-// Only the horizontal scale changes. Compute the rate within each actual
-// quota cycle, including its lookback before the left edge of the chart.
+// The chart range changes the time scale, never the quota or reset clock.
 export function chartHistory(
   periods: Period[],
   now: number,
@@ -258,11 +233,11 @@ export function chartHistory(
     const current = periods.find((p) => Math.abs(p.end - week.end) <= 60000);
     charts.push({
       ...week,
-      curves: current ? burnRates(current, week, true) : [],
+      curves: current ? usageCurves(current, week, now) : [],
     });
     for (const p of periods) {
       if (p.end >= week.end - 60000 || !isWeeklyQuota(p.minutes)) continue;
-      const curves = burnRates(p, p, true);
+      const curves = usageCurves(p, p, now);
       if (curves.length)
         charts.push({ end: p.end, minutes: p.minutes, curves });
       if (charts.length > comparisons) break;
@@ -275,35 +250,11 @@ export function chartHistory(
     const curves = periods
       .filter((p) => p.end > start && p.end - p.minutes * 60000 < axis.end)
       .reverse()
-      .flatMap((p) => burnRates(p, axis, true));
+      .flatMap((p) => usageCurves(p, axis, now));
     if (i === 0 || curves.length) charts.push({ ...axis, curves });
     axis = week ? { ...week, end: start } : localDay(start - 1);
   }
   return charts;
-}
-
-// Intersect the same line segments as the chart with the even-pace line.
-// Intervals stop at gaps so a missing sample cannot flag an entire session.
-export function aboveBudget(
-  curves: ReturnType<typeof burnRates>,
-  target: number,
-) {
-  const intervals: { start: number; end: number }[] = [];
-  for (const points of curves) {
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1],
-        b = points[i];
-      if (a.rate <= target && b.rate <= target) continue;
-      const cross = () =>
-        a.x + ((b.x - a.x) * (target - a.rate)) / (b.rate - a.rate);
-      const start = a.rate > target ? a.x : cross();
-      const end = b.rate > target ? b.x : cross();
-      const prev = intervals.at(-1);
-      if (prev && prev.end === start) prev.end = end;
-      else intervals.push({ start, end });
-    }
-  }
-  return intervals;
 }
 
 function freshReading(p: Period, now: number) {
@@ -372,12 +323,21 @@ function project(
   elapsed: number,
   rate: number,
 ) {
-  const hit = rate > 0 ? last[0] + ((100 - last[1]) * hour) / rate : Infinity;
-  if (hit <= now) return null;
+  const result = projectUsage(last[1], last[0], end, rate);
+  if (result.hit !== null && result.hit <= now) return null;
+  return { rate, elapsed, ...result };
+}
+
+// Both the measured forecast and the what-if calculation use points per hour.
+export function projectUsage(
+  used: number,
+  at: number,
+  end: number,
+  rate: number,
+) {
+  const hit = rate > 0 ? at + ((100 - used) * hour) / rate : Infinity;
   return {
-    rate,
-    elapsed,
     hit: hit < end ? hit : null,
-    atReset: Math.min(100, last[1] + (rate * (end - last[0])) / hour),
+    atReset: Math.min(100, used + (rate * (end - at)) / hour),
   };
 }
