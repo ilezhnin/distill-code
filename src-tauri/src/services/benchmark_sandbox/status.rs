@@ -256,6 +256,13 @@ pub(super) fn valid_heavy_cap(cap: &str) -> bool {
     cap == "off" || cap.parse::<u8>().is_ok_and(|cap| (1..=8).contains(&cap))
 }
 
+// The helper installer ships the renderer too. Its receipt binds it
+// separately, so changing it must not invalidate text-only runs.
+pub(crate) const BROWSER_WORKER: (&str, &[u8]) = (
+    "benchmark-browser-worker.mjs",
+    include_bytes!("../../../resources/benchmark-browser-worker.mjs"),
+);
+
 /// The pinned lines `text` lacks, named by their key (never a digest), and
 /// which repair installs them.
 pub(crate) fn drift(text: &str) -> Drift {
@@ -277,7 +284,7 @@ pub(crate) fn drift(text: &str) -> Drift {
             helpers.push(line.to_owned());
         }
     }
-    for (name, bytes) in FILES {
+    for (name, bytes) in FILES.iter().chain([&BROWSER_WORKER]) {
         if !lines.contains(&format!("file {name} {}", resource_hash(bytes))) {
             // The boot configuration applies only after the distribution
             // restarts, which full provisioning does.

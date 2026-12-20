@@ -750,15 +750,43 @@ try {
     }
   } else if (request.kind === "render") {
     // A drawing or page for the judge panel: no scripts, no checks, one picture.
+    // Filtered SVGs can take seconds to paint. Let bench-browser supervise
+    // this whole render so a timeout reaches the host as a timed-out job.
     await page.setContent(quietShell + request.output, {
-      waitUntil: "domcontentloaded",
+      waitUntil: "load",
+      timeout: 0,
     });
-    await page.waitForTimeout(400);
+    // Sample CSS and SVG animations at 400 ms. A continuously
+    // repainting filter can starve Chromium's screenshot even on an idle host.
+    await page.evaluate(() => {
+      const frameMs = 400;
+      for (const animation of Document.prototype.getAnimations.call(document)) {
+        if (
+          animation.playState === "running" &&
+          animation.timeline instanceof DocumentTimeline
+        ) {
+          animation.pause();
+          animation.currentTime = frameMs;
+        }
+      }
+      for (const svg of Document.prototype.querySelectorAll.call(
+        document,
+        "svg",
+      )) {
+        if (svg instanceof SVGSVGElement && !svg.ownerSVGElement) {
+          svg.pauseAnimations();
+          svg.setCurrentTime(frameMs / 1000);
+        }
+      }
+    });
   } else throw new Error("Unsupported artifact evaluator");
   if (unexpectedNavigation)
     throw new Error("Candidate navigated outside the artifact document");
   if (request.screenshotPath) {
-    const screenshot = await page.screenshot({ type: "png", timeout: 3000 });
+    const screenshot = await page.screenshot({
+      type: "png",
+      timeout: request.kind === "render" ? 0 : 3000,
+    });
     if (unexpectedNavigation)
       throw new Error("Candidate navigated outside the artifact document");
     if (screenshot.length > 2 * 1024 * 1024)

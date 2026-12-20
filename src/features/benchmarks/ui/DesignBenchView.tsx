@@ -1,9 +1,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconArrowLeft, IconClock, IconCoin } from "@tabler/icons-react";
+import { useLocaleFormatting } from "@/shared/i18n";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { SearchBar } from "@/shared/ui/SearchBar";
+import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 import {
   modelNameKey,
   useModelCatalog,
@@ -29,13 +31,14 @@ import {
 import { DesignDetailDialog } from "./DesignDetailDialog";
 import { DesignRendering } from "./DesignRendering";
 
-interface Brief {
-  versionId: string;
-  name: string;
+interface BriefVersion {
   entries: DesignEntry[];
-  /** The highest-scoring design, the newest among equals. */
   best: DesignEntry;
+  cover?: DesignEntry;
 }
+
+// The widest grid fits four cards. Later rows load as they approach the viewport.
+const FIRST_ROW = 4;
 
 interface Identity {
   name: string;
@@ -57,6 +60,49 @@ export function byScore(a: DesignEntry, b: DesignEntry): number {
   return recency(b) - recency(a);
 }
 
+/** Publication order chooses the version. Scores only order designs inside it. */
+function gallery(entries: DesignEntry[]) {
+  const briefs = new Map<string, Map<string, DesignEntry[]>>();
+  for (const entry of entries) {
+    let versions = briefs.get(entry.definitionId);
+    if (!versions) {
+      versions = new Map();
+      briefs.set(entry.definitionId, versions);
+    }
+    const designs = versions.get(entry.versionId);
+    if (designs) designs.push(entry);
+    else versions.set(entry.versionId, [entry]);
+  }
+  return [...briefs]
+    .map(([definitionId, groups]) => {
+      const versions = [...groups.values()]
+        .map((designs): BriefVersion => {
+          designs.sort(byScore);
+          return {
+            entries: designs,
+            best: designs[0],
+            cover: designs.find(
+              (entry) =>
+                entry.rendering || renderable(entry.output, entry.outputFormat),
+            ),
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.best.publishedAt - a.best.publishedAt ||
+            b.best.versionId.localeCompare(a.best.versionId),
+        );
+      // A revision with only failed measurements remains accessible, without
+      // replacing an existing preview with an empty failure card.
+      const initial =
+        versions.find((version) => (version.cover?.score ?? 0) > 0) ??
+        versions.find((version) => version.cover) ??
+        versions[0];
+      return { definitionId, versions, initial };
+    })
+    .sort((a, b) => a.initial.best.name.localeCompare(b.initial.best.name));
+}
+
 /**
  * The design gallery: one card per brief with its best rendering as the
  * cover; a brief opens its models' designs by score, and a design opens
@@ -75,31 +121,13 @@ export function DesignBenchView({
   actions?: ReactNode;
 }) {
   const { t } = useTranslation("benchmarks");
+  const { formatDate } = useLocaleFormatting();
   const names = useModelNames();
   const catalog = useModelCatalog();
-  const [openBrief, setOpenBrief] = useState<string | null>(null);
+  const [openVersion, setOpenVersion] = useState<string | null>(null);
   const [openDesign, setOpenDesign] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const briefs = useMemo(() => {
-    const groups = new Map<string, DesignEntry[]>();
-    for (const entry of entries) {
-      groups.set(entry.versionId, [
-        ...(groups.get(entry.versionId) ?? []),
-        entry,
-      ]);
-    }
-    return [...groups.values()]
-      .map((group): Brief => {
-        const sorted = [...group].sort(byScore);
-        return {
-          versionId: sorted[0].versionId,
-          name: sorted[0].name,
-          entries: sorted,
-          best: sorted[0],
-        };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [entries]);
+  const briefs = useMemo(() => gallery(entries), [entries]);
   const identity = (entry: DesignEntry): Identity => {
     const modelName =
       entry.configuration.modelName ??
@@ -116,15 +144,20 @@ export function DesignBenchView({
       vendor: fact?.vendor ?? providerVendor(entry.configuration.providerId),
     };
   };
-  const brief = briefs.find((group) => group.versionId === openBrief) ?? null;
+  const versions = briefs.find((group) =>
+    group.versions.some((version) => version.best.versionId === openVersion),
+  )?.versions;
+  const brief = versions?.find(
+    (version) => version.best.versionId === openVersion,
+  );
   const design =
     brief?.entries.find((entry) => entry.attemptId === openDesign) ?? null;
   const close = () => {
-    setOpenBrief(null);
+    setOpenVersion(null);
     setOpenDesign(null);
     setFilter("");
   };
-  if (loading || entries.length === 0 || !brief) {
+  if (loading || !brief || !versions) {
     return (
       <section className="space-y-6">
         <BenchmarkToolbar actions={actions} />
@@ -137,11 +170,13 @@ export function DesignBenchView({
           />
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {briefs.map((group) => (
+            {briefs.map((group, index) => (
               <BriefCard
-                key={group.versionId}
-                brief={group}
-                onOpen={() => setOpenBrief(group.versionId)}
+                key={group.definitionId}
+                brief={group.initial}
+                versions={group.versions.length}
+                eager={index < FIRST_ROW}
+                onOpen={() => setOpenVersion(group.initial.best.versionId)}
               />
             ))}
           </ul>
@@ -159,6 +194,22 @@ export function DesignBenchView({
         entry.configuration.modelId.toLowerCase().includes(query),
     );
   const best = points(brief.best.score);
+  // Only measured versions are present, so numbering them could turn v3 into v2.
+  const dates = versions.map(({ best }) =>
+    formatDate(best.publishedAt, { dateStyle: "medium" }),
+  );
+  const labels =
+    new Set(dates).size === dates.length
+      ? dates
+      : versions.map(({ best }) =>
+          formatDate(best.publishedAt, {
+            dateStyle: "medium",
+            timeStyle: "medium",
+          }),
+        );
+  // Two updates can be published in the same second. Show their positions
+  // in the visible list without inventing version numbers.
+  const showPosition = new Set(labels).size < labels.length;
   return (
     <section className="space-y-6">
       <BenchmarkToolbar actions={actions}>
@@ -175,18 +226,54 @@ export function DesignBenchView({
           <span aria-hidden className="text-muted-foreground">
             /
           </span>
-          <span className="truncate">{brief.name}</span>
+          <span className="truncate">{brief.best.name}</span>
         </nav>
       </BenchmarkToolbar>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SectionHeading
-          title={brief.name}
+          title={brief.best.name}
           description={
             best == null
               ? t("design.designs", { count: brief.entries.length })
               : t("design.summary", { count: brief.entries.length, best })
           }
         />
+        {versions.length > 1 ? (
+          <div className="max-w-full space-y-1">
+            <p className="text-xs text-muted-foreground">
+              {t("editor.versions")}
+            </p>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              aria-label={t("detail.versions")}
+              className="max-w-full flex-wrap justify-start gap-1.5"
+              value={brief.best.versionId}
+              onValueChange={(id) => {
+                if (!id) return;
+                setOpenVersion(id);
+                setOpenDesign(null);
+                setFilter("");
+              }}
+            >
+              {versions.map(({ best: version }, index) => (
+                <ToggleGroupItem
+                  key={version.versionId}
+                  value={version.versionId}
+                  title={formatDate(version.publishedAt, {
+                    dateStyle: "full",
+                    timeStyle: "medium",
+                  })}
+                  className="flex-none rounded-md px-2.5 tabular-nums data-[variant=outline]:border-l"
+                >
+                  {labels[index]}
+                  {showPosition ? ` · ${index + 1}/${labels.length}` : null}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+        ) : null}
         <SearchBar
           size="small"
           className="sm:w-64"
@@ -200,10 +287,11 @@ export function DesignBenchView({
         <BenchmarkEmpty title={t("design.noMatch")} compact />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {shown.map(({ entry, identity }) => (
+          {shown.map(({ entry, identity }, index) => (
             <DesignCard
               key={entry.attemptId}
               entry={entry}
+              eager={index < FIRST_ROW}
               name={identity.name}
               vendor={identity.vendor}
               onOpen={() => setOpenDesign(entry.attemptId)}
@@ -226,22 +314,34 @@ export function DesignBenchView({
   );
 }
 
-function BriefCard({ brief, onOpen }: { brief: Brief; onOpen: () => void }) {
+function BriefCard({
+  brief,
+  versions,
+  eager,
+  onOpen,
+}: {
+  brief: BriefVersion;
+  versions: number;
+  eager: boolean;
+  onOpen: () => void;
+}) {
   const { t } = useTranslation("benchmarks");
-  const count = t("design.designs", { count: brief.entries.length });
+  const designs = t("design.designs", { count: brief.entries.length });
+  const count =
+    versions > 1 ? t("design.versions", { designs, count: versions }) : designs;
   return (
     <li>
       <button
         type="button"
         onClick={onOpen}
-        aria-label={t("design.openBrief", { name: brief.name, count })}
+        aria-label={t("design.openBrief", { name: brief.best.name, count })}
         className="group w-full overflow-hidden rounded-lg border border-border bg-card text-left transition-colors hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="relative aspect-[16/10] w-full overflow-hidden bg-white">
-          <DesignImage entry={brief.best} />
+          <DesignImage entry={brief.cover ?? brief.best} eager={eager} />
         </div>
         <div className="space-y-0.5 p-3">
-          <div className="truncate font-medium">{brief.name}</div>
+          <div className="truncate font-medium">{brief.best.name}</div>
           <div className="text-xs text-muted-foreground tabular-nums">
             {count}
           </div>
@@ -253,11 +353,13 @@ function BriefCard({ brief, onOpen }: { brief: Brief; onOpen: () => void }) {
 
 function DesignCard({
   entry,
+  eager,
   name,
   vendor,
   onOpen,
 }: {
   entry: DesignEntry;
+  eager: boolean;
   name: string;
   vendor: string;
   onOpen: () => void;
@@ -286,7 +388,7 @@ function DesignCard({
         className="group w-full overflow-hidden rounded-lg border border-border bg-card text-left transition-colors hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-white">
-          <DesignImage entry={entry} />
+          <DesignImage entry={entry} eager={eager} />
         </div>
         <div className="flex items-center justify-between gap-3 p-3">
           <ModelIdentity
@@ -343,15 +445,16 @@ function DesignCard({
 }
 
 /** A design's card image: what the judges saw, else its own markup. */
-function DesignImage({ entry }: { entry: DesignEntry }) {
+function DesignImage({ entry, eager }: { entry: DesignEntry; eager: boolean }) {
   const state =
     entry.phase === "terminal"
       ? (entry.outcome ?? "pending_review")
       : entry.phase;
   return (
     <DesignRendering
+      eager={eager}
       rendering={entry.rendering ?? null}
-      markup={renderable(entry.output, entry.outputFormat)}
+      markup={() => renderable(entry.output, entry.outputFormat)}
       fallback={
         <div className="flex h-full items-center justify-center bg-muted">
           <StateBadge state={state} />

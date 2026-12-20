@@ -107,6 +107,124 @@ it("keeps the user's scroll position when another test starts", async () => {
   client.clear();
 });
 
+it.each([
+  "automatic",
+  "none",
+] as const)("shows the rendering failure and respects retry policy %s", async (retryPolicy) => {
+  const stopped = stoppedRun("needs_attention", [
+    { versionId: "version-1", outcome: "pending_review", score: null },
+  ]);
+  stopped.run.request = {
+    ...stopped.run.request,
+    executionLimits: { retryPolicy },
+  };
+  for (const entry of stopped.run.attempts) {
+    entry.reason = "Rendering failed: private diagnostic";
+    entry.phaseTimes = { judgeFinished: stopped.run.updatedAt };
+  }
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
+  show({ runId: "run-2" });
+  await waitFor(() =>
+    expect(screen.getByText(/The browser could not capture/)).toBeVisible(),
+  );
+  const retry = screen.queryByText(/Choose Start run to retry/);
+  if (retryPolicy === "automatic") expect(retry).toBeVisible();
+  else expect(retry).toBeNull();
+  expect(screen.queryByText(/private diagnostic/)).toBeNull();
+  expect(screen.getByText(/^Recorded /)).toHaveAttribute(
+    "datetime",
+    new Date(stopped.run.updatedAt).toISOString(),
+  );
+});
+
+it("does not show zero completed tests while reading saved scores", async () => {
+  const stopped = stoppedRun("needs_attention", [
+    { versionId: "version-1", outcome: "judged", score: 0.9 },
+  ]);
+  let finish: ((rows: AttemptSummary[]) => void) | undefined;
+  const pending = new Promise<AttemptSummary[]>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockReturnValue(pending);
+  show({ runId: "run-2" });
+  await waitFor(() => expect(benchmarkApi.listAttempts).toHaveBeenCalled());
+  expect(screen.queryByText("0 of 1 finished")).toBeNull();
+  expect(screen.getByText(/Loading saved results/)).toBeVisible();
+  await act(async () => finish?.(stopped.summaries));
+  expect(await screen.findByText("1 of 1 finished")).toBeVisible();
+});
+
+it("does not add a measured test while the older board is still loading", async () => {
+  const stopped = stoppedRun("needs_attention", [
+    { versionId: "version-1", outcome: "pass", score: 1 },
+  ]);
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  let finish: ((rows: AttemptSummary[]) => void) | undefined;
+  const board = new Promise<AttemptSummary[]>((resolve) => {
+    finish = resolve;
+  });
+  const prior = [0, 1, 2].map((repetition) => ({
+    ...summary("version-3", "terminal", "pass", 1),
+    id: `prior-${repetition}`,
+    repetition,
+  }));
+  vi.mocked(benchmarkApi.listAttempts).mockImplementation((query) =>
+    query.attemptIds?.includes("prior-0")
+      ? board
+      : Promise.resolve(stopped.summaries),
+  );
+  show({
+    runId: "run-2",
+    measured: { versionIds: ["version-3"], attemptIds: prior.map((a) => a.id) },
+  });
+  await waitFor(() =>
+    expect(benchmarkApi.listAttempts).toHaveBeenCalledTimes(2),
+  );
+  await screen.findByText("Needs attention");
+  expect(screen.getByText(/Loading saved results/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
+  await act(async () => finish?.(prior));
+  expect(
+    await screen.findByRole("button", { name: "Start run" }),
+  ).toBeEnabled();
+  const measured = within(
+    screen.getByText("Charlie").closest("li") as HTMLElement,
+  );
+  expect(measured.getByRole("checkbox")).not.toBeChecked();
+});
+
+it("keeps Stop available but blocks Resume after a saved score read failed", async () => {
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(liveRun("paused"));
+  vi.mocked(benchmarkApi.listAttempts).mockRejectedValue(
+    new Error("Results unavailable"),
+  );
+  show({ runId: "run-2" });
+  expect(await screen.findByText("Results unavailable")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+});
+
+it("does not offer a new measurement when saved scores fail to load", async () => {
+  const stopped = stoppedRun("completed", [
+    { versionId: "version-1", outcome: "pass", score: 1 },
+  ]);
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockRejectedValue(
+    new Error("Results unavailable"),
+  );
+  show({ runId: "run-2" });
+  expect(await screen.findByText("Results unavailable")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
+  await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(
+    await screen.findByRole("button", { name: "Start run" }),
+  ).toBeEnabled();
+});
+
 it("shows why an older run finished without judging and counts scored tests only", async () => {
   const unfinished = stoppedRun("completed", [
     { versionId: "version-1", outcome: "pending_review", score: null },
@@ -1809,7 +1927,9 @@ it("keeps a run open past 24 hours by the time it spent paused", async () => {
   vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
   vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
   show({ runId: "run-2" });
-  expect(await screen.findByRole("button", { name: "Resume" })).toBeEnabled();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled(),
+  );
   expect(screen.queryByText(/window, pauses left out, is over/)).toBeNull();
 });
 

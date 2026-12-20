@@ -14,6 +14,15 @@ describe("judging failure causes", () => {
       ? `${key}:${options.provider ?? `${options.available}/${options.required}`}`
       : key;
 
+  it("localizes a rendering timeout or failure without echoing browser diagnostics", () => {
+    const timeout =
+      "Rendering failed: Linux rendering exceeded its time budget";
+    expect(judgingFailureLabel(t, timeout)).toBe("runIssues.renderTimedOut");
+    expect(
+      judgingFailureLabel(t, "Rendering failed: private diagnostic", true),
+    ).toBe("runIssues.renderFailed");
+  });
+
   it("localizes bounded discovery causes beside the original panel count", () => {
     const reason = `${noPanel}. Judge availability: Claude: local text policy verification required; Codex: benchmark runtime unavailable; Z.ai: model inventory unavailable.`;
     expect(judgingFailureLabel(t, reason)).toBe(

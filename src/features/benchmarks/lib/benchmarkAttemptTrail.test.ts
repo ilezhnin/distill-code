@@ -193,6 +193,7 @@ describe("an attempt's trail", () => {
           vote("second", "beta", {
             provenance: "judge_failure",
             verdict: "abstained",
+            createdAt: NOW - MINUTE,
             details: { inFlight: true },
           }),
         ],
@@ -211,13 +212,34 @@ describe("an attempt's trail", () => {
     expect(step(steps, "check").title).toBe("trail.collect");
     expect(step(steps, "judges")).toMatchObject({
       status: "trail.judging",
-      since: NOW - 3 * MINUTE,
+      since: NOW - MINUTE,
       count: "1/3",
       substeps: [
         { id: "alpha", title: "alpha", detail: "0.88", state: "done" },
         { id: "beta", title: "beta", state: "running" },
         { id: "gamma", title: "gamma", state: "pending" },
       ],
+    });
+  });
+
+  it("distinguishes panel setup from an accepted vote and a resumed wait", () => {
+    const panel = {
+      ...open,
+      phase: "awaiting_judges",
+      reason: null,
+      phaseTimes: { judgeStarted: NOW - MINUTE },
+    };
+    expect(step(trail(panel), "judges")).toMatchObject({
+      status: "modelRun.preparingReview",
+      since: NOW - MINUTE,
+    });
+    panel.activity = {
+      recordedFrom: 0,
+      spans: [{ kind: "waiting", startedAt: NOW - 5_000, finishedAt: null }],
+    };
+    expect(step(trail(panel), "judges")).toMatchObject({
+      status: "modelRun.waitingJudges",
+      since: NOW - 5_000,
     });
   });
 

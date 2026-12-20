@@ -95,7 +95,10 @@ async function listCompletedDesigns(
     await invoke<DesignEntry[]>("benchmark_list_designs", { query })
   ).filter((entry) => entry.phase === "terminal" && entry.score != null);
   const legacy = entries.filter((entry) => entry.completedRepetitions == null);
-  if (legacy.length > 0) {
+  const ungrouped = entries.filter(
+    (entry) => entry.definitionId == null || entry.publishedAt == null,
+  );
+  if (legacy.length > 0 || ungrouped.length > 0) {
     // The UI may update while an older backend finishes a paid run. Read its
     // existing scoring endpoint until it can restart without losing that work.
     const definitions = await benchmarkApi.listDefinitions();
@@ -104,6 +107,18 @@ async function listCompletedDesigns(
         definition.versions.map((version) => [version.id, version] as const),
       ),
     );
+    // The catalog lists only the newest definitions. An older measurement
+    // still belongs to its original published version.
+    for (const { versionId } of [...legacy, ...ungrouped]) {
+      if (!versions.has(versionId))
+        versions.set(versionId, await benchmarkApi.getVersion(versionId));
+    }
+    for (const entry of ungrouped) {
+      const version = versions.get(entry.versionId);
+      if (!version) throw new Error("Published design version not found");
+      entry.definitionId = version.definitionId;
+      entry.publishedAt = version.publishedAt;
+    }
     await Promise.all(
       [...new Set(legacy.map((entry) => entry.runId))].map(async (id) => {
         const run = await benchmarkApi.getRun(id);

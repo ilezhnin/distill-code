@@ -218,8 +218,21 @@ async fn the_design_gallery_keeps_the_newest_rendering_per_brief_and_configurati
     tx.commit().await.unwrap();
     // The preview run never shows; the newest real run wins and carries its review.
     add_gallery_repetitions(&store).await;
+    let plan = sqlx::query(&format!("EXPLAIN QUERY PLAN {DESIGN_ROWS}"))
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .fetch_all(&store.pool)
+        .await
+        .unwrap();
+    assert!(plan.iter().any(|row| row
+        .get::<&str, _>(3)
+        .contains("SEARCH a USING INDEX attempts_case_configuration")));
     let entries = store.list_designs(&ResultQuery::default()).await.unwrap();
     assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].definition_id, definition.id);
+    assert_eq!(entries[0].published_at, version.published_at);
     assert_eq!(entries[0].attempt_id, "attempt-run-2");
     assert_eq!(
         entries[0].output.as_deref(),
@@ -1365,17 +1378,50 @@ async fn history_summaries_and_result_pages_do_not_load_attempt_evidence() {
         .unwrap()
         .is_empty());
     // Reports hand exact attempt ids to the evidence dialog.
-    let picked = store
-        .list_attempts(&ResultQuery {
-            attempt_ids: Some(vec!["attempt-125".into(), "attempt-3".into()]),
-            ..Default::default()
-        })
+    let by_id = ResultQuery {
+        attempt_ids: Some(vec![
+            "attempt-125".into(),
+            "attempt-3".into(),
+            "attempt-3".into(),
+        ]),
+        ..Default::default()
+    };
+    let page = attempts::attempt_page(&by_id).unwrap();
+    let plan = sqlx::query(&format!("EXPLAIN QUERY PLAN {}", page.sql()))
+        .bind(serde_json::to_string(&by_id.attempt_ids).unwrap())
+        .bind(100)
+        .bind(0)
+        .fetch_all(&store.pool)
         .await
         .unwrap();
+    assert!(plan.iter().any(|row| {
+        let step = row.get::<&str, _>("detail");
+        step.starts_with("SEARCH a USING INDEX") && step.contains("(id=?)")
+    }));
+    let picked = store.list_attempts(&by_id).await.unwrap();
     assert_eq!(
         picked.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
         ["attempt-3", "attempt-125"]
     );
+    let intersection = store
+        .list_attempts(&ResultQuery {
+            run_id: Some("run-0".into()),
+            version_ids: Some(vec![first.id.clone()]),
+            attempt_ids: by_id.attempt_ids,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(intersection.len(), 1);
+    assert_eq!(intersection[0].id, "attempt-125");
+    assert!(store
+        .list_attempts(&ResultQuery {
+            attempt_ids: Some(vec![]),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .is_empty());
 
     // Full internal records and direct evidence remain independently available.
     assert_eq!(store.all_runs().await.unwrap().len(), 105);

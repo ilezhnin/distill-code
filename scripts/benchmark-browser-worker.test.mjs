@@ -97,7 +97,7 @@ async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
       "/usr/local/sbin/bench-browser",
       "evaluate",
       id,
-      "20",
+      kind === "render" ? "45" : "20",
     ],
     {
       stdio: ["pipe", "pipe", "pipe"],
@@ -175,6 +175,10 @@ async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
   );
   assert.equal(code, expectedExitCode, `${text}\n${errors}`);
   const envelope = JSON.parse(text);
+  if (kind === "render" && expectedExitCode === 0) {
+    assert.ok(envelope.screenshot?.startsWith("iVBORw0KGgo"), "Expected a PNG");
+    return envelope;
+  }
   if (image && envelope.screenshot)
     await writeFile(
       join(evidence, `${image}-${Date.now()}.png`),
@@ -182,6 +186,50 @@ async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
     );
   return envelope.result ?? envelope;
 }
+
+test("a filtered animated SVG can use the judge render budget for its screenshot", async () => {
+  const layers = Array.from(
+    { length: 48 },
+    (_, i) =>
+      `<g filter="url(#blur)"><rect x="${i}" y="${i}" width="1400" height="790" opacity=".15" fill="teal">
+        <animate attributeName="x" values="0;120;0" dur="4s" repeatCount="indefinite"/>
+      </rect></g>`,
+  );
+  const frame = await evaluate(
+    "render",
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900">
+      <defs><filter id="blur"><feGaussianBlur stdDeviation="12"/></filter></defs>
+      ${layers.join("")}</svg>`,
+    { viewport: { width: 1600, height: 900 } },
+  );
+  assert.equal(frame.result.pass, true);
+});
+
+test("judge screenshots sample CSS and SVG at 400 ms and keep paused styles", async () => {
+  const capture = async (body) => {
+    const frame = await evaluate("render", body, {
+      viewport: { width: 320, height: 320 },
+    });
+    return frame.screenshot;
+  };
+  const animated = await capture(`
+    <style>
+      @keyframes slide { from { transform:translateX(0) } to { transform:translateX(100px) } }
+      div { width:20px;height:20px;background:red;animation:slide 1s linear infinite }
+    </style>
+    <div></div><div style="animation-play-state:paused"></div>
+    <svg><rect width="20" height="20">
+      <animate attributeName="x" from="0" to="100" dur="1s" repeatCount="indefinite"/>
+    </rect></svg>`);
+  const expected = await capture(`
+    <style>div { width:20px;height:20px;background:red }</style>
+    <div style="transform:translateX(40px)"></div><div></div>
+    <svg><rect x="40" width="20" height="20"/></svg>`);
+  assert.ok(
+    animated === expected,
+    "Expected the same pixels as the static frame",
+  );
+});
 
 test("protected function assertions distinguish correct and incorrect repairs", async () => {
   const spec = JSON.parse(

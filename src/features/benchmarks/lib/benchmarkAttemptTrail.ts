@@ -9,6 +9,7 @@ import {
   waitingLabel,
 } from "./benchmarkLabels";
 import { judgePanelEvidenceLabel } from "./benchmarkRunIssues";
+import { activeReview } from "./benchmarkTaskTiming";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -344,12 +345,7 @@ export function attemptTrail(
       evaluation.verdict !== "pending_review",
   );
   const votes = attempt.evaluations.filter(isJudge);
-  const judging =
-    attempt.phase === "awaiting_judges" &&
-    ((times.judgeStarted != null &&
-      (times.judgeFinished == null ||
-        times.judgeStarted > times.judgeFinished)) ||
-      votes.some((evaluation) => evaluation.details?.inFlight === true));
+  const review = activeReview(attempt);
 
   return ids.map((id): TrailStep => {
     const index = ids.indexOf(id);
@@ -476,9 +472,11 @@ export function attemptTrail(
         step.count = seats.count;
         step.substeps.push(...seats.substeps);
         if (isCurrent) {
-          if (judging) {
-            step.status = t("trail.judging");
-            step.since = times.judgeStarted ?? null;
+          if (review) {
+            step.status = t(
+              review.preparing ? "modelRun.preparingReview" : "trail.judging",
+            );
+            step.since = review.startedAt;
           } else {
             step.state = "waiting";
             step.status = t("modelRun.waitingJudges");

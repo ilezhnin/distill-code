@@ -71,6 +71,12 @@ export function judgingFailureLabel(
   reason: string,
   historical = false,
 ): string {
+  if (reason.startsWith("Rendering failed:"))
+    return t(
+      reason === "Rendering failed: Linux rendering exceeded its time budget"
+        ? "runIssues.renderTimedOut"
+        : "runIssues.renderFailed",
+    );
   const missing =
     /No judge panel: (\d+) eligible judge\(s\), at least (\d+) are required/.exec(
       reason,
@@ -134,9 +140,13 @@ export function runJudgingIssues(
           ),
       )
       .sort((a, b) => b.createdAt - a.createdAt)[0]?.reason;
-    const reason = failure?.startsWith("Critical checks unresolved")
-      ? "Critical checks unresolved"
-      : (failure ?? attempt.reason);
+    // A new render can fail before this panel asks anyone. A previous
+    // panel's abstention is not the reason this attempt stopped.
+    const reason = attempt.reason.startsWith("Rendering failed:")
+      ? attempt.reason
+      : failure?.startsWith("Critical checks unresolved")
+        ? "Critical checks unresolved"
+        : (failure ?? attempt.reason);
     causes.set(reason, (causes.get(reason) ?? 0) + 1);
   }
   return [...causes].map(([reason, count]) => ({ reason, count }));

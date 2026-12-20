@@ -43,7 +43,7 @@ const grid = (attempts: CellAttempt[], clockAt?: number) => (
 const work = () =>
   screen.getByTitle(/^Active task time across all repetitions/);
 const wait = () =>
-  screen.getByTitle(/^Recorded waiting time across all repetitions/);
+  screen.getByTitle(/^Time in the current judge queue for this repetition/);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -192,7 +192,8 @@ it("holds both clocks at a persisted pause and excludes the pause after resuming
     ]),
   );
   expect(work()).toHaveTextContent(/^32 s$/);
-  expect(wait()).toHaveTextContent("1:00:28");
+  expect(wait()).toHaveTextContent(/^1:00$/);
+  expect(work().title).toContain("Waiting: 1:00:28");
 });
 
 it("uses only confirmed work for old attempts and never fabricates a historic wait", () => {
@@ -222,7 +223,9 @@ it("leaves an unstarted task's execution unknown while its recorded queue clock 
     ]),
   );
   expect(work()).toHaveTextContent("–");
-  expect(wait()).toHaveTextContent("4:00:00");
+  expect(
+    screen.getByTitle(/^Recorded waiting time across all repetitions/),
+  ).toHaveTextContent("4:00:00");
 });
 
 it("keeps the generation median as the separate model speed statistic", () => {

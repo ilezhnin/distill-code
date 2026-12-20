@@ -430,7 +430,8 @@ export function BenchmarkModelRunDialog({
     );
   }, [standingAttempts.data]);
   const resolvingStanding =
-    standingIds.length > 0 && standingAttempts.isPending;
+    standingIds.length > 0 &&
+    (standingAttempts.isPending || standingAttempts.isPlaceholderData);
   const scores = useMemo(
     () =>
       new Map(
@@ -454,7 +455,7 @@ export function BenchmarkModelRunDialog({
     0,
     ...mine
       .filter((entry) => entry.outcome === "pending_review" && entry.reason)
-      .map((entry) => entry.finishedAt ?? 0),
+      .map((entry) => entry.phaseTimes?.judgeFinished ?? entry.finishedAt ?? 0),
   );
   const stopping = run.data?.state === "cancelling";
   const windowOpen = useRunWindowOpen(run.data);
@@ -497,7 +498,17 @@ export function BenchmarkModelRunDialog({
   }, [mine, scores, run.data]);
   const resolvingRun =
     runId != null &&
-    (run.isPending || (mine.length > 0 && summaries.isPending));
+    (run.isPending ||
+      (mine.length > 0 &&
+        (summaries.isPending || summaries.isPlaceholderData)));
+  const failedRead = [run, summaries, standingAttempts].find(
+    (query) => query.isError,
+  );
+  // A legacy board needs the standing scores even for an existing run.
+  // Otherwise Finish would add paid tests already measured by another run.
+  const countsPending =
+    resolvingRun || (row.completeVersionIds == null && resolvingStanding);
+  const countsUnavailable = countsPending || failedRead != null;
   const legacyRun =
     run.data != null && run.data.request.repetitions < REQUIRED_REPETITIONS;
   // Following a run, the checks show the tests it holds.
@@ -557,7 +568,7 @@ export function BenchmarkModelRunDialog({
     !windowOpen &&
     !legacyRun &&
     mine.length > 0 &&
-    !summaries.isPending &&
+    !countsUnavailable &&
     unfinishedInRun;
   const over = expired;
   // Saved run pins do not establish today's availability. Every dispatch
@@ -574,27 +585,45 @@ export function BenchmarkModelRunDialog({
   const policyCheckMissing = inventoryFailure?.includes(
     "Linux text policy proof",
   );
-  const inventoryUnready =
-    inventory.data == null || inventory.error != null || policyCheckMissing;
+  const dispatchBlocked =
+    countsUnavailable ||
+    inventory.data == null ||
+    inventory.error != null ||
+    policyCheckMissing;
   const stopped =
+    !countsUnavailable &&
     !over &&
     windowOpen &&
     !legacyRun &&
     !runActive &&
     !stopping &&
-    mine.length > 0 &&
-    !summaries.isPending;
+    mine.length > 0;
   // A run inside its window is finished, never replaced: its unfinished
   // tests start over, the tests it lacks join it. Only a run complete on
   // every current test is replaced, and knowingly.
   const finishing = stopped && (cells.left > 0 || missing.length > 0);
+  const renderFailure =
+    finishing &&
+    mine.some(
+      (entry) =>
+        entry.phase === "terminal" &&
+        entry.outcome === "pending_review" &&
+        entry.evidenceHash != null &&
+        scores.get(entry.id) == null &&
+        entry.reason?.startsWith("Rendering failed:"),
+    );
+  const showCauses = runActive || renderFailure;
+  const retryRendering =
+    renderFailure &&
+    run.data?.request.executionLimits?.retryPolicy !== "none" &&
+    run.data?.request.workflowPolicy == null;
   const complete = stopped && cells.left === 0 && missing.length === 0;
   const following = !over && (runActive || finishing) && mine.length > 0;
   // What a test the run does not hold yet starts as: checked only while the
   // board owes it.
   const chosenByDefault = (versionId: string) =>
     overrides.get(versionId) ?? !measuredOnBoard.has(versionId);
-  const locked = runActive && !over;
+  const locked = countsUnavailable || (runActive && !over);
   const isChecked = (versionId: string) => {
     if (!following) return chosenByDefault(versionId);
     if (inRunIds.has(versionId)) return true;
@@ -659,7 +688,7 @@ export function BenchmarkModelRunDialog({
     !expired &&
     !legacyRun &&
     mine.length > 0 &&
-    !summaries.isPending &&
+    !countsUnavailable &&
     [
       ...eligible.filter(
         (version) =>
@@ -732,7 +761,9 @@ export function BenchmarkModelRunDialog({
     if (runId != null) followProgress.current = true;
   }, [runId]);
   const runningId = ordered.find((version) =>
-    ["running", "waiting"].includes(statuses.get(version.id)?.kind ?? ""),
+    ["running", "judging", "waiting"].includes(
+      statuses.get(version.id)?.kind ?? "",
+    ),
   )?.id;
   useEffect(() => {
     if (runningId && followProgress.current)
@@ -767,7 +798,7 @@ export function BenchmarkModelRunDialog({
     void renewPolicy();
   }, [policyCheckMissing, busy, renewPolicy]);
   const start = async (all = false) => {
-    if (inventoryUnready) return;
+    if (dispatchBlocked) return;
     // The checked tests in list order, so the plan order stays the queue.
     const tests = ordered.filter(
       (version) => isChecked(version.id) || (all && eligible.includes(version)),
@@ -815,7 +846,7 @@ export function BenchmarkModelRunDialog({
   // Pause lets the running attempts finish and starts no new one; resume
   // picks the run up where it stopped. The same rules as the run drawer.
   const control = async (act: (id: string) => Promise<unknown>) => {
-    if (!runId || (act === benchmarkApi.resumeRun && inventoryUnready)) return;
+    if (!runId || (act === benchmarkApi.resumeRun && dispatchBlocked)) return;
     setBusy(true);
     setError(null);
     try {
@@ -854,7 +885,7 @@ export function BenchmarkModelRunDialog({
       : null;
   };
   const finish = async (all = false) => {
-    if (!runId || inventoryUnready) return;
+    if (!runId || dispatchBlocked) return;
     const tests = all ? missing : added;
     const joining = joiningFor(tests);
     if (!joining) return;
@@ -909,6 +940,20 @@ export function BenchmarkModelRunDialog({
         </DialogHeader>
         <DialogBody className="space-y-3">
           {error ? <BenchmarkAlert>{error}</BenchmarkAlert> : null}
+          {failedRead ? (
+            <BenchmarkAlert>
+              <p>{benchmarkErrorMessage(failedRead.error)}</p>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={failedRead.isFetching}
+                onClick={() => void failedRead.refetch()}
+              >
+                {t("modelRun.readinessRetry")}
+              </Button>
+            </BenchmarkAlert>
+          ) : null}
           {inventoryFailure ? (
             <Alert
               variant={isRefusal(inventory.error) ? "warning" : "destructive"}
@@ -1049,28 +1094,44 @@ export function BenchmarkModelRunDialog({
               label={t("modelRun.measured")}
               icon={<CircleCheck aria-hidden className="size-3.5" />}
               value={
-                run.data
-                  ? cells.measured
-                  : eligible.filter((version) =>
-                      measuredOnBoard.has(version.id),
-                    ).length
+                countsUnavailable
+                  ? "…"
+                  : run.data
+                    ? cells.measured
+                    : eligible.filter((version) =>
+                        measuredOnBoard.has(version.id),
+                      ).length
               }
             />
             <Metric
               label={t("modelRun.remaining")}
               icon={<CircleDashed aria-hidden className="size-3.5" />}
-              value={run.data ? cells.left : owedOnBoard.length}
+              value={
+                countsUnavailable
+                  ? "…"
+                  : run.data
+                    ? cells.left
+                    : owedOnBoard.length
+              }
             />
           </dl>
           {judgingIssues.length > 0 ? (
-            <Alert variant={runActive ? "destructive" : "default"}>
-              {runActive ? (
+            <Alert
+              variant={
+                runActive
+                  ? "destructive"
+                  : renderFailure
+                    ? "warning"
+                    : "default"
+              }
+            >
+              {showCauses ? (
                 <TriangleAlert aria-hidden />
               ) : (
                 <History aria-hidden />
               )}
               <AlertTitle>
-                {t(runActive ? "runIssues.title" : "runIssues.historyTitle")}
+                {t(showCauses ? "runIssues.title" : "runIssues.historyTitle")}
               </AlertTitle>
               <AlertDescription>
                 <p>{t("runIssues.unscored", { count: unscored })}</p>
@@ -1084,7 +1145,7 @@ export function BenchmarkModelRunDialog({
                     })}
                   </time>
                 ) : null}
-                {runActive ? (
+                {showCauses ? (
                   judgingCauses
                 ) : (
                   <details className="w-full">
@@ -1095,6 +1156,13 @@ export function BenchmarkModelRunDialog({
                     {judgingCauses}
                   </details>
                 )}
+                {retryRendering ? (
+                  <p>
+                    {t("runIssues.retryRendering", {
+                      action: t("modelRun.finish"),
+                    })}
+                  </p>
+                ) : null}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -1151,16 +1219,20 @@ export function BenchmarkModelRunDialog({
               />
             ) : null}
             <span className="text-xs font-normal text-muted-foreground tabular-nums">
-              {runActive || steering
-                ? t("modelRun.finished", {
-                    settled: cells.measured,
-                    total: inRun,
-                  })
-                : t("modelRun.toMeasure", {
-                    selected: chosen.length,
-                    total: eligible.length,
-                    attempts,
-                  })}
+              {failedRead
+                ? t("unknown")
+                : countsPending
+                  ? t("loading")
+                  : runActive || steering
+                    ? t("modelRun.finished", {
+                        settled: cells.measured,
+                        total: inRun,
+                      })
+                    : t("modelRun.toMeasure", {
+                        selected: chosen.length,
+                        total: eligible.length,
+                        attempts,
+                      })}
             </span>
           </Label>
           <ol
@@ -1233,7 +1305,7 @@ export function BenchmarkModelRunDialog({
                     variant="outline"
                     disabled={
                       busy ||
-                      inventoryUnready ||
+                      dispatchBlocked ||
                       !["paused", "needs_attention", "planned"].includes(
                         runState ?? "",
                       )
@@ -1261,7 +1333,7 @@ export function BenchmarkModelRunDialog({
                   variant="primary"
                   disabled={
                     busy ||
-                    inventoryUnready ||
+                    dispatchBlocked ||
                     joiningFor(added) == null ||
                     (cells.left === 0 && added.length === 0)
                   }
@@ -1281,12 +1353,10 @@ export function BenchmarkModelRunDialog({
                   variant="outline"
                   disabled={
                     busy ||
-                    inventoryUnready ||
+                    dispatchBlocked ||
                     (finishing
                       ? joiningFor(missing) == null
-                      : !configurationsFor(eligible) ||
-                        resolvingStanding ||
-                        resolvingRun)
+                      : !configurationsFor(eligible))
                   }
                   onClick={() => void (finishing ? finish(true) : start(true))}
                 >
@@ -1299,7 +1369,7 @@ export function BenchmarkModelRunDialog({
                   variant="primary"
                   disabled={
                     busy ||
-                    inventoryUnready ||
+                    dispatchBlocked ||
                     joiningFor(added) == null ||
                     (cells.left === 0 && added.length === 0)
                   }
@@ -1313,10 +1383,8 @@ export function BenchmarkModelRunDialog({
                   variant="primary"
                   disabled={
                     busy ||
-                    inventoryUnready ||
+                    dispatchBlocked ||
                     !configurationsFor(chosen) ||
-                    resolvingStanding ||
-                    resolvingRun ||
                     chosen.length === 0
                   }
                   onClick={() => void start()}

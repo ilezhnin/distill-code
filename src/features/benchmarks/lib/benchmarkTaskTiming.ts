@@ -1,4 +1,9 @@
-import type { ActivitySpan, AttemptActivity, Evaluation } from "../types";
+import type {
+  ActivitySpan,
+  Attempt,
+  AttemptActivity,
+  Evaluation,
+} from "../types";
 
 type Span = Pick<ActivitySpan, "startedAt" | "finishedAt">;
 export interface TaskActivity {
@@ -14,6 +19,37 @@ export interface TimedAttempt {
   durationMs: number | null;
   activity?: AttemptActivity | null;
   evaluations?: Evaluation[];
+}
+
+/** The current panel stage only. Recovery closes work even when a marker survives. */
+export function activeReview(
+  attempt: Pick<Attempt, "phase" | "phaseTimes" | "activity"> &
+    Partial<Pick<Attempt, "reason" | "evaluations">>,
+): { startedAt: number; preparing?: boolean } | null {
+  if (
+    attempt.phase !== "awaiting_judges" ||
+    attempt.reason?.startsWith("Waiting for local resources")
+  )
+    return null;
+  const interval = attempt.activity?.spans.at(-1);
+  if (
+    interval &&
+    (interval.kind !== "execution" || interval.finishedAt != null)
+  )
+    return null;
+  const flight = attempt.evaluations?.find(
+    (evaluation) => evaluation.details?.inFlight === true,
+  );
+  if (flight) return { startedAt: flight.createdAt };
+  // Panel setup includes rendering before the first vote.
+  const times = attempt.phaseTimes;
+  if (
+    attempt.reason ||
+    times?.judgeStarted == null ||
+    (times.judgeFinished != null && times.judgeFinished >= times.judgeStarted)
+  )
+    return null;
+  return { startedAt: times.judgeStarted, preparing: true };
 }
 
 /** Seconds under a minute, else m:ss, else h:mm:ss. */

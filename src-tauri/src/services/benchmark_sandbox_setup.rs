@@ -62,10 +62,7 @@ const PROVISIONING: &[(&str, &[u8])] = &[
         include_bytes!("../../resources/benchmark-sandbox/browser-apparmor"),
     ),
     ("runtime-sources.json", RUNTIME_SOURCES.as_bytes()),
-    (
-        "benchmark-browser-worker.mjs",
-        include_bytes!("../../resources/benchmark-browser-worker.mjs"),
-    ),
+    sandbox::BROWSER_WORKER,
 ];
 
 /// Unpacks the staged archive from standard input and provisions from it,

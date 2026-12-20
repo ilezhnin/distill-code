@@ -16,25 +16,31 @@ export function DesignRendering({
   markup,
   fallback,
   scale = "thumbnail",
+  eager = scale === "full",
 }: {
   rendering: string | null;
-  markup: RenderableMarkup | null;
+  markup: RenderableMarkup | null | (() => RenderableMarkup | null);
   fallback: ReactNode;
   scale?: "thumbnail" | "full";
+  eager?: boolean;
 }) {
   const { t } = useTranslation("benchmarks");
   // A stored image that no longer loads gives way to the markup.
   const [missing, setMissing] = useState<string | null>(null);
+  const loading = eager ? "eager" : "lazy";
   if (rendering && missing !== rendering) {
     return (
       <img
         src={convertFileSrc(rendering)}
+        loading={loading}
+        decoding="async"
         alt=""
         onError={() => setMissing(rendering)}
         className="h-full w-full object-contain"
       />
     );
   }
+  if (typeof markup === "function") markup = markup();
   if (!markup) return <>{fallback}</>;
   if (markup.kind === "svg") {
     const body = markup.body.includes("xmlns=")
@@ -46,6 +52,8 @@ export function DesignRendering({
     return (
       <img
         src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(body)}`}
+        loading={loading}
+        decoding="async"
         alt=""
         className="h-full w-full object-contain"
       />
@@ -54,6 +62,7 @@ export function DesignRendering({
   return (
     <iframe
       sandbox=""
+      loading={loading}
       srcDoc={previewDocument(markup.body, "html") ?? ""}
       title={t("evidence.preview")}
       tabIndex={-1}

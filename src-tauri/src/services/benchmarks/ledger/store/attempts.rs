@@ -1,29 +1,34 @@
 //! Attempt records: reading, writing, superseding, and the usage ledger.
 use super::*;
 
-impl Store {
-    pub async fn list_attempts(&self, q: &ResultQuery) -> Result<Vec<AttemptSummary>> {
-        // Apply filters and page bounds before projecting the small result rows.
-        // A present, empty version selection matches no cases; None means all.
-        let versions = q
-            .version_ids
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
-        let attempts = q
-            .attempt_ids
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
-        let rows = sqlx::query(
-            "WITH selected AS MATERIALIZED (
-                SELECT a.rowid AS attempt_rowid,r.created_at,r.id AS run_id
-                FROM attempts a JOIN run_plans r ON r.id=a.run_id
-                WHERE (? IS NULL OR a.run_id=?)
-                    AND (? IS NULL OR a.version_id IN (SELECT value FROM json_each(?)))
-                    AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?)))
-                ORDER BY r.created_at DESC,r.id,a.rowid LIMIT ? OFFSET ?
-             )
+// Omit absent filters. An OR for a nullable parameter makes SQLite scan
+// the whole ledger for every page of 100 known IDs in the run dialog.
+pub(super) fn attempt_page(q: &ResultQuery) -> Result<sqlx::QueryBuilder<'_, sqlx::Sqlite>> {
+    let mut page = sqlx::QueryBuilder::new(
+        "WITH selected AS MATERIALIZED (
+            SELECT a.rowid AS attempt_rowid,r.created_at,r.id AS run_id
+            FROM attempts a JOIN run_plans r ON r.id=a.run_id WHERE 1",
+    );
+    if let Some(id) = &q.run_id {
+        page.push(" AND a.run_id=").push_bind(id);
+    }
+    // A present but empty selection matches no rows.
+    if let Some(ids) = &q.version_ids {
+        page.push(" AND a.version_id IN (SELECT value FROM json_each(")
+            .push_bind(serde_json::to_string(ids)?)
+            .push("))");
+    }
+    if let Some(ids) = &q.attempt_ids {
+        page.push(" AND a.id IN (SELECT value FROM json_each(")
+            .push_bind(serde_json::to_string(ids)?)
+            .push("))");
+    }
+    page.push(" ORDER BY r.created_at DESC,r.id,a.rowid LIMIT ")
+        .push_bind(q.limit.unwrap_or(50).min(100))
+        .push(" OFFSET ")
+        .push_bind(q.offset.unwrap_or(0))
+        .push(
+            ")
              SELECT a.id,a.run_id,a.version_id,
                 json_extract(a.data_json,'$.configuration.modelId'),a.phase,
                 json_extract(a.data_json,'$.outcome'),
@@ -39,17 +44,13 @@ impl Store {
                 json_extract(a.data_json,'$.usage')
              FROM selected p JOIN attempts a ON a.rowid=p.attempt_rowid
              ORDER BY p.created_at DESC,p.run_id,p.attempt_rowid",
-        )
-        .bind(&q.run_id)
-        .bind(&q.run_id)
-        .bind(&versions)
-        .bind(&versions)
-        .bind(&attempts)
-        .bind(&attempts)
-        .bind(q.limit.unwrap_or(50).min(100))
-        .bind(q.offset.unwrap_or(0))
-        .fetch_all(&self.pool)
-        .await?;
+        );
+    Ok(page)
+}
+
+impl Store {
+    pub async fn list_attempts(&self, q: &ResultQuery) -> Result<Vec<AttemptSummary>> {
+        let rows = attempt_page(q)?.build().fetch_all(&self.pool).await?;
         let catalog = self.catalog_entries().await?;
         Ok(rows
             .into_iter()

@@ -30,6 +30,8 @@ const entry = (overrides: Partial<DesignEntry>): DesignEntry => ({
   attemptId: "attempt-1",
   runId: "run-1",
   runCreatedAt: 1000,
+  definitionId: "brief-1",
+  publishedAt: Date.UTC(2026, 0, 8),
   versionId: "version-1",
   name: "Development color swatch",
   taskFamily: "development-gallery-swatch",
@@ -209,6 +211,109 @@ describe("design gallery", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps earlier versions of a brief under one cover and opens their own scores and evidence", async () => {
+    const onEvidence = show([
+      entry({
+        attemptId: "old",
+        score: 0.95,
+        rendering: "renders/old.png",
+        finishedAt: Date.UTC(2026, 2, 5),
+      }),
+      entry({
+        versionId: "version-2",
+        publishedAt: Date.UTC(2026, 0, 8, 0, 0, 0, 15),
+        attemptId: "current",
+        score: 0.65,
+        rendering: "renders/current.png",
+      }),
+    ]);
+    const tile = screen.getByRole("button", {
+      name: /^Open Development color swatch/,
+    });
+    expect(within(tile).getByRole("presentation")).toHaveAttribute(
+      "src",
+      "asset://renders/current.png",
+    );
+    await userEvent.click(tile);
+    expect(designOrder()).toHaveLength(1);
+    expect(screen.getByText("650")).toBeInTheDocument();
+    expect(screen.queryByText("950")).toBeNull();
+    const choices = screen.getAllByRole("radio");
+    expect(choices).toHaveLength(2);
+    expect(choices[0].textContent).not.toBe(choices[1].textContent);
+    expect(choices[0]).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(choices[1]);
+    expect(designOrder()).toHaveLength(1);
+    expect(screen.getByText("950")).toBeInTheDocument();
+    expect(screen.queryByText("650")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Open the design by / }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open evidence" }),
+    );
+    expect(onEvidence).toHaveBeenCalledWith("old");
+  });
+
+  it("does not replace an older design with an empty failed cover or merge unrelated namesakes", async () => {
+    show([
+      entry({ attemptId: "old", score: 0.8, rendering: "renders/working.png" }),
+      entry({
+        attemptId: "failed",
+        versionId: "new",
+        publishedAt: Date.UTC(2026, 2, 8),
+        score: 0,
+        output: null,
+        outcome: "budget_timeout",
+      }),
+      entry({
+        attemptId: "separate",
+        definitionId: "brief-2",
+        versionId: "other",
+        score: 0.4,
+      }),
+    ]);
+    const tiles = screen.getAllByRole("button", {
+      name: /^Open Development color swatch/,
+    });
+    expect(tiles).toHaveLength(2);
+    expect(within(tiles[0]).getByRole("presentation")).toHaveAttribute(
+      "src",
+      "asset://renders/working.png",
+    );
+    await userEvent.click(tiles[0]);
+    expect(screen.getByText("800")).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("radio")[0]);
+    expect(screen.getByText("Time limit reached")).toBeInTheDocument();
+  });
+
+  it("defers offscreen thumbnails and keeps the open detail eager", async () => {
+    show(
+      Array.from({ length: 20 }, (_, index) =>
+        entry({
+          definitionId: `brief-${index}`,
+          versionId: `version-${index}`,
+          attemptId: `attempt-${index}`,
+          name: `Swatch ${index}`,
+          rendering: `renders/${index}.png`,
+        }),
+      ),
+    );
+    const images = screen.getAllByRole("presentation");
+    expect(images[0]).toHaveAttribute("loading", "eager");
+    expect(images.at(-1)).toHaveAttribute("loading", "lazy");
+    expect(images.at(-1)).toHaveAttribute("decoding", "async");
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Open Swatch 0,/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Open the design by / }),
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("presentation"),
+    ).toHaveAttribute("loading", "eager");
+  });
+
   it("shows one card per brief with its count and best rendering", async () => {
     show([
       entry({
@@ -233,6 +338,7 @@ describe("design gallery", () => {
       }),
       entry({
         attemptId: "other",
+        definitionId: "brief-2",
         versionId: "version-2",
         name: "Development paper lantern",
       }),

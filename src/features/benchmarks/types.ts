@@ -376,7 +376,7 @@ export interface DesignJudge {
   reason: string;
   details: Record<string, number> | null;
 }
-/** The newest rendering of one creative brief by one configuration. */
+/** The newest rendering of one published brief version by one configuration. */
 export interface DesignEntry {
   /** Absent on an older backend still running an active measurement. */
   requiredRepetitions?: number;
@@ -384,6 +384,8 @@ export interface DesignEntry {
   attemptId: string;
   runId: string;
   runCreatedAt: number;
+  definitionId: string;
+  publishedAt: number;
   versionId: string;
   name: string;
   taskFamily: string;

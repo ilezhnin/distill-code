@@ -1,6 +1,22 @@
 //! The board's cards: one per case with its cells, scoring batch and workflow activity.
 use super::*;
 
+// Select creative versions once, then seek their attempts by version.
+// Repeating a full manifest per attempt can move hundreds of MB for one page.
+pub(super) const DESIGN_ROWS: &str = "WITH runs AS MATERIALIZED (
+    SELECT id,created_at,json_extract(request_json,'$.repetitions') AS repetitions
+    FROM run_plans
+    WHERE COALESCE(json_extract(request_json,'$.preview'),0)=0 AND (? IS NULL OR id=?)
+)
+SELECT a.data_json,r.created_at,r.repetitions
+FROM attempts a JOIN runs r ON r.id=a.run_id
+WHERE a.phase='terminal' AND a.version_id IN (
+    SELECT id FROM benchmark_versions
+    WHERE json_extract(manifest_json,'$.workClassId')='creative'
+        AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))
+)
+ORDER BY r.created_at DESC,r.id,a.rowid DESC";
+
 impl Store {
     /// A rendering from the newest complete cell per creative brief and
     /// configuration. Repetitions must belong to the same run and request.
@@ -11,71 +27,72 @@ impl Store {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
-        let rows = sqlx::query(
-            "SELECT a.data_json,v.manifest_json,r.created_at,
-                    json_extract(r.request_json,'$.repetitions')
-             FROM attempts a
-             JOIN benchmark_versions v ON v.id=a.version_id
-             JOIN run_plans r ON r.id=a.run_id
-             WHERE json_extract(v.manifest_json,'$.workClassId')='creative'
-                AND COALESCE(json_extract(r.request_json,'$.preview'),0)=0
-                AND (? IS NULL OR a.run_id=?)
-                AND (? IS NULL OR a.version_id IN (SELECT value FROM json_each(?)))
-             ORDER BY r.created_at DESC,r.id,a.rowid DESC",
-        )
-        .bind(&q.run_id)
-        .bind(&q.run_id)
-        .bind(&versions)
-        .bind(&versions)
-        .fetch_all(&self.pool)
-        .await?;
-        // A rendering of an unknown effort is no entry (see `effort`). An
-        // attempt without an acknowledgment is judged by what its run's
-        // attempts of the same request were acknowledged at.
-        let mut defaulted = crate::services::benchmarks::effort::DefaultedRequests::default();
-        for row in sqlx::query(
-            "SELECT run_id,json_extract(data_json,'$.configuration') FROM attempts
-             WHERE json_extract(data_json,'$.observed.effort')=?",
-        )
-        .bind(crate::services::benchmarks::effort::CLI_DEFAULT_EFFORT)
-        .fetch_all(&self.pool)
-        .await?
-        {
-            let requested: Configuration = serde_json::from_str(&row.get::<String, _>(1))?;
-            defaulted.add(&row.get::<String, _>(0), &requested);
-        }
-        // One card per brief and model as the leaderboard counts it: runtime
-        // revisions and defaulted controls do not split a model. Rows come newest
-        // first. Only complete scored cells can supply a card; a failed
-        // triple remains a result, while a single rendering is no measurement.
-        let mut candidates: Vec<(Attempt, BenchmarkDraft, i64, u32)> = Vec::new();
-        let mut repetitions = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
-        let mut cards: std::collections::BTreeMap<(String, String), (u8, usize)> =
-            std::collections::BTreeMap::new();
+        let rows = sqlx::query(DESIGN_ROWS)
+            .bind(&q.run_id)
+            .bind(&q.run_id)
+            .bind(&versions)
+            .bind(&versions)
+            .fetch_all(&self.pool)
+            .await?;
+        let mut briefs = HashMap::new();
+        let mut unacknowledged = std::collections::BTreeSet::new();
+        let mut candidates = Vec::new();
         for row in rows {
-            let mut attempt: Attempt = serde_json::from_str(&row.get::<String, _>(0))?;
-            // A cell a retired rule settled unsent rendered nothing.
+            let mut attempt: Attempt = serde_json::from_str(row.try_get(0)?)?;
             if attempt.outcome.as_deref() == Some("excluded")
                 || crate::services::benchmarks::analysis::is_superseded(&attempt)
-                || crate::services::benchmarks::effort::effort_unknown(&attempt, &defaulted)
             {
                 continue;
             }
-            let manifest: BenchmarkDraft = serde_json::from_str(&row.get::<String, _>(1))?;
-            // A rendering its event record stopped is unscored, as on every
-            // board (see `evidence`).
+            let version = match briefs.entry(attempt.version_id.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(self.version_shared(&attempt.version_id).await?)
+                }
+            };
+            let manifest = &version.manifest;
             crate::services::benchmarks::evidence::rendering_with_answer_cap(
                 &mut attempt,
                 manifest.limits.max_artifact_bytes,
             );
-            if attempt.phase != "terminal"
-                || crate::services::benchmarks::analysis::score_as_of(&attempt, q.as_of).is_none()
-            {
+            if crate::services::benchmarks::analysis::score_as_of(&attempt, q.as_of).is_none() {
                 continue;
+            }
+            if attempt.observed.is_none() && attempt.configuration.effort.is_none() {
+                unacknowledged.insert(attempt.run_id.clone());
             }
             let required = crate::services::benchmarks::analysis::REQUIRED_REPETITIONS
                 .max(manifest.repetitions)
-                .max(row.get::<i64, _>(3) as u32);
+                .max(row.get::<i64, _>(2) as u32);
+            candidates.push((attempt, row.get::<i64, _>(1), required));
+        }
+        // Only an unacknowledged and unpinned rendering depends on other
+        // attempts. Include every task in those runs, even outside the filter.
+        let mut defaulted = crate::services::benchmarks::effort::DefaultedRequests::default();
+        if !unacknowledged.is_empty() {
+            for row in sqlx::query(
+                "SELECT run_id,json_extract(data_json,'$.configuration') FROM attempts
+                 WHERE run_id IN (SELECT value FROM json_each(?))
+                   AND json_extract(data_json,'$.observed.effort')=?",
+            )
+            .bind(serde_json::to_string(&unacknowledged)?)
+            .bind(crate::services::benchmarks::effort::CLI_DEFAULT_EFFORT)
+            .fetch_all(&self.pool)
+            .await?
+            {
+                let requested: Configuration = serde_json::from_str(row.try_get(1)?)?;
+                defaulted.add(row.try_get(0)?, &requested);
+            }
+        }
+        candidates.retain(|(attempt, _, _)| {
+            !crate::services::benchmarks::effort::effort_unknown(attempt, &defaulted)
+        });
+        // One card per brief and model as the leaderboard counts it: runtime
+        // revisions and defaulted controls do not split a model. Rows come newest
+        // first. Only complete scored cells can supply a card; a failed
+        // triple remains a result, while a single rendering is no measurement.
+        let mut repetitions = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+        for (attempt, _, _) in &candidates {
             repetitions
                 .entry((
                     attempt.run_id.clone(),
@@ -84,11 +101,9 @@ impl Store {
                 ))
                 .or_default()
                 .insert(attempt.repetition);
-            candidates.push((attempt, manifest, row.get(2), required));
         }
-        // The card each candidate of a complete cell belongs to.
-        let mut keys: Vec<Option<(String, String)>> = Vec::with_capacity(candidates.len());
-        for (index, (attempt, _, _, required)) in candidates.iter().enumerate() {
+        let mut cards = HashMap::new();
+        for (index, (attempt, _, required)) in candidates.iter().enumerate() {
             if repetitions[&(
                 attempt.run_id.clone(),
                 attempt.version_id.clone(),
@@ -97,7 +112,6 @@ impl Store {
                 .len()
                 < *required as usize
             {
-                keys.push(None);
                 continue;
             }
             let key = (
@@ -106,18 +120,20 @@ impl Store {
                     attempt,
                 )),
             );
-            keys.push(Some(key.clone()));
-            let tier = card_tier(attempt);
-            let card = cards.entry(key).or_insert((tier, index));
-            if tier > card.0 && candidates[card.1].0.run_id == attempt.run_id {
-                *card = (tier, index);
+            let (cover, points) = cards.entry(key).or_insert_with(|| (index, Vec::new()));
+            points.push(index);
+            let current = &candidates[*cover].0;
+            if current.run_id == attempt.run_id && card_tier(attempt) > card_tier(current) {
+                *cover = index;
             }
         }
-        let mut chosen: Vec<usize> = cards.into_values().map(|(_, index)| index).collect();
-        chosen.sort_unstable();
-        let mut out = Vec::new();
-        for index in chosen {
-            let (attempt, manifest, run_created_at, required) = &candidates[index];
+        let mut chosen: Vec<_> = cards.into_values().collect();
+        chosen.sort_unstable_by_key(|(index, _)| *index);
+        let mut out = Vec::with_capacity(chosen.len());
+        for (index, indices) in chosen {
+            let (attempt, run_created_at, required) = &candidates[index];
+            let version = &briefs[&attempt.version_id];
+            let manifest = &version.manifest;
             let configuration = card_configuration(attempt).into_owned();
             let review = attempt
                 .evaluations
@@ -148,11 +164,10 @@ impl Store {
             let score = crate::services::benchmarks::analysis::score(attempt);
             // Every scored rendering of the card's brief and model, each with
             // the image its own panel scored.
-            let mut points: Vec<DesignPoint> = candidates
-                .iter()
-                .zip(&keys)
-                .filter(|(_, key)| key.is_some() && **key == keys[index])
-                .map(|((point, _, _, _), _)| {
+            let mut points: Vec<DesignPoint> = indices
+                .into_iter()
+                .map(|i| {
+                    let point = &candidates[i].0;
                     let batch = &point.evaluations[scoring_batch(&point.evaluations)];
                     DesignPoint {
                         attempt_id: point.id.clone(),
@@ -185,6 +200,8 @@ impl Store {
                 run_id: attempt.run_id.clone(),
                 run_created_at: *run_created_at,
                 version_id: attempt.version_id.clone(),
+                definition_id: version.definition_id.clone(),
+                published_at: version.published_at,
                 name: manifest.name.clone(),
                 task_family: manifest.task_family.clone(),
                 difficulty: manifest.facets.difficulty.clone(),

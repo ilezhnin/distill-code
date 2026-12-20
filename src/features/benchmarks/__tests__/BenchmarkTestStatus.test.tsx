@@ -32,10 +32,129 @@ const judging: StatusAttempt = {
 };
 const collecting: StatusAttempt = { ...judging, phase: "collecting" };
 
+describe("the current judge stage", () => {
+  const queued: StatusAttempt = {
+    ...judging,
+    evaluations: [],
+    phaseTimes: { judgeStarted: HOUR, judgeFinished: HOUR + 10_000 },
+    activity: {
+      recordedFrom: 0,
+      spans: [
+        { kind: "waiting", startedAt: 0, finishedAt: HOUR },
+        { kind: "waiting", startedAt: 4 * HOUR - 12_000, finishedAt: null },
+      ],
+    },
+  };
+  it.each([
+    null,
+    "Waiting for local resources to render for the judge panel; evaluate again later",
+  ])("times only the current judge wait after a restart (%s)", (reason) => {
+    const { container } = render(
+      <TestStatusMark
+        status={testStatus([{ ...queued, reason }], new Map(), "running")}
+        now={4 * HOUR}
+        activity={{
+          execution: [],
+          waiting: queued.activity?.spans ?? [],
+          partial: false,
+        }}
+      />,
+    );
+    expect(container).toHaveTextContent(
+      reason ? "Waiting for resources" : "Waiting for judges",
+    );
+    expect(container).toHaveTextContent("12 s");
+    expect(container).not.toHaveTextContent("1:00:12");
+  });
+  it("stops a recovered panel clock when its last work interval is closed", () => {
+    const interrupted = {
+      ...queued,
+      phaseTimes: { judgeStarted: HOUR },
+      activity: {
+        recordedFrom: 0,
+        spans: [
+          {
+            kind: "execution" as const,
+            startedAt: HOUR,
+            finishedAt: HOUR + 30_000,
+          },
+        ],
+      },
+    };
+    expect(testStatus([interrupted], new Map(), "needs_attention")?.kind).toBe(
+      "paused",
+    );
+    expect(
+      testStatus(
+        [{ ...interrupted, evaluations: judging.evaluations }],
+        new Map(),
+        "needs_attention",
+      )?.kind,
+    ).toBe("paused");
+  });
+  it("times a current judge vote from dispatch instead of adding previous work", () => {
+    const { container } = render(
+      <TestStatusMark
+        status={testStatus([judging], new Map(), "running")}
+        now={12_000}
+        activity={{
+          execution: [{ startedAt: 0, finishedAt: null }],
+          waiting: [],
+          partial: false,
+        }}
+      />,
+    );
+    expect(container).toHaveTextContent("Judges");
+    expect(container).toHaveTextContent("7 s");
+  });
+  it("shows preparation before a judge accepts, even with an earlier queued repetition", () => {
+    const preparing = {
+      ...judging,
+      id: "later",
+      phaseTimes: { judgeStarted: 4 * HOUR - 9_000, judgeFinished: HOUR },
+      evaluations: [],
+    };
+    const { container } = render(
+      <TestStatusMark
+        status={testStatus([queued, preparing], new Map(), "running")}
+        now={4 * HOUR}
+      />,
+    );
+    expect(container).toHaveTextContent("Preparing review");
+    expect(container).not.toHaveTextContent("Waiting for judges");
+    expect(testStatus([preparing, judging], new Map(), "running")).toEqual({
+      kind: "judging",
+      startedAt: 5_000,
+    });
+  });
+  it("names a renderer failure even if a sibling already scored", () => {
+    const failed = {
+      ...queued,
+      phase: "terminal",
+      outcome: "pending_review",
+      reason: "Rendering failed: private diagnostic",
+    };
+    const scored = { ...failed, id: "done", outcome: "judged", reason: null };
+    const scores = new Map([["done", 1]]);
+    const { container } = render(
+      <TestStatusMark
+        status={testStatus([scored, failed], scores, "needs_attention")}
+        now={4 * HOUR}
+      />,
+    );
+    expect(container).toHaveTextContent("Rendering failed");
+    expect(container).not.toHaveTextContent("private diagnostic");
+    scores.set(failed.id, 0.5);
+    expect(testStatus([scored, failed], scores, "completed")?.kind).toBe(
+      "scored",
+    );
+  });
+});
+
 it("shows recorded execution instead of hours since the old attempt started", () => {
   const { container, rerender } = render(
     <TestStatusMark
-      status={{ kind: "judging", startedAt: 0 }}
+      status={{ kind: "running", startedAt: 0 }}
       now={4 * HOUR}
       activity={{
         execution: [{ startedAt: 3 * HOUR, finishedAt: 3 * HOUR + 25_000 }],
@@ -44,7 +163,6 @@ it("shows recorded execution instead of hours since the old attempt started", ()
       }}
     />,
   );
-  expect(container).toHaveTextContent("Judges");
   expect(container).toHaveTextContent("≥ 25 s");
   expect(container).not.toHaveTextContent("4 h");
   rerender(
@@ -129,6 +247,7 @@ describe("test status in a stopped run", () => {
       reason,
       stopped: false,
       until: 60_000,
+      judgeWaitSince: null,
     });
     render(<TestStatusMark status={status} now={1_000} />);
     expect(screen.getByText("Waiting for resources")).toHaveAttribute(

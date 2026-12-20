@@ -79,6 +79,8 @@ describe("benchmark transport and navigation contracts", () => {
   });
   it("only returns complete design measurements, including failures", async () => {
     const card = {
+      definitionId: definition.id,
+      publishedAt: definition.versions[0].publishedAt,
       attemptId: attempt.id,
       runId: run.id,
       versionId: attempt.versionId,
@@ -96,6 +98,48 @@ describe("benchmark transport and navigation contracts", () => {
     ]);
     expect(await benchmarkApi.listDesigns({})).toEqual([card]);
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+  it("resolves older gallery rows from the catalog without reading every run", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([
+        {
+          versionId: attempt.versionId,
+          phase: "terminal",
+          score: 1,
+          requiredRepetitions: 3,
+          completedRepetitions: 3,
+        },
+      ])
+      .mockResolvedValueOnce([definition]);
+    expect(await benchmarkApi.listDesigns({})).toMatchObject([
+      {
+        definitionId: definition.id,
+        publishedAt: definition.versions[0].publishedAt,
+      },
+    ]);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+  it("looks up each older version outside the catalog window once", async () => {
+    const card = {
+      versionId: attempt.versionId,
+      phase: "terminal",
+      score: 1,
+      requiredRepetitions: 3,
+      completedRepetitions: 3,
+    };
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([card, { ...card }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(definition.versions[0]);
+    const designs = await benchmarkApi.listDesigns({});
+    expect(designs.map((entry) => entry.definitionId)).toEqual([
+      definition.id,
+      definition.id,
+    ]);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(invoke).toHaveBeenLastCalledWith("benchmark_get_version", {
+      id: attempt.versionId,
+    });
   });
   it.each([
     2, 3,

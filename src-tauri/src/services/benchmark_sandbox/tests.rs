@@ -28,6 +28,11 @@ fn status() -> String {
         "../../../resources/benchmark-sandbox/runtime-pins.json"
     ))
     .unwrap();
+    lines.push(format!(
+        "file {} {}",
+        BROWSER_WORKER.0,
+        resource_hash(BROWSER_WORKER.1)
+    ));
     lines.extend(pins.iter().map(|(key, value)| format!("{key} {value}")));
     lines.push("netns up".into());
     lines.extend(budget("off"));
@@ -46,6 +51,23 @@ fn a_current_sandbox_has_no_drift_and_parses() {
     let text = status();
     assert_eq!(drift(&text), Drift::Current);
     assert!(parse_status(&text).is_ok());
+}
+
+#[test]
+fn browser_worker_updates_need_only_helpers_and_preserve_text_identity() {
+    let current = status();
+    let missing = without(&current, "file benchmark-browser-worker.mjs");
+    let stale = format!("{missing}\nfile benchmark-browser-worker.mjs 00");
+    for report in [missing, stale] {
+        assert_eq!(
+            drift(&report),
+            Drift::Helpers(vec!["file benchmark-browser-worker.mjs".into()])
+        );
+        assert_eq!(
+            parse_status(&report).unwrap().revision,
+            parse_status(&current).unwrap().revision
+        );
+    }
 }
 
 #[test]

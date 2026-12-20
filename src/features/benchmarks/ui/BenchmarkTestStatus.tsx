@@ -16,6 +16,7 @@ import {
 import {
   activityElapsed,
   compactElapsed,
+  activeReview,
   type TaskActivity,
 } from "../lib/benchmarkTaskTiming";
 import type { Attempt, AttemptSummary } from "../types";
@@ -29,6 +30,8 @@ export type StatusAttempt = Pick<
   reason?: string | null;
   waitUntil?: number | null;
   evaluations?: Attempt["evaluations"];
+  activity?: Attempt["activity"];
+  phaseTimes?: Attempt["phaseTimes"];
 };
 
 /** Attempt phases between dispatch and a settled answer. */
@@ -61,9 +64,11 @@ export type TestStatus =
       stopped: boolean;
       /** When the runner tries the test again, where it knows. */
       until: number | null;
+      /** The ongoing judge wait, separate from earlier queues and pauses. */
+      judgeWaitSince?: number | null;
     }
   | { kind: "running"; startedAt: number | null }
-  | { kind: "judging"; startedAt: number | null }
+  | { kind: "judging"; startedAt: number | null; preparing?: boolean }
   /**
    * A test that was working or awaiting its judges when its run paused:
    * nothing moves until the run resumes, so no clock runs.
@@ -198,19 +203,20 @@ export function testStatus(
   // cells keep their clock.
   if ((working || judging) && runState === "paused")
     return { kind: "paused", runState };
-  const flight = attempts
-    .filter(
-      (a) =>
-        a.phase === "awaiting_judges" &&
-        !a.reason?.startsWith("Waiting for local resources"),
-    )
-    .flatMap((a) => a.evaluations ?? [])
-    .find((evaluation) => evaluation.details?.inFlight === true);
   if (
-    flight &&
+    judging &&
     (!working || working.reason?.startsWith("Waiting for local resources"))
-  )
-    return { kind: "judging", startedAt: flight.createdAt };
+  ) {
+    // An earlier queued repetition must not hide an active panel or vote.
+    let preparing: TestStatus | null = null;
+    for (const attempt of attempts) {
+      const review = activeReview(attempt);
+      if (!review) continue;
+      if (!review.preparing) return { kind: "judging", ...review };
+      preparing ??= { kind: "judging", ...review };
+    }
+    if (preparing) return preparing;
+  }
   if (working?.reason?.startsWith("Waiting for local resources"))
     return {
       kind: "waiting",
@@ -219,20 +225,20 @@ export function testStatus(
       until: working.waitUntil ?? null,
     };
   if (working) return { kind: "running", startedAt: working.startedAt ?? null };
-  if (judging?.reason?.startsWith("Waiting for local resources"))
-    return {
-      kind: "waiting",
-      reason: judging.reason,
-      stopped: runState == null || !ACTIVE_RUN.has(runState),
-      until: judging.waitUntil ?? null,
-    };
   if (judging) {
     if (runState === "needs_attention") return { kind: "paused", runState };
+    const interval = judging.activity?.spans.at(-1);
     return {
       kind: "waiting",
-      reason: "Waiting for judges",
+      reason: judging.reason?.startsWith("Waiting for local resources")
+        ? judging.reason
+        : "Waiting for judges",
       stopped: runState == null || !ACTIVE_RUN.has(runState),
       until: judging.waitUntil ?? null,
+      judgeWaitSince:
+        interval?.kind === "waiting" && interval.finishedAt == null
+          ? interval.startedAt
+          : null,
     };
   }
   // A test the runner put back in the queue with a reason waits on its
@@ -262,6 +268,17 @@ export function testStatus(
     durations.length > 0
       ? durations.reduce((sum, value) => sum + value, 0) / durations.length
       : null;
+  // A saved score for another repetition cannot settle an unrendered answer.
+  if (
+    attempts.some(
+      (a) =>
+        a.phase === "terminal" &&
+        a.outcome === "pending_review" &&
+        scores.get(a.id) == null &&
+        a.reason?.startsWith("Rendering failed:"),
+    )
+  )
+    return { kind: "unscored", outcome: "render_failed", durationMs };
   // Before a score arrives a settled attempt reads by its outcome, as the
   // service scores it: a pass is 1, a fail or a reached budget 0.
   const values = attempts.flatMap((a) => {
@@ -351,7 +368,10 @@ export function TestStatusMark({
         </span>
       );
     case "waiting": {
-      if (elapsed) {
+      if (status.judgeWaitSince !== undefined) {
+        waitingMs = since(status.judgeWaitSince);
+        waitingPartial = false;
+      } else if (elapsed) {
         waitingMs = elapsed.waiting;
         waitingPartial = activity?.partial ?? false;
       }
@@ -375,7 +395,11 @@ export function TestStatusMark({
             title={
               waitingMs === null
                 ? t("grid.waitUnknownHint")
-                : t("grid.waitTimeHint")
+                : t(
+                    status.judgeWaitSince != null
+                      ? "grid.judgeWaitHint"
+                      : "grid.waitTimeHint",
+                  )
             }
           >
             <IconHourglass aria-hidden className="size-4" />
@@ -401,8 +425,10 @@ export function TestStatusMark({
     case "judging":
       return (
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          {t("modelRun.judging")}
-          {executionTime(since(status.startedAt))}
+          {t(
+            status.preparing ? "modelRun.preparingReview" : "modelRun.judging",
+          )}
+          {time(since(status.startedAt))}
           <Spinner decorative className="size-4" />
         </span>
       );

@@ -665,6 +665,8 @@ pub struct DesignJudge {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignEntry {
+    pub definition_id: String,
+    pub published_at: i64,
     pub required_repetitions: u32,
     pub completed_repetitions: u32,
     pub attempt_id: String,
