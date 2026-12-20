@@ -602,6 +602,19 @@ export function ArtifactPolicyProvider({
   } | null>(null);
   const lastOpenAtByPathRef = useRef(new Map<string, number>());
 
+  // Session-scoped provider state must not survive a session identity change:
+  // React reuses this provider instance when reconciliation swaps the
+  // effective session without unmounting, and a debounce entry from the
+  // previous session would silently suppress the first open of the same path
+  // in the replacement session. Reset here (render-time, idempotent) instead
+  // of requiring every call site to remount via key={sessionId}.
+  const providerSessionRef = useRef(sessionId);
+  if (providerSessionRef.current !== sessionId) {
+    providerSessionRef.current = sessionId;
+    lastOpenAtByPathRef.current.clear();
+    artifactCacheRef.current = null;
+  }
+
   // Recompute the content signature only when the message list or cwd changes,
   // then recollect artifacts only when that signature changes — keeping the
   // artifact array's identity stable across streaming text chunks that don't
@@ -749,17 +762,33 @@ export function ArtifactPolicyProvider({
           ? ("openPath.revealedWithoutExtension" as const)
           : null;
       if (revealed) {
-        await revealInFileManager(resolvedTarget);
+        try {
+          await revealInFileManager(resolvedTarget);
+        } catch (error) {
+          lastOpenAtByPathRef.current.delete(key);
+          throw error;
+        }
         toast.message(t(revealed, { name: basenameOf(resolvedTarget) }));
         return;
       }
 
       if (!isWithinWorkRoots(trustedOpenRoots, resolvedTarget)) {
         const confirmed = await confirmOpenOutsideRoots(resolvedTarget);
-        if (!confirmed) return;
+        if (!confirmed) {
+          lastOpenAtByPathRef.current.delete(key);
+          return;
+        }
       }
 
-      await openPath(resolvedTarget);
+      try {
+        await openPath(resolvedTarget);
+      } catch (error) {
+        // A failed hand-off must not consume the debounce window: the user
+        // should be able to retry immediately instead of having the retry
+        // silently absorbed.
+        lastOpenAtByPathRef.current.delete(key);
+        throw error;
+      }
     },
     [resolveOpenTarget, trustedOpenRoots, confirmOpenOutsideRoots, t],
   );

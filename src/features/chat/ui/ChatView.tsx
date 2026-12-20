@@ -1497,15 +1497,17 @@ export function ChatView({
     },
   });
 
+  const artifactSessionId = effectiveSession?.id ?? sessionId;
+
   return (
     <ConductorTranscriptProvider value={conductorTranscriptValue}>
       <ArtifactPolicyProvider
         messages={timelineMessages}
         sessionCwd={controller.sessionArtifactCwd}
-        sessionId={sessionId}
+        sessionId={artifactSessionId}
       >
         <ArtifactAutoOpenMount
-          sessionId={sessionId}
+          sessionId={artifactSessionId}
           isHistoryLoading={controller.isLoadingHistory}
           sessionCwd={controller.sessionArtifactCwd}
         />
@@ -1679,11 +1681,11 @@ export function ChatView({
               names is the one that mounts, so the panels can never fight over
               the row. The other surface keeps its tabs in its own store and
               comes back when this one closes. */}
-          {sessionId &&
+          {artifactSessionId &&
           !isAgentBuilderSession &&
           sidePanelSurface === "artifact" ? (
             <ArtifactViewerPanel
-              sessionId={sessionId}
+              sessionId={artifactSessionId}
               chatCollapsed={isViewerChatCollapsed}
               onToggleChat={toggleSessionChat}
             />

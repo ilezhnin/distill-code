@@ -7,6 +7,7 @@ import {
   type AcpSessionConfigSnapshots,
 } from "./acpSessionConfigSnapshots";
 import { logSessionId, perfLog } from "@/shared/lib/perfLog";
+import { resolvePath } from "@/shared/api/pathResolver";
 import {
   logReasoningEffortInfo,
   shortLogId,
@@ -773,7 +774,15 @@ export async function loadSession(
   return serializeSessionMutation(
     sessionId,
     async (turn) => {
-      const response = await acpApi.loadSession(sessionId, workingDir);
+      let effectiveWorkingDir = workingDir;
+      // Attached local workspaces can retain a home-relative path (`~/...`).
+      // Expand only the home prefix so directory-name spaces stay untouched,
+      // while leaving bare `~` intact for the host's saved-cwd sentinel.
+      if (/^~[/\\]/.test(effectiveWorkingDir)) {
+        const { path: home } = await resolvePath({ parts: ["~"] });
+        effectiveWorkingDir = home + effectiveWorkingDir.slice(1);
+      }
+      const response = await acpApi.loadSession(sessionId, effectiveWorkingDir);
       const isCurrentResult = turn.isLatest();
       const executionSnapshot = readSessionExecutionConfigSnapshot(response);
       const account =
@@ -789,7 +798,7 @@ export async function loadSession(
         ? { ...executionSnapshot, ...account }
         : undefined;
       prepared.set(sessionId, {
-        workingDir,
+        workingDir: effectiveWorkingDir,
         executionSelection,
       });
       return {

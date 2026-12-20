@@ -783,6 +783,20 @@ try {
         $env:NODE_EXTRA_CA_CERTS = $oldNodeCerts
         $env:COREPACK_INTEGRITY_KEYS = $oldIntegrity
     }
+    Assert-Equal "git bash filter rejects WSL launcher" (Test-GitBashCandidatePath "C:\Windows\System32\bash.exe") $false
+    Assert-Equal "git bash filter rejects 32-bit WSL launcher" (Test-GitBashCandidatePath "C:\Windows\SysWOW64\bash.exe") $false
+    Assert-Equal "git bash filter rejects Store alias" (Test-GitBashCandidatePath "C:\Users\dev\AppData\Local\Microsoft\WindowsApps\bash.exe") $false
+    Assert-Equal "git bash filter rejects blank" (Test-GitBashCandidatePath "") $false
+    Assert-Equal "git bash filter accepts Git for Windows" (Test-GitBashCandidatePath "C:\Program Files\Git\bin\bash.exe") $true
+    Assert-Equal "git bash filter accepts per-user Git" (Test-GitBashCandidatePath "C:\Users\dev\AppData\Local\Programs\Git\bin\bash.exe") $true
+    Assert-Equal "git bash layout accepts bin\bash with cmd\git" (Test-GitForWindowsLayout "Z:\PortableGit\bin\bash.exe" { param($p) $p -eq "Z:\PortableGit\cmd\git.exe" }) $true
+    Assert-Equal "git bash layout accepts usr\bin\bash with cmd\git" (Test-GitForWindowsLayout "Z:\PortableGit\usr\bin\bash.exe" { param($p) $p -eq "Z:\PortableGit\cmd\git.exe" }) $true
+    Assert-Equal "git bash layout rejects MSYS2 without cmd\git" (Test-GitForWindowsLayout "C:\msys64\usr\bin\bash.exe" { param($p) $false }) $false
+    $liveGitBash = Get-GitBashPath
+    if (-not [string]::IsNullOrWhiteSpace($liveGitBash)) {
+        Assert-Equal "live Get-GitBashPath passes candidate filter" (Test-GitBashCandidatePath $liveGitBash) $true
+        Assert-Equal "live Get-GitBashPath passes Git for Windows layout" (Test-GitForWindowsLayout $liveGitBash) $true
+    }
 } finally {
     $env:FLOCK_DEV_ROOT = $oldFlockDevRoot
     $env:DISTILL_DEV_ROOT = $oldLegacyDevRoot

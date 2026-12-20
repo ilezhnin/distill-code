@@ -394,4 +394,53 @@ describe("ArtifactPolicyContext open gate", () => {
     expect(openPath).not.toHaveBeenCalled();
     expect(mockRevealInFileManager).not.toHaveBeenCalled();
   });
+
+  it("clears the retry debounce when opening fails or the user cancels confirmation", async () => {
+    vi.mocked(openPath).mockRejectedValueOnce(new Error("OS busy"));
+    render(
+      <ArtifactPolicyProvider
+        sessionId="s-retry"
+        messages={[]}
+        sessionCwd="C:/Users/me/repo"
+      >
+        <OpenProbe path="docs/notes.md" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("open-error")).toHaveTextContent("OS busy"),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() => expect(openPath).toHaveBeenCalledTimes(2));
+  });
+
+  it("resets debounce state when the provider session identity changes without remounting", async () => {
+    const view = render(
+      <ArtifactPolicyProvider
+        sessionId="s-one"
+        messages={[]}
+        sessionCwd="C:/Users/me/repo"
+      >
+        <OpenProbe path="docs/notes.md" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() => expect(openPath).toHaveBeenCalledTimes(1));
+
+    view.rerender(
+      <ArtifactPolicyProvider
+        sessionId="s-two"
+        messages={[]}
+        sessionCwd="C:/Users/me/repo"
+      >
+        <OpenProbe path="docs/notes.md" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() => expect(openPath).toHaveBeenCalledTimes(2));
+  });
 });

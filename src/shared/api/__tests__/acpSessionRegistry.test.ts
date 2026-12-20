@@ -10,6 +10,7 @@ const mockSetSessionConfigOption = vi.fn();
 const mockUpdateWorkingDir = vi.fn();
 const mockLoadSession = vi.fn();
 const mockInvalidateClientConnection = vi.fn();
+const mockResolvePath = vi.fn();
 const noRequestProviderContext = { requestId: undefined };
 const noRequestModelContext = (providerId: string) => ({
   providerId,
@@ -19,6 +20,10 @@ const noRequestModelContext = (providerId: string) => ({
 vi.mock("../acpConnection", () => ({
   invalidateClientConnectionIfUnresponsive: (...args: unknown[]) =>
     mockInvalidateClientConnection(...args),
+}));
+
+vi.mock("@/shared/api/pathResolver", () => ({
+  resolvePath: (...args: unknown[]) => mockResolvePath(...args),
 }));
 
 vi.mock("../acpApi", () => ({
@@ -490,5 +495,36 @@ describe("applySessionRunSettings", () => {
     expect(
       registry.requireSessionInvocationSelection("session-1").modelId,
     ).toBe("gpt-6-astra");
+  });
+});
+
+describe("loadSession home-path resolution", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    mockResolvePath.mockResolvedValue({ path: "C:/Users/me" });
+    mockLoadSession.mockResolvedValue({ configOptions: [] });
+  });
+
+  it("expands home-relative local paths while preserving spaces and bare ~ sentinel", async () => {
+    const registry = await importRegistry();
+
+    await registry.loadSession("session-tilde-slash", "~/my workspace/docs");
+    expect(mockResolvePath).toHaveBeenCalledWith({ parts: ["~"] });
+    expect(mockLoadSession).toHaveBeenLastCalledWith(
+      "session-tilde-slash",
+      "C:/Users/me/my workspace/docs",
+    );
+
+    await registry.loadSession("session-tilde-backslash", "~\\notes");
+    expect(mockLoadSession).toHaveBeenLastCalledWith(
+      "session-tilde-backslash",
+      "C:/Users/me\\notes",
+    );
+
+    mockResolvePath.mockClear();
+    await registry.loadSession("session-bare-tilde", "~");
+    expect(mockResolvePath).not.toHaveBeenCalled();
+    expect(mockLoadSession).toHaveBeenLastCalledWith("session-bare-tilde", "~");
   });
 });

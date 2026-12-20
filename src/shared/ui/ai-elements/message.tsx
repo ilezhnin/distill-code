@@ -14,9 +14,11 @@ import { useOpenLocalMarkdownLink } from "@/shared/ui/ai-elements/local-link-con
 import { cn } from "@/shared/lib/cn";
 import { useVirtualLayoutPendingForStreamdown } from "@/features/chat/transcript/measurement";
 import { useStreamdownTableScrollbarSizing } from "@/shared/ui/ai-elements/streamdown-table-scrollbar";
+import { prepareMessageMath } from "@/shared/ui/ai-elements/message-math";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
+import "katex/dist/katex.min.css";
 import { toast } from "sonner";
 import type { ComponentProps, ErrorInfo, MouseEvent, ReactNode } from "react";
 import {
@@ -573,6 +575,11 @@ const MessageResponseContent = ({
 }: MessageResponseProps) => {
   const { t } = useTranslation("common");
   const { openExternalUrl, linkSafetyModal } = useLinkSafetyGate();
+  const normalizedContent = useMemo(
+    () =>
+      typeof children === "string" ? prepareMessageMath(children) : children,
+    [children],
+  );
   const surfaceRenderers = useContext(MessageCodeRenderersContext);
   const renderers = useMemo(() => {
     if (!surfaceRenderers?.length) return codeRenderers;
@@ -585,13 +592,13 @@ const MessageResponseContent = ({
   );
   const streamdownRootRef = useRef<HTMLDivElement>(null);
   const streamdownLayoutPending = useVirtualLayoutPendingForStreamdown({
-    contentKey: children,
+    contentKey: normalizedContent,
     isAnimating,
     mode,
     onAnimationEnd,
     onAnimationStart,
   });
-  useStreamdownTableScrollbarSizing(streamdownRootRef, children);
+  useStreamdownTableScrollbarSizing(streamdownRootRef, normalizedContent);
 
   const handleClickCapture = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
@@ -648,7 +655,7 @@ const MessageResponseContent = ({
           }
           {...props}
         >
-          {children}
+          {normalizedContent}
         </Streamdown>
       </div>
       {linkSafetyModal}

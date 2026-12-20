@@ -164,6 +164,10 @@ export function ArtifactViewer({
   const [diskStatus, setDiskStatus] = useState<DiskStatus>("checking");
   const diskStatusRef = useRef<DiskStatus>(diskStatus);
   const [divergedKind, setDivergedKind] = useState<FileStatErrorKind>("other");
+  // Known-gone from disk (initial load or polling verdict). Gates every
+  // affordance that targets the file itself: the error body's "Open in
+  // editor" and both OS hand-offs in the ⋯ menu.
+  const fileIsMissing = diskStatus === "diverged" && divergedKind === "missing";
   const divergenceStrikesRef = useRef(0);
   const [imageDiskRevision, setImageDiskRevision] = useState(0);
   const imageDiskRevisionRef = useRef(0);
@@ -609,7 +613,12 @@ export function ArtifactViewer({
               />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {/* Both OS hand-offs target the file itself, so a deleted file
+                  makes them guaranteed dead clicks. Disable rather than hide
+                  so the menu shape stays stable; polling re-enables both if
+                  the file reappears. */}
               <DropdownMenuItem
+                disabled={fileIsMissing}
                 onSelect={() => {
                   void openResolvedPath(artifact.resolvedPath).catch(() => {});
                 }}
@@ -618,6 +627,7 @@ export function ArtifactViewer({
                 {t("artifactViewer.openExternally")}
               </DropdownMenuItem>
               <DropdownMenuItem
+                disabled={fileIsMissing}
                 onSelect={() => {
                   void revealInFileManager(artifact.resolvedPath).catch(
                     () => {},
@@ -702,6 +712,7 @@ export function ArtifactViewer({
           <MarkdownBody
             markdownView={markdownView}
             textState={renderedTextState}
+            fileIsMissing={fileIsMissing}
             onOpenExternally={() => {
               void openResolvedPath(artifact.resolvedPath).catch(() => {});
             }}
@@ -710,6 +721,7 @@ export function ArtifactViewer({
           <CodeBody
             language={codeLanguage}
             textState={textState}
+            fileIsMissing={fileIsMissing}
             onOpenExternally={() => {
               void openResolvedPath(artifact.resolvedPath).catch(() => {});
             }}
@@ -761,9 +773,11 @@ function ImageBody({
 
 function TextLoadState({
   textState,
+  fileIsMissing,
   onOpenExternally,
 }: {
   textState: TextState;
+  fileIsMissing: boolean;
   onOpenExternally: () => void;
 }) {
   const { t } = useTranslation("chat");
@@ -781,9 +795,11 @@ function TextLoadState({
         <p className="text-center text-sm text-muted-foreground">
           {t("artifactViewer.loadError")}
         </p>
-        <Button variant="outline" size="sm" onClick={onOpenExternally}>
-          {t("artifactViewer.openExternally")}
-        </Button>
+        {!fileIsMissing ? (
+          <Button variant="outline" size="sm" onClick={onOpenExternally}>
+            {t("artifactViewer.openExternally")}
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -793,10 +809,12 @@ function TextLoadState({
 function CodeBody({
   language,
   textState,
+  fileIsMissing,
   onOpenExternally,
 }: {
   language: ArtifactViewerLanguage;
   textState: TextState;
+  fileIsMissing: boolean;
   onOpenExternally: () => void;
 }) {
   const { t } = useTranslation("chat");
@@ -804,6 +822,7 @@ function CodeBody({
     return (
       <TextLoadState
         textState={textState}
+        fileIsMissing={fileIsMissing}
         onOpenExternally={onOpenExternally}
       />
     );
@@ -830,16 +849,19 @@ function CodeBody({
 function MarkdownBody({
   markdownView,
   textState,
+  fileIsMissing,
   onOpenExternally,
 }: {
   markdownView: MarkdownView;
   textState: TextState;
+  fileIsMissing: boolean;
   onOpenExternally: () => void;
 }) {
   if (textState.status !== "loaded") {
     return (
       <TextLoadState
         textState={textState}
+        fileIsMissing={fileIsMissing}
         onOpenExternally={onOpenExternally}
       />
     );
