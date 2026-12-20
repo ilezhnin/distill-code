@@ -910,6 +910,8 @@ async fn catalog_seed_sets_insert_new_vendors_once() {
     assert!(entries.contains("seed-moonshot-k3"));
     assert!(entries.contains("seed-estimate-kimi-k2-8-preview"));
     assert!(entries.contains("seed-openai-gpt-6-3-astra-raised-2026-12-11"));
+    assert!(entries.contains("seed-google-gemini-helium-2026-12-19"));
+    assert!(entries.contains("seed-google-gemini-4-neon-2026-12-19"));
     // A vendor seed the user deletes stays deleted.
     store
         .delete_catalog_entry("seed-xai-grok-4-5")

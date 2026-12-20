@@ -223,4 +223,96 @@ describe("vendor seed sets", () => {
     );
     expect(formatPrice(fast)).toBeNull();
   });
+
+  it("formats Google Antigravity Gemini models and disambiguates orchestrators in either order", () => {
+    const googleCatalog: CatalogEntry[] = [
+      entry({
+        id: "seed-google-gemini-helium-2026-12-19",
+        providerId: "antigravity-acp",
+        needle: "gemini-helium",
+        displayName: "Gemini Helium",
+        vendor: "Google",
+        inputPerMillion: 1.5,
+        outputPerMillion: 7.5,
+        cacheReadPerMillion: 0.075,
+        cacheWritePerMillion: null,
+        contextTokens: 1_048_576,
+        effectiveFrom: 1_791_028_800_000,
+        checkedAt: 1_797_681_600_000,
+        createdAt: 1_797_681_600_003,
+        source: "https://ai.google.dev/gemini-api/docs/pricing",
+      }),
+      entry({
+        id: "seed-google-gemini-pro-orchestrator-2026-12-19",
+        providerId: "antigravity-acp",
+        needle: "gemini-pro-orchestrator",
+        displayName: "Orchestrator (Carbon)",
+        vendor: "Google",
+        inputPerMillion: 4.0,
+        outputPerMillion: 20.0,
+        cacheReadPerMillion: 0.2,
+        cacheWritePerMillion: null,
+        contextTokens: 1_048_576,
+        effectiveFrom: 1_791_028_800_000,
+        checkedAt: 1_797_681_600_000,
+        createdAt: 1_797_681_600_006,
+        source: "estimate: priced as Gemini 4 Carbon",
+      }),
+      entry({
+        id: "seed-google-gemini-pro-orchestrator-neon-2026-12-19",
+        providerId: "antigravity-acp",
+        needle: "gemini-pro-orchestrator-neon",
+        displayName: "Orchestrator (Neon)",
+        vendor: "Google",
+        inputPerMillion: 3.0,
+        outputPerMillion: 15.0,
+        cacheReadPerMillion: 0.15,
+        cacheWritePerMillion: null,
+        contextTokens: 1_048_576,
+        effectiveFrom: 1_791_028_800_000,
+        checkedAt: 1_797_681_600_000,
+        createdAt: 1_797_681_600_007,
+        source: "estimate: priced as Gemini 4 Neon",
+      }),
+    ];
+
+    for (const entries of [googleCatalog, [...googleCatalog].reverse()]) {
+      const helium = resolveCatalogEntry(
+        entries,
+        { providerId: "antigravity-acp", modelId: "gemini-helium" },
+        "Gemini Helium",
+        1_797_724_222_411,
+      );
+      expect(helium?.id).toBe("seed-google-gemini-helium-2026-12-19");
+      expect(formatPrice(helium)).toBe("$1.5 / $7.5");
+      expect(formatContextWindows(helium)).toBe("1.05M");
+
+      const orchCarbon = resolveCatalogEntry(
+        entries,
+        { providerId: "antigravity-acp", modelId: "gemini-pro-orchestrator" },
+        "Orchestrator (Carbon)",
+        1_797_724_222_411,
+      );
+      expect(orchCarbon?.id).toBe(
+        "seed-google-gemini-pro-orchestrator-2026-12-19",
+      );
+      expect(formatPrice(orchCarbon)).toBe("~$4 / $20");
+      expect(formatContextWindows(orchCarbon)).toBe("1.05M");
+
+      const orchNeon = resolveCatalogEntry(
+        entries,
+        {
+          providerId: "antigravity-acp",
+          modelId: "gemini-pro-orchestrator-neon",
+        },
+        "Orchestrator (Neon)",
+        1_797_724_222_411,
+      );
+      expect(orchNeon?.id).toBe(
+        "seed-google-gemini-pro-orchestrator-neon-2026-12-19",
+      );
+      expect(formatPrice(orchNeon)).toBe("~$3 / $15");
+      expect(formatContextWindows(orchNeon)).toBe("1.05M");
+    }
+  });
 });

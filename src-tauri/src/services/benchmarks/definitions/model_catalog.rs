@@ -47,6 +47,8 @@ pub const MOONSHOT_PRICING: &str = "https://platform.kimi.ai/docs/pricing/chat";
 pub const MOONSHOT_MODELS: &str = "https://platform.kimi.ai/docs/guide/models";
 pub const ZAI_PRICING: &str = "https://docs.z.ai/guides/overview/pricing";
 pub const ZAI_GLM_5_3_FLASH: &str = "https://docs.z.ai/guides/llm/glm-5.3-flash";
+pub const GOOGLE_PRICING: &str = "https://ai.google.dev/gemini-api/docs/pricing";
+pub const GOOGLE_MODELS: &str = "https://ai.google.dev/gemini-api/docs/models";
 
 /// 2026-10-02T12:00:00Z: the day the seed sources were read, at noon so every
 /// time zone shows the same date.
@@ -78,6 +80,12 @@ const RECHECKED_AT: i64 = 1_795_435_200_000;
 /// 2026-12-11T00:00:00Z: the day GPT-6.3 Astra was released and its price and
 /// window were read.
 const OPENAI_6_3_CHECKED_AT: i64 = 1_796_947_200_000;
+/// 2026-12-19T12:00:00Z: the day Google Antigravity's Gemini 4 / Helium prices
+/// and 1,048,576 context window were added to the benchmark catalog.
+const GOOGLE_CHECKED_AT: i64 = 1_797_681_600_000;
+/// Unified context window for Gemini 4 and Gemini Helium models on both the
+/// Gemini API and the Antigravity CLI (`usage_update.size = 1_048_576`).
+const GOOGLE_CONTEXT: u64 = 1_048_576;
 pub const ZAI_GLM_5_3: &str = "https://docs.z.ai/guides/llm/glm-5.3";
 pub const ZAI_GLM_5_4: &str = "https://docs.z.ai/guides/llm/glm-5.4";
 /// What every OpenAI model takes on the API, where a prompt over 272K input
@@ -182,7 +190,116 @@ pub fn seed_sets() -> Vec<(&'static str, Vec<CatalogEntry>)> {
         ("anthropic-2026-11-09", anthropic_seeds_2026_11_09()),
         ("recheck-2026-11-23", recheck_seeds_2026_11_23()),
         ("openai-2026-12-11", openai_seeds_2026_12_11()),
+        ("google-2026-12-19", google_seeds_2026_12_19()),
     ]
+}
+
+/// Google Antigravity Gemini 4 and Gemini Helium models: published Gemini API
+/// standard paid-tier rates (input, output including thinking tokens, and 95%
+/// off implicit cache reads; no separate cache-write fee today) and the unified
+/// 1,048,576-token context window served by both the API and `agy`. Hybrid
+/// Antigravity Orchestrator models have no separate API list price and are
+/// recorded as labelled estimates at their planner model's rate; the bare
+/// `gemini-pro-orchestrator` row comes before `-neon` and `-argon` so each
+/// suffixed orchestrator wins their shared needle by later `created_at`.
+/// Effective from the vendor seeds' date so every Antigravity measurement
+/// resolves price, context and list-price attempt cost.
+fn google_seeds_2026_12_19() -> Vec<CatalogEntry> {
+    let published = format!("{GOOGLE_PRICING} ; {GOOGLE_MODELS}");
+    let argon_source = format!("{published} ; deprecated alias routed to Gemini 4 Carbon");
+    let orchestrator = |label: &str, planner: &str| {
+        format!(
+            "estimate: Google publishes no separate API price for Antigravity's hybrid {label}, so it is priced as its planner model {planner} ({GOOGLE_PRICING}) until a published price appears"
+        )
+    };
+    let rows = [
+        (
+            "gemini-4-carbon",
+            "gemini-4-carbon",
+            "Gemini 4 Carbon",
+            [Some(4.0), Some(20.0), Some(0.20), None],
+            published.clone(),
+        ),
+        (
+            "gemini-4-neon",
+            "gemini-4-neon",
+            "Gemini 4 Neon",
+            [Some(3.0), Some(15.0), Some(0.15), None],
+            published.clone(),
+        ),
+        (
+            "gemini-4-hydrogen",
+            "gemini-4-hydrogen",
+            "Gemini 4 Hydrogen",
+            [Some(1.5), Some(7.5), Some(0.075), None],
+            published.clone(),
+        ),
+        (
+            "gemini-helium",
+            "gemini-helium",
+            "Gemini Helium",
+            [Some(1.5), Some(7.5), Some(0.075), None],
+            published.clone(),
+        ),
+        (
+            "gemini-4-helium",
+            "gemini-4-helium",
+            "Gemini Helium",
+            [Some(1.5), Some(7.5), Some(0.075), None],
+            published,
+        ),
+        (
+            "gemini-4-argon",
+            "gemini-4-argon",
+            "Gemini 4 Argon",
+            [Some(4.0), Some(20.0), Some(0.20), None],
+            argon_source,
+        ),
+        (
+            "gemini-pro-orchestrator",
+            "gemini-pro-orchestrator",
+            "Orchestrator (Carbon)",
+            [Some(4.0), Some(20.0), Some(0.20), None],
+            orchestrator("Orchestrator (Carbon)", "Gemini 4 Carbon"),
+        ),
+        (
+            "gemini-pro-orchestrator-neon",
+            "gemini-pro-orchestrator-neon",
+            "Orchestrator (Neon)",
+            [Some(3.0), Some(15.0), Some(0.15), None],
+            orchestrator("Orchestrator (Neon)", "Gemini 4 Neon"),
+        ),
+        (
+            "gemini-pro-orchestrator-argon",
+            "gemini-pro-orchestrator-argon",
+            "Orchestrator (Argon)",
+            [Some(4.0), Some(20.0), Some(0.20), None],
+            orchestrator("Orchestrator (Argon)", "Gemini 4 Carbon / Argon"),
+        ),
+    ];
+    rows.into_iter()
+        .zip(0i64..)
+        .map(
+            |((slug, needle, name, prices, source), position)| CatalogEntry {
+                id: format!("seed-google-{slug}-2026-12-19"),
+                kind: "model".into(),
+                provider_id: Some("antigravity-acp".into()),
+                needle: needle.into(),
+                display_name: Some(name.into()),
+                vendor: Some("Google".into()),
+                input_per_million: prices[0],
+                output_per_million: prices[1],
+                cache_read_per_million: prices[2],
+                cache_write_per_million: prices[3],
+                context_tokens: Some(GOOGLE_CONTEXT),
+                max_context_tokens: None,
+                effective_from: VENDOR_SEEDS_CHECKED_AT,
+                checked_at: GOOGLE_CHECKED_AT,
+                source,
+                created_at: GOOGLE_CHECKED_AT + position,
+            },
+        )
+        .collect()
 }
 
 /// GPT-6.3 Astra, released on 2026-12-11 and served since Codex CLI 0.177.0.
@@ -1302,9 +1419,26 @@ mod tests {
                 "contexts-2026-11-01",
                 "anthropic-2026-11-09",
                 "recheck-2026-11-23",
-                "openai-2026-12-11"
+                "openai-2026-12-11",
+                "google-2026-12-19"
             ]
         );
+        let mut google_ids = std::collections::HashSet::new();
+        for seed in google_seeds_2026_12_19() {
+            validate(&seed).unwrap();
+            assert!(google_ids.insert(seed.id.clone()), "{}", seed.id);
+            assert!(
+                seed.source.starts_with("https://") || seed.source.starts_with("estimate:"),
+                "{}",
+                seed.id
+            );
+            assert_eq!(seed.provider_id.as_deref(), Some("antigravity-acp"));
+            assert_eq!(seed.vendor.as_deref(), Some("Google"));
+            assert_eq!(seed.effective_from, VENDOR_SEEDS_CHECKED_AT);
+            assert_eq!(seed.checked_at, GOOGLE_CHECKED_AT);
+            assert_eq!(seed.context_tokens, Some(GOOGLE_CONTEXT));
+            assert_eq!(seed.max_context_tokens, None);
+        }
         for seed in openai_seeds_2026_12_11() {
             validate(&seed).unwrap();
             assert!(seed.source.starts_with("https://"), "{}", seed.id);
@@ -2157,5 +2291,138 @@ mod tests {
         };
         let older = resolve(&entries, &astra_6_2, OPENAI_6_3_CHECKED_AT).unwrap();
         assert_eq!(older.id, "seed-openai-gpt-6-2-astra-raised-2026-11-23");
+    }
+
+    #[test]
+    fn google_antigravity_models_resolve_with_prices_context_and_cost() {
+        let entries: Vec<CatalogEntry> = seed_sets()
+            .into_iter()
+            .flat_map(|(_, entries)| entries)
+            .collect();
+        let model = |id: &str, name: &str| Configuration {
+            provider_id: "antigravity-acp".into(),
+            model_id: id.into(),
+            model_name: Some(name.into()),
+            ..k3()
+        };
+        let cases = [
+            (
+                "gemini-4-carbon",
+                "Gemini Carbon",
+                "seed-google-gemini-4-carbon-2026-12-19",
+                "Gemini 4 Carbon",
+                [Some(4.0), Some(20.0), Some(0.20), None],
+                false,
+            ),
+            (
+                "gemini-4-neon",
+                "Gemini Neon",
+                "seed-google-gemini-4-neon-2026-12-19",
+                "Gemini 4 Neon",
+                [Some(3.0), Some(15.0), Some(0.15), None],
+                false,
+            ),
+            (
+                "gemini-4-hydrogen",
+                "Gemini Hydrogen",
+                "seed-google-gemini-4-hydrogen-2026-12-19",
+                "Gemini 4 Hydrogen",
+                [Some(1.5), Some(7.5), Some(0.075), None],
+                false,
+            ),
+            (
+                "gemini-helium",
+                "Gemini Helium",
+                "seed-google-gemini-helium-2026-12-19",
+                "Gemini Helium",
+                [Some(1.5), Some(7.5), Some(0.075), None],
+                false,
+            ),
+            (
+                "gemini-4-helium",
+                "Gemini Helium",
+                "seed-google-gemini-4-helium-2026-12-19",
+                "Gemini Helium",
+                [Some(1.5), Some(7.5), Some(0.075), None],
+                false,
+            ),
+            (
+                "gemini-4-argon",
+                "Gemini Argon",
+                "seed-google-gemini-4-argon-2026-12-19",
+                "Gemini 4 Argon",
+                [Some(4.0), Some(20.0), Some(0.20), None],
+                false,
+            ),
+            (
+                "gemini-pro-orchestrator",
+                "Orchestrator (Carbon)",
+                "seed-google-gemini-pro-orchestrator-2026-12-19",
+                "Orchestrator (Carbon)",
+                [Some(4.0), Some(20.0), Some(0.20), None],
+                true,
+            ),
+            (
+                "gemini-pro-orchestrator-neon",
+                "Orchestrator (Neon)",
+                "seed-google-gemini-pro-orchestrator-neon-2026-12-19",
+                "Orchestrator (Neon)",
+                [Some(3.0), Some(15.0), Some(0.15), None],
+                true,
+            ),
+            (
+                "gemini-pro-orchestrator-argon",
+                "Orchestrator (Argon)",
+                "seed-google-gemini-pro-orchestrator-argon-2026-12-19",
+                "Orchestrator (Argon)",
+                [Some(4.0), Some(20.0), Some(0.20), None],
+                true,
+            ),
+        ];
+        // A measurement from the real 2026-12-19 run and an earlier one since the vendor seeds.
+        let measured_at = 1_797_724_222_411i64;
+        for (id, name, row, display, prices, estimate) in cases {
+            let cfg = model(id, name);
+            for at in [VENDOR_SEEDS_CHECKED_AT, measured_at] {
+                let entry = resolve(&entries, &cfg, at)
+                    .unwrap_or_else(|| panic!("{id} resolved to no row at {at}"));
+                assert_eq!(entry.id, row, "{id}");
+                assert_eq!(entry.display_name.as_deref(), Some(display), "{id}");
+                assert_eq!(entry.vendor.as_deref(), Some("Google"), "{id}");
+                assert_eq!(
+                    [
+                        entry.input_per_million,
+                        entry.output_per_million,
+                        entry.cache_read_per_million,
+                        entry.cache_write_per_million,
+                    ],
+                    prices,
+                    "{id}"
+                );
+                assert_eq!(entry.context_tokens, Some(1_048_576), "{id}");
+                assert_eq!(entry.max_context_tokens, None, "{id}");
+                assert_eq!(entry.source.starts_with("estimate:"), estimate, "{id}");
+            }
+        }
+        // Pricing an Antigravity turn (input, output, cache_read, cache_write: None).
+        let helium = model("gemini-helium", "Gemini Helium");
+        let spent = TokenUsage {
+            input: Some(1_000_000),
+            output: Some(1_000_000),
+            cache_read: Some(1_000_000),
+            cache_write: None,
+            reasoning: Some(500_000),
+            cost: None,
+            schema: "provider_turn_usage_v1".into(),
+        };
+        let cost = attempt_cost(&entries, &helium, &spent, Some(measured_at)).unwrap();
+        assert!((cost - (1.5 + 7.5 + 0.075)).abs() < 1e-9, "{cost}");
+
+        // Anthropic models routed through Antigravity keep resolving to Anthropic rows.
+        let claude_via_agy = model("claude-opus-5-5", "Claude Opus 5.5");
+        let opus = resolve(&entries, &claude_via_agy, measured_at).unwrap();
+        assert_eq!(opus.vendor.as_deref(), Some("Anthropic"));
+        assert_eq!(opus.input_per_million, Some(4.0));
+        assert_eq!(opus.context_tokens, Some(1_000_000));
     }
 }
