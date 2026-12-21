@@ -250,8 +250,8 @@ pub(in super::super) fn record_sandbox_admission(
 /// A session's own memory ceiling that killed a command the agent ran for
 /// the candidate takes the bridge with the leaf, so the turn ends as an
 /// infrastructure failure. The broker keeps that verdict for the session's
-/// job `id`; with it the attempt is the candidate's answer past its budget,
-/// scored 0 like a check past its own ceiling. Returns the verdict to seal
+/// job `id`. Only an attributed command counts against the candidate's
+/// budget. An unattributed kill stays unscored. Returns the verdict to seal
 /// with the evidence; one that cannot be read leaves the outcome as it was.
 pub(in super::super) async fn settle_session_limit(
     attempt: &mut Attempt,
@@ -275,11 +275,14 @@ fn apply_session_limit(attempt: &mut Attempt, verdict: &sandbox::SessionVerdict)
     if attempt.outcome.as_deref() != Some("infrastructure_failure") {
         return;
     }
-    let command = verdict
-        .victim
-        .as_deref()
-        .map(|name| format!(" ({name})"))
-        .unwrap_or_default();
+    let sandbox::SessionVerdict::Candidate {
+        candidate_limit,
+        victim,
+    } = verdict
+    else {
+        attempt.reason = Some("The sandbox session reached its memory ceiling".into());
+        return;
+    };
     let ended = attempt
         .reason
         .take()
@@ -287,8 +290,7 @@ fn apply_session_limit(attempt: &mut Attempt, verdict: &sandbox::SessionVerdict)
         .unwrap_or_default();
     attempt.outcome = Some("budget_reached".into());
     attempt.reason = Some(format!(
-        "A command the agent ran for the candidate{command} passed the session's own {} ceiling{ended}",
-        verdict.candidate_limit
+        "A command the agent ran for the candidate ({victim}) passed the session's own {candidate_limit} ceiling{ended}"
     ));
 }
 
@@ -341,9 +343,9 @@ mod tests {
         );
         attempt.outcome = Some("infrastructure_failure".into());
         attempt.reason = Some(r#"{"code":-32603,"message":"bridge exited"}"#.into());
-        let verdict = sandbox::SessionVerdict {
-            candidate_limit: "memory".into(),
-            victim: Some("python3".into()),
+        let verdict = sandbox::SessionVerdict::Candidate {
+            candidate_limit: "memory",
+            victim: "python3".into(),
         };
         apply_session_limit(&mut attempt, &verdict);
         assert_eq!(attempt.outcome.as_deref(), Some("budget_reached"));
@@ -365,6 +367,33 @@ mod tests {
             json!(verdict),
             json!({"candidateLimit": "memory", "victim": "python3"})
         );
+    }
+
+    #[test]
+    fn an_unattributed_session_oom_explains_the_failure_without_scoring_it() {
+        let mut attempt = crate::services::benchmarks::pending_attempt(
+            "invented-run",
+            "invented-version",
+            &judge_row("sonnet"),
+            0,
+        );
+        let verdict = sandbox::SessionVerdict::Sandbox {
+            sandbox_limit: "memory",
+        };
+        assert_eq!(json!(verdict), json!({"sandboxLimit": "memory"}));
+        attempt.outcome = Some("infrastructure_failure".into());
+        attempt.reason = Some("bridge exited".into());
+        apply_session_limit(&mut attempt, &verdict);
+        assert_eq!(attempt.outcome.as_deref(), Some("infrastructure_failure"));
+        assert_eq!(
+            attempt.reason.as_deref(),
+            Some("The sandbox session reached its memory ceiling")
+        );
+        attempt.outcome = Some("budget_reached".into());
+        attempt.reason = Some("confirmed budget limit".into());
+        apply_session_limit(&mut attempt, &verdict);
+        assert_eq!(attempt.outcome.as_deref(), Some("budget_reached"));
+        assert_eq!(attempt.reason.as_deref(), Some("confirmed budget limit"));
     }
 
     #[test]

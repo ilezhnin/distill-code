@@ -213,6 +213,67 @@ describe("persistent benchmark runtime", () => {
     client.clear();
   });
 
+  it("reports a changed execution issue but not a change in diagnostic timing", async () => {
+    const active = { ...runSummary, state: "running", attention: null };
+    vi.mocked(benchmarkApi.listRuns).mockResolvedValue([active]);
+    vi.mocked(benchmarkApi.getUsageLedger).mockResolvedValue([]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Shell />
+      </QueryClientProvider>,
+    );
+    const key = ["benchmarks", "runs"];
+    await waitFor(() => expect(client.getQueryData(key)).toEqual([active]));
+    const observe = async (
+      message: string,
+      nativeExecutionMs: number,
+      state = "running",
+    ) => {
+      await act(() =>
+        client.setQueryData(key, [
+          {
+            ...active,
+            state,
+            attention: {
+              outcome: "infrastructure_failure",
+              reason: JSON.stringify({ message, nativeExecutionMs }),
+            },
+          },
+        ]),
+      );
+    };
+    const reason = "Antigravity did not complete this benchmark turn";
+    await observe(reason, 7000);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("Unscored attempt"),
+      expect.objectContaining({
+        description: expect.stringContaining(
+          "Flock could not verify a complete answer",
+        ),
+      }),
+    );
+    await observe(reason, 8000);
+    expect(toast.error).toHaveBeenCalledOnce();
+    const closed = "The agent's bridge exited before this turn finished";
+    await observe(closed, 8000);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+    await observe(closed, 8000, "completed");
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenLastCalledWith(
+        expect.stringContaining("Unfinished tests"),
+        expect.objectContaining({
+          description:
+            "The model connection closed before the answer was complete",
+        }),
+      ),
+    );
+    client.clear();
+  });
+
   it("does not announce historical failures on startup", async () => {
     vi.mocked(benchmarkApi.listRuns).mockResolvedValue([
       {

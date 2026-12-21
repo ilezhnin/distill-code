@@ -1,7 +1,7 @@
 // Every status string the Rust service emits is labelled here. Unknown
 // values fall back to a readable form instead of a raw key.
 import { formatProviderLabel } from "@/shared/ui/icons/ProviderIcons";
-import { judgingFailureLabel } from "./benchmarkRunIssues";
+import { executionIssue, judgingFailureLabel } from "./benchmarkRunIssues";
 export type StateTone = "positive" | "negative" | "neutral";
 
 const POSITIVE = new Set(["pass", "completed", "comparable"]);
@@ -381,6 +381,15 @@ function attentionCause(
 ): string {
   const attention = run.attention;
   if (!attention) return t("attention.unknown");
+  const issue = executionIssue(attention);
+  if (issue) {
+    const reason = t(`attention.${issue}`);
+    if (run.state === "running")
+      return t("attention.executionContinuing", { reason });
+    if (run.state === "needs_attention" || run.state === "paused")
+      return t("attention.executionRetry", { reason });
+    return reason;
+  }
   // A settled attempt can need attention while other repetitions keep going.
   // Resume is unavailable until the run stops; keep the cause visible without
   // presenting an attempt failure as a stopped run.
@@ -499,5 +508,11 @@ function attentionReason(
     )
   )
     return t("attention.rateLimited");
+  if (
+    attention.outcome === "infrastructure_failure" &&
+    !structured &&
+    !/^Bridge exited with code \d+$/.test(reason)
+  )
+    return stateLabel(t, attention.outcome);
   return structured ? stateLabel(t, attention.outcome) : attention.reason;
 }

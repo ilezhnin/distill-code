@@ -2,6 +2,47 @@ import type { Attempt } from "../types";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+/** Use only exact bridge messages. The rest of the payload is private and
+ * changes on every repetition (account, execution time, dispatch details). */
+export function executionIssue(
+  attempt: Pick<Attempt, "outcome"> & { reason?: string | null },
+) {
+  if (attempt.outcome !== "infrastructure_failure" || !attempt.reason)
+    return null;
+  let message = attempt.reason.trim();
+  if (message.startsWith("{")) {
+    try {
+      message = JSON.parse(message).message;
+    } catch {
+      return null;
+    }
+  }
+  switch (message) {
+    case "Antigravity produced multiple responses in one tool-free text turn":
+      return "multipleResponses";
+    case "Antigravity did not complete this benchmark turn":
+    case "Antigravity returned an incomplete result":
+    case "Antigravity reported an invalid text response event":
+    case "Antigravity returned a result for another conversation":
+      return "incompleteResponse";
+    case "Antigravity returned no final answer":
+      return "missingResponse";
+    case "Antigravity did not report valid token usage":
+      return "invalidUsage";
+    case "Antigravity reported more than one model turn":
+      return "multipleTurns";
+    case "Antigravity could not finish a repository tool":
+      return "toolInterrupted";
+    case "The sandbox session reached its memory ceiling":
+      return "sandboxMemory";
+    case "The agent's bridge exited before this turn finished":
+    case "Antigravity CLI stopped before completing its request":
+      return "bridgeExited";
+    default:
+      return null;
+  }
+}
+
 // Only the runner's bounded vocabulary is displayable. Never echo the tail of
 // an inventory error: it may contain account IDs, paths or provider output.
 function discoveryLabels(

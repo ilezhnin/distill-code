@@ -24,7 +24,8 @@ pub(in super::super) fn terminal_outcome(error: &Value, model_id: &str) -> &'sta
 /// Providers whose CLI output-token stop the runner recognizes, as an error
 /// ([`exceeded_output_cap`]) or a quiet stop ([`runtime_output_cap_stop`]);
 /// a holdout report names the others as a limitation.
-pub(crate) const OUTPUT_CAP_PROVIDERS: [&str; 3] = ["claude-acp", "grok-acp", "zai-acp"];
+pub(crate) const OUTPUT_CAP_PROVIDERS: [&str; 4] =
+    ["claude-acp", "grok-acp", "zai-acp", "antigravity-acp"];
 
 /// Whether a turn that ended without an error completed no model request
 /// and answered nothing: Kimi Code's way of ending a turn its request
@@ -80,7 +81,7 @@ pub(in super::super) fn runtime_output_cap_stop(
 /// cap, never an unscored infrastructure failure. The CLI's limit belongs to
 /// its pinned runtime, which every inventory revision already names.
 fn exceeded_output_cap(error: &Value) -> bool {
-    // Grok Build names its stop by kind: "response truncated by max_tokens".
+    // Grok Build and the Antigravity adapter name their stop by kind.
     let kind = |path: &str| error.pointer(path).and_then(Value::as_str);
     if [
         "/data/error_kind",
@@ -132,7 +133,14 @@ fn refused_task(error: &Value) -> bool {
         && failure["severity"] == "error"
         && (said(&failure["title"]) || said(&error["message"]));
     let sent = data["dispatchStarted"] == true && data["promptNotAccepted"] != true;
-    (sent && (flagged || grok_declined_task(data))) || zai_declined_task(error)
+    // The tool-free bridge can finish before an update reaches the host.
+    // Its typed verdict comes only from the CLI's matching terminal result.
+    let antigravity = data["errorKind"] == "antigravity_content_refusal"
+        && data["promptNotAccepted"] != true
+        && error["code"] == -32603
+        && error["message"]
+            == "Antigravity blocked the response through its content safety filters";
+    (sent && (flagged || grok_declined_task(data))) || zai_declined_task(error) || antigravity
 }
 
 /// Z.ai's verdict on a request its safeguards will not work on: business
@@ -254,6 +262,29 @@ pub(in super::super) fn terminal_error_outcome(error: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_counts_only_a_confirmed_terminal_refusal_or_output_limit() {
+        let refused = json!({"code":-32603,
+            "message":"Antigravity blocked the response through its content safety filters",
+            "data":{"errorKind":"antigravity_content_refusal","dispatchStarted":false,
+                "promptNotAccepted":false}});
+        assert_eq!(terminal_outcome(&refused, "gemini-invented"), "fail");
+        let mut withdrawn = refused.clone();
+        withdrawn["data"]["promptNotAccepted"] = json!(true);
+        let mut untyped = refused.clone();
+        untyped["data"] = json!({});
+        let mut other = refused;
+        other["message"] = json!("Antigravity did not complete this benchmark turn");
+        for error in [withdrawn, untyped, other] {
+            assert_eq!(
+                terminal_outcome(&error, "gemini-invented"),
+                "infrastructure_failure"
+            );
+        }
+        let cap = json!({"code":-32603,"data":{"errorKind":"max_tokens_truncation"}});
+        assert_eq!(terminal_outcome(&cap, "gemini-invented"), "budget_reached");
+    }
 
     #[test]
     fn an_answer_past_the_providers_output_cap_is_a_scored_budget_failure() {

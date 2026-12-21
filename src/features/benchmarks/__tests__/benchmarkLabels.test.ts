@@ -168,6 +168,8 @@ describe("attentionLabel", () => {
       "attention.signInDuration": "shorter time limit",
       "attention.failed": `failed: ${options?.reason}`,
       "attention.continuing": `continuing: ${options?.reason}`,
+      "attention.executionContinuing": `other tests: ${options?.reason}`,
+      "attention.executionRetry": `retry: ${options?.reason}`,
       "attention.unknown": "unknown",
       "attention.rateLimited": "provider request rate limit",
       "attention.refused": `refused: ${options?.reason}`,
@@ -358,6 +360,61 @@ describe("attentionLabel", () => {
   });
 
   it.each([
+    [
+      "Antigravity produced multiple responses in one tool-free text turn",
+      "attention.multipleResponses",
+    ],
+    [
+      "Antigravity did not complete this benchmark turn",
+      "attention.incompleteResponse",
+    ],
+    [
+      "Antigravity returned an incomplete result",
+      "attention.incompleteResponse",
+    ],
+    ["Antigravity returned no final answer", "attention.missingResponse"],
+    ["Antigravity did not report valid token usage", "attention.invalidUsage"],
+    [
+      "Antigravity reported more than one model turn",
+      "attention.multipleTurns",
+    ],
+    [
+      "Antigravity could not finish a repository tool",
+      "attention.toolInterrupted",
+    ],
+    [
+      "The sandbox session reached its memory ceiling",
+      "attention.sandboxMemory",
+    ],
+    [
+      "The agent's bridge exited before this turn finished",
+      "attention.bridgeExited",
+    ],
+  ])("explains a known execution failure without exposing diagnostics: %s", (message, label) => {
+    const attention = {
+      outcome: "infrastructure_failure",
+      reason: JSON.stringify({
+        code: -32603,
+        data: { accountId: "private-account", dispatchStarted: false },
+        message,
+        nativeExecutionMs: 6200,
+      }),
+    };
+    expect(attentionLabel(t, { state: "running", attention })).toBe(
+      `other tests: ${label}`,
+    );
+    expect(attentionLabel(t, { state: "needs_attention", attention })).toBe(
+      `retry: ${label}`,
+    );
+    expect(
+      attentionLabel(t, {
+        state: "completed",
+        attention: { ...attention, reason: message },
+      }),
+    ).toBe(label);
+  });
+
+  it.each([
     "running",
     "needs_attention",
   ])("names accepted provider rate limits in a %s run without exposing payloads", (state) => {
@@ -402,6 +459,8 @@ describe("attentionLabel", () => {
     '{"message":"Request failed","data":{"accountId":"rate limit"}}',
     '{"message":"Request failed","nativeExecutionMs":429810}',
     '{"message":"HTTP 4290"}',
+    '{"message":"Antigravity did not complete this benchmark turn (private detail)"}',
+    '{"data":{"message":"Antigravity did not complete this benchmark turn"}}',
     '{"message":{"nested":"rate limit"}}',
     '{"message":"rate limit"',
   ])("keeps unknown diagnostics private without false rate limits: %s", (reason) => {

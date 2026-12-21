@@ -319,20 +319,21 @@ pub(crate) fn test_workload_admission(class: ResourceClass) {
     observe_workload_admission(class);
 }
 
-/// What the broker kept for a session job whose own memory ceiling killed a
-/// command the agent ran for the candidate (`bench-budget verdict ID`): the
-/// bridge dies with the session's leaf, so its run's receipt never reaches
-/// the host.
+/// A session's own memory ceiling killed its leaf, including the bridge.
+/// Only a confirmed candidate command can be scored against the model.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SessionVerdict {
-    /// The ceiling the candidate's command reached, e.g. `memory`.
-    pub(crate) candidate_limit: String,
-    /// The killed command's name, as the kernel knew it.
-    pub(crate) victim: Option<String>,
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub(crate) enum SessionVerdict {
+    Candidate {
+        candidate_limit: &'static str,
+        victim: String,
+    },
+    Sandbox {
+        sandbox_limit: &'static str,
+    },
 }
 
-/// The broker's candidate verdict for session job `id`, or none. A helper
+/// The broker's memory verdict for session job `id`, or none. A helper
 /// from an earlier build has no such command and fails the call.
 pub(crate) async fn session_verdict(id: &str) -> io::Result<Option<SessionVerdict>> {
     valid_id(id)?;
@@ -351,19 +352,35 @@ pub(crate) async fn session_verdict(id: &str) -> io::Result<Option<SessionVerdic
 
 pub(super) fn parse_session_verdict(id: &str, stdout: &[u8]) -> io::Result<Option<SessionVerdict>> {
     let value: serde_json::Value = serde_json::from_slice(stdout)?;
-    let Some(limit) = value["candidateLimit"].as_str() else {
+    if value.as_object().is_some_and(|object| object.is_empty()) {
         return Ok(None);
-    };
+    }
     if value["id"] != id {
         return Err(io::Error::other("Sandbox session verdict owner differs"));
     }
-    Ok(Some(SessionVerdict {
-        candidate_limit: limit.to_owned(),
-        // A process the candidate's agent started chose its own name.
-        victim: value["victim"]
-            .as_str()
-            .map(|name| name.chars().filter(|c| !c.is_control()).take(16).collect()),
-    }))
+    match (value.get("candidateLimit"), value.get("sandboxLimit")) {
+        (Some(limit), None) if limit == "memory" => {
+            // A process the candidate's agent started chose its own name.
+            let victim = value["victim"]
+                .as_str()
+                .map(|name| {
+                    name.chars()
+                        .filter(|c| !c.is_control())
+                        .take(16)
+                        .collect::<String>()
+                })
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| io::Error::other("Sandbox candidate verdict lacks a command"))?;
+            Ok(Some(SessionVerdict::Candidate {
+                candidate_limit: "memory",
+                victim,
+            }))
+        }
+        (None, Some(limit)) if limit == "memory" => Ok(Some(SessionVerdict::Sandbox {
+            sandbox_limit: "memory",
+        })),
+        _ => Err(io::Error::other("Invalid sandbox session verdict")),
+    }
 }
 
 /// The outcome receipt a leased run's supervisor printed last on stderr as

@@ -365,6 +365,206 @@ test("text profile rejects multiple agent_response steps or multiple turns", () 
   f.input.end();
 });
 
+function openedTurn(text) {
+  const f = fixture(
+    text
+      ? {
+          argv: [
+            "--profile",
+            "text",
+            "--model",
+            "test-google-model",
+            "--effort",
+            "high",
+          ],
+          expectedAgent: "flock-benchmark-text",
+          expectedSettings: {
+            useG1Credits: false,
+            toolPermission: "request-review",
+            disableSlashCommands: true,
+          },
+        }
+      : {},
+  );
+  f.init();
+  f.prompt();
+  return f;
+}
+
+const safety =
+  "agent executor error: generating and executing: A response attempt was blocked by content safety filters";
+const outputCap =
+  "agent executor error: generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit";
+const exhausted = "\nOutput retries exhausted after 4 attempts";
+const usage = {
+  input_tokens: 200,
+  output_tokens: 150,
+  total_tokens: 350,
+  cache_read_tokens: 300,
+  thinking_tokens: 50,
+};
+
+function retryEvents(f, count) {
+  for (let i = 0; i < count; i++) {
+    for (const [step_type, state, offset] of [
+      ["agent_response", "ERROR", 1],
+      ["error_message", "DONE", 2],
+    ]) {
+      f.emit({
+        event: "step_update",
+        step_update: {
+          conversation_id: "session",
+          step_index: i * 2 + offset,
+          step_type,
+          state,
+        },
+      });
+    }
+  }
+}
+
+test("discarded CLI generations are not answers and the terminal reason survives in both profiles", () => {
+  for (const text of [true, false]) {
+    for (const [detail, kind] of [
+      [safety, "antigravity_content_refusal"],
+      [`${safety}: SAFETY`, "antigravity_content_refusal"],
+      [outputCap, "max_tokens_truncation"],
+    ]) {
+      const f = openedTurn(text);
+      retryEvents(f, 5);
+      assert.equal(f.child.killed, false);
+      f.emit({
+        event: "result",
+        result: {
+          status: "ERROR",
+          conversation_id: "session",
+          num_turns: 1,
+          response: "",
+          error: detail + exhausted,
+          usage,
+          finished_reason: "error",
+        },
+      });
+      assert.equal(f.frames.at(-1).error.data.errorKind, kind);
+      const updates = f.frames
+        .filter((x) => x.method === "session/update")
+        .map((x) => x.params.update);
+      assert.deepEqual(updates, [
+        {
+          sessionUpdate: "message_usage",
+          usage: {
+            inputTokens: 200,
+            outputTokens: 150,
+            totalTokens: 350,
+            cachedReadTokens: 300,
+            thoughtTokens: 50,
+          },
+        },
+      ]);
+      f.input.end();
+    }
+  }
+});
+
+test("one verified final answer after a discarded step stays a single text turn", () => {
+  const f = openedTurn(true);
+  retryEvents(f, 1);
+  f.emit({
+    event: "step_update",
+    step_update: {
+      conversation_id: "session",
+      step_index: 3,
+      step_type: "agent_response",
+      state: "DONE",
+    },
+  });
+  f.emit({
+    event: "result",
+    result: {
+      status: "SUCCESS",
+      conversation_id: "session",
+      num_turns: 1,
+      response: "ok",
+      usage,
+    },
+  });
+  assert.equal(f.frames.at(-1).result.stopReason, "end_turn");
+  assert.equal(f.frames.at(-2).params.update.content.text, "ok");
+  f.input.end();
+});
+
+test("untrusted, incomplete and ambiguous results never create a content or budget verdict", () => {
+  for (const patch of [
+    { conversation_id: "other", error: "quota exceeded" },
+    { num_turns: 2 },
+    { num_turns: 2, status: "SUCCESS", response: "ok" },
+    { status: "SUCCESS", response: "" },
+    { status: "CANCELLED" },
+    { finished_reason: "cancelled" },
+    { response: "partial" },
+    { error: `unrelated /private/path ${safety}${exhausted}` },
+    { error: `${safety}: /private/path${exhausted}` },
+    { error: "internal error", usage: { ...usage, input_tokens: -1 } },
+  ]) {
+    const f = openedTurn(true);
+    f.emit({
+      event: "result",
+      result: {
+        status: "ERROR",
+        conversation_id: "session",
+        num_turns: 1,
+        response: "",
+        error: safety + exhausted,
+        finished_reason: "error",
+        usage,
+        ...patch,
+      },
+    });
+    const reply = f.frames.at(-1);
+    assert.equal(reply.error.code, -32603);
+    assert.equal(reply.error.data?.errorKind, undefined);
+    assert(!JSON.stringify(f.frames).includes("/private/path"));
+    if (patch.conversation_id || patch.usage || patch.num_turns)
+      assert(!f.frames.some((x) => x.method === "session/update"));
+    f.input.end();
+  }
+});
+
+test("an unfinished or completed answer cannot become a refusal", () => {
+  for (const final of ["ERROR", "DONE", "ACTIVE"]) {
+    const f = openedTurn(true);
+    const step = {
+      conversation_id: "session",
+      step_index: 1,
+      step_type: "agent_response",
+    };
+    f.emit({
+      event: "step_update",
+      step_update: { ...step, state: final === "ACTIVE" ? final : "DONE" },
+    });
+    if (final === "ERROR")
+      f.emit({
+        event: "step_update",
+        step_update: { ...step, state: "ERROR" },
+      });
+    f.emit({
+      event: "result",
+      result: {
+        status: "ERROR",
+        conversation_id: "session",
+        num_turns: 1,
+        response: "",
+        error: safety + exhausted,
+        usage,
+        finished_reason: "error",
+      },
+    });
+    assert.equal(f.frames.at(-1).error.code, -32603);
+    assert.equal(f.frames.at(-1).error.data?.errorKind, undefined);
+    f.input.end();
+  }
+});
+
 test("error classification distinguishes quota, rate limit, auth expiry and generic errors without leaking details", () => {
   const cases = [
     [

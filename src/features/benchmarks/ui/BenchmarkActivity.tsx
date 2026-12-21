@@ -284,7 +284,12 @@ export function BenchmarkActivity({
                   {run.attention ? (
                     <span
                       className="flex items-start gap-2 text-xs text-destructive"
-                      title={run.attention.reason}
+                      title={
+                        run.attention.outcome === "infrastructure_failure" ||
+                        run.attention.reason.includes("{")
+                          ? undefined
+                          : run.attention.reason
+                      }
                     >
                       <AlertTriangle
                         aria-hidden="true"

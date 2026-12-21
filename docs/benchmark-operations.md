@@ -411,18 +411,18 @@ naming the line that holds it, while it does not:
   kernel's and every WSL distro has its own pid namespace, so the victim is
   matched by its name, and the record's leaf by the tail of its path, since
   WSL 3 names it from the kernel's own cgroup root
-  (`/wsl-user/distro-N/distill-bench/session-ID`): when every process of that name in the last poll ran
-  below a shell under the agent CLI, or in a session Codex started for one
-  command (Codex runs each command as `bash -lc` in a session of its own,
-  and bash replaces itself with the line's last command, so no shell is left
-  above it), the broker keeps a verdict by the
-  session's job id (`bench-budget verdict ID`, for two days), and the attempt
-  the bridge's exit ended as an infrastructure failure settles
-  `budget_reached` instead, the verdict sealed in its evidence. The agent CLI
-  itself, its own children other than a shell (Codex keeps those in the
-  CLI's session), the confinement, a name the agent's own process shares, a
-  victim the last poll did not see, or no kernel record stay the
-  infrastructure's. The app logs `sandbox job session-ID = attempt ATTEMPT
+  (`/wsl-user/distro-N/distill-bench/session-ID`). Each process of that name
+  in the last poll must be a candidate command. The broker recognizes a
+  shell under the agent CLI and its descendants. Bash can replace itself with
+  its last command. Codex starts a separate session for each such command.
+  In repository runs Antigravity can start a Python process group in its own
+  session. The broker verifies the group leader, its direct parent and both
+  executables (`python3` and `agy`) while they are alive.
+  The broker keeps the verdict by job id (`bench-budget verdict ID`) for
+  two days. A confirmed command hitting its session's own memory ceiling
+  settles as `budget_reached` with the verdict sealed in the evidence.
+  If attribution is ambiguous or missing, the memory failure stays unscored.
+  The app logs `sandbox job session-ID = attempt ATTEMPT
   (PROFILE)` once per try, so a cgroup name maps to its attempt.
 - Windows and the guest. The controller preserves at least 2 GiB of Windows
   available memory, 2 GiB of commit headroom and 30 GiB free on the registered
@@ -943,7 +943,11 @@ API. Try again, ...") is first sent again in the same session, after two and
 then five seconds, and counts as a refusal only when the third answer is the
 same. An answer the provider's CLI cut off at its own
 output-token maximum is the model's own: it settles as a budget failure scored
-zero. OpenCode (Z.ai) gives no error for such a cut; a last request whose
+zero. Antigravity can discard a generation and retry inside a single turn.
+Flock counts at most one final text answer and keeps the CLI's aggregate
+usage when reported. Only an explicit terminal content filter or output
+limit in the matching turn establishes a refusal or budget failure.
+OpenCode (Z.ai) gives no error for such a cut; a last request whose
 output and reasoning reach its maximum is read as one (see [Z.ai](zai.md)).
 Kimi Code ends a turn whose model request failed with a plain `end_turn` and
 keeps the error to itself; a Kimi turn that completed no request (no usage, no

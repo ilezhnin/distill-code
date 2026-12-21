@@ -1985,7 +1985,31 @@ class BudgetTests(unittest.TestCase):
         receipt = json.loads((outcomes / (token + '.json')).read_text())
         self.assertEqual(receipt['token'], token)
         self.assertIn('memory ceiling', receipt['infrastructureError'])
+        self.assertEqual(budget.session_verdict('fictional-oom'), {})
         self.assertFalse(events.exists())
+
+    def test_only_the_sessions_own_oom_is_reported_and_cleanup_preserves_attribution(self):
+        identifier = 'fictional-repository'
+        self.reserve('repository', identifier)
+        (budget.STATE / 'outcomes').mkdir(exist_ok=True)
+        leaf = budget.ROOT / ('session-' + identifier)
+        (leaf / 'memory.events').write_text('oom 1\noom_kill 2\n')
+        local = leaf / 'memory.events.local'
+        local.write_text('oom 0\noom_kill 2\n')
+        budget.observe('session', identifier)
+        self.assertEqual(budget.session_verdict(identifier), {})
+        local.write_text('oom 1\noom_kill 2\n')
+        # The cleanup observer has no process snapshot.
+        budget.observe('session', identifier)
+        self.assertEqual(budget.session_verdict(identifier)['sandboxLimit'], 'memory')
+        self.assertNotIn('candidateLimit', budget.session_verdict(identifier))
+        # A supervisor may finish on either side of the cleanup call.
+        budget.record_session_verdict(identifier, 'python3')
+        budget.observe('session', identifier)
+        verdict = budget.session_verdict(identifier)
+        self.assertEqual(verdict['candidateLimit'], 'memory')
+        self.assertEqual(verdict['victim'], 'python3')
+        self.assertNotIn('sandboxLimit', verdict)
 
     def test_a_check_past_its_own_memory_ceiling_is_the_candidates(self):
         # The leaf's own memory.max: its local events count the oom.
@@ -2095,7 +2119,7 @@ class BudgetTests(unittest.TestCase):
                 703: (702, 'python3', 699), 704: (701, 'rg', 699), 705: (702, 'fictional (worker) x', 699),
                 706: (702, 'x,oom_memcg=/x', 699), 707: (702, 'node', 699), 708: (701, 'node', 699)}
         processes = snapshot(tree)
-        self.assertEqual(processes, tree)
+        self.assertEqual(processes, {pid: (*row, False) for pid, row in tree.items()})
         self.assertEqual(budget.leaf_processes('session-fictional-gone'), {})
         (leaf / 'memory.events').write_text('oom 1\noom_kill 3\n')
         (leaf / 'memory.events.local').write_text('oom 1\noom_kill 3\n')
@@ -2148,7 +2172,7 @@ class BudgetTests(unittest.TestCase):
                  803: (802, 'codex-code-mode', 799), 804: (802, 'python3', 804),
                  805: (804, 'fictional-fuzz', 804), 806: (802, 'node', 799)}
         processes = snapshot(codex)
-        self.assertEqual(processes, codex)
+        self.assertEqual(processes, {pid: (*row, False) for pid, row in codex.items()})
         self.assertEqual(killed('python3'), (budget.CANDIDATE_MEMORY, 'python3'))
         self.assertEqual(killed('fictional-fuzz'), (budget.CANDIDATE_MEMORY, 'fictional-fuzz'))
         for victim in ('codex', 'codex-code-mode', 'MainThread', 'node', 'unshare'):
@@ -2173,7 +2197,7 @@ class BudgetTests(unittest.TestCase):
         (budget.PROC / '900').mkdir()
         (budget.PROC / '900' / 'stat').write_bytes(b'900 (fictional\xff) S 802 900 900 0 -1 4194560\n')
         (leaf / 'cgroup.procs').write_text('900\n')
-        self.assertEqual(budget.leaf_processes('session-fictional-oom'), {900: (802, 'fictional\ufffd', 900)})
+        self.assertEqual(budget.leaf_processes('session-fictional-oom'), {900: (802, 'fictional\ufffd', 900, False)})
         # No kernel record or no snapshot: doubt never scores the candidate.
         budget.KMSG.write_text('6,1,1,-;fictional unrelated line\n')
         self.assertEqual(budget.memory_verdict('repository', 'fictional-oom', ['session-fictional-oom'], processes),
@@ -2187,6 +2211,53 @@ class BudgetTests(unittest.TestCase):
         # Pressure from above the leaf counts no oom of its own: ours.
         (leaf / 'memory.events.local').write_text('oom 0\noom_kill 3\n')
         self.assertEqual(killed('python3')[0], budget.MEMORY_CEILING)
+
+    def test_the_pinned_agy_python_group_leader_is_a_repository_command_only(self):
+        from unittest import mock
+        # agy 1.5.29 creates a process group, keeping the CLI's session.
+        # The shell may exec Python, leaving it directly below agy.
+        self.addCleanup(setattr, budget, 'PROC', budget.PROC)
+        budget.PROC = Path(self.temporary.name) / 'proc'
+        leaf = budget.ROOT / 'session-fictional-agy'
+        leaf.mkdir()
+        (leaf / 'memory.events').write_text('oom 1\noom_kill 1\n')
+        (leaf / 'memory.events.local').write_text('oom 1\noom_kill 1\n')
+        (leaf / 'cgroup.procs').write_text('43\n59\n')
+
+        def process(pid, comm, parent, group, session=0):
+            path = budget.PROC / str(pid)
+            path.mkdir(parents=True, exist_ok=True)
+            (path / 'stat').write_text(f'{pid} ({comm}) S {parent} {group} {session} 0 -1 4194560\n')
+
+        def verdict(kind='repository', victim='python3'):
+            processes = budget.leaf_processes(leaf.name, repository=kind == 'repository')
+            with mock.patch.object(budget, 'oom_victim', return_value=victim):
+                return budget.memory_verdict(kind, 'fictional-agy', [leaf.name], processes)
+
+        process(43, 'agy', 1, 0)
+        process(59, 'python3', 43, 59)
+        binaries = {budget.PROC / '43' / 'exe': '/opt/distill-tools/antigravity/agy',
+                    budget.PROC / '59' / 'exe': '/usr/bin/python3'}
+        with mock.patch.object(budget.os.path, 'samefile', side_effect=lambda path, exe: binaries[path] == exe):
+            self.assertEqual(verdict(), budget.CANDIDATE_MEMORY)
+            self.assertEqual(verdict('text'), budget.MEMORY_CEILING)
+            self.assertEqual(verdict(victim='agy'), budget.MEMORY_CEILING)
+            process(59, 'rg', 43, 59)
+            self.assertEqual(verdict(victim='rg'), budget.MEMORY_CEILING)
+            process(59, 'python3', 43, 0)
+            self.assertEqual(verdict(), budget.MEMORY_CEILING)
+            process(59, 'python3', 43, 59, session=59)
+            self.assertEqual(verdict(), budget.MEMORY_CEILING)
+            process(59, 'python3', 43, 59)
+            process(60, 'python3', 43, 0)
+            (leaf / 'cgroup.procs').write_text('43\n59\n60\n')
+            self.assertEqual(verdict(), budget.MEMORY_CEILING)
+            (leaf / 'cgroup.procs').write_text('43\n59\n')
+            for path in binaries:
+                with mock.patch.dict(binaries, {path: '/fictional/other'}):
+                    self.assertEqual(verdict(), budget.MEMORY_CEILING)
+        with mock.patch.object(budget.os.path, 'samefile', side_effect=FileNotFoundError):
+            self.assertEqual(verdict(), budget.MEMORY_CEILING)
 
     def test_only_bench_judges_own_limit_makes_a_paired_timeout_the_hosts(self):
         # A checker may exit 124 itself (a candidate hung under its own
@@ -2214,7 +2285,8 @@ class BudgetTests(unittest.TestCase):
         os.utime(directory / 'fictional-oom.json', (old, old))
         budget.record_session_verdict('fictional-next', None)
         self.assertFalse((directory / 'fictional-oom.json').exists())
-        self.assertEqual(budget.session_verdict('fictional-next')['victim'], None)
+        self.assertEqual(budget.session_verdict('fictional-next')['sandboxLimit'], 'memory')
+        self.assertNotIn('candidateLimit', budget.session_verdict('fictional-next'))
 
     def test_scratch_grows_online_from_the_windows_volume_and_never_below_its_floor(self):
         from unittest import mock

@@ -6,7 +6,7 @@ import { benchmarkApi } from "../api/benchmarks";
 import { benchmarkProgress } from "../lib/benchmarkActivity";
 import { configurationKey } from "../lib/benchmarkBoards";
 import { attentionLabel, modelDisplayName } from "../lib/benchmarkLabels";
-import { judgingFailureLabel } from "../lib/benchmarkRunIssues";
+import { executionIssue, judgingFailureLabel } from "../lib/benchmarkRunIssues";
 import { observeRunPace } from "../lib/benchmarkRunPace";
 import { projectBenchmarkUsageBatch } from "@/features/stats/lib/usageLedger";
 import { isDesktopRuntime } from "@/shared/api/flockStore";
@@ -317,36 +317,32 @@ function useBenchmarkRunNotifications(enabled: boolean) {
           });
         }
         if (!run.attention) continue;
+        const issue = executionIssue(run.attention);
         const stopped = ["needs_attention", "completed", "paused"].includes(
           run.state,
         );
         if (
-          before?.attention?.reason === run.attention.reason &&
+          before?.attention &&
           ["needs_attention", "completed", "paused"].includes(before.state) ===
             stopped
-        )
-          continue;
-        toast.error(
-          t(
-            stopped
-              ? "runIssues.stopped"
-              : run.attention.outcome === "pending_review"
-                ? "runIssues.notification"
-                : "runIssues.executionFailed",
-            {
-              model,
-            },
-          ),
-          {
-            id: `benchmark-attention-${run.id}`,
-            description:
-              run.attention.outcome === "pending_review"
-                ? judgingFailureLabel(t, run.attention.reason)
-                : attentionLabel(t, run),
-            duration: 12_000,
-            closeButton: true,
-          },
-        );
+        ) {
+          if (before.attention.reason === run.attention.reason) continue;
+          if (issue && issue === executionIssue(before.attention)) continue;
+        }
+        let title = "runIssues.executionFailed";
+        if (issue && run.state === "completed") title = "runIssues.incomplete";
+        else if (stopped) title = "runIssues.stopped";
+        else if (run.attention.outcome === "pending_review")
+          title = "runIssues.notification";
+        toast.error(t(title, { model }), {
+          id: `benchmark-attention-${run.id}`,
+          description:
+            run.attention.outcome === "pending_review"
+              ? judgingFailureLabel(t, run.attention.reason)
+              : attentionLabel(t, run),
+          duration: 12_000,
+          closeButton: true,
+        });
       }
     }
     previous.current = new Map(runs.data.map((run) => [run.id, run]));

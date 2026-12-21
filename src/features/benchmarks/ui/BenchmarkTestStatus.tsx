@@ -13,6 +13,7 @@ import {
   stateLabel,
   waitingLabel,
 } from "../lib/benchmarkLabels";
+import { executionIssue } from "../lib/benchmarkRunIssues";
 import {
   activityElapsed,
   compactElapsed,
@@ -295,7 +296,11 @@ export function testStatus(
       of: values.length,
       durationMs,
     };
-  return { kind: "unscored", outcome: attempts[0].outcome, durationMs };
+  return {
+    kind: "unscored",
+    outcome: executionIssue(attempts[0]) ?? attempts[0].outcome,
+    durationMs,
+  };
 }
 
 /** Now, ticking every second while `active`, for a running test's clock. */

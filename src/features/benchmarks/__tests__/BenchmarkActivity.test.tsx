@@ -168,6 +168,24 @@ it("distinguishes a failed attempt from the run continuing other tests", () => {
   ).not.toBeInTheDocument();
 });
 
+it("keeps bridge payloads out of both the activity row and its hover text", () => {
+  const reason = JSON.stringify({
+    message: "The agent's bridge exited before this turn finished",
+    data: { accountId: "private-account" },
+  });
+  show({ attention: { outcome: "infrastructure_failure", reason } });
+  expect(screen.getByText(/The model connection closed/)).toBeVisible();
+  expect(screen.queryByTitle(reason)).toBeNull();
+  expect(document.body.innerHTML).not.toContain("private-account");
+});
+
+it("keeps an unknown plain bridge diagnostic out of the row and hover text", () => {
+  const reason = "Internal execution error at /home/private-account/data";
+  show({ attention: { outcome: "infrastructure_failure", reason } });
+  expect(screen.getByText(/Infrastructure failure/i)).toBeVisible();
+  expect(document.body.innerHTML).not.toContain("private-account");
+});
+
 it("does not turn transient warning history into a persistent attention banner", () => {
   show({
     attention: null,

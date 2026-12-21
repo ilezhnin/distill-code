@@ -52,6 +52,64 @@ function classifyError(detail) {
   };
 }
 
+// The pinned CLI reports both stops as failed generations. Only its terminal
+// envelope distinguishes them. Never classify task text or a partial stream.
+function generationStop(result) {
+  if (
+    result.status !== "ERROR" ||
+    result.finished_reason !== "error" ||
+    result.response !== "" ||
+    typeof result.error !== "string"
+  )
+    return;
+  const detail = result.error.replace(
+    /\nOutput retries exhausted after \d+ attempts$/,
+    "",
+  );
+  if (
+    /^agent executor error: generating and executing: A response attempt was blocked by content safety filters(?:: SAFETY)?$/.test(
+      detail,
+    )
+  ) {
+    return {
+      message:
+        "Antigravity blocked the response through its content safety filters",
+      data: { errorKind: "antigravity_content_refusal" },
+    };
+  }
+  if (
+    detail ===
+    "agent executor error: generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit"
+  ) {
+    return {
+      message:
+        "Antigravity reached the combined reasoning and output token limit",
+      data: { errorKind: "max_tokens_truncation" },
+    };
+  }
+}
+
+function usageOf(u) {
+  if (
+    !u ||
+    ![
+      u.input_tokens,
+      u.output_tokens,
+      u.total_tokens,
+      u.cache_read_tokens ?? 0,
+      u.thinking_tokens ?? 0,
+    ].every((n) => Number.isSafeInteger(n) && n >= 0)
+  )
+    return;
+  return {
+    inputTokens: u.input_tokens,
+    outputTokens: u.output_tokens,
+    totalTokens: u.total_tokens,
+    cachedReadTokens: u.cache_read_tokens ?? 0,
+    thoughtTokens: u.thinking_tokens ?? 0,
+  };
+}
+
 // Both pipes are NDJSON. Bound even an unterminated line.
 function readLines(stream, consume, fail) {
   let pending = "";
@@ -113,7 +171,8 @@ export function serve({
     effort && !model.endsWith(`-${effort}`) ? `${model}-${effort}` : model;
   let child, session, opening, turn;
   const toolCalls = new Map();
-  const responseSteps = new Set();
+  let responseStep;
+  let discardedThrough = -1;
   const option = (id, category, value) => ({
     id,
     category,
@@ -202,15 +261,35 @@ export function serve({
           return;
         }
         if (step.step_type === "agent_response") {
-          if (!Number.isSafeInteger(step.step_index) || step.step_index < 0) {
+          const index = step.step_index;
+          if (
+            !Number.isSafeInteger(index) ||
+            index <= discardedThrough ||
+            !["ACTIVE", "DONE", "ERROR"].includes(step.state)
+          ) {
             stop("Antigravity reported an invalid text response event");
             return;
           }
-          responseSteps.add(step.step_index);
-          if (responseSteps.size > 1) {
+          if (responseStep && responseStep.index !== index) {
             stop(
               "Antigravity produced multiple responses in one tool-free text turn",
             );
+            return;
+          }
+          // agy can retry an ERROR within one turn. Never discard a completed
+          // answer, splice steps or forward any text before the final result.
+          if (step.state === "ERROR") {
+            if (responseStep?.done) {
+              stop("Antigravity reported an invalid text response event");
+              return;
+            }
+            responseStep = undefined;
+            discardedThrough = index;
+          } else {
+            responseStep = {
+              index,
+              done: responseStep?.done || step.state === "DONE",
+            };
           }
           return;
         }
@@ -289,32 +368,55 @@ export function serve({
     }
     if (event.event !== "result") return;
     const r = event.result;
+    const detail = typeof r?.error === "string" ? r.error : "";
+    if (r?.conversation_id && r.conversation_id !== session) {
+      stop("Antigravity returned a result for another conversation");
+      return;
+    }
     if (
-      r?.status !== "SUCCESS" ||
-      r.conversation_id !== session ||
-      typeof r.response !== "string" ||
-      !Number.isSafeInteger(r.num_turns) ||
-      r.num_turns < 1 ||
-      (isText &&
-        (r.num_turns !== 1 || toolCalls.size > 0 || responseSteps.size > 1)) ||
-      Array.from(toolCalls.values()).some((t) => t.status === "in_progress")
+      r?.conversation_id !== session ||
+      !Number.isSafeInteger(r?.num_turns) ||
+      r.num_turns < 1
     ) {
-      const detail = typeof r?.error === "string" ? r.error : "";
       const classified = classifyError(detail);
       stop(classified.message, classified.code, classified.data);
       return;
     }
-    const u = r.usage;
+    if (isText && r.num_turns !== 1) {
+      stop("Antigravity reported more than one model turn");
+      return;
+    }
+    const usage = usageOf(r.usage);
+    const unfinished = Array.from(toolCalls.values()).some(
+      (t) => t.status === "in_progress",
+    );
+    if (r.status !== "SUCCESS") {
+      if (usage) update({ sessionUpdate: "message_usage", usage });
+      const classified =
+        (!unfinished &&
+          !responseStep &&
+          r.num_turns === 1 &&
+          generationStop(r)) ||
+        classifyError(detail);
+      stop(classified.message, classified.code, classified.data);
+      return;
+    }
+    if (unfinished) {
+      stop("Antigravity could not finish a repository tool");
+      return;
+    }
     if (
-      !u ||
-      ![
-        u.input_tokens,
-        u.output_tokens,
-        u.total_tokens,
-        u.cache_read_tokens ?? 0,
-        u.thinking_tokens ?? 0,
-      ].every((n) => Number.isSafeInteger(n) && n >= 0)
+      typeof r.response !== "string" ||
+      (isText && discardedThrough >= 0 && !responseStep?.done)
     ) {
+      stop("Antigravity returned an incomplete result");
+      return;
+    }
+    if (isText && !r.response.trim()) {
+      stop("Antigravity returned no final answer");
+      return;
+    }
+    if (!usage) {
       stop("Antigravity did not report valid token usage");
       return;
     }
@@ -322,16 +424,7 @@ export function serve({
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: r.response },
     });
-    ok(turn, {
-      stopReason: "end_turn",
-      usage: {
-        inputTokens: u.input_tokens,
-        outputTokens: u.output_tokens,
-        totalTokens: u.total_tokens,
-        cachedReadTokens: u.cache_read_tokens ?? 0,
-        thoughtTokens: u.thinking_tokens ?? 0,
-      },
-    });
+    ok(turn, { stopReason: "end_turn", usage });
     turn = undefined;
   }
   function request({ id, method, params = {} }) {
@@ -422,7 +515,8 @@ export function serve({
       }
       turn = id;
       toolCalls.clear();
-      responseSteps.clear();
+      responseStep = undefined;
+      discardedThrough = -1;
       child.stdin.write(
         JSON.stringify({
           event: "user",

@@ -153,9 +153,9 @@ fn a_session_verdict_names_its_own_job_and_the_candidate_s_command() {
             br#"{"id": "attempt-invented", "candidateLimit": "memory", "victim": "python3", "at": 1.0}"#
         )
         .unwrap(),
-        Some(SessionVerdict {
-            candidate_limit: "memory".into(),
-            victim: Some("python3".into()),
+        Some(SessionVerdict::Candidate {
+            candidate_limit: "memory",
+            victim: "python3".into(),
         })
     );
     // No verdict, a name the kernel never had, another job's verdict.
@@ -166,13 +166,40 @@ fn a_session_verdict_names_its_own_job_and_the_candidate_s_command() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(named.victim.as_deref(), Some("ab"));
+    assert_eq!(
+        named,
+        SessionVerdict::Candidate {
+            candidate_limit: "memory",
+            victim: "ab".into(),
+        }
+    );
     assert!(parse_session_verdict(
         id,
         br#"{"id": "attempt-other", "candidateLimit": "memory", "victim": null}"#
     )
     .is_err());
     assert!(parse_session_verdict(id, b"not json").is_err());
+}
+
+#[test]
+fn a_sandbox_memory_verdict_is_separate_from_a_confirmed_candidate_limit() {
+    let id = "attempt-invented";
+    assert_eq!(
+        parse_session_verdict(id, br#"{"id":"attempt-invented","sandboxLimit":"memory"}"#).unwrap(),
+        Some(SessionVerdict::Sandbox {
+            sandbox_limit: "memory",
+        })
+    );
+    for invalid in [
+        r#"{"id":"attempt-other","sandboxLimit":"memory"}"#,
+        r#"{"id":"attempt-invented","sandboxLimit":"unknown"}"#,
+        r#"{"id":"attempt-invented","candidateLimit":"memory","victim":null}"#,
+        r#"{"id":"attempt-invented","candidateLimit":"memory","victim":"\n"}"#,
+        r#"{"id":"attempt-invented","candidateLimit":"unknown","victim":"python3"}"#,
+        r#"{"id":"attempt-invented","candidateLimit":"memory","sandboxLimit":"memory","victim":"python3"}"#,
+    ] {
+        assert!(parse_session_verdict(id, invalid.as_bytes()).is_err());
+    }
 }
 
 #[test]

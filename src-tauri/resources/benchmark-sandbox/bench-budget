@@ -1771,7 +1771,8 @@ CANDIDATE_MEMORY = 'candidate_limit: the job reached its own memory ceiling whil
 # runs for the candidate, in one leaf. Its own memory.max firing is the
 # candidate's only when the kernel's victim is such a command: a process
 # below a shell under the agent CLI, or in a session an agent CLI of
-# SESSION_LAUNCHERS started for one command, never the CLI itself or the
+# SESSION_LAUNCHERS started for one command, or the verified agy Python
+# group leader below, never the CLI itself or the
 # confinement that starts it (whose scripts' processes carry their names).
 # The kernel names its victim by the kernel's pid, and every WSL distro has
 # its own pid namespace, so the victim is matched by its name (comm).
@@ -1822,6 +1823,8 @@ def memory_verdict(kind, identifier, groups, processes=None, found=None):
         return None
     started = kind in ('check', 'pair') or (
         kind == 'browser' and (SCRATCH / 'checks' / identifier / 'candidate-started').is_file())
+    if own and found is not None:
+        found['own'] = True
     if kind in SESSION_KINDS and own and processes:
         victim = candidate_victim(groups[0], processes)
         started = victim is not None
@@ -1845,8 +1848,19 @@ def candidate_victim(name, processes):
     return victim if named and all(candidate_command(pid, processes) for pid in named) else None
 
 
-def leaf_processes(name):
-    """The processes of leaf `name` now, as {pid: (ppid, comm, session)};
+def agy_python_command(pid, parent):
+    """agy 1.5.29 starts run_command in a new process group, not a new
+    session. Bash can exec Python in place. Verify this observed pair
+    while both processes live; a comm alone or another helper is not proof."""
+    try:
+        return (os.path.samefile(PROC / str(parent) / 'exe', '/opt/distill-tools/antigravity/agy')
+                and os.path.samefile(PROC / str(pid) / 'exe', '/usr/bin/python3'))
+    except OSError:
+        return False
+
+
+def leaf_processes(name, repository=False):
+    """The processes of leaf `name` now, as {pid: (ppid, comm, session, agy_python)};
     empty when it cannot be read. Read by root through this distro's /proc,
     so pid, ppid and session share one namespace; the kernel's OOM records
     use another (see oom_victim)."""
@@ -1866,7 +1880,10 @@ def leaf_processes(name):
         opened, closed = text.find('('), text.rfind(')')
         fields = text[closed + 2:].split() if 0 <= opened < closed else []
         if len(fields) > 3 and fields[1].isdigit() and fields[3].isdigit():
-            processes[pid] = (int(fields[1]), text[opened + 1:closed], int(fields[3]))
+            parent, comm, session = int(fields[1]), text[opened + 1:closed], int(fields[3])
+            agy_python = (repository and comm == 'python3' and fields[2] == str(pid)
+                          and agy_python_command(pid, parent))
+            processes[pid] = (parent, comm, session, agy_python)
     return processes
 
 
@@ -1884,6 +1901,8 @@ def candidate_command(victim, processes):
     agent = max((index for index, name in enumerate(names) if name not in CONFINEMENT), default=None)
     if not agent:
         return False
+    if names[1] == 'agy' and processes[victim][3] and processes[victim][2] == processes[chain[1]][2]:
+        return True
     return any(name in SHELLS for name in names[:agent]) or any(
         names[index + 1] in SESSION_LAUNCHERS and processes[chain[index]][2] == chain[index]
         for index in range(agent))
@@ -1944,8 +1963,10 @@ def oom_victim(name):
 
 
 def record_session_verdict(identifier, victim):
-    """Keeps a session's candidate verdict by its job id, for the host to read
-    after the bridge died with the leaf; verdicts older than VERDICT_DAYS go."""
+    """Keep a leaf's own OOM by job id. Writers hold the broker lock:
+    bench-kill's observation must never replace the supervisor's attribution."""
+    if not victim and session_verdict(identifier).get('candidateLimit') == 'memory':
+        return
     directory = STATE / VERDICTS
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     for old in directory.glob('*.json'):
@@ -1954,13 +1975,13 @@ def record_session_verdict(identifier, victim):
                 old.unlink()
         except OSError:
             pass
+    verdict = {'candidateLimit': 'memory', 'victim': victim} if victim else {'sandboxLimit': 'memory'}
     replace_private(directory / (identifier + '.json'),
-                    json.dumps({'id': identifier, 'candidateLimit': 'memory', 'victim': victim,
-                                'at': round(time.time(), 1)}))
+                    json.dumps({'id': identifier, **verdict, 'at': round(time.time(), 1)}))
 
 
 def session_verdict(identifier):
-    """The candidate verdict kept for session job `identifier`, or {}."""
+    """The memory verdict kept for session job `identifier`, or {}."""
     ident(identifier)
     try:
         value = json.loads((STATE / VERDICTS / (identifier + '.json')).read_text())
@@ -1993,9 +2014,14 @@ def observe(mode, identifier):
                 # as a lone `probe`, the candidate's own ceiling was written
                 # down as the sandbox's, and the answer was never scored.
                 kind = 'pair' if row.get('kind') == 'pair' else mode
-                verdict = memory_verdict(kind, identifier, [name])
+                found = {}
+                verdict = memory_verdict(kind, identifier, [name], found=found)
                 if verdict is None:
                     continue
+                # bench-kill may remove the leaf before its supervisor can
+                # read the counters. No live process snapshot here.
+                if mode == 'session' and found.get('own'):
+                    record_session_verdict(identifier, None)
                 token = path.name[6:-5]
                 replace_private(STATE / 'outcomes' / (token + '.json'), json.dumps(memory_receipt(token, verdict)))
 
@@ -2171,14 +2197,15 @@ def run(kind, identifier, command):
             # Who is who in a session's leaf, kept from the last poll: once
             # the kernel kills the leaf whole, nothing is left to read.
             if kind in SESSION_KINDS:
-                processes = leaf_processes(groups[0]) or processes
+                processes = leaf_processes(groups[0], repository=kind == 'repository') or processes
             try:
                 code = child.wait(timeout=min(1, remaining))
                 scratch_runtime_floor()
                 found = {}
                 verdict = memory_verdict(kind, identifier, groups, processes, found)
-                if verdict == CANDIDATE_MEMORY and kind in SESSION_KINDS:
-                    record_session_verdict(identifier, found.get('victim'))
+                if kind in SESSION_KINDS and found.get('own'):
+                    with locked():
+                        record_session_verdict(identifier, found.get('victim'))
                 if verdict:
                     raise RuntimeError(verdict)
                 timed_out = kind == 'pair' and pair_timeout_marker(identifier).is_file()

@@ -195,6 +195,38 @@ it("does not add a measured test while the older board is still loading", async 
   expect(measured.getByRole("checkbox")).not.toBeChecked();
 });
 
+it("groups unresolved execution failures by cause and explains the cost of retrying", async () => {
+  const stopped = stoppedRun("completed", [
+    { versionId: "version-1", outcome: "infrastructure_failure", score: null },
+    { versionId: "version-3", outcome: "infrastructure_failure", score: null },
+  ]);
+  for (const entry of stopped.run.attempts) {
+    entry.reason = JSON.stringify({
+      message:
+        entry.versionId === "version-1"
+          ? "Antigravity produced multiple responses in one tool-free text turn"
+          : "The agent's bridge exited before this turn finished",
+      data: { accountId: "private-account" },
+      nativeExecutionMs: 7000 + entry.repetition,
+    });
+  }
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
+  show({ runId: "run-2" });
+  expect(await screen.findByText(/Start run retries/)).toBeVisible();
+  expect(screen.getByText(/Flock saw multiple responses/)).toHaveTextContent(
+    "(3)",
+  );
+  expect(screen.getByText(/The model connection closed/)).toHaveTextContent(
+    "(3)",
+  );
+  expect(screen.getByText("Multiple responses")).toBeVisible();
+  expect(screen.getByText("Connection closed")).toBeVisible();
+  expect(screen.getByText("Needs attention")).toBeVisible();
+  expect(screen.queryByText("Completed")).not.toBeInTheDocument();
+  expect(document.body.innerHTML).not.toContain("private-account");
+});
+
 it("keeps Stop available but blocks Resume after a saved score read failed", async () => {
   vi.mocked(benchmarkApi.getRun).mockResolvedValue(liveRun("paused"));
   vi.mocked(benchmarkApi.listAttempts).mockRejectedValue(

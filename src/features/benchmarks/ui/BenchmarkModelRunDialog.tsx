@@ -47,6 +47,7 @@ import { authoredByCandidate } from "../lib/benchmarkEligibility";
 import { currentVersions, isRankedSplit } from "../lib/benchmarkReleases";
 import { modelKey } from "../lib/benchmarkModels";
 import {
+  executionIssue,
   judgingFailureLabel,
   runJudgingIssues,
 } from "../lib/benchmarkRunIssues";
@@ -446,6 +447,16 @@ export function BenchmarkModelRunDialog({
     () => runJudgingIssues(mine, scores),
     [mine, scores],
   );
+  const executionIssues = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const attempt of mine) {
+      if (attempt.phase !== "terminal" || scores.get(attempt.id) != null)
+        continue;
+      const issue = executionIssue(attempt);
+      if (issue) counts.set(issue, (counts.get(issue) ?? 0) + 1);
+    }
+    return [...counts];
+  }, [mine, scores]);
   const unscored = judgingIssues.reduce(
     (total, issue) => total + issue.count,
     0,
@@ -1115,6 +1126,31 @@ export function BenchmarkModelRunDialog({
               }
             />
           </dl>
+          {following && executionIssues.length > 0 ? (
+            <Alert variant="warning">
+              <TriangleAlert aria-hidden />
+              <AlertTitle>{t("runIssues.missingAnswers")}</AlertTitle>
+              <AlertDescription>
+                <ul className="space-y-1">
+                  {executionIssues.map(([issue, count]) => (
+                    <li key={issue}>
+                      {t(`attention.${issue}`)}{" "}
+                      <span className="tabular-nums">({count})</span>
+                    </li>
+                  ))}
+                </ul>
+                {finishing &&
+                run.data?.request.executionLimits?.retryPolicy !== "none" &&
+                run.data?.request.workflowPolicy == null ? (
+                  <p>
+                    {t("runIssues.retryExecution", {
+                      action: t("modelRun.finish"),
+                    })}
+                  </p>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {judgingIssues.length > 0 ? (
             <Alert
               variant={
@@ -1212,7 +1248,8 @@ export function BenchmarkModelRunDialog({
             {runState ? (
               <StateBadge
                 state={
-                  judgingIssues.length > 0 && runState === "completed"
+                  runState === "completed" &&
+                  (judgingIssues.length > 0 || executionIssues.length > 0)
                     ? "needs_attention"
                     : runState
                 }
