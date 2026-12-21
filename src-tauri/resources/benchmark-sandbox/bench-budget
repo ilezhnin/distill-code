@@ -1854,8 +1854,8 @@ def candidate_victim(name, processes, found=None):
 
 
 def agy_python_command(pid, parent):
-    """agy 1.5.29 starts run_command in a new process group, not a new
-    session. Bash can exec Python in place. Verify this observed pair
+    """agy 1.5.29 starts run_command in a new process group. Bash can
+    exec Python in place. Verify this observed pair
     while both processes live; a comm alone or another helper is not proof."""
     try:
         return (os.path.samefile(PROC / str(parent) / 'exe', '/opt/distill-tools/antigravity/agy')
@@ -1927,7 +1927,10 @@ def candidate_command(victim, processes):
     agent = max((index for index, name in enumerate(names) if name not in CONFINEMENT), default=None)
     if not agent:
         return False
-    if names[1] == 'agy' and processes[victim][3] and processes[victim][2] == processes[chain[1]][2]:
+    # The verified Python group leader either shares agy's session or
+    # leads its own. An unrelated session is not evidence of a command.
+    if (names[1] == 'agy' and processes[victim][3]
+            and processes[victim][2] in (processes[chain[1]][2], victim)):
         return True
     return any(name in SHELLS for name in names[:agent]) or any(
         names[index + 1] in SESSION_LAUNCHERS and processes[chain[index]][2] == chain[index]

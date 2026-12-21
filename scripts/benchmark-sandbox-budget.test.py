@@ -2214,8 +2214,8 @@ class BudgetTests(unittest.TestCase):
 
     def test_the_pinned_agy_python_group_leader_is_a_repository_command_only(self):
         from unittest import mock
-        # agy 1.5.29 creates a process group, keeping the CLI's session.
-        # The shell may exec Python, leaving it directly below agy.
+        # The shell may exec Python directly below agy. Its group leader
+        # can share the CLI's session or lead a separate session.
         self.addCleanup(setattr, budget, 'PROC', budget.PROC)
         budget.PROC = Path(self.temporary.name) / 'proc'
         leaf = budget.ROOT / 'session-fictional-agy'
@@ -2224,7 +2224,7 @@ class BudgetTests(unittest.TestCase):
         (leaf / 'memory.events.local').write_text('oom 1\noom_kill 1\n')
         (leaf / 'cgroup.procs').write_text('43\n59\n')
 
-        def process(pid, comm, parent, group, session=0):
+        def process(pid, comm, parent, group, session=41):
             path = budget.PROC / str(pid)
             path.mkdir(parents=True, exist_ok=True)
             (path / 'stat').write_text(f'{pid} ({comm}) S {parent} {group} {session} 0 -1 4194560\n')
@@ -2234,28 +2234,33 @@ class BudgetTests(unittest.TestCase):
             with mock.patch.object(budget, 'oom_victim', return_value=victim):
                 return budget.memory_verdict(kind, 'fictional-agy', [leaf.name], processes)
 
-        process(43, 'agy', 1, 0)
-        process(59, 'python3', 43, 59)
+        process(43, 'agy', 1, 41)
         binaries = {budget.PROC / '43' / 'exe': '/opt/distill-tools/antigravity/agy',
                     budget.PROC / '59' / 'exe': '/usr/bin/python3'}
         with mock.patch.object(budget.os.path, 'samefile', side_effect=lambda path, exe: binaries[path] == exe):
-            self.assertEqual(verdict(), budget.CANDIDATE_MEMORY)
-            self.assertEqual(verdict('text'), budget.MEMORY_CEILING)
-            self.assertEqual(verdict(victim='agy'), budget.MEMORY_CEILING)
-            process(59, 'rg', 43, 59)
-            self.assertEqual(verdict(victim='rg'), budget.MEMORY_CEILING)
-            process(59, 'python3', 43, 0)
-            self.assertEqual(verdict(), budget.MEMORY_CEILING)
-            process(59, 'python3', 43, 59, session=59)
-            self.assertEqual(verdict(), budget.MEMORY_CEILING)
-            process(59, 'python3', 43, 59)
-            process(60, 'python3', 43, 0)
-            (leaf / 'cgroup.procs').write_text('43\n59\n60\n')
-            self.assertEqual(verdict(), budget.MEMORY_CEILING)
-            (leaf / 'cgroup.procs').write_text('43\n59\n')
-            for path in binaries:
-                with mock.patch.dict(binaries, {path: '/fictional/other'}):
+            for sid in (41, 59):
+                with self.subTest(session=sid):
+                    process(59, 'python3', 43, 59, session=sid)
+                    self.assertEqual(verdict(), budget.CANDIDATE_MEMORY)
+                    self.assertEqual(verdict('text'), budget.MEMORY_CEILING)
+                    self.assertEqual(verdict(victim='agy'), budget.MEMORY_CEILING)
+                    for path in binaries:
+                        with mock.patch.dict(binaries, {path: '/fictional/other'}):
+                            self.assertEqual(verdict(), budget.MEMORY_CEILING)
+                    process(43, 'other', 1, 41)
                     self.assertEqual(verdict(), budget.MEMORY_CEILING)
+                    process(43, 'agy', 1, 41)
+                    process(60, 'python3', 43, 41)
+                    (leaf / 'cgroup.procs').write_text('43\n59\n60\n')
+                    self.assertEqual(verdict(), budget.MEMORY_CEILING)
+                    (leaf / 'cgroup.procs').write_text('43\n59\n')
+                    process(59, 'rg', 43, 59, session=sid)
+                    self.assertEqual(verdict(victim='rg'), budget.MEMORY_CEILING)
+                    process(59, 'python3', 43, 41, session=sid)
+                    self.assertEqual(verdict(), budget.MEMORY_CEILING)
+            process(59, 'python3', 43, 59, session=58)
+            self.assertEqual(verdict(), budget.MEMORY_CEILING)
+        process(59, 'python3', 43, 59, session=59)
         with mock.patch.object(budget.os.path, 'samefile', side_effect=FileNotFoundError):
             self.assertEqual(verdict(), budget.MEMORY_CEILING)
 

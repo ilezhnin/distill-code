@@ -415,8 +415,9 @@ naming the line that holds it, while it does not:
   in the last poll must be a candidate command. The broker recognizes a
   shell under the agent CLI and its descendants. Bash can replace itself with
   its last command. Codex starts a separate session for each such command.
-  In repository runs Antigravity can start a Python process group in its own
-  session. The broker verifies the group leader, its direct parent and both
+  In repository runs Antigravity can start a Python process group in the
+  CLI's session or let Python lead a new session. The broker verifies the
+  group leader, its session, its direct parent and both
   executables (`python3` and `agy`) while they are alive. It samples these
   repository sessions every 100 ms inside the one-second accounting interval
   and discards snapshots taken during a group kill. An unverified memory
