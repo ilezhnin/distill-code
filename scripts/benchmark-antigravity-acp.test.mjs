@@ -404,7 +404,7 @@ const usage = {
   thinking_tokens: 50,
 };
 
-function retryEvents(f, count) {
+function retryEvents(f, count, start = 0) {
   for (let i = 0; i < count; i++) {
     for (const [step_type, state, offset] of [
       ["agent_response", "ERROR", 1],
@@ -414,7 +414,7 @@ function retryEvents(f, count) {
         event: "step_update",
         step_update: {
           conversation_id: "session",
-          step_index: i * 2 + offset,
+          step_index: start + i * 2 + offset,
           step_type,
           state,
         },
@@ -423,29 +423,51 @@ function retryEvents(f, count) {
   }
 }
 
+function failedGeneration(f, error, patch = {}) {
+  f.emit({
+    event: "result",
+    result: {
+      status: "ERROR",
+      conversation_id: "session",
+      num_turns: 1,
+      response: "",
+      error,
+      usage,
+      finished_reason: "error",
+      ...patch,
+    },
+  });
+  return f.frames.at(-1).error;
+}
+
 test("discarded CLI generations are not answers and the terminal reason survives in both profiles", () => {
   for (const text of [true, false]) {
     for (const [detail, kind] of [
       [safety, "antigravity_content_refusal"],
       [`${safety}: SAFETY`, "antigravity_content_refusal"],
+      [`${safety}: PROHIBITED_CONTENT`, "antigravity_content_refusal"],
+      [`${safety}: Synthetic filter message`, "antigravity_content_refusal"],
       [outputCap, "max_tokens_truncation"],
+      [`${outputCap}: Fixture detail /private/path`, "max_tokens_truncation"],
     ]) {
       const f = openedTurn(text);
-      retryEvents(f, 5);
-      assert.equal(f.child.killed, false);
       f.emit({
-        event: "result",
-        result: {
-          status: "ERROR",
+        event: "step_update",
+        step_update: {
           conversation_id: "session",
-          num_turns: 1,
-          response: "",
-          error: detail + exhausted,
-          usage,
-          finished_reason: "error",
+          step_index: 0,
+          step_type: "user_input",
+          state: "DONE",
         },
       });
-      assert.equal(f.frames.at(-1).error.data.errorKind, kind);
+      retryEvents(f, 5);
+      assert.equal(f.child.killed, false);
+      const error = failedGeneration(f, detail + exhausted);
+      assert.equal(error.data.errorKind, kind);
+      assert.doesNotMatch(
+        JSON.stringify(f.frames),
+        /Synthetic filter message|Fixture detail|private\/path|PROHIBITED_CONTENT/,
+      );
       const updates = f.frames
         .filter((x) => x.method === "session/update")
         .map((x) => x.params.update);
@@ -463,6 +485,130 @@ test("discarded CLI generations are not answers and the terminal reason survives
       ]);
       f.input.end();
     }
+  }
+});
+
+test("only retries following a completed repository tool count toward exhaustion", () => {
+  for (const retries of [4, 5]) {
+    const f = openedTurn(false);
+    for (const [step_index, step_type, state] of [
+      [1, "agent_response", "DONE"],
+      [2, "tool", "ACTIVE"],
+      [2, "tool", "DONE"],
+    ]) {
+      f.emit({
+        event: "step_update",
+        step_update: {
+          conversation_id: "session",
+          step_index,
+          step_type,
+          state,
+          tool_name: step_type === "tool" ? "run_command" : undefined,
+        },
+      });
+    }
+    retryEvents(f, retries, 2);
+    const error = failedGeneration(f, `${safety}: detail${exhausted}`);
+    assert.equal(
+      error.data?.errorKind,
+      retries === 5 ? "antigravity_content_refusal" : undefined,
+    );
+    f.input.end();
+  }
+});
+
+test("failed and overlapping repository calls can precede a verified stop", () => {
+  for (const calls of [
+    [[1, "ERROR", "unavailable"]],
+    [
+      [1, "ACTIVE"],
+      [1, "ERROR"],
+    ],
+    [
+      [1, "ACTIVE"],
+      [2, "ACTIVE"],
+      [2, "DONE"],
+      [1, "DONE"],
+    ],
+  ]) {
+    for (const detail of [safety, `${safety}: detail`]) {
+      const f = openedTurn(false);
+      for (const [step_index, state, tool_name = "run_command"] of calls) {
+        f.emit({
+          event: "step_update",
+          step_update: {
+            conversation_id: "session",
+            step_index,
+            step_type: "tool",
+            state,
+            tool_name,
+          },
+        });
+      }
+      retryEvents(f, 5, Math.max(...calls.map(([id]) => id)));
+      const error = failedGeneration(f, detail + exhausted);
+      assert.equal(error.data?.errorKind, "antigravity_content_refusal");
+      f.input.end();
+    }
+  }
+});
+
+test("bare CLI stops need no provider detail or retry evidence", () => {
+  for (const [reason, kind] of [
+    [safety, "antigravity_content_refusal"],
+    [`${safety}: SAFETY`, "antigravity_content_refusal"],
+    [outputCap, "max_tokens_truncation"],
+  ]) {
+    const f = openedTurn(true);
+    assert.equal(failedGeneration(f, reason).data.errorKind, kind);
+    f.input.end();
+  }
+});
+
+test("provider details require an exact CLI reason and matching retry count", () => {
+  for (const text of [true, false]) {
+    for (const [count, detail, patch] of [
+      [0, `${safety}: detail${exhausted}`],
+      [4, `${outputCap}: detail${exhausted}`],
+      [6, `${safety}: detail${exhausted}`],
+      [5, `${safety}: detail`],
+      [5, `${safety}:   ${exhausted}`],
+      [5, `${safety}: detail\nextra line${exhausted}`],
+      [5, `${safety} extra: detail${exhausted}`],
+      [5, `other ${safety}: detail${exhausted}`],
+      [5, `${safety}: detail${exhausted}`, { conversation_id: "other" }],
+      [5, `${safety}: detail${exhausted}`, { response: "partial" }],
+    ]) {
+      const f = openedTurn(text);
+      retryEvents(f, count);
+      const error = failedGeneration(f, detail, patch);
+      assert.equal(error.code, -32603);
+      assert.equal(error.data?.errorKind, undefined);
+      f.input.end();
+    }
+  }
+});
+
+test("interrupted retry sequences cannot attest a repository stop", () => {
+  for (const extra of [
+    { step_type: "agent_response", state: "ACTIVE" },
+    { step_type: "agent_response", state: "DONE" },
+    { step_type: "agent_response", state: "ERROR", step_index: 9 },
+    { step_type: "agent_response", state: "ERROR", step_index: 13 },
+    { step_type: "error_message", state: "DONE", conversation_id: "other" },
+    { step_type: "tool", state: "DONE", tool_name: "read_file" },
+    { step_type: "tool", state: "ACTIVE", tool_name: "read_file" },
+  ]) {
+    const f = openedTurn(false);
+    retryEvents(f, 5);
+    f.emit({
+      event: "step_update",
+      step_update: { conversation_id: "session", step_index: 11, ...extra },
+    });
+    const error = failedGeneration(f, `${safety}: detail${exhausted}`);
+    assert.equal(error.code, -32603);
+    assert.equal(error.data?.errorKind, undefined);
+    f.input.end();
   }
 });
 

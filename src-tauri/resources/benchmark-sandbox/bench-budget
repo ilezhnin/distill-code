@@ -1825,15 +1825,15 @@ def memory_verdict(kind, identifier, groups, processes=None, found=None):
         kind == 'browser' and (SCRATCH / 'checks' / identifier / 'candidate-started').is_file())
     if own and found is not None:
         found['own'] = True
-    if kind in SESSION_KINDS and own and processes:
-        victim = candidate_victim(groups[0], processes)
+    if kind in SESSION_KINDS and own and processes is not None:
+        victim = candidate_victim(groups[0], processes, found)
         started = victim is not None
         if found is not None:
             found['victim'] = victim
     return CANDIDATE_MEMORY if own and started else MEMORY_CEILING
 
 
-def candidate_victim(name, processes):
+def candidate_victim(name, processes, found=None):
     """The name of the task the kernel's OOM killer chose last for leaf
     `name`, when it is a command the agent ran for the candidate: some
     process of that name is in the last snapshot `processes`, and every one
@@ -1842,10 +1842,15 @@ def candidate_victim(name, processes):
     or the confinement, so a name the candidate shares with the agent never
     scores it 0."""
     victim = oom_victim(name)
-    if victim is None:
-        return None
     named = [pid for pid, process in processes.items() if process[1] == victim]
-    return victim if named and all(candidate_command(pid, processes) for pid in named) else None
+    if named and all(candidate_command(pid, processes) for pid in named):
+        return victim
+    if found is not None:
+        # Keep only the failed check, never unverified process names or arguments.
+        found['unverified'] = ('kernel_record_missing' if victim is None else
+                               'snapshot_missing' if not processes else
+                               'victim_not_sampled' if not named else 'command_not_verified')
+    return None
 
 
 def agy_python_command(pid, parent):
@@ -1885,6 +1890,27 @@ def leaf_processes(name, repository=False):
                           and agy_python_command(pid, parent))
             processes[pid] = (parent, comm, session, agy_python)
     return processes
+
+
+def wait_for_agy(child, name, processes, timeout):
+    """Watch short repository commands inside the normal one-second accounting tick.
+    Once the kernel starts killing the group, /proc can show only the supervisor
+    or a dying interpreter whose executable is already gone. Keep the last live
+    snapshot intact. Never merge identities from different polls."""
+    until = time.monotonic() + timeout
+    while True:
+        current = leaf_processes(name, repository=True)
+        if event_counts(ROOT / name / 'memory.events').get('oom_kill'):
+            return child.wait(timeout=max(0, until - time.monotonic()))
+        processes.clear()
+        processes.update(current)
+        remaining = until - time.monotonic()
+        if remaining <= 0.1:
+            return child.wait(timeout=max(0, remaining))
+        try:
+            return child.wait(timeout=0.1)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def candidate_command(victim, processes):
@@ -1962,10 +1988,12 @@ def oom_victim(name):
     return victim
 
 
-def record_session_verdict(identifier, victim):
+def record_session_verdict(identifier, victim, unverified=None):
     """Keep a leaf's own OOM by job id. Writers hold the broker lock:
     bench-kill's observation must never replace the supervisor's attribution."""
-    if not victim and session_verdict(identifier).get('candidateLimit') == 'memory':
+    previous = session_verdict(identifier)
+    if not victim and (previous.get('candidateLimit') == 'memory' or
+                       (not unverified and previous.get('unverified'))):
         return
     directory = STATE / VERDICTS
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1976,6 +2004,8 @@ def record_session_verdict(identifier, victim):
         except OSError:
             pass
     verdict = {'candidateLimit': 'memory', 'victim': victim} if victim else {'sandboxLimit': 'memory'}
+    if not victim:
+        verdict['unverified'] = unverified or 'observer_only'
     replace_private(directory / (identifier + '.json'),
                     json.dumps({'id': identifier, **verdict, 'at': round(time.time(), 1)}))
 
@@ -2189,6 +2219,7 @@ def run(kind, identifier, command):
             disconnect.register(0, select.POLLHUP | select.POLLERR)
             disconnect.register(1, select.POLLHUP | select.POLLERR)
         processes = {}
+        agy_repository = kind == 'repository' and '/tmp/benchmark-antigravity-acp.mjs' in command
         while True:
             scratch_runtime_floor()
             remaining = deadline - time.time()
@@ -2196,16 +2227,19 @@ def run(kind, identifier, command):
                 raise TimeoutError('benchmark owned execution deadline expired')
             # Who is who in a session's leaf, kept from the last poll: once
             # the kernel kills the leaf whole, nothing is left to read.
-            if kind in SESSION_KINDS:
+            if kind in SESSION_KINDS and not agy_repository:
                 processes = leaf_processes(groups[0], repository=kind == 'repository') or processes
             try:
-                code = child.wait(timeout=min(1, remaining))
+                if agy_repository:
+                    code = wait_for_agy(child, groups[0], processes, min(1, remaining))
+                else:
+                    code = child.wait(timeout=min(1, remaining))
                 scratch_runtime_floor()
                 found = {}
                 verdict = memory_verdict(kind, identifier, groups, processes, found)
                 if kind in SESSION_KINDS and found.get('own'):
                     with locked():
-                        record_session_verdict(identifier, found.get('victim'))
+                        record_session_verdict(identifier, found.get('victim'), found.get('unverified'))
                 if verdict:
                     raise RuntimeError(verdict)
                 timed_out = kind == 'pair' and pair_timeout_marker(identifier).is_file()

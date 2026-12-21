@@ -406,7 +406,7 @@ naming the line that holds it, while it does not:
   (`bench-budget observe`), read as the pair's. A session's leaf holds the
   agent CLI and the
   commands it runs, and the group kill takes the bridge with it: the broker
-  keeps the leaf's processes from its last one-second poll and reads the
+  keeps the leaf's processes from its last live poll and reads the
   kernel's OOM record (`/dev/kmsg`) for the victim. The record's pid is the
   kernel's and every WSL distro has its own pid namespace, so the victim is
   matched by its name, and the record's leaf by the tail of its path, since
@@ -417,7 +417,10 @@ naming the line that holds it, while it does not:
   its last command. Codex starts a separate session for each such command.
   In repository runs Antigravity can start a Python process group in its own
   session. The broker verifies the group leader, its direct parent and both
-  executables (`python3` and `agy`) while they are alive.
+  executables (`python3` and `agy`) while they are alive. It samples these
+  repository sessions every 100 ms inside the one-second accounting interval
+  and discards snapshots taken during a group kill. An unverified memory
+  verdict records which check failed without storing command arguments.
   The broker keeps the verdict by job id (`bench-budget verdict ID`) for
   two days. A confirmed command hitting its session's own memory ceiling
   settles as `budget_reached` with the verdict sealed in the evidence.
@@ -947,6 +950,9 @@ zero. Antigravity can discard a generation and retry inside a single turn.
 Flock counts at most one final text answer and keeps the CLI's aggregate
 usage when reported. Only an explicit terminal content filter or output
 limit in the matching turn establishes a refusal or budget failure.
+When the CLI appends a provider explanation to the reason, the consecutive
+discarded generations must match its terminal retry count. The bridge
+discards the explanation.
 OpenCode (Z.ai) gives no error for such a cut; a last request whose
 output and reasoning reach its maximum is read as one (see [Z.ai](zai.md)).
 Kimi Code ends a turn whose model request failed with a plain `end_turn` and

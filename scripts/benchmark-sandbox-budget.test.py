@@ -2259,6 +2259,62 @@ class BudgetTests(unittest.TestCase):
         with mock.patch.object(budget.os.path, 'samefile', side_effect=FileNotFoundError):
             self.assertEqual(verdict(), budget.MEMORY_CEILING)
 
+    def test_agy_poll_keeps_the_last_live_tree_across_a_group_kill(self):
+        from unittest import mock
+        name = 'session-fictional-burst'
+        agent = {10: (1, 'agy', 1, False)}
+        command = {**agent, 11: (10, 'python3', 1, True)}
+        dying = {**agent, 11: (10, 'python3', 1, False)}
+        child = mock.Mock()
+        timeout = subprocess.TimeoutExpired('fixture', 0.1)
+        child.wait.side_effect = [timeout, timeout, -9]
+        processes = {}
+        with mock.patch.object(budget, 'leaf_processes', side_effect=[agent, command, dying]), \
+             mock.patch.object(budget, 'event_counts', side_effect=[{}, {}, {'oom_kill': 1}]), \
+             mock.patch.object(time, 'monotonic', side_effect=[0, 0, 0.1, 0.2]):
+            self.assertEqual(budget.wait_for_agy(child, name, processes, 1), -9)
+        self.assertEqual(processes, command)
+        self.assertEqual(child.wait.call_args_list,
+                         [mock.call(timeout=0.1), mock.call(timeout=0.1), mock.call(timeout=0.8)])
+        with mock.patch.object(budget, 'oom_victim', return_value='python3'):
+            self.assertEqual(budget.candidate_victim(name, processes), 'python3')
+
+    def test_agy_poll_never_combines_obsolete_processes_or_extends_the_deadline(self):
+        from unittest import mock
+        processes = {10: (1, 'agy', 1, False), 11: (10, 'python3', 1, True)}
+        child = mock.Mock()
+        child.wait.side_effect = subprocess.TimeoutExpired('fixture', 0.05)
+        with mock.patch.object(budget, 'leaf_processes', return_value={10: (1, 'agy', 1, False)}), \
+             mock.patch.object(budget, 'event_counts', return_value={'oom_kill': 0}), \
+             mock.patch.object(time, 'monotonic', return_value=0):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                budget.wait_for_agy(child, 'session-fictional-normal', processes, 0.05)
+        child.wait.assert_called_once_with(timeout=0.05)
+        self.assertNotIn(11, processes)
+
+    def test_unattributed_oom_keeps_a_reason_without_untrusted_data(self):
+        from unittest import mock
+        processes = {10: (1, 'agy', 1, False), 11: (10, 'python3', 1, False)}
+        for victim, tree, reason in [
+            (None, processes, 'kernel_record_missing'),
+            ('python3', {}, 'snapshot_missing'),
+            ('private-name', processes, 'victim_not_sampled'),
+            ('python3', processes, 'command_not_verified'),
+        ]:
+            found = {}
+            with mock.patch.object(budget, 'oom_victim', return_value=victim):
+                self.assertIsNone(budget.candidate_victim('session-fictional', tree, found))
+            self.assertEqual(found, {'unverified': reason})
+            budget.record_session_verdict('fictional', None, reason)
+            budget.record_session_verdict('fictional', None)
+            record = budget.session_verdict('fictional')
+            self.assertEqual(record['unverified'], reason)
+            self.assertEqual(record['sandboxLimit'], 'memory')
+            self.assertNotIn('victim', record)
+        budget.record_session_verdict('fictional', 'python3')
+        budget.record_session_verdict('fictional', None, 'snapshot_missing')
+        self.assertEqual(budget.session_verdict('fictional')['candidateLimit'], 'memory')
+
     def test_only_bench_judges_own_limit_makes_a_paired_timeout_the_hosts(self):
         # A checker may exit 124 itself (a candidate hung under its own
         # timeout): only bench-judge's marker, in the broker's state, says the

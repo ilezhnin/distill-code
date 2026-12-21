@@ -52,23 +52,80 @@ function classifyError(detail) {
   };
 }
 
-// The pinned CLI reports both stops as failed generations. Only its terminal
-// envelope distinguishes them. Never classify task text or a partial stream.
-function generationStop(result) {
+// The pinned CLI alternates a discarded generation with its error notice.
+// A repository tool request also has an agent_response, followed by the
+// tool itself. Only count consecutive pairs after the last settled tool.
+function observeRetry(sequence, step, isText, tools) {
+  if (!sequence) return;
+  const { through, active, steps } = sequence;
   if (
+    through === 0 &&
+    !active &&
+    step.step_type === "user_input" &&
+    step.step_index === 0 &&
+    step.state === "DONE"
+  )
+    return sequence;
+  const { step_index: index, step_type: type, state } = step;
+  if (active && active !== type) return;
+  if (!isText && type === "tool") {
+    // Several tool calls may finish out of order. The tool handler validates
+    // identities and states, and the result still requires all calls settled.
+    if (
+      index !== through + 1 &&
+      tools.get(String(index))?.status !== "in_progress"
+    )
+      return;
+    return { through: Math.max(through, index), steps: 0 };
+  }
+  if (index !== through + 1) return;
+  const response = steps % 2 === 0;
+  if (type !== (response ? "agent_response" : "error_message")) return;
+  if (response && state === "ACTIVE") return { ...sequence, active: type };
+  if (!isText && response && state === "DONE")
+    return { through: index, steps: 0, active: "tool" };
+  if (step.state !== (response ? "ERROR" : "DONE")) return;
+  return { through: index, steps: steps + 1 };
+}
+
+// agy appends the provider's free-form finish message to its fixed reason.
+// Only accept that variant after a complete, corroborated retry sequence.
+// Never forward the detail or interpret its contents as a verdict.
+function generationStop(result, sequence) {
+  if (
+    !sequence ||
+    sequence.active ||
     result.status !== "ERROR" ||
     result.finished_reason !== "error" ||
     result.response !== "" ||
     typeof result.error !== "string"
   )
     return;
-  const detail = result.error.replace(
-    /\nOutput retries exhausted after \d+ attempts$/,
-    "",
+  const footer = /\nOutput retries exhausted after (\d+) attempts$/.exec(
+    result.error,
   );
+  const detail = footer ? result.error.slice(0, footer.index) : result.error;
+  const matches = (reason, knownCode) => {
+    if (
+      detail === reason ||
+      (knownCode && detail === `${reason}: ${knownCode}`)
+    )
+      return true;
+    if (
+      !footer ||
+      sequence.steps < 4 ||
+      sequence.steps % 2 !== 0 ||
+      footer[1] !== String(sequence.steps / 2 - 1) ||
+      !detail.startsWith(`${reason}: `)
+    )
+      return false;
+    const suffix = detail.slice(reason.length + 2);
+    return suffix.trim().length > 0 && !/[\r\n]/.test(suffix);
+  };
   if (
-    /^agent executor error: generating and executing: A response attempt was blocked by content safety filters(?:: SAFETY)?$/.test(
-      detail,
+    matches(
+      "agent executor error: generating and executing: A response attempt was blocked by content safety filters",
+      "SAFETY",
     )
   ) {
     return {
@@ -78,8 +135,9 @@ function generationStop(result) {
     };
   }
   if (
-    detail ===
-    "agent executor error: generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit"
+    matches(
+      "agent executor error: generating and executing: A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
+    )
   ) {
     return {
       message:
@@ -171,6 +229,7 @@ export function serve({
     effort && !model.endsWith(`-${effort}`) ? `${model}-${effort}` : model;
   let child, session, opening, turn;
   const toolCalls = new Map();
+  let retrySequence;
   let responseStep;
   let discardedThrough = -1;
   const option = (id, category, value) => ({
@@ -246,6 +305,7 @@ export function serve({
     if (event.event === "step_update") {
       const step = event.step_update;
       if (step?.conversation_id !== session) {
+        retrySequence = undefined;
         if (isText) {
           stop(
             "Antigravity reported an event from another conversation in the tool-free text profile",
@@ -253,6 +313,7 @@ export function serve({
         }
         return;
       }
+      retrySequence = observeRetry(retrySequence, step, isText, toolCalls);
       if (isText) {
         if (
           step.step_type === "user_input" ||
@@ -396,7 +457,7 @@ export function serve({
         (!unfinished &&
           !responseStep &&
           r.num_turns === 1 &&
-          generationStop(r)) ||
+          generationStop(r, retrySequence)) ||
         classifyError(detail);
       stop(classified.message, classified.code, classified.data);
       return;
@@ -515,6 +576,7 @@ export function serve({
       }
       turn = id;
       toolCalls.clear();
+      retrySequence = { through: 0, steps: 0 };
       responseStep = undefined;
       discardedThrough = -1;
       child.stdin.write(
