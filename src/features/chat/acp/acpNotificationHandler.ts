@@ -94,7 +94,10 @@ import {
   getReplayUserMetadata,
 } from "@/shared/api/acpReplayMetadata";
 import { handleSessionInfoUpdate } from "./acpSessionInfoUpdate";
-import { getToolCallIdentity } from "@/shared/api/acpToolCallIdentity";
+import {
+  getParentToolCallId,
+  getToolCallIdentity,
+} from "@/shared/api/acpToolCallIdentity";
 import {
   getSubagentToolCallContext,
   resolveSubagentContext,
@@ -334,6 +337,43 @@ function findReplayToolLocation(
   if (index < 0) return undefined;
   rememberReplayToolLocation(sessionId, toolCallId, msg, index);
   return { msg, index };
+}
+
+/** Child tool calls belong to the agent that launched them. Resolve the
+ * launch by id, since concurrent agents can interleave their updates. */
+function toolSubagentContext(
+  sessionId: string,
+  update: SessionUpdate,
+  toolName: string | undefined,
+  args: Record<string, unknown>,
+  source: "live" | "replay",
+) {
+  const direct = getSubagentToolCallContext(toolName, args);
+  if (direct) return direct;
+  const parentId = getParentToolCallId(update);
+  if (parentId) {
+    let parent: MessageContent | undefined;
+    if (source === "replay") {
+      const location = findReplayToolLocation(sessionId, parentId);
+      parent = location?.msg.content[location.index];
+    } else {
+      const owner = findLiveMessageIdWithToolCall(sessionId, parentId);
+      if (owner) parent = findLiveToolRequest(sessionId, owner, parentId);
+    }
+    if (
+      parent?.type === "toolRequest" &&
+      (parent.toolName === "Agent" || parent.toolName === "Task")
+    ) {
+      return getSubagentToolCallContext(parent.toolName, parent.arguments);
+    }
+  }
+  return resolveSubagentContext(
+    toolName,
+    args,
+    source === "replay"
+      ? (getReplayBuffer(sessionId) ?? [])
+      : (useChatStore.getState().messagesBySession[sessionId] ?? []),
+  );
 }
 
 /** The replay bookkeeping above, for one session. */
@@ -1055,13 +1095,13 @@ async function handleReplay(
         getReplayAssistantMessageMetadata(sourceSessionId, update),
       );
       const replayArguments = rawInputToArguments(update.rawInput);
-      const replaySubagentContext =
-        getSubagentToolCallContext(identity.toolName, replayArguments) ??
-        resolveSubagentContext(
-          identity.toolName,
-          replayArguments,
-          getReplayBuffer(sessionId) ?? [],
-        );
+      const replaySubagentContext = toolSubagentContext(
+        sessionId,
+        update,
+        identity.toolName,
+        replayArguments,
+        "replay",
+      );
       const terminalData = getTerminalOutputData(update);
       msg.content.push({
         type: "toolRequest",
@@ -1148,13 +1188,13 @@ async function handleReplay(
             (tc.subagentAgentName === undefined ||
               tc.subagentTaskLabel === undefined)
           ) {
-            const lateContext =
-              getSubagentToolCallContext(tc.toolName, tc.arguments) ??
-              resolveSubagentContext(
-                tc.toolName,
-                tc.arguments,
-                getReplayBuffer(sessionId) ?? [],
-              );
+            const lateContext = toolSubagentContext(
+              sessionId,
+              update,
+              tc.toolName,
+              tc.arguments,
+              "replay",
+            );
             if (lateContext) Object.assign(tc, lateContext);
           }
         }
@@ -1300,13 +1340,13 @@ async function handleLive(
       const chainSummary = undefined;
 
       const liveArguments = rawInputToArguments(update.rawInput);
-      const liveSubagentContext =
-        getSubagentToolCallContext(identity.toolName, liveArguments) ??
-        resolveSubagentContext(
-          identity.toolName,
-          liveArguments,
-          useChatStore.getState().messagesBySession[sessionId] ?? [],
-        );
+      const liveSubagentContext = toolSubagentContext(
+        sessionId,
+        update,
+        identity.toolName,
+        liveArguments,
+        "live",
+      );
       const toolRequest: ToolRequestContent = {
         type: "toolRequest",
         id: update.toolCallId,
@@ -1389,12 +1429,13 @@ async function handleLive(
           : {};
       const lateSubagentContext =
         hasMetadataPatch && identity.toolName
-          ? (getSubagentToolCallContext(identity.toolName, storedArguments) ??
-            resolveSubagentContext(
+          ? toolSubagentContext(
+              sessionId,
+              update,
               identity.toolName,
               storedArguments,
-              useChatStore.getState().messagesBySession[sessionId] ?? [],
-            ))
+              "live",
+            )
           : undefined;
       const terminalResultText = isTerminalStatus
         ? extractToolResultText(update)

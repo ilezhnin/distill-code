@@ -21,6 +21,7 @@ import { AgentModelPicker } from "./AgentModelPicker";
 import { ReasoningEffortPill } from "./ReasoningEffortPill";
 import { FastModePill } from "./FastModePill";
 import { ComputerUsePill } from "./ComputerUsePill";
+import { ClaudeAgentPicker } from "./ClaudeAgentPicker";
 import { modelMatchesSelection } from "./AgentModelPickerLists";
 import { resolveEffectiveReasoningEffort } from "../lib/effectiveReasoningEffort";
 import { useAgentProviderStatus } from "@/features/providers/hooks/useAgentProviderStatus";
@@ -62,6 +63,7 @@ type OpenToolbarMenu =
   | "attachments"
   | "model"
   | "effort"
+  | "claudeAgent"
   | "project"
   | "context";
 
@@ -401,6 +403,21 @@ export function ChatInputToolbar({
             fastMode={fastMode}
             supportsFast={selectedModel?.supportsFast === true}
             disabled={disabled}
+          />
+        ) : null}
+
+        {agentModelPickerEnabled &&
+        selectedProvider === "claude-acp" &&
+        accountSession?.executionTarget?.harnessId === "claude-acp" &&
+        accountSession.nativeAgent ? (
+          <ClaudeAgentPicker
+            sessionId={accountSession.id}
+            config={accountSession.nativeAgent}
+            pending={accountSession.nativeAgentPending}
+            disabled={disabled || isStreaming}
+            compact={isCompact}
+            open={openMenu === "claudeAgent"}
+            onOpenChange={handleMenuOpenChange("claudeAgent")}
           />
         ) : null}
 

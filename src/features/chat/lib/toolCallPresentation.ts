@@ -42,7 +42,43 @@ export interface ToolInputSummaryRow {
 
 interface ToolCallPresentationInput {
   name: string;
+  toolName?: string;
   arguments: Record<string, unknown>;
+}
+
+/** Claude sends a bare tool id for these calls. Keep a later workflow
+ * progress title, and never use its JavaScript as a shell command. */
+export function getClaudeToolTitle(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  { name, toolName, arguments: args }: ToolCallPresentationInput,
+): string | undefined {
+  switch (toolName) {
+    case "Skill": {
+      const skill = getStringArgument(args, ["skill"]);
+      return skill ? t("tools.loadSkill", { skill }) : undefined;
+    }
+    case "Workflow": {
+      if (name && name !== toolName) return name;
+      const workflow = getStringArgument(args, ["name"]);
+      return workflow
+        ? t("tools.runNamedWorkflow", { workflow })
+        : t("tools.runWorkflow");
+    }
+    case "Monitor":
+      return getStringArgument(args, ["description"]) ?? t("tools.monitor");
+    case "ListAgents":
+      return t("tools.listAgents");
+    case "TaskStop":
+      return t("tools.stopTask");
+    case "SubagentHandback":
+      return t("tools.handBack");
+    case "ListSkills":
+      return t("tools.listSkills");
+    case "SearchSkills":
+      return t("tools.searchSkills");
+    case "ToolSearch":
+      return t("tools.searchTools");
+  }
 }
 
 function getStringArgument(
@@ -105,7 +141,7 @@ export function getCommandToolTitle({
 }
 
 /** A title that is itself a search command line (`grep -n "x" src`). */
-const SEARCH_COMMAND_TITLE = /^(?:grep|egrep|rg)s/i;
+const SEARCH_COMMAND_TITLE = /^(?:grep|egrep|rg)(?:\s|$)/i;
 
 /**
  * The pattern and place of a search whose title is a command line, or `null`.

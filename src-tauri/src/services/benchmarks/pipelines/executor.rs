@@ -516,7 +516,9 @@ impl Store {
         if dispatch.phase == "uncertain" {
             return Ok(None);
         }
-        if finish.selection.model_id.as_ref() != Some(&observed.model_id)
+        if !finish
+            .selection
+            .confirms_model(&observed.provider_id, &observed.model_id)
             || finish.selection.effort != observed.effort
             || finish.selection.fast != observed.fast_mode
         {
@@ -529,7 +531,7 @@ impl Store {
             id: format!("host:{}", receipt.start.host_run_id),
             provider_id: receipt.start.provider_id.clone(),
             account_id: receipt.start.account_id.clone(),
-            model_id: finish.selection.model_id.clone().unwrap_or_default(),
+            model_id: observed.model_id.clone(),
             model_name: finish.selection.model_name.clone(),
             effort: finish.selection.effort.clone(),
             fast_mode: finish.selection.fast,
@@ -751,7 +753,9 @@ impl Store {
                 .iter()
                 .any(|trained| class_evidence_matches(chosen, &trained.configuration))
             || chosen.provider_id != start.provider_id
-            || start.selection.model_id.as_deref() != Some(chosen.model_id.as_str())
+            || !start
+                .selection
+                .confirms_model(&chosen.provider_id, &chosen.model_id)
             || chosen
                 .effort
                 .as_ref()

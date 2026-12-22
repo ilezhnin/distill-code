@@ -1892,6 +1892,65 @@ describe("per-session tracking", () => {
     ]);
   });
 
+  it.each([
+    "live",
+    "replay",
+  ])("attributes interleaved Claude tools to their named parent during %s", async (source) => {
+    const sessionId = `nested-tools-${source}`;
+    const call = (
+      toolCallId: string,
+      toolName: string,
+      rawInput: Record<string, string>,
+      parentToolUseId?: string,
+    ) => ({
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call" as const,
+        toolCallId,
+        title: toolName,
+        rawInput,
+        _meta: {
+          claudeCode: { toolName, parentToolUseId },
+          distill: { assistantMessageId: "reply" },
+        },
+      },
+    });
+    const events = [
+      call("one", "Agent", { name: "Scout", description: "Review changes" }),
+      call("two", "Agent", { name: "Builder", description: "Compile app" }),
+      call("three", "Read", { file_path: "README.md" }, "one"),
+      call("four", "Skill", { skill: "claude-api" }, "two"),
+      call("five", "Read", { file_path: "notes.md" }, "unknown"),
+    ];
+    if (source === "replay") {
+      useChatStore.getState().setSessionLoading(sessionId, true);
+      beginHistorySnapshot(sessionId);
+      await acceptHistorySnapshot(sessionId, {
+        events,
+        olderCursor: null,
+        highWaterEventId: events.length,
+      });
+      replaceMessagesFromSessionReplay(sessionId, {
+        historyExpectation: "nonempty",
+      });
+      useChatStore.getState().setSessionLoading(sessionId, false);
+    } else {
+      for (const event of events) await handleSessionNotification(event);
+    }
+    const requests = useChatStore
+      .getState()
+      .messagesBySession[sessionId]?.flatMap((m) => m.content);
+    expect(requests?.[2]).toMatchObject({
+      subagentAgentName: "Scout",
+      subagentTaskLabel: "Review changes",
+    });
+    expect(requests?.[3]).toMatchObject({
+      subagentAgentName: "Builder",
+      subagentTaskLabel: "Compile app",
+    });
+    expect(requests?.[4]).not.toHaveProperty("subagentAgentName");
+  });
+
   it("replays large multi-hundred tool snapshots in indexed order", async () => {
     const sessionId = "large-tool-replay";
     useChatStore.getState().setSessionLoading(sessionId, true);

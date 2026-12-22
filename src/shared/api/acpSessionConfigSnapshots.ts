@@ -18,7 +18,7 @@ export interface AcpModelConfigSnapshot {
   modelName: string;
 }
 
-interface AcpSessionConfigSelectOption {
+export interface AcpSessionConfigSelectOption {
   id: string;
   name?: string;
   description?: string;
@@ -65,6 +65,8 @@ export interface AcpSessionConfigSnapshots {
    * reader always populates it.
    */
   fastMode?: AcpFastModeConfigSnapshot | null;
+  /** The bridge's main-thread agent, independent of the Flock persona. */
+  agent?: AcpSessionConfigSelectOption;
   /**
    * Present only when the host reported one, so a payload that says nothing
    * about a downgrade is not read as "nothing was refused".
@@ -200,10 +202,15 @@ export function readSessionConfigOptionsSnapshots(
   source: unknown,
 ): AcpSessionConfigSnapshots {
   const substitutions = getRunSettingsSubstitutions(source);
+  const agent = getSelectConfigOption(
+    source,
+    (option) => option.id === "agent",
+  );
   return {
     model: getModelConfigSnapshot(source),
     reasoningEffort: getReasoningEffortConfigSnapshot(source),
     fastMode: getFastModeConfigSnapshot(source),
+    ...(agent ? { agent } : {}),
     ...(substitutions.length > 0 ? { substitutions } : {}),
   };
 }

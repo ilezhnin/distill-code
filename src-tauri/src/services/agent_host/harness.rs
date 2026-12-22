@@ -47,9 +47,8 @@ pub struct ModelDecl {
     /// are probed.
     pub efforts: Option<&'static [&'static str]>,
     pub supports_fast: Option<bool>,
-    /// The provider serves this model only to accounts it has granted it
-    /// to, and the harness's menu never lists it. The row is offered where
-    /// the account's own model list names the model, and nowhere else.
+    /// Require the account to list this model directly, via a versioned
+    /// family alias, or through its provider grant.
     pub granted_only: bool,
 }
 
@@ -57,6 +56,9 @@ pub struct ModelDecl {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptQuirks {
     None,
+    /// Claude's adapter parses standalone commands and rewrites MCP commands
+    /// only in the first text block. Ordinary text blocks stay separate.
+    NativeSlash,
     /// `agy acp` concatenates adjacent `session/prompt` text blocks with no
     /// separator and recognizes native slash commands (`/swarm`, `/plan`,
     /// `/usage`, …) only when the combined prompt starts with `/`.
@@ -148,6 +150,32 @@ const CLAUDE_EFFORTS: &[&str] = &["default", "low", "medium", "high", "xhigh", "
 /// The 4.6-class models have no `xhigh`; asking for it lands on `default`.
 const CLAUDE_EFFORTS_NO_XHIGH: &[&str] = &["default", "low", "medium", "high", "max"];
 
+// Current releases must be present under their full id or a versioned
+// family menu entry. Enterprise accounts can stay on 5.5 after an upgrade.
+const fn claude_release(
+    id: &'static str,
+    name: &'static str,
+    order: u16,
+    current: bool,
+) -> ModelDecl {
+    ModelDecl {
+        id,
+        name: Some(name),
+        description: Some(name),
+        group: if current {
+            ModelGroup::Main
+        } else {
+            ModelGroup::More
+        },
+        order,
+        alias_of: None,
+        opens_on_model: true,
+        efforts: Some(CLAUDE_EFFORTS),
+        supports_fast: Some(false),
+        granted_only: current,
+    }
+}
+
 pub const HARNESSES: &[HarnessSpec] = &[
     HarnessSpec {
         id: "claude-acp",
@@ -221,7 +249,13 @@ pub const HARNESSES: &[HarnessSpec] = &[
                 supports_fast: None,
                 granted_only: false,
             },
-            // benchmark rows name. Claude Code 2.1.312 (bridge 0.99.1) gives
+            claude_release("claude-opus-5-6", "Opus 5.6", 20, true),
+            claude_release("claude-sonnet-5-6", "Sonnet 5.6", 30, true),
+            claude_release("claude-haiku-5-5", "Haiku 5.5", 40, true),
+            claude_release("claude-opus-5-5", "Opus 5.5", 43, false),
+            claude_release("claude-sonnet-5-5", "Sonnet 5.5", 44, false),
+            // The moving Opus lane older chats and benchmark rows name.
+            // Claude Code 2.1.312 (bridge 0.99.1) gives
             // Opus 5.5 a native 1M window and lists it as plain `opus`, so
             // the bridge stopped listing this id but still runs it (10-31);
             // unlisted, it wears the name the bridge gives `opus`.
@@ -488,7 +522,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
             },
         ],
         session_model_meta: Some(claude_session_model_meta),
-        prompt_quirks: PromptQuirks::None,
+        prompt_quirks: PromptQuirks::NativeSlash,
     },
     HarnessSpec {
         id: "codex-acp",
@@ -670,6 +704,15 @@ pub fn joins_text_blocks(id: &str) -> bool {
         .is_some_and(|spec| spec.prompt_quirks == PromptQuirks::JoinsTextBlocksAndNativeSlash)
 }
 
+pub fn supports_native_commands(id: &str) -> bool {
+    harness(id).is_some_and(|spec| {
+        matches!(
+            spec.prompt_quirks,
+            PromptQuirks::NativeSlash | PromptQuirks::JoinsTextBlocksAndNativeSlash
+        )
+    })
+}
+
 pub fn bridge_mode(spec: &HarnessSpec, agent_mode: &str) -> Option<&'static str> {
     spec.modes
         .iter()
@@ -701,11 +744,35 @@ pub fn session_base_meta(harness_id: &str) -> Option<Value> {
             "mcpInheritance": "none"
         } })),
         CLAUDE_HARNESS => Some(json!({ "claudeCode": { "options": {
+            // CLI 2.1.355 acknowledges agent changes but keeps sending the
+            // first agent's prompt until compaction unless this is off.
+            "extraArgs": { "system-prompt-snapshot": "off" },
             "promptSuggestions": false,
             "settings": { "autoMemoryEnabled": false }
         } } })),
         _ => None,
     }
+}
+
+/// Include an explicit reset. Omitting it on resume revives the first agent.
+pub fn claude_agent<'a>(harness_id: &str, snapshot: &'a Value) -> Option<&'a str> {
+    if harness_id != CLAUDE_HARNESS {
+        return None;
+    }
+    let option = snapshot["configOptions"]
+        .as_array()?
+        .iter()
+        .find(|o| o["id"] == "agent")?;
+    option["currentValue"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+}
+
+pub fn restore_agent(meta: Option<Value>, agent: Option<&str>) -> Option<Value> {
+    let Some(agent) = agent else { return meta };
+    let mut meta = meta.unwrap_or_else(|| json!({}));
+    meta["claudeCode"]["options"]["agent"] = json!(agent);
+    Some(meta)
 }
 
 /// `_meta` for the throwaway session the model probe opens. Claude Code's
@@ -763,6 +830,19 @@ fn merge_json_objects(target: &mut Value, source: &Value) {
 /// harness serves.
 const UNDECLARED_ORDER: u16 = 1000;
 
+/// Claude acknowledges a full release id with a family alias. Require the
+/// exact release name in the same menu. Neither "default" nor a family name
+/// alone proves that the account runs the requested release.
+pub fn claude_release_for_alias(alias: &str, name: &str) -> Option<&'static ModelDecl> {
+    if !matches!(alias, "opus" | "sonnet" | "haiku") {
+        return None;
+    }
+    harness(CLAUDE_HARNESS)?
+        .models
+        .iter()
+        .find(|model| model.name == Some(name) && model.id.split('-').nth(1) == Some(alias))
+}
+
 /// A harness's whole model list: what Flock declares for it merged with
 /// what the probe found, in menu order.
 ///
@@ -771,6 +851,16 @@ const UNDECLARED_ORDER: u16 = 1000;
 /// the picker without re-probing a bridge.
 pub fn merge_inventory(harness_id: &str, probed: Vec<Value>) -> Vec<Value> {
     let declared: &[ModelDecl] = harness(harness_id).map(|spec| spec.models).unwrap_or(&[]);
+    let releases: Vec<_> = probed
+        .iter()
+        .filter_map(|row| {
+            if harness_id != CLAUDE_HARNESS {
+                return None;
+            }
+            let release = claude_release_for_alias(row["id"].as_str()?, row["name"].as_str()?)?;
+            Some((row, release))
+        })
+        .collect();
     let mut rows: Vec<(u16, Value)> = declared
         .iter()
         .filter_map(|decl| {
@@ -780,19 +870,23 @@ pub fn merge_inventory(harness_id: &str, probed: Vec<Value>) -> Vec<Value> {
             // are the exception — no bridge ever lists those — and of them,
             // one the provider grants account by account is offered only
             // where the account's own list names it.
-            let granted = !decl.granted_only || lane_model(&probed, decl.id).is_some();
+            let alias = releases
+                .iter()
+                .find(|(_, release)| release.id == decl.id)
+                .map(|(row, _)| *row);
+            let equivalent = alias.or_else(|| lane_model(&probed, decl.id));
+            let granted = !decl.granted_only || equivalent.is_some();
             (found.is_some() || (decl.opens_on_model && granted)).then(|| {
-                let mut row = declared_row(decl, found);
-                // An unlisted context lane is named as the bridge names its model.
-                if let Some(base) = lane_model(&probed, decl.id).filter(|_| found.is_none()) {
-                    for (key, declared) in [("name", decl.name), ("description", decl.description)]
-                    {
-                        if let Some(value) = base.get(key).filter(|value| value.is_string()) {
-                            if declared.is_none() {
-                                row[key] = value.clone();
-                            }
-                        }
-                    }
+                let mut row = declared_row(decl, found, equivalent);
+                // Prefer the stable pin for current models. Keep moving
+                // ids selectable by existing chats and saved role rankings.
+                if let Some((_, target)) = releases.iter().find(|(source, release)| {
+                    release.group == ModelGroup::Main
+                        && source["id"] == decl.id.trim_end_matches("[1m]")
+                }) {
+                    row["aliasOf"] = json!(target.id);
+                } else if let Some(alias) = alias.filter(|_| decl.group == ModelGroup::More) {
+                    row["aliasOf"] = alias["id"].clone();
                 }
                 (decl.order, row)
             })
@@ -936,7 +1030,8 @@ fn parse_model_version(value: &str) -> Option<(u32, u32)> {
 /// bridge itself reported always wins: the declared effort levels and fast
 /// support exist for the models the probe cannot select, and would otherwise
 /// go on being believed after a bridge starts offering one of them.
-fn declared_row(decl: &ModelDecl, probed: Option<&Value>) -> Value {
+fn declared_row(decl: &ModelDecl, listed: Option<&Value>, equivalent: Option<&Value>) -> Value {
+    let probed = listed.or(equivalent);
     let probed_str = |key: &str| {
         probed
             .and_then(|row| row.get(key))
@@ -978,7 +1073,7 @@ fn declared_row(decl: &ModelDecl, probed: Option<&Value>) -> Value {
         "efforts": efforts,
         "defaultEffort": default_effort,
         "supportsFast": supports_fast,
-        "opensOnModel": decl.opens_on_model && probed.is_none(),
+        "opensOnModel": decl.opens_on_model && listed.is_none(),
         "capabilitySource": source,
     })
 }
@@ -1101,6 +1196,7 @@ mod tests {
         let merged =
             merge_session_meta(session_base_meta(CLAUDE_HARNESS), Some(&model_meta)).unwrap();
         let options = &merged["claudeCode"]["options"];
+        assert_eq!(options["extraArgs"]["system-prompt-snapshot"], "off");
         assert_eq!(options["promptSuggestions"], false);
         assert_eq!(options["settings"]["autoMemoryEnabled"], false);
         assert_eq!(options["model"], "claude-opus-4-7");
@@ -1108,6 +1204,20 @@ mod tests {
             .env
             .contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false")));
         assert!(claude.env.contains(&("CLAUDE_CODE_DISABLE_CRON", "1")));
+    }
+
+    #[test]
+    fn claude_restores_the_native_agent_and_explicit_resets_alongside_the_model() {
+        for value in ["reviewer", "default"] {
+            let snapshot = json!({"configOptions":[{"id":"agent","currentValue":value}]});
+            let agent = claude_agent(CLAUDE_HARNESS, &snapshot);
+            let meta =
+                restore_agent(Some(claude_session_model_meta("claude-opus-5-6")), agent).unwrap();
+            assert_eq!(meta["claudeCode"]["options"]["agent"], value);
+            assert_eq!(meta["claudeCode"]["options"]["model"], "claude-opus-5-6");
+            assert!(claude_agent("codex-acp", &snapshot).is_none());
+        }
+        assert!(restore_agent(None, None).is_none());
     }
 
     #[test]
@@ -1186,6 +1296,8 @@ mod tests {
                 ("default", "main", 20, None, false),
                 ("sonnet", "main", 30, None, false),
                 ("haiku", "main", 40, None, false),
+                ("claude-opus-5-5", "more", 43, None, true),
+                ("claude-sonnet-5-5", "more", 44, None, true),
                 ("claude-fable-5-1[1m]", "more", 45, None, true),
                 ("claude-fable-5[1m]", "more", 50, None, false),
                 ("claude-opus-5", "more", 52, None, true),
@@ -1194,7 +1306,7 @@ mod tests {
                 ("claude-opus-4-7", "more", 70, None, true),
                 ("claude-opus-4-6", "more", 80, None, true),
                 ("claude-sonnet-4-6", "more", 90, None, true),
-                ("claude-haiku-4-5-20251001", "more", 95, None, true),
+                ("claude-haiku-4-5-20251001", "more", 95, Some("haiku"), true),
             ]
         );
         // Moving aliases keep the bridge's current name, not a pinned release.
@@ -1393,6 +1505,33 @@ mod tests {
             .find(|row| row["id"] == "claude-fable-5-1[1m]")
             .unwrap();
         assert_eq!(fable["opensOnModel"], false);
+    }
+
+    #[test]
+    fn claude_pins_follow_the_accounts_version_and_capabilities() {
+        let mut opus = probed("opus", "Opus 5.6", &["medium", "max"], false);
+        opus["defaultEffort"] = json!("medium");
+        let models = merge_inventory(
+            "claude-acp",
+            vec![
+                opus,
+                probed("sonnet", "Sonnet 5.5", CLAUDE_EFFORTS, false),
+                probed("haiku", "Haiku 5.5", CLAUDE_EFFORTS, false),
+            ],
+        );
+        let row = |id: &str| models.iter().find(|row| row["id"] == id).unwrap();
+        assert!(!models.iter().any(|row| row["id"] == "claude-sonnet-5-6"));
+        for id in ["opus", "opus[1m]", "claude-opus-5-6"] {
+            assert_eq!(row(id)["supportsFast"], false);
+            assert_eq!(row(id)["defaultEffort"], "medium");
+            assert_eq!(row(id)["efforts"], row("opus")["efforts"]);
+        }
+        assert_eq!(row("opus")["aliasOf"], "claude-opus-5-6");
+        assert_eq!(row("opus[1m]")["aliasOf"], "claude-opus-5-6");
+        assert_eq!(row("haiku")["aliasOf"], "claude-haiku-5-5");
+        assert_eq!(row("claude-opus-5-6")["opensOnModel"], true);
+        assert_eq!(row("claude-opus-5-5")["group"], "more");
+        assert_eq!(row("claude-sonnet-5-5")["aliasOf"], "sonnet");
     }
 
     #[test]
@@ -1611,7 +1750,7 @@ mod tests {
         assert_eq!(newcomer["id"], "claude-opus-5-1");
         assert_eq!(newcomer["group"], "main");
         assert_eq!(newcomer["order"], 1005);
-        assert_eq!(models.len(), 15);
+        assert_eq!(models.len(), 17);
     }
 
     #[test]
@@ -1690,6 +1829,8 @@ mod tests {
             [
                 "claude-fable-5-2[1m]",
                 "opus[1m]",
+                "claude-opus-5-5",
+                "claude-sonnet-5-5",
                 "claude-fable-5-1[1m]",
                 "claude-fable-5[1m]",
                 "claude-opus-5",

@@ -1136,6 +1136,8 @@ export function ChatView({
       effectiveSession.creationError ?? t("toolbar.sessionStartFailed");
   } else if (isAgentBuilderTargetFailed) {
     sendDisabledReason = t("toolbar.agentBuilderPrepareFailed");
+  } else if (effectiveSession?.nativeAgentPending) {
+    sendDisabledReason = t("toolbar.claudeAgentPending");
   }
 
   // The composer is owned by the timeline so it stays mounted across loading,
@@ -1281,6 +1283,7 @@ export function ChatView({
               controller.isCompactingContext,
             sendDisabled:
               effectiveSession?.creationState === "failed" ||
+              effectiveSession?.nativeAgentPending === true ||
               isAgentBuilderTargetFailed ||
               controller.workspaceSetupInProgress,
             sendDisabledReason,

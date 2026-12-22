@@ -322,10 +322,16 @@ export function buildUsageOverview({
     at: number,
   ) => {
     const seenModelKeys = new Set<string>();
-    const modelSlices = byModel ? Object.values(byModel) : [];
+    const modelSlices = byModel ? Object.entries(byModel) : [];
     if (modelSlices.length > 0) {
-      for (const modelSlice of modelSlices) {
-        accumulateSlice(providerId, provider, modelSlice, at, seenModelKeys);
+      for (const [key, modelSlice] of modelSlices) {
+        // The ledger froze this alias at the time of the turn. Resolving
+        // it at the session's last activity would merge 5.5 into 5.6.
+        const slice =
+          providerId === "claude-acp" && key.startsWith("claude-")
+            ? { ...modelSlice, modelId: key }
+            : modelSlice;
+        accumulateSlice(providerId, provider, slice, at, seenModelKeys);
       }
       return;
     }

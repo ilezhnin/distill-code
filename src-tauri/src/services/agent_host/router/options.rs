@@ -19,7 +19,20 @@ impl Inner {
         let Some(current) = Self::current_model(snapshot) else {
             return false;
         };
-        if current == asked || harness::alias_target(harness_id, &current) != Some(asked) {
+        if current == asked {
+            return false;
+        }
+        let release = || {
+            let entry = Self::model_option(snapshot)?["options"]
+                .as_array()?
+                .iter()
+                .find(|row| row["value"] == current)?;
+            harness::claude_release_for_alias(&current, entry["name"].as_str()?)
+                .map(|release| release.id)
+        };
+        if harness::alias_target(harness_id, &current) != Some(asked)
+            && !(harness_id == "claude-acp" && release() == Some(asked))
+        {
             return false;
         }
         if let Some(option) = snapshot["configOptions"]

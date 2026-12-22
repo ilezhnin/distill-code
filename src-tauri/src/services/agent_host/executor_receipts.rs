@@ -17,6 +17,22 @@ pub struct ReportedSelection {
 }
 
 impl ReportedSelection {
+    /// Keep the receipt verbatim. Only a versioned family label in that same
+    /// reply can attest to a release pin when Claude returns its short id.
+    pub(crate) fn confirms_model(&self, harness: &str, expected: &str) -> bool {
+        let Some(id) = self.model_id.as_deref() else {
+            return false;
+        };
+        id == expected
+            || super::harness::alias_target(harness, id) == Some(expected)
+            || (harness == "claude-acp"
+                && self
+                    .model_name
+                    .as_deref()
+                    .and_then(|name| super::harness::claude_release_for_alias(id, name))
+                    .is_some_and(|release| release.id == expected))
+    }
+
     pub(super) fn read(snapshot: &Value) -> Self {
         snapshot
             .get(REPORTED_KEY)

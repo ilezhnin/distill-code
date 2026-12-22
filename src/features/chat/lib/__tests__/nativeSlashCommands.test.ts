@@ -14,6 +14,52 @@ import { toolCallLabel } from "../../ui/ToolCallAdapter";
 import type { MessageContent } from "@/shared/types/messages";
 
 describe("nativeSlashCommands", () => {
+  it("routes only advertised Claude skills and commands, preserving plugin and Flock names", () => {
+    const base = {
+      providerId: "claude-acp",
+      commands: ["goal", "review", "claude:review", "claude-api"].map(
+        (name) => ({ name, description: name }),
+      ),
+      skillNames: new Set(["review"]),
+      hasAttachments: false,
+      hasSkills: false,
+    };
+    const menu = resolveNativeCommands(
+      base.commands,
+      base.providerId,
+      base.skillNames,
+    );
+    expect(menu.map((item) => item.insertName)).toEqual([
+      "claude:goal",
+      "claude:claude:review",
+      "claude:review",
+      "claude-api",
+    ]);
+    for (const item of menu) {
+      const text = `/${item.insertName} check\nthe examples`;
+      expect(resolveSubmittedNativeCommand({ ...base, text })).toMatchObject({
+        kind: "native",
+        name: item.name,
+        displayText: text,
+        wireText: `/${item.name} check\nthe examples`,
+      });
+    }
+    for (const text of ["/goal", "/review", "/claude:unknown"]) {
+      expect(resolveSubmittedNativeCommand({ ...base, text })).toEqual({
+        kind: "none",
+      });
+    }
+    for (const extra of [{ hasSkills: true }, { hasAttachments: true }]) {
+      expect(
+        resolveSubmittedNativeCommand({
+          ...base,
+          ...extra,
+          text: "/claude:goal",
+        }),
+      ).toMatchObject({ kind: "refuse", code: "attachmentsUnsupported" });
+    }
+  });
+
   it("namespaces collisions with Flock automation commands and deduplicates Flock skills", () => {
     const resolved = resolveNativeCommands(
       ANTIGRAVITY_FALLBACK_COMMANDS,
@@ -143,6 +189,80 @@ describe("nativeSlashCommands", () => {
         text: "/antigravity: trailing",
       }),
     ).toEqual({ kind: "none" });
+  });
+});
+
+describe("Claude tools", () => {
+  it("replaces the bridge's Grep flags with the query and its scope", () => {
+    const label = toolCallLabel(
+      (key, opts) => [key, opts?.pattern, opts?.path].join(" "),
+      {
+        name: 'grep -n "widget" src',
+        toolName: "Grep",
+        arguments: { pattern: "widget", path: "src" },
+      },
+    );
+    expect(label.text).toBe("tools.searchTitleIn widget src");
+  });
+
+  it("distinguishes a named agent from its role and keeps message delivery separate from completion", () => {
+    const launch = {
+      type: "toolRequest" as const,
+      id: "agent",
+      name: "Check the build",
+      toolName: "Agent",
+      arguments: {
+        name: "Scout",
+        subagent_type: "Explore",
+        description: "Check the build",
+      },
+      status: "in_progress" as const,
+    };
+    const message = {
+      type: "toolRequest" as const,
+      id: "note",
+      name: "SendMessage",
+      toolName: "SendMessage",
+      arguments: { to: "Scout", summary: "Check Linux too" },
+      status: "completed" as const,
+    };
+    expect(getSubagentToolCallInfo(message)).toEqual({
+      activity: "messaging",
+      agentName: "Scout",
+      label: "Check Linux too",
+    });
+    expect(
+      selectHarnessBrigade({ content: [launch, message], turnFinished: false }),
+    ).toEqual([
+      expect.objectContaining({
+        agentName: "Scout",
+        label: "Check the build",
+        status: "running",
+      }),
+    ]);
+  });
+
+  it("shows the agent's task on nested tools and keeps workflow progress", () => {
+    const t = (key: string, options?: Record<string, unknown>) =>
+      options?.skill ? `Load skill ${options.skill}` : key;
+    const skill = toolCallLabel(t, {
+      name: "Skill",
+      toolName: "Skill",
+      subagentAgentName: "Scout",
+      subagentTaskLabel: "Check the build",
+      arguments: { skill: "claude-api" },
+    });
+    expect(skill.text).toBe("Scout · Check the build · Load skill claude-api");
+    const workflow = {
+      toolName: "Workflow",
+      arguments: { script: "export const meta = {}" },
+    };
+    expect(toolCallLabel(t, { ...workflow, name: "Workflow" }).text).toBe(
+      "tools.runWorkflow",
+    );
+    expect(
+      toolCallLabel(t, { ...workflow, name: "Workflow: Reviewing" }).text,
+    ).toBe("Workflow: Reviewing");
   });
 });
 

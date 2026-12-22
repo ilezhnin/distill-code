@@ -76,6 +76,13 @@ describe("benchmark copy", () => {
     expect(name("kimi-acp", "K2.8 Preview")).toBe("Kimi K2.8 Preview");
     expect(name("kimi-acp", "Kimi K3")).toBe("Kimi K3");
     expect(name("claude-acp", "Opus 5.5")).toBe("Claude Opus 5.5");
+    expect(name("claude-acp", "Opus 5.6")).toBe("Claude Opus 5.6");
+    expect(
+      modelDisplayName({
+        providerId: "claude-acp",
+        modelId: "claude-sonnet-5-6",
+      }),
+    ).toBe("Claude Sonnet 5.6");
     expect(name("codex-acp", "GPT-6-Astra")).toBe("GPT-6-Astra");
     expect(name("grok-acp", "Grok 4.7")).toBe("Grok 4.7");
   });

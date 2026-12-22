@@ -191,7 +191,7 @@ impl Inner {
     /// skipping carryover/scratch/preamble blocks on non-slash or multi-block
     /// prompts (or after a chat moved onto another harness).
     pub(super) fn is_native_slash_prompt(harness_id: &str, prompt: &Value) -> bool {
-        if !harness::joins_text_blocks(harness_id) {
+        if !harness::supports_native_commands(harness_id) {
             return false;
         }
         let Some(blocks) = prompt.as_array() else {

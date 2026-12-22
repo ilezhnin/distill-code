@@ -5,6 +5,7 @@ import { useChatLoopStore } from "@/features/chat-automation/loopStore";
 import type { ExecutionOwner } from "@/features/chat/lib/executionOwnership";
 import { noteSessionWorkState } from "@/features/stats/lib/usageLedger";
 import { acpCreateSession, acpListSessionsPage } from "@/shared/api/acp";
+import type { AcpSessionConfigSelectOption } from "@/shared/api/acpSessionConfigSnapshots";
 import type {
   WorkspaceAttachment,
   WorkspaceAttachmentLifecycle,
@@ -96,6 +97,9 @@ export interface ChatSession {
    * `Unknown config option: fast`.
    */
   fastMode?: ChatSessionFastModeConfig;
+  /** Live bridge selection, separate from the Flock persona. */
+  nativeAgent?: AcpSessionConfigSelectOption;
+  nativeAgentPending?: boolean;
   /**
    * INTENT: what the operator chose. It survives model switches; a model that
    * cannot honour a value keeps the intent and earns a `runSettingsNotice`, so
@@ -452,6 +456,7 @@ function clearedObservedRunState(
       ? {}
       : { reasoningEffort: undefined }),
     ...(Object.hasOwn(patch, "fastMode") ? {} : { fastMode: undefined }),
+    ...(Object.hasOwn(patch, "nativeAgent") ? {} : { nativeAgent: undefined }),
     ...(Object.hasOwn(patch, "ultracodeArmed")
       ? {}
       : { ultracodeArmed: undefined }),
@@ -509,6 +514,7 @@ function withExecutionTarget(
       ? {
           reasoningEffort: undefined,
           fastMode: undefined,
+          nativeAgent: undefined,
           ultracodeArmed: undefined,
           runSettingsNotice: undefined,
         }
@@ -728,6 +734,7 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
       // a reconcile in that window would report a notice about a model that
       // does have one.
       fastMode: configOptionsSnapshot?.fastMode ?? undefined,
+      nativeAgent: configOptionsSnapshot?.agent,
       ...(desiredRunSettings ? { desiredRunSettings } : {}),
       workingDir: opts.workingDir,
       workspaceAttachments: opts.workspaceAttachments,

@@ -61,6 +61,63 @@ const ledger: UsageLedger = {
 };
 
 describe("usageOverviewModel", () => {
+  it.each<[string, string | null, string, number]>([
+    ["opus[1m]", "Opus 5.6", "Claude Opus 5.6", 29.2],
+    ["sonnet", "Sonnet 5.6", "Claude Sonnet 5.6", 14.6],
+    ["default", "Opus 5.6", "Claude Opus 5.6", 29.2],
+    ["claude-opus-5-6", null, "Claude Opus 5.6", 29.2],
+    ["claude-sonnet-5-6", null, "Claude Sonnet 5.6", 14.6],
+    ["claude-opus-5-5", "Opus 5.6", "Claude Opus 5.5", 29.2],
+    ["sonnet", "Sonnet 5.5", "Claude Sonnet 5.5", 14.6],
+  ])("prices %s (%s) including cache reads and writes", (modelId, modelName, label, cost) => {
+    const b = {
+      ...ledger.sessions.b,
+      modelId,
+      modelName,
+      lastActivityAt: Date.UTC(2026, 11, 22),
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      cacheTokens: 2_000_000,
+      cacheWriteTokens: 1_000_000,
+      totalTokens: 4_000_000,
+    };
+    const overview = buildUsageOverview({
+      ledger: { ...ledger, sessions: { b } },
+    });
+    expect(overview.providers[0].models[0].label).toBe(label);
+    expect(overview.estimatedCostUsd).toBeCloseTo(cost);
+  });
+
+  it("dates an unversioned alias only when usage omitted the release", () => {
+    const labelAt = (lastActivityAt: number) => {
+      const b = { ...ledger.sessions.b, lastActivityAt };
+      return buildUsageOverview({
+        ledger: { ...ledger, sessions: { b } },
+      }).providers[0].models[0].label;
+    };
+    const release = Date.UTC(2026, 11, 21);
+    expect(labelAt(release - 1)).toBe("Claude Opus 5.5");
+    expect(labelAt(release)).toBe("Claude Opus 5.6");
+  });
+
+  it("keeps usage from both sides of the Opus alias change in one chat", () => {
+    const slice = ledger.sessions.b;
+    const b = {
+      ...slice,
+      lastActivityAt: Date.UTC(2026, 11, 22),
+      byModel: {
+        "claude-opus-5-5": slice,
+        "claude-opus-5-6": slice,
+      },
+    };
+    const overview = buildUsageOverview({
+      ledger: { ...ledger, sessions: { b } },
+    });
+    expect(
+      overview.providers[0].models.map((model) => model.label).sort(),
+    ).toEqual(["Claude Opus 5.5", "Claude Opus 5.6"]);
+  });
+
   it("aggregates providers, cache share, and catalog-estimated cost", () => {
     const overview = buildUsageOverview({
       ledger,

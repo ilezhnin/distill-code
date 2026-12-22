@@ -361,7 +361,7 @@ impl Inner {
             "modelId": record.model_id,
             "reasoningEffort": record.reasoning_effort,
             "fastMode": record.fast_mode,
-            "nativeSlashCommands": harness::joins_text_blocks(&harness_id),
+            "nativeSlashCommands": harness::supports_native_commands(&harness_id),
         });
         Ok(Self::with_substitutions(response, &substitutions))
     }
@@ -414,6 +414,16 @@ impl Inner {
         self: &Arc<Self>,
         record: &SessionRecord,
     ) -> Result<(Arc<Bridge>, String), Value> {
+        self.attach_with_agent(record, None).await
+    }
+
+    /// An explicit choice can also recover a dormant session whose last
+    /// project agent was removed. Only the bridge's reply is persisted.
+    pub(super) async fn attach_with_agent(
+        self: &Arc<Self>,
+        record: &SessionRecord,
+        agent: Option<&str>,
+    ) -> Result<(Arc<Bridge>, String), Value> {
         let lock = self.attach_lock(&record.id).await;
         let _attaching = lock.lock().await;
         let current = self.session_record(&record.id).await?;
@@ -441,7 +451,22 @@ impl Inner {
         // The caller's copy may predate a move to another harness made while
         // it waited for the lock (an explicit preparation, say); attach
         // what the store holds now.
-        let current = self.adopt_default_account(current).await?;
+        let mut current = self.adopt_default_account(current).await?;
+        if let Some(agent) = agent {
+            let option = current
+                .snapshot
+                .as_mut()
+                .and_then(|s| s["configOptions"].as_array_mut())
+                .and_then(|options| options.iter_mut().find(|o| o["id"] == "agent"))
+                .filter(|o| {
+                    current.harness == "claude-acp"
+                        && o["options"].as_array().is_some_and(|choices| {
+                            choices.iter().any(|choice| choice["value"] == agent)
+                        })
+                })
+                .ok_or_else(|| invalid_params("Choose a listed Claude Code agent"))?;
+            option["currentValue"] = json!(agent);
+        }
         self.attach_session_locked(&current).await
     }
 
@@ -602,8 +627,15 @@ impl Inner {
             .model_id
             .as_deref()
             .and_then(|model_id| harness::session_model_meta(spec, model_id));
-        let open_meta =
-            harness::merge_session_meta(harness::session_base_meta(spec.id), model_meta.as_ref());
+        let agent = record
+            .snapshot
+            .as_ref()
+            .and_then(|s| harness::claude_agent(spec.id, s));
+        let open_meta = harness::restore_agent(
+            harness::merge_session_meta(harness::session_base_meta(spec.id), model_meta.as_ref()),
+            agent,
+        );
+
         if let Some(resume_id) = Self::resumable_bridge_session(record)
             .filter(|_| bridge.supports_load_session())
             .map(str::to_string)
@@ -650,6 +682,12 @@ impl Inner {
             {
                 log::warn!("[agent-host] failed to record bridge session id: {error}");
             }
+        }
+        if let Some(name) = agent.filter(|name| {
+            *name != "default" && harness::claude_agent(spec.id, &snapshot) != Some(*name)
+        }) {
+            bridge.close_session(&bridge_session_id).await;
+            return Err(invalid_params(format!("Claude Code no longer offers agent {name}. Restore it or choose a different agent.")));
         }
         self.apply_mode(bridge, spec, &bridge_session_id).await;
         // Mode, then model, then the two knobs that belong to the model — the
@@ -833,7 +871,7 @@ impl Inner {
         response["_meta"] = json!({
             "providerId": record.harness,
             "accountId": record.account_id,
-            "nativeSlashCommands": harness::joins_text_blocks(&record.harness),
+            "nativeSlashCommands": harness::supports_native_commands(&record.harness),
         });
         if owned {
             response["_meta"]["executionOwner"] = record

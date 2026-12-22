@@ -83,6 +83,10 @@ const OPENAI_6_3_CHECKED_AT: i64 = 1_796_947_200_000;
 /// 2026-12-19T12:00:00Z: the day Google Antigravity's Gemini 4 / Helium prices
 /// and 1,048,576 context window were added to the benchmark catalog.
 const GOOGLE_CHECKED_AT: i64 = 1_797_681_600_000;
+/// 2026-12-21T00:00:00Z, the release date of Claude Opus and Sonnet 5.6.
+const CLAUDE_5_6_RELEASED_AT: i64 = 1_797_811_200_000;
+/// 2026-12-22T00:00:00Z, when both models' prices and windows were checked.
+const CLAUDE_5_6_CHECKED_AT: i64 = 1_797_897_600_000;
 /// Unified context window for Gemini 4 and Gemini Helium models on both the
 /// Gemini API and the Antigravity CLI (`usage_update.size = 1_048_576`).
 const GOOGLE_CONTEXT: u64 = 1_048_576;
@@ -104,12 +108,18 @@ pub fn resolve<'a>(
     configuration: &Configuration,
     at: i64,
 ) -> Option<&'a CatalogEntry> {
-    let haystack = format!(
-        "{} {}",
-        configuration.model_name.as_deref().unwrap_or(""),
-        configuration.model_id
-    )
-    .to_lowercase();
+    // A versioned Claude id can arrive without a display name. Moving aliases
+    // must still use the name captured at measurement time.
+    let id = &configuration.model_id;
+    let name = if configuration.provider_id == "claude-acp" && id.starts_with("claude-") {
+        crate::services::agent_host::harness::harness(&configuration.provider_id)
+            .and_then(|h| h.models.iter().find(|m| m.id == id.as_str()))
+            .and_then(|m| m.name)
+    } else {
+        None
+    };
+    let name = name.or(configuration.model_name.as_deref()).unwrap_or("");
+    let haystack = format!("{name} {id}").to_lowercase();
     entries
         .iter()
         .filter(|entry| {
@@ -191,7 +201,35 @@ pub fn seed_sets() -> Vec<(&'static str, Vec<CatalogEntry>)> {
         ("recheck-2026-11-23", recheck_seeds_2026_11_23()),
         ("openai-2026-12-11", openai_seeds_2026_12_11()),
         ("google-2026-12-19", google_seeds_2026_12_19()),
+        ("anthropic-2026-12-21", anthropic_seeds_2026_12_21()),
     ]
+}
+
+fn anthropic_seeds_2026_12_21() -> Vec<CatalogEntry> {
+    [
+        ("Opus", [4.0, 20.0, 0.20, 5.0]),
+        ("Sonnet", [2.0, 10.0, 0.10, 2.5]),
+    ]
+    .into_iter()
+    .map(|(family, [input, output, read, write])| CatalogEntry {
+        id: format!("seed-anthropic-{}-5-6-2026-12-21", family.to_lowercase()),
+        kind: "model".into(),
+        provider_id: None,
+        needle: format!("{} 5.6", family.to_lowercase()),
+        display_name: Some(format!("Claude {family} 5.6")),
+        vendor: Some("Anthropic".into()),
+        input_per_million: Some(input),
+        output_per_million: Some(output),
+        cache_read_per_million: Some(read),
+        cache_write_per_million: Some(write),
+        context_tokens: Some(1_000_000),
+        max_context_tokens: None,
+        effective_from: CLAUDE_5_6_RELEASED_AT,
+        checked_at: CLAUDE_5_6_CHECKED_AT,
+        source: format!("{ANTHROPIC_PRICING} ; {ANTHROPIC_MODELS}"),
+        created_at: CLAUDE_5_6_CHECKED_AT,
+    })
+    .collect()
 }
 
 /// Google Antigravity Gemini 4 and Gemini Helium models: published Gemini API
@@ -1420,7 +1458,8 @@ mod tests {
                 "anthropic-2026-11-09",
                 "recheck-2026-11-23",
                 "openai-2026-12-11",
-                "google-2026-12-19"
+                "google-2026-12-19",
+                "anthropic-2026-12-21"
             ]
         );
         let mut google_ids = std::collections::HashSet::new();
@@ -1557,6 +1596,40 @@ mod tests {
         assert_eq!(entry.id, "seed-anthropic-fable-5-1-2026-11-23");
         assert_eq!(entry.input_per_million, Some(10.0));
         assert_eq!(entry.cache_read_per_million, Some(0.25));
+    }
+
+    #[test]
+    fn claude_5_6_prices_both_explicit_ids_and_recorded_aliases() {
+        let entries: Vec<_> = seed_sets().into_iter().flat_map(|(_, set)| set).collect();
+        for (family, input, output, read, write) in [
+            ("opus", 4.0, 20.0, 0.20, 5.0),
+            ("sonnet", 2.0, 10.0, 0.10, 2.5),
+        ] {
+            let mut model = Configuration {
+                provider_id: "claude-acp".into(),
+                model_id: format!("claude-{family}-5-6"),
+                model_name: None,
+                ..k3()
+            };
+            let row = resolve(&entries, &model, CLAUDE_5_6_RELEASED_AT).unwrap();
+            validate(row).unwrap();
+            assert_eq!(row.needle, format!("{family} 5.6"));
+            assert_eq!(row.input_per_million, Some(input));
+            assert_eq!(row.output_per_million, Some(output));
+            assert_eq!(row.cache_read_per_million, Some(read));
+            assert_eq!(row.cache_write_per_million, Some(write));
+            assert_eq!(row.context_tokens, Some(1_000_000));
+            assert_eq!(row.max_context_tokens, None);
+            model.model_id = family.into();
+            model.model_name = row.display_name.clone();
+            let by_name = resolve(&entries, &model, CLAUDE_5_6_RELEASED_AT).unwrap();
+            assert_eq!(by_name.id, row.id);
+            assert!(resolve(&entries, &model, CLAUDE_5_6_RELEASED_AT - 1)
+                .is_none_or(|earlier| earlier.id != row.id));
+            model.model_name = Some(format!("{family} 5.5"));
+            let old = resolve(&entries, &model, CLAUDE_5_6_RELEASED_AT).unwrap();
+            assert_eq!(old.needle, format!("{family} 5.5"));
+        }
     }
 
     /// Every OpenAI row reads with both windows: the 272K the Codex CLI

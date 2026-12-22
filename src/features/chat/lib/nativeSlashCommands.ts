@@ -140,8 +140,8 @@ export function effectiveNativeCommandsForComposer(
  * - Collisions with Flock automation commands are namespaced as `/<stem>:<name>`
  *   (e.g. `/antigravity:goal`) so Flock's own commands stay authoritative while
  *   the harness command remains reachable.
- * - Duplicates of Flock skills are omitted from the bare menu (avoiding double
- *   entries on harnesses that mirror skills), while `/<stem>:<name>` still works.
+ * - Claude's native skills are independent of Flock skills. Keep both when
+ *   they share a name. Other harnesses may simply mirror Flock's skills.
  */
 export function resolveNativeCommands(
   commands: readonly NativeSlashCommand[],
@@ -151,6 +151,8 @@ export function resolveNativeCommands(
   const normalizedProvider = providerId?.trim().toLowerCase() ?? "";
   if (!normalizedProvider || commands.length === 0) return [];
   const stem = harnessNamespaceStem(normalizedProvider);
+  const claude = normalizedProvider === "claude-acp";
+  const advertised = new Set(commands.map((c) => c.name.trim().toLowerCase()));
   const resolved: ResolvedNativeCommand[] = [];
   const seenInsert = new Set<string>();
 
@@ -158,32 +160,29 @@ export function resolveNativeCommands(
     const name = command.name.trim();
     if (!name) continue;
     const lower = name.toLowerCase();
-    if (FLOCK_AUTOMATION_SET.has(lower)) {
+    const automation = FLOCK_AUTOMATION_SET.has(lower);
+    if (!automation && !claude && skillNames.has(lower)) continue;
+    let insertName = name;
+    if (automation || skillNames.has(lower)) {
       if (!stem) continue;
-      const insertName = `${stem}:${name}`;
-      if (seenInsert.has(insertName.toLowerCase())) continue;
-      seenInsert.add(insertName.toLowerCase());
-      resolved.push({
-        name,
-        insertName,
-        description: command.description,
-        ...(command.hint ? { hint: command.hint } : {}),
-        namespaced: true,
-        providerId: normalizedProvider,
-      });
-      continue;
+      insertName = `${stem}:${name}`;
+      // A plugin may itself own "claude:review". Never strip its prefix.
+      while (
+        claude &&
+        (advertised.has(insertName.toLowerCase()) ||
+          skillNames.has(insertName.toLowerCase()))
+      ) {
+        insertName = `${stem}:${insertName}`;
+      }
     }
-    if (skillNames.has(lower)) {
-      continue;
-    }
-    if (seenInsert.has(lower)) continue;
-    seenInsert.add(lower);
+    if (seenInsert.has(insertName.toLowerCase())) continue;
+    seenInsert.add(insertName.toLowerCase());
     resolved.push({
       name,
-      insertName: name,
+      insertName,
       description: command.description,
       ...(command.hint ? { hint: command.hint } : {}),
-      namespaced: false,
+      namespaced: insertName !== name,
       providerId: normalizedProvider,
     });
   }
@@ -260,9 +259,13 @@ export function resolveSubmittedNativeCommand(input: {
     return { kind: "none" };
   }
 
-  const advertised = input.commands.find(
-    (command) => command.name.trim().toLowerCase() === lowerToken,
-  );
+  // Claude's namespaced entries exist only where its live menu requires
+  // them. A typed, unknown /claude:... must not bypass the ordinary prompt.
+  const advertised = resolveNativeCommands(
+    input.commands,
+    normalizedProvider,
+    input.skillNames,
+  ).find((command) => command.insertName.toLowerCase() === lowerToken);
   if (!advertised) {
     return { kind: "none" };
   }
@@ -278,7 +281,10 @@ export function resolveSubmittedNativeCommand(input: {
   return {
     kind: "native",
     name: advertised.name,
-    wireText: trimmed,
+    wireText:
+      normalizedProvider === "claude-acp"
+        ? `/${advertised.name}${trimmed.slice(rawToken.length + 1)}`
+        : trimmed,
     displayText: trimmed,
     providerId: normalizedProvider,
   };

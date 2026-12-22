@@ -36,6 +36,22 @@ function entry(overrides: Partial<CatalogEntry>): CatalogEntry {
 describe("model catalog resolution", () => {
   const opus = { ...configuration, modelId: "opus" };
 
+  it("uses explicit Claude versions and keeps each alias's recorded name", () => {
+    const old = entry({ id: "previous" });
+    const current = entry({
+      id: "current",
+      needle: "opus 5.6",
+      displayName: "Claude Opus 5.6",
+      effectiveFrom: 2_000,
+    });
+    const entries = [old, current];
+    const pinned = { ...opus, modelId: "claude-opus-5-6" };
+    expect(resolveCatalogEntry(entries, pinned, null, 1_999)).toBeNull();
+    expect(resolveCatalogEntry(entries, pinned, null, 2_000)).toBe(current);
+    expect(resolveCatalogEntry(entries, opus, "Opus 5.6", 2_000)).toBe(current);
+    expect(resolveCatalogEntry(entries, opus, "Opus 5.5", 2_000)).toBe(old);
+  });
+
   it("matches the bridge name or the id, within the provider when one is named", () => {
     const entries = [entry({})];
     expect(resolveCatalogEntry(entries, opus, "Opus 5.5", 2_000)?.id).toBe(

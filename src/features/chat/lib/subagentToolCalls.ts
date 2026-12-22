@@ -7,7 +7,7 @@
  * - Goose: `delegate` (spawn, sync or async) and `load` with a task-id
  *   `source` (await/peek/cancel a background subagent). `load` with a named
  *   source (recipe/skill) is NOT a subagent run.
- * - Claude Code: `Task` / `Agent` tool (via `_meta.claudeCode.toolName`).
+ * - Claude Code: `Task` / `Agent`, and `SendMessage` to an agent.
  * - Codex: collaboration lifecycle tools such as `spawn_agent`,
  *   `followup_task`, and `wait_agent` (via `_meta.codex.collaboration`).
  * - Google Antigravity: `invoke_subagent`, `swarm`, `manage_subagents`,
@@ -345,15 +345,28 @@ export function getSubagentToolCallInfo(input: {
     return { activity, taskId: source.trim() };
   }
 
-  // Claude Code: Task/Agent tool spawns a subagent. subagent_type names the
-  // configured agent; description is the task.
+  // Claude addresses a running agent by its assigned name. Several agents
+  // can share a role (subagent_type), including the default general-purpose.
   if (toolName === "Task" || toolName === "Agent") {
-    const agentName = stringArg(args, "subagent_type");
+    const role = stringArg(args, "subagent_type")?.trim();
+    const agentName =
+      stringArg(args, "name")?.trim() ??
+      (role !== "general-purpose" ? role : undefined);
     const label = stringArg(args, "description") ?? stringArg(args, "prompt");
     return {
       activity: "delegating",
-      ...(agentName && agentName !== "general-purpose"
-        ? { agentName: agentName.trim() }
+      ...(agentName ? { agentName } : {}),
+      ...(label ? { label: truncateLabel(label) } : {}),
+    };
+  }
+
+  if (toolName === "SendMessage") {
+    const to = stringArg(args, "to")?.trim();
+    const label = stringArg(args, "summary") ?? stringArg(args, "message");
+    return {
+      activity: "messaging",
+      ...(to && to !== "*" && !isUuid(to) && !/^a[\da-f]{6,}$/i.test(to)
+        ? { agentName: to }
         : {}),
       ...(label ? { label: truncateLabel(label) } : {}),
     };

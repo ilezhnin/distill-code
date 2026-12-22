@@ -2469,6 +2469,63 @@ async fn fast_off_does_not_substitute_a_model_without_the_control() {
 }
 
 #[tokio::test]
+async fn claude_release_pins_require_a_matching_version_on_the_live_alias() {
+    let reply = |name: &str, effort: &str| {
+        let mut answer = claude_answer("opus", Some(effort), EVERY_EFFORT, None);
+        answer["configOptions"][0]["options"] = json!([
+            {"value":"default","name":"Default (recommended)", "description":"Opus 5.6"},
+            {"value":"opus","name":name,"_meta":{"jetbrains":{"air":{
+                "reasoningEfforts":{"values":["medium","xhigh"],"recommended":"medium"}
+            }}}}
+        ]);
+        answer
+    };
+    let mut older = Inner::probe_row("opus", Some("Opus 4.7"), None);
+    Inner::record_capabilities(&mut older, &reply("Opus 4.7", "default"));
+    assert!(older["defaultEffort"].is_null());
+    let mut row = Inner::probe_row("opus", Some("Opus 5.6"), None);
+    Inner::record_capabilities(&mut row, &reply("Opus 5.6", "default"));
+    assert_eq!(row["defaultEffort"], "medium");
+    assert_eq!(row["efforts"][0]["value"], "default");
+    let wanted = Selection {
+        model: Some("claude-opus-5-6".into()),
+        effort: Some("xhigh".into()),
+        fast: Some(false),
+    };
+    let mut snapshot = claude_answer("default", Some("default"), EVERY_EFFORT, None);
+    let substitutions =
+        Inner::apply_selection("claude-acp", &mut snapshot, &wanted, true, |role, _| {
+            let value = reply(
+                "Opus 5.6",
+                if role == OptionRole::Model {
+                    "default"
+                } else {
+                    "xhigh"
+                },
+            );
+            async move { Ok(value) }
+        })
+        .await;
+    assert!(substitutions.is_empty(), "{substitutions:?}");
+    assert_eq!(Inner::current_model(&snapshot), wanted.model);
+    assert_eq!(
+        ReportedSelection::read(&snapshot).model_id.as_deref(),
+        Some("opus")
+    );
+    let receipt = ReportedSelection::read(&snapshot);
+    assert!(receipt.confirms_model("claude-acp", "claude-opus-5-6"));
+    assert!(!receipt.confirms_model("claude-acp", "claude-opus-5-5"));
+    assert!(!receipt.confirms_model("codex-acp", "claude-opus-5-6"));
+    for name in ["Opus", "Opus 5.5", "Opus 5.60", "Sonnet 5.6"] {
+        assert!(!Inner::hold_declared_model(
+            "claude-acp",
+            "claude-opus-5-6",
+            &mut reply(name, "high")
+        ));
+    }
+}
+
+#[tokio::test]
 async fn a_lane_the_bridge_names_by_its_declared_alias_is_the_lane() {
     // 11-01: a chat moved to Opus 5.5 opened on `opus[1m]`, Claude Code
     // answered every write with `opus`, and the chat read a substitution
@@ -4494,7 +4551,7 @@ fn unknown_session_uses_resource_not_found_and_escapes_control_chars() {
 }
 
 #[test]
-fn antigravity_envelope_terminates_assistant_blocks_and_preserves_native_slash() {
+fn native_slash_preserves_commands_and_only_antigravity_separates_text_blocks() {
     let scratch = json!({
         "type": "text",
         "annotations": { "audience": ["assistant"] },
@@ -4527,8 +4584,18 @@ fn antigravity_envelope_terminates_assistant_blocks_and_preserves_native_slash()
         "antigravity-acp",
         &json!([slash.clone()])
     ));
+    let skill = json!([{ "type": "text", "text": "/claude-api migrate" }]);
+    assert!(Inner::is_native_slash_prompt("claude-acp", &skill));
+    assert_eq!(
+        Inner::envelope("claude-acp", skill.clone(), vec![scratch.clone()], true),
+        skill
+    );
     assert!(!Inner::is_native_slash_prompt(
         "claude-acp",
+        &json!([slash.clone(), user.clone()])
+    ));
+    assert!(!Inner::is_native_slash_prompt(
+        "codex-acp",
         &json!([slash.clone()])
     ));
     assert!(!Inner::is_native_slash_prompt(

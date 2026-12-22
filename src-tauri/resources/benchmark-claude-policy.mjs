@@ -12,11 +12,11 @@ const expected = new Map([
   ],
   [
     "v1/acp-agent.js",
-    "0f73a8bb897d5ad1ac47c7958d2e1e50acf89b9a307ac36b4eeff4dffa301b8a",
+    "6cfbad263b2ecc43b12f363d66af2c3142dd1dc6e530311064c54f520cb4e966",
   ],
   [
     "session-titles.js",
-    "ca57c1089ac24e1fe79f5d83dc8d8af3c316ed073f3870848f91e867d374c7a4",
+    "a71d283da0f9b2eb59c9dcf4d0886f38f96280337260551f2710e01f1676331b",
   ],
 ]);
 const directory = dirname(process.argv[1]);

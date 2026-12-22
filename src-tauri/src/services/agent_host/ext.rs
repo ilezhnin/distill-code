@@ -558,7 +558,7 @@ const INVENTORY_SCHEMA_VERSION: u32 = 3;
 /// whenever the models Flock itself contributes change -- those are merged
 /// in at request time and never touch the probe's `updatedAt`, so without this
 /// a renderer holding a cached list has no way to notice them.
-const SHAPE_REVISION: u32 = 14;
+const SHAPE_REVISION: u32 = 15;
 
 /// One account catalogue for chats and benchmark candidates. Runtime probes
 /// validate this list; they do not own a second list of model identities.
@@ -1137,6 +1137,25 @@ mod tests {
     }
 
     #[test]
+    fn claude_benchmark_pins_use_the_accounts_live_family_menu() {
+        let runtime = vec![json!({
+            "id":"sonnet","name":"Sonnet 5.6","capabilitySource":"probed",
+            "efforts":[{"value":"medium"},{"value":"xhigh"}],"defaultEffort":"medium",
+            "supportsFast":false
+        })];
+        let catalog = inventory_response("claude-acp", runtime.clone(), None);
+        let rows = benchmark_models(&catalog, &runtime);
+        let pin = rows
+            .iter()
+            .find(|row| row["id"] == "claude-sonnet-5-6")
+            .unwrap();
+        assert!(pin.get("unavailable").is_none());
+        assert_eq!(pin["defaultEffort"], "medium");
+        assert_eq!(pin["efforts"], runtime[0]["efforts"]);
+        assert!(!rows.iter().any(|row| row["id"] == "claude-opus-5-6"));
+    }
+
+    #[test]
     fn benchmarks_use_the_shared_session_open_route_for_unlisted_claude_models() {
         let runtime = vec![json!({"id":"sonnet","efforts":[{"value":"high"}]})];
         let catalog = inventory_response("claude-acp", runtime.clone(), None);
@@ -1457,6 +1476,8 @@ mod tests {
             [
                 "claude-fable-5-2[1m]",
                 "opus[1m]",
+                "claude-opus-5-5",
+                "claude-sonnet-5-5",
                 "claude-fable-5-1[1m]",
                 "claude-fable-5[1m]",
                 "claude-opus-5",

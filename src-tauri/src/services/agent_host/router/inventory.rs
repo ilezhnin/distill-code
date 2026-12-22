@@ -599,7 +599,23 @@ impl Inner {
                 .iter()
                 .find(|option| Self::is_effort_option(option))
                 .and_then(|option| option.pointer("/_meta/jetbrains/air/recommendedValue"))
-                .and_then(Value::as_str);
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    // ACP recommends medium generically. It matches the CLI
+                    // default on 5.6, but not on every previous release.
+                    Self::model_option(answer)?["options"]
+                        .as_array()?
+                        .iter()
+                        .find(|choice| {
+                            choice["value"] == row["id"]
+                                && matches!(
+                                    choice["name"].as_str(),
+                                    Some("Opus 5.6" | "Sonnet 5.6")
+                                )
+                        })?
+                        .pointer("/_meta/jetbrains/air/reasoningEfforts/recommended")?
+                        .as_str()
+                });
             if let Some(value) = recommended.filter(|value| {
                 efforts
                     .iter()

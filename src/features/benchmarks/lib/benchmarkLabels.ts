@@ -1,5 +1,6 @@
 // Every status string the Rust service emits is labelled here. Unknown
 // values fall back to a readable form instead of a raw key.
+import { humanizeRawModelId } from "@/features/providers/lib/humanizeModelId";
 import { formatProviderLabel } from "@/shared/ui/icons/ProviderIcons";
 import { executionIssue, judgingFailureLabel } from "./benchmarkRunIssues";
 export type StateTone = "positive" | "negative" | "neutral";
@@ -294,6 +295,8 @@ export function modelDisplayName(
 ): string {
   const raw =
     (configuration.modelName ?? fallback ?? "").trim() || configuration.modelId;
+  if (configuration.providerId === "claude-acp" && raw.startsWith("claude-"))
+    return `Claude ${humanizeRawModelId(raw)}`;
   if (
     providerVendor(configuration.providerId) === "Anthropic" &&
     /^(opus|sonnet|haiku|fable)\b/i.test(raw)

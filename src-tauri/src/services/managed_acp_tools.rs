@@ -297,7 +297,7 @@ pub const MANAGED_TOOLS: &[ManagedTool] = &[
         id: "claude-acp",
         binary: "claude-agent-acp",
         package: "@agentclientprotocol/claude-agent-acp",
-        version: "0.117.1",
+        version: "0.119.2",
     },
     ManagedTool {
         id: "codex-acp",

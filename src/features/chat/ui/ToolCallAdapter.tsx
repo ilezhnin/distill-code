@@ -16,6 +16,7 @@ import {
 } from "@/shared/ui/ai-elements/tool";
 import { toolStatusMap } from "../lib/toolStatusMap";
 import {
+  getClaudeToolTitle,
   getCommandToolTitle,
   getSearchToolTitle,
   getToolInputSummaryRows,
@@ -533,20 +534,22 @@ export function toolCallLabel(
       verbatim: false,
     };
   }
-  const command = getCommandToolTitle(call);
-  if (command) return command;
+  const claude = getClaudeToolTitle(t, call);
+  const command = claude ? null : getCommandToolTitle(call);
   const search = getSearchToolTitle(call);
-  if (search) {
-    return {
-      text: search.path
+  const action =
+    claude ??
+    command?.text ??
+    (search
+      ? search.path
         ? t("tools.searchTitleIn", search)
-        : t("tools.searchTitle", search),
-      verbatim: false,
-    };
-  }
+        : t("tools.searchTitle", search)
+      : sentenceCaseToolTitle(call.name, t("tools.runningCommand")));
   return {
-    text: sentenceCaseToolTitle(call.name, t("tools.runningCommand")),
-    verbatim: false,
+    text: [call.subagentAgentName, call.subagentTaskLabel, action]
+      .filter(Boolean)
+      .join(" · "),
+    verbatim: command?.verbatim ?? false,
   };
 }
 

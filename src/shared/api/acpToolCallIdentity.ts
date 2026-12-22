@@ -8,6 +8,14 @@ export interface ToolCallIdentity {
   extensionName?: string;
 }
 
+/** Claude stamps calls made inside an Agent/Task with the launch call id. */
+export function getParentToolCallId(update: SessionUpdate): string | undefined {
+  const claude = update._meta?.claudeCode;
+  if (!isRecord(claude)) return undefined;
+  const parent = claude.parentToolUseId;
+  return typeof parent === "string" && parent.trim() ? parent : undefined;
+}
+
 export function getToolCallIdentity(update: SessionUpdate): ToolCallIdentity {
   if (
     "name" in update &&

@@ -1,17 +1,7 @@
 // Effective-dated model facts resolved at measurement time, so a price change
 // adds an entry and old boards keep the price that applied when they ran.
+import { humanizeRawModelId } from "@/features/providers/lib/humanizeModelId";
 import type { CatalogEntry, Configuration } from "../types";
-
-function matches(
-  entry: CatalogEntry,
-  configuration: Pick<Configuration, "providerId" | "modelId">,
-  name: string | null | undefined,
-): boolean {
-  if (entry.providerId && entry.providerId !== configuration.providerId)
-    return false;
-  const haystack = `${name ?? ""} ${configuration.modelId}`.toLowerCase();
-  return haystack.includes(entry.needle.toLowerCase());
-}
 
 /**
  * The entry that applied at `at`: the latest effective date not after it.
@@ -25,9 +15,21 @@ export function resolveCatalogEntry(
   at: number | null | undefined,
 ): CatalogEntry | null {
   const moment = at ?? Number.POSITIVE_INFINITY;
+  // A versioned Claude id identifies the model even without a recorded
+  // name. Moving aliases keep the name observed when they ran.
+  const { providerId, modelId } = configuration;
+  const label =
+    providerId === "claude-acp" && modelId.startsWith("claude-")
+      ? humanizeRawModelId(modelId)
+      : name;
+  const haystack = `${label ?? ""} ${modelId}`.toLowerCase();
   let best: CatalogEntry | null = null;
   for (const entry of entries) {
-    if (entry.kind !== "model" || !matches(entry, configuration, name))
+    if (
+      entry.kind !== "model" ||
+      (entry.providerId && entry.providerId !== providerId) ||
+      !haystack.includes(entry.needle.toLowerCase())
+    )
       continue;
     if (entry.effectiveFrom > moment) continue;
     if (

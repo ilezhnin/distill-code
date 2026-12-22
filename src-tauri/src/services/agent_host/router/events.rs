@@ -500,6 +500,7 @@ impl Inner {
                     // mode back after a cooldown. Until now the host watched
                     // the update go past and kept describing the old state.
                     let mut stated = json!({ "configOptions": options });
+                    Self::capture_reported(&mut runtime.snapshot, &stated, None);
                     if let Some(held) = Self::current_model(&runtime.snapshot) {
                         if Self::hold_declared_model(&runtime.harness, &held, &mut stated) {
                             params["update"]["configOptions"] = stated["configOptions"].clone();
@@ -514,11 +515,6 @@ impl Inner {
                             json!(violation::SELECTION);
                         Self::hold_violation(&session_id);
                     }
-                    Self::capture_reported(
-                        &mut runtime.snapshot,
-                        &json!({"configOptions": options}),
-                        None,
-                    );
                     runtime.snapshot["configOptions"] = options;
                     Self::record_configuration_change(runtime);
                     runtime.has_model_option = Self::has_model_option(&runtime.snapshot);

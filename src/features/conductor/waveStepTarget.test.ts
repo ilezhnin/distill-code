@@ -69,6 +69,26 @@ describe("resolveExplicitWaveStepModel", () => {
     expect(resolved.ok && resolved.target.modelId).toBe("gpt-5.6-sol[ultra]");
   });
 
+  it("resolves Claude release names once and keeps explicit alias pins", () => {
+    installRows({
+      "claude-acp": [
+        { id: "opus", name: "Opus 5.6", aliasOf: "claude-opus-5-6" },
+        { id: "opus[1m]", name: "Opus 5.6", aliasOf: "claude-opus-5-6" },
+        { id: "claude-opus-5-6", name: "Opus 5.6", group: "main" },
+        { id: "claude-opus-5-5", name: "Opus 5.5", group: "more" },
+      ],
+    });
+    for (const [request, expected] of [
+      ["Opus 5.6", "claude-opus-5-6"],
+      ["Opus 5.5", "claude-opus-5-5"],
+      ["opus", "opus"],
+      ["opus[1m]", "opus[1m]"],
+    ] as const) {
+      const result = resolveExplicitWaveStepModel(request);
+      expect(result.ok && result.target.modelId).toBe(expected);
+    }
+  });
+
   it("refuses a name that matches two different models", () => {
     installModels({
       "claude-acp": ["claude-opus-5"],

@@ -472,6 +472,7 @@ async function execute(
       if (snapshot?.fastMode) {
         store.patchSession(request.sessionId, { fastMode: snapshot.fastMode });
       }
+      if (snapshot) applyNativeAgentSnapshot(request.sessionId, snapshot);
       // provider → model have landed; effort and fast follow, in that order,
       // under this operation's request id so their answers are admitted as
       // part of the same selection. Awaited, so a send waiting on this
@@ -997,7 +998,9 @@ function publishObservedTarget(
               reasoningEffort: nextReasoning,
               // Fast belongs to the model that advertised it. The accompanying
               // fast snapshot is applied after this observation.
-              ...(identityChanged ? { fastMode: undefined } : {}),
+              ...(identityChanged
+                ? { fastMode: undefined, nativeAgent: undefined }
+                : {}),
             },
       ),
     };
@@ -1181,6 +1184,7 @@ export function observeSessionTargetConfigSnapshots(input: {
     // against menus that are not the session's.
     return;
   }
+  applyNativeAgentSnapshot(input.sessionId, input.snapshots);
   // Every acknowledgement is a chance to notice that the model is not running
   // at what the operator chose: a model apply's own response, a load, and a
   // bridge-initiated change nobody asked for all arrive here.
@@ -1191,6 +1195,20 @@ export function observeSessionTargetConfigSnapshots(input: {
       : {}),
     ...(input.context.requestId ? { requestId: input.context.requestId } : {}),
   });
+}
+
+function applyNativeAgentSnapshot(
+  sessionId: string,
+  { model, agent }: AcpSessionConfigSnapshots,
+): void {
+  // A full menu replaces the previous one, including when the last custom
+  // agent was removed. Partial effort notifications say nothing about agents.
+  if (!model && !agent) return;
+  const store = useChatSessionStore.getState();
+  const current = store.getSession(sessionId)?.nativeAgent;
+  if (current === agent || JSON.stringify(current) === JSON.stringify(agent))
+    return;
+  store.patchSession(sessionId, { nativeAgent: agent });
 }
 
 /**

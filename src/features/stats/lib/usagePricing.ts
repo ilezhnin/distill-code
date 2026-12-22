@@ -26,6 +26,8 @@ interface CatalogModelRule {
 const CLAUDE_5_5_CUTOVER_MS = Date.UTC(2026, 9, 31, 0, 0, 0);
 /** 2026-11-09T00:00:00Z: Claude Code switched `fable` from 5.1 to 5.2. */
 const CLAUDE_FABLE_5_2_CUTOVER_MS = Date.UTC(2026, 10, 9, 0, 0, 0);
+/** Only for usage without a reported version. Some plans still run 5.5. */
+const CLAUDE_5_6_CUTOVER_MS = Date.UTC(2026, 11, 21);
 
 const ANTHROPIC_PROVIDERS = ["claude-acp", "antigravity-acp"] as const;
 const CODEX_PROVIDERS = ["codex-acp"] as const;
@@ -68,23 +70,23 @@ function resolveClaudeAlias(
   at: number | null | undefined,
 ): string {
   const name = rawName.toLowerCase();
-  if (rawId === "opus") {
-    if (name.includes("5.5")) return "claude-opus-5-5";
-    if (name.includes("4.8")) return "claude-opus-4-8";
-    if (name.includes("4.7")) return "claude-opus-4-7";
-    if (name.includes("4.6")) return "claude-opus-4-6";
-    if (/\bopus\s+5\b/.test(name)) return "claude-opus-5";
-    return at != null && at > 0 && at < CLAUDE_5_5_CUTOVER_MS
-      ? "claude-opus-5"
-      : "claude-opus-5-5";
-  }
-  if (rawId === "sonnet") {
-    if (name.includes("5.5")) return "claude-sonnet-5-5";
-    if (name.includes("4.6")) return "claude-sonnet-4-6";
-    if (/\bsonnet\s+5\b/.test(name)) return "claude-sonnet-5";
-    return at != null && at > 0 && at < CLAUDE_5_5_CUTOVER_MS
-      ? "claude-sonnet-5"
-      : "claude-sonnet-5-5";
+  if (rawId === "opus" || rawId === "sonnet" || rawId === "default") {
+    if (rawId === "default") {
+      if (name.includes("mythos 5.2")) return "claude-mythos-5-2";
+      if (name.includes("fable 5.2")) return "claude-fable-5-2";
+      if (name.includes("fable 5.1")) return "claude-fable-5-1";
+    }
+    const family =
+      rawId === "sonnet" || (rawId === "default" && name.includes("sonnet"))
+        ? "sonnet"
+        : "opus";
+    const version = /\b(\d+[.-]\d+|5)\b/.exec(name)?.[1];
+    if (version) return `claude-${family}-${version.replace(".", "-")}`;
+    if (at != null && at > 0 && at < CLAUDE_5_5_CUTOVER_MS)
+      return `claude-${family}-5`;
+    return at != null && at > 0 && at < CLAUDE_5_6_CUTOVER_MS
+      ? `claude-${family}-5-5`
+      : `claude-${family}-5-6`;
   }
   if (rawId === "haiku") {
     if (name.includes("5.5")) return "claude-haiku-5-5";
@@ -100,16 +102,6 @@ function resolveClaudeAlias(
     return at != null && at > 0 && at < CLAUDE_FABLE_5_2_CUTOVER_MS
       ? "claude-fable-5-1"
       : "claude-fable-5-2";
-  }
-  if (rawId === "default") {
-    if (name.includes("mythos 5.2")) return "claude-mythos-5-2";
-    if (name.includes("fable 5.2")) return "claude-fable-5-2";
-    if (name.includes("fable 5.1")) return "claude-fable-5-1";
-    if (name.includes("opus 5.5")) return "claude-opus-5-5";
-    if (at != null && at > 0 && at < CLAUDE_5_5_CUTOVER_MS) {
-      return "claude-opus-5";
-    }
-    return "claude-opus-5-5";
   }
   return rawId;
 }
@@ -155,6 +147,13 @@ const CATALOG_RULES: readonly CatalogModelRule[] = [
     match: (id, name) =>
       id.includes("mythos-5-1") || name.includes("mythos 5.1"),
     rates: rates(10.0, 50.0, 0.25, 12.5),
+  },
+  {
+    providers: ANTHROPIC_PROVIDERS,
+    bucket: "claude-opus-5-6",
+    label: "Claude Opus 5.6",
+    match: (id, name) => id.includes("opus-5-6") || name.includes("opus 5.6"),
+    rates: rates(4.0, 20.0, 0.2, 5.0),
   },
   {
     providers: ANTHROPIC_PROVIDERS,
@@ -208,6 +207,14 @@ const CATALOG_RULES: readonly CatalogModelRule[] = [
     match: (id, name) =>
       id.startsWith("claude-opus-4") || /\bopus 4(\.1)?\b/.test(name),
     rates: rates(15.0, 75.0, 1.5, 18.75),
+  },
+  {
+    providers: ANTHROPIC_PROVIDERS,
+    bucket: "claude-sonnet-5-6",
+    label: "Claude Sonnet 5.6",
+    match: (id, name) =>
+      id.includes("sonnet-5-6") || name.includes("sonnet 5.6"),
+    rates: rates(2.0, 10.0, 0.1, 2.5),
   },
   {
     providers: ANTHROPIC_PROVIDERS,
@@ -651,7 +658,11 @@ export function resolveUsageModel({
     providerId === "claude-acp"
       ? resolveClaudeAlias(strippedId, rawName ?? "", at)
       : strippedId;
-  const normalizedName = (rawName ?? "").toLowerCase();
+  // A concrete id wins over a stale alias label after a model switch.
+  const normalizedName =
+    providerId === "claude-acp" && strippedId.startsWith("claude-")
+      ? ""
+      : (rawName ?? "").toLowerCase();
 
   for (const rule of CATALOG_RULES) {
     if (

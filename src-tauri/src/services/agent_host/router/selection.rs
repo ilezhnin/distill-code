@@ -466,12 +466,35 @@ impl Inner {
                 }
             }
         }
-        let (bridge, bridge_session_id) = self.attach_session(&record).await?;
+        let agent = if record.harness == "claude-acp" && config_id == "agent" {
+            Some(
+                params["value"]
+                    .as_str()
+                    .ok_or_else(|| invalid_params("Claude Code agent required"))?,
+            )
+        } else {
+            None
+        };
+        let (bridge, bridge_session_id) = self.attach_with_agent(&record, agent).await?;
+        let _agent_guard = if agent.is_some() {
+            Some(self.attach_lock(&session_id).await.lock_owned().await)
+        } else {
+            None
+        };
         let (mut snapshot, has_model_option, standing) = {
             let sessions = self.sessions.lock().await;
             let runtime = sessions
                 .get(&session_id)
                 .ok_or_else(|| protocol::internal("session vanished"))?;
+            if agent.is_some()
+                && (runtime.has_pending_chat_work()
+                    || runtime.bridge_session_id != bridge_session_id
+                    || runtime.harness != "claude-acp")
+            {
+                return Err(invalid_params(
+                    "Wait for the chat to be idle before changing Claude Code agents",
+                ));
+            }
             (
                 runtime.snapshot.clone(),
                 runtime.has_model_option,
@@ -486,6 +509,12 @@ impl Inner {
         match config_id.as_str() {
             // Already on the requested harness (a move returned above).
             "provider" => {}
+            // A cold attach already selected this agent. Removing the last
+            // custom agent removes the whole picker, including Default.
+            "agent"
+                if agent.is_some_and(|value| {
+                    harness::claude_agent(&record.harness, &snapshot).unwrap_or("default") == value
+                }) => {}
             "model" => {
                 let model_id = params
                     .get("value")

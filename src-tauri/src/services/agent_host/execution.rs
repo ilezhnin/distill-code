@@ -422,7 +422,7 @@ impl NativeProvider {
                 "request":request,
                 "nativePolicy":native_text_meta(&request.model_id),
                 "processPolicy":"clear-environment-no-distill-shims-v1",
-                "bridgeVersion":"0.117.1", "sdkVersion":"0.3.341"
+                "bridgeVersion":"0.119.2", "sdkVersion":"0.3.355"
             }),
             Self::Antigravity => json!({
                 "request": request,
@@ -836,7 +836,7 @@ mod tests {
                 "request":request,
                 "nativePolicy":meta,
                 "processPolicy":"clear-environment-no-distill-shims-v1",
-                "bridgeVersion":"0.117.1", "sdkVersion":"0.3.341"
+                "bridgeVersion":"0.119.2", "sdkVersion":"0.3.355"
             }))
             .unwrap(),
         );

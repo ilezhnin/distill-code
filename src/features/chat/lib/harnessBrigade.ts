@@ -272,6 +272,9 @@ export function selectHarnessBrigade(
 
   for (const block of content) {
     if (block.type !== "toolRequest") continue;
+    // Claude acknowledges the delivery, not the recipient's execution.
+    // It can even be addressed to the parent or a whole team.
+    if (block.toolName === "SendMessage") continue;
     const activity = getCodexSubagentActivity(block.toolName, block.arguments);
     if (activity) {
       // A successful ACP tool response acknowledges the event. The event's

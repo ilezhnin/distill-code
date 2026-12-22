@@ -287,6 +287,7 @@ export const MODEL_CLASS_BY_AGENT_SLUG: Record<string, ModelPreferenceClassId> =
 
 export interface RankableModel {
   id: string;
+  aliasOf?: string | null;
   name?: string;
   displayName?: string;
   providerId?: string;
@@ -489,7 +490,11 @@ export function preferCurrentMatches<T>(
   matches: readonly T[],
   modelOf: (item: T) => RankableModel,
 ): readonly T[] {
-  const concrete = matches.filter((item) => !isModelAlias(modelOf(item).id));
+  const ids = new Set(matches.map((item) => modelOf(item).id));
+  const concrete = matches.filter((item) => {
+    const { id, aliasOf } = modelOf(item);
+    return !isModelAlias(id) && !(aliasOf && ids.has(aliasOf));
+  });
   const pool = concrete.length > 0 ? concrete : matches;
   if (pool.some((item) => modelOf(item).group !== undefined)) {
     // A row the harness did not file is shown on the main page, so it counts

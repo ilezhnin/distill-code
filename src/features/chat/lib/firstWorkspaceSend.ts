@@ -48,6 +48,7 @@ function observedRunSettingsPatch(
       ? { reasoningEffort: snapshot.reasoningEffort }
       : {}),
     ...(snapshot?.fastMode ? { fastMode: snapshot.fastMode } : {}),
+    ...(snapshot?.agent ? { nativeAgent: snapshot.agent } : {}),
   };
 }
 

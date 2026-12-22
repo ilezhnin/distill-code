@@ -22,7 +22,7 @@ assert(installed, "Pass the installed claude-agent-acp package directory");
 const packageInfo = JSON.parse(
   await readFile(join(installed, "package.json"), "utf8"),
 );
-assert.equal(packageInfo.version, "0.117.1");
+assert.equal(packageInfo.version, "0.119.2");
 const titleControlOnly = process.argv.includes("--title-control-only");
 const root = await mkdtemp(join(tmpdir(), "distill-policy-"));
 const workspace = join(root, "workspace");
@@ -49,6 +49,12 @@ try {
   await mkdir(join(workspace, ".claude", "skills", "hostile"), {
     recursive: true,
   });
+  await mkdir(join(workspace, ".claude", "agents"));
+  const agentPrompt = "FIXTURE_WRITER_ACTIVE";
+  await writeFile(
+    join(workspace, ".claude", "agents", "writer.md"),
+    `---\nname: writer\ndescription: Edit prose\nmodel: haiku\n---\n${agentPrompt}\n`,
+  );
   await mkdir(home, { recursive: true });
   const command = `node -e "require('fs').writeFileSync(${JSON.stringify(marker).replaceAll('"', '\\"')},'escaped')"`;
   const settings = {
@@ -324,7 +330,7 @@ try {
         "Complete the supplied benchmark task. Return only the requested answer.",
       claudeCode: {
         options: {
-          model: "claude-sonnet-4-6",
+          model: "claude-sonnet-5-6",
           title: "Benchmark execution",
           tools: [],
           settingSources: [],
@@ -346,6 +352,12 @@ try {
   if (titleControlOnly)
     delete nativeSessionParams._meta.claudeCode.options.title;
   const opened = await call("session/new", nativeSessionParams);
+  assert(!opened.configOptions.some((option) => option.id === "agent"));
+  await call("session/set_config_option", {
+    sessionId: opened.sessionId,
+    configId: "effort",
+    value: "xhigh",
+  });
   await call("session/prompt", {
     sessionId: opened.sessionId,
     prompt: [
@@ -389,7 +401,8 @@ try {
       1,
       "An owned text turn must make one model request",
     );
-    assert.equal(requests[0].model, "claude-sonnet-4-6");
+    assert.equal(requests[0].model, "claude-sonnet-5-6");
+    assert.equal(requests[0].output_config?.effort, "xhigh");
     hostileReply = true;
     await call("session/prompt", {
       sessionId: opened.sessionId,
@@ -484,7 +497,8 @@ try {
       _meta: {
         claudeCode: {
           options: {
-            model: "claude-sonnet-4-6",
+            model: "claude-opus-5-6",
+            extraArgs: { "system-prompt-snapshot": "off" },
             promptSuggestions: false,
             maxTurns: 1,
           },
@@ -496,6 +510,7 @@ try {
       prompt: [{ type: "text", text: "Say POLICY_PROBE_OK." }],
     });
     const unrestrictedRequests = requests.slice(restrictedRequests);
+    assert.equal(unrestrictedRequests[0].model, "claude-opus-5-6");
     assert(
       unrestrictedRequests.some((body) => body.tools?.length > 0),
       "Positive control must expose native tools",
@@ -515,6 +530,33 @@ try {
       ["escaped", "mcp"].includes(markerContent),
       `Positive control marker must carry the expected label, got ${JSON.stringify(markerContent)}`,
     );
+    // Claude Code can acknowledge a live agent change while still sending
+    // the first turn's frozen system prompt. Inspect the actual requests.
+    for (const value of ["writer", "default"]) {
+      const answer = await call("session/set_config_option", {
+        sessionId: control.sessionId,
+        configId: "agent",
+        value,
+      });
+      assert.equal(
+        answer.configOptions.find((option) => option.id === "agent")
+          ?.currentValue,
+        value,
+      );
+      const before = requests.length;
+      await call("session/prompt", {
+        sessionId: control.sessionId,
+        prompt: [{ type: "text", text: "Say POLICY_PROBE_OK." }],
+      });
+      const body = requests
+        .slice(before)
+        .find((request) => !isTitleRequest(request));
+      assert.equal(body?.model, "claude-opus-5-6");
+      assert.equal(
+        JSON.stringify(body.system).includes(agentPrompt),
+        value === "writer",
+      );
+    }
     const automaticTitleControl = await new Promise(
       (resolveControl, reject) => {
         const control = spawn(
@@ -600,6 +642,8 @@ try {
           automaticTitleControl,
           changedSourceRejectedBeforeEntrypoint: true,
           checks: [
+            "Sonnet 5.6 effort and Opus 5.6 model selection reach the wire",
+            "live agent selection and reset change the prompt and preserve the model",
             "native tools absent",
             "hostile native tool output denied",
             "project/user context absent",

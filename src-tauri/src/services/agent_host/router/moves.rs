@@ -237,10 +237,15 @@ impl Inner {
             effort: record.reasoning_effort.clone(),
             fast: record.fast_mode,
         };
-        let open_meta = wanted
+        let model_meta = wanted
             .model
             .as_deref()
             .and_then(|model| harness::session_model_meta(spec, model));
+        let agent = record
+            .snapshot
+            .as_ref()
+            .and_then(|s| harness::claude_agent(spec.id, s));
+        let open_meta = harness::restore_agent(model_meta.clone(), agent);
         let (bridge, bridge_session_id, mut snapshot) = self
             .open_bridge_session(
                 spec,
@@ -257,9 +262,17 @@ impl Inner {
                 &bridge_session_id,
                 &mut snapshot,
                 &wanted,
-                open_meta.is_some(),
+                model_meta.is_some(),
             )
             .await;
+        if let Some(name) = agent.filter(|name| {
+            *name != "default" && harness::claude_agent(spec.id, &snapshot) != Some(*name)
+        }) {
+            bridge.close_session(&bridge_session_id).await;
+            return Err(invalid_params(format!(
+                "The selected account does not offer Claude Code agent {name}"
+            )));
+        }
         let model_refused = wanted
             .model
             .as_ref()

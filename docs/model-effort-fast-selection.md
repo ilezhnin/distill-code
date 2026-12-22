@@ -340,6 +340,31 @@ session tokens when `GROK_CLI_CHAT_PROXY_BASE_URL` is closed.
 Upstream changes: [Claude ACP 0.117.1](https://github.com/agentclientprotocol/claude-agent-acp/releases/tag/v0.117.1),
 [Codex ACP 2.14.0](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.14.0).
 
+## Claude Code update, 2026-12-22
+
+Chats and benchmark workers use Claude ACP **0.119.2**, Claude Agent SDK
+**0.3.355** and Claude Code **2.1.355**.
+
+- A versioned entry in the account's menu makes Opus 5.6, Sonnet 5.6 or
+  Haiku 5.5 available by release ID. Family aliases remain valid for saved
+  chats and roles. Wave selection prefers the release ID when both entries
+  match. A benchmark receipt bearing a family alias must also name the
+  requested release before it can confirm a versioned pin.
+- Opus and Sonnet 5.6 start at medium effort. Flock uses the bridge's
+  recommendation when the model offers that level. The available levels
+  and fast toggle follow the account's menu. Benchmarks keep fast mode off.
+- A chat with custom Claude Code agents can switch its main agent while
+  idle. The choice survives resume and stays separate from Flock's role.
+  Claude Code's system prompt snapshot is disabled so switching or resetting
+  the agent updates the next request. The loopback policy probe checks
+  both transitions against the actual prompt.
+- Live commands and skills come from the session. If both Flock and Claude
+  offer a command such as `/goal`, use `/claude:goal` for Claude's command.
+  Native text benchmarks still exclude tools, skills and project context.
+
+See the [Claude Code changelog](https://code.claude.com/docs/en/changelog)
+and [Claude ACP 0.119.2](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp/v/0.119.2).
+
 ## Legacy folded ids
 
 Folded ids are still read, never written:
