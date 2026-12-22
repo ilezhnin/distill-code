@@ -2,8 +2,6 @@ export const USAGE_LEDGER_STORAGE_KEY = "flock:stats-usage-ledger";
 export const USAGE_LEDGER_CHANGED_EVENT = "flock:stats-usage-ledger-changed";
 export const USAGE_LEDGER_VERSION = 1;
 
-export type UsageIntensity = 0 | 1 | 2 | 3 | 4;
-
 export interface UsageModelSlice {
   modelId: string | null;
   modelName: string | null;
@@ -216,7 +214,6 @@ export interface UsageOverviewDailyPoint {
   day: string;
   totalTokens: number;
   activity: number;
-  intensity: UsageIntensity;
 }
 
 export interface UsageOverviewModel {
@@ -237,7 +234,6 @@ export interface UsageOverviewModel {
   hasPartialCost: boolean;
   cacheShare: number | null;
   daily: UsageOverviewDailyPoint[];
-  bestDay: UsageOverviewDailyPoint | null;
   lastUpdatedAt: number | null;
 }
 

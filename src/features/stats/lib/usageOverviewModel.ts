@@ -1,12 +1,8 @@
 import { formatLocalDay } from "./usageFormatters";
 import { effectiveCostCurrency } from "./usageLedger";
-import {
-  estimateUsageTokenCostUsd,
-  resolveUsageModel,
-} from "./usagePricing";
+import { estimateUsageTokenCostUsd, resolveUsageModel } from "./usagePricing";
 import { providerDisplayName } from "./usageProvider";
 import type {
-  UsageIntensity,
   UsageLedger,
   UsageModelOverview,
   UsageModelSlice,
@@ -37,8 +33,6 @@ function sessionMatchesProviderFilter(
   return session.providerId === providerFilter;
 }
 
-const RECENT_DAY_COUNT = 42;
-
 interface MutableModelTally {
   key: string;
   label: string;
@@ -66,44 +60,6 @@ interface SliceLike {
   costUsd: number | null;
   costCurrency: string | null;
   turns: number;
-}
-
-function getIntensity(totalTokens: number, maxTokens: number): UsageIntensity {
-  if (totalTokens <= 0 || maxTokens <= 0) {
-    return 0;
-  }
-  const ratio = totalTokens / maxTokens;
-  if (ratio <= 0.25) return 1;
-  if (ratio <= 0.5) return 2;
-  if (ratio <= 0.75) return 3;
-  return 4;
-}
-
-export function getRecentUsageDays(
-  daily: UsageOverviewDailyPoint[],
-  dayCount = RECENT_DAY_COUNT,
-  anchorDate = new Date(),
-): UsageOverviewDailyPoint[] {
-  const byDay = new Map(daily.map((entry) => [entry.day, entry]));
-  const count = Math.max(1, Math.floor(dayCount));
-  const end = new Date(anchorDate);
-  end.setHours(0, 0, 0, 0);
-
-  const result: UsageOverviewDailyPoint[] = [];
-  for (let offset = count - 1; offset >= 0; offset--) {
-    const date = new Date(end);
-    date.setDate(end.getDate() - offset);
-    const day = formatLocalDay(date);
-    result.push(
-      byDay.get(day) ?? {
-        day,
-        totalTokens: 0,
-        activity: 0,
-        intensity: 0,
-      },
-    );
-  }
-  return result;
 }
 
 function dailyTotalForFilter(
@@ -141,23 +97,8 @@ function buildDailyPoints(
     );
   }
 
-  let maxTokens = 0;
-  let maxActivity = 0;
-  for (const entry of byDay.values()) {
-    maxTokens = Math.max(maxTokens, entry.totalTokens);
-    maxActivity = Math.max(maxActivity, entry.activity);
-  }
-  const intensityBasis = maxTokens > 0 ? "tokens" : "activity";
   return [...byDay.entries()]
-    .map(([day, entry]) => ({
-      day,
-      totalTokens: entry.totalTokens,
-      activity: entry.activity,
-      intensity: getIntensity(
-        intensityBasis === "tokens" ? entry.totalTokens : entry.activity,
-        intensityBasis === "tokens" ? maxTokens : maxActivity,
-      ),
-    }))
+    .map(([day, entry]) => ({ day, ...entry }))
     .sort((left, right) => left.day.localeCompare(right.day));
 }
 
@@ -503,15 +444,6 @@ export function buildUsageOverview({
     });
 
   const daily = buildDailyPoints(ledger, sessions, providerFilter);
-  const bestDay =
-    daily.reduce<UsageOverviewDailyPoint | null>((best, entry) => {
-      if (!best) return entry;
-      if (entry.totalTokens !== best.totalTokens) {
-        return entry.totalTokens > best.totalTokens ? entry : best;
-      }
-      return entry.activity > best.activity ? entry : best;
-    }, null) ?? null;
-
   const totalTokens = providers.reduce(
     (sum, provider) => sum + provider.totalTokens,
     0,
@@ -574,7 +506,8 @@ export function buildUsageOverview({
       .length,
     dataProviderCount: providers.filter((provider) => provider.hasData).length,
     hasAnyEnabledProvider: providers.some((provider) => provider.enabled),
-    hasAnyData: providers.some((provider) => provider.hasData),
+    hasAnyData:
+      hasDailyTokens || providers.some((provider) => provider.hasData),
     totalTokens,
     newInputTokens,
     outputTokens,
@@ -590,10 +523,6 @@ export function buildUsageOverview({
         ? cacheTokens / (newInputTokens + cacheTokens)
         : null,
     daily,
-    bestDay:
-      bestDay && (bestDay.totalTokens > 0 || bestDay.activity > 0)
-        ? bestDay
-        : null,
     lastUpdatedAt: ledger.lastUpdatedAt,
   };
 }

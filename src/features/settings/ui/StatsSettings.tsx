@@ -185,10 +185,14 @@ export function StatsSettings() {
         }
       }
     }
+    for (const id of Object.keys(ledger.archived ?? {})) ids.add(id);
+    for (const record of Object.values(ledger.daily)) {
+      for (const id of Object.keys(record.byProvider)) ids.add(id);
+    }
     return [...ids].sort((left, right) =>
       providerDisplayName(left).localeCompare(providerDisplayName(right)),
     );
-  }, [enabledProviderIds, ledger.sessions]);
+  }, [enabledProviderIds, ledger]);
 
   const trackingSince = summary.firstEventAt
     ? t("stats.trackingSince", {
@@ -234,7 +238,7 @@ export function StatsSettings() {
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
             <StatCard
               label={t("stats.agentsSpawned")}
               value={summary.agentsSpawned.toLocaleString()}
@@ -260,7 +264,7 @@ export function StatsSettings() {
       )}
 
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-semibold text-foreground">
             {t("stats.usageAnalytics")}
           </h3>

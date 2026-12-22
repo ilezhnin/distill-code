@@ -74,7 +74,7 @@ describe("usageOverviewModel", () => {
     // (10 * $5 + 5 * $25) / 1e6 = $0.000175.
     expect(overview.estimatedCostUsd).toBeCloseTo(1.500175, 6);
     expect(overview.providers[0]?.id).toBe("goose");
-    expect(overview.bestDay?.day).toBe("2026-08-01");
+    expect(overview.daily.map((d) => d.totalTokens)).toEqual([200, 15]);
   });
 
   it("flags partial cost when a costed provider has uncosted sessions", () => {
