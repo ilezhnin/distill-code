@@ -106,7 +106,10 @@ import { useResolvedAgentModelPicker } from "./useResolvedAgentModelPicker";
 import { retryDraftSessionCreation } from "@/features/chat/lib/draftSessionRetry";
 import { composeBuilderSendOptions } from "./useBuilderSendInterceptor";
 import { moveSessionToProject } from "../stores/chatSessionOperations";
-import { reconcileSessionRunSettings } from "../lib/runSettingsReconciler";
+import {
+  applySessionSpeed,
+  reconcileSessionRunSettings,
+} from "../lib/runSettingsReconciler";
 import {
   normalizeSessionRunSettings,
   sameSessionRunSettings,
@@ -1810,89 +1813,33 @@ export function useChatSessionController({
   );
 
   const handleFastModeChange = useCallback(
-    (enabled: boolean) => {
+    (choice: boolean | "ultrafast") => {
       markInitialExecutorPinned();
       if (!sessionId) {
+        if (choice === "ultrafast") {
+          toast.error(i18n.t("chat:toolbar.fastModeFailed"));
+          return;
+        }
         setPendingRunSettings((previous) =>
-          normalizeSessionRunSettings({ ...previous, fast: enabled }),
+          normalizeSessionRunSettings({ ...previous, fast: choice }),
         );
-        rememberRunSettingsChoice({ fastMode: enabled });
+        rememberRunSettingsChoice({ fastMode: choice });
         return;
       }
-      const current = session?.fastMode;
-      const previousDesired = session?.desiredRunSettings;
-      const desiredRunSettings = normalizeSessionRunSettings({
-        ...previousDesired,
-        fast: enabled,
-      });
+      // Ultrafast belongs to this live model. Never save it as the Fast
+      // preference of a different model, persona, or future chat.
+      const enabled = choice === "ultrafast" ? undefined : choice;
       explicitRunSettingsBySessionRef.current[sessionId] = {
         ...explicitRunSettingsBySessionRef.current[sessionId],
         fast: enabled,
       };
-      rememberRunSettingsChoice({ fastMode: enabled });
-      if (!current) {
-        // The model has not reported its fast toggle yet — right after a model
-        // switch, before the bridge answers. Reconciling now would read that
-        // silence as "this model has no fast mode" and put up a notice about a
-        // model that does have one. Record the intent only; the reconcile that
-        // follows the model's answer applies it.
-        useChatSessionStore
-          .getState()
-          .patchSession(sessionId, { desiredRunSettings });
-        return;
-      }
-      const alreadyRunning = current.enabled === enabled;
-      useChatSessionStore.getState().patchSession(sessionId, {
-        desiredRunSettings,
-        ...(!alreadyRunning ? { fastMode: { ...current, enabled } } : {}),
+      if (enabled !== undefined)
+        rememberRunSettingsChoice({ fastMode: enabled });
+      void applySessionSpeed(sessionId, choice).then((applied) => {
+        if (!applied) toast.error(i18n.t("chat:toolbar.fastModeFailed"));
       });
-      if (alreadyRunning) {
-        return;
-      }
-
-      const targetAtRequest = session?.executionTarget;
-      void reconcileSessionRunSettings({
-        sessionId,
-        desired: desiredRunSettings,
-        menus: {
-          reasoningEffort: session?.reasoningEffort ?? null,
-          fastMode: current,
-        },
-      })
-        .then((result) => {
-          if (!result.error) {
-            return;
-          }
-          const liveSession = useChatSessionStore
-            .getState()
-            .getSession(sessionId);
-          if (
-            !sameSessionExecutionTarget(
-              liveSession?.executionTarget,
-              targetAtRequest,
-            ) ||
-            liveSession?.fastMode?.enabled !== enabled
-          ) {
-            return;
-          }
-          useChatSessionStore.getState().patchSession(sessionId, {
-            fastMode: current,
-            desiredRunSettings: previousDesired,
-          });
-        })
-        .catch((error) => {
-          console.error("Failed to set fast mode:", error);
-        });
     },
-    [
-      rememberRunSettingsChoice,
-      markInitialExecutorPinned,
-      session?.desiredRunSettings,
-      session?.executionTarget,
-      session?.fastMode,
-      session?.reasoningEffort,
-      sessionId,
-    ],
+    [rememberRunSettingsChoice, markInitialExecutorPinned, sessionId],
   );
 
   const handleProjectChange = useCallback(

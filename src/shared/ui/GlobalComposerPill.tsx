@@ -11,6 +11,7 @@ import {
 import { X } from "lucide-react";
 import { IconArrowUp, IconPlus } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { useProviderSelection } from "@/features/agents/hooks/useProviderSelection";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { selectPersonas } from "@/features/agents/stores/agentSelectors";
@@ -52,6 +53,7 @@ import {
 } from "@/features/chat/lib/sessionRunSettings";
 import {
   findModelOption,
+  globalComposerFastMode,
   resolvePreSessionRunSettings,
 } from "@/features/chat/lib/preSessionRunSettings";
 import type {
@@ -755,11 +757,18 @@ export function GlobalComposerPill({
       normalizeSessionRunSettings({ ...previous, effort: value }),
     );
   }, []);
-  const handlePreSessionFastModeChange = useCallback((enabled: boolean) => {
-    setRunSettingsOverride((previous) =>
-      normalizeSessionRunSettings({ ...previous, fast: enabled }),
-    );
-  }, []);
+  const handlePreSessionFastModeChange = useCallback(
+    (choice: boolean | "ultrafast") => {
+      if (choice === "ultrafast") {
+        toast.error(t("toolbar.fastModeFailed"));
+        return;
+      }
+      setRunSettingsOverride((previous) =>
+        normalizeSessionRunSettings({ ...previous, fast: choice }),
+      );
+    },
+    [t],
+  );
   const activeReasoningEffort = useMemo<ChatInputReasoningEffort | undefined>(
     () =>
       preSession
@@ -781,7 +790,7 @@ export function GlobalComposerPill({
             desired: preSession.fast,
             onChange: handlePreSessionFastModeChange,
           }
-        : fastMode,
+        : globalComposerFastMode(fastMode),
     [fastMode, handlePreSessionFastModeChange, preSession],
   );
   const activeRunSettingsNotice = preSession

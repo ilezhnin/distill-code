@@ -11,6 +11,7 @@ vi.mock("@/features/chat/hooks/useMentionHandlers", () => ({
     filteredPersonas: [],
     filteredSkills: [],
     filteredCommands: [],
+    filteredNativeCommands: [],
     handleCommandSelect: vi.fn(),
     filteredFiles: [],
     fileMentionsLoading: false,

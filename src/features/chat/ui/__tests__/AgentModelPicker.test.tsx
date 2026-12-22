@@ -307,6 +307,41 @@ describe("AgentModelPicker", () => {
     expect(onChange).toHaveBeenCalledWith(false);
   });
 
+  it("offers exactly the speeds the Codex session advertised", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <PickerHarness
+        providerId={CODEX_PROVIDER_ID}
+        models={[
+          {
+            id: "gpt-6.2-sol",
+            name: "6.2 Sol",
+            providerId: CODEX_PROVIDER_ID,
+          },
+        ]}
+        initialModelId="gpt-6.2-sol"
+        fastMode={{
+          config: {
+            configId: "fast-mode",
+            name: "Speed",
+            enabled: false,
+            kind: "select",
+            speed: { currentValue: "off", options: ["off", "ultrafast"] },
+          },
+          onChange,
+        }}
+      />,
+    );
+    await openPicker(user);
+    await user.click(
+      screen.getByRole("button", { name: /Response speed, Standard/ }),
+    );
+    expect(screen.queryByRole("menuitemradio", { name: "Fast" })).toBeNull();
+    await user.click(screen.getByRole("menuitemradio", { name: "Ultrafast" }));
+    expect(onChange).toHaveBeenCalledWith("ultrafast");
+  });
+
   it("disables models that reopen the session while a turn is running", async () => {
     const user = userEvent.setup();
     render(

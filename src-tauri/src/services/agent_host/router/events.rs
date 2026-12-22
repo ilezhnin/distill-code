@@ -974,7 +974,11 @@ impl Inner {
         }
         if let Err(error) = self
             .store
-            .set_run_settings(session_id, selection.effort.as_deref(), selection.fast)
+            .set_run_settings(
+                session_id,
+                selection.effort.as_deref(),
+                selection.speed.map(Speed::enabled),
+            )
             .await
         {
             log::warn!("[agent-host] failed to store the session run settings: {error}");

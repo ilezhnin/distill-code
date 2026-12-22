@@ -54,6 +54,21 @@ impl Inner {
         model_id: &str,
         snapshot: &Value,
     ) -> Result<Value, Value> {
+        if Speed::reset_before_switch(snapshot, model_id) {
+            let answer = bridge
+                .request(
+                    "session/set_config_option",
+                    json!({
+                        "sessionId": bridge_session_id, "configId": "fast-mode", "value": "off",
+                    }),
+                )
+                .await?;
+            if Self::selection_from(&answer["configOptions"]).speed != Some(Speed::Standard) {
+                return Err(invalid_params(
+                    "Codex did not confirm standard speed before switching models",
+                ));
+            }
+        }
         match Self::model_write(snapshot, model_id) {
             ModelWrite::SetModel => {
                 bridge
@@ -307,56 +322,65 @@ impl Inner {
                 }
             }
         }
-        if let Some(fast) = wanted.fast {
-            match Self::fast_state(snapshot) {
-                // A model without this control already runs with fast mode off.
-                None if !fast => {}
-                // Writing a fast toggle a model does not have answers
-                // "Unknown config option: fast"; the intent survives for the
-                // next model that offers one.
+        // A refused model change must never put the fallback model on
+        // the previous chat's Ultrafast tier.
+        let different_model = wanted.speed == Some(Speed::Ultrafast)
+            && wanted.model.as_deref().is_some_and(|id| id != model);
+        let speed = if different_model {
+            Some(Speed::Standard)
+        } else {
+            wanted.speed
+        };
+        if let Some(speed) = speed {
+            let option = snapshot["configOptions"]
+                .as_array()
+                .and_then(|options| Self::fast_option(options));
+            let current = option.and_then(|option| Speed::read(&option["currentValue"]));
+            match option.and_then(|option| speed.request(option)) {
+                _ if current == Some(speed) => {}
+                None if !speed.enabled() && option.is_none() => {}
                 None => substitutions.push(Self::substitution(
                     "fast",
-                    Self::fast_word(fast),
-                    None,
-                    format!("{model} has no fast mode"),
-                )),
-                Some((_, current, _)) if current == Some(fast) => {}
-                Some((config_id, _, boolean)) => {
-                    let request = if boolean {
-                        // The ACP boolean arm is a discriminated union and is
-                        // rejected without its `type`.
-                        json!({ "configId": config_id, "value": fast, "type": "boolean" })
+                    speed.word(),
+                    current.map(Speed::word),
+                    if option.is_none() {
+                        format!("{model} has no fast mode")
                     } else {
-                        json!({ "configId": config_id, "value": Self::fast_word(fast) })
-                    };
-                    match write(OptionRole::Fast, request).await {
-                        Ok(answer) => {
-                            Self::take_options(snapshot, &answer);
-                            Self::capture_reported(snapshot, &answer, Some(OptionRole::Fast));
-                            let applied = Self::fast_state(snapshot).and_then(|(_, on, _)| on);
-                            if !execution::fast_mode_acknowledged(Some(fast), applied) {
-                                substitutions.push(Self::substitution(
-                                    "fast",
-                                    Self::fast_word(fast),
-                                    applied.map(Self::fast_word),
-                                    format!("not offered by {model}"),
-                                ));
-                            }
-                        }
-                        Err(error) => {
-                            Self::capture_reported(snapshot, &Value::Null, Some(OptionRole::Fast));
-                            let reason = error_text(&error);
-                            log::info!("[agent-host] {harness_id} kept its fast mode: {reason}");
+                        format!("not offered by {model}")
+                    },
+                )),
+                Some(request) => match write(OptionRole::Fast, request).await {
+                    Ok(answer) => {
+                        Self::take_options(snapshot, &answer);
+                        Self::capture_reported(snapshot, &answer, Some(OptionRole::Fast));
+                        let applied = Self::selection_from(&snapshot["configOptions"]).speed;
+                        if applied != Some(speed) {
                             substitutions.push(Self::substitution(
                                 "fast",
-                                Self::fast_word(fast),
-                                None,
-                                reason,
+                                speed.word(),
+                                applied.map(Speed::word),
+                                format!("not offered by {model}"),
                             ));
                         }
                     }
-                }
+                    Err(error) => {
+                        Self::capture_reported(snapshot, &Value::Null, Some(OptionRole::Fast));
+                        let reason = error_text(&error);
+                        log::info!("[agent-host] {harness_id} kept its fast mode: {reason}");
+                        substitutions.push(Self::substitution("fast", speed.word(), None, reason));
+                    }
+                },
             }
+        }
+        if different_model {
+            substitutions.push(Self::substitution(
+                "fast",
+                Speed::Ultrafast.word(),
+                Self::selection_from(&snapshot["configOptions"])
+                    .speed
+                    .map(Speed::word),
+                format!("Ultrafast was selected for a different model than {model}"),
+            ));
         }
         // The effort and fast answers restate the model under the bridge's
         // own id again.
@@ -380,7 +404,7 @@ impl Inner {
                     })
                 {
                     wanted.model = Some(base.to_string());
-                    wanted.fast.get_or_insert(true);
+                    wanted.speed.get_or_insert(Speed::Fast);
                 }
             }
         }
@@ -421,16 +445,16 @@ impl Inner {
                 ));
             }
         }
-        if let Some(requested) = wanted.fast {
-            if !execution::fast_mode_acknowledged(Some(requested), applied.fast) {
-                let reason = match applied.fast {
+        if let Some(requested) = wanted.speed {
+            if applied.speed.unwrap_or(Speed::Standard) != requested {
+                let reason = match applied.speed {
                     Some(_) => format!("not offered by {named}"),
                     None => format!("{named} has no fast mode"),
                 };
                 out.push(Self::substitution(
                     "fast",
-                    Self::fast_word(requested),
-                    applied.fast.map(Self::fast_word),
+                    requested.word(),
+                    applied.speed.map(Speed::word),
                     reason,
                 ));
             }
@@ -501,6 +525,16 @@ impl Inner {
                 runtime.substitutions.clone(),
             )
         };
+        if record.harness == "codex-acp"
+            && config_id == "fast-mode"
+            && !params["value"].as_str().is_some_and(|value| {
+                Self::option_lists(&snapshot, |option| option["id"] == "fast-mode", value)
+            })
+        {
+            return Err(invalid_params(
+                "Choose a speed offered by the current Codex model",
+            ));
+        }
         // What this write turned out to mean, when it meant one of the three
         // selections at all. A write about something else — a mode, an agent —
         // says nothing about them, so what a model would not do before it
@@ -559,7 +593,7 @@ impl Inner {
                         .set_run_settings(
                             &session_id,
                             acknowledged.effort.as_deref(),
-                            acknowledged.fast,
+                            acknowledged.speed.map(Speed::enabled),
                         )
                         .await;
                     // What the chat was running at is what it asked to keep;
@@ -568,9 +602,9 @@ impl Inner {
                     // to decide — but a downgrade nobody is told about is how
                     // a chat quietly drops from xhigh to medium.
                     let wanted = Selection {
+                        speed: Speed::saved(&record, Some(&model_id)),
                         model: Some(model_id),
                         effort: record.reasoning_effort.clone(),
-                        fast: record.fast_mode,
                     };
                     written = Some(Self::substitutions_for(
                         &Self::unfold_speed_selection(&record.harness, &snapshot, &wanted),
@@ -620,12 +654,12 @@ impl Inner {
                         }
                         OptionRole::Fast => {
                             let wanted = Selection {
-                                fast: Self::fast_enabled(requested),
+                                speed: Speed::read(requested),
                                 ..Selection::default()
                             };
                             written = Some(Self::substitutions_for(&wanted, &acknowledged));
                             self.store
-                                .set_fast_mode(&session_id, acknowledged.fast)
+                                .set_fast_mode(&session_id, acknowledged.speed.map(Speed::enabled))
                                 .await
                         }
                         // A harness naming its model option something other

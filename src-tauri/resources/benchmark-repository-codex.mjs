@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 
 // The `codex.runtime.files.entrypoint` pin of benchmark-native-policies.json.
 const pinned =
-  "25157a0c2f47ed021c23c53031d8ad9168c469ffa8ca150921ec51e6f0387ced";
+  "812b89aafbf686423fce75a108e2d62b9d074f28f91141361ddc2b188e63e008";
 const entrypoint = join(dirname(process.argv[1]), "index.js");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 if (digest(readFileSync(entrypoint)) !== pinned) {

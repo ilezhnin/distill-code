@@ -5,6 +5,7 @@ import {
   readSessionExecutionConfigSnapshot,
   type AcpSessionConfigSnapshotContext,
   type AcpSessionConfigSnapshots,
+  type AcpSpeedTier,
 } from "./acpSessionConfigSnapshots";
 import { logSessionId, perfLog } from "@/shared/lib/perfLog";
 import { resolvePath } from "@/shared/api/pathResolver";
@@ -61,13 +62,19 @@ export interface AcpSessionExecutionSelection {
    * divergent because the effort changed.
    */
   effort?: string;
-  fast?: boolean;
+  fast?: boolean | AcpSpeedTier;
 }
 
 /** One ordered run-settings write pair, in the bridge's own option ids. */
 export interface AcpSessionRunSettingsWrite {
   effort?: { configId: string; value: string };
-  fast?: { configId: string; value: boolean; kind: "boolean" | "select" };
+  fast?: {
+    configId: string;
+    value: boolean | AcpSpeedTier;
+    kind: "boolean" | "select";
+    /** A new manual selection may retry a tier the bridge previously refused. */
+    explicit?: boolean;
+  };
 }
 
 /**
@@ -683,6 +690,24 @@ async function applySessionRunSettingsNow(
 ): Promise<AcpSessionConfigSnapshots | undefined> {
   let snapshots: AcpSessionConfigSnapshots | undefined;
   const selection = prepared.get(sessionId)?.executionSelection;
+  // A speed menu belongs to the provider and model that advertised it.
+  // A model switch queued before this mutation can invalidate that choice.
+  const checkSpeedTarget = () => {
+    if (!write.fast?.explicit && write.fast?.value !== "ultrafast") return;
+    const active = prepared.get(sessionId)?.executionSelection;
+    if (
+      !active?.modelId ||
+      active.providerId !== context.providerId ||
+      !sameModelIdentity(active.modelId, context.modelId) ||
+      (snapshots?.model &&
+        !sameModelIdentity(snapshots.model.modelId, context.modelId))
+    ) {
+      throw new Error(
+        "The model changed before the speed selection could be applied",
+      );
+    }
+  };
+  checkSpeedTarget();
 
   if (write.effort && selection?.effort !== write.effort.value) {
     snapshots = await acpApi.setSessionConfigOption(
@@ -696,12 +721,16 @@ async function applySessionRunSettingsNow(
     rememberRunSetting(sessionId, selection, { effort: write.effort.value });
   }
 
-  if (write.fast && selection?.fast !== write.fast.value) {
+  if (
+    write.fast &&
+    (write.fast.explicit || selection?.fast !== write.fast.value)
+  ) {
+    checkSpeedTarget();
     snapshots =
       (await acpApi.setSessionConfigOption(
         sessionId,
         write.fast.configId,
-        write.fast.kind === "boolean"
+        write.fast.kind === "boolean" || typeof write.fast.value === "string"
           ? write.fast.value
           : write.fast.value
             ? "on"
@@ -720,7 +749,7 @@ async function applySessionRunSettingsNow(
 function rememberRunSetting(
   sessionId: string,
   selectionAtRequest: AcpSessionExecutionSelection | undefined,
-  applied: { effort?: string; fast?: boolean },
+  applied: Pick<AcpSessionExecutionSelection, "effort" | "fast">,
 ): void {
   const selection = prepared.get(sessionId)?.executionSelection;
   if (!selection || selection !== selectionAtRequest) {

@@ -89,8 +89,9 @@ export const createAgentCommand = defineCommand({
   helpFooter: `Examples:
   flockctl agent create --name "Reviewer" \\
     --system-prompt "You review diffs for correctness; be terse."
+  flockctl info models --harness-id codex-acp
   flockctl agent create --name "Planner" --system-prompt "You plan migrations." \\
-    --provider codex-acp --model gpt-5.6-sol --effort xhigh --fast-mode
+    --provider codex-acp --model <model-id> --effort xhigh
 
 Result:
   {"agent_id": "...", "deprecated": "..."?} — the agent is saved and

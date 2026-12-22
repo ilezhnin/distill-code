@@ -1,6 +1,37 @@
 import { describe, expect, it } from "vitest";
 import type { ModelOption } from "../../types";
-import { resolvePreSessionRunSettings } from "../preSessionRunSettings";
+import {
+  globalComposerFastMode,
+  resolvePreSessionRunSettings,
+} from "../preSessionRunSettings";
+
+it("keeps live-only Ultrafast out of the global composer", () => {
+  const mode = globalComposerFastMode({
+    config: {
+      configId: "fast-mode",
+      enabled: true,
+      kind: "select",
+      speed: {
+        currentValue: "ultrafast",
+        options: ["off", "fast", "ultrafast"],
+      },
+    },
+  });
+  expect(mode?.config).toMatchObject({
+    enabled: false,
+    speed: { currentValue: "off", options: ["off", "fast"] },
+  });
+  expect(
+    globalComposerFastMode({
+      config: {
+        configId: "fast-mode",
+        enabled: false,
+        kind: "select",
+        speed: { currentValue: "off", options: ["off", "ultrafast"] },
+      },
+    }),
+  ).toBeUndefined();
+});
 
 const opus5: ModelOption = {
   id: "claude-opus-5",

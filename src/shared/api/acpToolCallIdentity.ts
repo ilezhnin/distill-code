@@ -3,6 +3,36 @@ import { isRecord } from "@/shared/lib/isRecord";
 
 export const CODEX_SUBAGENT_ACTIVITY = "codex_subagent_activity";
 
+// ACP v1 sends a collaboration action in the title and thread identities
+// in rawInput. A title alone can be any user-defined tool.
+const codexActions = new Map([
+  ["spawnAgent", "spawn_agent"],
+  ["sendInput", "send_input"],
+  ["sendMessage", "send_message"],
+  ["followupTask", "followup_task"],
+  ["resumeAgent", "resume_agent"],
+  ["wait", "wait_agent"],
+  ["closeAgent", "close_agent"],
+  ["interruptAgent", "interrupt_agent"],
+  ["listAgents", "list_agents"],
+]);
+
+export function isCodexCollaborationInput(input: unknown): input is {
+  senderThreadId: string;
+  receiverThreadIds: string[];
+  agentsStates: Record<string, unknown>;
+} {
+  return (
+    isRecord(input) &&
+    typeof input.senderThreadId === "string" &&
+    Array.isArray(input.receiverThreadIds) &&
+    input.receiverThreadIds.every(
+      (id) => typeof id === "string" && id.trim(),
+    ) &&
+    isRecord(input.agentsStates)
+  );
+}
+
 export interface ToolCallIdentity {
   toolName?: string;
   extensionName?: string;
@@ -23,6 +53,15 @@ export function getToolCallIdentity(update: SessionUpdate): ToolCallIdentity {
     update.name.trim()
   ) {
     return { toolName: update.name };
+  }
+  if (
+    "title" in update &&
+    typeof update.title === "string" &&
+    "rawInput" in update &&
+    isCodexCollaborationInput(update.rawInput)
+  ) {
+    const action = codexActions.get(update.title);
+    if (action) return { toolName: action };
   }
   if (!isRecord(update._meta)) {
     return {};

@@ -3,7 +3,7 @@
 A chat runs on four selections:
 
 1. **Provider** — the harness (`claude-acp`, `codex-acp`, `grok-acp`, …).
-2. **Model** — the bridge's own base id (`opus[1m]`, `gpt-5.6-sol`,
+2. **Model** — the bridge's own base id (`opus[1m]`, `gpt-6.2-sol`,
    `grok-4.6`). A model id names a model and nothing else.
 3. **Reasoning effort** — the harness's own value id for that model
    (`xhigh`, `default`, `ultra`). There is no app-wide effort ladder.
@@ -364,6 +364,29 @@ Chats and benchmark workers use Claude ACP **0.119.2**, Claude Agent SDK
 
 See the [Claude Code changelog](https://code.claude.com/docs/en/changelog)
 and [Claude ACP 0.119.2](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp/v/0.119.2).
+
+## Codex update, 2026-12-22
+
+Chats and benchmark workers use [Codex ACP 2.17.0](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.17.0)
+with [Codex CLI 0.179.0](https://developers.openai.com/codex/changelog/).
+The CLI's bundled list can include models absent from an account's menu.
+Check `flockctl info models --harness-id codex-acp` before pinning a release.
+A wave can request `Sol` for the current family member. A pin for an absent
+release still refuses the plan.
+
+- Codex model probes and title generation use ephemeral sessions.
+  Ordinary chats keep their history.
+- The live speed selector lists the tiers the model offers under
+  `fast-mode` (Standard, Fast and, where available, Ultrafast).
+  A boolean request for Fast cannot select Ultrafast. A chat can resume
+  its acknowledged Ultrafast choice on the same model. Changing models
+  clears that choice. Drafts and the global composer only offer speeds
+  a new session can inherit. Benchmark policies disable both accelerated tiers.
+- Reasoning efforts come from the model menu. Ultra and Persistent can
+  delegate work and remain excluded from native text measurements.
+- Use the live command menu for Codex actions. If Flock owns `/goal`,
+  `/codex:goal` reaches the Codex command. Native skill mentions use
+  `$name` in the regular prompt and retain attachments and context.
 
 ## Legacy folded ids
 

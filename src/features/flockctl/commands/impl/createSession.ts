@@ -169,8 +169,9 @@ export const createSessionCommand = defineCommand({
     --harness-id claude-acp --parent-session-id <your-session-id> \\
     --session-token <your-session-token> \\
     --from "the release orchestrator" --json
+  flockctl info models --harness-id codex-acp
   flockctl session create --prompt "Plan the migration" \\
-    --harness-id codex-acp --model-id gpt-5.6-sol --effort xhigh --fast-mode
+    --harness-id codex-acp --model-id <model-id> --effort xhigh
   flockctl session create --prompt "Implement the fix" \\
     --project-id <project-id> --startup-name my-feature
 

@@ -908,8 +908,8 @@ mod tests {
     }
 
     /// A provider runs only on a passed loopback probe of exactly what this
-    /// build ships. Kimi and Grok passed on October 4, Codex and Z.ai on
-    /// December 11.
+    /// build ships. Kimi and Grok passed on October 4, Z.ai on December 11
+    /// and Codex on December 22.
     /// The native policy revision is recorded in every measurement; it keeps
     /// the name the measurements were taken under, whatever the product is
     /// called. A rename sweep that rewrites it fails here.
@@ -936,14 +936,12 @@ mod tests {
         assert_eq!(NativeProvider::Codex.admission_issue(), None);
         let codex = POLICIES.codex.verified.as_ref().unwrap();
         assert_eq!(codex.runtime, POLICIES.codex.runtime);
-        // 2026-12-11: codex-acp 2.14.0 with Codex 0.177.1 (overridden from
-        // 0.176.1 so GPT-6.3 Astra is offered). The policy keeps next-prompt
-        // prediction and incremental tool windows off, and updates the title
-        // suppression anchor for codex-acp 2.13+'s first-message titling.
-        assert_eq!(codex.date, "2026-12-11");
+        // codex-acp 2.17.0 and Codex 0.179.0 expose a single speed picker.
+        // The policy disables both paid tiers, verified on the wire.
+        assert_eq!(codex.date, "2026-12-22");
         assert_eq!(
             NativeProvider::Codex.policy_digest().as_deref(),
-            Some("2f429b4a50ec9182c8b0efb81258de76b51b13f9fa7adba225f918ca91635638")
+            Some("06047112fa2b365530e91788c3bef5b88341e925f99a24eaa7065d58b96a1ace")
         );
         assert_eq!(codex.adapter, Some(digest(CODEX_ADAPTER)));
         // Grok passed on the pinned grok.exe with the session sign-in read

@@ -46,12 +46,19 @@ interface ToolCallPresentationInput {
   arguments: Record<string, unknown>;
 }
 
-/** Claude sends a bare tool id for these calls. Keep a later workflow
- * progress title, and never use its JavaScript as a shell command. */
-export function getClaudeToolTitle(
+/** Keep native tool labels ahead of shell detection. A Claude workflow
+ * can contain JavaScript and a Codex pause has no command to run. */
+export function getProviderToolTitle(
   t: (key: string, options?: Record<string, unknown>) => string,
   { name, toolName, arguments: args }: ToolCallPresentationInput,
 ): string | undefined {
+  const sleep = /^Sleep (\d+)(ms|s)$/.exec(name);
+  if (
+    sleep &&
+    args.durationMs === Number(sleep[1]) * (sleep[2] === "s" ? 1000 : 1)
+  ) {
+    return t("tools.agentPause", { duration: `${sleep[1]} ${sleep[2]}` });
+  }
   switch (toolName) {
     case "Skill": {
       const skill = getStringArgument(args, ["skill"]);
@@ -66,6 +73,7 @@ export function getClaudeToolTitle(
     }
     case "Monitor":
       return getStringArgument(args, ["description"]) ?? t("tools.monitor");
+    case "list_agents":
     case "ListAgents":
       return t("tools.listAgents");
     case "TaskStop":

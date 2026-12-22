@@ -9,7 +9,7 @@
  *   source (recipe/skill) is NOT a subagent run.
  * - Claude Code: `Task` / `Agent`, and `SendMessage` to an agent.
  * - Codex: collaboration lifecycle tools such as `spawn_agent`,
- *   `followup_task`, and `wait_agent` (via `_meta.codex.collaboration`).
+ *   `followup_task`, and `wait_agent`, paired with thread activity.
  * - Google Antigravity: `invoke_subagent`, `swarm`, `manage_subagents`,
  *   `send_message` (PascalCase `Recipient`/`Message`), and `run_workflow`.
  *
@@ -18,7 +18,10 @@
  * sometimes LLM-rewritten, so classification never keys off the title.
  */
 
-import { CODEX_SUBAGENT_ACTIVITY } from "@/shared/api/acpToolCallIdentity";
+import {
+  CODEX_SUBAGENT_ACTIVITY,
+  isCodexCollaborationInput,
+} from "@/shared/api/acpToolCallIdentity";
 import type { MessageContent } from "@/shared/types/messages";
 
 export type SubagentActivity =
@@ -90,16 +93,47 @@ export interface ResolvedSubagentContext {
   subagentTaskIsConfigured?: boolean;
 }
 
-/**
- * For a `load <task-id>`, `send_message`, or `manage_subagents` tool call,
- * recover the known human subagent identity and task description from the
- * paired spawn (`delegate` or `invoke_subagent`) in the session transcript.
- */
+/** Pair a lifecycle event or a follow-up call with the delegated task. */
 export function resolveSubagentContext(
   toolName: string | undefined,
   args: Record<string, unknown>,
   messages: ReadonlyArray<{ content: readonly MessageContent[] }>,
 ): ResolvedSubagentContext | undefined {
+  const activity = getCodexSubagentActivity(toolName, args);
+  const threadId =
+    activity?.kind === "started"
+      ? activity.threadId
+      : isCodexCollaborationInput(args) && args.receiverThreadIds.length === 1
+        ? args.receiverThreadIds[0]
+        : undefined;
+  if (threadId) {
+    // Codex reports the task on a collaboration call and the human name
+    // on an activity event. Join by thread even for agents with equal names.
+    let name = activity?.agentName;
+    let task = stringArg(args, "prompt");
+    for (let m = messages.length - 1; m >= 0 && (!name || !task); m--) {
+      const content = messages[m].content;
+      for (let i = content.length - 1; i >= 0 && (!name || !task); i--) {
+        const block = content[i];
+        if (block.type !== "toolRequest") continue;
+        const prior = getCodexSubagentActivity(block.toolName, block.arguments);
+        if (prior?.threadId === threadId) name ??= prior.agentName;
+        if (
+          (block.toolName === "spawn_agent" ||
+            block.toolName === "followup_task" ||
+            block.toolName === "send_input") &&
+          isCodexCollaborationInput(block.arguments) &&
+          block.arguments.receiverThreadIds.includes(threadId)
+        ) {
+          task ??= stringArg(block.arguments, "prompt");
+        }
+      }
+    }
+    return {
+      ...(name ? { subagentAgentName: name } : {}),
+      ...(task ? { subagentTaskLabel: truncateLabel(task) } : {}),
+    };
+  }
   if (toolName === "load") {
     const source = stringArg(args, "source")?.trim();
     if (!source || !GOOSE_TASK_ID_PATTERN.test(source)) return undefined;
@@ -252,14 +286,6 @@ function stringArrayArg(
   return items;
 }
 
-function soleStringArrayArg(
-  args: Record<string, unknown>,
-  key: string,
-): string | undefined {
-  const value = stringArrayArg(args, key);
-  return value?.length === 1 ? value[0] : undefined;
-}
-
 export function getCodexSubagentActivity(
   toolName: string | undefined,
   args: Record<string, unknown>,
@@ -372,13 +398,14 @@ export function getSubagentToolCallInfo(input: {
     };
   }
 
-  // Codex: spawn_agent collaboration tool. Direct adapters expose `task_name`
-  // and `message`; codex-acp exposes the same facts as a strict singleton
-  // `receiverThreadIds` and `prompt`. Keep both wire shapes compatible.
+  // Codex ACP thread ids are correlation keys. Older adapters used
+  // receiverThreadIds for display names instead.
+  const receivers = isCodexCollaborationInput(args)
+    ? undefined
+    : stringArrayArg(args, "receiverThreadIds");
+  const receiver = receivers?.length === 1 ? receivers[0] : undefined;
   if (toolName === "spawn_agent") {
-    const agentName =
-      stringArg(args, "task_name") ??
-      soleStringArrayArg(args, "receiverThreadIds");
+    const agentName = stringArg(args, "task_name") ?? receiver;
     const label = stringArg(args, "message") ?? stringArg(args, "prompt");
     return {
       activity: "delegating",
@@ -395,7 +422,7 @@ export function getSubagentToolCallInfo(input: {
     const rawRecipient = stringArg(args, "Recipient")?.trim();
     const agentName =
       stringArg(args, "target") ??
-      soleStringArrayArg(args, "receiverThreadIds") ??
+      receiver ??
       (rawRecipient && !isUuid(rawRecipient) ? rawRecipient : undefined);
     const label =
       stringArg(args, "message") ??
@@ -410,9 +437,7 @@ export function getSubagentToolCallInfo(input: {
 
   // Codex input and follow-up calls start work on the target agent.
   if (toolName === "send_input" || toolName === "followup_task") {
-    const agentName =
-      stringArg(args, "target") ??
-      soleStringArrayArg(args, "receiverThreadIds");
+    const agentName = stringArg(args, "target") ?? receiver;
     const label = stringArg(args, "message") ?? stringArg(args, "prompt");
     return {
       activity: "delegating",
@@ -423,9 +448,7 @@ export function getSubagentToolCallInfo(input: {
 
   if (toolName === "resume_agent") {
     const agentName =
-      stringArg(args, "target") ??
-      stringArg(args, "id") ??
-      soleStringArrayArg(args, "receiverThreadIds");
+      stringArg(args, "target") ?? stringArg(args, "id") ?? receiver;
     return {
       activity: "delegating",
       ...(agentName ? { agentName: agentName.trim() } : {}),
@@ -433,9 +456,7 @@ export function getSubagentToolCallInfo(input: {
   }
 
   if (toolName === "wait_agent") {
-    const agentNames =
-      stringArrayArg(args, "targets") ??
-      stringArrayArg(args, "receiverThreadIds");
+    const agentNames = stringArrayArg(args, "targets") ?? receivers;
     return {
       activity: "waiting",
       ...(agentNames?.length === 1 ? { agentName: agentNames[0] } : {}),
@@ -444,9 +465,7 @@ export function getSubagentToolCallInfo(input: {
   }
 
   if (toolName === "close_agent") {
-    const agentName =
-      stringArg(args, "target") ??
-      soleStringArrayArg(args, "receiverThreadIds");
+    const agentName = stringArg(args, "target") ?? receiver;
     return {
       activity: "cancelling",
       ...(agentName ? { agentName: agentName.trim() } : {}),
@@ -454,9 +473,7 @@ export function getSubagentToolCallInfo(input: {
   }
 
   if (toolName === "interrupt_agent") {
-    const agentName =
-      stringArg(args, "target") ??
-      soleStringArrayArg(args, "receiverThreadIds");
+    const agentName = stringArg(args, "target") ?? receiver;
     return {
       activity: "interrupting",
       ...(agentName ? { agentName: agentName.trim() } : {}),

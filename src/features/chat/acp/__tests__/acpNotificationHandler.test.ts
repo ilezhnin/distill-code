@@ -750,10 +750,71 @@ describe("acpNotificationHandler", () => {
       });
     };
 
+    // Codex can publish a completed sleep as a single tool_call.
+    await handleSessionNotification({
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "pause",
+        title: "Sleep 1250ms",
+        kind: "other",
+        status: "completed",
+        rawInput: { durationMs: 1250 },
+        _meta: { distill: { assistantMessageId: "assistant-1" } },
+      },
+    });
+
+    // The collaboration call carries the task and the activity event
+    // carries the name. A wait acknowledges a call, not the worker's end.
+    async function collaborate(title: string, prompt: string | null) {
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: title,
+          title,
+          kind: "other",
+          status: "completed",
+          rawInput: {
+            senderThreadId: "parent",
+            receiverThreadIds: ["thread-a"],
+            agentsStates: {},
+            prompt,
+          },
+          _meta: { distill: { assistantMessageId: "assistant-1" } },
+        },
+      });
+    }
+    await collaborate("spawnAgent", "Review the menu");
     await publish("started", "thread-a");
     await publish("started", "thread-b");
+    await collaborate("wait", null);
+    const messages =
+      mode === "replay"
+        ? getReplayBuffer(sessionId)
+        : useChatStore.getState().messagesBySession[sessionId];
+    const requests = messages
+      ?.flatMap((message) => message.content)
+      .filter((block) => block.type === "toolRequest");
+    expect(requests).toMatchObject([
+      { id: "pause", status: "completed" },
+      { toolName: "spawn_agent", subagentTaskLabel: "Review the menu" },
+      { subagentAgentName: "review", subagentTaskLabel: "Review the menu" },
+      { subagentAgentName: "review" },
+      {
+        toolName: "wait_agent",
+        subagentAgentName: "review",
+        subagentTaskLabel: "Review the menu",
+      },
+    ]);
+    expect(requests?.[3].subagentTaskLabel).toBeUndefined();
     expect(brigade()).toMatchObject([
-      { key: "codex:thread-a", name: "review", status: "running" },
+      {
+        key: "codex:thread-a",
+        name: "review",
+        label: "Review the menu",
+        status: "running",
+      },
       { key: "codex:thread-b", name: "review", status: "running" },
     ]);
 

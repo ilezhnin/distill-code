@@ -3,10 +3,10 @@
   "codex": {
     "revision": "distill-native-text-codex-v1",
     "runtime": {
-      "label": "codex-acp:2.14.0:cli:0.177.1",
+      "label": "codex-acp:2.17.0:cli:0.179.0",
       "files": {
-        "entrypoint": "25157a0c2f47ed021c23c53031d8ad9168c469ffa8ca150921ec51e6f0387ced",
-        "nativeCli": "ab1015a9ca50a0cb7cbc97a80b7d4f8f91472a5f9d66c44db25eb357b9d56f50"
+        "entrypoint": "812b89aafbf686423fce75a108e2d62b9d074f28f91141361ddc2b188e63e008",
+        "nativeCli": "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
       }
     },
     "permissionMode": "read-only",
@@ -37,6 +37,8 @@
       "history": { "persistence": "none" },
       "check_for_update_on_startup": false,
       "features": {
+        "fast_mode": false,
+        "ultrafast_mode": false,
         "shell_tool": false,
         "unified_exec": false,
         "unified_exec_tty": false,
@@ -76,16 +78,16 @@
       "apply_patch_tool_type": null
     },
     "verified": {
-      "date": "2026-12-11",
+      "date": "2026-12-22",
       "runtime": {
-        "label": "codex-acp:2.14.0:cli:0.177.1",
+        "label": "codex-acp:2.17.0:cli:0.179.0",
         "files": {
-          "entrypoint": "25157a0c2f47ed021c23c53031d8ad9168c469ffa8ca150921ec51e6f0387ced",
-          "nativeCli": "ab1015a9ca50a0cb7cbc97a80b7d4f8f91472a5f9d66c44db25eb357b9d56f50"
+          "entrypoint": "812b89aafbf686423fce75a108e2d62b9d074f28f91141361ddc2b188e63e008",
+          "nativeCli": "a6820f2e507da17ca63f7d27b0ab1dae8481895f99f8f3192924c6c0fddd2213"
         }
       },
-      "policy": "2f429b4a50ec9182c8b0efb81258de76b51b13f9fa7adba225f918ca91635638",
-      "adapter": "0985f4baf30c8c57ad4e531d48404751c6d948af2b34296191969f7dd3949be4"
+      "policy": "06047112fa2b365530e91788c3bef5b88341e925f99a24eaa7065d58b96a1ace",
+      "adapter": "b47770ea065741650eeb5f4f775e049e87f0f946a1725bec55db6b1050c3d572"
     }
   },
   "grok": {

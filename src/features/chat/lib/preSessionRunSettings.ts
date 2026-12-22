@@ -1,6 +1,6 @@
 import { baseModelId, sameModelIdentity } from "@/shared/lib/foldedModelId";
 import type { ChatSessionReasoningEffortConfig } from "../stores/chatSessionStore";
-import type { ModelOption } from "../types";
+import type { ChatInputFastMode, ModelOption } from "../types";
 import type { StoredModelPreference } from "./modelPreferences";
 import {
   normalizeSessionRunSettings,
@@ -45,6 +45,26 @@ export interface PreSessionRunSettings {
   fast: boolean;
   /** Why the selected model will not run at a value the operator chose. */
   notice: SessionRunSettingsNotice | null;
+}
+
+/** A global send can open another chat. Only the boolean intent travels. */
+export function globalComposerFastMode(
+  mode: ChatInputFastMode | undefined,
+): ChatInputFastMode | undefined {
+  if (!mode?.config?.speed) return mode;
+  const { config } = mode;
+  const { currentValue, options: tiers } = mode.config.speed;
+  const options = tiers.filter((tier) => tier !== "ultrafast");
+  if (!options.includes("fast") || !options.includes("off")) return undefined;
+  const enabled = mode.desired ?? currentValue === "fast";
+  return {
+    ...mode,
+    config: {
+      ...config,
+      enabled,
+      speed: { currentValue: enabled ? "fast" : "off", options },
+    },
+  };
 }
 
 /** The inventory row for a selected model id, compared by model identity. */

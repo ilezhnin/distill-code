@@ -13,7 +13,7 @@ use std::time::Duration;
 /// How long each step of the summary may take before the chat stays untitled.
 pub const TITLE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The harness whose bridge can open a session that keeps no transcript.
+/// Claude receives the chat model in the opening request.
 const CLAUDE_HARNESS: &str = "claude-acp";
 
 const CLAUDE_SYSTEM_PROMPT: &str = "You name chat conversations.";
@@ -28,7 +28,10 @@ const MAX_SUMMARY_CHARS: usize = 80;
 /// opened on the chat's model with no transcript, settings, hooks, tools or
 /// extended thinking; other bridges take their model after opening.
 pub fn naming_session_params(harness_id: &str, cwd: &str, model_id: Option<&str>) -> Value {
-    if !keeps_no_transcript(harness_id) {
+    if harness_id == "codex-acp" {
+        return json!({"cwd": cwd, "mcpServers": [], "_meta": super::harness::probe_session_meta(harness_id)});
+    }
+    if harness_id != CLAUDE_HARNESS {
         return json!({ "cwd": cwd, "mcpServers": [] });
     }
     let mut options = json!({
@@ -54,7 +57,7 @@ pub fn naming_session_params(harness_id: &str, cwd: &str, model_id: Option<&str>
 /// closed. Other bridges keep the session in their own history, so it is
 /// deleted where the bridge allows that.
 pub fn keeps_no_transcript(harness_id: &str) -> bool {
-    harness_id == CLAUDE_HARNESS
+    matches!(harness_id, CLAUDE_HARNESS | "codex-acp")
 }
 
 pub fn naming_prompt(user_text: &str) -> Value {
@@ -115,15 +118,20 @@ mod tests {
     }
 
     #[test]
-    fn other_bridges_open_a_plain_naming_session() {
+    fn naming_sessions_remain_separate_from_persistent_codex_chats() {
         // The chat's model is a model, never a model and an effort folded into
         // one name: the router puts the session on it afterwards and leaves
         // the effort alone (`apply_title_model`).
         assert_eq!(
-            naming_session_params("codex-acp", "/home", Some("gpt-5.6-sol")),
+            naming_session_params("codex-acp", "/home", Some("gpt-6.2-sol")),
+            json!({ "cwd": "/home", "mcpServers": [], "_meta": {"codex":{"ephemeral":true}} })
+        );
+        assert!(keeps_no_transcript("codex-acp"));
+        assert_eq!(
+            naming_session_params("grok-acp", "/home", None),
             json!({ "cwd": "/home", "mcpServers": [] })
         );
-        assert!(!keeps_no_transcript("codex-acp"));
+        assert!(!keeps_no_transcript("grok-acp"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ import type {
   AcpReasoningEffortConfigSnapshot,
   AcpRunSettingsSubstitution,
   AcpSessionConfigSnapshots,
+  AcpSpeedTier,
 } from "@/shared/api/acpSessionConfigSnapshots";
 import type { AcpRunSettingsPlanner } from "@/shared/api/acpSessionRegistry";
 import { sameModelIdentity } from "@/shared/lib/foldedModelId";
@@ -17,6 +18,7 @@ import {
   type SessionExecutionTarget,
 } from "./sessionExecutionTarget";
 import {
+  normalizeSessionRunSettings,
   sameSessionRunSettings,
   sameSessionRunSettingsNotice,
   type SessionRunSettings,
@@ -58,6 +60,9 @@ export interface RunSettingsPlan {
 
 export interface RunSettingsPlanInput {
   desired?: SessionRunSettings;
+  previousNotice?: SessionRunSettingsNotice | null;
+  /** An explicit speed choice applies once, to the menu the operator saw. */
+  speed?: AcpSpeedTier;
   menus: RunSettingsMenus;
   /** How the picker names the current model, for the notice copy. */
   modelName?: string | null;
@@ -109,20 +114,62 @@ export function planSessionRunSettings(
   }
 
   const wantedFast = input.desired?.fast;
-  if (wantedFast !== undefined) {
-    const toggle = input.menus.fastMode;
-    if (!toggle) {
+  const toggle = input.menus.fastMode;
+  // A resumed chat's old boolean only says it had acceleration. Its
+  // acknowledged tier (or a refusal to restore that tier) is more precise.
+  // An explicit new choice always wins, including Standard.
+  const automatic = !input.speed && wantedFast !== false;
+  const restored = automatic && toggle?.speed?.currentValue === "ultrafast";
+  const previous = input.previousNotice;
+  const refused =
+    automatic &&
+    !restored &&
+    input.substitutions?.find(
+      (s) =>
+        s.role === "fast" &&
+        s.requested === "ultrafast" &&
+        s.applied !== "ultrafast",
+    );
+  if (refused) {
+    fastNotice = {
+      kind: "fast",
+      wanted: "ultrafast",
+      actual: refused.applied,
+      modelName,
+    };
+  } else if (
+    automatic &&
+    !restored &&
+    previous?.kind === "fast" &&
+    previous.wanted === "ultrafast" &&
+    previous.modelName === modelName
+  ) {
+    // Passive checks before a send lack the original substitution. They
+    // cannot clear it or reinterpret the saved boolean as a new Fast request.
+    fastNotice = previous;
+  } else if (!restored && (wantedFast !== undefined || input.speed)) {
+    const speed = input.speed ?? (wantedFast ? "fast" : "off");
+    if (toggle?.speed?.options.includes(speed)) {
+      if (toggle.speed.currentValue !== speed) {
+        write.fast = {
+          configId: toggle.configId,
+          kind: "select",
+          value: speed,
+          ...(input.speed ? { explicit: true } : {}),
+        };
+      }
+    } else if (!toggle || toggle.speed || input.speed) {
       // Wanting fast off on a model that has no fast mode is already true, so
       // only an unhonoured "on" is worth a notice.
-      if (wantedFast) {
+      if (speed !== "off") {
         fastNotice = {
           kind: "fast",
-          wanted: fastWord(true),
+          wanted: speed === "ultrafast" ? speed : fastWord(true),
           actual: null,
           modelName,
         };
       }
-    } else if (toggle.enabled !== wantedFast) {
+    } else if (wantedFast !== undefined && toggle.enabled !== wantedFast) {
       write.fast = {
         configId: toggle.configId,
         value: wantedFast,
@@ -215,6 +262,14 @@ export function runSettingsPlannerForSession(
     }
     return planSessionRunSettings({
       desired: session.desiredRunSettings,
+      previousNotice:
+        !snapshots?.model ||
+        sameModelIdentity(
+          snapshots.model.modelId,
+          session.executionTarget?.modelId,
+        )
+          ? session.runSettingsNotice
+          : null,
       menus: runSettingsMenusFromSnapshots(snapshots) ?? {
         reasoningEffort: session.reasoningEffort ?? null,
         fastMode: session.fastMode ?? null,
@@ -227,6 +282,7 @@ export function runSettingsPlannerForSession(
 
 export interface ReconcileSessionRunSettingsInput {
   sessionId: string;
+  speed?: AcpSpeedTier;
   /** What the host said it could not do, from the snapshot that triggered this. */
   substitutions?: AcpRunSettingsSubstitution[];
   /** The selection request any writes belong to, so their answers are admitted. */
@@ -247,6 +303,84 @@ export interface ReconcileSessionRunSettingsInput {
 export interface RunSettingsReconcileResult extends RunSettingsPlan {
   /** Set when the bridge refused the write; the caller owns the rollback. */
   error?: unknown;
+}
+
+/** Both composers send the same live speed choice. Only a boolean can carry
+ * over to another model or into session/new. False means the choice failed. */
+export async function applySessionSpeed(
+  sessionId: string,
+  choice: boolean | "ultrafast",
+): Promise<boolean> {
+  const store = useChatSessionStore.getState();
+  const session = store.getSession(sessionId);
+  if (!session) return false;
+  const current = session.fastMode;
+  const speed = current?.speed;
+  const tier = choice === "ultrafast" ? choice : choice ? "fast" : "off";
+  if (
+    (choice === "ultrafast" && (!speed || session.creationState)) ||
+    (speed && !speed.options.includes(tier))
+  ) {
+    return false;
+  }
+  const desired = normalizeSessionRunSettings({
+    ...session.desiredRunSettings,
+    fast: choice === "ultrafast" ? undefined : choice,
+  });
+  // A draft or a model that has not answered yet takes the intent on create
+  // or when the first menu arrives.
+  if (!current || session.creationState) {
+    store.patchSession(sessionId, { desiredRunSettings: desired });
+    return true;
+  }
+  const alreadyRunning = speed
+    ? speed.currentValue === tier
+    : current.enabled === choice;
+  store.patchSession(sessionId, {
+    desiredRunSettings: desired,
+    ...(alreadyRunning && session.runSettingsNotice?.kind === "fast"
+      ? { runSettingsNotice: null }
+      : {}),
+    fastMode: {
+      ...current,
+      enabled: tier !== "off",
+      ...(speed ? { speed: { ...speed, currentValue: tier } } : {}),
+    },
+  });
+  if (alreadyRunning) return true;
+  const result = await reconcileSessionRunSettings({
+    sessionId,
+    desired,
+    speed: speed ? tier : undefined,
+    menus: {
+      reasoningEffort: session.reasoningEffort ?? null,
+      fastMode: current,
+    },
+  });
+  if (!result.error) return true;
+  const live = useChatSessionStore.getState().getSession(sessionId);
+  if (
+    !live ||
+    !sameSessionExecutionTarget(
+      live.executionTarget,
+      session.executionTarget,
+    ) ||
+    !sameSessionRunSettings(live.desiredRunSettings, desired)
+  ) {
+    return true;
+  }
+  if (
+    speed
+      ? live.fastMode?.speed?.currentValue === tier
+      : live.fastMode?.enabled === choice
+  ) {
+    store.patchSession(sessionId, {
+      fastMode: current,
+      desiredRunSettings: session.desiredRunSettings,
+      runSettingsNotice: session.runSettingsNotice ?? null,
+    });
+  }
+  return false;
 }
 
 /**
@@ -271,6 +405,8 @@ export async function reconcileSessionRunSettings(
   const desired = input.desired ?? session.desiredRunSettings;
   const plan = planSessionRunSettings({
     desired,
+    speed: input.speed,
+    previousNotice: session.runSettingsNotice,
     menus: input.menus ?? {
       reasoningEffort: session.reasoningEffort ?? null,
       fastMode: session.fastMode ?? null,
@@ -301,6 +437,16 @@ export async function reconcileSessionRunSettings(
       },
     );
     commitRunSettingsAnswer(input.sessionId, targetAtRequest, desired, answer);
+    if (
+      input.speed &&
+      plan.write.fast &&
+      answer?.fastMode?.speed?.currentValue !== input.speed
+    ) {
+      return {
+        ...plan,
+        error: new Error("The bridge did not confirm the requested speed"),
+      };
+    }
     return plan;
   } catch (error) {
     // A refused run setting is never fatal: the model still runs and the

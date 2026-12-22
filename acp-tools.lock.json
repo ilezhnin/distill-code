@@ -1389,7 +1389,7 @@
     },
     "codex-acp": {
       "package": "@agentclientprotocol/codex-acp",
-      "version": "2.14.0",
+      "version": "2.17.0",
       "nativeExecutables": {
         "aarch64-apple-darwin": "node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex",
         "aarch64-unknown-linux-gnu": "node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex",
@@ -1402,10 +1402,10 @@
         "version": "0.0.0",
         "private": true,
         "dependencies": {
-          "@agentclientprotocol/codex-acp": "2.14.0"
+          "@agentclientprotocol/codex-acp": "2.17.0"
         },
         "overrides": {
-          "@openai/codex": "0.177.1"
+          "@openai/codex": "0.179.0"
         }
       },
       "packageLock": {
@@ -1418,16 +1418,16 @@
             "name": "distill-managed-acp-install",
             "version": "0.0.0",
             "dependencies": {
-              "@agentclientprotocol/codex-acp": "2.14.0"
+              "@agentclientprotocol/codex-acp": "2.17.0"
             }
           },
           "node_modules/@agentclientprotocol/codex-acp": {
-            "version": "2.14.0",
-            "resolved": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.14.0.tgz",
-            "integrity": "sha512-vajSRFzLUWGQQwM2DmI2whw16/J9d8EtsqmGq46AYP+WjxHudMQxtwO9D9lFoVrAuvrE5PZrX4ARIBZGiEVVdQ==",
+            "version": "2.17.0",
+            "resolved": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.17.0.tgz",
+            "integrity": "sha512-7Xnm2t5fqT2pU3TIzHA1Mck4mZj6yBHO+N0I0JssANxXnmAYG18YSG09BwoY055tFdTAJ+3GHi1RcxO4c1lREA==",
             "dependencies": {
-              "@agentclientprotocol/sdk": "~2.14.0",
-              "@openai/codex": "^0.176.0",
+              "@agentclientprotocol/sdk": "~2.15.0",
+              "@openai/codex": "^0.179.0",
               "cross-spawn": "^7.0.6",
               "diff": "^9.0.0",
               "open": "^11.0.1",
@@ -1439,9 +1439,9 @@
             }
           },
           "node_modules/@agentclientprotocol/sdk": {
-            "version": "2.14.0",
-            "resolved": "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-2.14.0.tgz",
-            "integrity": "sha512-gIfxCVWL2utf8I84YBmQZN69QodUSrgAyaU2rWyd2eNQ+ZXQbue/hPGIAPye4x3zJ4RwAjJpe9qdaRg59xhjyg==",
+            "version": "2.15.0",
+            "resolved": "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-2.15.0.tgz",
+            "integrity": "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg==",
             "peerDependencies": {
               "@modelcontextprotocol/server": "^2.4.0",
               "zod": "^3.25.76 || ^4.0.0"
@@ -1453,9 +1453,9 @@
             }
           },
           "node_modules/@openai/codex": {
-            "version": "0.177.1",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1.tgz",
-            "integrity": "sha512-90tr4hE1orjRuEGOpDnnhZgKhD/pLd/bmHXo79ZCu1JwQy1P8r2iyIbC2ReOC/eHphW0s9rvMmtGSHmBCRQVYA==",
+            "version": "0.179.0",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0.tgz",
+            "integrity": "sha512-lLH1ba5CW1xIqlyMLUttVB/zL+TZ+z+2BpBIJ0aczOooIhiNA+XgDpPiG9PMh4XwKAxFBwl5bPeyoiICYVRtgA==",
             "bin": {
               "codex": "bin/codex.js"
             },
@@ -1463,19 +1463,19 @@
               "node": ">=16"
             },
             "optionalDependencies": {
-              "@openai/codex-darwin-arm64": "npm:@openai/codex@0.177.1-darwin-arm64",
-              "@openai/codex-darwin-x64": "npm:@openai/codex@0.177.1-darwin-x64",
-              "@openai/codex-linux-arm64": "npm:@openai/codex@0.177.1-linux-arm64",
-              "@openai/codex-linux-x64": "npm:@openai/codex@0.177.1-linux-x64",
-              "@openai/codex-win32-arm64": "npm:@openai/codex@0.177.1-win32-arm64",
-              "@openai/codex-win32-x64": "npm:@openai/codex@0.177.1-win32-x64"
+              "@openai/codex-darwin-arm64": "npm:@openai/codex@0.179.0-darwin-arm64",
+              "@openai/codex-darwin-x64": "npm:@openai/codex@0.179.0-darwin-x64",
+              "@openai/codex-linux-arm64": "npm:@openai/codex@0.179.0-linux-arm64",
+              "@openai/codex-linux-x64": "npm:@openai/codex@0.179.0-linux-x64",
+              "@openai/codex-win32-arm64": "npm:@openai/codex@0.179.0-win32-arm64",
+              "@openai/codex-win32-x64": "npm:@openai/codex@0.179.0-win32-x64"
             }
           },
           "node_modules/@openai/codex-darwin-arm64": {
             "name": "@openai/codex",
-            "version": "0.177.1-darwin-arm64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-darwin-arm64.tgz",
-            "integrity": "sha512-fkt62/+9me24/hk4qhAR/1TZa32xDOIjk9G3kG2F1ylcopsKMnvGlKELkLk3iSJL8XAkQ/M7hZYGEvQdwAbNPA==",
+            "version": "0.179.0-darwin-arm64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-darwin-arm64.tgz",
+            "integrity": "sha512-JOzMa/uSwC1HH4qnyNtWF9Mr5cwjF1ZEyC+JlahIja13aBw8K1rEKdSJhYSUddG2aprUwlaIPHAtjs8QSQjnMg==",
             "cpu": [
               "arm64"
             ],
@@ -1489,9 +1489,9 @@
           },
           "node_modules/@openai/codex-darwin-x64": {
             "name": "@openai/codex",
-            "version": "0.177.1-darwin-x64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-darwin-x64.tgz",
-            "integrity": "sha512-xlseFadMM06qv7w1YBlbgQY0Db7IFs4s6Eec7YKldioj9XiIk09nyhBIHatBVtk3nYWKzaU16e/emtLwniwQlw==",
+            "version": "0.179.0-darwin-x64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-darwin-x64.tgz",
+            "integrity": "sha512-k0UcN5+YNcOD7MsRSP8mhhKRid82/rRrsIRgEmxRv2rm6pek7rOQVFe7uwWyCLpQPQt+H2xpKC+u1oYSHaNSkQ==",
             "cpu": [
               "x64"
             ],
@@ -1505,9 +1505,9 @@
           },
           "node_modules/@openai/codex-linux-arm64": {
             "name": "@openai/codex",
-            "version": "0.177.1-linux-arm64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-linux-arm64.tgz",
-            "integrity": "sha512-R9GrySDMC4AgfeBUp+bMJMOfxUVwXbIQukNxUbMmnM2g5A/+PxcirrrprxXmSSeWXPWET3m4DHSddtVyJMlnyw==",
+            "version": "0.179.0-linux-arm64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-arm64.tgz",
+            "integrity": "sha512-lC8ru79BqsM45MgS5GD7oRYKucRp7KrKrSPkk9WMecOZPJ2M9HQc/RAHn7kujvevS5UDQG1d+eBAExAvL9jTzg==",
             "cpu": [
               "arm64"
             ],
@@ -1521,9 +1521,9 @@
           },
           "node_modules/@openai/codex-linux-x64": {
             "name": "@openai/codex",
-            "version": "0.177.1-linux-x64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-linux-x64.tgz",
-            "integrity": "sha512-Mc+UOWLJuphmX1b19+VbfEF1nGslYIhrI5Rpn69LRFDmadZiC3GyfcV76y7VbT/7mh8/Kvkz9RRvtkceho5VGQ==",
+            "version": "0.179.0-linux-x64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-x64.tgz",
+            "integrity": "sha512-4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA==",
             "cpu": [
               "x64"
             ],
@@ -1537,9 +1537,9 @@
           },
           "node_modules/@openai/codex-win32-arm64": {
             "name": "@openai/codex",
-            "version": "0.177.1-win32-arm64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-win32-arm64.tgz",
-            "integrity": "sha512-RZx+8fRCLE6Da1bUq4ZjmpuaE2N7s07VE0syr2BlRH5YeGiykDFJ52tTu9Sg8ZVe+dfhX3B2nDUT3v9JLBUj6A==",
+            "version": "0.179.0-win32-arm64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-win32-arm64.tgz",
+            "integrity": "sha512-qD1noukqopmXQG7PXztLkEGFQGVZGck+AsR5wOgyzHL3nmSHzTkD58IEh1eFwHCOuj4fYcTdLDno6lqc1d51hQ==",
             "cpu": [
               "arm64"
             ],
@@ -1553,9 +1553,9 @@
           },
           "node_modules/@openai/codex-win32-x64": {
             "name": "@openai/codex",
-            "version": "0.177.1-win32-x64",
-            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-win32-x64.tgz",
-            "integrity": "sha512-o/nWFQg8XjCLOZh+VU4iISUlZcosDO1kxY3e58Jr7ZCzXi5NH8num7XjAUudzPsXtXOPTl1HPmzhmGMU9VrYmg==",
+            "version": "0.179.0-win32-x64",
+            "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-win32-x64.tgz",
+            "integrity": "sha512-+5PWoSzczP4pq5IiBTSSyQme0kbpYBRYqKbpZ8lxkH3InEa93WlHhYEAJ/yWem1zE2/YboHeF4hgoSC8Aj+mdg==",
             "cpu": [
               "x64"
             ],

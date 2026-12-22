@@ -648,7 +648,7 @@ async function probeCodex(root, children) {
   // code mode, extra tools and subagents, and a classic one.
   const codeMode = shipped.models.find(
     (model) =>
-      model.slug === "gpt-6-astra" &&
+      model.slug === "gpt-6.2-sol" &&
       model.use_responses_lite &&
       model.tool_mode === "code_mode_only" &&
       model.experimental_supported_tools?.length > 0 &&
@@ -738,6 +738,7 @@ async function probeCodex(root, children) {
         [model, effort],
         `The session must run the selection: ${textOf(current)}`,
       );
+      if ("fast-mode" in current) assert.equal(current["fast-mode"], "off");
       const start = stub.requests.length;
       const before = restricted.notifications.length;
       const answered = await restricted
@@ -772,6 +773,11 @@ async function probeCodex(root, children) {
       );
       const [request] = turn.requests;
       const wire = codexWire(request);
+      assert(
+        request.body.service_tier == null ||
+          request.body.service_tier === "default",
+        `${model}: benchmark requests must use standard speed`,
+      );
       assert.equal(
         wire.lite,
         model === codeMode.slug,
@@ -1089,7 +1095,7 @@ async function probeCodex(root, children) {
         "instructions are the benchmark system prompt (Responses Lite: its developer message)",
         "the model sees only the task; slash commands, skill mentions and bundled skills inert",
         "home, user and project context absent (no fixture marker in any restricted request)",
-        "the selected model and effort run; max carries no delegation",
+        "the selected model and effort run at standard speed; max carries no delegation",
         "hostile tool call executed nothing and reached the host as a tool_call update",
         "prompt usage and quota usage carry the thread totals",
         linux

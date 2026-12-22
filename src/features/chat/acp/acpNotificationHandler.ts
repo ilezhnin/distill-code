@@ -95,8 +95,10 @@ import {
 } from "@/shared/api/acpReplayMetadata";
 import { handleSessionInfoUpdate } from "./acpSessionInfoUpdate";
 import {
+  CODEX_SUBAGENT_ACTIVITY,
   getParentToolCallId,
   getToolCallIdentity,
+  isCodexCollaborationInput,
 } from "@/shared/api/acpToolCallIdentity";
 import {
   getSubagentToolCallContext,
@@ -349,7 +351,12 @@ function toolSubagentContext(
   source: "live" | "replay",
 ) {
   const direct = getSubagentToolCallContext(toolName, args);
-  if (direct) return direct;
+  if (
+    direct &&
+    toolName !== CODEX_SUBAGENT_ACTIVITY &&
+    (toolName === "spawn_agent" || !isCodexCollaborationInput(args))
+  )
+    return direct;
   const parentId = getParentToolCallId(update);
   if (parentId) {
     let parent: MessageContent | undefined;
@@ -367,12 +374,14 @@ function toolSubagentContext(
       return getSubagentToolCallContext(parent.toolName, parent.arguments);
     }
   }
-  return resolveSubagentContext(
-    toolName,
-    args,
-    source === "replay"
-      ? (getReplayBuffer(sessionId) ?? [])
-      : (useChatStore.getState().messagesBySession[sessionId] ?? []),
+  return (
+    resolveSubagentContext(
+      toolName,
+      args,
+      source === "replay"
+        ? (getReplayBuffer(sessionId) ?? [])
+        : (useChatStore.getState().messagesBySession[sessionId] ?? []),
+    ) ?? direct
   );
 }
 
@@ -1109,7 +1118,7 @@ async function handleReplay(
         name: update.title,
         ...identity,
         arguments: replayArguments,
-        status: "in_progress",
+        status: update.status ?? "in_progress",
         ...toolCallUpdatePatch(update),
         startedAt: created ?? Date.now(),
         ...(terminalData ? { terminalOutput: terminalData } : {}),
@@ -1353,7 +1362,7 @@ async function handleLive(
         name: update.title,
         ...identity,
         arguments: liveArguments,
-        status: "in_progress",
+        status: update.status ?? "in_progress",
         ...toolCallUpdatePatch(update),
         startedAt: Date.now(),
         ...(chainSummary ? { chainSummary } : {}),

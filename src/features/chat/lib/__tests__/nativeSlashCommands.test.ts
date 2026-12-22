@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ANTIGRAVITY_FALLBACK_COMMANDS,
   effectiveNativeCommandsForComposer,
+  nativeCommandToken,
   resolveNativeCommands,
   resolveSubmittedNativeCommand,
 } from "../nativeSlashCommands";
@@ -14,6 +15,59 @@ import { toolCallLabel } from "../../ui/ToolCallAdapter";
 import type { MessageContent } from "@/shared/types/messages";
 
 describe("nativeSlashCommands", () => {
+  it("sends Codex commands without their Flock namespace and inserts skills as mentions", () => {
+    const base = {
+      providerId: "codex-acp",
+      commands: ["goal", "review", "plan", "$lint"].map((name) => ({
+        name,
+        description: name,
+      })),
+      skillNames: new Set(["review"]),
+      hasAttachments: false,
+      hasSkills: false,
+    };
+    const menu = resolveNativeCommands(
+      base.commands,
+      base.providerId,
+      base.skillNames,
+    );
+    expect(menu.map(nativeCommandToken)).toEqual([
+      "/codex:goal",
+      "/codex:review",
+      "/plan",
+      "$lint",
+    ]);
+    for (const [text, wireText] of [
+      ["/codex:goal pause", "/goal pause"],
+      ["/codex:review check\ntests", "/review check\ntests"],
+      ["/plan", "/plan"],
+    ]) {
+      expect(resolveSubmittedNativeCommand({ ...base, text })).toMatchObject({
+        kind: "native",
+        displayText: text,
+        wireText,
+      });
+    }
+    for (const text of [
+      "/goal",
+      "/review",
+      "/codex:unknown",
+      "$lint docs",
+      "/$lint docs",
+    ]) {
+      expect(
+        resolveSubmittedNativeCommand({ ...base, text, hasAttachments: true }),
+      ).toEqual({ kind: "none" });
+    }
+    expect(
+      resolveSubmittedNativeCommand({
+        ...base,
+        text: "/codex:review",
+        hasAttachments: true,
+      }),
+    ).toMatchObject({ kind: "refuse", code: "attachmentsUnsupported" });
+  });
+
   it("routes only advertised Claude skills and commands, preserving plugin and Flock names", () => {
     const base = {
       providerId: "claude-acp",
@@ -190,6 +244,14 @@ describe("nativeSlashCommands", () => {
       }),
     ).toEqual({ kind: "none" });
   });
+});
+
+it("describes the duration the Codex agent requested", () => {
+  const label = toolCallLabel((key, opts) => [key, opts?.duration].join(" "), {
+    name: "Sleep 5s",
+    arguments: { durationMs: 5000 },
+  });
+  expect(label).toEqual({ text: "tools.agentPause 5 s", verbatim: false });
 });
 
 describe("Claude tools", () => {

@@ -263,7 +263,7 @@ export interface ChatInputFastMode {
    * the control does not snap back to off.
    */
   desired?: boolean;
-  onChange?: (enabled: boolean) => void;
+  onChange?: (value: boolean | "ultrafast") => void;
 }
 
 export interface ChatInputContextUsage {

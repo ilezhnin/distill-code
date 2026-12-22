@@ -5,7 +5,10 @@ import { useChatLoopStore } from "@/features/chat-automation/loopStore";
 import type { ExecutionOwner } from "@/features/chat/lib/executionOwnership";
 import { noteSessionWorkState } from "@/features/stats/lib/usageLedger";
 import { acpCreateSession, acpListSessionsPage } from "@/shared/api/acp";
-import type { AcpSessionConfigSelectOption } from "@/shared/api/acpSessionConfigSnapshots";
+import type {
+  AcpFastModeConfigSnapshot,
+  AcpSessionConfigSelectOption,
+} from "@/shared/api/acpSessionConfigSnapshots";
 import type {
   WorkspaceAttachment,
   WorkspaceAttachmentLifecycle,
@@ -164,14 +167,7 @@ export interface ChatSessionReasoningEffortConfig {
   options: ChatSessionReasoningEffortOption[];
 }
 
-/** Session-advertised fast-mode toggle (Claude Code `fast` config option). */
-export interface ChatSessionFastModeConfig {
-  configId: string;
-  name?: string;
-  enabled: boolean;
-  /** Wire shape to send back: a boolean value or an on/off select value. */
-  kind: "boolean" | "select";
-}
+export type ChatSessionFastModeConfig = AcpFastModeConfigSnapshot;
 
 type ArchiveMutationStatus = "pending" | "succeeded";
 

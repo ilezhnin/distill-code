@@ -1,6 +1,104 @@
 //! What a session offers and reports: model, effort and fast mode as its bridge names them.
 use super::*;
 
+/// Compare exact tiers internally. Only the existing session and executor
+/// flags reduce the speed to whether acceleration is active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Speed {
+    Standard,
+    Fast,
+    Ultrafast,
+}
+
+impl Speed {
+    pub(super) fn from_flag(enabled: bool) -> Self {
+        if enabled {
+            Self::Fast
+        } else {
+            Self::Standard
+        }
+    }
+
+    pub(super) fn enabled(self) -> bool {
+        self != Self::Standard
+    }
+
+    pub(super) fn read(value: &Value) -> Option<Self> {
+        match value {
+            Value::Bool(enabled) => Some(Self::from_flag(*enabled)),
+            Value::String(text) => match text.as_str() {
+                "on" | "true" | "enabled" | "fast" => Some(Self::Fast),
+                "off" | "false" | "disabled" => Some(Self::Standard),
+                "ultrafast" => Some(Self::Ultrafast),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    // A stored true predates Codex's tiered selector. Only an explicit
+    // acknowledgement on the same model can restore the higher tier.
+    pub(super) fn saved(record: &SessionRecord, model: Option<&str>) -> Option<Self> {
+        let enabled = record.fast_mode?;
+        if !enabled || record.harness != "codex-acp" {
+            return Some(Self::from_flag(enabled));
+        }
+        let previous = record
+            .snapshot
+            .as_ref()
+            .map(|snapshot| Inner::selection_from(&snapshot["configOptions"]));
+        if let Some(previous) = previous.filter(|s| s.speed == Some(Self::Ultrafast)) {
+            return Some(
+                if model.is_some()
+                    && model == record.model_id.as_deref()
+                    && model == previous.model.as_deref()
+                {
+                    Self::Ultrafast
+                } else {
+                    Self::Standard
+                },
+            );
+        }
+        Some(Self::Fast)
+    }
+
+    // Codex retains a speed selection even through an intermediate model
+    // that hides it. Clear Ultrafast before leaving the model it was set on.
+    pub(super) fn reset_before_switch(snapshot: &Value, target: &str) -> bool {
+        let selection = Inner::selection_from(&snapshot["configOptions"]);
+        selection.speed == Some(Self::Ultrafast)
+            && selection.model.as_deref() != Some(target)
+            && Inner::option_role(snapshot, "fast-mode") == OptionRole::Fast
+    }
+
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Self::Standard => "off",
+            Self::Fast => "on",
+            Self::Ultrafast => "ultrafast",
+        }
+    }
+
+    pub(super) fn request(self, option: &Value) -> Option<Value> {
+        let id = option["id"].as_str()?;
+        if option["type"] == "boolean" {
+            return (self != Self::Ultrafast).then(|| {
+                json!({
+                    "configId": id, "value": self.enabled(), "type": "boolean"
+                })
+            });
+        }
+        let choices = option["options"].as_array()?;
+        let offers = |word: &str| choices.iter().any(|row| row["value"] == word);
+        let value = if self == Self::Fast && offers("fast") {
+            "fast"
+        } else {
+            self.word()
+        };
+        offers(value).then(|| json!({ "configId": id, "value": value }))
+    }
+}
+
 impl Inner {
     pub(super) fn is_model_option(option: &Value) -> bool {
         option.get("id").and_then(Value::as_str) == Some("model")
@@ -131,9 +229,9 @@ impl Inner {
             effort: current(Self::is_effort_option)
                 .and_then(Value::as_str)
                 .map(str::to_string),
-            fast: Self::fast_option(options)
+            speed: Self::fast_option(options)
                 .and_then(|option| option.get("currentValue"))
-                .and_then(Self::fast_enabled),
+                .and_then(Speed::read),
         }
     }
 
@@ -170,17 +268,6 @@ impl Inner {
         Some((id, current, offers))
     }
 
-    /// The session's fast toggle the same way: its own id, whether it is on,
-    /// and whether it takes a native boolean instead of the on/off select both
-    /// live bridges send.
-    pub(super) fn fast_state(snapshot: &Value) -> Option<(String, Option<bool>, bool)> {
-        let option = Self::fast_option(snapshot["configOptions"].as_array()?)?;
-        let id = option.get("id").and_then(Value::as_str)?.to_string();
-        let current = option.get("currentValue").and_then(Self::fast_enabled);
-        let boolean = option.get("type").and_then(Value::as_str) == Some("boolean");
-        Some((id, current, boolean))
-    }
-
     /// The bridge's own id for the model option, for a write that goes out
     /// under it.
     pub(super) fn model_option_id(snapshot: &Value) -> &str {
@@ -188,14 +275,6 @@ impl Inner {
             .and_then(|option| option.get("id"))
             .and_then(Value::as_str)
             .unwrap_or("model")
-    }
-
-    pub(super) fn fast_word(enabled: bool) -> &'static str {
-        if enabled {
-            "on"
-        } else {
-            "off"
-        }
     }
 
     /// Fold a bridge's answer to one write into the session snapshot, so the
@@ -256,21 +335,6 @@ impl Inner {
         meta.insert("substitutions".to_string(), json!(substitutions));
         presented["_meta"] = Value::Object(meta);
         presented
-    }
-
-    /// A fast toggle's value in either shape a bridge sends it: the on/off
-    /// select both live bridges use, or the native boolean an ACP client that
-    /// advertises the capability would get.
-    pub(super) fn fast_enabled(value: &Value) -> Option<bool> {
-        match value {
-            Value::Bool(enabled) => Some(*enabled),
-            Value::String(text) => match text.as_str() {
-                "on" | "true" | "enabled" => Some(true),
-                "off" | "false" | "disabled" => Some(false),
-                _ => None,
-            },
-            _ => None,
-        }
     }
 
     /// `gpt-5.6-luna[low]` as the model and effort values a bridge offers in
@@ -419,7 +483,7 @@ impl Inner {
                 model_id: model,
                 model_name: name,
                 effort: acknowledged.effort,
-                fast: acknowledged.fast,
+                fast: acknowledged.speed.map(Speed::enabled),
             }
         } else {
             let mut previous = ReportedSelection::read(snapshot);

@@ -14,6 +14,7 @@
  */
 
 import { isWorkingStatus } from "@/features/conductor/brigadeActivity";
+import { isCodexCollaborationInput } from "@/shared/api/acpToolCallIdentity";
 import type { RunStatus } from "@/features/conductor/types";
 import type {
   MessageContent,
@@ -320,6 +321,29 @@ export function selectHarnessBrigade(
       ...(block.startedAt !== undefined ? { startedAt: block.startedAt } : {}),
       usage: subagentUsageFromResult(response?.result),
     };
+
+    if (isCodexCollaborationInput(block.arguments)) {
+      // A completed spawn acknowledges delivery. Activity events report
+      // the child's outcome. A wait or message never starts another child.
+      if (info.activity === "delegating") {
+        for (const thread of block.arguments.receiverThreadIds) {
+          const key = `codex:${thread}`;
+          const existing = drafts.get(key);
+          if (existing && block.toolName === "spawn_agent") {
+            existing.label ??= label;
+            continue;
+          }
+          upsert(
+            drafts,
+            key,
+            { agentName: block.subagentAgentName, label, ...timing },
+            status === "completed" ? "running" : status,
+            block.id,
+          );
+        }
+      }
+      continue;
+    }
 
     // Goose await/peek/cancel: the task id points back at the delegate that
     // announced it, and that delegate's request id is the entry identity.

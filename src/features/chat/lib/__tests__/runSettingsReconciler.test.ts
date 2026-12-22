@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AcpSpeedTier } from "@/shared/api/acpSessionConfigSnapshots";
 import {
   type ChatSession,
   type ChatSessionReasoningEffortConfig,
   useChatSessionStore,
 } from "@/features/chat/stores/chatSessionStore";
-import { reconcileSessionRunSettings } from "../runSettingsReconciler";
+import {
+  applySessionSpeed,
+  planSessionRunSettings,
+  reconcileSessionRunSettings,
+} from "../runSettingsReconciler";
 
 const mocks = vi.hoisted(() => ({
   applyRunSettings: vi.fn(),
@@ -73,6 +78,127 @@ describe("reconcileSessionRunSettings", () => {
     vi.clearAllMocks();
     useChatSessionStore.setState({ sessions: [] });
     mocks.applyRunSettings.mockResolvedValue(undefined);
+  });
+
+  it("reserves Ultrafast for a live, explicit choice even on menus without Fast", () => {
+    const menu = (
+      currentValue: AcpSpeedTier,
+      options: AcpSpeedTier[] = ["off", "fast", "ultrafast"],
+    ) => ({
+      fastMode: {
+        configId: "fast-mode",
+        kind: "select" as const,
+        enabled: currentValue !== "off",
+        speed: { currentValue, options },
+      },
+    });
+    const menus = menu("off", ["off", "ultrafast"]);
+    const denied = planSessionRunSettings({ desired: { fast: true }, menus });
+    expect(denied.write.fast).toBeUndefined();
+    expect(denied.notice).toMatchObject({ kind: "fast", wanted: "on" });
+    const full = menu("ultrafast");
+    expect(
+      planSessionRunSettings({ desired: { fast: false }, menus: full }).write
+        .fast?.value,
+    ).toBe("off");
+    expect(
+      planSessionRunSettings({ desired: { fast: true }, menus: full }).write
+        .fast,
+    ).toBeUndefined();
+    expect(
+      planSessionRunSettings({
+        desired: { fast: true },
+        menus: full,
+        speed: "fast",
+      }).write.fast?.value,
+    ).toBe("fast");
+    expect(planSessionRunSettings({ menus: full }).write.fast).toBeUndefined();
+    expect(
+      planSessionRunSettings({ menus: menu("fast"), speed: "ultrafast" }).write
+        .fast?.value,
+    ).toBe("ultrafast");
+    const substitutions = [
+      { role: "fast" as const, requested: "ultrafast", applied: "off" },
+    ];
+    expect(
+      planSessionRunSettings({ menus, substitutions }).notice,
+    ).toMatchObject({ kind: "fast", wanted: "ultrafast", actual: "off" });
+    expect(
+      planSessionRunSettings({ menus, substitutions, desired: { fast: true } })
+        .write.fast,
+    ).toBeUndefined();
+    expect(
+      planSessionRunSettings({ menus: full, substitutions }).notice,
+    ).toBeNull();
+    expect(
+      planSessionRunSettings({ menus, substitutions, speed: "off" }).notice,
+    ).toBeNull();
+  });
+
+  it("applies a composer's exact tier without carrying Ultrafast into future chats", async () => {
+    const menu = (currentValue: AcpSpeedTier) => ({
+      configId: "fast-mode",
+      kind: "select" as const,
+      enabled: currentValue !== "off",
+      speed: {
+        currentValue,
+        options: ["off", "fast", "ultrafast"] as AcpSpeedTier[],
+      },
+    });
+    seedSession({
+      desiredRunSettings: { fast: true, effort: "high" },
+      reasoningEffort: effortMenu("effort", ["high"], "high"),
+      fastMode: menu("fast"),
+    });
+    mocks.applyRunSettings.mockResolvedValueOnce({
+      fastMode: menu("ultrafast"),
+    });
+    expect(await applySessionSpeed(SESSION_ID, "ultrafast")).toBe(true);
+    expect(session()?.desiredRunSettings).toEqual({ effort: "high" });
+    expect(session()?.fastMode?.speed?.currentValue).toBe("ultrafast");
+    mocks.applyRunSettings.mockResolvedValueOnce({ fastMode: menu("fast") });
+    expect(await applySessionSpeed(SESSION_ID, true)).toBe(true);
+    expect(session()?.desiredRunSettings?.fast).toBe(true);
+    expect(
+      mocks.applyRunSettings.mock.calls.map((call) => call[1].fast.value),
+    ).toEqual(["ultrafast", "fast"]);
+    expect(await applySessionSpeed(SESSION_ID, "ultrafast")).toBe(false);
+    expect(session()?.fastMode?.speed?.currentValue).toBe("fast");
+    expect(session()?.desiredRunSettings?.fast).toBe(true);
+  });
+
+  it("accepts only boolean choices before the model answers", async () => {
+    seedSession({ creationState: "pending" });
+    expect(await applySessionSpeed(SESSION_ID, "ultrafast")).toBe(false);
+    expect(session()?.desiredRunSettings).toBeUndefined();
+    expect(await applySessionSpeed(SESSION_ID, true)).toBe(true);
+    expect(session()?.desiredRunSettings).toEqual({ fast: true });
+    expect(mocks.applyRunSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps a refused restoration visible until the operator resets the speed", async () => {
+    seedSession({
+      desiredRunSettings: { fast: true },
+      fastMode: {
+        configId: "fast-mode",
+        enabled: false,
+        kind: "select",
+        speed: { currentValue: "off", options: ["off", "fast"] },
+      },
+    });
+    await reconcileSessionRunSettings({
+      sessionId: SESSION_ID,
+      substitutions: [{ role: "fast", requested: "ultrafast", applied: "off" }],
+    });
+    await reconcileSessionRunSettings({ sessionId: SESSION_ID });
+    expect(mocks.applyRunSettings).not.toHaveBeenCalled();
+    expect(session()?.runSettingsNotice?.wanted).toBe("ultrafast");
+    await reconcileSessionRunSettings({
+      sessionId: SESSION_ID,
+      speed: "off",
+      desired: { fast: false },
+    });
+    expect(session()?.runSettingsNotice).toBeNull();
   });
 
   it("puts xhigh back on opus after the session passed through haiku", async () => {

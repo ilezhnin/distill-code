@@ -235,7 +235,7 @@ impl Inner {
                 .map(str::to_string)
                 .or_else(|| record.model_id.clone()),
             effort: record.reasoning_effort.clone(),
-            fast: record.fast_mode,
+            speed: Speed::saved(&record, model.or(record.model_id.as_deref())),
         };
         let model_meta = wanted
             .model
@@ -332,7 +332,7 @@ impl Inner {
                 .set_run_settings(
                     session_id,
                     acknowledged.effort.as_deref(),
-                    acknowledged.fast,
+                    acknowledged.speed.map(Speed::enabled),
                 )
                 .await;
         }

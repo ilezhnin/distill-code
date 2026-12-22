@@ -171,7 +171,7 @@ impl Inner {
         let wanted = Selection {
             model: Some(request.model_id.clone()),
             effort: request.reasoning_effort.clone(),
-            fast: request.fast_mode,
+            speed: request.fast_mode.map(Speed::from_flag),
         };
         let mut snapshot = Self::snapshot_from(&opened);
         let substitutions = self
@@ -194,7 +194,7 @@ impl Inner {
             && ObservedSelection {
                 model_id: acknowledged.model.clone(),
                 reasoning_effort: acknowledged.effort.clone(),
-                fast_mode: acknowledged.fast,
+                fast_mode: acknowledged.speed.map(Speed::enabled),
             }.matches(&request);
         snapshot["_meta"]["executionOwner"] = json!({"kind":purpose,"id":request.owner_id});
         snapshot["_meta"]["executionPolicy"] = json!({
@@ -216,7 +216,7 @@ impl Inner {
             persona_id: None,
             model_id: acknowledged.model.clone(),
             reasoning_effort: acknowledged.effort.clone(),
-            fast_mode: acknowledged.fast,
+            fast_mode: acknowledged.speed.map(Speed::enabled),
             legacy_model_id: None,
             hidden: purpose == "benchmark",
             created_at: now.clone(),

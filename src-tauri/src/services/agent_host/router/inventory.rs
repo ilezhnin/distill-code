@@ -632,7 +632,9 @@ impl Inner {
             row["efforts"] = json!([]);
             row["defaultEffort"] = Value::Null;
         }
-        row["supportsFast"] = json!(options.iter().any(Self::is_fast_option));
+        row["supportsFast"] =
+            json!(Self::fast_option(options)
+                .is_some_and(|option| Speed::Fast.request(option).is_some()));
         row["capabilitySource"] = json!("probed");
     }
 

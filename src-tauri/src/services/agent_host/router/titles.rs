@@ -96,7 +96,7 @@ impl Inner {
         let keeps_no_transcript = session_title::keeps_no_transcript(harness_id);
         // Claude Code's naming session is opened on the model
         // (`naming_session_params`); the others take it after opening.
-        if let (Some(model_id), false) = (model_id, keeps_no_transcript) {
+        if let Some(model_id) = model_id.filter(|_| harness_id != "claude-acp") {
             let snapshot = Self::snapshot_from(&opened);
             if let Err(error) =
                 Self::apply_title_model(&bridge, &naming_id, model_id, &snapshot).await

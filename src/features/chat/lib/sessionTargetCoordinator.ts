@@ -1177,13 +1177,13 @@ export function observeSessionTargetConfigSnapshots(input: {
       context: input.context,
     });
   }
-  applySessionFastModeSnapshot(input.sessionId, input.snapshots);
   if (!observed) {
     // The snapshot was a stale leftover of a superseded transition and none of
     // it was committed. Reconciling here would judge the operator's intent
     // against menus that are not the session's.
     return;
   }
+  applySessionFastModeSnapshot(input.sessionId, input.snapshots);
   applyNativeAgentSnapshot(input.sessionId, input.snapshots);
   // Every acknowledgement is a chance to notice that the model is not running
   // at what the operator chose: a model apply's own response, a load, and a
@@ -1212,8 +1212,7 @@ function applyNativeAgentSnapshot(
 }
 
 /**
- * Fast mode is a plain toggle without the target-correlation hazards of
- * model/reasoning snapshots, so it commits directly: a present option updates
+ * Apply only the observed model's speed menu. A present option updates
  * the session, and a full snapshot (one that carries the model option) that
  * lacks a fast option clears any stale toggle after a model or agent switch.
  * Applied after the model observation so identity-change resets in the store
@@ -1236,7 +1235,9 @@ function applySessionFastModeSnapshot(
       existing.configId === fastMode.configId &&
       existing.name === fastMode.name &&
       existing.enabled === fastMode.enabled &&
-      existing.kind === fastMode.kind
+      existing.kind === fastMode.kind &&
+      existing.speed?.currentValue === fastMode.speed?.currentValue &&
+      existing.speed?.options.join() === fastMode.speed?.options.join()
     ) {
       return;
     }

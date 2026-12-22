@@ -56,8 +56,7 @@ pub struct ModelDecl {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptQuirks {
     None,
-    /// Claude's adapter parses standalone commands and rewrites MCP commands
-    /// only in the first text block. Ordinary text blocks stay separate.
+    /// Claude and Codex recognize commands in the first text block. Ordinary text blocks stay separate.
     NativeSlash,
     /// `agy acp` concatenates adjacent `session/prompt` text blocks with no
     /// separator and recognizes native slash commands (`/swarm`, `/plan`,
@@ -543,7 +542,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         // models well enough: every row the bridge lists is probed.
         models: &[],
         session_model_meta: None,
-        prompt_quirks: PromptQuirks::None,
+        prompt_quirks: PromptQuirks::NativeSlash,
     },
     HarnessSpec {
         id: "grok-acp",
@@ -781,6 +780,7 @@ pub fn restore_agent(meta: Option<Value>, agent: Option<&str>) -> Option<Value> 
 /// without leaving a chat behind in the user's own history.
 pub fn probe_session_meta(harness_id: &str) -> Option<Value> {
     match harness_id {
+        "codex-acp" => Some(json!({"codex": {"ephemeral": true}})),
         CLAUDE_HARNESS => Some(json!({ "claudeCode": { "options": {
             "persistSession": false, "mcpServers": {}, "strictMcpConfig": true
         } } })),
@@ -1165,6 +1165,10 @@ mod tests {
         assert_eq!(profile["mcpInheritance"], "none");
         assert_eq!(probe_session_meta("grok-acp"), Some(base.clone()));
         assert_eq!(session_base_meta("codex-acp"), None);
+        assert_eq!(
+            probe_session_meta("codex-acp"),
+            Some(json!({"codex":{"ephemeral": true}}))
+        );
         // The CLI's imports from Claude Code's, Codex's and Cursor's folders are off.
         let grok = harness("grok-acp").unwrap();
         assert_eq!(grok.env.len(), 18);

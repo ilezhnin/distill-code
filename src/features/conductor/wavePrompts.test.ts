@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WaveStep } from "./flockWave";
 import type { StructuredReport } from "./types";
 import {
+  CONDUCTOR_PROTOCOL_PROMPT,
   MAX_PREVIOUS_REPORTS_CHARS,
   type CompletedWaveStepReport,
   buildWaveStepPrompt,
@@ -32,6 +33,12 @@ function completedStep(
     ...overrides,
   };
 }
+
+it("teaches a family name and live lookup instead of a retired Sol pin", () => {
+  expect(CONDUCTOR_PROTOCOL_PROMPT).toContain('"model":"Sol","effort":"xhigh"');
+  expect(CONDUCTOR_PROTOCOL_PROMPT).toContain("flockctl info models");
+  expect(CONDUCTOR_PROTOCOL_PROMPT).not.toMatch(/gpt-[\d.]+-sol/i);
+});
 
 describe("buildWaveStepPrompt", () => {
   const noAccessStep: WaveStep = {

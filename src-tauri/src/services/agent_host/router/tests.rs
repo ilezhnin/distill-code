@@ -166,8 +166,8 @@ async fn legacy_zai_highspeed_selection_becomes_base_model_and_fast_intent() {
         Some("zai-coding-plan/glm-5.3")
     );
     assert_eq!(
-        Inner::selection_from(&snapshot["configOptions"]).fast,
-        Some(true)
+        Inner::selection_from(&snapshot["configOptions"]).speed,
+        Some(Speed::Fast)
     );
 }
 
@@ -1999,10 +1999,13 @@ fn a_fast_toggle_is_recognised_under_either_bridge_s_own_name() {
             "options": [{ "value": "off" }, { "value": "on" }]
         }
     ]);
-    assert_eq!(Inner::selection_from(&shadowed).fast, Some(false));
     assert_eq!(
-        Inner::fast_state(&json!({ "configOptions": shadowed })),
-        Some(("fast".into(), Some(false), false))
+        Inner::selection_from(&shadowed).speed,
+        Some(Speed::Standard)
+    );
+    assert_eq!(
+        Inner::fast_option(shadowed.as_array().unwrap()).unwrap()["id"],
+        "fast"
     );
     // Another model_config knob that happens to be a select is not it.
     assert!(!Inner::is_fast_option(&json!({
@@ -2172,7 +2175,7 @@ fn what_is_stored_is_what_the_bridge_answered_not_what_was_asked() {
         Selection {
             model: Some("gpt-5.5".to_string()),
             effort: Some("medium".to_string()),
-            fast: Some(true),
+            speed: Some(Speed::Fast),
         }
     );
 
@@ -2187,7 +2190,7 @@ fn what_is_stored_is_what_the_bridge_answered_not_what_was_asked() {
         Selection {
             model: Some("haiku".to_string()),
             effort: None,
-            fast: None,
+            speed: None,
         }
     );
     // An answer carrying no options at all teaches nothing.
@@ -2196,10 +2199,10 @@ fn what_is_stored_is_what_the_bridge_answered_not_what_was_asked() {
         Selection::default()
     );
 
-    assert_eq!(Inner::fast_enabled(&json!(true)), Some(true));
-    assert_eq!(Inner::fast_enabled(&json!("on")), Some(true));
-    assert_eq!(Inner::fast_enabled(&json!("off")), Some(false));
-    assert_eq!(Inner::fast_enabled(&json!("sometimes")), None);
+    assert_eq!(Speed::read(&json!(true)), Some(Speed::Fast));
+    assert_eq!(Speed::read(&json!("on")), Some(Speed::Fast));
+    assert_eq!(Speed::read(&json!("off")), Some(Speed::Standard));
+    assert_eq!(Speed::read(&json!("sometimes")), None);
 }
 
 #[test]
@@ -2333,7 +2336,7 @@ fn a_configuration_the_bridge_changes_by_itself_is_read_off_the_notification() {
         Selection {
             model: Some("grok-4.6".to_string()),
             effort: Some("low".to_string()),
-            fast: None,
+            speed: None,
         }
     );
 
@@ -2349,7 +2352,7 @@ fn a_configuration_the_bridge_changes_by_itself_is_read_off_the_notification() {
     ]));
     let selection = Inner::selection_from(&Inner::config_option_update(&cooled).expect("options"));
     assert_eq!(selection.effort.as_deref(), Some("max"));
-    assert_eq!(selection.fast, Some(false));
+    assert_eq!(selection.speed, Some(Speed::Standard));
 
     // Nothing to apply from an empty list or another kind of update.
     assert!(Inner::config_option_update(&update(json!([]))).is_none());
@@ -2386,7 +2389,7 @@ fn claude_answer(model: &str, effort: Option<&str>, efforts: &[&str], fast: Opti
     if let Some(fast) = fast {
         options.push(json!({
             "id": "fast", "category": "model_config", "type": "select",
-            "currentValue": Inner::fast_word(fast),
+            "currentValue": Speed::from_flag(fast).word(),
             "options": [{ "value": "on" }, { "value": "off" }],
         }));
     }
@@ -2400,7 +2403,7 @@ async fn a_chat_is_put_on_its_model_then_its_effort_then_its_fast_mode() {
     let wanted = Selection {
         model: Some("sonnet".to_string()),
         effort: Some("high".to_string()),
-        fast: Some(true),
+        speed: Some(Speed::Fast),
     };
     let substitutions =
         Inner::apply_selection("claude-acp", &mut snapshot, &wanted, false, |_, request| {
@@ -2437,12 +2440,113 @@ async fn a_chat_is_put_on_its_model_then_its_effort_then_its_fast_mode() {
 }
 
 #[tokio::test]
+async fn codex_speed_uses_advertised_tiers_and_checks_the_exact_reply() {
+    let menu = |value: &str| {
+        json!({"configOptions": [
+            {"id":"model", "type":"select", "currentValue":"gpt-6.2-sol"},
+            {"id":"fast-mode","category":"speed","type":"select","currentValue":value,
+                "options":[{"value":"off"},{"value":"fast"},{"value":"ultrafast"}]}
+        ]})
+    };
+    for (start, requested, wire, reply) in [
+        ("off", Speed::Fast, "fast", "fast"),
+        ("fast", Speed::Ultrafast, "ultrafast", "ultrafast"),
+        ("ultrafast", Speed::Fast, "fast", "ultrafast"),
+        ("ultrafast", Speed::Standard, "off", "off"),
+    ] {
+        let mut snapshot = menu(start);
+        let wanted = Selection {
+            speed: Some(requested),
+            ..Default::default()
+        };
+        let refusals = Inner::apply_selection(
+            "codex-acp",
+            &mut snapshot,
+            &wanted,
+            false,
+            |role, params| {
+                assert_eq!(role, OptionRole::Fast);
+                assert_eq!(params, json!({"configId":"fast-mode", "value":wire}));
+                std::future::ready(Ok(menu(reply)))
+            },
+        )
+        .await;
+        assert_eq!(refusals.is_empty(), wire == reply);
+        assert_eq!(
+            ReportedSelection::read(&snapshot).fast,
+            Some(reply != "off")
+        );
+    }
+    let mut record = record_on(Some("gpt-6.2-sol"), None, Some(true));
+    assert!(Speed::reset_before_switch(
+        &menu("ultrafast"),
+        "gpt-6.3-astra"
+    ));
+    assert!(!Speed::reset_before_switch(
+        &menu("ultrafast"),
+        "gpt-6.2-sol"
+    ));
+    assert!(!Speed::reset_before_switch(&menu("fast"), "gpt-6.3-astra"));
+    record.snapshot = Some(menu("ultrafast"));
+    assert_eq!(
+        Speed::saved(&record, Some("gpt-6.2-sol")),
+        Some(Speed::Ultrafast)
+    );
+    assert_eq!(
+        Speed::saved(&record, Some("gpt-6.3-astra")),
+        Some(Speed::Standard)
+    );
+    record.fast_mode = Some(false);
+    assert_eq!(
+        Speed::saved(&record, Some("gpt-6.2-sol")),
+        Some(Speed::Standard)
+    );
+
+    let mut different_model = menu("off");
+    let wanted = Selection {
+        model: Some("gpt-6.3-astra".into()),
+        speed: Some(Speed::Ultrafast),
+        ..Default::default()
+    };
+    let refused = Inner::apply_selection(
+        "codex-acp",
+        &mut different_model,
+        &wanted,
+        false,
+        |_, _| async { panic!("do not apply a previous model's Ultrafast tier") },
+    )
+    .await;
+    assert!(refused
+        .iter()
+        .any(|entry| entry["requested"] == "ultrafast"));
+
+    let mut only_ultrafast = menu("off");
+    only_ultrafast["configOptions"][1]["options"] = json!([{"value":"off"},{"value":"ultrafast"}]);
+    let mut row = json!({});
+    Inner::record_capabilities(&mut row, &only_ultrafast);
+    assert_eq!(row["supportsFast"], false);
+    let wanted = Selection {
+        speed: Some(Speed::Fast),
+        ..Default::default()
+    };
+    let refused = Inner::apply_selection(
+        "codex-acp",
+        &mut only_ultrafast,
+        &wanted,
+        false,
+        |_, _| async { panic!("a Fast request must never activate Ultrafast") },
+    )
+    .await;
+    assert_eq!(refused.len(), 1);
+}
+
+#[tokio::test]
 async fn fast_off_does_not_substitute_a_model_without_the_control() {
     let mut snapshot = claude_session();
     let wanted = Selection {
         model: Some("sonnet".into()),
         effort: Some("high".into()),
-        fast: Some(false),
+        speed: Some(Speed::Standard),
     };
     let asked = StdMutex::new(Vec::new());
     let substitutions =
@@ -2456,10 +2560,10 @@ async fn fast_off_does_not_substitute_a_model_without_the_control() {
     let observed = Inner::selection_from(&snapshot["configOptions"]);
     assert_eq!(observed.model, wanted.model);
     assert_eq!(observed.effort, wanted.effort);
-    assert_eq!(observed.fast, None);
+    assert_eq!(observed.speed, None);
     assert!(Inner::substitutions_for(&wanted, &observed).is_empty());
     let fast = Selection {
-        fast: Some(true),
+        speed: Some(Speed::Fast),
         ..wanted
     };
     assert_eq!(
@@ -2490,7 +2594,7 @@ async fn claude_release_pins_require_a_matching_version_on_the_live_alias() {
     let wanted = Selection {
         model: Some("claude-opus-5-6".into()),
         effort: Some("xhigh".into()),
-        fast: Some(false),
+        speed: Some(Speed::Standard),
     };
     let mut snapshot = claude_answer("default", Some("default"), EVERY_EFFORT, None);
     let substitutions =
@@ -2537,7 +2641,7 @@ async fn a_lane_the_bridge_names_by_its_declared_alias_is_the_lane() {
     let wanted = Selection {
         model: Some("opus[1m]".into()),
         effort: Some("xhigh".into()),
-        fast: Some(false),
+        speed: Some(Speed::Standard),
     };
     let substitutions =
         Inner::apply_selection("claude-acp", &mut snapshot, &wanted, true, |role, _| {
@@ -2627,7 +2731,7 @@ async fn a_model_the_bridge_only_opens_on_is_asserted_and_not_assumed() {
     let wanted = Selection {
         model: Some("claude-opus-4-6".to_string()),
         effort: Some("xhigh".to_string()),
-        fast: None,
+        speed: None,
     };
 
     let mut snapshot = opened();
@@ -2648,7 +2752,12 @@ async fn a_model_the_bridge_only_opens_on_is_asserted_and_not_assumed() {
         Inner::current_model(&snapshot).as_deref(),
         Some("claude-opus-4-6")
     );
-    assert!(Inner::fast_state(&snapshot).is_none(), "4.6 has no fast");
+    assert!(
+        Inner::selection_from(&snapshot["configOptions"])
+            .speed
+            .is_none(),
+        "4.6 has no fast"
+    );
     // And the effort the session showed before the assert belonged to the
     // alias: 4.6 does not offer it, so it is left alone and reported.
     assert_eq!(substitutions.len(), 1, "{substitutions:?}");
@@ -2683,7 +2792,7 @@ async fn a_model_the_provider_says_to_try_again_is_asked_again_in_its_session() 
     let wanted = Selection {
         model: Some("claude-opus-4-6".to_string()),
         effort: None,
-        fast: None,
+        speed: None,
     };
     let try_again = || {
         protocol::internal(
@@ -2754,7 +2863,7 @@ async fn an_effort_is_never_written_at_a_model_that_has_none() {
     let wanted = Selection {
         model: None,
         effort: Some("xhigh".to_string()),
-        fast: Some(true),
+        speed: Some(Speed::Fast),
     };
     let substitutions =
         Inner::apply_selection("claude-acp", &mut snapshot, &wanted, false, |_, _| async {
@@ -2778,7 +2887,7 @@ async fn the_value_a_bridge_answers_with_is_the_one_that_stuck() {
     let wanted = Selection {
         model: None,
         effort: Some("max".to_string()),
-        fast: None,
+        speed: None,
     };
     let substitutions =
         Inner::apply_selection("claude-acp", &mut snapshot, &wanted, false, |_, _| async {
@@ -2825,7 +2934,7 @@ async fn a_stored_id_that_still_folds_an_effort_is_applied_as_its_two_halves() {
     let wanted = Selection {
         model: Some("gpt-5.5[xhigh]".to_string()),
         effort: None,
-        fast: None,
+        speed: None,
     };
     let asked = StdMutex::new(Vec::new());
     let substitutions = Inner::apply_selection(
@@ -2926,7 +3035,7 @@ fn a_fork_opens_on_everything_the_chat_it_was_taken_from_was_running() {
         Selection {
             model: Some("gpt-6-astra".to_string()),
             effort: Some("ultra".to_string()),
-            fast: Some(true),
+            speed: Some(Speed::Fast),
         }
     );
 
@@ -2948,12 +3057,12 @@ fn what_a_bridge_would_not_do_is_the_only_record_of_a_downgrade() {
     let wanted = Selection {
         model: Some("gpt-5.5".to_string()),
         effort: Some("xhigh".to_string()),
-        fast: None,
+        speed: None,
     };
     let clamped = Selection {
         model: Some("gpt-5.5".to_string()),
         effort: Some("medium".to_string()),
-        fast: None,
+        speed: None,
     };
     let entries = Inner::substitutions_for(&wanted, &clamped);
     assert_eq!(entries.len(), 1);
@@ -2972,12 +3081,12 @@ fn what_a_bridge_would_not_do_is_the_only_record_of_a_downgrade() {
     let haiku = Selection {
         model: Some("haiku".to_string()),
         effort: None,
-        fast: None,
+        speed: None,
     };
     let asked = Selection {
         model: Some("haiku".to_string()),
         effort: Some("xhigh".to_string()),
-        fast: Some(true),
+        speed: Some(Speed::Fast),
     };
     let entries = Inner::substitutions_for(&asked, &haiku);
     assert_eq!(entries.len(), 2);
@@ -2992,7 +3101,7 @@ fn what_a_bridge_would_not_do_is_the_only_record_of_a_downgrade() {
         &Selection {
             model: Some("gpt-6-astra".to_string()),
             effort: Some("xhigh".to_string()),
-            fast: None,
+            speed: None,
         },
     );
     assert_eq!(elsewhere.len(), 1);
@@ -4594,9 +4703,9 @@ fn native_slash_preserves_commands_and_only_antigravity_separates_text_blocks() 
         "claude-acp",
         &json!([slash.clone(), user.clone()])
     ));
-    assert!(!Inner::is_native_slash_prompt(
+    assert!(Inner::is_native_slash_prompt(
         "codex-acp",
-        &json!([slash.clone()])
+        &json!([{ "type": "text", "text": "/status" }])
     ));
     assert!(!Inner::is_native_slash_prompt(
         "antigravity-acp",

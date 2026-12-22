@@ -214,7 +214,10 @@ impl Inner {
         Selection {
             model: Self::meta_string(params, "model"),
             effort: Self::meta_string(params, "reasoningEffort"),
-            fast: params.pointer("/_meta/fastMode").and_then(Value::as_bool),
+            speed: params
+                .pointer("/_meta/fastMode")
+                .and_then(Value::as_bool)
+                .map(Speed::from_flag),
         }
     }
 
@@ -294,7 +297,7 @@ impl Inner {
             // chose an effort for keeps none — and what is kept is what the
             // bridge acknowledged, never what was asked for.
             reasoning_effort: wanted.effort.and(acknowledged.effort),
-            fast_mode: wanted.fast.and(acknowledged.fast),
+            fast_mode: wanted.speed.and(acknowledged.speed).map(Speed::enabled),
             legacy_model_id: None,
             hidden: params
                 .pointer("/_meta/hidden")
@@ -700,7 +703,7 @@ impl Inner {
         let wanted = Selection {
             model: record.model_id.clone(),
             effort: record.reasoning_effort.clone(),
-            fast: record.fast_mode,
+            speed: Speed::saved(record, record.model_id.as_deref()),
         };
         let substitutions = self
             .apply_to_session(
@@ -712,6 +715,16 @@ impl Inner {
                 model_meta.is_some(),
             )
             .await;
+        // A failed Ultrafast restore must not turn into a request for Fast
+        // when the new menu replaces the only record of the exact tier.
+        if wanted.speed == Some(Speed::Ultrafast)
+            && Self::selection_from(&snapshot["configOptions"]).speed != wanted.speed
+        {
+            self.store
+                .set_fast_mode(&record.id, Some(false))
+                .await
+                .map_err(protocol::internal)?;
+        }
         let has_model_option = Self::has_model_option(&snapshot);
         let _ = self.store.set_snapshot(&record.id, &snapshot).await;
         // Everything the bridge replayed for this session is already in the

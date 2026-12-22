@@ -69,6 +69,24 @@ describe("resolveExplicitWaveStepModel", () => {
     expect(resolved.ok && resolved.target.modelId).toBe("gpt-5.6-sol[ultra]");
   });
 
+  it("resolves Sol by family without redirecting retired or unavailable pins", () => {
+    installRows({
+      "codex-acp": [
+        { id: "gpt-6.3-astra", name: "6.3 Astra", group: "main" },
+        { id: "gpt-6.1-sol", name: "6.1 Sol", group: "more" },
+        { id: "gpt-6.2-sol", displayName: "6.2 Sol", group: "main" },
+      ],
+    });
+    for (const name of ["Sol", "6.2 Sol", "gpt-6.2-sol"]) {
+      const result = resolveExplicitWaveStepModel(name);
+      expect(result.ok && result.target.modelId).toBe("gpt-6.2-sol");
+    }
+    for (const id of ["gpt-5.6-sol", "gpt-6.3-sol"]) {
+      const result = resolveExplicitWaveStepModel(id);
+      expect(!result.ok && result.detail).toContain("6.2 Sol");
+    }
+  });
+
   it("resolves Claude release names once and keeps explicit alias pins", () => {
     installRows({
       "claude-acp": [

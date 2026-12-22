@@ -160,6 +160,37 @@ describe("a replayed model snapshot with an effort folded into the model id", ()
 });
 
 describe("fast mode config option parsing", () => {
+  it("retains Codex speed tiers and rejects a selection outside the live menu", () => {
+    const read = (currentValue: string, ids: string[]) =>
+      readSessionConfigOptionsSnapshots({
+        configOptions: [
+          {
+            id: "fast-mode",
+            name: "Speed",
+            category: "speed",
+            type: "select",
+            currentValue,
+            options: ids.map((value) => ({ value })),
+          },
+        ],
+      }).fastMode;
+    const options = ["off", "fast", "ultrafast"];
+    for (const currentValue of options) {
+      expect(read(currentValue, options)).toEqual({
+        configId: "fast-mode",
+        name: "Speed",
+        kind: "select",
+        enabled: currentValue !== "off",
+        speed: { currentValue, options },
+      });
+    }
+    expect(read("fast", ["off", "ultrafast"])).toBeNull();
+    expect(read("off", ["off", "ultrafast"])?.speed?.options).toEqual([
+      "off",
+      "ultrafast",
+    ]);
+  });
+
   it("recognises fast and fast-mode under the speed category and ignores ultrafast-mode", () => {
     const codex = readSessionConfigOptionsSnapshots({
       configOptions: [

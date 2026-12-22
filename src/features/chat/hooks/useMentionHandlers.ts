@@ -21,6 +21,7 @@ import {
 } from "@/shared/api/system";
 import type { Persona } from "@/shared/types/agents";
 import {
+  nativeCommandToken,
   type ResolvedNativeCommand,
   resolveNativeCommands,
 } from "../lib/nativeSlashCommands";
@@ -830,19 +831,24 @@ export function useMentionHandlers({
     [text, mentionStartIndex, mentionQuery, detectMention, setText],
   );
 
-  const insertSlashName = useCallback(
-    (name: string) => {
+  const insertCommandToken = useCallback(
+    (token: string) => {
       const { newText, cursorPosition } = replaceMentionQuery(
         text,
         mentionStartIndex,
         mentionQuery,
-        `/${name}`,
+        token,
       );
       pendingCursorRef.current = cursorPosition;
       setText(newText);
       closeMention();
     },
     [text, mentionStartIndex, mentionQuery, closeMention, setText],
+  );
+
+  const insertSlashName = useCallback(
+    (name: string) => insertCommandToken(`/${name}`),
+    [insertCommandToken],
   );
 
   const handleSkillMentionSelect = useCallback(
@@ -855,9 +861,9 @@ export function useMentionHandlers({
 
   const handleNativeCommandSelect = useCallback(
     (command: ResolvedNativeCommand) => {
-      insertSlashName(command.insertName);
+      insertCommandToken(nativeCommandToken(command));
     },
-    [insertSlashName],
+    [insertCommandToken],
   );
 
   const handleMentionConfirm = useCallback(

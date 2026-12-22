@@ -6,6 +6,7 @@ mod steering;
 
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
+use options::Speed;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -542,7 +543,7 @@ enum OptionRole {
 struct Selection {
     model: Option<String>,
     effort: Option<String>,
-    fast: Option<bool>,
+    speed: Option<Speed>,
 }
 
 /// Why a close waits for ordinary chats.

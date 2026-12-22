@@ -303,7 +303,7 @@ pub const MANAGED_TOOLS: &[ManagedTool] = &[
         id: "codex-acp",
         binary: "codex-acp",
         package: "@agentclientprotocol/codex-acp",
-        version: "2.14.0",
+        version: "2.17.0",
     },
 ];
 

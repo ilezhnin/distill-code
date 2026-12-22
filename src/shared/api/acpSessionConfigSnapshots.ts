@@ -32,11 +32,15 @@ export interface AcpReasoningEffortConfigSnapshot {
   options: Array<{ id: string; name: string; description?: string }>;
 }
 
+export type AcpSpeedTier = "off" | "fast" | "ultrafast";
+
 export interface AcpFastModeConfigSnapshot {
   configId: string;
   name?: string;
   enabled: boolean;
   kind: "boolean" | "select";
+  /** Only an explicit selection of the live tier can request Ultrafast. */
+  speed?: { currentValue: AcpSpeedTier; options: AcpSpeedTier[] };
 }
 
 /**
@@ -464,10 +468,30 @@ function readFastModeOption(
 
   if (type === "select") {
     const currentValue = getStringProperty(payload, "currentValue");
+    const values = getSelectOptions(payload.options);
+    if (
+      id === "fast-mode" &&
+      values.some(({ id }) => id === "fast" || id === "ultrafast")
+    ) {
+      const options = values
+        .map((value) => value.id)
+        .filter(
+          (value): value is AcpSpeedTier =>
+            value === "fast" || value === "ultrafast" || value === "off",
+        );
+      const tier = options.find((value) => value === currentValue);
+      if (!tier || !options.includes("off")) return null;
+      return {
+        configId: id,
+        name,
+        enabled: tier !== "off",
+        kind: "select",
+        speed: { currentValue: tier, options },
+      };
+    }
     if (currentValue !== "on" && currentValue !== "off") {
       return null;
     }
-    const values = getSelectOptions(payload.options);
     const isOnOffSelect =
       values.length === 2 &&
       values.some((value) => value.id === "on") &&

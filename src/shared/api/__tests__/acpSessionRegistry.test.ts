@@ -445,6 +445,65 @@ describe("applySessionRunSettings", () => {
     expect(snapshots?.reasoningEffort?.currentValue).toBe("high");
   });
 
+  it("writes each distinct Codex speed without folding Fast and Ultrafast together", async () => {
+    const registry = await importPreparedRegistry("codex-acp", "gpt-6.2-sol");
+    const context = { providerId: "codex-acp", modelId: "gpt-6.2-sol" };
+    for (const value of [
+      "fast",
+      "ultrafast",
+      "ultrafast",
+      "fast",
+      "off",
+    ] as const) {
+      await registry.applySessionRunSettings(
+        "session-1",
+        {
+          fast: { configId: "fast-mode", kind: "select", value },
+        },
+        context,
+      );
+    }
+    await registry.applySessionRunSettings(
+      "session-1",
+      {
+        fast: {
+          configId: "fast-mode",
+          kind: "select",
+          value: "off",
+          explicit: true,
+        },
+      },
+      context,
+    );
+    expect(
+      mockSetSessionConfigOption.mock.calls.map((call) => call[2]),
+    ).toEqual(["fast", "ultrafast", "fast", "off", "off"]);
+  });
+
+  it("does not send a queued Ultrafast choice to a replacement model", async () => {
+    const registry = await importPreparedRegistry("codex-acp", "gpt-6.2-sol");
+    const write = registry.applySessionRunSettings(
+      "session-1",
+      {
+        fast: {
+          configId: "fast-mode",
+          kind: "select",
+          value: "ultrafast",
+          explicit: true,
+        },
+      },
+      { providerId: "codex-acp", modelId: "gpt-6.2-sol" },
+    );
+    registry.registerPreparedSession(
+      "session-1",
+      "codex-acp",
+      "/project",
+      "gpt-6.3-astra",
+    );
+    await expect(write).rejects.toThrow(/model changed/);
+    expect(mockSetSessionConfigOption).not.toHaveBeenCalled();
+  });
+
   it("does not let a prompt run between the model and the effort that follows it", async () => {
     const registry = await importPreparedRegistry("codex-acp", "gpt-5.5");
     const effortAnswer = deferred<AcpSessionConfigSnapshots>();

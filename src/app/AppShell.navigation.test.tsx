@@ -363,6 +363,10 @@ vi.mock("@/shared/api/pathResolver", () => ({
     mockCheckDirectoriesExist(...args),
 }));
 
+vi.mock("@/features/cron/cronRuntime", () => ({
+  handleSessionClosedForCron: vi.fn(),
+}));
+
 vi.mock("@/features/chat/hooks/useMentionHandlers", () => ({
   useMentionHandlers: () => ({
     mentionOpen: false,
@@ -371,6 +375,7 @@ vi.mock("@/features/chat/hooks/useMentionHandlers", () => ({
     filteredPersonas: [],
     filteredSkills: [],
     filteredCommands: [],
+    filteredNativeCommands: [],
     handleCommandSelect: vi.fn(),
     filteredFiles: [],
     fileMentionsLoading: false,

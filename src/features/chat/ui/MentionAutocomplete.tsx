@@ -9,7 +9,10 @@ import { AvatarVisual } from "@/shared/ui/avatar-visual";
 import { PopoverContent } from "@/shared/ui/popover";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import type { Persona } from "@/shared/types/agents";
-import type { ResolvedNativeCommand } from "../lib/nativeSlashCommands";
+import {
+  nativeCommandToken,
+  type ResolvedNativeCommand,
+} from "../lib/nativeSlashCommands";
 import type {
   AtMentionCategory,
   FileMentionItem,
@@ -391,7 +394,7 @@ export function MentionAutocomplete({
                               {item.type === "command"
                                 ? `/${item.name}`
                                 : item.type === "native"
-                                  ? `/${item.command.insertName}`
+                                  ? nativeCommandToken(item.command)
                                   : item.skill.name}
                             </span>
                             {item.type === "native" && item.command.hint ? (
@@ -455,7 +458,7 @@ export function MentionAutocomplete({
                         {item.type === "command"
                           ? `/${item.name}`
                           : item.type === "native"
-                            ? `/${item.command.insertName}`
+                            ? nativeCommandToken(item.command)
                             : item.skill.name}
                       </span>
                       <span className="text-xs text-muted-foreground">

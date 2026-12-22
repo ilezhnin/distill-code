@@ -16,7 +16,7 @@ import {
 } from "@/shared/ui/ai-elements/tool";
 import { toolStatusMap } from "../lib/toolStatusMap";
 import {
-  getClaudeToolTitle,
+  getProviderToolTitle,
   getCommandToolTitle,
   getSearchToolTitle,
   getToolInputSummaryRows,
@@ -534,11 +534,11 @@ export function toolCallLabel(
       verbatim: false,
     };
   }
-  const claude = getClaudeToolTitle(t, call);
-  const command = claude ? null : getCommandToolTitle(call);
+  const providerTitle = getProviderToolTitle(t, call);
+  const command = providerTitle ? null : getCommandToolTitle(call);
   const search = getSearchToolTitle(call);
   const action =
-    claude ??
+    providerTitle ??
     command?.text ??
     (search
       ? search.path

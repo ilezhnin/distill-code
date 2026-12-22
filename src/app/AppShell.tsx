@@ -179,7 +179,10 @@ import { useNewSessionTarget } from "@/features/providers/hooks/useNewSessionTar
 import { getProviderCatalog } from "@/features/providers/providerCatalog";
 import { useProviderModelCacheStore } from "@/features/providers/stores/providerModelCacheStore";
 import { hostSelectionFromExecutionTarget } from "@/features/chat/lib/hostExecutionTarget";
-import { reconcileSessionRunSettings } from "@/features/chat/lib/runSettingsReconciler";
+import {
+  applySessionSpeed,
+  reconcileSessionRunSettings,
+} from "@/features/chat/lib/runSettingsReconciler";
 import {
   normalizeSessionRunSettings,
   sameSessionRunSettings,
@@ -389,7 +392,7 @@ function resolveLiveSessionId(sessionId: string): string | null {
 }
 
 /**
- * Record an effort and/or fast choice as a live chat's intent, then put it on
+ * Record an effort choice as a live chat's intent, then put it on
  * the bridge through the run-settings reconciler — the one place that knows
  * which values the current model offers, and so the only thing that names a
  * config id.
@@ -401,47 +404,34 @@ function resolveLiveSessionId(sessionId: string): string | null {
  * no such control". The reconcile that follows the model's answer — or the
  * creation, which sends the intent in `session/new` — applies it instead.
  */
-async function applyRunSettingsToSession(
+async function applyEffortToSession(
   sessionId: string,
-  runSettings: SessionRunSettings,
+  value: string,
 ): Promise<void> {
   const store = useChatSessionStore.getState();
   const session = store.getSession(sessionId);
-  const chosen = normalizeSessionRunSettings(runSettings);
-  if (!session || !chosen) {
+  const effort = value.trim();
+  if (!session || !effort) {
     return;
   }
   const previousDesired = session.desiredRunSettings;
   const desired = normalizeSessionRunSettings({
     ...previousDesired,
-    ...chosen,
+    effort,
   });
   const effortMenu = session.reasoningEffort;
-  const fastToggle = session.fastMode;
-  const effortOffered =
-    chosen.effort !== undefined &&
-    effortMenu?.options.some((option) => option.id === chosen.effort) === true;
   store.patchSession(sessionId, {
     desiredRunSettings: desired,
     // Paint the chosen value at once where the model offers it; the answer to
     // the write replaces it, and a refusal rolls it back below.
-    ...(effortMenu && effortOffered && chosen.effort !== undefined
-      ? { reasoningEffort: { ...effortMenu, currentValue: chosen.effort } }
-      : {}),
-    ...(fastToggle && chosen.fast !== undefined
-      ? { fastMode: { ...fastToggle, enabled: chosen.fast } }
+    ...(effortMenu?.options.some((option) => option.id === effort)
+      ? { reasoningEffort: { ...effortMenu, currentValue: effort } }
       : {}),
   });
 
-  const effortAnswered = chosen.effort !== undefined && Boolean(effortMenu);
-  const fastAnswered = chosen.fast !== undefined && Boolean(fastToggle);
   // A draft — pending, or failed and so still without a host session — keeps
   // the intent for the creation that sends it in `session/new`.
-  if (
-    session.creationState === "pending" ||
-    session.creationState === "failed" ||
-    (!effortAnswered && !fastAnswered)
-  ) {
+  if (session.creationState || !effortMenu) {
     return;
   }
 
@@ -452,8 +442,8 @@ async function applyRunSettingsToSession(
     // The menus as they were BEFORE the optimistic patch above, so the chosen
     // values still read as ones that have to be written.
     menus: {
-      reasoningEffort: effortMenu ?? null,
-      fastMode: fastToggle ?? null,
+      reasoningEffort: effortMenu,
+      fastMode: session.fastMode ?? null,
     },
   });
   if (!result.error) {
@@ -470,7 +460,6 @@ async function applyRunSettingsToSession(
   console.error("Failed to apply run settings:", result.error);
   useChatSessionStore.getState().patchSession(sessionId, {
     reasoningEffort: effortMenu,
-    fastMode: fastToggle,
     desiredRunSettings: previousDesired,
   });
 }
@@ -1697,8 +1686,12 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
                       resolvedConfigOptionsSnapshot.reasoningEffort,
                   }
                 : {}),
-              ...(resolvedConfigOptionsSnapshot?.fastMode
-                ? { fastMode: resolvedConfigOptionsSnapshot.fastMode }
+              ...(resolvedConfigOptionsSnapshot?.fastMode ||
+              resolvedConfigOptionsSnapshot?.model
+                ? {
+                    fastMode:
+                      resolvedConfigOptionsSnapshot.fastMode ?? undefined,
+                  }
                 : {}),
             });
             // While the chat was a draft its run settings could not reach the
@@ -1708,9 +1701,13 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
             // the bridge is already running at the intent.
             if (
               useChatSessionStore.getState().getSession(sessionId)
-                ?.desiredRunSettings
+                ?.desiredRunSettings ||
+              resolvedConfigOptionsSnapshot?.substitutions
             ) {
-              void reconcileSessionRunSettings({ sessionId });
+              void reconcileSessionRunSettings({
+                sessionId,
+                substitutions: resolvedConfigOptionsSnapshot?.substitutions,
+              });
             }
             replaceNavigationSessionId(session.id, sessionId);
             if (shouldRemainActive) {
@@ -2460,20 +2457,22 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         return;
       }
       markHomeExecutorPinned();
-      void applyRunSettingsToSession(homeSessionId, { effort: value });
+      void applyEffortToSession(homeSessionId, value);
     },
     [homeSessionId, markHomeExecutorPinned],
   );
 
   const handleGlobalComposerFastModeChange = useCallback(
-    (enabled: boolean) => {
+    (choice: boolean | "ultrafast") => {
       if (!homeSessionId) {
         return;
       }
       markHomeExecutorPinned();
-      void applyRunSettingsToSession(homeSessionId, { fast: enabled });
+      void applySessionSpeed(homeSessionId, choice).then((applied) => {
+        if (!applied) toast.error(t("chat:toolbar.fastModeFailed"));
+      });
     },
-    [homeSessionId, markHomeExecutorPinned],
+    [homeSessionId, markHomeExecutorPinned, t],
   );
 
   const globalComposerSessionRunSettings = useMemo(

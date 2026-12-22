@@ -33,6 +33,7 @@ import {
   resolvePickerTriggerLabel,
 } from "../lib/modelDisplayLabel";
 import { toSentenceCaseLabel } from "../lib/effectiveReasoningEffort";
+import { FastModePill } from "./FastModePill";
 import { hideAliasTwins } from "../lib/modelAliases";
 import type { SessionRunSettingsNotice } from "../lib/sessionRunSettings";
 import type {
@@ -393,14 +394,24 @@ export function AgentModelPicker({
   // model offers no fast mode or no effort at all.
   const modelNoticeText =
     runSettingsNotice?.kind === "fast"
-      ? t("toolbar.fastUnavailable", { model: noticeModelName })
+      ? t(
+          runSettingsNotice.wanted === "ultrafast"
+            ? "toolbar.ultrafastUnavailable"
+            : "toolbar.fastUnavailable",
+          { model: noticeModelName },
+        )
       : runSettingsNotice?.kind === "effort" && runSettingsNotice.actual == null
         ? t("toolbar.effortControlUnavailable", { model: noticeModelName })
         : null;
   const modelColumnFooter =
     showFastModeRow || modelNoticeText ? (
       <div className="shrink-0 border-t px-1 pt-1">
-        {showFastModeRow ? (
+        {showFastModeRow && liveFastMode?.speed ? (
+          <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+            {t("toolbar.fastModeSpeed")}
+            <FastModePill fastMode={fastMode} />
+          </div>
+        ) : showFastModeRow ? (
           <div className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-sm">
             <label htmlFor={fastSwitchId} className="min-w-0 flex-1 truncate">
               {fastModeLabel}
