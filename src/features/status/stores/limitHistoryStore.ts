@@ -7,11 +7,11 @@ import { accountUsageFor } from "../lib/accountUsage";
 import {
   appendReading,
   mergeReadings,
+  monitorSections,
   parseHistory,
   seriesKey,
   type History,
 } from "../lib/limitHistory";
-import { getUsageSections } from "../lib/rateLimitWindows";
 
 export const useLimitHistory = create<{
   history: History;
@@ -123,7 +123,7 @@ function sampleAccounts() {
       !status.lastUpdatedAt
     )
       continue;
-    for (const section of getUsageSections(provider)) {
+    for (const section of monitorSections(provider, status.lastUpdatedAt)) {
       const key = seriesKey(account.providerId, account.id, section);
       const prior = history[key] ?? [];
       const updated = appendReading(prior, section, status.lastUpdatedAt);

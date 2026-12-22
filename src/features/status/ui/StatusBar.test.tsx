@@ -7,6 +7,7 @@ import {
   recordSessionTokens,
   resetUsageLedgerForTests,
 } from "@/features/stats/lib/usageLedger";
+import type { ProviderAccountLimit } from "@/features/providers/api/providerAccounts";
 import type { AgentProviderReadiness } from "@/features/providers/hooks/useAgentProviderStatus";
 import { CURATED_PROVIDER_CATALOG } from "@/features/providers/curatedProviders";
 import { recordReadyProviders } from "@/features/providers/lib/providerConnections";
@@ -338,10 +339,13 @@ it("keeps refresh for existing providers without offering bulk setup", async () 
   expect(start).not.toHaveBeenCalled();
 });
 
-async function openWeeklyChart(providerId: string) {
+async function openWeeklyChart(
+  providerId: string,
+  now = Date.now(),
+  ...limits: ProviderAccountLimit[]
+) {
   readiness.set(providerId, "ready");
   recordReadyProviders(new Set([providerId]), 1);
-  const now = Date.now();
   useProviderAccountsStore.setState({
     accounts: [
       {
@@ -369,17 +373,19 @@ async function openWeeklyChart(providerId: string) {
         lastAttemptAt: now,
         stale: false,
         error: null,
-        limits: [
-          {
-            id: "weekly",
-            label: "Weekly",
-            usedPercent: 83,
-            remaining: 17,
-            resetsAt: now + 86400000,
-            windowMinutes: 10080,
-            modelId: null,
-          },
-        ],
+        limits: limits.length
+          ? limits
+          : [
+              {
+                id: "weekly",
+                label: "Weekly",
+                usedPercent: 83,
+                remaining: 17,
+                resetsAt: now + 86400000,
+                windowMinutes: 10080,
+                modelId: null,
+              },
+            ],
       },
     },
   });
@@ -394,6 +400,94 @@ async function openWeeklyChart(providerId: string) {
     { timeout: 5000 },
   );
 }
+
+it("charts Gemini's unused week as its reset moves and forecasts after first use", async () => {
+  const now = Date.now();
+  const minute = 60000;
+  const week = 10080 * minute;
+  const unused = (at: number) => ({
+    id: "gemini-weekly",
+    label: "Weekly",
+    modelId: "Gemini",
+    usedPercent: 0,
+    remaining: 100,
+    windowMinutes: 10080,
+    resetsAt: at + week + 800,
+  });
+  const short = (at: number, usedPercent = 0) => ({
+    ...unused(at),
+    id: "gemini-session",
+    label: "Session",
+    windowMinutes: 300,
+    usedPercent,
+    remaining: 100 - usedPercent,
+    resetsAt: at + 300 * minute + (usedPercent ? -minute : 800),
+  });
+  const first = now - 9 * minute;
+  const chart = within(
+    await openWeeklyChart(
+      "antigravity-acp",
+      first,
+      short(first),
+      unused(first),
+    ),
+  );
+  const { primary } = useProviderAccountsStore.getState().statuses;
+  const update = (at: number, limit: ProviderAccountLimit) =>
+    act(() =>
+      useProviderAccountsStore.setState({
+        statuses: {
+          primary: {
+            ...primary,
+            lastAttemptAt: at,
+            lastUpdatedAt: at,
+            limits: [short(at), limit],
+          },
+        },
+      }),
+    );
+  const expectUnusedWeek = () => {
+    expect(chart.getByRole("radio", { name: "Week" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(chart.getByRole("status")).toHaveTextContent(
+      "Forecast after first use",
+    );
+    expect(chart.getByText("0% used now")).toBeVisible();
+    expect(chart.getByText("Now")).toBeVisible();
+    expect(chart.queryByText("No readings in this range")).toBeNull();
+    expect(chart.queryByText("Waiting for reset time")).toBeNull();
+    expect(chart.queryByText("Forecast")).toBeNull();
+  };
+  expectUnusedWeek();
+  act(() =>
+    useProviderAccountsStore.setState({
+      statuses: {
+        primary: { ...primary, limits: [short(first, 100), unused(first)] },
+      },
+    }),
+  );
+  expect(chart.getByRole("status")).toHaveTextContent("Limit reached");
+  update(first, unused(first));
+  await userEvent.click(chart.getByRole("radio", { name: "Day" }));
+  expect(chart.queryByText("Two readings today needed")).toBeNull();
+  await userEvent.click(chart.getByRole("radio", { name: "Week" }));
+  const second = now - 5 * minute;
+  update(second, unused(second));
+  expectUnusedWeek();
+
+  update(now, {
+    ...unused(now),
+    resetsAt: now + week - 4 * minute,
+    usedPercent: 1,
+    remaining: 99,
+  });
+  expect(chart.getByText("Cycle average")).toBeVisible();
+  expect(chart.getByText("Forecast")).toBeVisible();
+  expect(chart.getByRole("status")).toHaveTextContent("Runs out");
+  await userEvent.keyboard("{Escape}");
+});
 
 it("switches the local limit chart between day and reset week without refreshing the account", async () => {
   const refresh = vi.spyOn(useProviderAccountsStore.getState(), "refresh");

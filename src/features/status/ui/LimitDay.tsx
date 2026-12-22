@@ -41,6 +41,9 @@ export function LimitDay({
   );
   const [today] = days;
   const { first, start, total, hours, unassigned } = today;
+  const idleReading = periods[0]?.awaitingUsage
+    ? periods[0].samples.at(-1)?.[0]
+    : undefined;
   const budget = cycle && total !== null && !stale ? today.budget : null;
   const left =
     budget !== null && total !== null
@@ -211,7 +214,16 @@ export function LimitDay({
             style={{ left: position(cycle.end) }}
           />
         )}
-        {total === null && days.length === 1 && (
+        {idleReading !== undefined &&
+          idleReading >= start &&
+          idleReading <= now && (
+            <span
+              className="pointer-events-none absolute bottom-0 size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-info ring-2 ring-card"
+              style={{ left: position(idleReading) }}
+              title={t("roster.percentUsed", { percent: percent(0) })}
+            />
+          )}
+        {total === null && days.length === 1 && idleReading === undefined && (
           <span className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="bg-card px-2">{t("pace.dayWait")}</span>
           </span>

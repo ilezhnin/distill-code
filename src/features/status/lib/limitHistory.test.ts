@@ -5,6 +5,7 @@ import {
   dayUsage,
   estimatePace,
   mergeReadings,
+  monitorSections,
   forecast,
   parseHistory,
   progress,
@@ -66,6 +67,114 @@ const weekly: UsageSection = {
   key: "weekly",
   window: { ...section.window, windowMinutes: 10080 },
 };
+
+function gemini(
+  at: number,
+  minutes: number,
+  offset: number,
+  usedPercent = 0,
+  provider = "antigravity-acp",
+) {
+  return monitorSections(
+    {
+      provider,
+      configured: true,
+      status: "ok",
+      updatedAt: at,
+      error: null,
+      weekly: null,
+      session: null,
+      modelWindows: [
+        {
+          modelId: "Gemini",
+          period: minutes === 300 ? "session" : "weekly",
+          window: {
+            ...section.window,
+            windowMinutes: minutes,
+            usedPercent,
+            resetsAt: at + minutes * minute + offset,
+          },
+        },
+      ],
+    },
+    at,
+  )[0];
+}
+
+it.each([
+  300, 10080,
+])("keeps Gemini's floating %i-minute readings separate from its first forecast", (minutes) => {
+  const prior: Period = { end, minutes, samples: [[end - minute, 82]] };
+  const first = gemini(end, minutes, -374);
+  const initial = appendReading([prior], first, end);
+  const now = end + 12 * minute;
+  const idle = gemini(now, minutes, 800);
+  const key = seriesKey("antigravity-acp", "team", idle);
+  const saved = appendReading(
+    initial,
+    gemini(end + 4 * minute, minutes, 800),
+    end + 4 * minute,
+  );
+  const periods = parseHistory({ [key]: appendReading(saved, idle, now) })[key];
+  expect(periods).toHaveLength(2);
+  expect(periods[1]).toEqual(prior);
+  expect(periods[0].samples[0]).toEqual([end, 0]);
+  expect(periods[0].samples.at(-1)).toEqual([now, 0]);
+  expect(estimatePace(periods[0], now)).toBeNull();
+  const week = gemini(now, 10080, 800);
+  const axis = weeklyAxis([week], idle, now);
+  expect(axis?.awaitingUsage).toBe(true);
+  const [chart] = chartHistory(periods, now, axis);
+  expect(chart.curves.map((line) => line[0].used)).toEqual([82, 0]);
+  expect(chart.curves.at(-1)?.at(-1)?.x).toBeCloseTo(1);
+
+  const at = now + 5 * minute;
+  const live = appendReading(periods, gemini(at, minutes, -4 * minute, 1), at);
+  expect(live[0].samples).toEqual([[at, 1]]);
+  expect(estimatePace(live[0], at)).toMatchObject({ basis: "cycle", rate: 15 });
+  const later = at + 12 * minute;
+  const next = appendReading(
+    live,
+    gemini(later, minutes, -16 * minute, 2),
+    later,
+  );
+  expect(estimatePace(next[0], later)).toMatchObject({
+    basis: "recent",
+    rate: 5,
+  });
+  expect(next[1]).toEqual(prior);
+});
+
+it("keeps the first Gemini point when the next poll confirms a slightly later reset", () => {
+  const first = appendReading([], gemini(end, 10080, 800, 1), end);
+  const now = end + 12 * minute;
+  const next = gemini(now, 10080, 800 - 12 * minute, 2);
+  const periods = appendReading(first, next, now);
+  const [week] = chartHistory(periods, now, weeklyAxis([next], next, now));
+  expect(week.curves[0].map((p) => p.used)).toEqual([1, 2]);
+  expect(week.curves[0][0].x).toBe(0);
+  expect(estimatePace(periods[0], now)?.elapsed).toBe(12 * minute - 800);
+  expect(first[0].samples[0]).toEqual([end, 1]);
+});
+
+it("recognizes an existing idle Gemini sample without weakening other reset checks", () => {
+  const legacy: Period = {
+    end: end + 10080 * minute,
+    minutes: 10080,
+    samples: [[end, 0]],
+  };
+  const idle = gemini(end, 10080, 800);
+  const marked = appendReading([legacy], idle, end);
+  expect(marked[0].awaitingUsage).toBe(true);
+  expect(appendReading(marked, idle, end)).toBe(marked);
+  expect(appendReading([], gemini(end, 10080, 800, 1), end)[0].samples).toEqual(
+    [[end, 1]],
+  );
+  expect(appendReading([], gemini(end, 10080, minute), end)).toEqual([]);
+  expect(
+    appendReading([], gemini(end, 10080, 800, 0, "codex-acp"), end),
+  ).toEqual([]);
+});
 
 it("restores measured history, retaining an early reset and preferring live observations", () => {
   const at = end - 4 * 86400000;

@@ -26,6 +26,8 @@
     "exhaust": "Se agota el {{date}} · {{duration}} antes",
     "spent": "Límite alcanzado",
     "projected": "Quedará un {{percent}} al reiniciar",
+    "firstUse": "Pronóstico tras el primer uso",
+    "now": "Ahora",
     "wait": "La previsión requiere 10 min de historial",
     "rate": "Ritmo actual",
     "active": "{{count}} en curso",

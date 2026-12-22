@@ -1,18 +1,52 @@
 import { z } from "zod";
-import type { UsageSection } from "./rateLimitTypes";
+import type { ProviderRateLimits, UsageSection } from "./rateLimitTypes";
+import { getUsageSections } from "./rateLimitWindows";
 
 const hour = 3600000;
 const weekMinutes = 7 * 24 * 60;
 const comparisons = 3;
+const antigravityClockTolerance = 30000;
 const period = z.object({
   end: z.number().positive(),
   minutes: z.number().positive(),
   samples: z.array(z.tuple([z.number(), z.number().min(0).max(100)])),
   restored: z.boolean().optional(),
+  awaitingUsage: z.boolean().optional(),
 });
 export type Period = z.infer<typeof period>;
 export type History = Record<string, Period[]>;
-type Axis = Pick<Period, "end" | "minutes">;
+type Axis = Pick<Period, "end" | "minutes" | "awaitingUsage">;
+type MonitorSection = UsageSection & {
+  awaitingUsage?: boolean;
+  clockTolerance?: number;
+};
+
+// Antigravity reports "now + duration" until the first use. The native
+// timestamp is taken before /usage, so the server can be slightly ahead.
+// Keep this interpretation local to the monitor, outside account routing.
+export function monitorSections(
+  provider: ProviderRateLimits,
+  at: number,
+): MonitorSection[] {
+  const sections = getUsageSections(provider);
+  if (provider.provider !== "antigravity-acp") return sections;
+  return sections.map((section) => {
+    const { resetsAt, windowMinutes, usedPercent } = section.window;
+    const limit = at + windowMinutes * 60000;
+    const nearStart =
+      resetsAt !== null &&
+      Math.abs(resetsAt - limit) <= antigravityClockTolerance;
+    return {
+      ...section,
+      clockTolerance: antigravityClockTolerance,
+      awaitingUsage: nearStart && usedPercent === 0,
+      window:
+        nearStart && resetsAt > limit
+          ? { ...section.window, resetsAt: limit }
+          : section.window,
+    };
+  });
+}
 
 // A chart week can start partway through a five-hour limit. Keep the
 // overlapping cycle as well as the three comparison weeks.
@@ -51,7 +85,7 @@ export function seriesKey(
 // next weekly sampling interval, including immediately after restoration.
 export function appendReading(
   periods: Period[],
-  section: UsageSection,
+  section: MonitorSection,
   at: number,
 ): Period[] {
   const {
@@ -70,27 +104,58 @@ export function appendReading(
     return periods;
   const current = periods[0];
   const last = current?.samples.at(-1);
-  if (last && at <= last[0]) return periods;
   const point: [number, number] = [at, used];
-  // Some providers round the reset timestamp on each read.
-  if (
-    !current ||
-    Math.abs(end - current.end) > 60000 ||
-    minutes !== current.minutes
-  ) {
+  // Reuse zeros saved by earlier versions before the rolling window was marked.
+  const legacyIdle =
+    section.awaitingUsage &&
+    !current?.awaitingUsage &&
+    last &&
+    current.minutes === minutes &&
+    Math.abs(last[0] + span - current.end) <= antigravityClockTolerance &&
+    current.samples.every(([, value]) => value === 0);
+  if (last && at <= last[0]) {
+    if (at === last[0] && legacyIdle)
+      return [{ ...current, end, awaitingUsage: true }, ...periods.slice(1)];
+    return periods;
+  }
+  // An idle window moves on every poll. Start a fresh series once its
+  // clock is fixed so that idle time never dilutes the first estimate.
+  const sameWindow = section.awaitingUsage
+    ? current?.awaitingUsage || legacyIdle
+    : current && !current.awaitingUsage && Math.abs(end - current.end) <= 60000;
+  if (!current || !sameWindow || minutes !== current.minutes) {
     return [
       {
         end,
         minutes,
         samples: [point],
+        ...(section.awaitingUsage && { awaitingUsage: true }),
         ...(current?.restored && { restored: true }),
       },
       ...periods
-        .filter((p) => p.end <= at || (p === current && last && used < last[1]))
+        .filter(
+          (p) =>
+            !p.awaitingUsage &&
+            (p.end <= at || (p === current && last && used < last[1])),
+        )
         .slice(0, historySize(minutes) - 1),
     ];
   }
-  const samples = current.samples.slice();
+  const samples = section.awaitingUsage
+    ? current.samples.filter(([time]) => time >= at - span)
+    : current.samples.slice();
+  // The next poll can confirm a start just after the first request. Keep
+  // that first response on the boundary shared by the chart and forecast.
+  const first = samples[0];
+  const start = end - span;
+  if (
+    !section.awaitingUsage &&
+    first &&
+    first[0] < start &&
+    start - first[0] <= (section.clockTolerance ?? 0) &&
+    (samples[1]?.[0] ?? at) > start
+  )
+    samples[0] = [start, first[1]];
   const anchor = samples.at(-2);
   if (
     anchor &&
@@ -101,7 +166,16 @@ export function appendReading(
   )
     samples.pop();
   samples.push(point);
-  return [{ ...current, end, minutes, samples }, ...periods.slice(1)];
+  return [
+    {
+      ...current,
+      end,
+      minutes,
+      samples,
+      ...(legacyIdle && { awaitingUsage: true }),
+    },
+    ...periods.slice(1),
+  ];
 }
 
 type Reading = Axis & { at: number; used: number };
@@ -186,8 +260,8 @@ export function isWeeklyQuota(minutes: number) {
 // Use the selected model's weekly clock when available. An unrelated
 // model's reset cannot anchor a session or account-wide series.
 export function weeklyAxis(
-  sections: UsageSection[],
-  selected: UsageSection | null,
+  sections: MonitorSection[],
+  selected: MonitorSection | null,
   now: number,
 ): Axis | null {
   if (!selected) return null;
@@ -205,6 +279,9 @@ export function weeklyAxis(
       ) ?? sections.find((s) => s.key === "weekly" && weekly(s)));
   if (!match) return null;
   const { resetsAt: end, windowMinutes: minutes } = match.window;
+  // Half-open axis: include the latest observation without displaying a guessed reset.
+  if (match.awaitingUsage)
+    return { end: now + 1, minutes, awaitingUsage: true };
   return end && now >= end - minutes * 60000 && now < end
     ? { end, minutes }
     : null;
@@ -230,7 +307,11 @@ export function dayUsage(periods: Period[], axis: Axis, now: number) {
   let total: number | null = null;
   let unassigned = 0;
   for (const p of periods) {
-    if (p.end <= start || p.end - p.minutes * 60000 >= axis.end) continue;
+    if (
+      p.end <= start ||
+      (!p.awaitingUsage && p.end - p.minutes * 60000 >= axis.end)
+    )
+      continue;
     let prev: Period["samples"][number] | undefined;
     for (const sample of p.samples) {
       const [at, used] = sample;
@@ -238,7 +319,7 @@ export function dayUsage(periods: Period[], axis: Axis, now: number) {
       if (!prev) {
         // Prorate from the first observed balance, never across resets.
         budget =
-          first === null && p.minutes >= 1440
+          first === null && !p.awaitingUsage && p.minutes >= 1440
             ? ((100 - used) * (Math.min(axis.end, p.end) - at)) / (p.end - at)
             : null;
         first = Math.min(first ?? at, at);
@@ -270,14 +351,25 @@ export function chartHistory(
   const charts = [];
   // An early reset or a new grant can make nominal weeks overlap. Align
   // weekly series to their own reset clocks, never to a guessed prior date.
-  if (week && periods[0] && isWeeklyQuota(periods[0].minutes)) {
+  // Until the first use, show the last seven days across cycle boundaries.
+  if (
+    week &&
+    !week.awaitingUsage &&
+    periods[0] &&
+    isWeeklyQuota(periods[0].minutes)
+  ) {
     const current = periods.find((p) => Math.abs(p.end - week.end) <= 60000);
     charts.push({
       ...week,
       curves: current ? usageCurves(current, week, now) : [],
     });
     for (const p of periods) {
-      if (p.end >= week.end - 60000 || !isWeeklyQuota(p.minutes)) continue;
+      if (
+        p.awaitingUsage ||
+        p.end >= week.end - 60000 ||
+        !isWeeklyQuota(p.minutes)
+      )
+        continue;
       const curves = usageCurves(p, p, now);
       if (curves.length)
         charts.push({ end: p.end, minutes: p.minutes, curves });
@@ -289,7 +381,11 @@ export function chartHistory(
   for (let i = 0; i <= comparisons; i++) {
     const start = axis.end - axis.minutes * 60000;
     const curves = periods
-      .filter((p) => p.end > start && p.end - p.minutes * 60000 < axis.end)
+      .filter(
+        (p) =>
+          p.end > start &&
+          (p.awaitingUsage || p.end - p.minutes * 60000 < axis.end),
+      )
       .reverse()
       .flatMap((p) => usageCurves(p, axis, now));
     if (i === 0 || curves.length) charts.push({ ...axis, curves });
@@ -301,6 +397,7 @@ export function chartHistory(
 function freshReading(p: Period, now: number) {
   const last = p.samples.at(-1);
   if (
+    p.awaitingUsage ||
     !last ||
     now >= p.end ||
     last[0] > now ||

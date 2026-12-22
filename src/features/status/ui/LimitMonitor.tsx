@@ -31,6 +31,7 @@ import {
   appendReading,
   chartHistory,
   isWeeklyQuota,
+  monitorSections,
   estimatePace,
   weeklyAxis,
 } from "../lib/limitHistory";
@@ -135,11 +136,23 @@ export function LimitMonitor({
     if (accountId) void restoreLimitHistory(accountId);
   }, [accountId]);
   const restoring = accountId && recovery[accountId];
-  const sections = provider ? getUsageSections(provider) : [];
+  const status = accountId ? statuses[accountId] : undefined;
+  const at = status?.lastUpdatedAt ?? 0;
+  // A status notification can arrive between status bar clock ticks.
+  if (at > now && at - now <= 30000) now = at;
+  const sections = provider ? monitorSections(provider, at) : [];
+  const tightest = provider && getTightestUsageSection(provider);
   const section =
     sections.find((s) => s.key === windowKey) ??
-    sections.find((s) => s.key === "weekly" && weeklyAxis(sections, s, now)) ??
-    (provider ? getTightestUsageSection(provider) : null) ??
+    sections.find(
+      (s) =>
+        (s.key === "weekly" ||
+          (s.awaitingUsage &&
+            s.label === "weekly" &&
+            tightest?.window.usedPercent === 0)) &&
+        weeklyAxis(sections, s, now),
+    ) ??
+    sections.find((s) => s.key === tightest?.key) ??
     sections[0] ??
     null;
   const [depth, setDepth] = useState(0);
@@ -148,10 +161,6 @@ export function LimitMonitor({
     provider: provider?.provider ?? "",
   });
   const end = section?.window.resetsAt;
-  const status = accountId ? statuses[accountId] : undefined;
-  const at = status?.lastUpdatedAt ?? 0;
-  // A status notification can arrive between status bar clock ticks.
-  if (at > now && at - now <= 30000) now = at;
   const stale =
     provider?.status !== "ok" ||
     !!status?.usageRetryAt ||
@@ -176,12 +185,13 @@ export function LimitMonitor({
     Math.abs(current.end - end) <= 60000
       ? current
       : null;
+  const cycle = section?.awaitingUsage ? null : valid;
   const trend =
-    valid &&
+    cycle &&
     !stale &&
-    valid.samples.at(-1)?.[0] === at &&
-    valid.samples.at(-1)?.[1] === section?.window.usedPercent
-      ? estimatePace(valid, now)
+    cycle.samples.at(-1)?.[0] === at &&
+    cycle.samples.at(-1)?.[1] === section?.window.usedPercent
+      ? estimatePace(cycle, now)
       : null;
 
   const week = weeklyAxis(sections, section, now);
@@ -195,7 +205,8 @@ export function LimitMonitor({
     !weekly &&
     !!week &&
     !!section &&
-    isWeeklyQuota(section.window.windowMinutes);
+    isWeeklyQuota(section.window.windowMinutes) &&
+    !section.awaitingUsage;
   const displayed = charts.slice(0, count + 1);
   const currentTurn = provider?.provider === "codex-acp";
 
@@ -356,7 +367,8 @@ export function LimitMonitor({
                   used={section.window.usedPercent}
                   now={now}
                   at={at}
-                  end={valid?.end ?? null}
+                  end={cycle?.end ?? null}
+                  awaitingUsage={!!section.awaitingUsage}
                   stale={stale}
                   trend={trend}
                 />
@@ -367,14 +379,14 @@ export function LimitMonitor({
                   charts={displayed}
                   now={now}
                   trend={trend}
-                  cycle={valid}
+                  cycle={cycle}
                 />
               ) : (
                 <LimitDay
                   key={key}
                   periods={visible}
                   charts={displayed}
-                  cycle={valid}
+                  cycle={cycle}
                   now={now}
                   stale={stale}
                   detail={dayDetail}

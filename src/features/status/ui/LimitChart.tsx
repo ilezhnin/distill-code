@@ -91,7 +91,13 @@ export function LimitChart({
         <div className="mr-auto flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="flex items-center gap-1.5">
             <span className="w-4 border-t-2 border-info" />
-            {latest ? usage(latest.used) : t("pace.actual")}
+            {latest && axis.awaitingUsage
+              ? t("roster.usedNow", {
+                  percent: `${formatNumber(latest.used)}%`,
+                })
+              : latest
+                ? usage(latest.used)
+                : t("pace.actual")}
           </span>
           {projection && (
             <span className="flex items-center gap-1.5">
@@ -315,7 +321,9 @@ export function LimitChart({
               }
             >
               {time === axis.end
-                ? stamp(time)
+                ? axis.awaitingUsage
+                  ? t("pace.now")
+                  : stamp(time)
                 : formatDate(
                     time,
                     !edge && hour === 12

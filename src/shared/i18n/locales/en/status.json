@@ -26,6 +26,8 @@
     "exhaust": "Runs out {{date}} · {{duration}} early",
     "spent": "Limit reached",
     "projected": "{{percent}} left at reset",
+    "firstUse": "Forecast after first use",
+    "now": "Now",
     "wait": "Forecast needs 10 min of history",
     "rate": "Current pace",
     "active": "{{count}} active",

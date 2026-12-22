@@ -20,6 +20,7 @@ export function LimitPlan({
   now,
   end,
   stale,
+  awaitingUsage,
   trend,
 }: {
   used: number;
@@ -27,6 +28,7 @@ export function LimitPlan({
   now: number;
   end: number | null;
   stale: boolean;
+  awaitingUsage: boolean;
   trend: ReturnType<typeof estimatePace>;
 }) {
   const { t } = useTranslation("status");
@@ -63,15 +65,17 @@ export function LimitPlan({
       : t("pace.projected", { percent: percent(100 - atReset) });
   const status = stale
     ? t("pace.stale")
-    : !end
-      ? t("pace.unavailable")
-      : spent
-        ? t("pace.spent")
-        : !trend
-          ? t("pace.wait")
-          : trend.rate === 0
-            ? t("pace.flat", { duration: formatDuration(trend.elapsed) })
-            : verdict(trend);
+    : awaitingUsage
+      ? t("pace.firstUse")
+      : !end
+        ? t("pace.unavailable")
+        : spent
+          ? t("pace.spent")
+          : !trend
+            ? t("pace.wait")
+            : trend.rate === 0
+              ? t("pace.flat", { duration: formatDuration(trend.elapsed) })
+              : verdict(trend);
   const risk = !stale && end && (spent || trend?.hit);
   const Icon = risk ? CircleAlert : trend?.rate ? CheckCircle2 : Clock3;
   const reduction =
