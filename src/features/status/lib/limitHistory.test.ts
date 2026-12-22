@@ -645,6 +645,36 @@ it("budgets the observed part of the day and leaves unmeasured hours blank", () 
   expect(dayUsage([week], day, atHour(2)).total).toBeNull();
 });
 
+it("counts Gemini corrections once without changing the raw chart or using future samples", () => {
+  const now = atHour(2);
+  const cycle: Period = {
+    end: atHour(24 * 6),
+    minutes: 10080,
+    samples: [
+      [atHour(0), 47],
+      [atHour(0.5), 48],
+      [atHour(1), 47.25],
+      [atHour(1.5), 48],
+      [now, 49],
+      [atHour(3), 46],
+    ],
+  };
+  const usage = dayUsage([cycle], day, now, true);
+  expect(usage.hours.slice(0, 2)).toEqual([0.25, 1.75]);
+  expect(usage.total).toBe(2);
+  expect(usage.budget).toBeGreaterThan(0);
+  const [chart] = chartHistory([cycle], now, cycle, true);
+  expect(chart.curves.map((line) => line.map((point) => point.used))).toEqual([
+    [47, 48, 47.25, 48, 49],
+  ]);
+  expect(dayUsage([cycle], day, atHour(3), true).total).toBe(0);
+  const atClose = estimatePace(cycle, atHour(3), true);
+  expect(atClose?.basis).toBe("cycle");
+  expect(atClose?.rate).toBeCloseTo(46 / 27);
+  expect(estimatePace(cycle, atHour(3))).toBeNull();
+  expect(estimatePace(cycle, atHour(4), true)).toBeNull();
+});
+
 it("caps the daily budget at reset, splits cycles and ignores negative deltas", () => {
   const before: Period = {
     minutes: 10080,

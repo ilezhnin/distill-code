@@ -231,7 +231,12 @@ export function progress(p: Axis, at: number) {
 
 // Only draw reported percentages. Keep isolated readings as dots, with no
 // implied usage before the first observation or across gaps and refunds.
-function usageCurves(period: Period, axis: Axis, now: number) {
+function usageCurves(
+  period: Period,
+  axis: Axis,
+  now: number,
+  netUsage: boolean,
+) {
   const maxGap = Math.min((period.minutes * 60000) / 20, 6 * hour);
   const from = axis.end - axis.minutes * 60000;
   const segments: { x: number; used: number }[][] = [];
@@ -243,7 +248,7 @@ function usageCurves(period: Period, axis: Axis, now: number) {
       !segment ||
       at <= previous[0] ||
       at - previous[0] > maxGap ||
-      used < previous[1]
+      (!netUsage && used < previous[1])
     ) {
       segment = [];
       segments.push(segment);
@@ -297,9 +302,39 @@ function localDay(now: number): Axis {
   return { end, minutes: (end - start) / 60000 };
 }
 
+// Gemini revises the used fraction in both directions within one cycle.
+// Attribute an increase to the hour it held, so a dip and rebound cannot
+// spend the same quota twice. Never revise the stored or plotted readings.
+function daySamples(
+  p: Period,
+  start: number,
+  end: number,
+  now: number,
+  netUsage: boolean,
+) {
+  const samples = p.samples.filter(
+    ([at]) => at >= start && at < end && at <= now && at < p.end,
+  );
+  if (netUsage && samples.length > 1) {
+    const opening = samples[0][1];
+    let confirmed = 100;
+    for (let i = samples.length - 1; i > 0; i--) {
+      const [at, used] = samples[i];
+      confirmed = Math.max(opening, Math.min(confirmed, used));
+      if (used !== confirmed) samples[i] = [at, confirmed];
+    }
+  }
+  return samples;
+}
+
 // A long gap tells us how much changed but not which hour to charge.
 // Null hours have no observations, distinct from a measured zero.
-export function dayUsage(periods: Period[], axis: Axis, now: number) {
+export function dayUsage(
+  periods: Period[],
+  axis: Axis,
+  now: number,
+  netUsage = false,
+) {
   const start = axis.end - axis.minutes * 60000;
   const hours = Array<number | null>(Math.ceil(axis.minutes / 60)).fill(null);
   let first: number | null = null;
@@ -313,9 +348,8 @@ export function dayUsage(periods: Period[], axis: Axis, now: number) {
     )
       continue;
     let prev: Period["samples"][number] | undefined;
-    for (const sample of p.samples) {
+    for (const sample of daySamples(p, start, axis.end, now, netUsage)) {
       const [at, used] = sample;
-      if (at < start || at >= axis.end || at > now || at >= p.end) continue;
       if (!prev) {
         // Prorate from the first observed balance, never across resets.
         budget =
@@ -347,6 +381,7 @@ export function chartHistory(
   periods: Period[],
   now: number,
   week: Axis | null,
+  netUsage = false,
 ) {
   const charts = [];
   // An early reset or a new grant can make nominal weeks overlap. Align
@@ -361,7 +396,7 @@ export function chartHistory(
     const current = periods.find((p) => Math.abs(p.end - week.end) <= 60000);
     charts.push({
       ...week,
-      curves: current ? usageCurves(current, week, now) : [],
+      curves: current ? usageCurves(current, week, now, netUsage) : [],
     });
     for (const p of periods) {
       if (
@@ -370,7 +405,7 @@ export function chartHistory(
         !isWeeklyQuota(p.minutes)
       )
         continue;
-      const curves = usageCurves(p, p, now);
+      const curves = usageCurves(p, p, now, netUsage);
       if (curves.length)
         charts.push({ end: p.end, minutes: p.minutes, curves });
       if (charts.length > comparisons) break;
@@ -387,7 +422,7 @@ export function chartHistory(
           (p.awaitingUsage || p.end - p.minutes * 60000 < axis.end),
       )
       .reverse()
-      .flatMap((p) => usageCurves(p, axis, now));
+      .flatMap((p) => usageCurves(p, axis, now, netUsage));
     if (i === 0 || curves.length) charts.push({ ...axis, curves });
     axis = week ? { ...week, end: start } : localDay(start - 1);
   }
@@ -410,21 +445,28 @@ function freshReading(p: Period, now: number) {
 
 // Extrapolate the recent observed change. Never assume a zero at startup,
 // extrapolate past a reset, or carry a trend over a refund or a long gap.
-export function forecast(p: Period, now: number) {
+export function forecast(p: Period, now: number, netUsage = false) {
   const last = freshReading(p, now);
   if (!last) return null;
   const lookback = Math.min(24 * hour, (p.minutes * 60000) / 5);
   let first = last;
+  let revised = false;
   for (let i = p.samples.length - 2; i >= 0; i--) {
     const sample = p.samples[i];
     if (
       last[0] - sample[0] > lookback ||
-      sample[1] > first[1] ||
       first[0] - sample[0] > Math.min(lookback / 2, 2 * hour)
     )
       break;
+    if (sample[1] > first[1]) {
+      if (!netUsage) break;
+      revised = true;
+    }
     first = sample;
   }
+  // A downward correction is not a negative spending rate. Use the
+  // cycle average when the recent window shows no net increase.
+  if (revised && last[1] <= first[1]) return null;
   const elapsed = last[0] - first[0];
   if (elapsed < 600000) return null;
   const rate = ((last[1] - first[1]) * hour) / elapsed;
@@ -433,15 +475,16 @@ export function forecast(p: Period, now: number) {
 
 // Until there is a recent trend, the provider's percentage already tells us
 // the average over the elapsed part of this cycle. It is not a past reading.
-export function estimatePace(p: Period, now: number) {
-  const recent = forecast(p, now);
+export function estimatePace(p: Period, now: number, netUsage = false) {
+  const recent = forecast(p, now, netUsage);
   if (recent) return { ...recent, basis: "recent" as const };
   const last = freshReading(p, now);
   if (!last || last[1] <= 0) return null;
   const elapsed = last[0] - (p.end - p.minutes * 60000);
   if (
     elapsed < 60000 ||
-    p.samples.some(([, value], i) => i > 0 && value < p.samples[i - 1][1])
+    (!netUsage &&
+      p.samples.some(([, value], i) => i > 0 && value < p.samples[i - 1][1]))
   )
     return null;
   const projected = project(

@@ -186,12 +186,13 @@ export function LimitMonitor({
       ? current
       : null;
   const cycle = section?.awaitingUsage ? null : valid;
+  const netUsage = provider?.provider === "antigravity-acp";
   const trend =
     cycle &&
     !stale &&
     cycle.samples.at(-1)?.[0] === at &&
     cycle.samples.at(-1)?.[1] === section?.window.usedPercent
-      ? estimatePace(cycle, now)
+      ? estimatePace(cycle, now, netUsage)
       : null;
 
   const week = weeklyAxis(sections, section, now);
@@ -199,7 +200,7 @@ export function LimitMonitor({
     !!week &&
     (range ? range === "week" : section?.window.windowMinutes === week.minutes);
   const visible = valid ? periods : periods.filter((p) => p.end <= now);
-  const charts = chartHistory(visible, now, weekly ? week : null);
+  const charts = chartHistory(visible, now, weekly ? week : null, netUsage);
   const count = Math.min(depth, charts.length - 1);
   const dayDetail =
     !weekly &&
@@ -385,6 +386,7 @@ export function LimitMonitor({
                 <LimitDay
                   key={key}
                   periods={visible}
+                  netUsage={netUsage}
                   charts={displayed}
                   cycle={cycle}
                   now={now}

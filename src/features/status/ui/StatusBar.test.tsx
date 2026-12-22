@@ -489,6 +489,42 @@ it("charts Gemini's unused week as its reset moves and forecasts after first use
   await userEvent.keyboard("{Escape}");
 });
 
+it("forecasts Gemini from net usage across alternating readings", async () => {
+  const now = Date.now();
+  const minute = 60000;
+  const end = now + 5 * 86400000;
+  useLimitHistory.setState({
+    history: {
+      [JSON.stringify(["antigravity-acp", "primary", "model:Gemini:weekly"])]: [
+        {
+          minutes: 10080,
+          end,
+          samples: [
+            [now - 60 * minute, 47],
+            [now - 10 * minute, 48],
+            [now - 2 * minute, 47.5],
+          ],
+        },
+      ],
+    },
+  });
+  const chart = within(
+    await openWeeklyChart("antigravity-acp", now, {
+      id: "gemini-weekly",
+      label: "Weekly",
+      modelId: "Gemini",
+      usedPercent: 49,
+      remaining: 51,
+      windowMinutes: 10080,
+      resetsAt: end,
+    }),
+  );
+  expect(chart.getByText("Current pace")).toBeVisible();
+  expect(chart.getByText("48%")).toBeVisible();
+  expect(chart.getByText("Forecast")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+});
+
 it("switches the local limit chart between day and reset week without refreshing the account", async () => {
   const refresh = vi.spyOn(useProviderAccountsStore.getState(), "refresh");
   const modal = await openWeeklyChart("claude-acp");

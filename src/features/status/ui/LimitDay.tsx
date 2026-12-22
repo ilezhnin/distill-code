@@ -19,6 +19,7 @@ const colors = [
 
 export function LimitDay({
   periods,
+  netUsage,
   charts,
   cycle,
   now,
@@ -26,6 +27,7 @@ export function LimitDay({
   detail,
 }: {
   periods: Period[];
+  netUsage?: boolean;
   charts: ReturnType<typeof chartHistory>;
   cycle: Period | null;
   now: number;
@@ -37,7 +39,12 @@ export function LimitDay({
   const [hover, setHover] = useState<number | null>(null);
   const axis = charts[0];
   const days = charts.map((chart, i) =>
-    dayUsage(i === 0 && detail && cycle ? [cycle] : periods, chart, now),
+    dayUsage(
+      i === 0 && detail && cycle ? [cycle] : periods,
+      chart,
+      now,
+      netUsage,
+    ),
   );
   const [today] = days;
   const { first, start, total, hours, unassigned } = today;
