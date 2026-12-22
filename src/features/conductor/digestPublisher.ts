@@ -19,6 +19,7 @@
  * parent's context, a lost one is visible in a notice.
  */
 
+import { recordChildHandoff } from "@/features/cron/childCleanup";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChatLoops } from "@/features/chat-automation/loopStore";
 import { getChatGoal } from "@/features/chat-automation/goalStore";
@@ -28,7 +29,7 @@ import { useConductorGraphStore } from "./conductorGraphStore";
 import { deliverEnvelope } from "./digestDelivery";
 import { groupPublishableTurns } from "./publishGroups";
 import type { SessionNode, StructuredReport } from "./types";
-import { buildGroupDigest, type DigestEntry } from "./waveDigest";
+import { buildGroupDigest, digestMarker, type DigestEntry } from "./waveDigest";
 import { digestDeliveryFailureText } from "./waveNotices";
 
 /** Group keys whose delivery is in flight in this process. */
@@ -110,6 +111,15 @@ export function publishTerminalGroupDigests(
     void (async () => {
       try {
         const result = await deliverEnvelope(parentSessionId, text);
+        recordChildHandoff(
+          parentSessionId,
+          reports,
+          result.status === "queued"
+            ? { marker: digestMarker(key) }
+            : result.status === "dispatched"
+              ? "delivered"
+              : "failed",
+        );
         if (result.status !== "failed") return;
         useChatStore
           .getState()

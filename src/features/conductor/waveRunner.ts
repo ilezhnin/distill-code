@@ -60,6 +60,7 @@ import { stopOrchestratorSession } from "./orchestratorControls";
 import { roleDisplayName, waveStepDisplayName } from "./roleLayers";
 import { bindSessionScratch } from "./sessionScratch";
 import { SpawnAclDeniedError } from "./spawnAcl";
+import { scheduleChildCleanup } from "@/features/cron/childCleanup";
 import { spawnConductorChildSession } from "./spawnOrchestrator";
 import type { SessionNode } from "./types";
 import { handleUnreadPlan } from "./unreadPlanBlock";
@@ -1722,6 +1723,12 @@ function adoptExistingWaveSession(
     });
   }
   const node = useConductorGraphStore.getState().getNode(adopt.sessionId);
+  if (
+    node?.parentSessionId === wave.conductorSessionId &&
+    node.waveId === wave.waveId
+  ) {
+    scheduleChildCleanup(adopt.sessionId);
+  }
   updateWaveEngineState((state) => {
     const current = state.waves.find(
       (candidate) => candidate.waveId === wave.waveId,

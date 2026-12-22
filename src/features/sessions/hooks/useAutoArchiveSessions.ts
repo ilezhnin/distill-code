@@ -22,6 +22,7 @@ const AUTO_ARCHIVE_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
 interface AutoArchiveResult {
   ok: boolean;
+  reason?: string;
 }
 
 type RevalidateAutoArchive = () => Promise<boolean>;
@@ -32,6 +33,49 @@ interface RunAutoArchiveSweepOptions {
     revalidate: RevalidateAutoArchive,
   ) => Promise<AutoArchiveResult>;
   nowMs?: number;
+}
+
+// Both time-based and delegated chat cleanup use the same AppShell transaction.
+// Its revalidation callback also prevents any Git or terminal cleanup.
+let automaticArchive: RunAutoArchiveSweepOptions["archiveSession"] | undefined;
+
+export async function archiveIdleChild(
+  sessionId: string,
+  finishedAt: number,
+  stillEligible: () => boolean,
+): Promise<"archived" | "defer" | "leave"> {
+  const archive = automaticArchive;
+  if (!archive) return "defer";
+  const idle = () => {
+    const state = useChatSessionStore.getState();
+    const local = state.getSession(sessionId);
+    return (
+      archive === automaticArchive &&
+      state.activeSessionId !== sessionId &&
+      !state.archiveMutationBySessionId[sessionId] &&
+      !local?.creationState &&
+      !local?.pinnedLoadState &&
+      !local?.activeRunId &&
+      !local?.archivedAt &&
+      (!local || Date.parse(sessionActivityAt(local)) <= finishedAt) &&
+      !hasLocalAutoArchiveBlocker(sessionId) &&
+      stillEligible()
+    );
+  };
+  if (!idle()) return "defer";
+  const info = await acpGetSessionInfo(sessionId);
+  if (!info || info.archivedAt) return "leave";
+  const session = acpSessionToChatSession(info);
+  if (session.id !== sessionId || session.activeRunId || !idle())
+    return "defer";
+  const activity = Date.parse(sessionActivityAt(session));
+  if (!Number.isFinite(activity) || activity > finishedAt) return "leave";
+  const result = await archive(session, async () => idle());
+  if (result.ok) return "archived";
+  if (result.reason === "backend_archive_failed") {
+    throw new Error("Failed to archive a finished child chat.");
+  }
+  return "defer";
 }
 
 let sweepPromise: Promise<void> | null = null;
@@ -173,6 +217,7 @@ export function useAutoArchiveSessions(
   ) => Promise<AutoArchiveResult>,
 ): void {
   useEffect(() => {
+    automaticArchive = archiveSession;
     let cancelled = false;
 
     const sweep = () => {
@@ -209,6 +254,7 @@ export function useAutoArchiveSessions(
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
+      if (automaticArchive === archiveSession) automaticArchive = undefined;
       cancelled = true;
       window.clearInterval(intervalId);
       window.removeEventListener(AUTO_ARCHIVE_CHANGED_EVENT, sweep);

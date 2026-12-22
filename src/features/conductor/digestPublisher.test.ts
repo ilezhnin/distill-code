@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { scheduleChildCleanup } from "@/features/cron/childCleanup";
+import { getCronJobs, resetCronStoreForTests } from "@/features/cron/cronStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { i18n } from "@/shared/i18n";
 
@@ -65,6 +67,7 @@ describe("publishTerminalGroupDigests", () => {
   beforeEach(async () => {
     await i18n.loadNamespaces("chat");
     resetDigestPublisherForTests();
+    resetCronStoreForTests();
     deliverEnvelope.mockReset();
     deliverEnvelope.mockResolvedValue({ status: "dispatched" as const });
     useChatStore.setState({ messagesBySession: {} });
@@ -140,6 +143,33 @@ describe("publishTerminalGroupDigests", () => {
     publishTerminalGroupDigests(workersFor);
     await Promise.resolve();
     expect(deliverEnvelope).toHaveBeenCalledTimes(1);
+  });
+
+  it("distinguishes queued sibling reports from the same parent turn", async () => {
+    const graph = useConductorGraphStore.getState();
+    deliverEnvelope.mockResolvedValue({ status: "queued" });
+    for (const id of ["a", "b"]) {
+      graph.registerNode(
+        node({
+          sessionId: id,
+          role: "worker",
+          managedBy: "agent-cli",
+          anchorMessageId: "same",
+        }),
+      );
+      graph.attachReport(report(`run-${id}`, "Done"));
+      scheduleChildCleanup(id);
+    }
+    publishTerminalGroupDigests(workersFor);
+    await Promise.resolve();
+    const [job] = Object.values(getCronJobs());
+    const markers = job.cleanupTargets?.map(
+      ({ handoff }) => handoff && handoff !== "delivered" && handoff.marker,
+    );
+    expect(markers).toEqual(
+      deliverEnvelope.mock.calls.map(([, text]) => text.split("\n")[0]),
+    );
+    expect(new Set(markers).size).toBe(2);
   });
 
   it("ignores wave children — the wave publishes its own digest", async () => {

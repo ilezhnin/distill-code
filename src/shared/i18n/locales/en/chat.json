@@ -696,6 +696,8 @@
       "paused": "Paused",
       "waiting": "Scheduled",
       "nextIn": "next in {{time}}",
+      "cleanupName": "Archive finished child chats",
+      "modeCleanup": "auto-archive",
       "modeCommand": "script",
       "modePrompt": "agent",
       "runCount_one": "1 run",

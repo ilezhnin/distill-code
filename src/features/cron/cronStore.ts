@@ -181,7 +181,7 @@ export function createCronJobRecord(
   }
   const parsed = parseCronSchedule(input.schedule, now, input.timezone);
   const notifyOn =
-    input.notifyOn ?? (input.mode === "command" ? "error" : "always");
+    input.notifyOn ?? (input.mode === "prompt" ? "always" : "error");
   const job: CronJob = {
     id: crypto.randomUUID(),
     name: deriveJobName(input),
@@ -196,31 +196,35 @@ export function createCronJobRecord(
       : {}),
     ...(input.timezone?.trim() ? { timezone: input.timezone.trim() } : {}),
     mode: input.mode,
-    ...(input.mode === "command"
-      ? {
-          command: input.command?.trim(),
-          ...(input.cwd?.trim() ? { cwd: input.cwd.trim() } : {}),
-          ...(input.timeoutSeconds !== undefined
-            ? { timeoutSeconds: input.timeoutSeconds }
-            : {}),
-        }
-      : {
-          prompt: input.prompt?.trim(),
-          target: input.target ?? "isolated",
-          ...(input.targetSessionId?.trim()
-            ? { targetSessionId: input.targetSessionId.trim() }
-            : {}),
-          ...(input.harnessId?.trim()
-            ? { harnessId: input.harnessId.trim() }
-            : {}),
-          ...(input.modelId?.trim() ? { modelId: input.modelId.trim() } : {}),
-          ...(input.effort?.trim() ? { effort: input.effort.trim() } : {}),
-          ...(input.fastMode !== undefined ? { fastMode: input.fastMode } : {}),
-          ...(input.agentId?.trim() ? { agentId: input.agentId.trim() } : {}),
-          ...(input.projectId?.trim()
-            ? { projectId: input.projectId.trim() }
-            : {}),
-        }),
+    ...(input.mode === "cleanup"
+      ? { cleanupTargets: input.cleanupTargets }
+      : input.mode === "command"
+        ? {
+            command: input.command?.trim(),
+            ...(input.cwd?.trim() ? { cwd: input.cwd.trim() } : {}),
+            ...(input.timeoutSeconds !== undefined
+              ? { timeoutSeconds: input.timeoutSeconds }
+              : {}),
+          }
+        : {
+            prompt: input.prompt?.trim(),
+            target: input.target ?? "isolated",
+            ...(input.targetSessionId?.trim()
+              ? { targetSessionId: input.targetSessionId.trim() }
+              : {}),
+            ...(input.harnessId?.trim()
+              ? { harnessId: input.harnessId.trim() }
+              : {}),
+            ...(input.modelId?.trim() ? { modelId: input.modelId.trim() } : {}),
+            ...(input.effort?.trim() ? { effort: input.effort.trim() } : {}),
+            ...(input.fastMode !== undefined
+              ? { fastMode: input.fastMode }
+              : {}),
+            ...(input.agentId?.trim() ? { agentId: input.agentId.trim() } : {}),
+            ...(input.projectId?.trim()
+              ? { projectId: input.projectId.trim() }
+              : {}),
+          }),
     notifyOn,
     status: "active",
     createdAt: now,

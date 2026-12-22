@@ -696,6 +696,8 @@
       "paused": "En pausa",
       "waiting": "Programada",
       "nextIn": "próxima en {{time}}",
+      "cleanupName": "Archivar chats secundarios finalizados",
+      "modeCleanup": "archivo automático",
       "modeCommand": "script",
       "modePrompt": "agente",
       "runCount_one": "1 ejecución",

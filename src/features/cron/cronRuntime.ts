@@ -4,6 +4,7 @@
  * Runs inside the app while Flock is open:
  * - Command-mode jobs run natively via `cron_run_command` (zero LLM tokens),
  *   with live `flockctl` shims, Windows Job Object containment, and per-run logs.
+ * - Cleanup jobs use the automatic archive transaction without starting a shell or model.
  * - Prompt-mode jobs run either in a fresh isolated child session under the
  *   owning chat (Hermes default) or directly as a queued turn in a target chat.
  * - Survives app restarts: interrupted runs are marked on recovery, and overdue
@@ -94,7 +95,7 @@ function scheduleNextWake(): void {
       earliest = Math.min(earliest, now);
       continue;
     }
-    if (job.nextRunAt !== null) {
+    if (job.nextRunAt !== null && !isJobHeld(job)) {
       earliest = Math.min(earliest, job.nextRunAt);
     }
   }
@@ -167,7 +168,9 @@ function finalizeRun(
       current.maxRuns !== undefined && runCount >= current.maxRuns;
     const expired = current.expiresAt !== undefined && current.expiresAt <= now;
     const oneShotDone = current.scheduleKind === "once" && !manual;
-    if (reachedMaxRuns || expired || oneShotDone) {
+    const cleanupDone =
+      current.mode === "cleanup" && !current.cleanupTargets?.length;
+    if (reachedMaxRuns || expired || oneShotDone || cleanupDone) {
       nextStatus = "completed";
       nextRunAt = null;
       pausedReason = reachedMaxRuns
@@ -584,7 +587,36 @@ export async function executeCronJob(
   try {
     const fresh = getCronJob(jobId);
     if (!fresh) return undefined;
-    if (fresh.mode === "command") {
+    if (fresh.mode === "cleanup") {
+      try {
+        const { archiveFinishedChildren } = await import(
+          "./archiveFinishedChildren"
+        );
+        const archived = await archiveFinishedChildren(fresh, () => {
+          const current = getCronJob(jobId);
+          return (
+            !!current && current.status === "active" && !isJobHeld(current)
+          );
+        });
+        finalizeRun(
+          jobId,
+          runId,
+          {
+            state:
+              getCronJob(jobId)?.status === "active" ? "completed" : "stopped",
+            summary: `Archived ${archived} finished child chats.`,
+          },
+          manual,
+        );
+      } catch (error) {
+        finalizeRun(
+          jobId,
+          runId,
+          { state: "failed", summary: String(error) },
+          manual,
+        );
+      }
+    } else if (fresh.mode === "command") {
       await executeCommandMode(fresh, runId, manual);
     } else {
       await executePromptMode(fresh, runId, manual);
@@ -693,6 +725,10 @@ export function handleSessionClosedForCron(
           : null;
     if (parentTarget && parentTarget !== sessionId) {
       for (const job of jobs) {
+        if (job.mode === "cleanup") {
+          void stopCronJob(job.id, "Owning chat was archived.");
+          continue;
+        }
         if (job.status === "active" || job.status === "paused") {
           patchCronJob(job.id, { ownerSessionId: parentTarget });
         }

@@ -11,7 +11,7 @@ export const MAX_CRON_TIMEOUT_SECONDS = 3600;
 export const STOPPED_CRON_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
 export type CronJobStatus = "active" | "paused" | "completed" | "stopped";
-export type CronJobMode = "command" | "prompt";
+export type CronJobMode = "command" | "prompt" | "cleanup";
 export type CronPromptTarget = "isolated" | "session";
 export type CronNotifyPolicy = "error" | "output" | "always" | "never";
 export type CronRunState =
@@ -33,6 +33,17 @@ export interface CronRunRecord {
   manual?: boolean;
 }
 
+const cleanupTargetSchema = z.object({
+  sessionId: z.string().min(1),
+  runId: z.string().min(1),
+  // A queued report needs a matching message in the parent's transcript.
+  handoff: z
+    .union([z.literal("delivered"), z.object({ marker: z.string().min(1) })])
+    .optional(),
+});
+
+export type CleanupTarget = z.infer<typeof cleanupTargetSchema>;
+
 export interface CronJob {
   id: string;
   name: string;
@@ -44,6 +55,7 @@ export interface CronJob {
   intervalMs?: number;
   timezone?: string;
   mode: CronJobMode;
+  cleanupTargets?: CleanupTarget[];
   command?: string;
   cwd?: string;
   timeoutSeconds?: number;
@@ -76,6 +88,7 @@ export interface CreateCronJobInput {
   schedule: string;
   timezone?: string;
   mode: CronJobMode;
+  cleanupTargets?: CleanupTarget[];
   command?: string;
   cwd?: string;
   timeoutSeconds?: number;
@@ -116,7 +129,8 @@ const cronJobSchema = z.object({
   scheduleKind: z.enum(["cron", "interval", "once"]),
   intervalMs: nonNegativeInt.optional(),
   timezone: z.string().optional(),
-  mode: z.enum(["command", "prompt"]),
+  mode: z.enum(["command", "prompt", "cleanup"]),
+  cleanupTargets: z.array(cleanupTargetSchema).optional(),
   command: z.string().optional(),
   cwd: z.string().optional(),
   timeoutSeconds: nonNegativeInt.optional(),

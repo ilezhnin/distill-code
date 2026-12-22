@@ -26,6 +26,7 @@ import { bindSessionScratch } from "./sessionScratch";
 import { childSessionLink } from "./childSessionLink";
 import { useConductorGraphStore } from "./conductorGraphStore";
 import { pickUniqueDisplayName } from "./pickUniqueDisplayName";
+import { scheduleChildCleanup } from "@/features/cron/childCleanup";
 import { wrapOrchestratorTaskPrompt } from "./orchestratorReport";
 import { pickUniqueScientistName } from "./scientistNames";
 import { checkSpawnAllowed, SpawnAclDeniedError } from "./spawnAcl";
@@ -271,6 +272,7 @@ export async function spawnConductorChildSession(args: {
       ? { stepIndex: args.stepIndex }
       : {}),
   });
+  scheduleChildCleanup(child.id);
 
   if (args.ownedTask) {
     // The native binding already commits role, entry and actual worker settings.

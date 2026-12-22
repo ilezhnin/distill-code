@@ -19,7 +19,7 @@ Keep Flock running for automatic ticks. State survives restarts under the Flock 
 | `/cron stop <id>` | Cancels any live run and stops the schedule. |
 | `/cron run <id>` | Triggers one manual run immediately. |
 
-Agents use `flockctl cron create|list|get|pause|resume|stop|run|runs` with `--session-token`. Agents can manage `cron`, `loop`, `goal`, and `session configure` only for their own session and descendants in their subtree; to affect a parent, sibling, or unrelated chat, they must send a request via `flockctl session send`.
+Agents use `flockctl cron create|list|get|pause|resume|stop|run|runs`. Changes require `--session-token`. Agents can manage `cron`, `loop`, `goal`, and `session configure` only for their own session and descendants in their subtree. To affect a parent, sibling, or unrelated chat, they must send a request via `flockctl session send`.
 
 ## Work toward an objective
 
@@ -46,4 +46,8 @@ A chat can have five loops, including paused ones. Each expires seven days after
 
 ## Conductors and wave workers
 
-A conductor waits during a live wave or a hold. A hold on the root conductor also withholds automatic turns in its child chats. An active roadmap prevents starting a goal and defers an existing goal. Wave workers and subagents can create cron jobs, loops, and goals on their own sessions (honoring any conductor hold); standing cron jobs do not block wave completion and transfer to the live parent or root conductor if the worker chat is archived. An independent child chat reports a pause or ending to its parent. Archiving or deleting a chat removes its goals and loops (and deleting a chat stops its cron jobs).
+When a chat delegates work, Flock automatically starts one cleanup job for that parent chat. By default it checks every 30 minutes without using model tokens. It archives finished child chats after the parent accepts their wave or receives their standalone report. Active, blocked or still-needed chats stay open. Archived chats keep their history.
+
+Use Jobs to pause, resume or stop cleanup. To check the schedule and recent stops, run `flockctl cron list --session-id <your-session-id> --include-stopped`. No extra script or prompt is needed.
+
+A conductor waits during a live wave or a hold. A hold on the root conductor also withholds automatic turns in its child chats. An active roadmap prevents starting a goal and defers an existing goal. Wave workers and subagents can create cron jobs, loops, and goals on their own sessions (honoring any conductor hold). Standing cron jobs do not block wave completion. When a worker chat is archived, its command and prompt schedules transfer to the live parent or root conductor. An independent child chat reports a pause or ending to its parent. Archiving or deleting a chat removes its goals and loops (and deleting a chat stops its cron jobs).

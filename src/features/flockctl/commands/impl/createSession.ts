@@ -215,6 +215,7 @@ Result:
         registerFlockctlChildNode,
         resolveFlockctlSpawnCaller,
       },
+      { scheduleChildCleanup },
       { loadSessionForFlockctl },
       { acceptFirstSend },
       { useChatSessionStore },
@@ -239,6 +240,7 @@ Result:
       },
     ] = await Promise.all([
       import("../runtime/spawnGate"),
+      import("@/features/cron/childCleanup"),
       import("../runtime/sessions"),
       import("@/features/chat/lib/firstWorkspaceSend"),
       import("@/features/chat/stores/chatSessionStore"),
@@ -440,6 +442,7 @@ Result:
         "The new session could not accept its first message.",
       );
     }
+    if (parentSessionId) scheduleChildCleanup(session.id);
     return {
       session_id: session.id,
       title: session.title,

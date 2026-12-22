@@ -40,6 +40,15 @@ it("teaches a family name and live lookup instead of a retired Sol pin", () => {
   expect(CONDUCTOR_PROTOCOL_PROMPT).not.toMatch(/gpt-[\d.]+-sol/i);
 });
 
+it("keeps cleanup on the parent chat's automatic cron when delegating", () => {
+  expect(CONDUCTOR_PROTOCOL_PROMPT).toContain("single built-in Flock cron job");
+  expect(CONDUCTOR_PROTOCOL_PROMPT).toContain("every 30 minutes");
+  expect(CONDUCTOR_PROTOCOL_PROMPT).toContain(
+    "flockctl cron list --session-id <your-session-id> --include-stopped",
+  );
+  expect(CONDUCTOR_PROTOCOL_PROMPT).not.toContain("flockctl cron create");
+});
+
 describe("buildWaveStepPrompt", () => {
   const noAccessStep: WaveStep = {
     role: "researcher",

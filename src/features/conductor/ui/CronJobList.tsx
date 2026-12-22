@@ -29,6 +29,7 @@ import {
   activeCronRun,
   isCronJobRunning,
 } from "@/features/cron/cronTypes";
+import { i18n } from "@/shared/i18n";
 import { cn } from "@/shared/lib/cn";
 import { revealInFileManager } from "@/shared/lib/fileManager";
 import { Button } from "@/shared/ui/button";
@@ -46,28 +47,34 @@ export function cronJobLanes(
   jobs: readonly CronJob[],
   now: number,
 ): CronJobLane[] {
-  return jobs.map((job) => ({
-    key: `cron:${job.id}`,
-    job,
-    kind: "cron",
-    title: job.name,
-    nextWakeup:
-      job.status === "active" && job.nextRunAt !== null && job.nextRunAt > now
-        ? { at: job.nextRunAt, reason: job.schedule }
-        : null,
-    blocks: job.runs.map((run) => ({
-      agentTurn: job.mode === "prompt",
-      task: {
-        id: run.runId,
-        name: job.name,
-        state: run.state,
-        startedAt: run.startedAt,
-        ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
-        ...(run.summary ? { summary: run.summary } : {}),
-        ...(run.logPath ? { outputFilePath: run.logPath } : {}),
-      },
-    })),
-  }));
+  return jobs.map((source) => {
+    const job =
+      source.mode === "cleanup"
+        ? { ...source, name: i18n.t("chat:conductor.cron.cleanupName") }
+        : source;
+    return {
+      key: `cron:${job.id}`,
+      job,
+      kind: "cron",
+      title: job.name,
+      nextWakeup:
+        job.status === "active" && job.nextRunAt !== null && job.nextRunAt > now
+          ? { at: job.nextRunAt, reason: job.schedule }
+          : null,
+      blocks: job.runs.map((run) => ({
+        agentTurn: job.mode === "prompt",
+        task: {
+          id: run.runId,
+          name: job.name,
+          state: run.state,
+          startedAt: run.startedAt,
+          ...(run.endedAt !== undefined ? { endedAt: run.endedAt } : {}),
+          ...(run.summary ? { summary: run.summary } : {}),
+          ...(run.logPath ? { outputFilePath: run.logPath } : {}),
+        },
+      })),
+    };
+  });
 }
 
 function shortAge(ms: number): string {
@@ -112,6 +119,11 @@ export function CronJobList({
 
   if (lanes.length === 0) return null;
 
+  const modeLabels = {
+    command: t("conductor.cron.modeCommand"),
+    prompt: t("conductor.cron.modePrompt"),
+    cleanup: t("conductor.cron.modeCleanup"),
+  };
   const selectedLane = lanes.find((lane) => lane.job.id === selected?.jobId);
   const selectedJob = selectedLane?.job;
   const activeRun = selectedJob
@@ -147,9 +159,7 @@ export function CronJobList({
 
           const facts = [
             job.schedule,
-            job.mode === "command"
-              ? t("conductor.cron.modeCommand")
-              : t("conductor.cron.modePrompt"),
+            modeLabels[job.mode],
             statusText,
             t("conductor.cron.runCount", { count: job.runCount }),
             paused && job.pausedReason ? job.pausedReason : null,
@@ -303,11 +313,8 @@ export function CronJobList({
               {selectedJob.name}
             </span>
             <span className="shrink-0 text-muted-foreground">
-              {selectedJob.schedule} ·{" "}
-              {selectedJob.mode === "command"
-                ? t("conductor.cron.modeCommand")
-                : t("conductor.cron.modePrompt")}{" "}
-              · {t("conductor.cron.runCount", { count: selectedJob.runCount })}
+              {selectedJob.schedule} · {modeLabels[selectedJob.mode]} ·{" "}
+              {t("conductor.cron.runCount", { count: selectedJob.runCount })}
             </span>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <Button
@@ -333,11 +340,13 @@ export function CronJobList({
               </Button>
             </div>
           </div>
-          <p className="truncate font-mono text-[11px] text-muted-foreground">
-            {selectedJob.mode === "command"
-              ? selectedJob.command
-              : selectedJob.prompt}
-          </p>
+          {selectedJob.mode !== "cleanup" && (
+            <p className="truncate font-mono text-[11px] text-muted-foreground">
+              {selectedJob.mode === "command"
+                ? selectedJob.command
+                : selectedJob.prompt}
+            </p>
+          )}
           {selectedJob.status === "paused" && selectedJob.pausedReason ? (
             <p className="text-warning">{selectedJob.pausedReason}</p>
           ) : null}

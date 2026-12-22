@@ -1329,6 +1329,14 @@ describe("sessions.create", () => {
       status: "starting",
       task: "Draft the release notes",
     });
+    const { getCronJobs } = await import("@/features/cron/cronStore");
+    expect(Object.values(getCronJobs())).toContainEqual(
+      expect.objectContaining({
+        ownerSessionId: "parent-chat",
+        mode: "cleanup",
+        cleanupTargets: [expect.objectContaining({ sessionId: "session-new" })],
+      }),
+    );
   });
 
   it("starts nothing for an agent's shell that does not prove its session", async () => {

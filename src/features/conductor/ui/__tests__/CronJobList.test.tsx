@@ -89,6 +89,26 @@ describe("CronJobList in BrigadeWaitIndicator", () => {
     expect(screen.queryByTestId("cron-job-row")).toBeNull();
   });
 
+  it("identifies built-in child chat archiving without a script or agent prompt", async () => {
+    const user = userEvent.setup();
+    createCronJob({
+      name: "Cleanup",
+      ownerSessionId: "owner-1",
+      schedule: "30m",
+      mode: "cleanup",
+    });
+
+    renderWithCron();
+    await user.click(
+      screen.getByRole("button", { name: "Archive finished child chats" }),
+    );
+    const detail = screen.getByTestId("cron-job-detail");
+    expect(detail).toHaveTextContent("Archive finished child chats");
+    expect(detail).toHaveTextContent("30m · auto-archive");
+    expect(detail).not.toHaveTextContent(/script|agent/);
+    expect(detail.querySelector("p")).toBeNull();
+  });
+
   it("displays historical cron activations beyond 5 minutes and lets you inspect any run pill", async () => {
     const user = userEvent.setup();
     const now = Date.now();

@@ -92,7 +92,8 @@ export function groupPublishableTurns(
     if (published.has(node.sessionId)) continue;
     groups.push({
       parentSessionId: node.parentSessionId,
-      key: `${node.parentSessionId}::${turnKey(node)}`,
+      // CLI siblings can share a parent message. Each run publishes its own digest.
+      key: `${node.parentSessionId}::${node.runId ?? node.sessionId}`,
       leaves: [node],
     });
   }

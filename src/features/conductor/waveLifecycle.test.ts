@@ -7,6 +7,8 @@ import type { Message } from "@/shared/types/messages";
 
 import { useConductorGraphStore } from "./conductorGraphStore";
 import type { SessionNode, StructuredReport } from "./types";
+import { scheduleChildCleanup } from "@/features/cron/childCleanup";
+import { getCronJobs, resetCronStoreForTests } from "@/features/cron/cronStore";
 import { waveDigestMarker } from "./waveDigest";
 
 vi.mock("./sessionScratch", () => ({ scratchAvailable: () => true }));
@@ -189,6 +191,7 @@ describe("wave closed loop", () => {
     await i18n.loadNamespaces("chat");
     createdClock = 1_000;
     window.localStorage.clear();
+    resetCronStoreForTests();
     resetWaveEngineStateCache();
     resetWaveRunnerForTests();
     spawnConductorChildSession.mockReset();
@@ -216,6 +219,7 @@ describe("wave closed loop", () => {
         stepIndex: args.stepIndex,
         anchorMessageId: args.anchorMessageId,
       });
+      scheduleChildCleanup(sessionId);
       return { sessionId, runId };
     });
     deliverEnvelope.mockImplementation(
@@ -271,6 +275,8 @@ describe("wave closed loop", () => {
   it("closes the wave on accept and posts nothing extra", async () => {
     await runWaveToDigest();
     const noticesBefore = noticeTexts().length;
+    const [job] = Object.values(getCronJobs());
+    expect(job.cleanupTargets?.[0].handoff).toBeUndefined();
     appendConductorMessage(
       assistant(
         "verdict-1",
@@ -279,6 +285,7 @@ describe("wave closed loop", () => {
     );
     await settle();
     expect(getWaveEngineState().waves).toHaveLength(0);
+    expect(getCronJobs()[job.id].cleanupTargets?.[0].handoff).toBe("delivered");
     expect(getWaveEngineState().pendingScratchChecks).toEqual([
       expect.objectContaining({
         conductorSessionId: CONDUCTOR_ID,
