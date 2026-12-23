@@ -229,27 +229,21 @@ export function progress(p: Axis, at: number) {
   return Math.max(0, Math.min(1, 1 - (p.end - at) / (p.minutes * 60000)));
 }
 
-// Only draw reported percentages. Keep isolated readings as dots, with no
-// implied usage before the first observation or across gaps and refunds.
+// Join readings within one cycle even after a pause. Keep the original
+// observations so the line never adds samples to the forecast or day totals.
 function usageCurves(
   period: Period,
   axis: Axis,
   now: number,
   netUsage: boolean,
 ) {
-  const maxGap = Math.min((period.minutes * 60000) / 20, 6 * hour);
   const from = axis.end - axis.minutes * 60000;
   const segments: { x: number; used: number }[][] = [];
   for (const [i, [at, used]] of period.samples.entries()) {
     if (at < from || at >= axis.end || at > now) continue;
     const previous = period.samples[i - 1];
     let segment = segments.at(-1);
-    if (
-      !segment ||
-      at <= previous[0] ||
-      at - previous[0] > maxGap ||
-      (!netUsage && used < previous[1])
-    ) {
+    if (!segment || at <= previous[0] || (!netUsage && used < previous[1])) {
       segment = [];
       segments.push(segment);
     }

@@ -16,9 +16,10 @@ import {
 import type { UsageSection } from "./rateLimitTypes";
 
 const minute = 60000;
+const hour = 60 * minute;
 const end = 1800000000000;
 
-it("shows isolated readings and splits gaps and refunds without drawing future usage", () => {
+it("connects delayed readings but splits refunds and excludes future usage", () => {
   const start = new Date(2026, 5, 10, 6).getTime();
   const at = (n: number) => start + n * minute;
   const cycle: Period = {
@@ -36,11 +37,28 @@ it("shows isolated readings and splits gaps and refunds without drawing future u
   };
   const [today] = chartHistory([cycle], at(70), null);
   expect(today.curves.map((line) => line.map((s) => s.used))).toEqual([
-    [12, 13, 13],
-    [35],
+    [12, 13, 13, 35],
     [0, 1],
   ]);
   expect(today.curves[0][0].x).toBe(progress(today, at(5)));
+});
+
+it("joins weekly readings across long pauses without using the pauses for a recent forecast", () => {
+  const now = end - 24 * hour;
+  const cycle: Period = {
+    minutes: 10080,
+    end,
+    samples: [
+      [now - 46.5 * hour, 16],
+      [now - 8 * hour, 16],
+      [now, 24],
+    ],
+  };
+  const [week] = chartHistory([cycle], now, cycle);
+  expect(week.curves).toEqual([
+    cycle.samples.map(([at, used]) => ({ x: progress(cycle, at), used })),
+  ]);
+  expect(forecast(cycle, now)).toBeNull();
 });
 
 const section: UsageSection = {
@@ -609,7 +627,6 @@ it("withholds forecasts across stale reads, drops, long gaps and fresh starts", 
 });
 
 const dayStart = new Date(2026, 5, 10, 6).getTime();
-const hour = 60 * minute;
 const day = { end: dayStart + 24 * hour, minutes: 1440 };
 const atHour = (n: number) => dayStart + n * hour;
 

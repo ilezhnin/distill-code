@@ -59,6 +59,16 @@ export function LimitChart({
     nearest && cursor !== null && Math.abs(nearest.x - cursor) * span < 3600000
       ? nearest
       : null;
+  // Between distant readings show both observations, never an interpolated value.
+  const curve =
+    cursor !== null && !highlight
+      ? axis.curves.find(
+          (line) => line[0].x < cursor && cursor < line[line.length - 1].x,
+        )
+      : undefined;
+  const next =
+    curve && cursor !== null ? curve.findIndex((p) => p.x > cursor) : -1;
+  const readings = highlight ? [highlight] : curve?.slice(next - 1, next + 1);
   const pct = (v: number) => `${100 * v}%`;
   const usage = (used: number) =>
     t("roster.percentUsed", { percent: `${formatNumber(used)}%` });
@@ -269,15 +279,20 @@ export function LimitChart({
             <span
               className={cn(
                 "absolute w-max max-w-full rounded bg-popover px-2 py-1 text-popover-foreground shadow-sm",
-                highlight && highlight.used > 50 ? "bottom-1" : "top-1",
+                readings && readings[0].used > 50 ? "bottom-1" : "top-1",
               )}
               style={{
                 left: pct(highlight?.x ?? cursor),
                 transform: `translateX(-${pct(highlight?.x ?? cursor)})`,
               }}
             >
-              {stamp(start + (highlight?.x ?? cursor) * span)}
-              {highlight && ` · ${usage(highlight.used)}`}
+              {readings
+                ? readings.map((point) => (
+                    <span key={point.x} className="block">
+                      {stamp(start + point.x * span)} · {usage(point.used)}
+                    </span>
+                  ))
+                : stamp(start + cursor * span)}
             </span>
           </div>
         )}
