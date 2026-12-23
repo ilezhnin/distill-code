@@ -21,6 +21,7 @@ import {
   useTranscriptRowRootAdapter,
   useTranscriptRowStateAdapter,
 } from "@/features/chat/transcript/row-state";
+import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
 import { AvatarVisual } from "@/shared/ui/avatar-visual";
 import { MessageResponse } from "@/shared/ui/ai-elements/message";
 import {
@@ -1091,6 +1092,7 @@ export const MessageBubble = memo(function MessageBubble({
               </div>
             }
           />
+          <SeasonalOrnament slot="avatar" />
         </div>
       ) : showPersonaGutterAvatar && isFragmentMiddleOrEnd ? (
         <div

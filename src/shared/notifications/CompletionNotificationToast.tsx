@@ -1,3 +1,4 @@
+import { SeasonalToastOrnament } from "@/shared/seasonal/visuals/runtime";
 import { toast } from "sonner";
 import { i18n } from "@/shared/i18n";
 import { ToastActionButton, ToastActionGroup } from "@/shared/ui/sonner";
@@ -56,7 +57,12 @@ export function showCompletionNotificationToast({
   );
 
   const options = {
-    action,
+    action: (
+      <>
+        {action}
+        <SeasonalToastOrnament />
+      </>
+    ),
     description: getCompletionToastDescription(outcome),
     duration: TOAST_DURATION_MS,
   };

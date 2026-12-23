@@ -1,3 +1,7 @@
+import {
+  SeasonalAtmosphere,
+  SeasonalVisualRuntime,
+} from "@/shared/seasonal/visuals/runtime";
 import { useBenchmarkProgress } from "@/features/benchmarks/hooks/useBenchmarks";
 import {
   useEffect,
@@ -205,7 +209,7 @@ export function AppShellLayout({
     ),
   );
 
-  return (
+  const shell = (
     <div
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-dot-grid text-foreground"
       data-app-shell-root="true"
@@ -219,6 +223,7 @@ export function AppShellLayout({
       />
 
       <div className="app-zoom-scope relative flex min-h-0 flex-1">
+        <SeasonalAtmosphere />
         {/*
           This slot owns the sidebar/content gap. The panel is right-aligned
           inside the slot, so animating the slot width moves the panel and main
@@ -400,4 +405,5 @@ export function AppShellLayout({
       ) : null}
     </div>
   );
+  return <SeasonalVisualRuntime>{shell}</SeasonalVisualRuntime>;
 }

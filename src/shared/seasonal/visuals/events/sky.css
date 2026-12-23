@@ -1,0 +1,1492 @@
+.sky-art {
+  --sky-gold: #a86808;
+  --sky-ember: #b45f16;
+  display: block;
+  pointer-events: none;
+  opacity: var(--seasonal-intensity, 1);
+}
+.solstice {
+  --solstice-leaf: #4c7b3b;
+  --solstice-petal: #fff9e8;
+  --solstice-petal-edge: #a98032;
+  --solstice-seed: #75683c;
+  --solstice-stone: #71808b;
+  --solstice-chisel: #a9b5bd;
+  --solstice-dark: #35291f;
+  --solstice-wing: #87a8b8;
+}
+.tanabata {
+  --tanabata-bamboo: #4b8054;
+  --tanabata-joint: #2f5d3b;
+  --tanabata-coral: #c4513c;
+  --tanabata-saffron: #b67a13;
+  --tanabata-indigo: #456eae;
+  --tanabata-crease: #fff4de;
+  --tanabata-river: #6377b6;
+  --tanabata-bird: #1f303d;
+  --tanabata-bird-edge: #1f303d;
+  --tanabata-down: #ffffff;
+}
+.perseids {
+  --perseids-star: #45659a;
+  --perseids-link: #7189b1;
+  --perseids-ridge: #a5b7c6;
+  --perseids-pine: #4c6a79;
+  --perseids-fox: #b9592a;
+  --perseids-cream: #fff0dc;
+  --perseids-metal: #46606f;
+  --perseids-eye: #2b1d17;
+}
+:is([data-theme="dark"], .dark) .sky-art {
+  --sky-gold: #f5c75f;
+  --sky-ember: #ffbd73;
+}
+:is([data-theme="dark"], .dark) .solstice {
+  --solstice-leaf: #99c477;
+  --solstice-petal: #fff6dc;
+  --solstice-petal-edge: #d9bd80;
+  --solstice-seed: #dfd9ba;
+  --solstice-stone: #8ba0ac;
+  --solstice-chisel: #53687a;
+  --solstice-dark: #2d2219;
+  --solstice-wing: #d5ebf3;
+}
+:is([data-theme="dark"], .dark) .tanabata {
+  --tanabata-bamboo: #8fc48f;
+  --tanabata-joint: #d1ebbf;
+  --tanabata-coral: #f08c74;
+  --tanabata-saffron: #f2c768;
+  --tanabata-indigo: #91bbf0;
+  --tanabata-crease: #283c4a;
+  --tanabata-river: #b8c7f4;
+  --tanabata-bird: #0a151d;
+  --tanabata-bird-edge: #9fbdcd;
+  --tanabata-down: #f2f7fa;
+}
+:is([data-theme="dark"], .dark) .perseids {
+  --perseids-star: #e1ebff;
+  --perseids-link: #8fa9d0;
+  --perseids-ridge: #35576a;
+  --perseids-pine: #6f93a3;
+  --perseids-fox: #e58a52;
+  --perseids-cream: #ffedd5;
+  --perseids-metal: #a9c1ce;
+}
+
+/* Shared slots */
+.sky-atmosphere,
+.sky-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.sky-frame {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--sky-frame-line);
+}
+.sky-frame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sky-frame.solstice {
+  --sky-frame-line: var(--solstice-petal-edge);
+}
+.sky-frame.tanabata {
+  --sky-frame-line: var(--tanabata-bamboo);
+}
+.sky-frame.perseids {
+  --sky-frame-line: var(--perseids-link);
+}
+.sky-trim {
+  position: relative;
+  height: 7px;
+  overflow: hidden;
+}
+.sky-piece {
+  position: absolute;
+  top: 0;
+  height: 7px;
+}
+.sky-toast-mark {
+  right: 8px;
+}
+.sky-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: calc(0.6 + 0.4 * var(--seasonal-intensity, 1));
+}
+.sky-scene > svg {
+  display: block;
+  width: 100%;
+  height: 34px;
+  overflow: visible;
+}
+/* Every scene element shares the scene clock. */
+.sky-scene [class] {
+  animation-duration: var(--sky-duration);
+  animation-delay: var(--sky-delay, 0s);
+  animation-fill-mode: both;
+  animation-timing-function: ease-in-out;
+}
+
+.sky-present {
+  animation-name: sky-present;
+}
+
+/* Summer solstice */
+.solstice-petals {
+  fill: var(--solstice-petal);
+  stroke: var(--solstice-petal-edge);
+  stroke-width: 0.4;
+}
+.solstice-gold {
+  fill: var(--sky-gold);
+}
+.solstice-leaf {
+  fill: var(--solstice-leaf);
+}
+.solstice-blade,
+.solstice-stem,
+.solstice-garland,
+.solstice-rays,
+.solstice-hum,
+.solstice-feelers {
+  fill: none;
+  stroke: var(--solstice-leaf);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+.solstice-seed {
+  fill: var(--solstice-seed);
+}
+.solstice-float .solstice-stem,
+.solstice-puff .solstice-stem {
+  stroke: var(--solstice-seed);
+  stroke-width: 0.6;
+}
+.solstice-ground {
+  background:
+    linear-gradient(var(--solstice-leaf), var(--solstice-leaf)) bottom / 100%
+    0.8px no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 4% 96%, transparent);
+}
+.solstice-garland {
+  position: absolute;
+  width: 100%;
+  height: 7px;
+}
+.solstice-garland path {
+  vector-effect: non-scaling-stroke;
+}
+.solstice-rays {
+  stroke: var(--sky-gold);
+}
+.solstice-dawn {
+  animation: solstice-dawn 1.8s ease-out both;
+}
+.solstice-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 75% 70% at 78% 0%,
+    color-mix(in srgb, var(--sky-gold) 13%, transparent),
+    transparent
+  );
+}
+.solstice-shaft {
+  position: absolute;
+  top: -20%;
+  left: 58%;
+  width: 13%;
+  height: 130%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--sky-gold) 7%, transparent) 45% 60%,
+    transparent
+  );
+  rotate: 24deg;
+  mask-image: linear-gradient(#000, transparent 85%);
+  animation: solstice-shaft 21s ease-in-out infinite alternate;
+}
+.solstice-shaft-late {
+  left: 34%;
+  width: 8%;
+  rotate: 33deg;
+  animation-duration: 29s;
+  animation-direction: alternate-reverse;
+}
+.solstice-path {
+  position: absolute;
+  top: 5%;
+  left: 14%;
+  width: 82%;
+  fill: none;
+  stroke: var(--sky-gold);
+  stroke-width: 0.5;
+  stroke-dasharray: 1 5;
+  opacity: 0.38;
+}
+.solstice-float {
+  position: absolute;
+  inset: 0;
+  opacity: var(--sky-depth);
+  animation: solstice-float var(--sky-time) linear var(--sky-delay) infinite;
+}
+.solstice-float svg {
+  position: absolute;
+  top: var(--sky-row);
+  left: 0;
+  width: var(--sky-size);
+  animation: solstice-sway 7s ease-in-out infinite alternate;
+}
+.solstice-light {
+  stop-color: var(--sky-gold);
+}
+.solstice-beam {
+  opacity: 0;
+  animation-name: solstice-beam;
+}
+.solstice-pool {
+  fill: var(--sky-gold);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-name: solstice-pool;
+}
+.solstice-sun {
+  animation-name: solstice-rise;
+}
+.solstice-halo {
+  fill: var(--sky-gold);
+  opacity: 0.22;
+}
+.solstice-stones {
+  fill: var(--solstice-stone);
+  animation-name: sky-present;
+}
+.solstice-chisel {
+  fill: none;
+  stroke: var(--solstice-chisel);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+.sky-scene .solstice-grow {
+  animation-name: solstice-grow;
+  animation-duration: calc(var(--sky-duration) - 1.9s - 1.2s);
+}
+.sky-scene .solstice-open {
+  animation-name: solstice-open;
+  animation-duration: 1.7s;
+}
+.solstice-bow {
+  animation-name: solstice-bow;
+}
+.solstice-hum {
+  stroke: var(--solstice-seed);
+  stroke-width: 0.7;
+  stroke-dasharray: 0.012 0.018;
+  animation-name: solstice-hum;
+}
+.sky-scene .solstice-released {
+  animation-name: solstice-released;
+  animation-timing-function: ease-in;
+}
+.solstice-bee {
+  animation-name: solstice-bee;
+}
+.solstice-fur {
+  fill: var(--sky-gold);
+}
+.solstice-stripes {
+  fill: var(--solstice-dark);
+}
+.solstice-bee > .solstice-fur,
+.solstice-bee > circle {
+  stroke: var(--sky-gold);
+  stroke-width: 0.6;
+}
+.solstice-feelers {
+  stroke: var(--solstice-seed);
+  stroke-width: 0.7;
+}
+.solstice-wings {
+  fill: var(--solstice-wing);
+  fill-opacity: 0.78;
+  transform-origin: 0 -2.5px;
+}
+.sky-scene .solstice-wings {
+  animation: solstice-buzz 0.14s linear infinite alternate;
+}
+.solstice-dusting {
+  fill: var(--sky-gold);
+  animation-name: solstice-dusting;
+}
+
+/* Tanabata */
+.tanabata-leaf {
+  fill: var(--tanabata-bamboo);
+}
+.tanabata-paper-0 {
+  fill: var(--tanabata-coral);
+}
+.tanabata-paper-1 {
+  fill: var(--tanabata-saffron);
+}
+.tanabata-paper-2 {
+  fill: var(--tanabata-indigo);
+}
+.tanabata-crease,
+.tanabata-thread,
+.tanabata-node,
+.tanabata-tassel,
+.tanabata-pole,
+.tanabata-joint,
+.tanabata-twig,
+.tanabata-wind,
+.tanabata-current {
+  fill: none;
+  stroke-linecap: round;
+}
+.tanabata-crease {
+  stroke: var(--tanabata-crease);
+  stroke-width: 0.55;
+}
+.tanabata-thread {
+  stroke: var(--tanabata-river);
+  stroke-width: 0.6;
+}
+.tanabata-tassel {
+  stroke: var(--tanabata-coral);
+  stroke-width: 0.6;
+}
+.tanabata-pole {
+  stroke: var(--tanabata-bamboo);
+  stroke-width: 2.6;
+}
+.tanabata-joint,
+.tanabata-node {
+  stroke: var(--tanabata-joint);
+  stroke-width: 0.8;
+}
+.tanabata-twig {
+  stroke: var(--tanabata-bamboo);
+  stroke-width: 0.9;
+}
+.tanabata-culm {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(
+    var(--tanabata-joint) 0 0.7px,
+    var(--tanabata-bamboo) 0.7px
+  );
+}
+.tanabata-string {
+  position: absolute;
+  inset: 0.3px 0 auto;
+  height: 0.7px;
+  background: var(--tanabata-river);
+}
+.tanabata-streamers {
+  transform-origin: 34px 3.5px;
+  animation: tanabata-streamers 1.3s ease-in-out 4 alternate both;
+}
+.tanabata-river {
+  position: absolute;
+  top: 26%;
+  left: -20%;
+  width: 140%;
+  height: 34%;
+  rotate: -24deg;
+  background: radial-gradient(
+    ellipse 50% 50%,
+    color-mix(in srgb, var(--tanabata-river) 13%, transparent),
+    transparent
+  );
+  mask-image: linear-gradient(transparent, #000 42% 58%, transparent);
+}
+.tanabata-dust {
+  position: absolute;
+  inset: 0 -260px 0 0;
+  background: var(--tanabata-river);
+  opacity: 0.5;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='140' fill='white'%3E%3Ccircle cx='38' cy='20' r='0.5'/%3E%3Ccircle cx='130' cy='119' r='0.6'/%3E%3Ccircle cx='101' cy='57' r='0.4'/%3E%3Ccircle cx='11' cy='103' r='0.6'/%3E%3Ccircle cx='199' cy='4' r='0.7'/%3E%3Ccircle cx='72' cy='62' r='0.6'/%3E%3Ccircle cx='30' cy='85' r='0.4'/%3E%3Ccircle cx='10' cy='6' r='0.8'/%3E%3Ccircle cx='101' cy='59' r='0.8'/%3E%3Ccircle cx='189' cy='11' r='0.6'/%3E%3Ccircle cx='199' cy='116' r='0.8'/%3E%3Ccircle cx='145' cy='63' r='0.5'/%3E%3Ccircle cx='177' cy='60' r='0.7'/%3E%3Ccircle cx='247' cy='78' r='0.8'/%3E%3Ccircle cx='110' cy='29' r='0.5'/%3E%3Ccircle cx='189' cy='79' r='0.4'/%3E%3Ccircle cx='89' cy='132' r='0.8'/%3E%3Ccircle cx='112' cy='133' r='0.7'/%3E%3Ccircle cx='175' cy='52' r='0.5'/%3E%3Ccircle cx='154' cy='131' r='0.7'/%3E%3Ccircle cx='133' cy='104' r='0.6'/%3E%3Ccircle cx='12' cy='126' r='0.5'/%3E%3Ccircle cx='208' cy='107' r='0.6'/%3E%3Ccircle cx='48' cy='97' r='0.6'/%3E%3Ccircle cx='183' cy='99' r='0.4'/%3E%3Ccircle cx='173' cy='134' r='0.4'/%3E%3Ccircle cx='45' cy='104' r='0.5'/%3E%3Ccircle cx='191' cy='11' r='0.6'/%3E%3Ccircle cx='82' cy='104' r='0.7'/%3E%3Ccircle cx='47' cy='132' r='0.5'/%3E%3Ccircle cx='7' cy='55' r='0.6'/%3E%3Ccircle cx='224' cy='63' r='0.6'/%3E%3Ccircle cx='92' cy='94' r='0.6'/%3E%3Ccircle cx='72' cy='5' r='0.6'/%3E%3Ccircle cx='223' cy='135' r='0.7'/%3E%3Ccircle cx='136' cy='56' r='0.6'/%3E%3Ccircle cx='18' cy='127' r='0.7'/%3E%3Ccircle cx='149' cy='55' r='0.8'/%3E%3Ccircle cx='109' cy='128' r='0.7'/%3E%3Ccircle cx='110' cy='92' r='0.4'/%3E%3Ccircle cx='142' cy='88' r='0.6'/%3E%3Ccircle cx='11' cy='62' r='0.7'/%3E%3Ccircle cx='144' cy='50' r='0.7'/%3E%3Ccircle cx='208' cy='69' r='0.4'/%3E%3Ccircle cx='245' cy='22' r='0.4'/%3E%3Ccircle cx='8' cy='119' r='0.4'/%3E%3C/svg%3E");
+  animation: tanabata-flow 90s linear infinite;
+}
+.tanabata-dust-near {
+  opacity: 0.72;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='190' fill='white'%3E%3Ccircle cx='248' cy='18' r='0.8'/%3E%3Ccircle cx='96' cy='47' r='1.1'/%3E%3Ccircle cx='175' cy='82' r='0.9'/%3E%3Ccircle cx='58' cy='159' r='0.7'/%3E%3Ccircle cx='178' cy='44' r='1.3'/%3E%3Ccircle cx='167' cy='104' r='1.2'/%3E%3Ccircle cx='224' cy='134' r='1.3'/%3E%3Ccircle cx='143' cy='117' r='1.0'/%3E%3Ccircle cx='234' cy='13' r='1.2'/%3E%3Ccircle cx='97' cy='123' r='1.3'/%3E%3Ccircle cx='236' cy='101' r='1.0'/%3E%3Ccircle cx='230' cy='138' r='0.8'/%3E%3Ccircle cx='49' cy='64' r='0.8'/%3E%3Ccircle cx='49' cy='87' r='0.8'/%3E%3Ccircle cx='134' cy='134' r='0.9'/%3E%3Ccircle cx='135' cy='176' r='1.0'/%3E%3Ccircle cx='232' cy='118' r='1.2'/%3E%3Ccircle cx='192' cy='138' r='1.2'/%3E%3Ccircle cx='199' cy='97' r='1.2'/%3E%3Ccircle cx='94' cy='96' r='1.3'/%3E%3C/svg%3E");
+  animation-duration: 56s;
+}
+.tanabata-lover {
+  position: absolute;
+  width: 34px;
+  fill: var(--sky-gold);
+  animation: sky-breathe 8s ease-in-out infinite alternate;
+}
+.tanabata-lover circle {
+  opacity: 0.13;
+}
+.tanabata-weaver {
+  top: 13%;
+  left: 24%;
+}
+.tanabata-herder {
+  right: 17%;
+  bottom: 24%;
+  width: 28px;
+  fill: var(--tanabata-indigo);
+  animation-delay: -5s;
+}
+.tanabata-fall {
+  position: absolute;
+  inset: 0;
+  opacity: var(--sky-depth);
+  animation: tanabata-fall var(--sky-time) linear var(--sky-delay) infinite;
+}
+.tanabata-fall svg {
+  position: absolute;
+  top: 0;
+  left: var(--sky-column);
+  width: 11px;
+  animation: tanabata-spin 6s ease-in-out infinite alternate;
+}
+.sky-scene :is(.tanabata-pole, .tanabata-joint) {
+  animation-name: sky-present;
+}
+.tanabata-bough {
+  transform-origin: -3px 12px;
+  animation-name: tanabata-bough;
+}
+.sky-scene .tanabata-flutter {
+  animation: tanabata-flutter 0.9s ease-in-out var(--sky-delay) infinite
+    alternate;
+}
+.tanabata-wind {
+  stroke: var(--tanabata-river);
+  stroke-width: 0.7;
+  stroke-dasharray: 0.28 1.3;
+  animation-name: tanabata-wind;
+}
+.sky-scene .tanabata-wind-low {
+  animation-delay: 0.45s;
+}
+.tanabata-wish {
+  animation-name: tanabata-wish;
+}
+.tanabata-turn {
+  animation-name: tanabata-turn;
+}
+.tanabata-star {
+  fill: var(--sky-gold);
+  animation-name: tanabata-star;
+}
+.tanabata-ripple,
+.tanabata-meet {
+  fill: none;
+  stroke: var(--sky-gold);
+  stroke-width: 0.6;
+  opacity: 0;
+  animation-name: tanabata-ripple;
+}
+.tanabata-current {
+  stroke: var(--tanabata-river);
+  stroke-width: 0.8;
+  stroke-dasharray: 5 3 1 6;
+  animation-name: tanabata-current;
+}
+.sky-scene .tanabata-current {
+  animation-timing-function: linear;
+}
+.tanabata-magpie {
+  fill: var(--tanabata-bird);
+  stroke: var(--tanabata-bird-edge);
+  stroke-width: 0.55;
+  stroke-linejoin: round;
+}
+.tanabata-down {
+  fill: var(--tanabata-down);
+}
+.tanabata-gather {
+  animation-name: tanabata-gather;
+}
+.tanabata-perch {
+  transform-origin: 0 -1px;
+  animation-name: tanabata-perch;
+}
+.tanabata-wing {
+  transform-origin: 0 -1px;
+}
+.sky-scene .tanabata-wing {
+  animation: tanabata-flap 0.24s ease-in-out infinite alternate;
+}
+.tanabata-cross {
+  animation-name: tanabata-cross;
+}
+.tanabata-aura {
+  opacity: 0.2;
+}
+.tanabata-star-a {
+  fill: var(--sky-gold);
+}
+.tanabata-star-b {
+  fill: var(--tanabata-indigo);
+}
+.tanabata-meet {
+  animation-name: tanabata-meet;
+}
+.sky-scene .tanabata-meet-late {
+  animation-delay: 0.22s;
+}
+
+/* Perseids */
+.perseids-star {
+  fill: var(--perseids-star);
+}
+.perseids-ember {
+  fill: var(--sky-ember);
+}
+.perseids-link {
+  fill: none;
+  stroke: var(--perseids-link);
+  stroke-width: 0.7;
+}
+.perseids-tail {
+  fill: var(--sky-ember);
+  opacity: 0.42;
+}
+.perseids-core {
+  fill: var(--sky-ember);
+}
+.perseids-head {
+  fill: var(--perseids-star);
+}
+.perseids-ridge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 7px;
+  fill: var(--perseids-ridge);
+}
+.perseids-pines {
+  fill: var(--perseids-pine);
+}
+.perseids-trails {
+  fill: none;
+  stroke: var(--perseids-star);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+.perseids-arrive {
+  animation: perseids-arrive 1.5s ease-out both;
+}
+.perseids-stars {
+  position: absolute;
+  inset: 0;
+  background: var(--perseids-star);
+  opacity: 0.5;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='310' height='270' fill='white'%3E%3Ccircle cx='125' cy='70' r='0.7'/%3E%3Ccircle cx='246' cy='37' r='0.8'/%3E%3Ccircle cx='244' cy='136' r='0.8'/%3E%3Ccircle cx='102' cy='244' r='0.8'/%3E%3Ccircle cx='285' cy='247' r='0.7'/%3E%3Ccircle cx='81' cy='122' r='0.8'/%3E%3Ccircle cx='271' cy='203' r='0.9'/%3E%3Ccircle cx='36' cy='85' r='0.9'/%3E%3Ccircle cx='306' cy='25' r='0.7'/%3E%3Ccircle cx='19' cy='141' r='0.7'/%3E%3Ccircle cx='202' cy='222' r='0.7'/%3E%3Ccircle cx='299' cy='231' r='1.0'/%3E%3Ccircle cx='72' cy='191' r='0.5'/%3E%3Ccircle cx='73' cy='257' r='0.6'/%3E%3Ccircle cx='227' cy='158' r='0.7'/%3E%3Ccircle cx='201' cy='183' r='0.8'/%3E%3Ccircle cx='212' cy='122' r='1.0'/%3E%3Ccircle cx='18' cy='147' r='1.0'/%3E%3Ccircle cx='87' cy='171' r='1.0'/%3E%3Ccircle cx='296' cy='57' r='0.9'/%3E%3Ccircle cx='112' cy='140' r='0.6'/%3E%3Ccircle cx='36' cy='250' r='0.9'/%3E%3Ccircle cx='251' cy='49' r='0.7'/%3E%3Ccircle cx='38' cy='214' r='0.9'/%3E%3Ccircle cx='14' cy='154' r='0.7'/%3E%3Ccircle cx='216' cy='64' r='0.5'/%3E%3C/svg%3E");
+  animation: perseids-twinkle 9s ease-in-out infinite alternate;
+}
+.perseids-stars-near {
+  opacity: 0.62;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='520' fill='white'%3E%3Ccircle cx='482' cy='321' r='1.0'/%3E%3Ccircle cx='149' cy='103' r='1.2'/%3E%3Ccircle cx='14' cy='181' r='1.1'/%3E%3Ccircle cx='627' cy='49' r='1.0'/%3E%3Ccircle cx='49' cy='380' r='1.0'/%3E%3Ccircle cx='470' cy='495' r='1.2'/%3E%3Ccircle cx='168' cy='94' r='0.9'/%3E%3Ccircle cx='121' cy='75' r='1.1'/%3E%3Ccircle cx='612' cy='40' r='1.2'/%3E%3Ccircle cx='400' cy='412' r='1.2'/%3E%3Ccircle cx='112' cy='478' r='0.9'/%3E%3Ccircle cx='237' cy='379' r='1.2'/%3E%3Ccircle cx='97' cy='403' r='0.9'/%3E%3Ccircle cx='222' cy='211' r='0.9'/%3E%3Ccircle cx='52' cy='110' r='1.2'/%3E%3Ccircle cx='13' cy='458' r='1.0'/%3E%3Ccircle cx='395' cy='441' r='1.0'/%3E%3Ccircle cx='32' cy='129' r='1.0'/%3E%3Ccircle cx='122' cy='501' r='1.1'/%3E%3Cpath d='M210 141q.4 3.6 4 4-3.6 .4-4 4-.4-3.6-4-4 3.6-.4 4-4z'/%3E%3C/svg%3E");
+  animation-duration: 13s;
+  animation-direction: alternate-reverse;
+}
+.perseids-figure {
+  position: absolute;
+  top: 12%;
+  right: 5%;
+  width: min(210px, 34%);
+  fill: none;
+  stroke: var(--perseids-link);
+  stroke-width: 0.4;
+  opacity: 0.4;
+}
+.perseids-figure .perseids-star {
+  stroke: none;
+}
+.perseids-streak {
+  position: absolute;
+  width: 92px;
+  height: 1.5px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--sky-ember), transparent);
+  opacity: 0;
+  animation: perseids-streak var(--sky-time) linear var(--sky-delay) infinite;
+}
+.perseids-plunge {
+  animation-name: perseids-plunge;
+}
+.sky-scene .perseids-plunge {
+  animation-timing-function: ease-in;
+}
+.perseids-burst {
+  fill: none;
+  stroke: var(--sky-ember);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  animation-name: perseids-burst;
+}
+.sky-scene .perseids-settle {
+  animation-name: perseids-settle;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.perseids-draw {
+  stroke-dasharray: 1;
+  animation-name: perseids-draw;
+}
+.perseids-goose {
+  animation-name: perseids-goose;
+}
+.perseids-wingbeat {
+  transform-origin: 54px 20px;
+  animation-name: perseids-wingbeat;
+}
+.sky-scene .perseids-pass {
+  animation: perseids-pass 1.25s linear var(--sky-delay) both;
+}
+.perseids-camp {
+  animation-name: sky-present;
+}
+.perseids-hill {
+  fill: var(--perseids-ridge);
+}
+.perseids-fur {
+  fill: var(--perseids-fox);
+}
+.perseids-cream {
+  fill: var(--perseids-cream);
+}
+.perseids-paw,
+.perseids-tripod,
+.perseids-band {
+  fill: none;
+  stroke: var(--perseids-eye);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+.perseids-tripod {
+  stroke: var(--perseids-metal);
+  stroke-width: 1.2;
+}
+.perseids-tube {
+  fill: var(--perseids-metal);
+}
+.perseids-band {
+  stroke: var(--sky-ember);
+}
+.perseids-eye {
+  fill: var(--perseids-eye);
+}
+.perseids-brush {
+  animation-name: perseids-brush;
+}
+.perseids-gaze {
+  animation-name: perseids-gaze;
+}
+.perseids-track {
+  animation-name: perseids-track;
+}
+.perseids-lens {
+  fill: var(--sky-ember);
+  animation-name: perseids-lens;
+}
+
+/* Shared motion */
+@keyframes sky-present {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  9%,
+  88% {
+    opacity: 1;
+  }
+}
+@keyframes sky-breathe {
+  from {
+    opacity: 0.38;
+  }
+  to {
+    opacity: 0.78;
+  }
+}
+@keyframes solstice-dawn {
+  from {
+    transform: translateY(7px);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes solstice-shaft {
+  from {
+    opacity: 0.35;
+    transform: translateX(-12%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(18%);
+  }
+}
+@keyframes solstice-float {
+  from {
+    transform: translate(-24px, 34px);
+  }
+  to {
+    transform: translate(100%, -70px);
+  }
+}
+@keyframes solstice-sway {
+  from {
+    transform: translateY(-9px) rotate(9deg);
+  }
+  to {
+    transform: translateY(12px) rotate(31deg);
+  }
+}
+@keyframes solstice-rise {
+  0%,
+  8% {
+    transform: translateY(42px);
+  }
+  34%,
+  56% {
+    transform: translateY(22px);
+    opacity: 1;
+  }
+  78%,
+  87% {
+    transform: translateY(8px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(5px);
+    opacity: 0;
+  }
+}
+@keyframes solstice-beam {
+  0%,
+  26% {
+    opacity: 0;
+  }
+  38%,
+  54% {
+    opacity: 0.5;
+  }
+  72%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes solstice-pool {
+  0%,
+  24% {
+    opacity: 0;
+    transform: scaleX(0.05);
+  }
+  48%,
+  80% {
+    opacity: 0.42;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes solstice-grow {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.1);
+  }
+  22% {
+    opacity: 1;
+    transform: rotate(3deg);
+  }
+  50% {
+    transform: rotate(-3deg);
+  }
+  80% {
+    transform: rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes solstice-open {
+  0%,
+  25% {
+    transform: scale(0.25, 0.5);
+  }
+  75% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: none;
+  }
+}
+/* The daisy dips under the landing, rocks while visited and springs back. */
+@keyframes solstice-bow {
+  0% {
+    opacity: 0;
+  }
+  9%,
+  31% {
+    opacity: 1;
+    transform: none;
+  }
+  36% {
+    transform: rotate(13deg);
+  }
+  42%,
+  52% {
+    transform: rotate(9deg);
+  }
+  47% {
+    transform: rotate(11deg);
+  }
+  58% {
+    transform: rotate(-9deg);
+  }
+  64% {
+    transform: rotate(5deg);
+  }
+  70%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes solstice-hum {
+  0%,
+  6% {
+    opacity: 0;
+  }
+  20%,
+  30% {
+    opacity: 0.55;
+  }
+  42%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes solstice-bee {
+  0% {
+    transform: translate(-130px, 9px);
+  }
+  8% {
+    transform: translate(-92px, 17px) rotate(8deg);
+  }
+  17% {
+    transform: translate(-34px, 11px) rotate(-7deg);
+  }
+  25% {
+    transform: translate(18px, 7px) rotate(3deg);
+  }
+  32% {
+    transform: translate(52px, 9px);
+  }
+  36% {
+    transform: translate(57px, 13px) rotate(9deg);
+  }
+  43%,
+  51% {
+    transform: translate(56px, 12px) rotate(5deg);
+  }
+  47% {
+    transform: translate(57.5px, 12.5px) rotate(12deg);
+  }
+  59% {
+    transform: translate(74px, 8px) rotate(-10deg);
+  }
+  67% {
+    transform: translate(101px, 7px) rotate(4deg);
+  }
+  76% {
+    transform: translate(140px, 17px) rotate(8deg);
+  }
+  90%,
+  100% {
+    transform: translate(252px, 8px) rotate(-6deg);
+  }
+}
+@keyframes solstice-buzz {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.45);
+  }
+}
+@keyframes solstice-dusting {
+  0%,
+  42% {
+    opacity: 0;
+  }
+  52%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes solstice-released {
+  0%,
+  62% {
+    opacity: 1;
+    transform: none;
+  }
+  84% {
+    opacity: 1;
+  }
+  98%,
+  100% {
+    opacity: 0;
+    transform: translate(var(--sky-x), var(--sky-y));
+  }
+}
+
+@keyframes tanabata-streamers {
+  from {
+    transform: rotate(-3deg) scaleX(0.9);
+  }
+  to {
+    transform: rotate(3deg);
+  }
+}
+@keyframes tanabata-flow {
+  to {
+    transform: translateX(-260px);
+  }
+}
+@keyframes tanabata-fall {
+  from {
+    transform: translate(40px, -14px);
+  }
+  to {
+    transform: translate(-90px, 100%);
+  }
+}
+@keyframes tanabata-spin {
+  from {
+    transform: translateX(-14px) rotate(-38deg);
+  }
+  to {
+    transform: translateX(16px) rotate(46deg) scaleY(0.6);
+  }
+}
+/* Bough lifts with the gust, then recoils as the wish lets go. */
+@keyframes tanabata-bough {
+  0% {
+    opacity: 0;
+  }
+  9% {
+    opacity: 1;
+    transform: none;
+  }
+  20% {
+    transform: rotate(3deg);
+  }
+  29% {
+    transform: rotate(-5deg);
+  }
+  34% {
+    transform: rotate(5deg);
+  }
+  41% {
+    transform: rotate(-2deg);
+  }
+  50%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes tanabata-flutter {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(-19deg) skewX(5deg);
+  }
+}
+@keyframes tanabata-wind {
+  0%,
+  12% {
+    stroke-dashoffset: 0.3;
+    opacity: 0;
+  }
+  20%,
+  50% {
+    opacity: 0.6;
+  }
+  64%,
+  100% {
+    stroke-dashoffset: -1.05;
+    opacity: 0;
+  }
+}
+@keyframes tanabata-wish {
+  0% {
+    opacity: 0;
+    transform: translate(42px, 9px);
+  }
+  9%,
+  14% {
+    opacity: 1;
+    transform: translate(42px, 9px);
+  }
+  20% {
+    transform: translate(41px, 10px) rotate(-12deg);
+  }
+  29% {
+    transform: translate(43px, 8px) rotate(-48deg);
+  }
+  38% {
+    transform: translate(58px, 14px) rotate(-78deg);
+  }
+  46% {
+    transform: translate(70px, 20px) rotate(-104deg);
+  }
+  54% {
+    transform: translate(84px, 16px) rotate(-60deg);
+  }
+  62% {
+    transform: translate(92px, 8px) rotate(-130deg);
+  }
+  69% {
+    opacity: 1;
+    transform: translate(104px, 11px) rotate(-200deg) scale(0.6);
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: translate(104px, 11px) rotate(-230deg) scale(0.1);
+  }
+}
+@keyframes tanabata-turn {
+  0%,
+  29%,
+  69%,
+  100% {
+    transform: none;
+  }
+  36% {
+    transform: scaleX(0.7);
+  }
+  43% {
+    transform: scaleX(1.1) skewY(9deg);
+  }
+  50% {
+    transform: scaleX(-0.7);
+  }
+  58% {
+    transform: scaleX(-1) skewY(-8deg);
+  }
+  64% {
+    transform: scaleX(0.75);
+  }
+}
+@keyframes tanabata-star {
+  0%,
+  67% {
+    opacity: 0;
+    transform: scale(0.1) rotate(-60deg);
+  }
+  74% {
+    opacity: 1;
+    transform: scale(1.9);
+  }
+  80%,
+  90% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+  85% {
+    transform: scale(1.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes tanabata-ripple {
+  0%,
+  69% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  74% {
+    opacity: 0.75;
+  }
+  90%,
+  100% {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
+@keyframes tanabata-current {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  10%,
+  88% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+}
+@keyframes tanabata-gather {
+  0% {
+    opacity: 0;
+    transform: translate(-130px, -9px) rotate(5deg);
+  }
+  6% {
+    opacity: 1;
+  }
+  24% {
+    transform: translate(-16px, -7px) rotate(-4deg);
+  }
+  31%,
+  71% {
+    opacity: 1;
+    transform: none;
+  }
+  80% {
+    transform: translate(14px, -9px) rotate(-14deg);
+  }
+  91%,
+  100% {
+    opacity: 0;
+    transform: translate(64px, -30px) rotate(-19deg);
+  }
+}
+/* Folded wings overlap into a level footbridge. */
+@keyframes tanabata-perch {
+  0%,
+  27% {
+    transform: none;
+  }
+  33%,
+  70% {
+    transform: scaleY(0.6);
+  }
+  75%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes tanabata-flap {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(-0.5);
+  }
+}
+@keyframes tanabata-cross {
+  0% {
+    opacity: 0;
+    transform: translate(56px, 10px) scale(0.4);
+  }
+  12%,
+  34% {
+    opacity: 1;
+    transform: translate(56px, 10px);
+  }
+  42% {
+    transform: translate(38px, 15px);
+  }
+  50% {
+    transform: translate(20px, 11px);
+  }
+  58%,
+  78% {
+    opacity: 1;
+    transform: translate(3.5px, 9px) scale(1.15);
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translate(3px, 5px) scale(0.6);
+  }
+}
+@keyframes tanabata-meet {
+  0%,
+  57% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  62% {
+    opacity: 0.7;
+  }
+  78%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@keyframes perseids-arrive {
+  from {
+    transform: translateX(-70px);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes perseids-twinkle {
+  from {
+    opacity: 0.28;
+  }
+  to {
+    opacity: 0.66;
+  }
+}
+@keyframes perseids-streak {
+  0% {
+    opacity: 0;
+    transform: rotate(-27deg) translateX(0) scaleX(0.2);
+  }
+  0.9% {
+    opacity: 0.8;
+  }
+  2.6% {
+    opacity: 0.55;
+  }
+  4%,
+  100% {
+    opacity: 0;
+    transform: rotate(-27deg) translateX(-260px);
+  }
+}
+@keyframes perseids-plunge {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateX(-200px);
+  }
+  7% {
+    opacity: 1;
+  }
+  17% {
+    opacity: 1;
+    transform: none;
+  }
+  22%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes perseids-burst {
+  0%,
+  16% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  20% {
+    opacity: 1;
+  }
+  31%,
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+@keyframes perseids-settle {
+  0%,
+  16% {
+    opacity: 0;
+    transform: translate(var(--sky-x), var(--sky-y)) scale(0.3);
+  }
+  19% {
+    opacity: 1;
+  }
+  38% {
+    transform: none;
+  }
+  44% {
+    transform: scale(1.3);
+  }
+  50%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes perseids-draw {
+  0%,
+  36% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  38% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes perseids-goose {
+  0%,
+  62% {
+    opacity: 1;
+    transform: none;
+  }
+  74% {
+    transform: translate(4px, -2px);
+  }
+  86% {
+    opacity: 1;
+    transform: translate(12px, -2px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(26px, -4px);
+  }
+}
+@keyframes perseids-wingbeat {
+  0%,
+  60% {
+    transform: none;
+  }
+  69% {
+    transform: scaleY(-0.45);
+  }
+  78% {
+    transform: scaleY(1.08);
+  }
+  87% {
+    transform: scaleY(-0.3);
+  }
+  97%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes perseids-pass {
+  0% {
+    opacity: 0;
+    transform: translateX(-46px);
+  }
+  25%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(44px);
+  }
+}
+@keyframes perseids-brush {
+  0%,
+  24%,
+  44%,
+  70%,
+  100% {
+    transform: none;
+  }
+  32% {
+    transform: rotate(9deg);
+  }
+  38% {
+    transform: rotate(-5deg);
+  }
+  76% {
+    transform: rotate(10deg);
+  }
+  82% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes perseids-gaze {
+  0%,
+  14% {
+    transform: rotate(8deg);
+  }
+  22%,
+  36% {
+    transform: rotate(-20deg);
+  }
+  44%,
+  68% {
+    transform: rotate(-12deg);
+  }
+  80%,
+  100% {
+    transform: rotate(3deg);
+  }
+}
+/* The tube swings after the first meteor and catches the brighter second. */
+@keyframes perseids-track {
+  0%,
+  16% {
+    transform: rotate(-4deg);
+  }
+  30%,
+  38% {
+    transform: rotate(-34deg);
+  }
+  54%,
+  76% {
+    transform: rotate(-22deg);
+  }
+  88%,
+  100% {
+    transform: rotate(-14deg);
+  }
+}
+@keyframes perseids-lens {
+  0%,
+  46%,
+  66%,
+  100% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-40deg);
+  }
+  54% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+/* Doubled class keeps the shared play state above every animation shorthand. */
+.sky-art.sky-art,
+.sky-art.sky-art * {
+  animation-play-state: var(--seasonal-play-state, running);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-art.sky-art,
+  .sky-art.sky-art * {
+    animation: none;
+  }
+  /* Without drift, scatter the pieces across the space they would cross. */
+  .solstice-float {
+    transform: translateX(var(--sky-rest));
+  }
+  .tanabata-fall {
+    transform: translateY(var(--sky-rest));
+  }
+}

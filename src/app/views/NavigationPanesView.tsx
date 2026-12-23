@@ -28,6 +28,7 @@ import {
 } from "@/features/settings/ui/settingsSections";
 import { useProfileCapabilities } from "@/shared/profile/capabilities";
 import { usePaneScrollIntoView } from "./usePaneScrollIntoView";
+import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
 import { PaneLayoutFrame } from "@/app/layout/panes/paneChrome";
 
 type ArchiveChatResult = CommandOutcome | undefined;
@@ -377,6 +378,7 @@ export function NavigationPanesView({
       testId="sidebar-root"
       width={width}
     >
+      {!collapsed && <SeasonalOrnament slot="ledge" />}
       <PrimaryNavigationSurface
         activeBenchmarkSection={activeBenchmarkSection}
         benchmarkProgress={benchmarkProgress}

@@ -1,0 +1,537 @@
+.winter-art {
+  --winter-flake: #3c7294;
+  --winter-ice: #a7c9db;
+  --winter-line: #527e97;
+  --winter-glint: #f6fcff;
+  --winter-bird: #233d4b;
+  --winter-breast: #e17557;
+  --winter-gold: #9b651c;
+  --winter-ember: #ab4c39;
+}
+:is([data-theme="dark"], .dark) .winter-art {
+  --winter-flake: #daf1ff;
+  --winter-ice: #d2e9f6;
+  --winter-line: #9ec7de;
+  --winter-glint: #f6fcff;
+  --winter-bird: #17313f;
+  --winter-breast: #f48262;
+  --winter-gold: #f2cf7e;
+  --winter-ember: #ff9d79;
+}
+.winter-flakes {
+  position: absolute;
+  --winter-tile-x: 220px;
+  --winter-tile-y: 220px;
+  inset: calc(-1 * var(--winter-tile-y)) calc(-1 * var(--winter-tile-x)) 0;
+  background: var(--winter-flake);
+  mask-repeat: repeat;
+  animation: winter-drift 19s linear infinite;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-flakes-far {
+  opacity: calc(var(--seasonal-intensity) * 0.4);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' fill='white'%3E%3Ccircle cx='16' cy='48' r='1'/%3E%3Ccircle cx='77' cy='115' r='1.35'/%3E%3Ccircle cx='34' cy='156' r='.75'/%3E%3Ccircle cx='118' cy='73' r='.85'/%3E%3Ccircle cx='144' cy='181' r='1'/%3E%3Ccircle cx='199' cy='134' r='1.1'/%3E%3Ccircle cx='191' cy='26' r='.75'/%3E%3C/svg%3E");
+}
+.winter-flakes-near {
+  --winter-tile-x: 317px;
+  --winter-tile-y: 293px;
+  opacity: calc(var(--seasonal-intensity) * 0.52);
+  animation-duration: 12s;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='317' height='293' fill='white'%3E%3Ccircle cx='271' cy='52' r='1.25'/%3E%3Ccircle cx='91' cy='255' r='1.2'/%3E%3Ccircle cx='248' cy='223' r='1.65'/%3E%3Ccircle cx='61' cy='27' r='1.7'/%3E%3Ccircle cx='169' cy='143' r='1.4'/%3E%3Ccircle cx='37' cy='183' r='1.15'/%3E%3Cpath stroke='white' stroke-linecap='round' d='M124 84v6m-2.6-4.5 5.2 3m-5.2 0 5.2-3M197 192v4m-1.7-3 3.4 2m-3.4 0 3.4-2'/%3E%3C/svg%3E");
+}
+.winter-flakes-crystal {
+  --winter-tile-x: 401px;
+  --winter-tile-y: 311px;
+  opacity: calc(var(--seasonal-intensity) * 0.58);
+  animation-duration: 9s;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='401' height='311' stroke='white' fill='none' stroke-linecap='round'%3E%3Cpath d='M35 49v6m-2.6-4.5 5.2 3m-5.2 0 5.2-3M232 211v6m-2.6-4.5 5.2 3m-5.2 0 5.2-3M358 100v4m-2-2h4'/%3E%3C/svg%3E");
+}
+@keyframes winter-drift {
+  0% {
+    transform: translate(0, 0);
+  }
+  24% {
+    transform: translate(
+      calc(var(--winter-tile-x) * 0.29),
+      calc(var(--winter-tile-y) * 0.24)
+    );
+  }
+  50% {
+    transform: translate(
+      calc(var(--winter-tile-x) * 0.43),
+      calc(var(--winter-tile-y) * 0.5)
+    );
+  }
+  76% {
+    transform: translate(
+      calc(var(--winter-tile-x) * 0.78),
+      calc(var(--winter-tile-y) * 0.76)
+    );
+  }
+  100% {
+    transform: translate(var(--winter-tile-x), var(--winter-tile-y));
+  }
+}
+.winter-cap {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--winter-ice);
+  opacity: var(--seasonal-intensity);
+  transform-origin: bottom;
+}
+:is([data-seasonal-slot="composer"], [data-seasonal-slot="ledge"]) .winter-cap {
+  animation: winter-accumulate 26s ease-out both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-cap-glint {
+  fill: none;
+  stroke: var(--winter-glint);
+  stroke-width: 0.65px;
+}
+.winter-cap-spark {
+  fill: none;
+  stroke: var(--winter-line);
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+  animation: winter-glint 8s ease-in-out infinite;
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes winter-glint {
+  0%,
+  28%,
+  45%,
+  100% {
+    opacity: 0.15;
+  }
+  35% {
+    opacity: 0.9;
+  }
+}
+@keyframes winter-accumulate {
+  from {
+    transform: scaleY(0.55);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.winter-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--winter-line);
+  opacity: var(--seasonal-intensity);
+}
+[data-seasonal-slot="avatar"]:has(.winter-frame) {
+  border-radius: inherit;
+}
+.winter-frame svg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  fill: none;
+  stroke: var(--winter-line);
+  stroke-linecap: round;
+}
+.winter-frame svg + svg {
+  inset: auto auto 0 0;
+  width: 7px;
+  opacity: 0.7;
+}
+.winter-ledge,
+.winter-toast,
+.winter-trim {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+.winter-ledge > svg:last-child,
+.winter-toast > svg:last-child {
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: 7px;
+  fill: none;
+  stroke: var(--winter-line);
+  stroke-width: 0.7;
+  stroke-linecap: round;
+  opacity: var(--seasonal-intensity);
+}
+.winter-toast > .winter-cap {
+  position: absolute;
+  inset: 0 8% 0 auto;
+  width: 53%;
+  animation: winter-accumulate 1.6s ease-out both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-toast > svg:last-child {
+  left: 4px;
+  stroke: var(--winter-gold);
+  transform-origin: top center;
+  animation: winter-toast-swing 1.4s ease-out both;
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes winter-toast-swing {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(-15deg);
+  }
+  45% {
+    transform: rotate(11deg);
+  }
+  72% {
+    transform: rotate(-5deg);
+  }
+}
+.winter-trim:is([data-winter-stage="buildup"], [data-winter-stage="afterglow"])
+  .winter-cap-spark {
+  stroke: var(--winter-gold);
+}
+.winter-trim[data-winter-stage="buildup"] .winter-cap-spark {
+  animation-duration: 5s;
+}
+.winter-trim[data-winter-stage="afterglow"] .winter-cap-spark {
+  animation: none;
+  opacity: 0.45;
+}
+.winter-trim[data-winter-stage="celebration"] .winter-frame svg:first-child,
+.winter-trim[data-winter-stage="celebration"] .winter-cap-spark {
+  stroke: var(--winter-ember);
+}
+.winter-trim:is(
+    [data-winter-stage="new-year-countdown"],
+    [data-winter-stage="new-year"]
+  )
+  .winter-cap-glint,
+.winter-trim[data-winter-stage="new-year"] .winter-frame svg {
+  stroke: var(--winter-gold);
+}
+.winter-trim[data-winter-stage="new-year-countdown"] .winter-cap-spark {
+  animation-duration: 3s;
+}
+.winter-scene {
+  position: absolute;
+  inset: 0;
+  opacity: var(--seasonal-intensity);
+}
+.winter-bullfinch {
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  width: 28px;
+  height: 20px;
+  stroke: var(--winter-line);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.25;
+  animation: winter-hop 4.4s linear both;
+}
+.winter-bullfinch-feet,
+.winter-bullfinch-wing {
+  fill: none;
+}
+.winter-bullfinch-body {
+  fill: var(--winter-bird);
+}
+.winter-bullfinch-breast {
+  fill: var(--winter-breast);
+  stroke: none;
+}
+.winter-bullfinch-eye {
+  fill: var(--winter-glint);
+  stroke: none;
+}
+.winter-landing {
+  position: absolute;
+  bottom: 0;
+  width: 28px;
+  height: 12px;
+  fill: none;
+  stroke: var(--winter-line);
+  stroke-linecap: round;
+}
+.winter-tracks {
+  animation: winter-tracks 2s ease-out var(--winter-delay) both;
+}
+.winter-powder {
+  transform-origin: center bottom;
+  animation: winter-powder 0.62s ease-out var(--winter-delay) both;
+}
+.winter-bullfinch,
+.winter-powder,
+.winter-tracks {
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes winter-hop {
+  0% {
+    transform: translate(2px, -11px) rotate(9deg);
+    opacity: 0;
+  }
+  9%,
+  88% {
+    opacity: 1;
+  }
+  19%,
+  30% {
+    transform: translate(30px, 0);
+  }
+  25% {
+    transform: translate(30px, 0) rotate(7deg);
+  }
+  36% {
+    transform: translate(42px, -9px);
+  }
+  42% {
+    transform: translate(53px, 0);
+  }
+  48% {
+    transform: translate(65px, -8px);
+  }
+  54%,
+  62% {
+    transform: translate(76px, 0);
+  }
+  66%,
+  77% {
+    transform: translate(76px, 0) scaleX(-1);
+  }
+  100% {
+    transform: translate(4px, -12px) scaleX(-1);
+    opacity: 0;
+  }
+}
+@keyframes winter-powder {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  24% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1) translateY(-3px);
+    opacity: 0;
+  }
+}
+@keyframes winter-tracks {
+  0% {
+    opacity: 0;
+  }
+  5% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.winter-clock,
+.winter-firework {
+  position: absolute;
+  top: 0;
+  height: 34px;
+}
+.winter-clock {
+  right: 8px;
+  width: 40px;
+}
+.winter-clock-drop {
+  transform-origin: 20px 0;
+  animation: winter-clock-drop 6.8s both;
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes winter-clock-drop {
+  0% {
+    transform: translateY(-29px) rotate(-9deg);
+    opacity: 0;
+  }
+  9% {
+    transform: translateY(0) rotate(8deg);
+  }
+  12% {
+    transform: translateY(0) rotate(-4deg);
+    opacity: 1;
+  }
+  20%,
+  86% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-29px) rotate(4deg);
+    opacity: 0;
+  }
+}
+.winter-clock-thread,
+.winter-clock-inset {
+  fill: none;
+  stroke: var(--winter-line);
+  stroke-width: 0.7;
+}
+.winter-clock-face {
+  fill: #162c3a;
+  stroke: #d9ae63;
+}
+.winter-clock-bow {
+  fill: none;
+  stroke: var(--winter-ember);
+}
+.winter-clock-marks,
+.winter-clock-hour,
+.winter-clock-minute {
+  fill: none;
+  stroke: var(--winter-glint);
+  stroke-linecap: round;
+}
+.winter-clock-marks {
+  stroke-width: 0.6;
+}
+.winter-clock-pin {
+  fill: #edc779;
+}
+.winter-clock-hour,
+.winter-clock-minute {
+  transform-origin: 20px 19px;
+}
+.winter-clock-hour {
+  --winter-hand-start: -14deg;
+  animation: winter-clock-hand 2.9s linear both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-clock-minute {
+  --winter-hand-start: -48deg;
+  animation: winter-clock-hand 2.9s steps(4, end) both;
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes winter-clock-hand {
+  from {
+    transform: rotate(var(--winter-hand-start));
+  }
+  to {
+    transform: rotate(0);
+  }
+}
+.winter-clock-ring,
+.winter-clock-beat circle {
+  fill: none;
+  stroke: var(--winter-gold);
+  stroke-width: 0.7;
+  transform-origin: 20px 19px;
+}
+.winter-clock-ring {
+  animation: winter-clock-ring 1.05s ease-out 2.9s both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-clock-echo {
+  animation-delay: 3.18s;
+}
+.winter-clock-beat circle {
+  animation: winter-clock-ring 0.7s ease-out var(--winter-delay) both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-clock-beat text {
+  fill: var(--winter-gold);
+  text-anchor: middle;
+  font:
+    700 9px ui-monospace,
+    monospace;
+  animation: winter-clock-digit 0.7s linear var(--winter-delay) both;
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes winter-clock-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  13% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes winter-clock-digit {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+}
+.winter-firework {
+  width: 30px;
+  color: var(--winter-gold);
+}
+.winter-firework[data-winter-color="ice"] {
+  color: var(--winter-flake);
+}
+.winter-firework[data-winter-color="ember"] {
+  color: var(--winter-ember);
+}
+.winter-firework-rays {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linecap: round;
+  transform-origin: 15px 15px;
+  animation: winter-firework 1.4s ease-out var(--winter-delay) both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-confetti {
+  fill: currentColor;
+  transform-origin: 15px 15px;
+  animation: winter-confetti 2.1s linear calc(var(--winter-delay) + 120ms) both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.winter-confetti path + path {
+  fill: var(--winter-ember);
+}
+@keyframes winter-firework {
+  0% {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@keyframes winter-confetti {
+  0% {
+    transform: translateY(-3px) scale(0.3) rotate(-14deg);
+    opacity: 0;
+  }
+  23% {
+    transform: translateY(0) scale(0.8) rotate(8deg);
+    opacity: 0.8;
+  }
+  60% {
+    transform: translate(1px, 6px) scale(1) rotate(-8deg);
+  }
+  100% {
+    transform: translate(-1px, 10px) scale(1) rotate(12deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter-flakes,
+  .winter-cap-spark,
+  .winter-toast > .winter-cap,
+  .winter-toast > svg:last-child,
+  :is([data-seasonal-slot="composer"], [data-seasonal-slot="ledge"])
+    .winter-cap {
+    animation: none;
+  }
+  .winter-scene {
+    display: none;
+  }
+}

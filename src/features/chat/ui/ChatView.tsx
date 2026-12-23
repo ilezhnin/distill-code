@@ -21,6 +21,10 @@ import { ChatSearchBar } from "./ChatSearchBar";
 import { WorkspaceSetupChoice } from "./WorkspaceSetupChoice";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import { ChatAutomationIndicator } from "./ChatAutomationIndicator";
+import {
+  SeasonalAtmosphere,
+  SeasonalOrnament,
+} from "@/shared/seasonal/visuals/runtime";
 import { ChatInput } from "./ChatInput";
 import { BackgroundTasksPanel } from "./BackgroundTasksPanel";
 import { OwnedTaskLauncher } from "./OwnedTaskLauncher";
@@ -1591,11 +1595,14 @@ export function ChatView({
           >
             <div
               ref={conversationDropTargetRef}
+              data-seasonal-chat
               className={cn(
                 "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-card",
                 terminal.visible && !terminal.isFloating && "min-h-[280px]",
               )}
             >
+              <SeasonalAtmosphere chat />
+              <SeasonalOrnament slot="ledge" />
               {isAgentBuilderSession || isSidePanelOpen ? (
                 <button
                   type="button"

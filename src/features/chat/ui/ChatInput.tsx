@@ -30,6 +30,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Popover, PopoverAnchor } from "@/shared/ui/popover";
 import { MentionAutocomplete } from "./MentionAutocomplete";
 import { useMentionHandlers } from "../hooks/useMentionHandlers";
+import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
 import { ChatInputToolbar } from "./ChatInputToolbar";
 import { formatProviderLabel } from "@/shared/ui/icons/ProviderIcons";
 import { TooltipProvider } from "@/shared/ui/tooltip";
@@ -1455,6 +1456,7 @@ export function ChatInput({
               : "mx-auto max-w-[var(--chat-composer-max-width)]",
           )}
         >
+          {!queuedMessageAccessory && <SeasonalOrnament slot="composer" />}
           <Popover open={mentionOpen}>
             {queuedMessageAccessory ? (
               <div

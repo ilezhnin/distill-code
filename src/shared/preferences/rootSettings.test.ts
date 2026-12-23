@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SEASONAL_STORAGE_KEY } from "../seasonal/preferences";
 
 const read = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
@@ -134,6 +135,78 @@ describe("Flock root settings", () => {
     expect(localStorage.getItem("flock:sidebar:layout")).toBe("unchanged");
     await settings.initializeRootSettings();
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("migrates seasonal preferences into root settings and preserves unrelated keys", async () => {
+    const seasonal = { mode: "automatic", intensity: 0.25 };
+    disk = { custom: { retained: true } };
+    localStorage.setItem(SEASONAL_STORAGE_KEY, JSON.stringify(seasonal));
+    localStorage.setItem("flock:sidebar:layout", "unchanged");
+
+    const settings = await import("./rootSettings");
+    await settings.initializeRootSettings();
+
+    expect(update).toHaveBeenCalledExactlyOnceWith("update_flock_settings", {
+      patch: { "seasonal-themes:v1": seasonal },
+      onlyMissing: true,
+    });
+    expect(disk).toEqual({
+      custom: { retained: true },
+      "seasonal-themes:v1": seasonal,
+    });
+    expect(localStorage.getItem(SEASONAL_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("flock:sidebar:layout")).toBe("unchanged");
+  });
+
+  it("prefers existing root seasonal settings over a stale browser copy", async () => {
+    const seasonal = { mode: "off", intensity: 0.75 };
+    disk = { "seasonal-themes:v1": seasonal };
+    localStorage.setItem(SEASONAL_STORAGE_KEY, '{"mode":"automatic"}');
+
+    const settings = await import("./rootSettings");
+    await settings.initializeRootSettings();
+
+    expect(update).not.toHaveBeenCalled();
+    expect(settings.getPreferenceStorage()?.getItem(SEASONAL_STORAGE_KEY)).toBe(
+      JSON.stringify(seasonal),
+    );
+    expect(localStorage.getItem(SEASONAL_STORAGE_KEY)).toBeNull();
+  });
+
+  it("exposes hydrated seasonal settings when it notifies storage listeners", async () => {
+    const seasonal = { mode: "automatic", rareScenes: false };
+    disk = { "seasonal-themes:v1": seasonal };
+    const settings = await import("./rootSettings");
+    const storage = settings.getPreferenceStorage();
+    const onStorage = vi.fn((event: StorageEvent) => ({
+      key: event.key,
+      value: storage?.getItem(SEASONAL_STORAGE_KEY),
+    }));
+    window.addEventListener("storage", onStorage);
+
+    expect(storage?.getItem(SEASONAL_STORAGE_KEY)).toBeNull();
+    await settings.initializeRootSettings();
+
+    expect(read).toHaveBeenCalledWith("settings.json");
+    expect(onStorage).toHaveReturnedWith({
+      key: null,
+      value: JSON.stringify(seasonal),
+    });
+  });
+
+  it("writes seasonal preferences through root settings and keeps unrelated edits", async () => {
+    const settings = await import("./rootSettings");
+    await settings.initializeRootSettings();
+    disk.locale = "es";
+    const seasonal = { mode: "automatic", soundEnabled: true };
+
+    settings
+      .getPreferenceStorage()
+      ?.setItem(SEASONAL_STORAGE_KEY, JSON.stringify(seasonal));
+    await settings.flushRootSettings();
+
+    expect(disk).toEqual({ locale: "es", "seasonal-themes:v1": seasonal });
+    expect(localStorage.getItem(SEASONAL_STORAGE_KEY)).toBeNull();
   });
 
   it("keeps the browser copy when migration fails and retries on the next start attempt", async () => {

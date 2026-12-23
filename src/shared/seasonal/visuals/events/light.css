@@ -1,0 +1,1161 @@
+/* Harvest, flock lantern festival and Lunar New Year. */
+.light-art {
+  --light-strength: calc(0.54 + 0.46 * var(--seasonal-intensity));
+  --light-straw: #a87723;
+  --light-grain: #c8922f;
+  --light-russet: #b04a28;
+  --light-leaf: #5f7f3a;
+  --light-fur: #8d6848;
+  --light-fur-soft: #dcae92;
+  --light-coat: #4f7388;
+  --light-sack: #e3c795;
+  --light-ink: #26333d;
+  --light-ink-edge: #26333d;
+  --light-paper: #f1ddc3;
+  --light-rib: #9a5a34;
+  --light-glow: #f0a04b;
+  --light-core: #ffd27d;
+  --light-flame: #fff3c4;
+  --light-cord: #7b6a78;
+  --light-fold-light: #8fa9d6;
+  --light-fold-mid: #6484bd;
+  --light-fold-dark: #3f5c94;
+  --light-red: #c42f3c;
+  --light-gilt: #b9851e;
+  --light-plum: #d64a62;
+  --light-branch: #6d4a40;
+  --light-cut: #fff4dc;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:is([data-theme="dark"], .dark) .light-art {
+  --light-straw: #cfa656;
+  --light-grain: #ecc873;
+  --light-russet: #e0784c;
+  --light-leaf: #9dbb6a;
+  --light-fur: #c79a72;
+  --light-fur-soft: #f3cdb4;
+  --light-coat: #5f8ba3;
+  --light-sack: #e6cd9f;
+  --light-ink: #0c161e;
+  --light-ink-edge: #93b2c6;
+  --light-paper: #57504f;
+  --light-rib: #c98a58;
+  --light-glow: #ee9a45;
+  --light-core: #ffc866;
+  --light-flame: #fff1bd;
+  --light-cord: #a493a6;
+  --light-fold-light: #dbe6fb;
+  --light-fold-mid: #a6bde6;
+  --light-fold-dark: #6f8cc4;
+  --light-red: #e24d4f;
+  --light-gilt: #f0c462;
+  --light-plum: #f58295;
+  --light-branch: #b08a78;
+  --light-cut: #fff4dc;
+}
+
+/* Slots */
+.light-air {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  opacity: var(--seasonal-intensity);
+}
+.light-air svg {
+  display: block;
+}
+.light-trim {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  opacity: var(--light-strength);
+}
+.light-piece {
+  position: absolute;
+  bottom: 0;
+  height: 7px;
+}
+.light-run {
+  display: flex;
+}
+.light-run > svg {
+  flex: none;
+  height: 7px;
+}
+.light-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: var(--light-strength);
+}
+.light-frame > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.light-scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: var(--light-strength);
+}
+/* Travelling groups cross the whole anchor and dissolve at its edges. */
+.light-procession {
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 9%,
+    #000 86%,
+    transparent
+  );
+}
+
+/* Shared paint */
+.light-straw-line,
+.light-gilt-line,
+.light-red-line,
+.light-cord,
+.light-rib,
+.light-ripple,
+.light-branch,
+.light-stitch,
+.light-mouse-tail,
+.light-pearl-swirl {
+  fill: none;
+  stroke-width: 0.8;
+}
+.light-straw-line {
+  stroke: var(--light-straw);
+}
+.light-gilt-line {
+  stroke: var(--light-gilt);
+}
+.light-red-line {
+  stroke: var(--light-red);
+}
+.light-cord {
+  stroke: var(--light-cord);
+}
+.light-rib {
+  stroke: var(--light-rib);
+  stroke-width: 0.7;
+}
+.light-grain {
+  fill: var(--light-grain);
+}
+.light-russet {
+  fill: none;
+  stroke: var(--light-russet);
+  stroke-width: 1.2;
+}
+.light-leaf {
+  fill: var(--light-leaf);
+}
+.light-red {
+  fill: var(--light-red);
+}
+.light-gilt {
+  fill: var(--light-gilt);
+}
+.light-plum {
+  fill: var(--light-plum);
+}
+.light-cut {
+  fill: var(--light-cut);
+}
+.light-ink-dot {
+  fill: #17212a;
+}
+
+/* Atmosphere */
+.light-fall,
+.light-rise {
+  position: absolute;
+  top: 0;
+  animation: light-fall var(--light-duration) linear var(--light-delay) infinite;
+}
+@keyframes light-fall {
+  0% {
+    transform: translate(0, -24px);
+  }
+  25% {
+    transform: translate(var(--light-sway), 25cqh);
+  }
+  50% {
+    transform: translate(calc(var(--light-sway) * -0.3), 50cqh);
+  }
+  75% {
+    transform: translate(calc(var(--light-sway) * 0.8), 75cqh);
+  }
+  100% {
+    transform: translate(0, calc(100cqh + 24px));
+  }
+}
+.light-rise {
+  animation-name: light-rise;
+}
+@keyframes light-rise {
+  0% {
+    transform: translate(0, calc(100cqh + 30px));
+  }
+  30% {
+    transform: translate(var(--light-sway), 70cqh);
+  }
+  65% {
+    transform: translate(calc(var(--light-sway) * -0.4), 35cqh);
+  }
+  100% {
+    transform: translate(var(--light-sway), -40px);
+  }
+}
+.light-field {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 90px;
+  fill: none;
+  stroke: var(--light-straw);
+  opacity: 0.2;
+}
+.light-field path,
+.light-water path {
+  vector-effect: non-scaling-stroke;
+}
+.light-geese {
+  position: absolute;
+  top: 13%;
+  left: 0;
+  width: 74px;
+  fill: var(--light-straw);
+  opacity: 0.34;
+  animation: light-cross 96s linear -38s infinite;
+}
+@keyframes light-cross {
+  from {
+    transform: translate(-150px, 26px);
+  }
+  to {
+    transform: translate(calc(100cqw + 150px), -18px);
+  }
+}
+.light-chaff {
+  fill: none;
+  stroke: var(--light-straw);
+  animation: light-tumble 11s linear infinite;
+}
+.light-samara {
+  fill: var(--light-russet);
+  transform-origin: 20% 70%;
+  animation: light-samara 3.4s linear infinite;
+}
+.light-samara-wing {
+  fill: var(--light-grain);
+}
+.light-samara-vein {
+  fill: none;
+  stroke: var(--light-russet);
+  stroke-width: 0.6;
+}
+@keyframes light-tumble {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* The seed stays under its wing while the key turns edge-on and back. */
+@keyframes light-samara {
+  0%,
+  100% {
+    transform: rotate(-24deg) scaleX(1);
+  }
+  25% {
+    transform: rotate(-8deg) scaleX(0.15);
+  }
+  50% {
+    transform: rotate(16deg) scaleX(-1);
+  }
+  75% {
+    transform: rotate(-6deg) scaleX(-0.15);
+  }
+}
+.light-water {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 70px;
+  fill: none;
+  stroke: var(--light-glow);
+  opacity: 0.24;
+  animation: light-shimmer 9s ease-in-out infinite alternate;
+}
+@keyframes light-shimmer {
+  from {
+    opacity: 0.1;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 0.26;
+    transform: translateX(10px);
+  }
+}
+.light-halo {
+  position: absolute;
+  inset: -90%;
+  background: radial-gradient(closest-side, var(--light-glow), transparent);
+  opacity: 0.32;
+}
+.light-swing {
+  animation: light-swing 2.8s ease-in-out var(--light-delay, 0s) infinite
+    alternate;
+}
+svg.light-swing {
+  position: relative;
+  transform-origin: 50% 0;
+  animation-duration: 6s;
+}
+@keyframes light-swing {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+.light-cloud {
+  position: absolute;
+  left: 0;
+  fill: none;
+  stroke: var(--light-gilt);
+  stroke-width: 1.1;
+  opacity: 0.26;
+  animation: light-cloud var(--light-duration) linear var(--light-delay)
+    infinite;
+}
+@keyframes light-cloud {
+  from {
+    transform: translateX(-150px);
+  }
+  to {
+    transform: translateX(calc(100cqw + 20px));
+  }
+}
+.light-scrap {
+  animation: light-scrap 7s linear infinite;
+}
+@keyframes light-scrap {
+  50% {
+    transform: rotate(180deg) scaleY(0.3);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+/* Lanterns */
+.light-paper {
+  fill: var(--light-paper);
+}
+.light-glow {
+  fill: var(--light-glow);
+}
+.light-core {
+  fill: var(--light-core);
+  opacity: 0.75;
+}
+.light-flame {
+  fill: var(--light-flame);
+}
+.light-pip {
+  fill: var(--light-core);
+}
+.light-breathe {
+  animation: light-breathe 5s ease-in-out var(--light-delay, 0s) infinite
+    alternate;
+}
+@keyframes light-breathe {
+  from {
+    opacity: 0.62;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.light-fold-light {
+  fill: var(--light-fold-light);
+}
+.light-fold-mid {
+  fill: var(--light-fold-mid);
+}
+.light-fold-dark {
+  fill: var(--light-fold-dark);
+}
+.light-ripple {
+  stroke: var(--light-glow);
+  opacity: 0.7;
+}
+.light-wire {
+  position: absolute;
+  inset: auto 0 0.5px;
+  height: 1px;
+  background: var(--light-cord);
+}
+
+/* Repeating trims */
+.light-stubble,
+.light-plait,
+.light-fret {
+  position: absolute;
+  inset: 0;
+  background: var(--light-straw);
+}
+.light-stubble {
+  opacity: 0.62;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 6.5H46M4 6.5 3.4 3M9 6.5 10 4M17 6.5V2.4M21 6.5 20 4.4M29 6.5 30 3.2M36 6.5 35.4 4.6M42 6.5 42.6 3.4' stroke-width='.9'/%3E%3C/svg%3E")
+    repeat-x;
+}
+.light-plait {
+  right: 48px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-1 5.6C2 5.6 4 1.4 7 1.4M5 5.6C8 5.6 10 1.4 13 1.4M1 1.6 3.4 3M7 1.6 9.4 3M3 5.6 5 4.6M9 5.6 11 4.6' stroke-width='1.1'/%3E%3C/svg%3E")
+    repeat-x;
+}
+.light-lunar-trim {
+  background:
+    linear-gradient(var(--light-gilt), var(--light-gilt)) bottom / 100% 0.8px
+    no-repeat;
+}
+.light-fret {
+  right: auto;
+  width: round(down, min(120px, 22%), 20px);
+  background: var(--light-gilt);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 6.3H16V1H5V4.4H12.5V2.8H8M16 6.3H20' stroke-width='.9'/%3E%3C/svg%3E")
+    repeat-x;
+}
+.light-fret-end {
+  right: 0;
+  left: auto;
+  transform: scaleX(-1);
+}
+.light-apple {
+  fill: var(--light-russet);
+}
+
+/* Avatar edges stay outside the face. */
+[data-seasonal-slot="avatar"]:has(.light-frame) {
+  border-radius: inherit;
+}
+.light-harvest-frame {
+  box-shadow: inset 0 0 0 1px var(--light-straw);
+}
+.light-lantern-frame {
+  box-shadow:
+    inset 0 0 0 1px var(--light-rib),
+    inset 0 -3px 5px -3px var(--light-glow);
+}
+.light-lunar-frame {
+  box-shadow: inset 0 0 0 1px var(--light-red);
+}
+.light-branch {
+  stroke: var(--light-branch);
+  stroke-width: 1.3;
+}
+
+/* Mouse on the ear */
+.light-stalk {
+  animation: light-sprout 8.2s ease-in-out both;
+}
+@keyframes light-sprout {
+  0%,
+  100% {
+    transform: scaleY(0);
+  }
+  9%,
+  93% {
+    transform: scaleY(1);
+  }
+}
+.light-bend-low,
+.light-bend-high {
+  --light-bend: 18deg;
+  animation: light-bend 8.2s ease-in-out both;
+}
+.light-bend-high {
+  --light-bend: 50deg;
+}
+@keyframes light-bend {
+  0%,
+  32% {
+    transform: rotate(0);
+  }
+  44%,
+  54% {
+    transform: rotate(var(--light-bend));
+  }
+  49% {
+    transform: rotate(calc(var(--light-bend) * 0.93));
+  }
+  61% {
+    transform: rotate(calc(var(--light-bend) * -0.3));
+  }
+  67% {
+    transform: rotate(calc(var(--light-bend) * 0.14));
+  }
+  74%,
+  100% {
+    transform: rotate(0);
+  }
+}
+.light-mouse {
+  animation: light-mouse 8.2s ease-in-out both;
+}
+@keyframes light-mouse {
+  0%,
+  5% {
+    transform: translate(-20px, 34px);
+    animation-timing-function: ease-out;
+  }
+  17% {
+    transform: translate(65px, 34px);
+  }
+  20% {
+    transform: translate(73px, 29px) rotate(-70deg);
+  }
+  32% {
+    transform: translate(74px, 16px) rotate(-90deg);
+  }
+  44%,
+  54% {
+    transform: translate(86px, 22.6px) rotate(-22deg);
+  }
+  49% {
+    transform: translate(85.4px, 22px) rotate(-26deg);
+  }
+  60%,
+  70% {
+    transform: translate(94px, 34px);
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  92%,
+  100% {
+    transform: translate(236px, 34px);
+    opacity: 0;
+  }
+}
+.light-scurry {
+  animation: light-scurry 0.16s ease-in-out infinite alternate;
+}
+@keyframes light-scurry {
+  to {
+    transform: translateY(-0.7px);
+  }
+}
+.light-dropped-grain {
+  animation: light-drop 8.2s ease-in both;
+}
+@keyframes light-drop {
+  0%,
+  46% {
+    transform: translate(97px, 20px);
+    opacity: 0;
+  }
+  47% {
+    opacity: 1;
+  }
+  53% {
+    transform: translate(103px, 32.6px);
+  }
+  55% {
+    transform: translate(105px, 30px);
+  }
+  57%,
+  67% {
+    transform: translate(106px, 32.6px);
+    opacity: 1;
+  }
+  67.1%,
+  100% {
+    transform: translate(106px, 32.6px);
+    opacity: 0;
+  }
+}
+.light-carried-grain {
+  animation: light-carry 8.2s step-end both;
+}
+@keyframes light-carry {
+  0% {
+    opacity: 0;
+  }
+  67%,
+  100% {
+    opacity: 1;
+  }
+}
+.light-mouse-fur {
+  fill: var(--light-fur);
+}
+.light-mouse-ear {
+  fill: var(--light-fur-soft);
+}
+.light-mouse-tail {
+  stroke: var(--light-fur-soft);
+  stroke-width: 1;
+}
+
+/* Scarecrow and crow */
+.light-scarecrow-scene {
+  animation: light-curtain 7.8s ease-in-out both;
+}
+@keyframes light-curtain {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  6%,
+  93% {
+    opacity: var(--light-strength);
+  }
+}
+.light-post {
+  fill: none;
+  stroke: var(--light-branch);
+  stroke-width: 2;
+}
+.light-coat {
+  fill: var(--light-coat);
+}
+.light-patch {
+  fill: var(--light-russet);
+  stroke: var(--light-ink);
+  stroke-width: 0.5;
+}
+.light-sack {
+  fill: var(--light-sack);
+}
+.light-stitch {
+  stroke: #4b3526;
+}
+.light-hat {
+  fill: var(--light-russet);
+}
+.light-scarecrow {
+  transform-origin: 110px 34px;
+  animation: light-shrug 7.8s ease-in-out both;
+}
+@keyframes light-shrug {
+  0%,
+  20%,
+  32%,
+  56%,
+  84%,
+  100% {
+    transform: rotate(0);
+  }
+  24% {
+    transform: rotate(-4deg);
+  }
+  63% {
+    transform: rotate(6deg);
+  }
+  70% {
+    transform: rotate(-4deg);
+  }
+  77% {
+    transform: rotate(2deg);
+  }
+}
+.light-tuft {
+  transform-origin: 110px 13px;
+  animation: light-tuft 7.8s ease-out both;
+}
+@keyframes light-tuft {
+  0%,
+  52% {
+    transform: scaleY(0);
+  }
+  57% {
+    transform: scaleY(1.35);
+  }
+  62%,
+  100% {
+    transform: scaleY(1);
+  }
+}
+.light-hat-flight {
+  animation: light-hat 7.8s ease-in-out both;
+}
+@keyframes light-hat {
+  0%,
+  50% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(4px, -1.5px);
+    animation-timing-function: ease-in;
+  }
+  72% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    transform: translate(150px, -0.5px);
+    opacity: 0;
+  }
+}
+.light-crow {
+  animation: light-crow 7.8s ease-in-out both;
+}
+@keyframes light-crow {
+  0%,
+  7% {
+    transform: translate(-16px, 14px);
+    animation-timing-function: ease-out;
+  }
+  22%,
+  37% {
+    transform: translate(101px, 23.4px);
+  }
+  40% {
+    transform: translate(104px, 12px);
+  }
+  43%,
+  50% {
+    transform: translate(110px, 13px);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(114px, 11.5px);
+    animation-timing-function: ease-in;
+  }
+  72% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    transform: translate(260px, 12.5px);
+    opacity: 0;
+  }
+}
+.light-crow {
+  fill: var(--light-ink);
+  stroke: var(--light-ink-edge);
+  stroke-width: 0.6;
+}
+.light-crow-eye {
+  fill: var(--light-core);
+  stroke: none;
+}
+.light-crow-body {
+  animation: light-peer 7.8s ease-in-out both;
+}
+@keyframes light-peer {
+  0%,
+  25%,
+  35%,
+  45%,
+  100% {
+    transform: rotate(0);
+  }
+  27%,
+  30% {
+    transform: rotate(-12deg);
+  }
+  32% {
+    transform: rotate(14deg);
+  }
+  47% {
+    transform: rotate(16deg);
+  }
+}
+.light-crow-open,
+.light-crow-folded {
+  animation: light-crow-open 7.8s step-end both;
+}
+.light-crow-folded {
+  animation-name: light-crow-folded;
+}
+@keyframes light-crow-open {
+  0%,
+  37%,
+  50% {
+    opacity: 1;
+  }
+  22%,
+  43% {
+    opacity: 0;
+  }
+}
+@keyframes light-crow-folded {
+  0%,
+  37%,
+  50% {
+    opacity: 0;
+  }
+  22%,
+  43% {
+    opacity: 1;
+  }
+}
+.light-flap {
+  animation: light-flap 0.34s ease-in-out infinite alternate;
+}
+.light-far-flap {
+  animation-delay: -0.06s;
+}
+@keyframes light-flap {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(-0.55);
+  }
+}
+
+/* Kindling: each lantern follows the firefly's visit by its turn. */
+.light-kindle {
+  opacity: 0;
+  animation: light-kindle 1s ease-out calc(1.7s + var(--light-turn) * 1.41s)
+    forwards;
+}
+@keyframes light-kindle {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.75;
+  }
+  45% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.light-release {
+  animation:
+    light-arrive 0.8s ease-out both,
+    light-release 2.8s ease-in calc(5.6s + var(--light-turn) * 0.45s) forwards;
+}
+@keyframes light-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes light-release {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  35% {
+    transform: translate(-1px, -5px) rotate(-4deg);
+  }
+  50% {
+    opacity: 1;
+  }
+  70% {
+    transform: translate(4px, -20px) rotate(4deg);
+  }
+  84%,
+  100% {
+    opacity: 0;
+    transform: translate(9px, -40px) rotate(-2deg);
+  }
+}
+.light-pool {
+  fill: var(--light-glow);
+  opacity: 0;
+  animation: light-pool 5.6s ease-in-out calc(1.8s + var(--light-turn) * 0.9s)
+    both;
+}
+@keyframes light-pool {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scaleX(0.4);
+  }
+  20%,
+  70% {
+    opacity: 0.45;
+    transform: scaleX(1);
+  }
+}
+.light-firefly {
+  animation: light-firefly 9.4s ease-in-out both;
+}
+@keyframes light-firefly {
+  0% {
+    transform: translate(-12px, 8px);
+    opacity: 1;
+  }
+  9% {
+    transform: translate(16px, 18px);
+  }
+  17%,
+  20% {
+    transform: translate(38px, 29px);
+  }
+  26% {
+    transform: translate(63px, 8px);
+  }
+  32%,
+  35% {
+    transform: translate(88px, 29px);
+  }
+  41% {
+    transform: translate(113px, 8px);
+  }
+  47%,
+  50% {
+    transform: translate(138px, 29px);
+  }
+  60% {
+    transform: translate(168px, 9px);
+    opacity: 1;
+  }
+  74%,
+  100% {
+    transform: translate(236px, 15px);
+    opacity: 0;
+  }
+}
+.light-firefly-halo {
+  fill: var(--light-core);
+  opacity: 0.16;
+}
+.light-firefly-wings {
+  fill: var(--light-fold-mid);
+  opacity: 0.8;
+  animation: light-flap 0.12s linear infinite alternate;
+}
+.light-ink-shape {
+  fill: var(--light-ink-edge);
+}
+
+/* Relay */
+.light-relay {
+  animation: light-relay 9s linear both;
+}
+@keyframes light-relay {
+  from {
+    transform: translateX(-112px);
+  }
+  to {
+    transform: translateX(400px);
+  }
+}
+.light-straggler {
+  animation: light-straggler 9s linear both;
+}
+/* The smallest bird loses ground, then hurries back to the others. */
+@keyframes light-straggler {
+  0% {
+    transform: translate(-150px, 17px);
+  }
+  40% {
+    transform: translate(36px, 20px);
+    animation-timing-function: ease-in;
+  }
+  78% {
+    transform: translate(262px, 13px);
+  }
+  100% {
+    transform: translate(376px, 14px);
+  }
+}
+.light-bob {
+  animation: light-bob 1.36s ease-in-out infinite alternate;
+}
+.light-bob-late {
+  animation-delay: -0.7s;
+}
+@keyframes light-bob {
+  from {
+    transform: translateY(-0.8px);
+  }
+  to {
+    transform: translateY(0.8px);
+  }
+}
+
+/* Dragon: every coil repeats the head's path a beat later. */
+.light-dragon {
+  animation: light-dragon 8.8s linear both;
+}
+@keyframes light-dragon {
+  from {
+    transform: translateX(-46px);
+  }
+  to {
+    transform: translateX(470px);
+  }
+}
+.light-coil {
+  animation: light-coil 0.82s ease-in-out var(--light-delay) infinite alternate;
+}
+@keyframes light-coil {
+  from {
+    transform: translateY(-4.5px);
+  }
+  to {
+    transform: translateY(4.5px);
+  }
+}
+.light-pearl {
+  animation: light-pearl 2.2s ease-in-out infinite alternate;
+}
+@keyframes light-pearl {
+  from {
+    transform: translate(-3px, 6px);
+  }
+  50% {
+    transform: translate(5px, 0);
+  }
+  to {
+    transform: translate(-1px, -5px);
+  }
+}
+.light-pearl-swirl {
+  stroke: var(--light-red);
+}
+
+/* Firecrackers into plum blossom */
+.light-plum-scene {
+  animation: light-curtain 9.2s ease-in-out both;
+}
+.light-grow {
+  stroke-dasharray: 1 1.2;
+  stroke-dashoffset: 1.1;
+  animation: light-draw 1.9s ease-out 0.4s forwards;
+}
+.light-twig {
+  stroke-width: 1;
+  animation-duration: 1.1s;
+  animation-delay: 1.7s;
+}
+@keyframes light-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.light-fuse {
+  stroke-dasharray: 1 1.2;
+  animation: light-burn 5.25s linear 0.77s both;
+}
+@keyframes light-burn {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 1.05;
+  }
+}
+.light-fuse-spark {
+  fill: var(--light-core);
+  stroke: var(--light-gilt);
+  stroke-width: 0.8;
+  stroke-dasharray: 0.4 1.6;
+  animation: light-fuse-spark 5.25s linear 0.77s both;
+}
+@keyframes light-fuse-spark {
+  from {
+    transform: translateY(33px);
+  }
+  96% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(1.5px);
+    opacity: 0;
+  }
+}
+.light-cracker {
+  animation: light-spent 0.3s ease-out calc(2.1s + var(--light-turn) * 1s)
+    forwards;
+}
+@keyframes light-spent {
+  40% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+.light-burst {
+  opacity: 0;
+  animation: light-burst 0.7s ease-out calc(2.15s + var(--light-turn) * 1s);
+}
+@keyframes light-burst {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+.light-flying-scrap {
+  opacity: 0;
+  animation: light-flying-scrap 1.1s linear calc(2.2s + var(--light-turn) * 1s);
+}
+@keyframes light-flying-scrap {
+  0% {
+    opacity: 1;
+    transform: translate(var(--light-from-x), var(--light-from-y));
+    animation-timing-function: ease-out;
+  }
+  50% {
+    transform: translate(
+        calc(var(--light-from-x) * 0.45),
+        calc(var(--light-from-y) * 0.45 - 4px)
+      )
+      rotate(240deg);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(420deg);
+  }
+}
+.light-open {
+  transform: scale(0);
+  animation: light-open 0.8s ease-out calc(3.25s + var(--light-turn) * 1s)
+    forwards;
+}
+@keyframes light-open {
+  0% {
+    transform: scale(0) rotate(-70deg);
+  }
+  65% {
+    transform: scale(1.15) rotate(6deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Keep play state after animation shorthands. */
+.light-art,
+.light-art [class] {
+  animation-play-state: var(--seasonal-play-state, running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .light-art,
+  .light-art [class] {
+    animation: none;
+  }
+  .light-geese {
+    transform: translate(12cqw, 0);
+  }
+  .light-scene {
+    display: none;
+  }
+}

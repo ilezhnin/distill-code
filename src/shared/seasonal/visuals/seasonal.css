@@ -1,0 +1,120 @@
+.seasonal-atmosphere,
+.seasonal-ornament,
+.seasonal-scene-anchor {
+  pointer-events: none;
+  user-select: none;
+}
+.seasonal-atmosphere,
+.seasonal-scene-anchor {
+  position: absolute;
+}
+.seasonal-ornament {
+  position: relative;
+  display: block;
+  /* Clip transformed artwork, shadows and descendants to the allocated space. */
+  contain: paint;
+}
+.seasonal-atmosphere {
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+}
+.app-zoom-scope:has(> .seasonal-atmosphere) {
+  isolation: isolate;
+}
+.app-zoom-scope > .seasonal-atmosphere {
+  z-index: -1;
+}
+/* Both transcript implementations paint the same card color over the chat
+   background. Expose the atmosphere while keeping scroll content above it. */
+[data-seasonal-chat]:has(> [data-seasonal-chat-atmosphere])
+  > div
+  > :is(
+    [data-testid="message-timeline-surface"],
+    [data-testid="message-timeline-scroll"].bg-card
+  ) {
+  background-color: transparent;
+}
+/* The ledges are in flow, outside both transcript viewports and the editor.
+   Theme artwork cannot extend these bounds. */
+.seasonal-ornament[data-seasonal-slot="ledge"],
+.seasonal-ornament[data-seasonal-slot="composer"] {
+  flex: none;
+  height: 7px;
+  margin-inline: 10px;
+}
+[data-seasonal-chat] {
+  container: seasonal-chat / size;
+}
+[data-seasonal-chat] > .seasonal-ornament[data-seasonal-slot="ledge"] {
+  width: min(38%, 260px);
+}
+.seasonal-composer-ledge {
+  display: block;
+  container: seasonal-composer / inline-size;
+}
+.seasonal-surface-art {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  contain: paint;
+}
+[data-seasonal-slot="composer"] > .seasonal-surface-art {
+  position: absolute;
+  inset: auto 0 0;
+  height: 7px;
+}
+.seasonal-ornament[data-seasonal-slot="avatar"] {
+  position: absolute;
+  inset: 0;
+}
+[data-role="assistant-persona-avatar"]:has(> [data-seasonal-slot="avatar"]) {
+  position: relative;
+}
+.seasonal-ornament[data-seasonal-slot="toast"] {
+  display: none;
+}
+/* Sonner's styled toast reserves 16px of interior padding above its content. */
+[data-sonner-toast][data-styled="true"]
+  .seasonal-ornament[data-seasonal-slot="toast"] {
+  position: absolute;
+  inset: 1px 13px auto;
+  height: 7px;
+}
+[data-sonner-toast][data-styled="true"]:not(:focus-visible)
+  .seasonal-ornament[data-seasonal-slot="toast"] {
+  display: block;
+}
+.seasonal-scene-anchor {
+  display: none;
+  inset: 0 auto 0 0;
+  width: min(100%, 360px);
+  contain: paint;
+}
+[data-seasonal-slot="composer"]:not(:has(> .seasonal-surface-art)) {
+  height: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container seasonal-composer (width >= 116px) {
+    .seasonal-composer-ledge
+      > [data-seasonal-slot="composer"]:has(> .seasonal-scene-anchor) {
+      height: 34px;
+    }
+    .seasonal-scene-anchor {
+      display: block;
+    }
+  }
+}
+@container seasonal-chat (height < 360px) {
+  .seasonal-composer-ledge
+    > [data-seasonal-slot="composer"]:has(> .seasonal-scene-anchor) {
+    height: 7px;
+  }
+  .seasonal-composer-ledge
+    > [data-seasonal-slot="composer"]:not(:has(> .seasonal-surface-art)) {
+    height: 0;
+  }
+  .seasonal-scene-anchor {
+    display: none;
+  }
+}

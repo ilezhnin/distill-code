@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import {
   isSessionActivelyViewed,
   useChatStore,
@@ -10,8 +10,10 @@ import { isDefaultChatTitle } from "@/features/chat/lib/sessionTitle";
 import { showCompletionNotificationToast } from "@/shared/notifications/CompletionNotificationToast";
 import {
   getNotificationSoundResource,
-  playNotificationSound,
+  type NotificationSoundId,
 } from "@/shared/notifications/notificationSounds";
+import { useSeasonalThemes } from "@/shared/seasonal";
+import { playSeasonalCompletionSound } from "@/shared/seasonal/audio";
 import { ASSISTIVE_UX_RULES } from "@/shared/assistive-ux/registry";
 import { i18n } from "@/shared/i18n";
 import {
@@ -166,6 +168,10 @@ export function useCompletionNotifications(
   onNavigateToSession: (sessionId: string) => void,
 ): void {
   const windowFocusedRef = useRef(true);
+  const seasonal = useSeasonalThemes();
+  const playInAppSound = useEffectEvent((sound: NotificationSoundId) => {
+    void playSeasonalCompletionSound(sound, seasonal);
+  });
   // Keep a stable ref so the Zustand subscriber never has a stale callback.
   const navigateRef = useRef(onNavigateToSession);
   useEffect(() => {
@@ -196,7 +202,7 @@ export function useCompletionNotifications(
 
   // Subscribe to runtime-state changes only. Streaming text writes update the
   // message array, so they should not make notification handling scan sessions.
-  // Refs are stable so the dep array is [].
+  // Keep pending sessions across preference and calendar updates.
   useEffect(() => {
     const pendingSessions = new Set<string>();
     return useChatStore.subscribe(
@@ -265,7 +271,7 @@ export function useCompletionNotifications(
               });
             } else {
               if (!prefs.inApp) continue;
-              playNotificationSound(prefs.inAppSound);
+              playInAppSound(prefs.inAppSound);
               const shouldShowChangeSound = shouldShowAssistiveMoment(
                 ASSISTIVE_UX_RULES.notificationsChangeSound.id,
               );

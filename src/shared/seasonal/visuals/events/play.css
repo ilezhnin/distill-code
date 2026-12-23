@@ -1,0 +1,2123 @@
+/* Shared layers. Every animated element carries one class, so the play-state
+   rule at the end of this file wins over the animation shorthands. */
+.play-art {
+  display: block;
+  position: relative;
+  pointer-events: none;
+}
+
+.play-art svg {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.play-atmosphere,
+.play-frame,
+.play-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.play-atmosphere {
+  opacity: var(--seasonal-intensity, 0.5);
+}
+
+.play-trim,
+.play-frame {
+  opacity: calc(0.35 + 0.65 * var(--seasonal-intensity, 0.5));
+}
+
+.play-scene {
+  opacity: calc(0.54 + 0.46 * var(--seasonal-intensity, 0.5));
+}
+
+.play-atmosphere > svg {
+  position: absolute;
+  height: auto;
+  overflow: visible;
+}
+
+.play-trim {
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+}
+
+.play-trim > svg {
+  display: block;
+  height: 7px;
+}
+
+.play-trim > .play-long {
+  width: 960px;
+  max-width: none;
+}
+
+.play-frame {
+  border-radius: inherit;
+}
+
+.play-frame > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* A track is as wide as the ledge, so percentage travel fits every composer. */
+.play-track {
+  position: absolute;
+  inset: 0;
+}
+
+.play-scene svg {
+  max-width: none;
+}
+
+.play-line {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 0.8;
+}
+
+/* April Fools */
+.play-fools {
+  --play-ink: #56627c;
+  --play-coral: #c44a6c;
+  --play-teal: #1f7f86;
+  --play-mustard: #a8740f;
+  --play-paper: #fff3d2;
+  --play-dark: #2c3244;
+}
+
+:is([data-theme="dark"], .dark) .play-fools {
+  --play-ink: #b9c8dd;
+  --play-coral: #f78ea6;
+  --play-teal: #74d0cc;
+  --play-mustard: #f0c765;
+  --play-paper: #fbefcf;
+}
+
+.play-fools [data-tone="coral"] {
+  --play-tone: var(--play-coral);
+}
+
+.play-fools [data-tone="teal"] {
+  --play-tone: var(--play-teal);
+}
+
+.play-fools [data-tone="mustard"] {
+  --play-tone: var(--play-mustard);
+}
+
+.play-fools [data-tone="ink"] {
+  --play-tone: var(--play-ink);
+}
+
+.fools-scrap {
+  fill: none;
+  stroke: var(--play-tone);
+  stroke-width: 1.7;
+  opacity: 0.9;
+  animation: fools-fall-up 31s linear infinite;
+}
+
+.fools-scrap[data-far] {
+  opacity: 0.55;
+}
+
+.fools-shoal {
+  opacity: 0.55;
+  animation: fools-shoal 67s ease-in-out infinite;
+}
+
+.fools-fish-body {
+  fill: var(--play-paper);
+  stroke: var(--play-coral);
+  stroke-width: 1.1;
+}
+
+.fools-fish-eye {
+  fill: var(--play-dark);
+}
+
+.fools-shoal .fools-fish-body {
+  fill: none;
+  stroke: var(--play-ink);
+}
+
+.fools-shoal .fools-fish-eye {
+  fill: var(--play-ink);
+}
+
+.fools-flag {
+  fill: var(--play-tone);
+}
+
+.fools-flag-loose {
+  transform-box: fill-box;
+  transform-origin: 0 0;
+  transform: rotate(38deg);
+  animation: fools-dangle 1.7s ease-in-out 4 alternate;
+}
+
+.fools-coil {
+  fill: none;
+  stroke: var(--play-teal);
+  stroke-width: 1.1;
+}
+
+.fools-pompom {
+  fill: var(--play-coral);
+}
+
+.fools-mat,
+.fools-stitch {
+  fill: none;
+  stroke: var(--play-teal);
+  stroke-width: 1.2;
+}
+
+.fools-stitch {
+  stroke: var(--play-coral);
+  stroke-dasharray: 3.4 2.6;
+  stroke-width: 1.5;
+}
+
+.fools-askew {
+  transform: rotate(-4deg);
+  transform-origin: 18px 18px;
+}
+
+.fools-tape {
+  fill: var(--play-mustard);
+  opacity: 0.86;
+}
+
+.fools-mouthpiece {
+  fill: var(--play-ink);
+}
+
+.fools-tube {
+  fill: var(--play-coral);
+}
+
+.fools-tube-stripe {
+  fill: var(--play-paper);
+}
+
+.fools-blower-tube {
+  transform-origin: 8px 4px;
+  animation: fools-unfurl 1.8s 0.35s ease-out both;
+}
+
+.fools-blower-curl,
+.fools-toot {
+  fill: none;
+  stroke: var(--play-coral);
+  stroke-width: 1.3;
+}
+
+.fools-blower-curl {
+  animation: fools-uncurl 1.8s 0.35s ease-out both;
+}
+
+.fools-toot {
+  stroke: var(--play-mustard);
+  stroke-width: 0.9;
+  animation: fools-toot 1.8s 0.35s ease-out both;
+}
+
+.fools-can {
+  position: absolute;
+  bottom: 2px;
+  left: 6px;
+  width: 24px;
+  height: 34px;
+  animation: fools-can-stay var(--play-duration) linear both;
+}
+
+.fools-can-body {
+  transform-origin: 11.5px 30px;
+  animation: fools-can-rattle var(--play-duration) linear both;
+}
+
+.fools-tin {
+  fill: var(--play-ink);
+}
+
+.fools-can-label {
+  fill: var(--play-mustard);
+}
+
+.fools-can-nuts {
+  fill: none;
+  stroke: var(--play-dark);
+  stroke-width: 1.1;
+}
+
+.fools-can-mouth {
+  fill: var(--play-dark);
+}
+
+.fools-can-lid {
+  fill: var(--play-coral);
+  transform-origin: 19px 13px;
+  animation: fools-lid var(--play-duration) ease-out both;
+}
+
+.fools-can-burst {
+  fill: none;
+  stroke: var(--play-mustard);
+  stroke-width: 1.2;
+  transform-origin: 11px 12px;
+  animation: fools-burst var(--play-duration) ease-out both;
+}
+
+.fools-leap-x {
+  animation: fools-leap-x var(--play-duration) linear both;
+}
+
+.fools-leap-y {
+  animation: fools-leap-y var(--play-duration) linear both;
+}
+
+.fools-snake {
+  position: absolute;
+  bottom: 2px;
+  left: 8px;
+  width: 46px;
+  height: 18px;
+  transform-origin: 40% 90%;
+  animation: fools-boing var(--play-duration) linear both;
+}
+
+.fools-snake-body,
+.fools-snake-bands {
+  fill: none;
+  stroke: var(--play-teal);
+  stroke-width: 3.4;
+}
+
+.fools-snake-bands {
+  stroke: var(--play-paper);
+  stroke-width: 2;
+  stroke-linecap: butt;
+  stroke-dasharray: 1.8 4.4;
+}
+
+.fools-snake-head {
+  fill: var(--play-teal);
+}
+
+.fools-snake-tongue {
+  fill: none;
+  stroke: var(--play-coral);
+  stroke-width: 1;
+}
+
+.fools-snail-path {
+  animation: fools-snail-path var(--play-duration) linear both;
+}
+
+.fools-snail {
+  position: absolute;
+  bottom: 1px;
+  left: 2px;
+  width: 46px;
+  height: 34px;
+  overflow: visible;
+}
+
+.fools-snail-body {
+  transform-origin: 4px 31px;
+  animation: fools-inch 0.7s ease-in-out infinite alternate;
+}
+
+.fools-snail-foot {
+  fill: var(--play-paper);
+  stroke: var(--play-ink);
+  stroke-width: 0.9;
+}
+
+.fools-snail-stalk {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 1.2;
+}
+
+.fools-snail .fools-snail-stalks .fools-fish-eye {
+  fill: var(--play-ink);
+}
+
+.fools-snail-stalks {
+  transform-origin: 38.5px 17px;
+  animation: fools-glance var(--play-duration) ease-in-out both;
+}
+
+.fools-shell {
+  fill: var(--play-teal);
+  stroke: var(--play-ink);
+  stroke-width: 0.7;
+}
+
+.fools-snail-body > .play-line {
+  stroke: var(--play-paper);
+  stroke-width: 1.2;
+}
+
+.fools-fish-line {
+  animation: fools-fish-line var(--play-duration) ease-in-out both;
+}
+
+.fools-fish-drop {
+  animation: fools-fish-drop var(--play-duration) ease-in-out both;
+}
+
+.fools-fish-flap {
+  transform-origin: 13px 15px;
+  animation: fools-dangle 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes fools-fall-up {
+  0% {
+    opacity: 0;
+    transform: translate(0, 90px) rotate(0deg);
+  }
+  15%,
+  80% {
+    opacity: revert-layer;
+  }
+  35% {
+    transform: translate(16px, 26px) rotate(130deg);
+  }
+  68% {
+    transform: translate(-10px, -40px) rotate(210deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(8px, -104px) rotate(360deg);
+  }
+}
+
+@keyframes fools-shoal {
+  0%,
+  100% {
+    transform: translate(-60px, 8px) rotate(-3deg);
+  }
+  49% {
+    transform: translate(90px, -14px) rotate(4deg);
+  }
+  50% {
+    transform: translate(90px, -14px) rotate(4deg) scaleX(-1);
+  }
+  99% {
+    transform: translate(-60px, 8px) rotate(-3deg) scaleX(-1);
+  }
+}
+
+@keyframes fools-dangle {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(38deg);
+  }
+}
+
+@keyframes fools-unfurl {
+  0% {
+    transform: scaleX(0.08);
+  }
+  38%,
+  52% {
+    transform: scaleX(1);
+  }
+  74% {
+    transform: scaleX(0.52);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes fools-uncurl {
+  0% {
+    transform: translateX(-38.6px);
+  }
+  38%,
+  52% {
+    transform: translateX(0);
+  }
+  74% {
+    transform: translateX(-20.2px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes fools-toot {
+  0%,
+  34%,
+  70% {
+    opacity: 0;
+  }
+  42%,
+  52%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes fools-can-stay {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  6%,
+  90% {
+    opacity: 1;
+  }
+}
+
+@keyframes fools-can-rattle {
+  0%,
+  8%,
+  13%,
+  17%,
+  27%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  19%,
+  23% {
+    transform: rotate(-6deg);
+  }
+  12%,
+  21%,
+  25% {
+    transform: rotate(6deg);
+  }
+  29% {
+    transform: scaleY(0.88);
+  }
+  34% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes fools-lid {
+  0%,
+  28% {
+    transform: rotate(0);
+  }
+  36% {
+    transform: translate(-3px, -9px) rotate(58deg);
+  }
+  46%,
+  100% {
+    transform: translate(3px, 17px) rotate(96deg);
+  }
+}
+
+@keyframes fools-burst {
+  0%,
+  28% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  33% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  42%,
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes fools-leap-x {
+  0%,
+  28% {
+    transform: translateX(0);
+  }
+  48% {
+    transform: translateX(28%);
+  }
+  60% {
+    transform: translateX(40%);
+  }
+  69%,
+  100% {
+    transform: translateX(47%);
+  }
+}
+
+@keyframes fools-leap-y {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(0);
+    animation-timing-function: ease-out;
+  }
+  30% {
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  38% {
+    transform: translateY(-13px);
+    animation-timing-function: ease-in;
+  }
+  48%,
+  60%,
+  69%,
+  90% {
+    opacity: 1;
+    transform: translateY(0);
+    animation-timing-function: ease-out;
+  }
+  54% {
+    transform: translateY(-8px);
+    animation-timing-function: ease-in;
+  }
+  65% {
+    transform: translateY(-3px);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fools-boing {
+  0%,
+  28% {
+    transform: rotate(-38deg) scaleX(0.3);
+  }
+  38% {
+    transform: rotate(0) scaleX(1.12);
+  }
+  46% {
+    transform: rotate(16deg) scaleX(1.06);
+  }
+  49% {
+    transform: scale(0.72, 0.8);
+  }
+  54% {
+    transform: scaleX(1.12);
+  }
+  61% {
+    transform: scale(0.8, 0.88);
+  }
+  66% {
+    transform: scaleX(1.06);
+  }
+  71%,
+  79% {
+    transform: scaleX(0.92);
+  }
+  75%,
+  84%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes fools-snail-path {
+  0% {
+    opacity: 0;
+    transform: translateX(-12%);
+  }
+  7% {
+    opacity: 1;
+  }
+  30%,
+  60% {
+    transform: translateX(16%);
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(58%);
+  }
+}
+
+@keyframes fools-inch {
+  from {
+    transform: scaleX(0.97);
+  }
+  to {
+    transform: scaleX(1.04);
+  }
+}
+
+@keyframes fools-glance {
+  0%,
+  46%,
+  62%,
+  100% {
+    transform: rotate(0);
+  }
+  50%,
+  57% {
+    transform: rotate(-26deg);
+  }
+}
+
+@keyframes fools-fish-line {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+  30% {
+    opacity: 1;
+  }
+  43%,
+  48% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  58%,
+  100% {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+
+@keyframes fools-fish-drop {
+  0%,
+  28% {
+    transform: translateY(-40px);
+  }
+  43%,
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* Talk Like a Pirate Day */
+.play-pirate {
+  --play-ink: #4a5f68;
+  --play-sea: #2d7489;
+  --play-brass: #94681f;
+  --play-hemp: #a98544;
+  --play-sail: #fff1cf;
+  --play-wood: #7c4d2a;
+  --play-steel: #7d929c;
+  --play-red: #b8493d;
+}
+
+:is([data-theme="dark"], .dark) .play-pirate {
+  --play-ink: #b5c8cf;
+  --play-sea: #76bfd1;
+  --play-brass: #ddb062;
+  --play-hemp: #cdb07a;
+  --play-sail: #f4e7c8;
+  --play-wood: #a56c40;
+  --play-steel: #cfdde3;
+  --play-red: #ee8371;
+}
+
+.pirate-chart {
+  right: -70px;
+  bottom: -40px;
+  width: min(420px, 78%);
+  fill: none;
+  stroke: var(--play-ink);
+}
+
+.pirate-rhumb {
+  stroke-width: 0.7;
+  opacity: 0.3;
+}
+
+.pirate-ticks {
+  stroke-width: 3;
+  stroke-dasharray: 0.7 4.85;
+  stroke-linecap: butt;
+  opacity: 0.4;
+}
+
+.pirate-route,
+.pirate-cross {
+  stroke: var(--play-red);
+  stroke-width: 1.8;
+  opacity: 0.55;
+}
+
+.pirate-route {
+  stroke-dasharray: 5 7;
+}
+
+.pirate-isle {
+  stroke-width: 1;
+  opacity: 0.42;
+}
+
+.pirate-rose {
+  stroke: none;
+  opacity: 0.4;
+  transform-origin: 180px 180px;
+  animation: pirate-needle 23s ease-in-out infinite alternate;
+}
+
+.pirate-rose-minor,
+.pirate-rose-half {
+  fill: var(--play-ink);
+}
+
+.pirate-rose-major {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 1;
+}
+
+.pirate-gull {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 1.1;
+  opacity: 0.5;
+  animation: pirate-gull 71s ease-in-out infinite alternate;
+}
+
+.pirate-swell {
+  position: absolute;
+  bottom: 0;
+  left: -80px;
+  width: calc(100% + 80px);
+  height: 16px;
+  background: var(--play-sea);
+  opacity: 0.4;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='16' fill='none' stroke='white' stroke-linecap='round'%3E%3Cpath d='M0 9Q20 1 40 9T80 9M14 13q8-3 16 0M58 14q6-2 12 0'/%3E%3C/svg%3E")
+    repeat-x;
+  animation: pirate-swell 17s linear infinite;
+}
+
+.pirate-swell-far {
+  bottom: 13px;
+  opacity: 0.22;
+  animation-duration: 29s;
+  animation-direction: reverse;
+}
+
+.pirate-rope {
+  fill: none;
+  stroke: var(--play-hemp);
+  stroke-width: 4.4;
+  opacity: 0.42;
+}
+
+.pirate-strands {
+  fill: none;
+  stroke: var(--play-hemp);
+  stroke-width: 1;
+}
+
+.pirate-hitch {
+  fill: none;
+  stroke: var(--play-brass);
+  stroke-width: 2;
+}
+
+.pirate-rail {
+  background:
+    linear-gradient(90deg, var(--play-brass), transparent 92%) bottom / 100% 1px
+    no-repeat;
+}
+
+.pirate-blade {
+  fill: var(--play-steel);
+}
+
+.pirate-edge,
+.pirate-glint {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 0.5;
+}
+
+.pirate-glint {
+  stroke: #ffffff;
+  stroke-width: 0.8;
+  stroke-dasharray: 9 80;
+  stroke-dashoffset: -14;
+  animation: pirate-glint 2.6s 1s ease-in-out both;
+}
+
+.pirate-grip {
+  fill: var(--play-wood);
+}
+
+.pirate-binding {
+  fill: none;
+  stroke: var(--play-sail);
+  stroke-width: 0.6;
+}
+
+.pirate-guard {
+  fill: none;
+  stroke: var(--play-brass);
+  stroke-width: 1.3;
+}
+
+.pirate-pommel {
+  fill: var(--play-brass);
+}
+
+.pirate-ring,
+.pirate-ring-lip,
+.pirate-rivets,
+.pirate-waterline {
+  fill: none;
+  stroke: var(--play-brass);
+  stroke-width: 2.4;
+}
+
+.pirate-ring-lip {
+  stroke: var(--play-ink);
+  stroke-width: 0.6;
+}
+
+.pirate-rivets {
+  stroke: var(--play-sail);
+  stroke-width: 1.5;
+}
+
+.pirate-waterline {
+  stroke: var(--play-sea);
+  stroke-width: 1.2;
+}
+
+.pirate-tube {
+  fill: var(--play-brass);
+}
+
+.pirate-tube-middle {
+  fill: var(--play-wood);
+}
+
+.pirate-tube-band {
+  fill: none;
+  stroke: var(--play-sail);
+  stroke-width: 0.9;
+}
+
+.pirate-lens {
+  fill: var(--play-sea);
+}
+
+.pirate-lens-glint {
+  fill: var(--play-brass);
+  transform-origin: 50px 3.6px;
+  animation: pirate-lens-glint 1.9s 0.4s ease-out both;
+}
+
+.pirate-tube-front {
+  animation: pirate-extend 0.9s 0.3s ease-out both;
+}
+
+.pirate-kraken-place {
+  transform: translateX(24%);
+}
+
+.pirate-kraken {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 32px;
+  height: 34px;
+}
+
+.pirate-tentacle {
+  animation: pirate-rise var(--play-duration) ease-in-out both;
+}
+
+.pirate-tentacle-bend {
+  transform-origin: 8px 36px;
+  animation: pirate-nudge var(--play-duration) ease-in-out both;
+}
+
+.pirate-tentacle-skin {
+  fill: var(--play-red);
+}
+
+.pirate-suckers {
+  fill: none;
+  stroke: var(--play-sail);
+  stroke-width: 1.7;
+}
+
+.pirate-ripple {
+  fill: none;
+  stroke: var(--play-sea);
+  stroke-width: 1.3;
+}
+
+.pirate-swirl {
+  animation: pirate-kraken-ripple var(--play-duration) linear both;
+}
+
+.pirate-ship-path {
+  animation: pirate-ship-path var(--play-duration) linear both;
+}
+
+.pirate-ship {
+  position: absolute;
+  bottom: 0;
+  left: 27px;
+  width: 40px;
+  height: 34px;
+  transform-origin: 50% 90%;
+  animation: pirate-bob 1.5s ease-in-out infinite alternate;
+}
+
+.pirate-ship-mast {
+  fill: none;
+  stroke: var(--play-wood);
+  stroke-width: 1.3;
+}
+
+.pirate-ship-sail {
+  fill: var(--play-sail);
+  stroke: var(--play-ink);
+  stroke-width: 0.6;
+}
+
+.pirate-ship-flag {
+  fill: var(--play-red);
+}
+
+.pirate-ship-hull {
+  fill: var(--play-wood);
+}
+
+.pirate-ship-plank {
+  fill: none;
+  stroke: var(--play-brass);
+  stroke-width: 1.1;
+}
+
+.pirate-trail {
+  position: absolute;
+  inset: 0 52px 0 4px;
+  overflow: hidden;
+  animation: pirate-trail var(--play-duration) linear both;
+}
+
+.pirate-trail > svg {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 320px;
+  height: 34px;
+  fill: none;
+  stroke: var(--play-red);
+  stroke-width: 1.7;
+  stroke-dasharray: 4 5;
+}
+
+.pirate-dig {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 54px;
+  height: 34px;
+  animation: pirate-site var(--play-duration) linear both;
+}
+
+.pirate-mark {
+  fill: none;
+  stroke: var(--play-red);
+  stroke-width: 2.2;
+  animation: pirate-mark var(--play-duration) ease-out both;
+  transform-origin: 24.5px 27px;
+}
+
+.pirate-chest {
+  animation: pirate-chest var(--play-duration) ease-out both;
+}
+
+.pirate-chest-box {
+  fill: var(--play-wood);
+}
+
+.pirate-chest-iron {
+  fill: none;
+  stroke: var(--play-brass);
+  stroke-width: 1.2;
+}
+
+.pirate-lock,
+.pirate-coin,
+.pirate-loot {
+  fill: var(--play-brass);
+}
+
+.pirate-coin {
+  stroke: var(--play-sail);
+  stroke-width: 0.6;
+  animation: pirate-coin var(--play-duration) linear both;
+}
+
+.pirate-chest-lid {
+  transform-origin: 13px 19px;
+  animation: pirate-lid var(--play-duration) ease-in-out both;
+}
+
+.pirate-rays,
+.pirate-spray {
+  fill: none;
+  stroke: var(--play-brass);
+  stroke-width: 1.1;
+  animation: pirate-rays var(--play-duration) linear both;
+}
+
+.pirate-spray {
+  stroke: var(--play-hemp);
+  stroke-width: 1.5;
+  stroke-dasharray: 0.1 2.6;
+  animation: pirate-spray var(--play-duration) linear both;
+}
+
+.pirate-mound {
+  fill: var(--play-hemp);
+  transform-origin: 25px 31px;
+  animation: pirate-mound var(--play-duration) ease-out both;
+}
+
+.pirate-shovel {
+  transform-origin: 29px 24px;
+  animation: pirate-shovel var(--play-duration) ease-in-out both;
+}
+
+.pirate-shovel-handle {
+  fill: none;
+  stroke: var(--play-wood);
+  stroke-width: 1.8;
+}
+
+.pirate-shovel-blade {
+  fill: var(--play-steel);
+}
+
+@keyframes pirate-needle {
+  0% {
+    transform: rotate(-7deg);
+  }
+  40% {
+    transform: rotate(3deg);
+  }
+  55% {
+    transform: rotate(-2deg);
+  }
+  100% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes pirate-gull {
+  0% {
+    transform: translate(-40px, 6px);
+  }
+  50% {
+    transform: translate(80px, -12px) rotate(-5deg);
+  }
+  100% {
+    transform: translate(210px, 3px);
+  }
+}
+
+@keyframes pirate-swell {
+  to {
+    transform: translateX(80px);
+  }
+}
+
+@keyframes pirate-glint {
+  from {
+    stroke-dashoffset: 10;
+  }
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+@keyframes pirate-extend {
+  from {
+    transform: translateX(-12px);
+  }
+}
+
+@keyframes pirate-lens-glint {
+  0%,
+  35% {
+    opacity: 0;
+    transform: rotate(-40deg) scale(0);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pirate-ship-path {
+  0% {
+    opacity: 0;
+    transform: translateX(-34%);
+  }
+  8% {
+    opacity: 1;
+  }
+  32%,
+  57% {
+    transform: translateX(24%);
+  }
+  59% {
+    transform: translateX(26%);
+  }
+  72% {
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  84%,
+  100% {
+    opacity: 0;
+    transform: translateX(94%);
+  }
+}
+
+@keyframes pirate-bob {
+  from {
+    transform: translateY(1px) rotate(-3deg);
+  }
+  to {
+    transform: translateY(-0.5px) rotate(3deg);
+  }
+}
+
+@keyframes pirate-rise {
+  0%,
+  33% {
+    transform: translateY(36px);
+  }
+  46%,
+  88% {
+    transform: translateY(0);
+  }
+  98%,
+  100% {
+    transform: translateY(36px);
+  }
+}
+
+@keyframes pirate-nudge {
+  0%,
+  47% {
+    transform: rotate(-9deg);
+  }
+  53% {
+    transform: rotate(-15deg);
+  }
+  58%,
+  62% {
+    transform: rotate(14deg);
+  }
+  68%,
+  76%,
+  84% {
+    transform: rotate(-12deg);
+  }
+  72%,
+  80% {
+    transform: rotate(4deg);
+  }
+  90%,
+  100% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes pirate-kraken-ripple {
+  0%,
+  29%,
+  100% {
+    opacity: 0;
+  }
+  35%,
+  94% {
+    opacity: 1;
+  }
+}
+
+@keyframes pirate-trail {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  24%,
+  80% {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+  94%,
+  100% {
+    opacity: 0;
+    clip-path: inset(0);
+  }
+}
+
+@keyframes pirate-site {
+  0%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pirate-mark {
+  0%,
+  23% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+  28%,
+  44% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pirate-shovel {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translate(4px, -14px);
+  }
+  32%,
+  40%,
+  48% {
+    opacity: 1;
+    transform: translate(0, 1px);
+  }
+  36%,
+  44%,
+  52% {
+    opacity: 1;
+    transform: translate(3px, -5px) rotate(22deg);
+  }
+  58%,
+  100% {
+    opacity: 0;
+    transform: translate(12px, -12px) rotate(30deg);
+  }
+}
+
+@keyframes pirate-spray {
+  0%,
+  33%,
+  39%,
+  41%,
+  47%,
+  49%,
+  56%,
+  100% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  36%,
+  44%,
+  52% {
+    opacity: 1;
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes pirate-mound {
+  0%,
+  33% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  38% {
+    opacity: 1;
+    transform: scaleY(0.4);
+  }
+  52%,
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes pirate-chest {
+  0%,
+  53% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  54% {
+    opacity: 1;
+  }
+  63%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pirate-lid {
+  0%,
+  66% {
+    transform: rotate(0);
+  }
+  72% {
+    transform: rotate(-44deg);
+  }
+  75%,
+  100% {
+    transform: rotate(-36deg);
+  }
+}
+
+@keyframes pirate-rays {
+  0%,
+  69%,
+  95%,
+  100% {
+    opacity: 0;
+  }
+  75%,
+  87% {
+    opacity: 1;
+  }
+  81% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes pirate-coin {
+  0%,
+  69% {
+    opacity: 0;
+    transform: translate(0, 2px);
+    animation-timing-function: ease-out;
+  }
+  70% {
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  76% {
+    transform: translate(11px, -9px);
+    animation-timing-function: ease-in;
+  }
+  83% {
+    transform: translate(18px, 14px);
+    animation-timing-function: ease-out;
+  }
+  86% {
+    transform: translate(20px, 10px);
+    animation-timing-function: ease-in;
+  }
+  89%,
+  100% {
+    opacity: 1;
+    transform: translate(22px, 14px);
+  }
+}
+
+/* Friday the 13th */
+.play-friday {
+  --play-ink: #5d5877;
+  --play-fur: #2f2a40;
+  --play-moon: #94762a;
+  --play-mint: #39806a;
+  --play-glass: #5f82a6;
+  --play-pane: #cfe0ee;
+  --play-wood: #86694b;
+}
+
+:is([data-theme="dark"], .dark) .play-friday {
+  --play-ink: #b4adcf;
+  --play-fur: #0c0d1a;
+  --play-moon: #f1e2a2;
+  --play-mint: #8bd8b8;
+  --play-glass: #a6c6e4;
+  --play-pane: #38546c;
+  --play-wood: #c5a681;
+}
+
+.friday-fog {
+  position: absolute;
+  right: -30%;
+  bottom: -8%;
+  left: -30%;
+  height: 34%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--play-ink) 22%, transparent),
+    transparent
+  );
+  animation: friday-fog 47s ease-in-out infinite alternate;
+}
+
+.friday-fog-high {
+  bottom: 22%;
+  height: 20%;
+  opacity: 0.6;
+  animation-duration: 71s;
+  animation-direction: alternate-reverse;
+}
+
+.friday-star {
+  fill: var(--play-ink);
+  opacity: 0.5;
+  animation: friday-twinkle 9s ease-in-out infinite;
+}
+
+.friday-star-odd {
+  fill: var(--play-mint);
+  opacity: 0.9;
+  animation-duration: 13s;
+}
+
+.friday-glass {
+  top: 16%;
+  right: 0;
+  width: min(180px, 34%);
+}
+
+.friday-crack {
+  fill: none;
+  stroke: var(--play-glass);
+  stroke-width: 0.8;
+}
+
+.friday-glass .friday-crack {
+  opacity: 0.45;
+}
+
+.friday-shard,
+.friday-sliver {
+  fill: var(--play-glass);
+  opacity: 0.07;
+}
+
+.friday-shard {
+  animation: friday-shard 13s ease-in-out infinite;
+}
+
+.friday-shard-late {
+  animation-delay: -4s;
+}
+
+.friday-shard-last {
+  animation-delay: -8.5s;
+}
+
+.friday-sliver {
+  opacity: 0.3;
+}
+
+.friday-sill,
+.friday-shelf {
+  background:
+    linear-gradient(90deg, var(--play-ink), transparent 88%) bottom / 100% 1px
+    no-repeat;
+}
+
+.friday-sill > svg {
+  margin-left: 10px;
+}
+
+.friday-ladder {
+  fill: none;
+  stroke: var(--play-wood);
+  stroke-width: 1.5;
+}
+
+.friday-rung {
+  fill: none;
+  stroke: var(--play-wood);
+  stroke-width: 1.2;
+}
+
+.friday-rung-loose {
+  stroke: var(--play-mint);
+  transform-origin: 173px 1.5px;
+  animation: friday-loose 1.4s 0.6s ease-out both;
+}
+
+.friday-cat {
+  fill: var(--play-fur);
+  stroke: var(--play-ink);
+  stroke-width: 0.8;
+}
+
+.friday-cat-tail {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 1.7;
+}
+
+.friday-tail-idle {
+  transform-origin: 24px 5.8px;
+  animation: friday-tail-idle 5.6s ease-in-out infinite;
+}
+
+.friday-breath {
+  transform-origin: 36px 7px;
+  animation: friday-breath 3.4s ease-in-out infinite alternate;
+}
+
+.friday-whisker {
+  fill: none;
+  stroke: var(--play-moon);
+  stroke-width: 0.7;
+}
+
+.friday-pane {
+  fill: var(--play-glass);
+  opacity: 0.32;
+}
+
+.friday-bevel {
+  fill: none;
+  stroke: var(--play-glass);
+  stroke-width: 1.7;
+}
+
+.friday-bevel-inner {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 0.7;
+}
+
+.friday-horseshoe {
+  transform-origin: 7px 3.4px;
+  animation: friday-horseshoe 2.1s 0.4s ease-out both;
+}
+
+.friday-iron {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 2.2;
+}
+
+.friday-nails {
+  fill: none;
+  stroke: var(--play-mint);
+  stroke-width: 0.9;
+}
+
+.friday-salt {
+  fill: none;
+  stroke: var(--play-glass);
+  stroke-width: 1.2;
+  animation: friday-salt 1.3s 1s ease-in both;
+}
+
+.friday-cat-path {
+  animation: friday-cat-path var(--play-duration) linear both;
+}
+
+.friday-walker {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+  width: 44px;
+  height: 28px;
+}
+
+.friday-leg {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 2.2;
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+}
+
+.friday-leg-a {
+  animation: friday-stride-a var(--play-duration) linear both;
+}
+
+.friday-leg-b {
+  animation: friday-stride-b var(--play-duration) linear both;
+}
+
+.friday-tail-walk {
+  transform-origin: 10.5px 13px;
+  animation: friday-tail-walk 1.5s ease-in-out infinite alternate;
+}
+
+.friday-eyes {
+  fill: var(--play-moon);
+  transform-origin: 37px 8px;
+  animation: friday-blink var(--play-duration) linear both;
+}
+
+.friday-ladder-place {
+  transform: translateX(38%);
+}
+
+.friday-stepladder {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 48px;
+  height: 34px;
+  transform-origin: 50% 94%;
+  animation: friday-stepladder var(--play-duration) ease-in-out both;
+}
+
+.friday-ladder-front {
+  transform-origin: 24px 3px;
+  animation: friday-fold-front var(--play-duration) ease-in both;
+}
+
+.friday-ladder-back {
+  transform-origin: 25px 3px;
+  animation: friday-fold-back var(--play-duration) ease-in both;
+}
+
+.friday-mending {
+  position: absolute;
+  bottom: 0;
+  left: 4px;
+  width: 116px;
+  height: 34px;
+  animation: fools-can-stay var(--play-duration) linear both;
+}
+
+.friday-mirror-handle {
+  fill: var(--play-wood);
+}
+
+.friday-mirror-back {
+  fill: var(--play-fur);
+  stroke: var(--play-wood);
+  stroke-width: 2;
+}
+
+.friday-mirror-shard {
+  fill: var(--play-pane);
+  stroke: var(--play-pane);
+  stroke-width: 0.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: friday-scatter var(--play-duration) ease-in-out both;
+}
+
+.friday-mirror-crack {
+  fill: none;
+  stroke: var(--play-ink);
+  stroke-width: 1;
+  stroke-dasharray: 26;
+  animation: friday-crack var(--play-duration) linear both;
+}
+
+.friday-mirror-sheen {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 1.4;
+  animation: friday-sheen var(--play-duration) linear both;
+}
+
+.friday-reflection,
+.friday-clover {
+  fill: var(--play-mint);
+  stroke: var(--play-pane);
+  stroke-width: 0.7;
+}
+
+.friday-reflection {
+  stroke-width: 0.9;
+  animation: friday-reflection var(--play-duration) ease-out both;
+}
+
+.friday-clover-stem {
+  fill: none;
+  stroke: var(--play-mint);
+  stroke-width: 1.4;
+  stroke-dasharray: 14;
+  animation: friday-stem var(--play-duration) ease-out both;
+}
+
+.friday-clover-head {
+  transform-origin: 52px 17px;
+  animation: friday-clover var(--play-duration) ease-out both;
+}
+
+@keyframes friday-fog {
+  from {
+    transform: translateX(-9%);
+  }
+  to {
+    transform: translateX(11%);
+  }
+}
+
+@keyframes friday-twinkle {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.18;
+    transform: scale(0.75);
+  }
+}
+
+@keyframes friday-shard {
+  0%,
+  70%,
+  100% {
+    opacity: 0.05;
+  }
+  82% {
+    opacity: 0.16;
+  }
+}
+
+@keyframes friday-loose {
+  0% {
+    transform: rotate(68deg);
+  }
+  40% {
+    transform: rotate(-16deg);
+  }
+  70% {
+    transform: rotate(9deg);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes friday-tail-idle {
+  0%,
+  62%,
+  100% {
+    transform: rotate(0);
+  }
+  74% {
+    transform: rotate(9deg);
+  }
+  84% {
+    transform: rotate(-3deg);
+  }
+}
+
+@keyframes friday-breath {
+  to {
+    transform: scaleY(0.9);
+  }
+}
+
+@keyframes friday-horseshoe {
+  0%,
+  12% {
+    transform: rotate(180deg);
+  }
+  45% {
+    transform: rotate(-24deg);
+  }
+  68% {
+    transform: rotate(14deg);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes friday-salt {
+  from {
+    opacity: 0;
+    transform: translate(-8px, -6px);
+  }
+}
+
+@keyframes friday-cat-path {
+  0% {
+    opacity: 0;
+    transform: translateX(-26%);
+  }
+  7% {
+    opacity: 1;
+  }
+  38%,
+  58% {
+    transform: translateX(38%);
+  }
+  88% {
+    opacity: 1;
+  }
+  96%,
+  100% {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes friday-stride-a {
+  0%,
+  8%,
+  16%,
+  24%,
+  32%,
+  62%,
+  70%,
+  78%,
+  86%,
+  94% {
+    transform: rotate(-20deg);
+  }
+  4%,
+  12%,
+  20%,
+  28%,
+  36%,
+  66%,
+  74%,
+  82%,
+  90%,
+  98% {
+    transform: rotate(22deg);
+  }
+  39%,
+  58%,
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes friday-stride-b {
+  0%,
+  8%,
+  16%,
+  24%,
+  32%,
+  62%,
+  70%,
+  78%,
+  86%,
+  94% {
+    transform: rotate(22deg);
+  }
+  4%,
+  12%,
+  20%,
+  28%,
+  36%,
+  66%,
+  74%,
+  82%,
+  90%,
+  98% {
+    transform: rotate(-20deg);
+  }
+  39%,
+  58%,
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes friday-tail-walk {
+  from {
+    transform: rotate(-8deg);
+  }
+  to {
+    transform: rotate(14deg);
+  }
+}
+
+@keyframes friday-blink {
+  0%,
+  42%,
+  46%,
+  50%,
+  54%,
+  100% {
+    transform: scaleY(1);
+  }
+  44%,
+  52% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes friday-stepladder {
+  0%,
+  100% {
+    opacity: 0;
+    transform: rotate(0);
+  }
+  7%,
+  60%,
+  69%,
+  94% {
+    opacity: 1;
+    transform: rotate(0);
+  }
+  63% {
+    transform: rotate(-3deg);
+  }
+  66% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes friday-fold-front {
+  0%,
+  77% {
+    transform: rotate(0);
+  }
+  82%,
+  100% {
+    transform: rotate(-27deg);
+  }
+}
+
+@keyframes friday-fold-back {
+  0%,
+  77% {
+    transform: rotate(0);
+  }
+  82%,
+  100% {
+    transform: rotate(27deg);
+  }
+}
+
+@keyframes friday-scatter {
+  0%,
+  22% {
+    transform: none;
+  }
+  34%,
+  44% {
+    transform: translate(var(--play-x), var(--play-y)) rotate(var(--play-turn));
+  }
+  50% {
+    transform: translate(var(--play-x), calc(var(--play-y) - 2px))
+      rotate(calc(var(--play-turn) * 0.9));
+  }
+  66%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes friday-crack {
+  0%,
+  11% {
+    opacity: 1;
+    stroke-dashoffset: 26;
+  }
+  18%,
+  21% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  22%,
+  65% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+  66% {
+    opacity: 1;
+  }
+  74%,
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes friday-reflection {
+  0%,
+  72% {
+    opacity: 0;
+  }
+  80%,
+  100% {
+    opacity: 0.75;
+  }
+}
+
+@keyframes friday-sheen {
+  0%,
+  70% {
+    opacity: 0;
+    transform: translate(-3px, 3px);
+  }
+  77% {
+    opacity: 0.9;
+  }
+  85%,
+  100% {
+    opacity: 0;
+    transform: translate(4px, -2px);
+  }
+}
+
+@keyframes friday-stem {
+  0%,
+  42% {
+    opacity: 0;
+    stroke-dashoffset: 14;
+  }
+  43% {
+    opacity: 1;
+  }
+  54%,
+  100% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes friday-clover {
+  0%,
+  50% {
+    transform: rotate(-70deg) scale(0);
+  }
+  61% {
+    transform: rotate(9deg) scale(1.14);
+  }
+  67%,
+  100% {
+    transform: rotate(0) scale(1);
+  }
+}
+
+.play-art,
+.play-art * {
+  animation-play-state: var(--seasonal-play-state, running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-art,
+  .play-art * {
+    animation: none;
+  }
+
+  .play-scene {
+    display: none;
+  }
+}

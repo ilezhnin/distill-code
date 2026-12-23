@@ -41,6 +41,7 @@ export const PREFERENCE_KEYS = [
   "streaming-shortcut-mode",
   "theme-mode",
   "primary-color",
+  "seasonal-themes:v1",
   "defaultProvider",
   "session-cost-enabled",
   "response-start-gutter-enabled",

@@ -1,0 +1,1695 @@
+.nature-art {
+  --nature-leaf: #4e8a52;
+  --nature-stem: #5e7a3f;
+  --nature-bark: #7d5f45;
+  --nature-cream: #f4ead2;
+  --nature-edge: #7c6a56;
+  --nature-rose: #c4627a;
+  --nature-sky: #3f86a8;
+  --nature-gold: #c78a24;
+  --nature-down: #8b8172;
+  --nature-fur: #a98262;
+  --nature-sand: #c9a873;
+  --nature-star: #4a6796;
+  --nature-metal: #c3d0da;
+  --nature-steel: #5f7788;
+  --nature-red: #c4503c;
+  --nature-ink: #24323a;
+  opacity: var(--seasonal-intensity, 1);
+  pointer-events: none;
+}
+
+:is([data-theme="dark"], .dark) .nature-art {
+  --nature-leaf: #7fbf83;
+  --nature-stem: #9bb873;
+  --nature-bark: #b8926f;
+  --nature-edge: #c9b594;
+  --nature-rose: #ee9bab;
+  --nature-sky: #7cc4de;
+  --nature-gold: #f0c266;
+  --nature-down: #ddd3bf;
+  --nature-fur: #c9a283;
+  --nature-sand: #d8bd8d;
+  --nature-star: #c5dcf7;
+  --nature-metal: #dbe7ef;
+  --nature-steel: #9bb4c5;
+  --nature-red: #e9765c;
+}
+
+/* Shared inks. */
+.nature-art :is(path, circle, rect) {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nature-twig,
+.nature-blades,
+.nature-stem,
+.nature-egg-paint,
+.nature-wicker,
+.nature-wicker-under,
+.nature-fur-line,
+.nature-ear-lining,
+.nature-vein,
+.nature-river,
+.nature-river-lines,
+.nature-root,
+.nature-trunk,
+.nature-branch,
+.nature-print,
+.nature-foam,
+.nature-turtle-scutes,
+.nature-antenna,
+.nature-glint,
+.nature-planet-bands,
+.nature-orbit-line,
+.nature-trajectory,
+.nature-ring,
+.nature-truss,
+.nature-truss-web,
+.nature-hatch,
+.nature-lamp,
+.nature-hull-line,
+.nature-capsule-mark,
+.nature-suit-limb,
+.nature-dust,
+.nature-beetle-marks,
+.nature-crack {
+  fill: none;
+}
+
+.nature-twig {
+  stroke: var(--nature-bark);
+}
+
+.nature-blades,
+.nature-stem {
+  stroke: var(--nature-stem);
+}
+
+.nature-catkin {
+  fill: var(--nature-cream);
+  stroke: var(--nature-edge);
+  stroke-width: 0.6;
+}
+
+.nature-ribbon {
+  fill: none;
+  stroke: var(--nature-rose);
+  stroke-width: 1.1;
+}
+
+.nature-leaf {
+  fill: var(--nature-leaf);
+}
+
+.nature-vein {
+  stroke: var(--nature-cream);
+  stroke-width: 0.45;
+  opacity: 0.75;
+}
+
+.nature-ink {
+  fill: var(--nature-ink);
+}
+
+.nature-egg {
+  stroke: var(--nature-ink);
+  stroke-opacity: 0.35;
+  stroke-width: 0.4;
+}
+
+.nature-egg-zigzag {
+  fill: var(--nature-rose);
+}
+
+.nature-egg-bands {
+  fill: var(--nature-sky);
+}
+
+.nature-egg-petals {
+  fill: var(--nature-gold);
+}
+
+.nature-egg-paint {
+  stroke: #fffaf0;
+  stroke-width: 0.9;
+}
+
+/* Atmosphere: art stays in the corners and drifts below text contrast. */
+.nature-atmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.nature-dawn {
+  background: radial-gradient(
+    ellipse at 100% 0%,
+    color-mix(in srgb, var(--nature-gold) 8%, transparent),
+    transparent 58%
+  );
+}
+
+.nature-canopy {
+  background: radial-gradient(
+    ellipse at 0% 100%,
+    color-mix(in srgb, var(--nature-leaf) 9%, transparent),
+    transparent 62%
+  );
+}
+
+.nature-night {
+  background: radial-gradient(
+    ellipse at 100% 100%,
+    color-mix(in srgb, var(--nature-star) 10%, transparent),
+    transparent 60%
+  );
+}
+
+.nature-corner {
+  position: absolute;
+  height: auto;
+  stroke-width: 1;
+}
+
+.nature-willow {
+  top: 0;
+  left: 0;
+  width: min(118px, 17%);
+  opacity: 0.34;
+}
+
+.nature-meadow {
+  right: 0;
+  bottom: 0;
+  width: min(118px, 17%);
+  opacity: 0.4;
+}
+
+.nature-contours {
+  top: 0;
+  right: 0;
+  width: min(168px, 22%);
+  fill: none;
+  stroke: var(--nature-stem);
+  stroke-width: 0.7;
+  opacity: 0.34;
+}
+
+.nature-river {
+  stroke: var(--nature-sky);
+  stroke-width: 2;
+}
+
+.nature-fern {
+  bottom: 0;
+  left: 0;
+  width: min(76px, 12%);
+  fill: none;
+  stroke: var(--nature-leaf);
+  stroke-width: 1.4;
+  opacity: 0.36;
+}
+
+.nature-chart {
+  top: 0;
+  left: 0;
+  width: min(150px, 21%);
+  fill: none;
+  stroke: var(--nature-star);
+  stroke-width: 0.6;
+  opacity: 0.4;
+}
+
+.nature-chart-stars {
+  stroke-width: 3;
+}
+
+.nature-chart-grid {
+  stroke-dasharray: 1 4;
+}
+
+.nature-down,
+.nature-samara,
+.nature-spore,
+.nature-star {
+  position: absolute;
+  animation: nature-drift 20s linear infinite;
+}
+
+.nature-down {
+  --nature-x: -70px;
+  --nature-y: 58px;
+  width: 9px;
+  fill: none;
+  stroke: var(--nature-down);
+  stroke-width: 0.8;
+  opacity: 0.42;
+}
+
+.nature-samara {
+  --nature-x: 64px;
+  --nature-y: 128px;
+  --nature-turn: 560deg;
+  width: 11px;
+  fill: var(--nature-bark);
+  opacity: 0.4;
+}
+
+.nature-spore {
+  --nature-x: 38px;
+  --nature-y: -72px;
+  width: 4px;
+  fill: var(--nature-leaf);
+  opacity: 0.42;
+}
+
+.nature-star {
+  width: 7px;
+  fill: var(--nature-star);
+  opacity: 0.44;
+  animation-name: nature-twinkle;
+}
+
+@keyframes nature-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(-20deg);
+  }
+  18%,
+  78% {
+    opacity: revert-layer;
+  }
+  50% {
+    transform: translate(
+        calc(var(--nature-x) * 0.36),
+        calc(var(--nature-y) * 0.54)
+      )
+      rotate(calc(var(--nature-turn, 90deg) * 0.5));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--nature-x), var(--nature-y))
+      rotate(var(--nature-turn, 90deg));
+  }
+}
+
+@keyframes nature-twinkle {
+  0%,
+  100% {
+    opacity: 0.12;
+    transform: scale(0.65);
+  }
+  46%,
+  58% {
+    opacity: revert-layer;
+    transform: none;
+  }
+}
+
+.nature-planet {
+  position: absolute;
+  right: -72px;
+  bottom: -72px;
+  width: 200px;
+  height: 200px;
+  opacity: 0.42;
+}
+
+.nature-planet > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.nature-planet-body {
+  fill: color-mix(in srgb, var(--nature-sky) 46%, transparent);
+  stroke: var(--nature-sky);
+}
+
+.nature-planet-bands {
+  stroke: var(--nature-star);
+  stroke-width: 1.2;
+}
+
+.nature-orbit-line {
+  stroke: var(--nature-star);
+  stroke-width: 0.7;
+  stroke-dasharray: 2 4;
+}
+
+.nature-orbit {
+  position: absolute;
+  inset: 38px;
+  animation: nature-revolve 74s linear infinite;
+}
+
+.nature-orbit-far {
+  inset: 12px;
+  animation-duration: 118s;
+  animation-direction: reverse;
+}
+
+.nature-orbit svg {
+  position: absolute;
+  top: 11px;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+}
+
+.nature-orbit-far svg {
+  top: 18px;
+  left: 18px;
+}
+
+@keyframes nature-revolve {
+  from {
+    transform: rotate(-24deg);
+  }
+  to {
+    transform: rotate(336deg);
+  }
+}
+
+/* Seven-pixel trims. */
+.nature-trim {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  align-items: end;
+  justify-content: space-between;
+  padding-inline: 12px;
+}
+
+.nature-trim svg {
+  flex: none;
+  height: 7px;
+  stroke-width: 0.9;
+}
+
+.nature-trim-grass {
+  background:
+    linear-gradient(
+      90deg,
+      transparent,
+      var(--nature-stem) 8%,
+      color-mix(in srgb, var(--nature-stem) 30%, transparent) 50%,
+      var(--nature-stem) 92%,
+      transparent
+    )
+    bottom / 100% 1px no-repeat;
+}
+
+.nature-trim-soil {
+  background:
+    linear-gradient(
+      90deg,
+      transparent,
+      var(--nature-bark) 8%,
+      color-mix(in srgb, var(--nature-bark) 34%, transparent) 50%,
+      var(--nature-bark) 92%,
+      transparent
+    )
+    0 4px / 100% 1px no-repeat;
+}
+
+.nature-trim-orbit {
+  gap: 26px;
+  justify-content: end;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      var(--nature-star) 0 1px,
+      transparent 1px 16px
+    )
+    bottom / 100% 1.5px no-repeat;
+}
+
+.nature-trim-fade {
+  justify-content: start;
+  padding: 0;
+  mask-image: linear-gradient(90deg, #000 56%, transparent);
+}
+
+.nature-trim-toast {
+  justify-content: end;
+  padding-inline: 4px;
+}
+
+.nature-wicker {
+  stroke: var(--nature-edge);
+  stroke-width: 1.2;
+}
+
+.nature-wicker-under {
+  stroke: var(--nature-bark);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+.nature-root {
+  stroke: var(--nature-bark);
+  stroke-width: 0.8;
+}
+
+.nature-river-lines {
+  stroke: var(--nature-sky);
+  stroke-width: 0.8;
+}
+
+.nature-fish {
+  fill: var(--nature-gold);
+}
+
+.nature-ocean {
+  fill: var(--nature-sky);
+}
+
+.nature-trajectory {
+  stroke: var(--nature-star);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 2;
+}
+
+.nature-star-fill {
+  fill: var(--nature-gold);
+}
+
+.nature-solid {
+  fill: var(--nature-sky);
+}
+
+.nature-ring {
+  stroke: var(--nature-gold);
+}
+
+.nature-metal {
+  fill: var(--nature-metal);
+  stroke: var(--nature-steel);
+  stroke-width: 0.7;
+}
+
+.nature-antenna {
+  stroke: var(--nature-steel);
+  stroke-width: 0.7;
+}
+
+.nature-glint {
+  stroke: #fff;
+  stroke-width: 0.9;
+}
+
+.nature-truss {
+  stroke: var(--nature-steel);
+  stroke-width: 1;
+}
+
+.nature-truss-web {
+  stroke: var(--nature-steel);
+  stroke-width: 0.6;
+  opacity: 0.8;
+}
+
+.nature-lamp {
+  stroke: var(--nature-red);
+  stroke-width: 2.2;
+}
+
+/* Avatar frames hug the edge and leave the face clear. */
+.nature-frame {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.nature-frame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-width: 0.9;
+}
+
+.nature-frame-porthole {
+  box-shadow: inset 0 0 0 1px var(--nature-steel);
+}
+
+.nature-hatch {
+  stroke: var(--nature-red);
+  stroke-width: 1.4;
+}
+
+.nature-beetle {
+  fill: var(--nature-red);
+  stroke: var(--nature-ink);
+  stroke-width: 0.4;
+}
+
+.nature-beetle-marks {
+  stroke: var(--nature-ink);
+  stroke-width: 0.6;
+}
+
+/* Scenes scale down as a whole in a narrow composer and soften at both ends. */
+.nature-scene {
+  display: block;
+  width: min(100%, 180px);
+  height: 34px;
+  overflow: hidden;
+  opacity: calc(0.54 + 0.46 * var(--seasonal-intensity, 1));
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 7%,
+    #000 86%,
+    transparent
+  );
+}
+
+.nature-scene-hare {
+  --nature-scene: 7.3s;
+}
+
+.nature-scene-chick {
+  --nature-scene: 7s;
+}
+
+.nature-scene-maple,
+.nature-scene-landing {
+  --nature-scene: 7.9s;
+}
+
+.nature-scene-tide {
+  --nature-scene: 7.5s;
+}
+
+.nature-scene-liftoff {
+  --nature-scene: 6.3s;
+}
+
+.nature-stage {
+  animation: nature-stage var(--nature-scene) linear both;
+}
+
+@keyframes nature-stage {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  6%,
+  91% {
+    opacity: 1;
+  }
+}
+
+/* Easter: a hare rolls an egg into the grass. */
+.nature-fur,
+.nature-fur-shade {
+  fill: var(--nature-fur);
+}
+
+.nature-fur-shade {
+  filter: brightness(0.78);
+}
+
+.nature-fur-line {
+  stroke: var(--nature-ink);
+  stroke-opacity: 0.55;
+  stroke-width: 0.55;
+}
+
+.nature-ear-lining {
+  stroke: #f0b9ae;
+  stroke-width: 1;
+}
+
+.nature-hare {
+  animation: nature-hare 7.3s ease-in-out both;
+}
+
+@keyframes nature-hare {
+  0% {
+    opacity: 0;
+    transform: translate(-12px, 31px);
+  }
+  4% {
+    opacity: 1;
+    transform: translate(-2px, 26px) rotate(-9deg);
+  }
+  8%,
+  14% {
+    transform: translate(8px, 31px);
+  }
+  18% {
+    transform: translate(18px, 25px) rotate(-9deg);
+  }
+  22%,
+  29% {
+    transform: translate(28px, 31px);
+  }
+  33% {
+    transform: translate(32px, 31px) rotate(6deg);
+  }
+  38%,
+  42% {
+    transform: translate(30px, 31px);
+  }
+  46% {
+    transform: translate(44px, 24px) rotate(-10deg);
+  }
+  50% {
+    transform: translate(58px, 31px) rotate(4deg);
+  }
+  54% {
+    transform: translate(70px, 25px) rotate(-9deg);
+  }
+  58%,
+  76% {
+    transform: translate(82px, 31px);
+  }
+  66% {
+    transform: translate(85px, 31px) rotate(7deg);
+  }
+  82% {
+    transform: translate(110px, 21px) rotate(-10deg);
+  }
+  88% {
+    opacity: 1;
+    transform: translate(137px, 31px) rotate(5deg);
+  }
+  93% {
+    opacity: 1;
+    transform: translate(150px, 25px) rotate(-8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(166px, 31px);
+  }
+}
+
+.nature-hare-ear {
+  transform-origin: 9px -11px;
+  animation: nature-ear 1.4s 0.5s ease-in-out infinite;
+}
+
+@keyframes nature-ear {
+  0%,
+  62%,
+  100% {
+    transform: none;
+  }
+  72% {
+    transform: rotate(16deg);
+  }
+  82% {
+    transform: rotate(-5deg);
+  }
+}
+
+.nature-rolling-egg {
+  animation: nature-roll 7.3s cubic-bezier(0.25, 0.6, 0.4, 1) both;
+}
+
+.nature-rolling-turn {
+  animation: nature-roll-turn 7.3s cubic-bezier(0.25, 0.6, 0.4, 1) both;
+}
+
+@keyframes nature-roll {
+  0% {
+    opacity: 0;
+    transform: translate(53px, 26px);
+  }
+  6%,
+  91% {
+    opacity: 1;
+  }
+  32% {
+    transform: translate(53px, 26px);
+  }
+  58%,
+  91% {
+    transform: translate(111px, 26px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(111px, 26px);
+  }
+}
+
+@keyframes nature-roll-turn {
+  0%,
+  32% {
+    transform: rotate(4deg);
+  }
+  58%,
+  100% {
+    transform: rotate(738deg);
+  }
+}
+
+.nature-tuft {
+  transform-origin: 111px 32px;
+  animation: nature-tuft 7.3s ease-in-out both;
+}
+
+@keyframes nature-tuft {
+  0% {
+    opacity: 0;
+  }
+  6%,
+  91% {
+    opacity: 1;
+  }
+  53%,
+  74%,
+  84% {
+    transform: none;
+  }
+  57% {
+    transform: rotate(9deg);
+  }
+  61% {
+    transform: rotate(-7deg);
+  }
+  66% {
+    transform: rotate(6deg) scaleY(1.08);
+  }
+  70% {
+    transform: rotate(-4deg);
+  }
+  79% {
+    transform: rotate(5deg);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Easter: a chick keeps the top of its shell as a hat. */
+.nature-shell {
+  fill: var(--nature-cream);
+  stroke: var(--nature-edge);
+  stroke-width: 0.6;
+}
+
+.nature-hatching .nature-egg-paint {
+  stroke: var(--nature-rose);
+  stroke-width: 1.2;
+}
+
+.nature-chick-body {
+  fill: #f3c64f;
+  stroke: #a8751c;
+  stroke-width: 0.5;
+}
+
+.nature-beak {
+  fill: #dc7434;
+}
+
+.nature-hatching {
+  transform-origin: 0 0;
+  animation: nature-wobble 7s ease-in-out both;
+}
+
+@keyframes nature-wobble {
+  0%,
+  10%,
+  22%,
+  40%,
+  100% {
+    transform: none;
+  }
+  13%,
+  26% {
+    transform: rotate(-8deg);
+  }
+  17%,
+  30% {
+    transform: rotate(8deg);
+  }
+  34% {
+    transform: rotate(-5deg);
+  }
+  42% {
+    transform: scaleY(0.92);
+  }
+  46% {
+    transform: scaleY(1.05);
+  }
+  51% {
+    transform: none;
+  }
+}
+
+.nature-crack {
+  stroke: var(--nature-ink);
+  stroke-width: 0.8;
+  stroke-dasharray: 1;
+  animation: nature-crack 7s linear both;
+}
+
+@keyframes nature-crack {
+  0%,
+  20% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  21% {
+    opacity: 1;
+  }
+  27% {
+    stroke-dashoffset: 0.55;
+  }
+  30% {
+    stroke-dashoffset: 0.5;
+  }
+  39%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+  42% {
+    opacity: 1;
+  }
+  43%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.nature-chick {
+  animation: nature-chick 7s ease-in-out both;
+}
+
+@keyframes nature-chick {
+  0%,
+  42% {
+    opacity: 0;
+    transform: translateY(6px) scaleX(0.8);
+  }
+  43% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+  54%,
+  64% {
+    transform: none;
+  }
+  68% {
+    transform: translateX(-1px) rotate(-6deg);
+  }
+  76% {
+    transform: translateX(1px) rotate(7deg);
+  }
+  82%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nature-chick-eyes {
+  transform-origin: 0 -13.7px;
+  animation: nature-blink 7s linear both;
+}
+
+@keyframes nature-blink {
+  0%,
+  57%,
+  60%,
+  80%,
+  83%,
+  100% {
+    transform: none;
+  }
+  58.5%,
+  81.5% {
+    transform: scaleY(0.1);
+  }
+}
+
+.nature-shell-cap {
+  transform-origin: 0 -9px;
+  animation: nature-shell-cap 7s ease-in-out both;
+}
+
+@keyframes nature-shell-cap {
+  0%,
+  41% {
+    transform: none;
+  }
+  49% {
+    transform: translateY(-9.5px) rotate(-7deg);
+  }
+  54%,
+  64% {
+    transform: translateY(-7.5px) rotate(-3deg);
+  }
+  68% {
+    transform: translate(-2px, -7.5px) rotate(-12deg);
+  }
+  76% {
+    transform: translate(2px, -7.5px) rotate(12deg);
+  }
+  82%,
+  100% {
+    transform: translateY(-7.5px) rotate(5deg);
+  }
+}
+
+.nature-egg-answer {
+  transform-origin: 0 6px;
+  animation: nature-egg-answer 7s ease-in-out both;
+}
+
+@keyframes nature-egg-answer {
+  0%,
+  78%,
+  92%,
+  100% {
+    transform: none;
+  }
+  81%,
+  88% {
+    transform: rotate(-9deg);
+  }
+  84.5% {
+    transform: rotate(9deg);
+  }
+}
+
+/* Earth Day: a maple key becomes a tree and sends out its own. */
+.nature-soil {
+  fill: var(--nature-bark);
+}
+
+.nature-key {
+  fill: var(--nature-sand);
+  stroke: var(--nature-bark);
+  stroke-width: 0.6;
+}
+
+.nature-spinning-key {
+  animation: nature-spin 0.46s linear infinite;
+}
+
+@keyframes nature-spin {
+  0%,
+  100% {
+    transform: rotate(14deg) scaleX(1);
+  }
+  50% {
+    transform: rotate(14deg) scaleX(-1);
+  }
+}
+
+.nature-falling-key {
+  animation: nature-key-fall 7.9s linear both;
+}
+
+@keyframes nature-key-fall {
+  0% {
+    opacity: 0;
+    transform: translate(46px, -4px);
+  }
+  4% {
+    opacity: 1;
+  }
+  10% {
+    transform: translate(60px, 10px);
+  }
+  17% {
+    transform: translate(63px, 20px);
+  }
+  24% {
+    opacity: 1;
+    transform: translate(70px, 31px);
+  }
+  28%,
+  100% {
+    opacity: 0;
+    transform: translate(70px, 35px);
+  }
+}
+
+.nature-tree {
+  animation: nature-stage 7.9s linear both;
+}
+
+.nature-sprout {
+  transform-origin: 70px 31px;
+  animation: nature-sprout 7.9s ease-out both;
+}
+
+@keyframes nature-sprout {
+  0%,
+  27% {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  28% {
+    opacity: 1;
+  }
+  35% {
+    transform: scale(0.9, 1.12);
+  }
+  39%,
+  46% {
+    opacity: 1;
+    transform: none;
+  }
+  56%,
+  100% {
+    opacity: 0;
+    transform: translateY(-7px) scale(0.7);
+  }
+}
+
+.nature-trunk,
+.nature-branch {
+  stroke: var(--nature-bark);
+  stroke-dasharray: 1;
+  animation: nature-grow 1.5s 2.9s ease-in-out both;
+}
+
+.nature-trunk {
+  stroke-width: 2.4;
+}
+
+.nature-branch {
+  stroke-width: 1.2;
+  animation-duration: 1s;
+  animation-delay: 3.5s;
+}
+
+@keyframes nature-grow {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  6% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.nature-crown {
+  stroke: color-mix(in srgb, var(--nature-leaf) 72%, var(--nature-ink));
+  stroke-width: 0.5;
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: nature-unfurl 0.9s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+
+.nature-vein.nature-crown {
+  stroke: var(--nature-cream);
+}
+
+@keyframes nature-unfurl {
+  from {
+    opacity: 0;
+    transform: scale(0.15) rotate(-14deg);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.nature-leaving-key {
+  animation: nature-key-leave 2s ease-in both;
+}
+
+@keyframes nature-key-leave {
+  0% {
+    opacity: 0;
+    transform: translate(82px, 10px);
+  }
+  15%,
+  75% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate(108px, 13px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(150px, 25px);
+  }
+}
+
+/* Earth Day: a hatchling reaches the tide. */
+.nature-sand {
+  fill: var(--nature-sand);
+}
+
+.nature-broken-shell {
+  fill: var(--nature-cream);
+  stroke: var(--nature-edge);
+  stroke-width: 0.5;
+}
+
+.nature-print {
+  stroke: var(--nature-bark);
+  stroke-width: 0.9;
+  animation: nature-print 4s linear both;
+}
+
+@keyframes nature-print {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.nature-turtle {
+  animation: nature-turtle 7.5s linear both;
+}
+
+@keyframes nature-turtle {
+  0% {
+    opacity: 0;
+    transform: translate(14px, 29px);
+  }
+  5% {
+    opacity: 1;
+    transform: translate(16px, 29px);
+  }
+  22%,
+  26% {
+    transform: translate(48px, 29px);
+  }
+  48%,
+  53% {
+    transform: translate(90px, 29px);
+  }
+  60% {
+    transform: translate(93px, 23px) rotate(-13deg);
+  }
+  70% {
+    transform: translate(103px, 26px) rotate(5deg);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(121px, 28px) rotate(-7deg);
+  }
+  90% {
+    opacity: 1;
+    transform: translate(143px, 31px) rotate(6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(164px, 34px) rotate(9deg);
+  }
+}
+
+.nature-turtle-rock {
+  animation: nature-crawl 0.66s ease-in-out infinite;
+}
+
+@keyframes nature-crawl {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg) translateY(-0.7px);
+  }
+}
+
+.nature-turtle-shell {
+  fill: var(--nature-stem);
+  stroke: var(--nature-ink);
+  stroke-opacity: 0.6;
+  stroke-width: 0.6;
+}
+
+.nature-turtle-skin {
+  fill: var(--nature-leaf);
+  stroke: var(--nature-ink);
+  stroke-opacity: 0.45;
+  stroke-width: 0.5;
+}
+
+.nature-turtle-scutes {
+  stroke: var(--nature-cream);
+  stroke-width: 0.6;
+  opacity: 0.75;
+}
+
+.nature-flipper {
+  transform-origin: 4px -3px;
+  animation: nature-paddle 0.66s ease-in-out infinite alternate;
+}
+
+@keyframes nature-paddle {
+  from {
+    transform: rotate(32deg);
+  }
+  to {
+    transform: rotate(-36deg);
+  }
+}
+
+.nature-tide {
+  animation: nature-tide 7.5s ease-in-out both;
+}
+
+@keyframes nature-tide {
+  0%,
+  34% {
+    transform: translate(182px, 6px);
+  }
+  60% {
+    transform: translate(72px, 0);
+  }
+  66% {
+    transform: translate(70px, 2px);
+  }
+  90% {
+    opacity: 1;
+    transform: translate(118px, 5px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(150px, 9px);
+  }
+}
+
+.nature-water {
+  fill: color-mix(in srgb, var(--nature-sky) 74%, transparent);
+}
+
+.nature-foam {
+  stroke: #f7fdff;
+  stroke-width: 1.1;
+}
+
+/* Cosmonautics Day: arms swing back, smoke rolls out, a star answers. */
+.nature-hull {
+  fill: #eef3f6;
+  stroke: var(--nature-steel);
+  stroke-width: 0.6;
+}
+
+.nature-hull-red {
+  fill: var(--nature-red);
+}
+
+.nature-hull-line {
+  stroke: var(--nature-steel);
+  stroke-width: 0.5;
+}
+
+.nature-window {
+  fill: #2d5674;
+}
+
+.nature-fire {
+  fill: #f08a34;
+}
+
+.nature-fire-core {
+  fill: #ffe7a3;
+}
+
+.nature-arm {
+  animation: nature-arm-left 6.3s ease-in-out both;
+}
+
+.nature-arm-left {
+  transform-origin: 48px 30px;
+}
+
+.nature-arm-right {
+  transform-origin: 72px 30px;
+  animation-name: nature-arm-right;
+}
+
+@keyframes nature-arm-left {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  6%,
+  16% {
+    opacity: 1;
+    transform: none;
+  }
+  30%,
+  88% {
+    opacity: 1;
+    transform: rotate(-34deg);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(-34deg);
+  }
+}
+
+@keyframes nature-arm-right {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  6%,
+  16% {
+    opacity: 1;
+    transform: none;
+  }
+  30%,
+  88% {
+    opacity: 1;
+    transform: rotate(34deg);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(34deg);
+  }
+}
+
+.nature-rocket {
+  animation: nature-rocket 6.3s linear both;
+}
+
+@keyframes nature-rocket {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  6% {
+    opacity: 1;
+  }
+  32%,
+  36%,
+  40% {
+    transform: translateX(-0.3px);
+  }
+  34%,
+  38% {
+    transform: translateX(0.3px);
+  }
+  43% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.55);
+  }
+  68%,
+  100% {
+    opacity: 1;
+    transform: translateY(-46px);
+  }
+}
+
+.nature-flame {
+  transform-origin: 60px 29px;
+  animation: nature-ignite 6.3s linear both;
+}
+
+@keyframes nature-ignite {
+  0%,
+  30% {
+    opacity: 0;
+    transform: scaleY(0.1);
+  }
+  33% {
+    opacity: 1;
+    transform: scaleY(0.4);
+  }
+  37%,
+  45%,
+  53%,
+  61% {
+    transform: scaleY(0.75);
+  }
+  41%,
+  49%,
+  57%,
+  65% {
+    transform: scaleY(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.nature-exhaust {
+  fill: var(--nature-metal);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nature-exhaust 6.3s ease-out both;
+}
+
+@keyframes nature-exhaust {
+  0%,
+  31% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  38% {
+    opacity: 0.85;
+  }
+  56% {
+    opacity: 0.8;
+    transform: translateX(var(--nature-drift)) scale(1.1);
+  }
+  86%,
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--nature-drift) * 1.35), -5px) scale(1.6);
+  }
+}
+
+.nature-first-star {
+  transform-origin: 117px 9px;
+  animation: nature-first-star 6.3s ease-out both;
+}
+
+@keyframes nature-first-star {
+  0%,
+  66% {
+    opacity: 0;
+    transform: scale(0.1) rotate(-90deg);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  80%,
+  92% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Cosmonautics Day: the capsule comes home and its pilot waves. */
+.nature-steppe {
+  fill: none;
+  stroke: var(--nature-stem);
+  stroke-width: 0.8;
+}
+
+.nature-hatch-lid .nature-hull {
+  fill: var(--nature-metal);
+}
+
+.nature-chute {
+  fill: #f1ede2;
+  stroke: var(--nature-steel);
+  stroke-width: 0.5;
+}
+
+.nature-chute-stripe {
+  fill: var(--nature-red);
+}
+
+.nature-capsule {
+  fill: var(--nature-steel);
+  stroke: var(--nature-ink);
+  stroke-opacity: 0.6;
+  stroke-width: 0.6;
+}
+
+.nature-capsule-mark {
+  stroke: var(--nature-ink);
+  stroke-opacity: 0.6;
+  stroke-width: 0.6;
+}
+
+.nature-suit {
+  fill: #e98338;
+}
+
+.nature-suit-limb {
+  stroke: #e98338;
+  stroke-width: 2;
+}
+
+.nature-descent {
+  animation: nature-descent 7.9s linear both;
+}
+
+@keyframes nature-descent {
+  0% {
+    transform: translate(-34px, -36px);
+    animation-timing-function: ease-out;
+  }
+  41% {
+    transform: translate(0, 0);
+  }
+  43% {
+    transform: translate(1px, -1.5px);
+  }
+  45%,
+  92% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+.nature-sway {
+  transform-origin: 90px 4px;
+  animation: nature-sway 7.9s ease-in-out both;
+}
+
+@keyframes nature-sway {
+  0%,
+  22% {
+    transform: rotate(9deg);
+  }
+  11%,
+  32% {
+    transform: rotate(-8deg);
+  }
+  41%,
+  100% {
+    transform: none;
+  }
+}
+
+.nature-canopy-fold {
+  transform-origin: 95px 22px;
+  animation: nature-canopy-fold 7.9s ease-in-out both;
+}
+
+@keyframes nature-canopy-fold {
+  0%,
+  43% {
+    opacity: 1;
+    transform: none;
+  }
+  52% {
+    transform: rotate(48deg) scale(1, 0.85);
+  }
+  62%,
+  100% {
+    opacity: 1;
+    transform: translate(3px, 6px) rotate(84deg) scale(0.34, 0.95);
+  }
+}
+
+.nature-hatch-lid {
+  transform-origin: 86px 22px;
+  animation: nature-hatch-lid 7.9s ease-in-out both;
+}
+
+@keyframes nature-hatch-lid {
+  0%,
+  59% {
+    transform: none;
+  }
+  65%,
+  100% {
+    transform: rotate(-118deg);
+  }
+}
+
+.nature-pilot {
+  animation: nature-pilot 7.9s ease-out both;
+}
+
+@keyframes nature-pilot {
+  0%,
+  62% {
+    opacity: 0;
+    transform: translateY(11px);
+  }
+  63% {
+    opacity: 1;
+  }
+  70%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nature-wave {
+  transform-origin: 92px 21px;
+  animation: nature-wave 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes nature-wave {
+  from {
+    transform: rotate(-24deg);
+  }
+  to {
+    transform: rotate(22deg);
+  }
+}
+
+.nature-dust {
+  stroke: var(--nature-sand);
+  transform-origin: 90px 31px;
+  animation: nature-dust 7.9s ease-out both;
+}
+
+@keyframes nature-dust {
+  0%,
+  40% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  43% {
+    opacity: 1;
+  }
+  54%,
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+/* Keep the shared play state after every animation shorthand. */
+.nature-art,
+.nature-art * {
+  animation-play-state: var(--seasonal-play-state, running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nature-art,
+  .nature-art * {
+    animation: none;
+  }
+
+  .nature-scene {
+    display: none;
+  }
+}
