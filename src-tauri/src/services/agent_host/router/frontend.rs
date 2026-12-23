@@ -714,32 +714,47 @@ impl Inner {
         }
     }
 
+    pub(super) async fn execution_owner_refusal(
+        store: &SessionStore,
+        method: &str,
+        params: &Value,
+    ) -> Result<Option<Value>, Value> {
+        let Some(id) = protocol::session_id(params) else {
+            return Ok(None);
+        };
+        if store
+            .execution_owner(&id)
+            .await
+            .map_err(protocol::internal)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+
+        match method {
+            "_flock/session/archive_if_unchanged" => {
+                ext::archive_observation(params)?;
+                Ok(Some(json!({ "archived": false })))
+            }
+            "session/load"
+            | "session/fork"
+            | "_flock/session/info"
+            | "_flock/session/history"
+            | "_flock/session/history/result"
+            | "_flock/session/messages" => Ok(None),
+            _ => Err(invalid_params(
+                "Benchmark evidence is read-only; fork it into an ordinary chat to continue",
+            )),
+        }
+    }
+
     pub(super) async fn handle_request(
         self: &Arc<Self>,
         method: &str,
         params: Value,
     ) -> Result<Value, Value> {
-        if let Some(id) = protocol::session_id(&params) {
-            if self
-                .store
-                .execution_owner(&id)
-                .await
-                .map_err(protocol::internal)?
-                .is_some()
-                && !matches!(
-                    method,
-                    "session/load"
-                        | "session/fork"
-                        | "_flock/session/info"
-                        | "_flock/session/history"
-                        | "_flock/session/history/result"
-                        | "_flock/session/messages"
-                )
-            {
-                return Err(invalid_params(
-                    "Benchmark evidence is read-only; fork it into an ordinary chat to continue",
-                ));
-            }
+        if let Some(refusal) = Self::execution_owner_refusal(&self.store, method, &params).await? {
+            return Ok(refusal);
         }
         if let Some(ext_method) = method.strip_prefix(EXT_PREFIX) {
             return ext::handle(self, ext_method, params).await;

@@ -366,6 +366,13 @@ export function hasReportFence(text: string): boolean {
   return reportBlock(text) !== null;
 }
 
+/** Historical cleanup needs the worker's explicit claim, without a status inferred from its run. */
+export function hasCompletedReportClaim(text: string): boolean {
+  const block = reportBlock(text);
+  if (!block) return false;
+  return parseReportFenceBody(block.body, "failed")?.status === "completed";
+}
+
 export function stripReportFence(text: string): string {
   const block = reportBlock(text);
   return block

@@ -6,7 +6,8 @@ import {
   sessionActivityAt,
 } from "@/features/chat/lib/sessionActivity";
 import { loadAllSessionsForWorkspaceCleanup } from "@/features/chat/lib/sessionWorkspaceCleanup";
-import { acpGetSessionInfo } from "@/shared/api/acp";
+import { acpGetSessionInfo, type AcpSessionInfo } from "@/shared/api/acp";
+import type { ArchiveObservation } from "@/shared/api/hostTypes";
 import {
   type ChatSession,
   useChatSessionStore,
@@ -25,7 +26,43 @@ interface AutoArchiveResult {
   reason?: string;
 }
 
-type RevalidateAutoArchive = () => Promise<boolean>;
+export type RevalidateAutoArchive = () => Promise<ArchiveObservation | false>;
+
+function observeArchive(
+  info: AcpSessionInfo,
+  sessionId: string,
+): ArchiveObservation | null {
+  if (
+    info.sessionId !== sessionId ||
+    info.executionOwner ||
+    info.archivedAt ||
+    info.activeRunId ||
+    !info.createdAt ||
+    !info.updatedAt ||
+    info.archiveEventCursor === undefined
+  )
+    return null;
+  return {
+    createdAt: info.createdAt,
+    updatedAt: info.updatedAt,
+    lastMessageAt: info.lastMessageAt ?? null,
+    messageCount: info.messageCount,
+    eventCursor: info.archiveEventCursor,
+  };
+}
+
+function sameArchiveObservation(
+  a: ArchiveObservation,
+  b: ArchiveObservation,
+): boolean {
+  return (
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt &&
+    a.lastMessageAt === b.lastMessageAt &&
+    a.messageCount === b.messageCount &&
+    a.eventCursor === b.eventCursor
+  );
+}
 
 interface RunAutoArchiveSweepOptions {
   archiveSession: (
@@ -39,10 +76,26 @@ interface RunAutoArchiveSweepOptions {
 // Its revalidation callback also prevents any Git or terminal cleanup.
 let automaticArchive: RunAutoArchiveSweepOptions["archiveSession"] | undefined;
 
+// The host updates updatedAt on restore, even when lastMessageAt stays old.
+export function childChangedSinceFinish(
+  session: Pick<ChatSession, "updatedAt" | "lastMessageAt">,
+  finishedAt: number,
+): boolean {
+  const updated = Date.parse(session.updatedAt);
+  const activity = Date.parse(sessionActivityAt(session));
+  return (
+    !Number.isFinite(updated) ||
+    !Number.isFinite(activity) ||
+    updated > finishedAt ||
+    activity > finishedAt
+  );
+}
+
 export async function archiveIdleChild(
   sessionId: string,
   finishedAt: number,
   stillEligible: () => boolean,
+  ownerAvailable: () => Promise<boolean>,
 ): Promise<"archived" | "defer" | "leave"> {
   const archive = automaticArchive;
   if (!archive) return "defer";
@@ -57,20 +110,32 @@ export async function archiveIdleChild(
       !local?.pinnedLoadState &&
       !local?.activeRunId &&
       !local?.archivedAt &&
-      (!local || Date.parse(sessionActivityAt(local)) <= finishedAt) &&
+      (!local || !childChangedSinceFinish(local, finishedAt)) &&
       !hasLocalAutoArchiveBlocker(sessionId) &&
       stillEligible()
     );
   };
   if (!idle()) return "defer";
   const info = await acpGetSessionInfo(sessionId);
-  if (!info || info.archivedAt) return "leave";
+  if (!info) return "defer";
+  if (info.archivedAt) return "leave";
+  const observed = observeArchive(info, sessionId);
+  if (!observed || !idle()) return "defer";
   const session = acpSessionToChatSession(info);
-  if (session.id !== sessionId || session.activeRunId || !idle())
-    return "defer";
-  const activity = Date.parse(sessionActivityAt(session));
-  if (!Number.isFinite(activity) || activity > finishedAt) return "leave";
-  const result = await archive(session, async () => idle());
+  if (childChangedSinceFinish(session, finishedAt)) return "leave";
+  const result = await archive(session, async () => {
+    if (!idle() || !(await ownerAvailable())) return false;
+    const latest = await acpGetSessionInfo(sessionId);
+    if (!latest || latest.sessionId !== sessionId || latest.archivedAt)
+      return false;
+    const refreshed = observeArchive(latest, sessionId);
+    return (
+      !!refreshed &&
+      sameArchiveObservation(observed, refreshed) &&
+      idle() &&
+      observed
+    );
+  });
   if (result.ok) return "archived";
   if (result.reason === "backend_archive_failed") {
     throw new Error("Failed to archive a finished child chat.");
@@ -117,7 +182,7 @@ export function shouldSweepOnVisibility(
 
 async function revalidateAutoArchiveCandidate(
   originalSession: ChatSession,
-): Promise<ChatSession | null> {
+): Promise<{ session: ChatSession; observed: ArchiveObservation } | null> {
   const afterMs = getAutoArchiveAfterMs();
   if (afterMs === null) return null;
 
@@ -128,14 +193,19 @@ async function revalidateAutoArchiveCandidate(
   if (hasLocalAutoArchiveBlocker(originalSession.id)) return null;
 
   const sessionInfo = await acpGetSessionInfo(originalSession.id);
-  const refreshedSession = sessionInfo
-    ? acpSessionToChatSession(sessionInfo)
-    : undefined;
-  const localSession = sessionStore.getSession(originalSession.id);
-  const latestSession = localSession
-    ? ({ ...refreshedSession, ...localSession } satisfies ChatSession)
-    : refreshedSession;
-  if (!latestSession || latestSession.archivedAt) return null;
+  if (!sessionInfo) return null;
+  const observed = observeArchive(sessionInfo, originalSession.id);
+  if (!observed) return null;
+  const refreshedSession = acpSessionToChatSession(sessionInfo);
+  const latestSessionStore = useChatSessionStore.getState();
+  const localSession = latestSessionStore.getSession(originalSession.id);
+  if (
+    localSession?.archivedAt ||
+    localSession?.activeRunId ||
+    localSession?.creationState ||
+    localSession?.pinnedLoadState
+  )
+    return null;
 
   const activityMs = Math.max(
     ...[refreshedSession, localSession]
@@ -151,8 +221,8 @@ async function revalidateAutoArchiveCandidate(
     return null;
   }
 
-  const latestSessionStore = useChatSessionStore.getState();
   if (
+    latestSessionStore.archiveMutationBySessionId[originalSession.id] ||
     latestSessionStore.activeSessionId === originalSession.id ||
     hasLocalAutoArchiveBlocker(originalSession.id) ||
     getAutoArchiveAfterMs() === null
@@ -160,7 +230,7 @@ async function revalidateAutoArchiveCandidate(
     return null;
   }
 
-  return latestSessionStore.getSession(originalSession.id) ?? latestSession;
+  return { session: localSession ?? refreshedSession, observed };
 }
 
 export async function runAutoArchiveSweep({
@@ -196,10 +266,15 @@ export async function runAutoArchiveSweep({
     try {
       const currentSession = await revalidateAutoArchiveCandidate(candidate);
       if (!currentSession) continue;
-      await archiveSession(currentSession, async () => {
-        const revalidated =
-          await revalidateAutoArchiveCandidate(currentSession);
-        return revalidated !== null;
+      await archiveSession(currentSession.session, async () => {
+        const latest = await revalidateAutoArchiveCandidate(
+          currentSession.session,
+        );
+        return (
+          !!latest &&
+          sameArchiveObservation(currentSession.observed, latest.observed) &&
+          currentSession.observed
+        );
       });
     } catch (error) {
       console.error(

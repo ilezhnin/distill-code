@@ -4408,6 +4408,112 @@ fn invented_store_session(id: &str, harness: &str) -> SessionRecord {
     .unwrap()
 }
 
+#[tokio::test]
+async fn automatic_archive_refuses_ownership_at_dispatch_and_at_write() {
+    let dir = crate::test_support::TempRoot::new();
+    let store = SessionStore::open(&dir.path().join("host.db"))
+        .await
+        .unwrap();
+    dir.register(&store.pool);
+    let mut record = invented_store_session("archive-race", "codex-acp");
+    record.hidden = false;
+    store.insert_session(&record).await.unwrap();
+
+    let method = "_flock/session/archive_if_unchanged";
+    let params = json!({
+        "sessionId": record.id,
+        "observed": {
+            "createdAt": record.created_at,
+            "updatedAt": record.updated_at,
+            "lastMessageAt": null,
+            "messageCount": 0,
+            "eventCursor": 0
+        }
+    });
+    let observed = serde_json::from_value(params["observed"].clone()).unwrap();
+    assert_eq!(
+        Inner::execution_owner_refusal(&store, method, &params).await,
+        Ok(None)
+    );
+
+    let owner = OwnedSessionRequest {
+        owner_id: "invented-owner".into(),
+        provider_id: "codex-acp".into(),
+        account_id: "invented-account".into(),
+        model_id: "invented-model".into(),
+        reasoning_effort: None,
+        fast_mode: None,
+        cwd: "/workspace".into(),
+        title: "Invented task".into(),
+        profile: ExecutionProfile::NativeTextV1,
+    };
+    sqlx::query("INSERT INTO session_execution_owners(session_id,owner_kind,owner_id,policy_json,policy_hash) VALUES (?,'benchmark',?,?,'invented-hash')")
+        .bind(&record.id)
+        .bind(&owner.owner_id)
+        .bind(serde_json::to_string(&owner).unwrap())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        Inner::execution_owner_refusal(&store, method, &params).await,
+        Ok(Some(json!({"archived": false})))
+    );
+    let invalid = json!({ "sessionId": record.id });
+    assert!(Inner::execution_owner_refusal(&store, method, &invalid)
+        .await
+        .unwrap_err()["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("Invalid archive observation"));
+    for ordinary in [
+        "_flock/session/archive",
+        "_flock/session/rename",
+        "session/prompt",
+    ] {
+        assert_eq!(
+            Inner::execution_owner_refusal(&store, ordinary, &params).await,
+            Err(invalid_params(
+                "Benchmark evidence is read-only; fork it into an ordinary chat to continue"
+            ))
+        );
+    }
+    assert_eq!(
+        Inner::execution_owner_refusal(&store, "_flock/session/history", &params).await,
+        Ok(None)
+    );
+
+    // Simulate an owner arriving after dispatch has passed the owner check.
+    // A matching observation still cannot touch the row at the write boundary.
+    sqlx::query("CREATE TRIGGER reject_archive_write BEFORE UPDATE OF archived_at ON sessions BEGIN SELECT RAISE(ABORT, 'unexpected archive write'); END")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    assert!(!store
+        .archive_if_unchanged(&record.id, &observed)
+        .await
+        .unwrap());
+    let after = store.get_session(&record.id).await.unwrap().unwrap();
+    assert_eq!(after.updated_at, record.updated_at);
+    assert!(after.archived_at.is_none());
+    assert!(store.list_events(&record.id).await.unwrap().is_empty());
+    assert!(store.execution_owner(&record.id).await.unwrap().is_some());
+    sqlx::query("UPDATE session_execution_owners SET policy_json = 'invalid' WHERE session_id = ?")
+        .bind(&record.id)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let corrupt_owner = Inner::execution_owner_refusal(&store, method, &params)
+        .await
+        .unwrap_err();
+    assert_eq!(corrupt_owner["code"], -32603);
+    assert!(corrupt_owner["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("invalid execution policy"));
+    dir.close().await;
+}
+
 // 2026-11-25 hunt, D-4: a failed evidence write after the provider answered
 // turned a completed, paid benchmark turn into a failed one.
 #[tokio::test]

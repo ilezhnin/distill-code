@@ -87,18 +87,27 @@ function pruneJobs(
 ): Record<string, CronJob> {
   const entries = Object.values(jobsById).filter(
     (job) =>
+      job.mode === "cleanup" ||
       job.status === "active" ||
       job.status === "paused" ||
       job.runs.some((run) => run.state === "running") ||
       now - job.updatedAt < STOPPED_CRON_RETENTION_MS,
   );
-  if (entries.length > MAX_CRON_JOBS) {
-    entries.sort((a, b) => {
+  // Completed jobs retain their identity, and stopped cleanup jobs retain the
+  // operator's opt-out. Neither can expire while history is discoverable.
+  const userJobs = entries.filter((job) => job.mode !== "cleanup");
+  if (userJobs.length > MAX_CRON_JOBS) {
+    userJobs.sort((a, b) => {
       const liveA = a.status === "active" || a.status === "paused" ? 1 : 0;
       const liveB = b.status === "active" || b.status === "paused" ? 1 : 0;
       return liveB - liveA || b.updatedAt - a.updatedAt;
     });
-    entries.length = MAX_CRON_JOBS;
+    return Object.fromEntries(
+      [
+        ...entries.filter((job) => job.mode === "cleanup"),
+        ...userJobs.slice(0, MAX_CRON_JOBS),
+      ].map((job) => [job.id, job]),
+    );
   }
   return Object.fromEntries(entries.map((job) => [job.id, job]));
 }
@@ -172,9 +181,11 @@ export function createCronJobRecord(
   now = Date.now(),
 ): CronJob {
   const activeCount = Object.values(getCronJobs()).filter(
-    (job) => job.status === "active" || job.status === "paused",
+    (job) =>
+      job.mode !== "cleanup" &&
+      (job.status === "active" || job.status === "paused"),
   ).length;
-  if (activeCount >= MAX_CRON_JOBS) {
+  if (input.mode !== "cleanup" && activeCount >= MAX_CRON_JOBS) {
     throw new Error(
       `Cron job limit (${MAX_CRON_JOBS}) reached; stop an existing job first.`,
     );

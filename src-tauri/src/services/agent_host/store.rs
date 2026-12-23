@@ -854,6 +854,17 @@ impl SessionStore {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveObservation {
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub last_message_at: Option<String>,
+    pub message_count: i64,
+    pub event_cursor: i64,
+}
+
 impl SessionStore {
     pub async fn open(db_path: &Path) -> Result<Self, String> {
         if let Some(parent) = db_path.parent() {
@@ -1794,15 +1805,61 @@ impl SessionStore {
         Ok(result.rows_affected() > 0)
     }
 
+    pub async fn archive_event_cursor(&self, id: &str) -> Result<i64, String> {
+        sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM session_events WHERE session_id = ?")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| db_error("failed to read session activity", error))
+    }
+
+    pub async fn archive_if_unchanged(
+        &self,
+        id: &str,
+        observed: &ArchiveObservation,
+    ) -> Result<bool, String> {
+        let now = now_iso();
+        let result = sqlx::query(
+            "UPDATE sessions SET archived_at = ?, updated_at = CASE WHEN updated_at >= ? \
+             THEN COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), ?) \
+             ELSE ? END WHERE id = ? AND created_at = ? AND updated_at = ? \
+               AND last_message_at IS ? AND message_count = ? AND archived_at IS NULL AND hidden = 0 \
+               AND NOT EXISTS (SELECT 1 FROM session_execution_owners WHERE session_id = sessions.id) \
+               AND (SELECT COALESCE(MAX(id), 0) FROM session_events WHERE session_id = sessions.id) = ?",
+        )
+        .bind(&now)
+        .bind(&now)
+        .bind(&now)
+        .bind(&now)
+        .bind(id)
+        .bind(&observed.created_at)
+        .bind(&observed.updated_at)
+        .bind(&observed.last_message_at)
+        .bind(observed.message_count)
+        .bind(observed.event_cursor)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("failed to automatically archive session", error))?;
+        Ok(result.rows_affected() == 1)
+    }
+
     pub async fn set_archived(&self, id: &str, archived: bool) -> Result<(), String> {
         let archived_at = archived.then(now_iso);
-        sqlx::query("UPDATE sessions SET archived_at = ?, updated_at = ? WHERE id = ?")
-            .bind(archived_at)
-            .bind(now_iso())
-            .bind(id)
-            .execute(&self.pool)
-            .await
-            .map_err(|error| db_error("failed to archive session", error))?;
+        let now = now_iso();
+        // A same-millisecond archive and restore must still invalidate a snapshot.
+        sqlx::query(
+            "UPDATE sessions SET archived_at = ?, updated_at = CASE WHEN updated_at >= ? \
+             THEN COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), ?) \
+             ELSE ? END WHERE id = ?",
+        )
+        .bind(archived_at)
+        .bind(&now)
+        .bind(&now)
+        .bind(&now)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| db_error("failed to archive session", error))?;
         Ok(())
     }
 
@@ -5076,6 +5133,98 @@ mod tests {
             last_snippet: None,
             snapshot: None,
         }
+    }
+
+    #[tokio::test]
+    async fn automatic_archive_rejects_changes_and_commits_once_across_reopen() {
+        let dir = crate::test_support::TempRoot::new();
+        let path = dir.path().join("archive.db");
+        let store = SessionStore::open(&path).await.unwrap();
+        dir.register(&store.pool);
+        let record = record("racer");
+        store.insert_session(&record).await.unwrap();
+        let mut observed = ArchiveObservation {
+            created_at: record.created_at,
+            updated_at: record.updated_at,
+            last_message_at: None,
+            message_count: 0,
+            event_cursor: 0,
+        };
+
+        // Force the write between the renderer's observation and the archive.
+        store
+            .set_title("racer", "Received new activity", true)
+            .await
+            .unwrap();
+        assert!(!store
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .unwrap());
+        let changed = store.get_session("racer").await.unwrap().unwrap();
+        assert!(changed.archived_at.is_none());
+        observed.updated_at = changed.updated_at;
+
+        // A provider-started reply can append history before its summary changes.
+        store
+            .append_events("racer", &[event("new message")])
+            .await
+            .unwrap();
+        assert!(!store
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .unwrap());
+        observed.event_cursor = store.archive_event_cursor("racer").await.unwrap();
+
+        store.set_archived("racer", true).await.unwrap();
+        assert!(!store
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .unwrap());
+        store.set_archived("racer", false).await.unwrap();
+        assert!(!store
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .unwrap());
+        let restored = store.get_session("racer").await.unwrap().unwrap();
+        assert!(restored.archived_at.is_none());
+        observed.updated_at = restored.updated_at.clone();
+
+        sqlx::query("CREATE TRIGGER refuse_archive AFTER UPDATE OF archived_at ON sessions BEGIN SELECT RAISE(ABORT, 'test rollback'); END")
+            .execute(&store.pool).await.unwrap();
+        assert!(store
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .is_err());
+        let after_failure = store.get_session("racer").await.unwrap().unwrap();
+        assert_eq!(after_failure.updated_at, restored.updated_at);
+        assert!(after_failure.archived_at.is_none());
+        sqlx::query("DROP TRIGGER refuse_archive")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+
+        let reopened = SessionStore::open(&path).await.unwrap();
+        dir.register(&reopened.pool);
+        assert!(reopened
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .unwrap());
+        let archived = reopened.get_session("racer").await.unwrap().unwrap();
+        assert!(archived.archived_at.is_some());
+        assert!(!store
+            .archive_if_unchanged("racer", &observed)
+            .await
+            .unwrap());
+        assert_eq!(
+            store
+                .get_session("racer")
+                .await
+                .unwrap()
+                .unwrap()
+                .archived_at,
+            archived.archived_at
+        );
+        dir.close().await;
     }
 
     fn event(text: &str) -> Value {

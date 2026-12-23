@@ -9,7 +9,7 @@ use super::harness;
 use super::protocol::{self, invalid_params};
 use super::router::Inner;
 use super::sources;
-use super::store::{MessagePart, MessageSide, SessionStore};
+use super::store::{ArchiveObservation, MessagePart, MessageSide, SessionStore};
 use crate::services::provider_accounts::{self, ProviderAccount};
 
 /// Sessions one `sessions/context_usage` call may ask about. A brigade is a
@@ -49,6 +49,11 @@ fn message_part(params: &Value) -> Result<Option<MessagePart>, Value> {
     }
 }
 
+pub(super) fn archive_observation(params: &Value) -> Result<ArchiveObservation, Value> {
+    serde_json::from_value(params.get("observed").cloned().unwrap_or(Value::Null))
+        .map_err(|error| invalid_params(format!("Invalid archive observation: {error}")))
+}
+
 pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Value, Value> {
     match method {
         #[cfg(windows)]
@@ -75,9 +80,18 @@ pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Va
         }
         "session/info" => {
             let id = session_id(&params)?;
+            // Read the event cursor first. A concurrent append can make this
+            // observation stale, which the archive write will then refuse.
+            let cursor = host
+                .store
+                .archive_event_cursor(&id)
+                .await
+                .map_err(protocol::internal)?;
             let record = host.session_record(&id).await?;
             let active = host.active_run_id(&id).await;
-            Ok(json!({ "session": Inner::session_info(&record, active.as_deref()) }))
+            let mut session = Inner::session_info(&record, active.as_deref());
+            session["_meta"]["archiveEventCursor"] = json!(cursor);
+            Ok(json!({ "session": session }))
         }
         "sessions/context_usage" => {
             // One call for a whole brigade: the rail asks about every agent
@@ -133,8 +147,14 @@ pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Va
         }
         "session/archive" => {
             let id = session_id(&params)?;
-            host.archive_session(&id).await?;
+            host.archive_session(&id, None).await?;
             Ok(json!({}))
+        }
+        "session/archive_if_unchanged" => {
+            let id = session_id(&params)?;
+            let observed = archive_observation(&params)?;
+            let archived = host.archive_session(&id, Some(&observed)).await?;
+            Ok(json!({ "archived": archived }))
         }
         "session/unarchive" => {
             let id = session_id(&params)?;

@@ -18,45 +18,52 @@ function cleanupFor(ownerSessionId: string) {
   );
 }
 
-/** Enrol only delegated runs. Forks, cron prompt sessions and historical
- * children are never inferred from a folder or the sidebar. */
+/** Enrol a newly delegated run before its handoff. */
 export function scheduleChildCleanup(sessionId: string): void {
   const node = useConductorGraphStore.getState().getNode(sessionId);
   const ownerSessionId = node?.parentSessionId;
   if (!ownerSessionId || !node?.runId || ownerSessionId === sessionId) return;
-  const target: CleanupTarget = { sessionId, runId: node.runId };
-  whenCronStoreHydrated(() => {
-    const job = cleanupFor(ownerSessionId);
-    if (job?.status === "stopped") return;
-    if (!job) {
-      try {
-        createCronJobRecord({
-          name: i18n.t("chat:conductor.cron.cleanupName"),
-          mode: "cleanup",
-          ownerSessionId,
-          schedule: DEFAULT_CLEANUP_SCHEDULE,
-          cleanupTargets: [target],
-          notifyOn: "never",
-        });
-      } catch (error) {
-        // A full scheduler must not turn a successful spawn into a retry.
-        toast.error(i18n.t("chat:conductor.cron.cleanupName"), {
-          description: String(error),
-        });
-      }
-      return;
+  const target = { sessionId, runId: node.runId };
+  whenCronStoreHydrated(() => enrollChildCleanup(ownerSessionId, target));
+}
+
+export function enrollChildCleanup(
+  ownerSessionId: string,
+  target: CleanupTarget,
+): void {
+  const job = cleanupFor(ownerSessionId);
+  if (job?.status === "stopped") return;
+  if (!job) {
+    try {
+      createCronJobRecord({
+        name: i18n.t("chat:conductor.cron.cleanupName"),
+        mode: "cleanup",
+        ownerSessionId,
+        schedule: DEFAULT_CLEANUP_SCHEDULE,
+        cleanupTargets: [target],
+        notifyOn: "never",
+      });
+    } catch (error) {
+      // A scheduler error must not turn a successful spawn into a retry.
+      toast.error(i18n.t("chat:conductor.cron.cleanupName"), {
+        description: String(error),
+      });
     }
-    const pending = job.cleanupTargets ?? [];
-    if (pending.some((entry) => entry.runId === target.runId)) return;
-    patchCronJob(job.id, {
-      cleanupTargets: [...pending, target],
-      ...(job.status === "completed"
-        ? {
-            status: "active",
-            nextRunAt: computeNextCronRun(job, Date.now()),
-          }
-        : {}),
-    });
+    return;
+  }
+  const pending = job.cleanupTargets ?? [];
+  const existing = pending.find((entry) => entry.runId === target.runId);
+  if (existing && (existing.handoff === "delivered" || !target.handoff)) return;
+  patchCronJob(job.id, {
+    cleanupTargets: existing
+      ? pending.map((entry) => (entry === existing ? target : entry))
+      : [...pending, target],
+    ...(job.status === "completed"
+      ? {
+          status: "active",
+          nextRunAt: computeNextCronRun(job, Date.now()),
+        }
+      : {}),
   });
 }
 
@@ -70,7 +77,11 @@ export function recordChildHandoff(
   const released = new Set(runs.map((run) => run.runId));
   whenCronStoreHydrated(() => {
     const job = cleanupFor(ownerSessionId);
-    if (!job?.cleanupTargets?.some((target) => released.has(target.runId)))
+    if (
+      !job ||
+      job.status === "stopped" ||
+      !job.cleanupTargets?.some((target) => released.has(target.runId))
+    )
       return;
     patchCronJob(job.id, {
       cleanupTargets:

@@ -1,3 +1,4 @@
+import type { ArchiveObservation } from "@/shared/api/hostTypes";
 import { automationCopy } from "@/features/chat-automation/automationCopy";
 import { create } from "zustand";
 import { useChatGoalStore } from "@/features/chat-automation/goalStore";
@@ -26,6 +27,7 @@ import {
 } from "@/features/chat/lib/workspaceAttachments";
 import {
   archiveSession as acpArchiveSession,
+  archiveSessionIfUnchanged as acpArchiveSessionIfUnchanged,
   unarchiveSession as acpUnarchiveSession,
 } from "@/shared/api/acpApi";
 import {
@@ -323,7 +325,11 @@ interface ChatSessionStoreActions {
    * rethrown. App-owned cleanup/navigation belongs in AppShell.
    * Throws {@link SessionNotFoundError} when the id matches no session.
    */
-  archiveSession: (id: string, fallbackSession?: ChatSession) => Promise<void>;
+  archiveSession: (
+    id: string,
+    fallbackSession?: ChatSession,
+    observed?: ArchiveObservation,
+  ) => Promise<boolean | undefined>;
   /**
    * Unarchive a session optimistically (clears `archivedAt`), then awaits the
    * backend call. On backend failure `archivedAt` rolls back and the error is
@@ -1212,7 +1218,7 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
     removePersistedChatWorkspaceMetadata(id);
   },
 
-  archiveSession: async (id, fallbackSession) => {
+  archiveSession: async (id, fallbackSession, observed) => {
     const storedSession = get().sessions.find(
       (candidate) => candidate.id === id,
     );
@@ -1244,7 +1250,14 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
       },
     }));
     try {
-      await acpArchiveSession(session.id);
+      if (observed) {
+        if (!(await acpArchiveSessionIfUnchanged(id, observed))) {
+          set((state) => rollbackFailedArchiveMutation(state, id, operationId));
+          return false;
+        }
+      } else {
+        await acpArchiveSession(id);
+      }
       if (get().archiveMutationBySessionId[id]?.operationId === operationId) {
         useChatGoalStore.getState().clear(id);
         useChatLoopStore.getState().clear(id, automationCopy("chatArchived"));
@@ -1254,6 +1267,7 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
         );
       }
       set((state) => recordArchiveMutationSuccess(state, id, mutation));
+      return observed ? true : undefined;
     } catch (error) {
       // Roll back only the archive flag; navigation/window cleanup is owned by
       // AppShell's archive transaction.

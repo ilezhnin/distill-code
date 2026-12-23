@@ -9,6 +9,7 @@ import type { MessagePart } from "@/shared/types/messageParts";
 import type { HistoryPage } from "./acpHistory";
 import type { SessionNotification } from "@agentclientprotocol/sdk";
 import type {
+  ArchiveObservation,
   ComputerUseState,
   CreateSourceRequest,
   HostContextUsage,
@@ -76,6 +77,15 @@ export class HostExt {
   }
   sessionArchive(params: { sessionId: string }) {
     return this.call<Params>("session/archive", params);
+  }
+  sessionArchiveIfUnchanged(params: {
+    sessionId: string;
+    observed: ArchiveObservation;
+  }) {
+    return this.call<{ archived: boolean }>(
+      "session/archive_if_unchanged",
+      params,
+    );
   }
   sessionUnarchive(params: { sessionId: string }) {
     return this.call<Params>("session/unarchive", params);

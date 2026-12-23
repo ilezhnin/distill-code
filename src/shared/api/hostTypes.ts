@@ -253,6 +253,14 @@ export interface HostContextUsage {
   size?: number | null;
 }
 
+export interface ArchiveObservation {
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string | null;
+  messageCount: number;
+  eventCursor: number;
+}
+
 export interface HostSessionInfo {
   sessionId: string;
   cwd: string;

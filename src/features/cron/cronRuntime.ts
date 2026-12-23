@@ -64,6 +64,7 @@ let schedulerTimer: ReturnType<typeof setTimeout> | null = null;
 let schedulerStarted = false;
 let stopSubscriptions: (() => void) | null = null;
 const inFlightJobIds = new Set<string>();
+let automaticCleanupJobId: string | null = null;
 const isolatedRunCleanups = new Map<string, () => void>();
 
 function isJobHeld(job: CronJob): boolean {
@@ -91,6 +92,7 @@ function scheduleNextWake(): void {
   let earliest = Number.POSITIVE_INFINITY;
   for (const job of Object.values(getCronJobs())) {
     if (job.status !== "active") continue;
+    if (job.mode === "cleanup" && automaticCleanupJobId) continue;
     if (job.expiresAt !== undefined && job.expiresAt <= now) {
       earliest = Math.min(earliest, now);
       continue;
@@ -125,6 +127,7 @@ export function tickCronJobs(now = Date.now()): void {
     }
     if (job.nextRunAt === null || job.nextRunAt > now) continue;
     if (isJobHeld(job)) continue;
+    if (job.mode === "cleanup" && automaticCleanupJobId) continue;
     if (inFlightJobIds.has(job.id) || isCronJobRunning(job)) {
       // Never overlap two runs of the same job; advance to next future slot.
       const next = computeNextCronRun(job, now);
@@ -570,6 +573,7 @@ export async function executeCronJob(
     throw new Error(`Cron job "${job.name}" is already running.`);
   }
   inFlightJobIds.add(jobId);
+  if (!manual && job.mode === "cleanup") automaticCleanupJobId = jobId;
   const runId = crypto.randomUUID();
   const startedAt = Date.now();
   const nextWhileRunning =
@@ -624,6 +628,7 @@ export async function executeCronJob(
     return getCronJob(jobId);
   } finally {
     inFlightJobIds.delete(jobId);
+    if (automaticCleanupJobId === jobId) automaticCleanupJobId = null;
     scheduleNextWake();
   }
 }
@@ -780,6 +785,8 @@ export async function restoreAndStartCronScheduler(
           },
           now,
         );
+      } else if (job.mode === "cleanup" && interrupted.length) {
+        patchCronJob(job.id, { nextRunAt: now }, now);
       } else if (job.nextRunAt === null) {
         const next = computeNextCronRun(job, now);
         patchCronJob(job.id, { nextRunAt: next }, now);
@@ -796,7 +803,18 @@ export async function restoreAndStartCronScheduler(
       tickCronJobs();
       scheduleNextWake();
     });
+    let cancelled = false;
+    let stopHistory: (() => void) | undefined;
+    void import("./childCleanupHistory")
+      .then(({ startChildCleanupHistory }) => {
+        if (!cancelled) stopHistory = startChildCleanupHistory();
+      })
+      .catch((error) =>
+        console.error("Failed to start historical child cleanup:", error),
+      );
     stopSubscriptions = () => {
+      cancelled = true;
+      stopHistory?.();
       unsubCron();
       unsubWaves();
     };
@@ -814,6 +832,7 @@ export function stopCronSchedulerForTests(): void {
   stopSubscriptions?.();
   stopSubscriptions = null;
   inFlightJobIds.clear();
+  automaticCleanupJobId = null;
   for (const cleanup of isolatedRunCleanups.values()) cleanup();
   isolatedRunCleanups.clear();
 }

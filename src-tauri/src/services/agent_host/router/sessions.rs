@@ -1,5 +1,6 @@
 //! A chat session from new to archived: opening, attaching, loading, listing, forking and deleting.
 use super::*;
+use crate::services::agent_host::store::ArchiveObservation;
 
 impl Inner {
     /// Open the bridge with the requested and enabled servers, plus Trello
@@ -1197,27 +1198,64 @@ impl Inner {
     pub(in crate::services::agent_host) async fn archive_session(
         &self,
         session_id: &str,
-    ) -> Result<(), Value> {
+        observed: Option<&ArchiveObservation>,
+    ) -> Result<bool, Value> {
         let lock = self.attach_lock(session_id).await;
         let _archiving = lock.lock().await;
-        if self
-            .sessions
-            .lock()
-            .await
-            .get(session_id)
-            .is_some_and(|runtime| {
-                runtime.loading || runtime.run.is_some() || !runtime.steer_queue.is_empty()
-            })
-        {
-            return Err(invalid_params(
-                "Wait for the session to finish before archiving it",
-            ));
+        if let Some(observed) = observed {
+            // The owner can arrive after renderer dispatch while we wait for
+            // the attach lock. SQLite checks again in the conditional update.
+            if self
+                .store
+                .execution_owner(session_id)
+                .await
+                .map_err(protocol::internal)?
+                .is_some()
+            {
+                return Ok(false);
+            }
+            self.drain_bridge_events().await?;
+            // Prompt admission shares the attach lock. Keep provider-started
+            // replies from claiming a run while the SQLite write is in flight.
+            let follows = self.kimi_follows.lock().await;
+            let sessions = self.sessions.lock().await;
+            if sessions
+                .get(session_id)
+                .is_some_and(SessionRuntime::has_pending_chat_work)
+                || follows
+                    .get(session_id)
+                    .is_some_and(|follow| follow.running_reply().is_some())
+            {
+                return Ok(false);
+            }
+            if !self
+                .store
+                .archive_if_unchanged(session_id, observed)
+                .await
+                .map_err(protocol::internal)?
+            {
+                return Ok(false);
+            }
+        } else {
+            if self
+                .sessions
+                .lock()
+                .await
+                .get(session_id)
+                .is_some_and(|runtime| {
+                    runtime.loading || runtime.run.is_some() || !runtime.steer_queue.is_empty()
+                })
+            {
+                return Err(invalid_params(
+                    "Wait for the session to finish before archiving it",
+                ));
+            }
+            self.drain_bridge_events().await?;
+            self.store
+                .set_archived(session_id, true)
+                .await
+                .map_err(protocol::internal)?;
         }
-        self.drain_bridge_events().await?;
-        self.store
-            .set_archived(session_id, true)
-            .await
-            .map_err(protocol::internal)?;
         if let Some((harness, bridge_id, generation)) = self.runtime_route(session_id).await {
             let bridge = self.live_bridge(&harness).await;
             if Self::resumable_after_release(
@@ -1232,7 +1270,7 @@ impl Inner {
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The `session/new _meta` a fork opens on: everything about the chat it

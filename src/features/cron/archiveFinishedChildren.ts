@@ -1,4 +1,3 @@
-import { sessionActivityAt } from "@/features/chat/lib/sessionActivity";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChatGoal } from "@/features/chat-automation/goalStore";
@@ -11,11 +10,17 @@ import {
 import { isMonitorJobStoreHydrated } from "@/features/conductor/monitorJobStore";
 import {
   getWaveEngineState,
+  isConductorHeld,
   isWaveEngineStateHydrated,
 } from "@/features/conductor/waveStore";
 import { findDigestMessageIndex } from "@/features/conductor/waveDigest";
+import { getWaveTelemetry } from "@/features/conductor/waveTelemetryStore";
 import { readConductorTranscript } from "@/features/conductor/waveTranscripts";
-import { archiveIdleChild } from "@/features/sessions/hooks/useAutoArchiveSessions";
+import {
+  archiveIdleChild,
+  childChangedSinceFinish,
+} from "@/features/sessions/hooks/useAutoArchiveSessions";
+import { acpGetSessionInfo } from "@/shared/api/acp";
 import { getCronJob, getCronJobs, patchCronJob } from "./cronStore";
 import {
   isCronJobVisibleInTray,
@@ -23,7 +28,7 @@ import {
   type CleanupTarget,
 } from "./cronTypes";
 
-function ready() {
+export function childCleanupReady() {
   return (
     isConductorGraphHydrated() &&
     isWaveEngineStateHydrated() &&
@@ -31,6 +36,20 @@ function ready() {
     useChatSessionStore.getState().hasHydratedSessions &&
     useChatStore.getState().hasHydratedMessageQueues
   );
+}
+
+function hasUnarchivedDescendant(id: string): boolean {
+  const graph = useConductorGraphStore.getState();
+  const sessions = useChatSessionStore.getState();
+  const visited = new Set([id]);
+  const pending = graph.getChildren(id);
+  for (const child of pending) {
+    if (visited.has(child.sessionId)) continue;
+    visited.add(child.sessionId);
+    if (!sessions.getSession(child.sessionId)?.archivedAt) return true;
+    pending.push(...graph.getChildren(child.sessionId));
+  }
+  return false;
 }
 
 function disposition(
@@ -43,6 +62,7 @@ function disposition(
   const sessions = useChatSessionStore.getState();
   const child = sessions.getSession(id);
   const report = graph.getReport(runId);
+  if (!node) return "defer";
   if (
     owner === id ||
     node?.parentSessionId !== owner ||
@@ -51,13 +71,12 @@ function disposition(
     child?.archivedAt ||
     (child &&
       node.finishedAt &&
-      Date.parse(sessionActivityAt(child)) > node.finishedAt) ||
+      childChangedSinceFinish(child, node.finishedAt)) ||
     node.status === "failed" ||
     node.status === "stopped" ||
     node.status === "cancelled" ||
     report?.needsOperator ||
     report?.operatorIntervened ||
-    report?.synthesized ||
     (report && report.status !== "completed")
   )
     return "leave";
@@ -73,10 +92,20 @@ function disposition(
     // Retired without an acceptance, e.g. replaced by a revision.
     return "leave";
   }
-  if (node.status !== "completed" || !report || !handoff) return "defer";
+  if (node.status !== "completed" || !report || report.synthesized || !handoff)
+    return "defer";
   const chat = useChatStore.getState();
   const runtime = chat.sessionStateById[id];
   const goal = getChatGoal(id);
+  const rootRequestId =
+    node.taskId ??
+    (node.waveId
+      ? getWaveTelemetry().records.find(
+          (record) =>
+            record.conductorSessionId === owner &&
+            record.waveId === node.waveId,
+        )?.rootRequestId
+      : undefined);
   if (
     chat.loadingSessionIds.has(id) ||
     chat.queuedMessageBySession[owner]?.length ||
@@ -84,6 +113,8 @@ function disposition(
     runtime?.pendingAssistantProviderId ||
     runtime?.pendingInterventionBoundary ||
     runtime?.accountQuotaWaitUntil != null ||
+    isConductorHeld(waves, id) ||
+    isConductorHeld(waves, node.rootConductorId) ||
     sessionBackgroundWorkLive(id, runtime?.activeRunId) ||
     (goal && goal.status !== "reached") ||
     getChatLoops(id).length ||
@@ -92,13 +123,11 @@ function disposition(
       (wave) =>
         wave.conductorSessionId === id ||
         wave.waveId === node.waveId ||
+        (wave.conductorSessionId === owner &&
+          wave.rootRequestId === rootRequestId) ||
         wave.steps.some((step) => step.sessionId === id),
     ) ||
-    graph
-      .getChildren(id)
-      .some(
-        (descendant) => !sessions.getSession(descendant.sessionId)?.archivedAt,
-      ) ||
+    hasUnarchivedDescendant(id) ||
     Object.values(getCronJobs()).some(
       (job) =>
         (job.ownerSessionId === id || job.targetSessionId === id) &&
@@ -110,7 +139,7 @@ function disposition(
     const transcript = readConductorTranscript(owner, () => undefined);
     if (transcript.kind === "unknown") return "defer";
     if (findDigestMessageIndex(transcript.messages, handoff.marker) < 0)
-      return "leave";
+      return "defer";
   }
   return "archive";
 }
@@ -120,18 +149,27 @@ export async function archiveFinishedChildren(
   canContinue: () => boolean,
 ): Promise<number> {
   const owner = job.ownerSessionId;
+  if (!childCleanupReady() || !canContinue()) return 0;
+  const ownerAvailable = async () => {
+    const current = useChatSessionStore.getState().getSession(owner);
+    if (current) return !current.archivedAt;
+    const info = await acpGetSessionInfo(owner);
+    return info?.sessionId === owner && !info.archivedAt;
+  };
+  if (!(await ownerAvailable())) return 0;
   const running = () =>
-    ready() &&
+    childCleanupReady() &&
     canContinue() &&
-    !!useChatSessionStore.getState().getSession(owner) &&
     !useChatSessionStore.getState().getSession(owner)?.archivedAt;
-  const done = new Set<string>();
+  const done = new Set<CleanupTarget>();
+  const processed = new Set<CleanupTarget>();
   let archived = 0;
   const failures: unknown[] = [];
-  for (const target of job.cleanupTargets ?? []) {
+  for (const target of (job.cleanupTargets ?? []).slice(0, 16)) {
     if (!running()) break;
+    processed.add(target);
     const decision = disposition(owner, target);
-    if (decision === "leave") done.add(target.runId);
+    if (decision === "leave") done.add(target);
     if (decision !== "archive") continue;
     const finishedAt = useConductorGraphStore
       .getState()
@@ -141,21 +179,29 @@ export async function archiveFinishedChildren(
       const result = await archiveIdleChild(
         target.sessionId,
         finishedAt,
-        () => running() && disposition(owner, target) === "archive",
+        () =>
+          running() &&
+          getCronJob(job.id)?.cleanupTargets?.includes(target) === true &&
+          useConductorGraphStore.getState().getNode(target.sessionId)
+            ?.finishedAt === finishedAt &&
+          disposition(owner, target) === "archive",
+        ownerAvailable,
       );
       if (result === "archived") archived++;
-      if (result !== "defer") done.add(target.runId);
+      if (result !== "defer") done.add(target);
     } catch (error) {
       failures.push(error);
     }
   }
   // Other delegations and reports may arrive while the archive queue drains.
   const latest = getCronJob(job.id);
-  if (latest?.cleanupTargets && done.size) {
+  if (latest?.cleanupTargets && processed.size) {
+    const pending = latest.cleanupTargets.filter((item) => !done.has(item));
     patchCronJob(job.id, {
-      cleanupTargets: latest.cleanupTargets.filter(
-        (item) => !done.has(item.runId),
-      ),
+      cleanupTargets: [
+        ...pending.filter((item) => !processed.has(item)),
+        ...pending.filter((item) => processed.has(item)),
+      ],
     });
   }
   if (failures.length) throw failures[0];

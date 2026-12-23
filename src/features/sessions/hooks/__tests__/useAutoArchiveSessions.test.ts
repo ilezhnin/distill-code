@@ -3,7 +3,10 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { setAutoArchiveAfter } from "@/features/settings/lib/autoArchivePreference";
-import { runAutoArchiveSweep } from "../useAutoArchiveSessions";
+import {
+  type RevalidateAutoArchive,
+  runAutoArchiveSweep,
+} from "../useAutoArchiveSessions";
 
 const mocks = vi.hoisted(() => ({
   getSessionInfo: vi.fn(),
@@ -65,6 +68,7 @@ describe("runAutoArchiveSweep", () => {
         updatedAt: "2026-01-01T00:00:00.000Z",
         lastMessageAt: "2026-01-01T00:00:00.000Z",
         archivedAt: null,
+        archiveEventCursor: 1,
         messageCount: 1,
         userSetName: false,
       }));
@@ -105,7 +109,7 @@ describe("runAutoArchiveSweep", () => {
     const stale = session("stale");
     mocks.loadAllSessions.mockResolvedValue([stale]);
     const archiveSession = vi.fn(
-      async (_candidate: ChatSession, revalidate: () => Promise<boolean>) => {
+      async (_candidate: ChatSession, revalidate: RevalidateAutoArchive) => {
         useChatSessionStore.setState({ activeSessionId: "stale" });
         expect(await revalidate()).toBe(false);
         return { ok: false };
@@ -115,6 +119,35 @@ describe("runAutoArchiveSweep", () => {
     await runAutoArchiveSweep({ archiveSession });
 
     expect(archiveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("defers a changed host observation and reevaluates it on the next sweep", async () => {
+    const stale = session("stale");
+    mocks.loadAllSessions.mockResolvedValue([stale]);
+    const initial = mocks.getSessionInfo("stale");
+    const latest = {
+      ...initial,
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      archiveEventCursor: 2,
+    };
+    mocks.getSessionInfo
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue(latest);
+    const archiveSession = vi.fn(
+      async (_: ChatSession, check: RevalidateAutoArchive) => ({
+        ok: !!(await check()),
+      }),
+    );
+
+    await runAutoArchiveSweep({ archiveSession });
+    await expect(archiveSession.mock.results[0]?.value).resolves.toEqual({
+      ok: false,
+    });
+
+    await runAutoArchiveSweep({ archiveSession });
+    await expect(archiveSession.mock.results[1]?.value).resolves.toEqual({
+      ok: true,
+    });
   });
 
   it("skips a candidate with newer local activity than the refreshed backend row", async () => {

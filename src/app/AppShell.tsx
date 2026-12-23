@@ -21,7 +21,10 @@ import {
   requiresWorkspaceStartup,
   type ProjectInfo,
 } from "@/features/projects/api/projects";
-import { useAutoArchiveSessions } from "@/features/sessions/hooks/useAutoArchiveSessions";
+import {
+  type RevalidateAutoArchive,
+  useAutoArchiveSessions,
+} from "@/features/sessions/hooks/useAutoArchiveSessions";
 import {
   DEFAULT_SETTINGS_SECTION,
   resolveEnabledSettingsSection,
@@ -124,6 +127,7 @@ import {
 import { useAgentBuilderCoordinator } from "@/features/agents/hooks/useAgentBuilderCoordinator";
 import {
   type ArchiveCleanupPolicy,
+  type CommandOutcome,
   MUTATION_DEADLINE_MARGIN_MS,
   useRegisterAppNavigationController,
 } from "@/features/flockctl/navigation";
@@ -283,7 +287,7 @@ interface ArchiveChatOptions {
   fallbackSession?: ChatSession;
   /** Re-checked immediately before the mutation; the automatic sweep uses it
    *  to abandon a chat that stopped being idle while it was inspected. */
-  revalidateBeforeMutation?: () => Promise<boolean>;
+  revalidateBeforeMutation?: RevalidateAutoArchive;
   /**
    * Stop the chat's terminals once it is archived. Operator-initiated
    * archives only: the stop is unrecoverable (unarchive restores no shell),
@@ -291,6 +295,10 @@ interface ArchiveChatOptions {
    */
   stopTerminals?: boolean;
 }
+
+type ArchiveChatOutcome =
+  | CommandOutcome
+  | { ok: false; reason: "archive_precondition_failed" };
 
 const APP_NAVIGATION_HISTORY_LIMIT = 50;
 const DESIGN_SYSTEM_INSPECTOR_VISIBLE_STORAGE_KEY =
@@ -3087,7 +3095,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         revalidateBeforeMutation,
         stopTerminals = false,
       }: ArchiveChatOptions = {},
-    ) => {
+    ): Promise<ArchiveChatOutcome> => {
       let releaseArchiveQueue!: () => void;
       const previousArchive = sessionArchiveQueueRef.current;
       sessionArchiveQueueRef.current = new Promise<void>((resolve) => {
@@ -3099,7 +3107,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         const sessionStore = useChatSessionStore.getState();
         const session = sessionStore.getSession(sessionId) ?? fallbackSession;
         if (!session || session.id !== sessionId) {
-          return { ok: false as const, reason: "session_not_found" as const };
+          return { ok: false, reason: "session_not_found" };
         }
 
         // Automatic archiving must never remove a worktree or branch. A
@@ -3136,8 +3144,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
               });
             }
             return {
-              ok: false as const,
-              reason: "git_inspection_failed" as const,
+              ok: false,
+              reason: "git_inspection_failed",
             };
           }
         }
@@ -3148,8 +3156,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         if (wouldDiscardFiles) {
           if (cleanupPolicy === "reject") {
             return {
-              ok: false as const,
-              reason: "cleanup_requires_discard" as const,
+              ok: false,
+              reason: "cleanup_requires_discard",
             };
           }
           // Archiving preserves local work. Only clean resources are eligible
@@ -3165,19 +3173,34 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
           deadlineMs,
         );
         if (preArchiveInterruption) {
-          return { ok: false as const, reason: preArchiveInterruption };
+          return { ok: false, reason: preArchiveInterruption };
         }
-        if (revalidateBeforeMutation && !(await revalidateBeforeMutation())) {
+        const observed = await revalidateBeforeMutation?.();
+        if (revalidateBeforeMutation && !observed) {
           return {
-            ok: false as const,
-            reason: "blocked_unsaved_changes" as const,
+            ok: false,
+            reason: "archive_precondition_failed",
           };
         }
 
         try {
-          await useChatSessionStore
-            .getState()
-            .archiveSession(sessionId, fallbackSession);
+          const store = useChatSessionStore.getState();
+          if (observed) {
+            if (
+              !(await store.archiveSession(
+                sessionId,
+                fallbackSession,
+                observed,
+              ))
+            ) {
+              return {
+                ok: false,
+                reason: "archive_precondition_failed",
+              };
+            }
+          } else {
+            await store.archiveSession(sessionId, fallbackSession);
+          }
         } catch (error) {
           if (cleanupPolicy === "confirm") {
             toast.error(
@@ -3188,11 +3211,11 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
             );
           }
           return {
-            ok: false as const,
+            ok: false,
             reason:
               error instanceof SessionNotFoundError
-                ? ("session_not_found" as const)
-                : ("backend_archive_failed" as const),
+                ? "session_not_found"
+                : "backend_archive_failed",
           };
         }
 
@@ -3254,8 +3277,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         }
 
         return cleanupFailureReason
-          ? { ok: true as const, cleanupIncomplete: cleanupFailureReason }
-          : { ok: true as const };
+          ? { ok: true, cleanupIncomplete: cleanupFailureReason }
+          : { ok: true };
       } finally {
         releaseArchiveQueue();
       }
@@ -3264,7 +3287,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   );
 
   const handleAutoArchiveChat = useCallback(
-    (session: ChatSession, revalidate: () => Promise<boolean>) =>
+    (session: ChatSession, revalidate: RevalidateAutoArchive) =>
       archiveChat(session.id, "reject", undefined, {
         fallbackSession: session,
         revalidateBeforeMutation: revalidate,
@@ -3277,12 +3300,32 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   );
   useAutoArchiveSessions(handleAutoArchiveChat);
 
+  const archiveChatOnRequest = useCallback(
+    async (
+      sessionId: string,
+      cleanupPolicy: ArchiveCleanupPolicy,
+      deadlineMs?: number,
+      stopTerminals = false,
+    ): Promise<CommandOutcome> => {
+      const outcome = await archiveChat(sessionId, cleanupPolicy, deadlineMs, {
+        stopTerminals,
+      });
+      if (!outcome.ok && outcome.reason === "archive_precondition_failed") {
+        throw new Error(
+          "Requested archive unexpectedly used automatic revalidation.",
+        );
+      }
+      return outcome;
+    },
+    [archiveChat],
+  );
+
   const handleArchiveChat = useCallback(
     // The operator pressed Archive: they are the only actor allowed to take
     // the chat's shells with it.
     (sessionId: string) =>
-      archiveChat(sessionId, "confirm", undefined, { stopTerminals: true }),
-    [archiveChat],
+      archiveChatOnRequest(sessionId, "confirm", undefined, true),
+    [archiveChatOnRequest],
   );
   closeAgentBuilderSessionRef.current = async (sessionId) => {
     await handleArchiveChat(sessionId);
@@ -3472,7 +3515,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   useRegisterAppNavigationController({
     guardAppNavigation,
     selectSessionDirect,
-    archiveChat,
+    archiveChat: archiveChatOnRequest,
     getActiveSessionId: () => useChatSessionStore.getState().activeSessionId,
     hasSession: (sessionId) =>
       Boolean(useChatSessionStore.getState().getSession(sessionId)),

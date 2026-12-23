@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   acpCreateSession: vi.fn(),
   acpListSessionsPage: vi.fn(),
   archiveSession: vi.fn(),
+  archiveSessionIfUnchanged: vi.fn(),
   checkAllProviderStatus: vi.fn(),
   unarchiveSession: vi.fn(),
 }));
@@ -45,6 +46,8 @@ vi.mock("@/features/providers/api/credentials", () => ({
 
 vi.mock("@/shared/api/acpApi", () => ({
   archiveSession: (...args: unknown[]) => mocks.archiveSession(...args),
+  archiveSessionIfUnchanged: (...args: unknown[]) =>
+    mocks.archiveSessionIfUnchanged(...args),
   unarchiveSession: (...args: unknown[]) => mocks.unarchiveSession(...args),
   renameSession: vi.fn().mockResolvedValue(undefined),
   updateSessionProject: vi.fn().mockResolvedValue(undefined),
@@ -312,6 +315,37 @@ describe("chatSessionStore", () => {
   });
 
   describe("archiveSession", () => {
+    it("rolls back a refused automatic archive while preserving concurrent session changes", async () => {
+      seedSession({ id: "session-1" });
+      const store = useChatSessionStore.getState();
+      const session = store.getSession("session-1");
+      if (!session) throw new Error("Missing session fixture");
+      const observed = {
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+        lastMessageAt: null,
+        messageCount: session.messageCount,
+        eventCursor: 1,
+      };
+      mocks.archiveSessionIfUnchanged.mockImplementationOnce(async () => {
+        store.patchSession(session.id, { title: "New activity" });
+        return false;
+      });
+
+      await expect(
+        store.archiveSession(session.id, session, observed),
+      ).resolves.toBe(false);
+      expect(mocks.archiveSessionIfUnchanged).toHaveBeenCalledWith(
+        session.id,
+        observed,
+      );
+      expect(mocks.archiveSession).not.toHaveBeenCalled();
+      const state = useChatSessionStore.getState();
+      expect(state.getSession(session.id)?.title).toBe("New activity");
+      expect(state.getSession(session.id)?.archivedAt).toBeUndefined();
+      expect(state.archiveMutationBySessionId[session.id]).toBeUndefined();
+    });
+
     it("rolls back to the backend-known archived state when overlapping unarchive and archive both fail", async () => {
       const priorArchivedAt = "2026-03-15T00:00:00.000Z";
       const unarchive = createDeferredPromise<void>();

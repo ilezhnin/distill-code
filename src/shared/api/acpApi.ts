@@ -18,6 +18,7 @@ import {
   type AcpSessionConfigSnapshots,
 } from "./acpSessionConfigSnapshots";
 import type {
+  ArchiveObservation,
   ComputerUseState,
   HostContextUsage,
   SessionMessageRemoveResponse,
@@ -51,6 +52,7 @@ export interface AcpSessionInfo {
   createdAt: string | null;
   lastMessageAt: string | null;
   archivedAt: string | null;
+  archiveEventCursor?: number;
   userSetName: boolean;
   messageCount: number;
   subtitle: string | null;
@@ -135,6 +137,9 @@ function mapSessionInfo(info: SessionInfo): AcpSessionInfo {
     createdAt: metaString(meta, "createdAt"),
     lastMessageAt: metaString(meta, "lastMessageAt"),
     archivedAt: metaString(meta, "archivedAt"),
+    ...(typeof meta?.archiveEventCursor === "number"
+      ? { archiveEventCursor: meta.archiveEventCursor }
+      : {}),
     userSetName: meta?.userSetName === true,
     messageCount: metaNumber(meta, "messageCount") ?? 0,
     subtitle: mapLastMessageSnippet(meta?.lastMessageSnippet),
@@ -520,6 +525,18 @@ export async function archiveSession(sessionId: string): Promise<void> {
   }
   const client = await getClient();
   await client.host.sessionArchive({ sessionId });
+}
+
+export async function archiveSessionIfUnchanged(
+  sessionId: string,
+  observed: ArchiveObservation,
+): Promise<boolean> {
+  const client = await getClient();
+  const result = await client.host.sessionArchiveIfUnchanged({
+    sessionId,
+    observed,
+  });
+  return result.archived;
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {
