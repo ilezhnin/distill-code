@@ -80,6 +80,7 @@ impl Inner {
                             &method,
                             params,
                             false,
+                            &mut pending,
                         )
                         .await
                     {
@@ -102,6 +103,7 @@ impl Inner {
                             "session/update",
                             params,
                             true,
+                            &mut pending,
                         )
                         .await
                     {
@@ -346,7 +348,9 @@ impl Inner {
     /// `relayed` marks an update the host read from a Kimi session's own
     /// record ([`BridgeEvent::Relayed`]): the turn it belongs to never reaches
     /// the bridge's prompt, and it arrives already stamped as the agent's own
-    /// reply.
+    /// reply. `pending` takes the messages held back before this one that it
+    /// proves to be ordinary ones (see [`Self::hold_failure_notice`]).
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn on_bridge_notification(
         &self,
         harness: &str,
@@ -355,6 +359,7 @@ impl Inner {
         method: &str,
         mut params: Value,
         relayed: bool,
+        pending: &mut Vec<(String, Value)>,
     ) -> Option<(String, Value)> {
         // Drain notifications already queued before Exited even if stdout has
         // closed. Liveness is not ownership; a replacement generation is.
@@ -475,6 +480,13 @@ impl Inner {
                         || runtime.background.active_run_id().is_none())
                 {
                     return None;
+                }
+                if Self::hold_failure_notice(runtime, received_run, &mut params) {
+                    return None;
+                }
+                for mut held in Self::release_failure_notices(runtime, received_run, &params) {
+                    held["sessionId"] = json!(session_id);
+                    pending.push((session_id.clone(), held));
                 }
                 let background_was_active = runtime.background.active_run_id().is_some();
                 match Self::route_update(runtime, received_run, &mut params, relayed, evidence_only)
@@ -599,6 +611,74 @@ impl Inner {
         })
     }
 
+    /// The run of an ordinary Antigravity chat that `received_run` names.
+    fn antigravity_run<'a>(
+        runtime: &'a mut SessionRuntime,
+        received_run: Option<&str>,
+    ) -> Option<&'a mut RunState> {
+        if runtime.harness != super::super::antigravity::ID || runtime.execution_profile.is_some() {
+            return None;
+        }
+        runtime
+            .run
+            .as_mut()
+            .filter(|run| Some(run.run_id.as_str()) == received_run)
+    }
+
+    /// Keeps a message that reads as `agy`'s failure notice on the run instead
+    /// of passing it on: whether it is one shows only in what comes next.
+    pub(super) fn hold_failure_notice(
+        runtime: &mut SessionRuntime,
+        received_run: Option<&str>,
+        params: &mut Value,
+    ) -> bool {
+        if super::super::antigravity::failure_notice(&params["update"]).is_none() {
+            return false;
+        }
+        let Some(run) = Self::antigravity_run(runtime, received_run) else {
+            return false;
+        };
+        run.failure_notices.push(params.take());
+        true
+    }
+
+    /// Whether an update of an Antigravity turn is the agent's own work. `agy`
+    /// also names the chat, restates its options and reports the context in
+    /// use while a turn runs, and none of that is something the turn produced.
+    fn is_antigravity_work(params: &Value) -> bool {
+        matches!(
+            params
+                .pointer("/update/sessionUpdate")
+                .and_then(Value::as_str),
+            Some(
+                "agent_message_chunk"
+                    | "agent_thought_chunk"
+                    | "tool_call"
+                    | "tool_call_update"
+                    | "plan"
+            )
+        )
+    }
+
+    /// The held messages of a turn that went on after them, stamped as the
+    /// ordinary messages they are.
+    pub(super) fn release_failure_notices(
+        runtime: &mut SessionRuntime,
+        received_run: Option<&str>,
+        params: &Value,
+    ) -> Vec<Value> {
+        let Some(run) = Self::antigravity_run(runtime, received_run)
+            .filter(|_| Self::is_antigravity_work(params))
+        else {
+            return Vec::new();
+        };
+        let mut held = std::mem::take(&mut run.failure_notices);
+        for params in &mut held {
+            Self::stamp_run_update(params, run, &now_iso());
+        }
+        held
+    }
+
     /// Whether a chat keeps an update: one the bridge sent (see
     /// [`Self::accept_turn_update`]), or one the host read from an ordinary
     /// Kimi chat's own session record (`relayed`), which only the host queues.
@@ -632,12 +712,20 @@ impl Inner {
         // bridge restating its command list to every session it has
         // would otherwise keep every chat of it attached for good.
         runtime.touch();
+        // A prompt `agy` refuses after nothing but its bookkeeping is still
+        // withdrawn.
+        let bookkeeping = Self::antigravity_run(runtime, received_run).is_some()
+            && !Self::is_antigravity_work(params);
         if let Some(run) = runtime
             .run
             .as_mut()
             .filter(|run| Some(run.run_id.as_str()) == received_run)
         {
+            let saw_update = run.saw_update;
             Self::stamp_staged_update(params, run, &now_iso(), evidence_only);
+            if bookkeeping {
+                run.saw_update = saw_update;
+            }
         }
         runtime.context.observe(params);
         UpdateDelivery::Store

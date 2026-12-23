@@ -319,7 +319,10 @@ impl Inner {
             error["data"] = Value::Object(data);
             if let Some(account_id) = &quota_account {
                 crate::services::provider_account_status::record_quota_error(
-                    &self.app, account_id, error,
+                    &self.app,
+                    account_id,
+                    record.model_id.as_deref(),
+                    error,
                 )
                 .await;
             }
@@ -562,6 +565,26 @@ impl Inner {
             .get(session_id)
             .and_then(|runtime| runtime.run.as_ref())
             .is_some_and(|run| run.run_id == run_id && run.saw_agent_message)
+    }
+
+    /// The failures an Antigravity chat's turn ended on (see
+    /// [`Self::hold_failure_notice`]), in the CLI's own words.
+    async fn take_failure_notices(&self, session_id: &str, run_id: &str) -> Vec<String> {
+        let mut sessions = self.sessions.lock().await;
+        let Some(run) = sessions
+            .get_mut(session_id)
+            .and_then(|runtime| runtime.run.as_mut())
+            .filter(|run| run.run_id == run_id)
+        else {
+            return Vec::new();
+        };
+        std::mem::take(&mut run.failure_notices)
+            .iter()
+            .filter_map(|params| {
+                crate::services::agent_host::antigravity::failure_notice(&params["update"])
+                    .map(str::to_owned)
+            })
+            .collect()
     }
 
     /// The failure a Kimi session recorded for the turn the host sent at
@@ -907,6 +930,19 @@ impl Inner {
                     sent_at_ms,
                 )
                 .await;
+            }
+        }
+        let notices = self.take_failure_notices(session_id, &run_id).await;
+        if let Some(reason) = notices.last() {
+            log::warn!(
+                "[agent-host] antigravity-acp turn of {session_id} ended on: {}",
+                notices.join(" | ")
+            );
+            if result
+                .as_ref()
+                .is_ok_and(|response| response["stopReason"] != "cancelled")
+            {
+                result = Err(crate::services::agent_host::antigravity::turn_error(reason));
             }
         }
         if let Some(start) = &receipt_start {

@@ -393,11 +393,91 @@ impl Inner {
         {
             params["_meta"] = meta;
         }
-        let result = bridge.request("session/new", params).await?;
+        let result = Self::open_with_models(&bridge, spec.id, "session/new", params).await?;
         let bridge_session_id = protocol::session_id(&result)
             .ok_or_else(|| protocol::internal("bridge returned no sessionId"))?;
         self.apply_mode(&bridge, spec, &bridge_session_id).await;
         Ok((bridge, bridge_session_id, Self::snapshot_from(&result)))
+    }
+
+    /// Opens (`session/new`) or resumes (`session/load`) a bridge session.
+    ///
+    /// `agy` opens one that lists no model when Google's model service does
+    /// not answer it, and that session then refuses every model and prompt: a
+    /// chat stored on it lost its model for good (12-22). It asks the service
+    /// anew for each session, so such a session is closed and opened again a
+    /// moment later, and an outage that lasts is reported as one.
+    pub(super) async fn open_with_models(
+        bridge: &Bridge,
+        harness_id: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, Value> {
+        let resumed = protocol::session_id(&params);
+        Self::ask_for_models(
+            harness_id,
+            || bridge.request(method, params.clone()),
+            |opened| {
+                let session = protocol::session_id(&opened).or_else(|| resumed.clone());
+                async move {
+                    if let Some(session) = session {
+                        bridge.close_session(&session).await;
+                    }
+                }
+            },
+        )
+        .await
+    }
+
+    /// [`Self::open_with_models`] over its two bridge calls.
+    pub(super) async fn ask_for_models<O, OFut, C, CFut>(
+        harness_id: &str,
+        mut open: O,
+        mut close: C,
+    ) -> Result<Value, Value>
+    where
+        O: FnMut() -> OFut,
+        OFut: std::future::Future<Output = Result<Value, Value>>,
+        C: FnMut(Value) -> CFut,
+        CFut: std::future::Future<Output = ()>,
+    {
+        let started = std::time::Instant::now();
+        let mut pauses = MODEL_RETRY_PAUSES.into_iter();
+        let mut lost_models = false;
+        loop {
+            let opened = match open().await {
+                // The outage is what stands between the chat and its session,
+                // whatever words the next attempt fails in. Read as a session
+                // that cannot be resumed, it would cost the chat its thread.
+                Err(error) if lost_models => {
+                    log::warn!(
+                        "[agent-host] {harness_id} listed no model and then failed to open a session: {}",
+                        error_text(&error)
+                    );
+                    return Err(super::super::antigravity::no_models_error());
+                }
+                opened => opened?,
+            };
+            if harness_id != super::super::antigravity::ID || Self::has_model_option(&opened) {
+                return Ok(opened);
+            }
+            lost_models = true;
+            close(opened).await;
+            // Whoever asked waits for all of it, so slow answers end the
+            // attempts early.
+            let Some(pause) = pauses
+                .next()
+                .filter(|_| started.elapsed() < MODEL_REOPEN_WINDOW)
+            else {
+                log::warn!("[agent-host] {harness_id} keeps opening sessions that list no model");
+                return Err(super::super::antigravity::no_models_error());
+            };
+            log::info!(
+                "[agent-host] {harness_id} opened a session that lists no model; opening another in {} ms",
+                pause.as_millis()
+            );
+            tokio::time::sleep(pause).await;
+        }
     }
 
     /// The per-session lock that serializes attaching a session to a bridge
@@ -654,7 +734,12 @@ impl Inner {
             if let Some(meta) = &open_meta {
                 load["_meta"] = meta.clone();
             }
-            match bridge.request("session/load", load).await {
+            match Self::open_with_models(bridge, spec.id, "session/load", load).await {
+                // A fresh session would list no model either, and would cost
+                // the chat the agent's own thread.
+                Err(error) if super::super::antigravity::is_no_models_error(&error) => {
+                    return Err(error);
+                }
                 Ok(result) => {
                     resumed = true;
                     let loaded = Self::snapshot_from(&result);
@@ -676,7 +761,7 @@ impl Inner {
             if let Some(meta) = &open_meta {
                 open["_meta"] = meta.clone();
             }
-            let result = bridge.request("session/new", open).await?;
+            let result = Self::open_with_models(bridge, spec.id, "session/new", open).await?;
             bridge_session_id = protocol::session_id(&result)
                 .ok_or_else(|| protocol::internal("bridge returned no sessionId"))?;
             let fresh = Self::snapshot_from(&result);

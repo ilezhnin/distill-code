@@ -527,7 +527,10 @@ impl Inner {
             }
             let record = self.session_record(&session_id).await?;
             if !crate::services::provider_account_status::record_quota_error(
-                &self.app, account_id, error,
+                &self.app,
+                account_id,
+                record.model_id.as_deref(),
+                error,
             )
             .await
             {

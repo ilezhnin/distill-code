@@ -578,7 +578,7 @@ const INVENTORY_SCHEMA_VERSION: u32 = 3;
 /// whenever the models Flock itself contributes change -- those are merged
 /// in at request time and never touch the probe's `updatedAt`, so without this
 /// a renderer holding a cached list has no way to notice them.
-const SHAPE_REVISION: u32 = 15;
+const SHAPE_REVISION: u32 = 16;
 
 /// One account catalogue for chats and benchmark candidates. Runtime probes
 /// validate this list; they do not own a second list of model identities.
@@ -1534,7 +1534,8 @@ mod tests {
                 .iter()
                 .filter_map(|value| value["value"].as_str())
                 .collect::<Vec<_>>(),
-            ["default", "low", "medium", "high", "max"]
+            // A session opened on it offers no effort control.
+            Vec::<&str>::new()
         );
     }
 

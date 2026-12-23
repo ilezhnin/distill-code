@@ -128,6 +128,28 @@ describe("status bar summary windows", () => {
     expect(providerMaxUsed(antigravity)).toBe(31);
   });
 
+  it("keeps the summary on Gemini when Google's allowance for Claude models is spent", () => {
+    const antigravity = provider({
+      provider: "antigravity-acp",
+      modelWindows: [
+        { modelId: "Gemini", period: "weekly", window: window(31) },
+        { modelId: "Gemini", period: "session", window: window(15) },
+        { modelId: "Claude", period: "session", window: window(100) },
+      ],
+    });
+    expect(providerMaxUsed(antigravity)).toBe(31);
+    expect(
+      platformLimitState([antigravity], "antigravity-acp", {
+        modelId: "claude-opus-5-5",
+      }),
+    ).toBe("at-limit");
+    expect(
+      platformLimitState([antigravity], "antigravity-acp", {
+        modelId: "gemini-4-neon",
+      }),
+    ).toBe("clear");
+  });
+
   it("never falls back to Fable alone for the summary percentage", () => {
     const fableOnly = provider({
       provider: "claude-acp",

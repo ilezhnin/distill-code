@@ -19,6 +19,14 @@ model that names no tier is filed there once any newer generation is. Unknown
 model IDs stay on the main page. This grouping never removes a model or
 changes the current selection.
 
+The picker shows one row per model. Claude Code lists Opus 5.6 as
+`claude-opus-5-6`, `opus`, `opus[1m]` and `default`; the inventory keeps every
+id, and a chat, a role or `session create` may name any of them. The rows whose
+`aliasOf` target is listed, and a `default` that carries a listed model's name,
+are folded into that model's row (`modelAliases.ts`): a chat on `opus` shows
+the Opus 5.6 row selected, and choosing the row pins the release id. An alias
+whose model is not listed keeps its own row.
+
 Each is chosen on its own, stored on its own, and applied in a fixed order.
 Flock used to fold the effort into the model id (`gpt-5.6-sol[low]`); that
 shape survives only as legacy input that is read, never written (see
@@ -189,7 +197,9 @@ the split was built.
 
 - **Haiku** has neither an effort control nor fast mode; the effort pill is
   hidden.
-- **Opus 4.6 and Sonnet 4.6** have no `xhigh`.
+- **Opus 4.6** has no `xhigh`. **Sonnet 4.6** has no effort control since
+  Claude Code 2.1.355 dropped it from the menu: a session opened on it offers
+  none.
 - **Fast mode on Claude** exists on `opus[1m]`, Fable 5.2, Opus 5 and
   Opus 4.8 — not on Fable 5 / 5.1, Sonnet, Haiku, Opus 4.7, Opus 4.6 or
   Sonnet 4.6 (probed 2026-11-10 on Claude ACP 0.104.1). `default` has it when

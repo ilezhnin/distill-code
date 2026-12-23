@@ -1157,6 +1157,40 @@ fn a_turn_that_may_not_use_credits_waits_for_plan_usage_to_reset() {
 }
 
 #[tokio::test]
+async fn a_spent_family_on_a_google_account_holds_back_only_its_own_models() {
+    // The host reads agy's refusal of a Claude turn. It once marked the whole
+    // account spent, which parked every Gemini chat with no reset to wait for.
+    let error = json!({"code":-32603,"message":"Google Antigravity: limit","data":{
+        "errorKind":"quota_exhausted",
+        "antigravityTurnError":"5-hour third-party usage limit reached. Resets in 3h41m34s."}});
+    assert!(is_quota_error(&error));
+    let mut target = account("google");
+    target.provider_id = "antigravity-acp".into();
+    for read_before in [true, false] {
+        let state = AccountStatusCache::default();
+        if read_before {
+            let mut ready = ProviderAccountStatus::empty("google", "antigravity-acp", now_ms());
+            ready.state = AccountState::Ready;
+            state.cache.lock().await.insert("google".into(), ready);
+        }
+        let window = antigravity::spent_window(Some("claude-opus-5-5"), &error, now_ms()).unwrap();
+        state.record_spent(&target, window.clone()).await;
+        state.record_spent(&target, window).await;
+        let status = state.cache.lock().await.get("google").cloned().unwrap();
+        assert_eq!(status.limits.len(), 1);
+        assert_ne!(status.state, AccountState::Limited);
+        // An account nothing was read for is read at the next turn.
+        assert_eq!(status.last_attempt_at > 0, read_before);
+        let (spent, reset) = blocked(&status, Some("claude-opus-5-5"), false, now_ms());
+        assert!(spent && reset.is_some());
+        assert_eq!(
+            blocked(&status, Some("gemini-4-neon"), false, now_ms()),
+            (false, None)
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_provider_refusal_outranks_the_credits_it_last_reported() {
     let state = AccountStatusCache::default();
     let target = account("a");

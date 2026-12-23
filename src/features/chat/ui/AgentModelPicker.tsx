@@ -34,7 +34,7 @@ import {
 } from "../lib/modelDisplayLabel";
 import { toSentenceCaseLabel } from "../lib/effectiveReasoningEffort";
 import { FastModePill } from "./FastModePill";
-import { hideAliasTwins } from "../lib/modelAliases";
+import { hideAliasTwins, listedModelId } from "../lib/modelAliases";
 import type { SessionRunSettingsNotice } from "../lib/sessionRunSettings";
 import type {
   AgentPickerOption,
@@ -105,7 +105,7 @@ export function AgentModelPicker({
   agents,
   selectedAgentId,
   onAgentChange,
-  currentModelId = null,
+  currentModelId: chosenModelId = null,
   currentModelProviderId = null,
   currentModelName = null,
   availableModels,
@@ -167,8 +167,14 @@ export function AgentModelPicker({
   // The model id is the model and nothing else: effort travels on the
   // session's own config option, so the list is shown as the harness sent it.
   const pickerModels = useMemo(
-    () => hideAliasTwins(availableModels, currentModelId),
-    [availableModels, currentModelId],
+    () => hideAliasTwins(availableModels),
+    [availableModels],
+  );
+  // A chat on an alias is shown on the row of the model that alias runs.
+  const currentModelId = listedModelId(
+    availableModels,
+    chosenModelId,
+    currentModelProviderId,
   );
   const displayModelLabel = resolveDisplayModelLabel({
     currentModelId,
@@ -251,6 +257,14 @@ export function AgentModelPicker({
   };
 
   const handleModelSelect = (model: ModelOption) => {
+    // The selected row stands for the alias a chat may run on. Pinning the
+    // release instead reopens the session, which the host refuses mid-turn.
+    if (
+      runActive &&
+      modelMatchesSelection(model, currentModelId, currentModelProviderId)
+    ) {
+      return;
+    }
     onModelChange?.(model.id, model);
   };
 

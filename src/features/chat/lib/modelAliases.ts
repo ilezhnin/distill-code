@@ -25,36 +25,80 @@ function isAliasRow(model: ModelOption): boolean {
 }
 
 /**
- * Hides an unselected alias when its concrete model is already listed.
+ * The row an alias row is another name for. The pairing is the harness's own
+ * `aliasOf` where it states one; labels are compared only for a moving alias
+ * nothing pairs ("default" named by the model it runs today).
  *
- * Claude Code lists both "default" and "opus[1m]". Keep a selected alias so
- * the picker accurately names the running selection, but always keep the
- * concrete row selectable: a chat on Default must be able to pin Opus without
- * first switching to another model. The inventory retains both ids.
- *
- * The pairing is the harness's own `aliasOf` where it states one. Comparing
- * labels is what this did before anything said it, and it stays as the
- * fallback for a harness that supplies none — a rule read off two display
- * strings, which is why the explicit answer is preferred.
+ * A model only another account serves is no twin: choosing it moves the chat
+ * to that account, which the alias does not.
  */
-export function hideAliasTwins(
-  models: ModelOption[],
-  selectedModelId: string | null | undefined,
-): ModelOption[] {
-  const listedIds = new Set(models.map((model) => model.id));
-  const concreteLabels = new Set(
-    models.filter((model) => !isAliasRow(model)).map(rowLabel),
+function aliasTwin(
+  model: ModelOption,
+  models: readonly ModelOption[],
+): ModelOption | undefined {
+  if (!isAliasRow(model)) {
+    return undefined;
+  }
+  const target = aliasTarget(model);
+  return models.find(
+    (candidate) =>
+      candidate.id !== model.id &&
+      (target
+        ? candidate.id === target
+        : !isAliasRow(candidate) && rowLabel(candidate) === rowLabel(model)) &&
+      (candidate.accountId == null || candidate.accountId === model.accountId),
   );
-  return models.filter((model) => {
-    if (isAliasRow(model)) {
-      if (model.id === selectedModelId) {
-        return true;
-      }
-      const target = aliasTarget(model);
-      return target
-        ? !listedIds.has(target)
-        : !concreteLabels.has(rowLabel(model));
+}
+
+/** The listed row that stands for `model`: itself unless it is an alias. */
+function standingRow(
+  model: ModelOption,
+  models: readonly ModelOption[],
+): ModelOption {
+  const seen = new Set([model.id]);
+  let row = model;
+  for (;;) {
+    const twin = aliasTwin(row, models);
+    if (!twin) {
+      return row;
     }
-    return true;
-  });
+    if (seen.has(twin.id)) {
+      // Rows that name each other: none of them is the model's own.
+      return model;
+    }
+    seen.add(twin.id);
+    row = twin;
+  }
+}
+
+/**
+ * One row per model: an alias is dropped when the model it names is listed.
+ *
+ * Claude Code lists Opus 5.6 as "claude-opus-5-6", "opus", "opus[1m]" and
+ * "default". A chat may run on any of them, and the inventory keeps every id,
+ * but a menu that shows two of them shows the same model twice. Find the row
+ * of a running selection with `listedModelId`.
+ */
+export function hideAliasTwins(models: ModelOption[]): ModelOption[] {
+  return models.filter((model) => standingRow(model, models) === model);
+}
+
+/**
+ * The id of the row that stands for `modelId` in `hideAliasTwins(models)`: a
+ * chat on "opus" is shown on the row of the release it runs. An id nothing
+ * lists stays as it is.
+ */
+export function listedModelId<T extends string | null | undefined>(
+  models: readonly ModelOption[],
+  modelId: T,
+  modelProviderId?: string | null,
+): T | string {
+  const model = models.find(
+    (candidate) =>
+      candidate.id === modelId &&
+      (!modelProviderId ||
+        !candidate.providerId ||
+        candidate.providerId === modelProviderId),
+  );
+  return model ? standingRow(model, models).id : modelId;
 }

@@ -2,7 +2,7 @@
 //! All Flock entry points give it the same private home and provider environment.
 use super::{
     bridge::{Bridge, SpawnEnv},
-    harness,
+    execution, harness, protocol,
 };
 use crate::services::{credential_lease, flock_root, managed_acp_tools, provider_accounts};
 use doctor::types::AuthStatus;
@@ -152,6 +152,42 @@ pub(crate) fn require_personal_grant(root: &Path) -> Result<(), String> {
     }
 }
 
+/// Which sign-in the stored grant is: a digest of its refresh token, which
+/// stays the same while the CLI renews the access token.
+fn grant_identity(root: &Path) -> Option<String> {
+    let mut raw = read_grant(root).ok()??;
+    let grant = serde_json::from_slice::<Value>(&raw);
+    credential_lease::wipe(&mut raw);
+    grant
+        .ok()?
+        .pointer("/token/refresh_token")
+        .and_then(Value::as_str)
+        .filter(|token| !token.is_empty())
+        .map(execution::digest)
+}
+
+/// The sign-in the CLI last verified in this run of the app.
+static VERIFIED_GRANT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// What a sign-in check says once `verified`, the last sign-in the CLI
+/// confirmed, is taken into account. The CLI asks Google, and Google's
+/// service goes silent for minutes at a time (12-23): a check nobody answered
+/// says nothing about a sign-in that was confirmed before it, and reading it
+/// as "sign-in required" took every Google model out of the app.
+fn settle_sign_in(
+    verified: &mut Option<String>,
+    grant: Option<String>,
+    answer: AuthStatus,
+) -> AuthStatus {
+    match answer {
+        AuthStatus::Authenticated => *verified = grant,
+        AuthStatus::NotAuthenticated => *verified = None,
+        _ if grant.is_some() && *verified == grant => return AuthStatus::Authenticated,
+        _ => {}
+    }
+    answer
+}
+
 async fn request(
     root: &Path,
     shell_env: HashMap<String, String>,
@@ -195,7 +231,7 @@ pub(crate) async fn auth_status(app: &AppHandle, env: HashMap<String, String>) -
         Err(_) => return AuthStatus::Unknown,
         Ok(true) => {}
     }
-    match request(
+    let answer = match request(
         &root,
         env,
         "session/list",
@@ -209,7 +245,89 @@ pub(crate) async fn auth_status(app: &AppHandle, env: HashMap<String, String>) -
             AuthStatus::NotAuthenticated
         }
         _ => AuthStatus::Unknown,
+    };
+    let settled = settle_sign_in(
+        &mut VERIFIED_GRANT
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()),
+        grant_identity(&root),
+        answer.clone(),
+    );
+    if settled != answer {
+        log::warn!(
+            "[agent-host] Antigravity CLI did not answer the sign-in check; the sign-in it verified before stands"
+        );
     }
+    settled
+}
+
+/// The text of a failure `agy` writes into the reply. It reports a turn that
+/// failed as an agent message of its own, "\n\u{26a0} <reason>\n", and then answers
+/// the prompt with a plain `end_turn`, so the failure would read as the
+/// model's answer (12-23: "failed to construct executor: unknown model key").
+pub(super) fn failure_notice(update: &Value) -> Option<&str> {
+    if update["sessionUpdate"] != "agent_message_chunk" || update["content"]["type"] != "text" {
+        return None;
+    }
+    failure_text(update["content"]["text"].as_str()?)
+}
+
+/// The reason in a message that is nothing but `agy`'s failure notice.
+pub(super) fn failure_text(said: &str) -> Option<&str> {
+    said.strip_prefix("\n\u{26a0} ")?
+        .strip_suffix('\n')
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+}
+
+/// The prompt error the host answers with instead of the `end_turn` of a turn
+/// that ended on [`failure_notice`] `reason`: the kinds the Claude and Codex
+/// bridges report, so account routing and the renderer treat all alike.
+pub(super) fn turn_error(reason: &str) -> Value {
+    let said = reason.to_ascii_lowercase();
+    // "5-hour third-party usage limit reached. ... Resets in 3h41m34s."
+    // "Individual quota reached. ... Resets in 4h20m34s."
+    let quota = said.contains("usage limit reached") || said.contains("quota reached");
+    // The CLI resolves a model against the list Google sends it. Without one
+    // it knows no model at all, whichever the chat is on.
+    let message = if said.starts_with("failed to construct executor") {
+        NO_MODEL_SERVICE.to_string()
+    } else {
+        format!("Google Antigravity: {reason}")
+    };
+    protocol::error_with_data(
+        protocol::INTERNAL_ERROR,
+        message,
+        json!({
+            "errorKind": if quota { "quota_exhausted" } else { "provider_failure" },
+            "antigravityTurnError": reason,
+        }),
+    )
+}
+
+const NO_MODEL_SERVICE: &str = "Google's model service did not answer, so Antigravity has no \
+     models to run. The Google sign-in and the chat's model are unchanged. Try again in a \
+     few minutes.";
+
+/// `agy` opened a session that lists no model: Google's model service did not
+/// answer it. Such a session refuses every model and every prompt, so whatever
+/// message was waiting for it is still the sender's: it stays first in the
+/// chat's queue (LAWS/CHAT.md).
+pub(super) fn no_models_error() -> Value {
+    protocol::error_with_data(
+        protocol::INTERNAL_ERROR,
+        NO_MODEL_SERVICE,
+        json!({
+            "errorKind": "provider_failure",
+            "modelsUnavailable": true,
+            "dispatchStarted": false,
+            "promptNotAccepted": true,
+        }),
+    )
+}
+
+pub(super) fn is_no_models_error(error: &Value) -> bool {
+    error["data"]["modelsUnavailable"] == true
 }
 
 pub(crate) const MIN_SUPPORTED_VERSION: &str = "1.5.18";
@@ -932,6 +1050,102 @@ mod tests {
         wrong_method["auth_method"] = json!("oauth-business");
         assert!(
             validate_refreshed_grant(wrong_method.to_string().as_bytes(), before, now).is_err()
+        );
+    }
+
+    #[test]
+    fn only_the_clis_own_failure_message_reads_as_one() {
+        let chunk = |text: &str| json!({"sessionUpdate":"agent_message_chunk","messageId":"step-1","content":{"type":"text","text":text}});
+        assert_eq!(
+            failure_notice(&chunk(
+                "\n\u{26a0} failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found\n"
+            )),
+            Some("failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found")
+        );
+        for ordinary in [
+            "OK",
+            "\u{26a0} Check the backup first.",
+            "The build passed.\n\u{26a0} One warning is left.\n",
+            "\n\u{26a0} \n",
+        ] {
+            assert_eq!(failure_notice(&chunk(ordinary)), None, "{ordinary:?}");
+        }
+        let mut thought = chunk("\n\u{26a0} failed\n");
+        thought["sessionUpdate"] = json!("agent_thought_chunk");
+        assert_eq!(failure_notice(&thought), None);
+    }
+
+    #[test]
+    fn a_failure_message_becomes_the_error_it_reports() {
+        use crate::services::provider_account_status::{is_quota_error, is_rate_limit_error};
+        for limit in [
+            "5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 3h41m34s.",
+            "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h20m34s.",
+        ] {
+            let error = turn_error(limit);
+            assert!(is_quota_error(&error), "{limit}");
+            assert_eq!(error["message"], format!("Google Antigravity: {limit}"));
+        }
+        // Google's service sent the CLI no model list: the operator reads
+        // what happened, not the CLI's internal key.
+        for lost in [
+            "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found",
+            "failed to construct executor: plan model not specified; you must specify a valid model",
+        ] {
+            let error = turn_error(lost);
+            assert!(!is_quota_error(&error) && !is_rate_limit_error(&error));
+            let message = error["message"].as_str().unwrap();
+            assert!(message.starts_with("Google's model service did not answer"));
+            assert!(!message.contains("MODEL_PLACEHOLDER"));
+            // Whether the message was taken shows only after the turn.
+            assert!(!message.contains("sent"));
+            assert_eq!(error["data"]["antigravityTurnError"], lost);
+        }
+        let other = turn_error("NOT_FOUND (code 404): Requested entity was not found.");
+        assert_eq!(other["data"]["errorKind"], "provider_failure");
+        assert_eq!(
+            other["message"],
+            "Google Antigravity: NOT_FOUND (code 404): Requested entity was not found."
+        );
+    }
+
+    #[test]
+    fn a_session_without_models_leaves_the_message_to_its_queue() {
+        let error = no_models_error();
+        assert!(is_no_models_error(&error));
+        assert_eq!(error["data"]["dispatchStarted"], false);
+        assert_eq!(error["data"]["promptNotAccepted"], true);
+    }
+
+    #[test]
+    fn a_sign_in_check_nobody_answered_keeps_the_sign_in_verified_before_it() {
+        let grant = |name: &str| Some(name.to_string());
+        let mut verified = None;
+        // Nothing was confirmed yet, so silence stays silence.
+        assert_eq!(
+            settle_sign_in(&mut verified, grant("a"), AuthStatus::Unknown),
+            AuthStatus::Unknown
+        );
+        settle_sign_in(&mut verified, grant("a"), AuthStatus::Authenticated);
+        assert_eq!(
+            settle_sign_in(&mut verified, grant("a"), AuthStatus::Unknown),
+            AuthStatus::Authenticated
+        );
+        // Another account's sign-in, or none, was not the one confirmed.
+        for other in [grant("b"), None] {
+            assert_eq!(
+                settle_sign_in(&mut verified, other, AuthStatus::Unknown),
+                AuthStatus::Unknown
+            );
+        }
+        // Google refusing the sign-in ends it.
+        assert_eq!(
+            settle_sign_in(&mut verified, grant("a"), AuthStatus::NotAuthenticated),
+            AuthStatus::NotAuthenticated
+        );
+        assert_eq!(
+            settle_sign_in(&mut verified, grant("a"), AuthStatus::Unknown),
+            AuthStatus::Unknown
         );
     }
 

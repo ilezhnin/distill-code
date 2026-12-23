@@ -14,7 +14,7 @@ screens:
 | Claude Code, Codex | browser sign-in of the CLI, or an API key | any number, stored by Flock | yes | yes |
 | Z.ai | an API key (Coding Plan or Standard) | any number, stored by Flock | yes | yes |
 | Grok, Kimi Code | the CLI's own sign-in | one, named by Flock | yes | yes |
-| Google Antigravity | personal Google browser sign-in through Antigravity CLI | one Flock-scoped CLI profile | Gemini five-hour and weekly limits when Google reports them | yes |
+| Google Antigravity | personal Google browser sign-in through Antigravity CLI | one Flock-scoped CLI profile | five-hour and weekly limits when Google reports them, for Gemini and for the Claude models apart | yes |
 | Copilot, Amp | the CLI's own sign-in | one, named by Flock | not reported | no sign-out flow |
 
 Claude Code, Codex and Z.ai accounts are stored by Flock. Add each
@@ -28,6 +28,27 @@ Sign in. The CLI opens Google's personal-account authorization and keeps
 that sign-in under the Flock root. Chats and conductor roles use the models
 and options the CLI advertises for the subscription. A model that Google
 removes from the account is no longer available for new selections.
+
+The CLI asks Google for its model list for every session, and Google's service
+can go silent for minutes. During such an outage:
+
+- A session that opens without a model list is closed and opened again, twice
+  at most and not after 20 seconds; then the chat says that Google's model
+  service did not answer. The chat keeps its model and its history, and the
+  message that needed the session stays first in the chat's queue.
+- `agy` writes a failed turn into the reply as a message of its own
+  (`⚠ <reason>`) and ends the turn normally. The host turns that message into
+  the turn's error (`antigravity::failure_notice`). A prompt refused before the
+  agent did anything is withdrawn from the history and goes back to the head of
+  the chat's queue, with the reason, whoever sent it: the operator, another chat
+  or a child's report. It waits there until the operator sends it again.
+- A spent limit waits for its reset like any other provider's. The refusal
+  marks the window of the refused model's family alone, so a spent Claude limit
+  leaves Gemini chats running, and the other way round.
+- A sign-in check that Google does not answer keeps the sign-in the CLI
+  verified earlier in this run of the app. Only a refused sign-in reads as
+  signed out.
+
 For benchmarks, Antigravity can run both tool-free text tasks and protected
 repository tasks as a candidate using its isolated Linux sandbox agent profiles
 (`flock-benchmark-text` and `flock-benchmark`). By default Flock assumes

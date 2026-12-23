@@ -156,6 +156,10 @@ const MODEL_RETRY_PAUSES: [std::time::Duration; 2] = [
 #[cfg(test)]
 const MODEL_RETRY_PAUSES: [std::time::Duration; 2] = [std::time::Duration::from_millis(1); 2];
 
+/// How long after the first attempt a session that lists no model is still
+/// opened again (see `Inner::open_with_models`).
+const MODEL_REOPEN_WINDOW: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Whether a refusal asks, in the provider's own words, for the same request
 /// again.
 fn asks_again(error: &Value) -> bool {
@@ -446,6 +450,11 @@ struct RunState {
     /// that produced nothing and then failed never happened, so its prompt is
     /// taken back out of the log instead of sitting there unanswered.
     saw_update: bool,
+    /// What an Antigravity chat's turn said last, while that reads as the
+    /// failure `agy` ends a turn on (`antigravity::failure_notice`): kept out
+    /// of the transcript until the turn goes on, which makes it a message, or
+    /// ends, which makes it the turn's error.
+    failure_notices: Vec<Value>,
     configuration_changes: Vec<ReportedSelection>,
     changes_truncated: bool,
     /// When the renderer's prompt of this turn reached the host (see
@@ -463,6 +472,7 @@ impl RunState {
             agent_text: String::new(),
             saw_agent_message: false,
             saw_update: false,
+            failure_notices: Vec::new(),
             configuration_changes: Vec::new(),
             changes_truncated: false,
             arrival: None,

@@ -405,7 +405,7 @@ impl Inner {
         if let Some(meta) = harness::probe_session_meta(harness_id) {
             params["_meta"] = meta;
         }
-        let opened = bridge.request("session/new", params).await?;
+        let opened = Self::open_with_models(&bridge, harness_id, "session/new", params).await?;
         let Some(probe_session) = protocol::session_id(&opened) else {
             log::info!("[agent-host] {harness_id} named no session to probe its models in");
             return Ok((Self::probe_rows(&opened), probed_on));

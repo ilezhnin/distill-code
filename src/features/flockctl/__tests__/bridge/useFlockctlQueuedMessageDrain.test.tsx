@@ -70,6 +70,7 @@ function expectedDispatchOptions(
   return {
     returnOnDispatch: true,
     onPromptNotAccepted: expect.any(Function),
+    onPromptWithdrawn: expect.any(Function),
     sendOptions: {
       executorRequestKey,
       userMessageMetadata: { origin: "distillctl_cross_session" },
@@ -182,6 +183,57 @@ describe("useFlockctlQueuedMessageDrain", () => {
     expect(useChatStore.getState().queuedMessageBySession["session-1"][0]).toBe(
       original,
     );
+    expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
+      1,
+    );
+    view.unmount();
+  });
+
+  it("keeps every report of a turn the provider refused, first in the queue with the reason", async () => {
+    // 12-23: Google's service was down when two child reports reached their
+    // orchestrator; the queue had let both go at dispatch.
+    enqueueFrom("child one", "report one", "one");
+    enqueueFrom("child two", "report two", "two");
+    let withdraw: ((error: unknown) => void) | undefined;
+    mocks.sendPromptToExistingSessionInBackground.mockImplementationOnce(
+      (
+        _sessionId: string,
+        _text: string,
+        _before: unknown,
+        options: { onPromptWithdrawn(error: unknown): void },
+      ) => {
+        withdraw = options.onPromptWithdrawn;
+        useChatStore.getState().setChatState("session-1", "streaming");
+        return Promise.resolve();
+      },
+    );
+    const view = render(<DrainHarness />);
+    await waitFor(() =>
+      expect(
+        useChatStore.getState().queuedMessageBySession["session-1"],
+      ).toBeUndefined(),
+    );
+    await act(async () => {
+      withdraw?.({
+        message: "Google's model service did not answer",
+        data: { dispatchStarted: false, promptNotAccepted: true },
+      });
+      useChatStore.getState().setChatState("session-1", "idle");
+    });
+    const queue = useChatStore.getState().queuedMessageBySession["session-1"];
+    expect(queue.map((record) => record.payload.text)).toEqual([
+      "report one",
+      "report two",
+    ]);
+    expect(queue[0]).toMatchObject({
+      kind: "deferred",
+      state: {
+        status: "failed",
+        error: expect.stringContaining("Google's model service did not answer"),
+      },
+    });
+    expect(queue[1].kind).toBe("transport-ready");
+    // Parked: nothing goes out again until the operator sends it.
     expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
       1,
     );

@@ -144,6 +144,13 @@ impl Inner {
             );
         }
         match asked {
+            // `agy` answers a failed turn like any other (`failure_notice`).
+            Ok(Ok(_)) if harness_id == super::super::antigravity::ID => {
+                match super::super::antigravity::failure_text(&reply) {
+                    Some(reason) => Err(super::super::antigravity::turn_error(reason)),
+                    None => Ok(session_title::clean_summary(&reply)),
+                }
+            }
             Ok(Ok(_)) => Ok(session_title::clean_summary(&reply)),
             Ok(Err(error)) => Err(error),
             Err(_) => Err(protocol::internal("the title summary timed out")),

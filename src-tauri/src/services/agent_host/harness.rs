@@ -447,7 +447,9 @@ pub const HARNESSES: &[HarnessSpec] = &[
                 order: 90,
                 alias_of: None,
                 opens_on_model: true,
-                efforts: Some(CLAUDE_EFFORTS_NO_XHIGH),
+                // Claude Code 2.1.355 no longer lists it, and a session opened
+                // on it offers no effort: one chosen here was dropped (12-23).
+                efforts: Some(&[]),
                 supports_fast: Some(false),
                 granted_only: false,
             },

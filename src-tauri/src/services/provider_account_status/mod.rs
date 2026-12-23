@@ -155,6 +155,32 @@ impl AccountStatusCache {
         slot.observations.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// The provider refused a request of `account` because one allowance of
+    /// several is spent: `window` says which, and the account's others stand.
+    async fn record_spent(&self, account: &ProviderAccount, mut window: AccountLimitWindow) {
+        let slot = self.refresh_slot(&account.id).await;
+        let mut cache = self.cache.lock().await;
+        let status = cache.entry(account.id.clone()).or_insert_with(|| {
+            // Nothing was read for this account yet, so the next reader does.
+            let mut unread =
+                ProviderAccountStatus::empty(&account.id, &account.provider_id, now_ms());
+            unread.last_attempt_at = 0;
+            unread
+        });
+        if status.last_attempt_at > 0 {
+            status.last_attempt_at = now_ms();
+        }
+        status.last_updated_at = now_ms();
+        match status.limits.iter_mut().find(|old| old.id == window.id) {
+            Some(old) => {
+                window.resets_at = window.resets_at.or(old.resets_at);
+                *old = window;
+            }
+            None => status.limits.push(window),
+        }
+        slot.observations.fetch_add(1, Ordering::SeqCst);
+    }
+
     /// The provider refused a request of `account` for a reason no usage
     /// reset lifts (see [`is_lasting_quota_error`]), saying `words`.
     async fn record_refused(&self, account: &ProviderAccount, words: String) {
@@ -1391,7 +1417,14 @@ pub(crate) async fn renew_app_grant(
     }
 }
 
-pub(crate) async fn record_quota_error(app: &AppHandle, account_id: &str, error: &Value) -> bool {
+/// Notes on `account_id` that its provider refused a turn of `model_id` for a
+/// spent allowance. `false` when `error` says no such thing.
+pub(crate) async fn record_quota_error(
+    app: &AppHandle,
+    account_id: &str,
+    model_id: Option<&str>,
+    error: &Value,
+) -> bool {
     if !is_quota_error(error) {
         return false;
     }
@@ -1404,6 +1437,12 @@ pub(crate) async fn record_quota_error(app: &AppHandle, account_id: &str, error:
             .native
             .record_refused(&account, refusal_words(error))
             .await;
+    } else if let Some(window) = (account.provider_id
+        == crate::services::agent_host::antigravity::ID)
+        .then(|| antigravity::spent_window(model_id, error, now_ms()))
+        .flatten()
+    {
+        state.native.record_spent(&account, window).await;
     } else {
         state.native.record_limited(&account).await;
     }

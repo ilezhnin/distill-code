@@ -23,6 +23,8 @@ import {
 } from "@/features/chat/lib/queuedMessageOrigin";
 import type { ChatSendOptions } from "@/features/chat/types";
 import { accountQuotaWaitData } from "@/features/chat/lib/accountQuotaWait";
+import { admitSystemInheritedQueuedMessage } from "@/features/chat/lib/admittedSend";
+import { parkWithdrawnQueuedMessage } from "@/features/chat/lib/queuedMessageFailure";
 import type { CommandContext } from "../types";
 export { isFlockctlCrossSessionQueuedMessage } from "@/features/chat/lib/queuedMessageOrigin";
 
@@ -126,6 +128,12 @@ export async function sendPromptToExistingSessionInBackground(
     validateHydratedTranscript?: () => void;
     /** Explicit host rollback proof after an optimistic dispatch acknowledgement. */
     onPromptNotAccepted?: () => void;
+    /**
+     * The host withdrew the prompt for a reason no wait ends by itself. A
+     * queue owner puts its own records back; for everyone else the message is
+     * parked first in the session's queue, since nothing else holds it.
+     */
+    onPromptWithdrawn?: (error: unknown) => void;
   } = {},
 ): Promise<void> {
   const acquisition = await acquireExistingSessionForBackgroundSend(sessionId);
@@ -142,6 +150,21 @@ export async function sendPromptToExistingSessionInBackground(
     throw new SessionDispatchCreationIncompleteError(acquisition.creationState);
   }
   const targetLease = acquisition;
+  const sendOptions = options.sendOptions ?? flockctlCrossSessionSendOptions();
+  const parkPrompt = (error: unknown) =>
+    parkWithdrawnQueuedMessage(
+      sessionId,
+      {
+        kind: "transport-ready",
+        recordId: crypto.randomUUID(),
+        payload: admitSystemInheritedQueuedMessage({
+          text: prompt,
+          sendOptions,
+        }),
+      },
+      error,
+      { notify: true },
+    );
   let dispatched = false;
   let resolveDispatch: (() => void) | undefined;
   let rejectDispatch: ((error: unknown) => void) | undefined;
@@ -166,7 +189,8 @@ export async function sendPromptToExistingSessionInBackground(
         providerId,
         persona,
         {
-          ...(options.sendOptions ?? flockctlCrossSessionSendOptions()),
+          ...sendOptions,
+          onPromptWithdrawn: options.onPromptWithdrawn ?? parkPrompt,
           systemPrompt: session
             ? formatIncludedWorkspacesPrompt(session)
             : undefined,

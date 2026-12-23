@@ -29,6 +29,7 @@ import { SessionDispatchContentionError } from "@/features/chat/lib/sessionDispa
 import {
   letGoOfAcceptedQueuedMessage,
   parkFailedQueuedMessage,
+  parkWithdrawnQueuedMessage,
 } from "@/features/chat/lib/queuedMessageFailure";
 import { accountQuotaWaitData } from "@/features/chat/lib/accountQuotaWait";
 import {
@@ -163,6 +164,15 @@ function drainQueuedMessage(queuedSessionId: string, ownerId: string): void {
       onPromptNotAccepted: () => {
         promptNotAccepted = true;
         restoreBatch();
+      },
+      onPromptWithdrawn: (error) => {
+        // The refused turn held the whole batch. Its first message waits for
+        // the operator with the reason, and the rest wait behind it.
+        promptNotAccepted = true;
+        restoreBatch();
+        parkWithdrawnQueuedMessage(queuedSessionId, queuedMessage, error, {
+          notify: true,
+        });
       },
       ...(queuedMessageBatchDeliveryIds(batch).length > 0
         ? {

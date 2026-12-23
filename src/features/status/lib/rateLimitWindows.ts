@@ -130,8 +130,8 @@ function isModelScopedSection(section: UsageSection): boolean {
  * percentage. Account-wide quotas take precedence over model-scoped caps (such
  * as Anthropic's Fable weekly allowance) so an exhausted single-model cap does
  * not report the whole provider at 100%; providers that only report
- * model-scoped quotas (such as Antigravity's Gemini windows) keep those
- * non-Fable windows.
+ * model-scoped quotas keep the non-Fable windows of the family they report
+ * first (Antigravity's Gemini, whose Claude models have a cap of their own).
  */
 export function getStatusBarUsageSections(
   provider: ProviderRateLimits,
@@ -139,7 +139,8 @@ export function getStatusBarUsageSections(
   const sections = getUsageSections(provider);
   const shared = sections.filter((section) => !isModelScopedSection(section));
   if (shared.length > 0) return shared;
-  return sections.filter((section) => section.key !== "fableWeekly");
+  const scoped = sections.filter((section) => section.key !== "fableWeekly");
+  return scoped.filter((section) => section.modelId === scoped[0]?.modelId);
 }
 
 export function getTightestUsageSection(

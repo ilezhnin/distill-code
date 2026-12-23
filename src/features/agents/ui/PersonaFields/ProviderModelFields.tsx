@@ -13,7 +13,10 @@ import type { ProviderType } from "@/shared/types/agents";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { useAgentProviderStatus } from "@/features/providers/hooks/useAgentProviderStatus";
 import { useProviderModels } from "@/features/providers/hooks/useProviderModels";
-import { hideAliasTwins } from "@/features/chat/lib/modelAliases";
+import {
+  hideAliasTwins,
+  listedModelId,
+} from "@/features/chat/lib/modelAliases";
 import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
 
 export interface ProviderModelFieldsClasses {
@@ -67,9 +70,11 @@ export function ProviderModelFields({
     ? (agentReadiness.get(provider) ?? "not_ready")
     : "ready";
   const isSelectedProviderReady = selectedProviderReadiness === "ready";
+  // A role saved on an alias is shown on the row of the model that alias runs.
+  const listedModel = listedModelId(availableModels, model, modelProviderId);
   const selectedModel = availableModels.find(
     (entry) =>
-      entry.id === model &&
+      entry.id === listedModel &&
       (!modelProviderId ||
         !entry.providerId ||
         entry.providerId === modelProviderId),
@@ -234,7 +239,7 @@ export function ProviderModelFields({
                 {t("editor.savedModelUnavailable", { model })}
               </SelectItem>
             )}
-            {hideAliasTwins(availableModels, model).map((modelOption) => (
+            {hideAliasTwins(availableModels).map((modelOption) => (
               <SelectItem
                 key={`${modelOption.providerId ?? provider}:${modelOption.id}`}
                 value={modelOptionValue(

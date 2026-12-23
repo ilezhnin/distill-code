@@ -57,6 +57,8 @@ In Settings > AI providers or Doctor, Flock checks the installed `agy` version a
 
 Antigravity sessions expose native CLI slash commands in the composer's `/` menu under the **Google Antigravity** group: `/swarm`, `/boost`, `/teamwork`, `/run-workflow`, `/plan`, `/grill-me`, `/browser`, `/learn`, `/compact`, `/schedule`, `/usage`, and `/antigravity:goal` (namespaced because bare `/goal`, `/loop`, and `/cron` always belong to Flock). Submit native commands as standalone messages without attachments or skill chips.
 
+Google counts Gemini and the Claude models it serves against separate five-hour and weekly limits; a spent Claude limit leaves Gemini usable. When Google's model service is down, a chat says that the service did not answer: the sign-in and the chat's model are unchanged, the message stays first in the queue, and it can be sent again a few minutes later.
+
 Any agent or session can delegate a task to Google Antigravity (including Gemini Helium or an Orchestrator) with `flockctl session create --harness-id antigravity-acp --model-id <model-id> --prompt "<task>"`.
 
 ## Connection troubleshooting

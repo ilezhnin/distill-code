@@ -426,6 +426,58 @@ describe("sendPromptToExistingSessionInBackground", () => {
     clearAccountQuotaWait(SESSION_ID);
   });
 
+  it("parks a message nobody queued when the host withdraws it after dispatch", async () => {
+    let failTurn!: (error: unknown) => void;
+    let signalDispatched!: () => void;
+    mocks.acpSendMessage.mockImplementation(
+      (...args: unknown[]) =>
+        new Promise<void>((_resolve, reject) => {
+          failTurn = reject;
+          signalDispatched = () =>
+            (args[2] as { onPromptDispatched?(): void }).onPromptDispatched?.();
+        }),
+    );
+    const send = sendPromptToExistingSessionInBackground(
+      SESSION_ID,
+      "report from a child chat",
+      undefined,
+      { returnOnDispatch: true },
+    );
+    await vi.waitFor(() => expect(signalDispatched).toBeTypeOf("function"));
+    signalDispatched();
+    await send;
+    failTurn({
+      message: "Google's model service did not answer",
+      data: { dispatchStarted: false, promptNotAccepted: true },
+    });
+    await vi.waitFor(() =>
+      expect(
+        useChatStore.getState().queuedMessageBySession[SESSION_ID],
+      ).toHaveLength(1),
+    );
+    const [parked] = useChatStore.getState().queuedMessageBySession[SESSION_ID];
+    expect(parked).toMatchObject({
+      kind: "deferred",
+      payload: {
+        text: "report from a child chat",
+        sendOptions: {
+          userMessageMetadata: { origin: "distillctl_cross_session" },
+        },
+      },
+      state: {
+        status: "failed",
+        error: expect.stringContaining("Google's model service did not answer"),
+      },
+    });
+    expect(
+      useChatStore
+        .getState()
+        .messagesBySession[SESSION_ID]?.some(
+          (message) => message.role === "user",
+        ) ?? false,
+    ).toBe(false);
+  });
+
   it("refuses to reach the wire while the target session is still being created", async () => {
     const onUserMessageCommitted = vi.fn();
     useChatSessionStore

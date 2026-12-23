@@ -14,16 +14,90 @@ use tauri::AppHandle;
 const LICENSES_URL: &str = "https://aicode.googleapis.com/v1alpha:fetchLicenses";
 const MAX_LICENSE_BYTES: usize = 64 * 1024;
 
+/// The usage window behind a bucket of Google's report. Google keeps one
+/// allowance for its own models and one for the others, which are Claude's
+/// ("Claude and GPT models", 12-23).
+fn family_window(
+    bucket: &str,
+    used_percent: Option<f64>,
+    resets_at: Option<i64>,
+) -> Option<AccountLimitWindow> {
+    let (label, minutes, family) = match bucket {
+        "gemini-5h" => ("Session", SESSION_WINDOW_MINUTES, "Gemini"),
+        "gemini-weekly" => ("Weekly", WEEKLY_WINDOW_MINUTES, "Gemini"),
+        "3p-5h" => ("Session", SESSION_WINDOW_MINUTES, "Claude"),
+        "3p-weekly" => ("Weekly", WEEKLY_WINDOW_MINUTES, "Claude"),
+        _ => return None,
+    };
+    let mut window = limit_window(bucket, label, used_percent, minutes, resets_at)?;
+    window.model_id = Some(family.into());
+    Some(window)
+}
+
+/// "... Resets in 3h41m34s." as a time.
+fn stated_reset(reason: &str, now: i64) -> Option<i64> {
+    let (_, stated) = reason.split_once("resets in ")?;
+    let mut seconds = 0i64;
+    let mut number = String::new();
+    for letter in stated.chars() {
+        let unit = match letter {
+            '0'..='9' => {
+                number.push(letter);
+                continue;
+            }
+            'd' => 86_400,
+            'h' => 3_600,
+            'm' => 60,
+            's' => 1,
+            _ => break,
+        };
+        let count: i64 = std::mem::take(&mut number).parse().ok()?;
+        seconds = seconds.checked_add(count.checked_mul(unit)?)?;
+    }
+    (seconds > 0).then(|| now.saturating_add(seconds.saturating_mul(1000)))
+}
+
+/// The allowance a turn of `model_id` was refused for, from the words `agy`
+/// ended it on (`agent_host::antigravity::turn_error`; a benchmark run passes
+/// none on). The other family of the account goes on, so the account itself is
+/// not spent. `None` when neither the words nor the model say which it was.
+pub(super) fn spent_window(
+    model_id: Option<&str>,
+    error: &Value,
+    now: i64,
+) -> Option<AccountLimitWindow> {
+    let reason = error
+        .pointer("/data/antigravityTurnError")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let model = model_id.unwrap_or_default().to_ascii_lowercase();
+    let family = if reason.contains("third-party") || model.contains("claude") {
+        "3p"
+    } else if model.contains("gemini") {
+        "gemini"
+    } else {
+        return None;
+    };
+    let resets_at = stated_reset(&reason, now);
+    // A reset further off than a session lasts is the week's.
+    let session_ends = now + i64::from(SESSION_WINDOW_MINUTES) * 60_000;
+    let period = if reason.contains("weekly") || resets_at.is_some_and(|at| at > session_ends) {
+        "weekly"
+    } else {
+        "5h"
+    };
+    family_window(&format!("{family}-{period}"), Some(100.0), resets_at)
+}
+
 fn reported_windows(groups: &[Value]) -> Vec<AccountLimitWindow> {
     let mut windows = Vec::new();
     for bucket in groups
         .iter()
         .flat_map(|group| group["buckets"].as_array().into_iter().flatten())
     {
-        let (id, label, minutes) = match bucket["id"].as_str() {
-            Some("gemini-5h") => ("gemini-5h", "Session", SESSION_WINDOW_MINUTES),
-            Some("gemini-weekly") => ("gemini-weekly", "Weekly", WEEKLY_WINDOW_MINUTES),
-            _ => continue,
+        let Some(id) = bucket["id"].as_str() else {
+            continue;
         };
         if bucket["disabled"] == true || windows.iter().any(|w: &AccountLimitWindow| w.id == id) {
             continue;
@@ -32,16 +106,11 @@ fn reported_windows(groups: &[Value]) -> Vec<AccountLimitWindow> {
             .as_f64()
             .filter(|n| (0.0..=1.0).contains(n))
             .map(|n| (1.0 - n) * 100.0);
-        if let Some(mut window) = limit_window(
+        windows.extend(family_window(
             id,
-            label,
             used,
-            minutes,
             parse_reset_timestamp(&bucket["reset_time"]),
-        ) {
-            window.model_id = Some("Gemini".into());
-            windows.push(window);
-        }
+        ));
     }
     windows
 }
@@ -64,8 +133,8 @@ fn apply_usage(status: &mut ProviderAccountStatus, reply: &Value) -> Result<(), 
         .and_then(Value::as_array)
         .ok_or("Invalid Antigravity usage report")?;
     status.limits = reported_windows(groups);
-    // A spent Gemini window gates matching model IDs in the shared router.
-    // Other families on the same personal account have independent allowances.
+    // A spent window gates the model IDs of its family in the shared router;
+    // the other family on the same personal account keeps its own allowance.
     status.state = AccountState::Ready;
     Ok(())
 }
@@ -181,6 +250,66 @@ mod tests {
         assert_eq!(
             super::super::blocked(&status, Some("different-family"), false, 1),
             (false, None)
+        );
+    }
+
+    #[test]
+    fn a_spent_claude_allowance_on_a_google_account_leaves_gemini_available() {
+        // The report of 12-23, with the third-party session window spent.
+        let mut status = ProviderAccountStatus::empty("test-account", antigravity::ID, 1);
+        let response = json!({"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.93},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.98}]},
+            {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":0.5},
+                {"id":"3p-5h","window":"5h","remaining_fraction":0,"reset_time":"2026-12-01T00:00:00Z"}]}
+        ]}}});
+        apply_usage(&mut status, &response).unwrap();
+        assert_eq!(status.limits.len(), 4);
+        for spent in ["claude-opus-5-5", "claude-sonnet-5-5"] {
+            assert_eq!(
+                super::super::blocked(&status, Some(spent), false, 1),
+                (true, Some(1796083200000))
+            );
+        }
+        assert_eq!(
+            super::super::blocked(&status, Some("gemini-4-neon"), false, 1),
+            (false, None)
+        );
+    }
+
+    #[test]
+    fn a_refusal_names_the_allowance_it_was_refused_for() {
+        const NOW: i64 = 1_000_000;
+        let spent = |model: Option<&str>, reason: &str| {
+            spent_window(model, &json!({"data":{"antigravityTurnError":reason}}), NOW)
+                .map(|window| (window.id, window.used_percent, window.resets_at))
+        };
+        let third_party = "5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 3h41m34s.";
+        let individual = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h20m34s.";
+        assert_eq!(
+            spent(Some("claude-opus-5-5"), third_party),
+            Some(("3p-5h".into(), Some(100.0), Some(NOW + 13_294_000)))
+        );
+        assert_eq!(
+            spent(Some("gemini-4-neon"), individual),
+            Some(("gemini-5h".into(), Some(100.0), Some(NOW + 15_634_000)))
+        );
+        assert_eq!(
+            spent(Some("gemini-4-neon"), "Quota reached. Resets in 2d3h."),
+            Some(("gemini-weekly".into(), Some(100.0), Some(NOW + 183_600_000)))
+        );
+        assert_eq!(
+            spent(Some("gemini-4-neon"), "Weekly usage limit reached."),
+            Some(("gemini-weekly".into(), Some(100.0), None))
+        );
+        // Neither the words nor the model name an allowance: the account's.
+        assert_eq!(spent(None, individual), None);
+        // A benchmark run reports the kind alone; its model still says.
+        assert_eq!(
+            spent_window(Some("claude-opus-5-5"), &json!({"data":{}}), NOW).map(|w| w.id),
+            Some("3p-5h".into())
         );
     }
 

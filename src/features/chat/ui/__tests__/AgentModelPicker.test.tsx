@@ -15,6 +15,7 @@ import {
   CODEX_PROVIDER_ID,
   claudeModels,
   modelRow,
+  modelRowLabels,
   moreModelsRow,
 } from "./modelPickerFixtures";
 
@@ -199,46 +200,61 @@ describe("AgentModelPicker", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("lets a chat on Default explicitly select Opus without switching through another model", async () => {
+  it.each([
+    "claude-opus-5-6",
+    "opus",
+    "opus[1m]",
+    "default",
+  ])("shows Opus 5.6 once, selected, for a chat running it as %s", async (chosenId) => {
+    // 12-23: Claude Code lists one model under four ids, and a chat on
+    // "opus" showed two "Opus 5.6" rows until the other one was picked.
     const user = userEvent.setup();
     const onModelChange = vi.fn();
-    const models = claudeModels.map((model) => ({
-      ...model,
-      name:
-        model.id === "default"
-          ? "Default (recommended)"
-          : model.id === "opus[1m]"
-            ? "Opus 5.5"
-            : model.name,
-    }));
+    const [template] = claudeModels;
+    const opusRow = (id: string, order: number, aliasOf?: string) => ({
+      ...template,
+      id,
+      name: "Opus 5.6",
+      order,
+      sortOrder: order,
+      ...(aliasOf ? { aliasOf } : {}),
+    });
     render(
       <PickerHarness
-        models={models}
-        initialModelId="default"
+        models={[
+          opusRow("claude-opus-5-6", 20),
+          opusRow("opus[1m]", 21, "claude-opus-5-6"),
+          opusRow("default", 22),
+          opusRow("opus", 23, "claude-opus-5-6"),
+          claudeModels[3],
+        ]}
+        initialModelId={chosenId}
         onModelChange={onModelChange}
       />,
     );
+    expect(trigger()).toHaveTextContent("Opus 5.6");
     await openPicker(user);
 
-    expect(modelRow("model", "Default (recommended)")).toHaveAttribute(
-      "data-selected",
-    );
-    await user.click(modelRow("model", "Opus 5.5"));
+    expect(modelRowLabels("model")).toEqual(["Opus 5.6", "Sonnet 5"]);
+    expect(modelRow("model", "Opus 5.6")).toHaveAttribute("data-selected");
 
-    expect(onModelChange).toHaveBeenCalledWith("opus[1m]");
-    expect(modelRow("model", "Opus 5.5")).toHaveAttribute("data-selected");
-    expect(trigger()).toHaveTextContent("Opus 5.5");
-    expect(
-      screen.queryByRole("button", { name: "Default (recommended)" }),
-    ).not.toBeInTheDocument();
+    // Choosing the row pins the release, and the list stays as it was.
+    await user.click(modelRow("model", "Opus 5.6"));
+    expect(onModelChange).toHaveBeenCalledWith("claude-opus-5-6");
+    expect(modelRowLabels("model")).toEqual(["Opus 5.6", "Sonnet 5"]);
+    expect(modelRow("model", "Opus 5.6")).toHaveAttribute("data-selected");
   });
 
-  it("names a selected Default by the model it runs without repeating that model's row", async () => {
+  it("names a selected Default by the model it runs when that model has no row", async () => {
     // 11-01: Claude Code's Default runs Fable 5.1 and is labelled by it.
     const user = userEvent.setup();
-    const models = claudeModels.map((model) =>
-      model.id === "default" ? { ...model, name: "Fable 5.1" } : model,
-    );
+    const models = claudeModels
+      .filter((model) => model.id !== "claude-fable-5-1[1m]")
+      .map((model) =>
+        model.id === "default"
+          ? { ...model, name: "Fable 5.1", aliasOf: null }
+          : model,
+      );
     render(<PickerHarness models={models} initialModelId="default" />);
     await openPicker(user);
 
@@ -359,6 +375,42 @@ describe("AgentModelPicker", () => {
     await user.click(moreModelsRow() as HTMLButtonElement);
     expect(modelRow("more", "Opus 4.8")).toBeDisabled();
     expect(modelRow("more", "Fable 5")).toBeEnabled();
+  });
+
+  it("leaves a running chat on its alias when the selected row is chosen again", async () => {
+    const user = userEvent.setup();
+    const onModelChange = vi.fn();
+    const release = {
+      ...claudeModels[0],
+      id: "claude-opus-5-6",
+      name: "Opus 5.6",
+      opensOnModel: true,
+    };
+    const models = [
+      release,
+      { ...release, id: "opus", aliasOf: release.id, opensOnModel: false },
+    ];
+    const { rerender } = render(
+      <PickerHarness
+        models={models}
+        initialModelId="opus"
+        onModelChange={onModelChange}
+        runActive
+      />,
+    );
+    await openPicker(user);
+    await user.click(modelRow("model", "Opus 5.6"));
+    expect(onModelChange).not.toHaveBeenCalled();
+
+    rerender(
+      <PickerHarness
+        models={models}
+        initialModelId="opus"
+        onModelChange={onModelChange}
+      />,
+    );
+    await user.click(modelRow("model", "Opus 5.6"));
+    expect(onModelChange).toHaveBeenCalledWith("claude-opus-5-6");
   });
 
   it("offers a model another account serves, and holds it back while a turn runs", async () => {

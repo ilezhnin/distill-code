@@ -3543,6 +3543,179 @@ fn ordinary_claude_continues_after_prompt_without_accepting_stale_or_cancelled_r
     assert!(!Inner::accept_turn_update(&mut live, None, &mut chunk()));
 }
 
+mod antigravity_failures {
+    use super::super::events::UpdateDelivery;
+    use super::*;
+
+    const NOTICE: &str = "\n\u{26a0} failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found\n";
+
+    fn update(update: Value) -> Value {
+        json!({"sessionId":"bridge","update":update})
+    }
+
+    fn says(text: &str) -> Value {
+        update(
+            json!({"sessionUpdate":"agent_message_chunk","messageId":"step-1",
+            "content":{"type":"text","text":text}}),
+        )
+    }
+
+    fn running(harness: &str) -> (SessionRuntime, String) {
+        let mut live = runtime(harness, "bridge", 3);
+        let turn = TurnIds::new();
+        Inner::claim_turn(&mut live, &turn).unwrap();
+        (live, turn.run_id)
+    }
+
+    /// 12-23: the failure stood in the chat as the model's answer and the
+    /// message counted as delivered.
+    #[test]
+    fn a_turn_that_only_failed_leaves_its_prompt_withdrawable() {
+        let (mut live, run) = running("antigravity-acp");
+        // What `agy` says of the chat while the turn runs is not its work.
+        for mut aside in [
+            update(json!({"sessionUpdate":"session_info_update","title":"Example"})),
+            update(json!({"sessionUpdate":"usage_update","used":345_780,"size":1_048_576})),
+        ] {
+            assert!(!Inner::hold_failure_notice(
+                &mut live,
+                Some(&run),
+                &mut aside
+            ));
+            assert!(
+                Inner::route_update(&mut live, Some(&run), &mut aside, false, false)
+                    == UpdateDelivery::Store
+            );
+        }
+        assert!(Inner::hold_failure_notice(
+            &mut live,
+            Some(&run),
+            &mut says(NOTICE)
+        ));
+        assert!(Inner::release_failure_notices(
+            &mut live,
+            Some(&run),
+            &update(json!({"sessionUpdate":"session_info_update"}))
+        )
+        .is_empty());
+        assert!(Inner::turn_produced_nothing(Some(&live), &run));
+        let held = &live.run.as_ref().unwrap().failure_notices;
+        assert_eq!(held.len(), 1);
+        assert!(live.run.as_ref().unwrap().agent_text.is_empty());
+    }
+
+    #[test]
+    fn a_message_the_turn_goes_on_after_is_kept_in_its_place() {
+        let (mut live, run) = running("antigravity-acp");
+        assert!(Inner::hold_failure_notice(
+            &mut live,
+            Some(&run),
+            &mut says(NOTICE)
+        ));
+        let next = says("The build passed.");
+        let released = Inner::release_failure_notices(&mut live, Some(&run), &next);
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0]["update"]["content"]["text"], NOTICE);
+        assert_eq!(released[0]["update"]["_meta"]["distill"]["runId"], run);
+        assert!(!Inner::turn_produced_nothing(Some(&live), &run));
+        assert!(Inner::release_failure_notices(&mut live, Some(&run), &next).is_empty());
+    }
+
+    #[test]
+    fn other_agents_owned_turns_and_other_runs_keep_such_a_message() {
+        let (mut claude, run) = running("claude-acp");
+        assert!(!Inner::hold_failure_notice(
+            &mut claude,
+            Some(&run),
+            &mut says(NOTICE)
+        ));
+        let (mut owned, run) = running("antigravity-acp");
+        owned.execution_profile = Some("text".into());
+        assert!(!Inner::hold_failure_notice(
+            &mut owned,
+            Some(&run),
+            &mut says(NOTICE)
+        ));
+        let (mut live, _) = running("antigravity-acp");
+        assert!(!Inner::hold_failure_notice(
+            &mut live,
+            Some("other"),
+            &mut says(NOTICE)
+        ));
+        assert!(!Inner::hold_failure_notice(
+            &mut live,
+            None,
+            &mut says(NOTICE)
+        ));
+    }
+
+    fn opened(models: bool) -> Value {
+        let mut options = vec![json!({"id":"mode","currentValue":"default","options":[]})];
+        if models {
+            options.push(json!({"id":"model","category":"model","currentValue":"gemini-4-neon","options":[]}));
+        }
+        json!({"sessionId":"bridge","configOptions":options})
+    }
+
+    async fn ask(
+        harness: &str,
+        answers: Vec<Result<Value, Value>>,
+    ) -> (Result<Value, Value>, usize, usize) {
+        let (asked, closed) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let result = Inner::ask_for_models(
+            harness,
+            || {
+                let answer = answers[asked.get().min(answers.len() - 1)].clone();
+                asked.set(asked.get() + 1);
+                async move { answer }
+            },
+            |_| {
+                closed.set(closed.get() + 1);
+                async {}
+            },
+        )
+        .await;
+        (result, asked.get(), closed.get())
+    }
+
+    /// 12-22: a wave's acceptor was opened during an outage, stored without
+    /// its model and never answered.
+    #[tokio::test]
+    async fn a_session_that_lists_no_model_is_opened_again_and_never_used() {
+        let (answer, asked, closed) =
+            ask("antigravity-acp", vec![Ok(opened(false)), Ok(opened(true))]).await;
+        assert_eq!(answer.unwrap(), opened(true));
+        assert_eq!((asked, closed), (2, 1));
+
+        let (answer, asked, closed) = ask("antigravity-acp", vec![Ok(opened(false))]).await;
+        let error = answer.unwrap_err();
+        assert!(crate::services::agent_host::antigravity::is_no_models_error(&error));
+        assert_eq!((asked, closed), (3, 3));
+
+        // Other agents may keep their model outside the session's options.
+        let (answer, asked, closed) = ask("copilot-acp", vec![Ok(opened(false))]).await;
+        assert!(answer.is_ok());
+        assert_eq!((asked, closed), (1, 0));
+    }
+
+    /// A caller that resumes a chat starts a fresh session on any other error,
+    /// which would cost the chat the agent's own thread.
+    #[tokio::test]
+    async fn a_failure_after_a_session_without_models_is_still_the_outage() {
+        let refused = || Err(protocol::internal("session not found"));
+        let (answer, asked, closed) =
+            ask("antigravity-acp", vec![Ok(opened(false)), refused()]).await;
+        assert!(crate::services::agent_host::antigravity::is_no_models_error(&answer.unwrap_err()));
+        assert_eq!((asked, closed), (2, 1));
+
+        let (answer, asked, _) = ask("antigravity-acp", vec![refused()]).await;
+        assert!(
+            !crate::services::agent_host::antigravity::is_no_models_error(&answer.unwrap_err())
+        );
+        assert_eq!(asked, 1);
+    }
+}
+
 mod self_started {
     use super::super::events::UpdateDelivery;
     use super::*;
