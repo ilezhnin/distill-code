@@ -2,6 +2,7 @@ import type { CompactionUpdate, SessionUpdate } from "@agentclientprotocol/sdk";
 import { toast } from "sonner";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { ensureReplayBuffer } from "@/features/chat/hooks/replayBuffer";
+import { isBenchmarkExecutionSession } from "@/features/chat/lib/executionOwnership";
 import { getReplayCreated } from "@/shared/api/acpReplayMetadata";
 import { isRecord } from "@/shared/lib/isRecord";
 import type {
@@ -57,7 +58,9 @@ export function handleSessionEvent(
   isReplay: boolean,
 ): boolean {
   if (update.sessionUpdate === "notice") {
-    if (!isReplay) {
+    // A benchmark session has no chat to act on it in; the host keeps its
+    // notice with the attempt's evidence.
+    if (!isReplay && !isBenchmarkExecutionSession(sessionId)) {
       const show =
         update.severity === "error"
           ? toast.error

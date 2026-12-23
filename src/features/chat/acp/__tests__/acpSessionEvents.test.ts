@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import { toast } from "sonner";
 import {
   handleSessionNotification,
   clearMessageTracking,
@@ -257,4 +258,36 @@ it("keeps every text block of a tool result", () => {
       ],
     }),
   ).toBe("a\nb");
+});
+
+describe("notices", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const notify = (id: string, executionOwner?: { kind: string; id: string }) =>
+    handleSessionNotification({
+      sessionId: id,
+      update: {
+        sessionUpdate: "notice",
+        severity: "warning",
+        title: "A setting is deprecated",
+        ...(executionOwner ? { _meta: { executionOwner } } : {}),
+      } as SessionUpdate,
+    });
+
+  it("shows a chat's notice to the operator", async () => {
+    await notify("chat-with-notice");
+    expect(toast.warning).toHaveBeenCalledOnce();
+  });
+
+  it("shows the notice of an application task's session", async () => {
+    await notify("task-with-notice", { kind: "task", id: "task:example" });
+    expect(toast.warning).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the notice of a hidden benchmark session off the screen", async () => {
+    await notify("benchmark-with-notice", {
+      kind: "benchmark",
+      id: "attempt-example",
+    });
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
 });
