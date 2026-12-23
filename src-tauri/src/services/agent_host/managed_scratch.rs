@@ -38,7 +38,7 @@ pub(super) struct Prompt {
 impl Prompt {
     pub(super) fn block(&self) -> Value {
         json!({"type":"text","annotations":{"audience":["assistant"]},"text":format!(
-            "Flock session scratch directory (disposable intermediate files only): {}\nIt may be cleared after final acceptance or session retirement. Keep deliverables, evidence, cited artifacts, STATUS.md, handoffs, logs, repositories, credentials and long-lived inputs outside it. This grants no extra access. Report denied access and respect existing sandbox and approval rules.",
+            "Flock session scratch directory (disposable intermediate files only): {}\nYou may delete what you put inside, never the directory itself: this chat uses it again on its next message. Flock may clear it after final acceptance or session retirement. Keep deliverables, evidence, cited artifacts, STATUS.md, handoffs, logs, repositories, credentials and long-lived inputs outside it. This grants no extra access. Report denied access and respect existing sandbox and approval rules.",
             self.path.display())})
     }
 }
