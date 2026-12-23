@@ -95,6 +95,33 @@ pub(in crate::services::benchmarks) struct CaseProtocol<'a> {
     pub graded: &'a dyn Fn(&str) -> bool,
 }
 
+/// Older runs could add a new evaluator's version alongside the original.
+/// After remapping, keep one whole source cell per case and configuration
+/// in this run. Choose by the newest scored turn visible to this query,
+/// so a queued replacement never displaces a measurement or rewrites history.
+pub(super) fn select_carried_cells(
+    attempts: &mut Vec<&Attempt>,
+    score: &dyn Fn(&Attempt) -> Option<f64>,
+) {
+    if !attempts.iter().any(|a| a.carried_from.is_some()) {
+        return;
+    }
+    let mut selected = BTreeMap::new();
+    for &a in attempts.iter() {
+        let key = (&a.version_id, &a.configuration.id);
+        let order = (
+            score(a).is_some(),
+            a.started_at,
+            a.carried_from.is_none(),
+            a.carried_from.as_deref(),
+        );
+        let best = selected.entry(key).or_insert(order);
+        *best = (*best).max(order);
+    }
+    attempts
+        .retain(|a| selected[&(&a.version_id, &a.configuration.id)].3 == a.carried_from.as_deref());
+}
+
 /// The cells of a set of attempts, by case, from the scored repetitions
 /// each case holds. A repetition without a score is left out; a case with
 /// none is no cell.
@@ -206,7 +233,8 @@ pub(super) fn case_records_scored(
     }
     let mut records = CaseRecords::default();
     let least = |best: Option<&f64>, value: Option<f64>| min_of(best.copied(), value);
-    for list in cells.values() {
+    for list in cells.values_mut() {
+        select_carried_cells(list, score);
         for (version, cell) in case_cells_scored(list, protocol, score) {
             if (cell.reward < 1.0 && !graded(version)) || cell.reward <= 0.0 {
                 continue;
@@ -699,6 +727,9 @@ pub(in crate::services::benchmarks) fn latest_cell_attempts<'a>(
             continue;
         }
         groups.entry(&attempt.run_id).or_default().push(attempt);
+    }
+    for list in groups.values_mut() {
+        select_carried_cells(list, &|a| score_as_of(a, as_of));
     }
     let newest = |keep: &dyn Fn(&Attempt) -> bool| {
         groups

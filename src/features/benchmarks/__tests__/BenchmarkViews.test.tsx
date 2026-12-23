@@ -2738,6 +2738,13 @@ describe("leaderboard fully tested", () => {
     expect(cell("gamma")).toHaveTextContent("–174/285");
   });
 
+  it("labels partial scores as preliminary on the board", () => {
+    const { rowOf } = board();
+    expect(within(rowOf("beta")).getByText("Preliminary")).toBeVisible();
+    expect(within(rowOf("gamma")).getByText("Preliminary")).toBeVisible();
+    expect(within(rowOf("alpha")).queryByText("Preliminary")).toBeNull();
+  });
+
   it("shows a dash for a row short of today's suite, whatever it covered before", async () => {
     const { cell } = board();
     // Beta covered the suite on Oct 17, before it grew.

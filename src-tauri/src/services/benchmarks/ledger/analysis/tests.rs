@@ -403,6 +403,7 @@ pub fn dataset() -> QueryData {
         versions
             .iter()
             .map(|version| Attempt {
+                carried_from: None,
                 pre_answer_refusals: 0,
                 infrastructure_retries: 0,
                 id: format!("{run}-{}", version.id),

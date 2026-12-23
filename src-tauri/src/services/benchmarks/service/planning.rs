@@ -138,6 +138,7 @@ pub(in super::super) fn pending_attempt(
     repetition: u32,
 ) -> Attempt {
     Attempt {
+        carried_from: None,
         pre_answer_refusals: 0,
         infrastructure_retries: 0,
         id: uuid::Uuid::new_v4().to_string(),
@@ -747,8 +748,18 @@ impl BenchmarkService {
         // before it carried one per profile takes the missing one now.
         let mut cases: Vec<BenchmarkVersion> = Vec::new();
         for version_id in run.request.version_ids.iter().chain(version_ids) {
-            if !cases.iter().any(|v| &v.id == version_id) {
-                cases.push(self.store.version(version_id).await?);
+            if cases.iter().any(|v| &v.id == version_id) {
+                continue;
+            }
+            // The checks above only let a newer version of the same test
+            // join if it carries the original answers. Keep the planned id
+            // so the existing repetitions count and no new ones are queued.
+            let version = self.store.version(version_id).await?;
+            if !cases
+                .iter()
+                .any(|v| v.definition_id == version.definition_id)
+            {
+                cases.push(version);
             }
         }
         if let Some(gap) = profile_gaps(&cases, &request.configurations)

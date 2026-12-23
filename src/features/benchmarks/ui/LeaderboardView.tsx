@@ -256,7 +256,7 @@ export function LeaderboardView({
           }
         >
           {entry.row.status !== "comparable" &&
-          entry.row.status !== "preliminary" ? (
+          (entry.row.status !== "preliminary" || entry.points != null) ? (
             <div className="mt-1">
               <StateBadge state={entry.row.status} />
             </div>

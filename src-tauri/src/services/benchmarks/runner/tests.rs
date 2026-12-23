@@ -1309,6 +1309,7 @@ async fn every_account_spent_still_waits_or_stops_as_before() {
 #[test]
 fn a_case_goes_out_whole_and_a_begun_case_first() {
     let attempt = |version: &str, repetition: u32, started: bool| Attempt {
+        carried_from: None,
         pre_answer_refusals: 0,
         infrastructure_retries: 0,
         id: format!("{version}-{repetition}"),

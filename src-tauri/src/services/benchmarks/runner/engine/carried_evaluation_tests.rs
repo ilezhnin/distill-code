@@ -159,9 +159,83 @@ async fn a_run_resumes_on_a_version_a_republication_only_carries() {
         .unwrap();
     let resumed = s.control(&run.id, "resume").await.unwrap();
     assert_eq!(resumed.state, "running");
-    if let Err(error) = s.extend_run(&run.id, &[], &[]).await {
-        assert_ne!(error.code, "version_retired", "{}", error.message);
+    // Catch-up names the current version. Its repetitions are already queued
+    // under the original version, so extending resumes those same attempts.
+    s.store.set_run_state(&run.id, "paused").await.unwrap();
+    let extended = s.extend_run(&run.id, &[second.id], &[]).await.unwrap();
+    assert_eq!(extended.state, "running");
+    assert_eq!(extended.request.version_ids, run.request.version_ids);
+    assert_eq!(extended.attempts.len(), run.attempts.len());
+    assert!(extended
+        .attempts
+        .iter()
+        .zip(&run.attempts)
+        .all(|(after, before)| after.id == before.id));
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_run_that_measured_both_versions_never_combines_their_repetitions() {
+    use crate::services::benchmarks::analysis;
+    let (dir, s, _) = setup().await;
+    let mut req = request(&s).await;
+    req.repetitions = analysis::REQUIRED_REPETITIONS;
+    req.max_executions = req.repetitions;
+    let run = s.start_run(req).await.unwrap();
+    let mut run = finished(&s, &run.id).await;
+    let first = s.store.version(&run.request.version_ids[0]).await.unwrap();
+    let mut changed = first.manifest.clone();
+    changed.evaluator.revision = "invented-revision-2".into();
+    changed.evaluator.expected = json!({"invented":"another answer"}).to_string();
+    changed.evaluator.known_good = changed.evaluator.expected.clone();
+    changed.evaluator.known_bad = "null".into();
+    let second = s.republish_evaluator(changed).await.unwrap();
+    // Older plans could add the successor while still holding its predecessor.
+    run.request.version_ids.push(second.id.clone());
+    s.store
+        .set_run_request(&run.id, &run.request)
+        .await
+        .unwrap();
+    let cutoff = second.published_at + 1;
+    let mut added = Vec::new();
+    for old in &run.attempts {
+        let mut new = old.clone();
+        new.version_id = second.id.clone();
+        new.id = uuid::Uuid::new_v4().to_string();
+        new.started_at = Some(cutoff + 1);
+        new.finished_at = Some(cutoff + 2);
+        s.store.insert_attempt(&new).await.unwrap();
+        added.push(new.id);
+        let data = s.load_query_data().await.unwrap();
+        let report = analysis::leaderboard(&data, &ResultQuery::default());
+        let row = &report.models[0].row;
+        assert_eq!(row.result_attempt_ids.len(), added.len());
+        assert!(row.result_attempt_ids.iter().all(|id| added.contains(id)));
+        assert_eq!(row.suite_complete, u32::from(added.len() == 3));
+        let runs = data.runs.iter().map(|r| (r.id.as_str(), r)).collect();
+        let attempts = data.attempts.iter().collect::<Vec<_>>();
+        let exported = analysis::latest_cell_attempts(&attempts, &runs, None);
+        assert_eq!(exported.len(), added.len());
+        assert!(exported.iter().all(|a| added.contains(&a.id)));
+        let past = analysis::leaderboard(
+            &data,
+            &ResultQuery {
+                as_of: Some(cutoff),
+                ..Default::default()
+            },
+        );
+        assert_eq!(past.models[0].row.result_attempt_ids.len(), 3);
+        if added.len() < 3 {
+            assert!(row.fully_tested_at.is_some());
+            assert_eq!(row.fully_tested_at, past.models[0].row.fully_tested_at);
+            assert_eq!(row.status, "preliminary");
+        }
+        assert_eq!(
+            data.runs[0].request.version_ids,
+            std::slice::from_ref(&second.id)
+        );
     }
+    assert_eq!(s.store.run(&run.id).await.unwrap().attempts.len(), 6);
     dir.close().await;
 }
 

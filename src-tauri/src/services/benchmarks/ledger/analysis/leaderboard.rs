@@ -326,7 +326,13 @@ pub(super) fn measurement_report(
     let mut contributing: BTreeSet<&str> = BTreeSet::new();
     let rows: Vec<LeaderboardRow> = cells
         .into_values()
-        .filter_map(|(mut configuration, by_run, set_aside)| {
+        .filter_map(|(mut configuration, mut by_run, set_aside)| {
+            // A partial retest changes the standing score but preserves the
+            // date earned by a full measurement under the earlier version.
+            let completions = cell_completions(&by_run, protocol, &score);
+            for list in by_run.values_mut() {
+                select_carried_cells(list, &score);
+            }
             // A sealed sitting contributes only if it retained a complete
             // cell. Provider refusals remain evidence, not an empty result,
             // and alone leave no row; measured repetitions set aside do.
@@ -455,7 +461,6 @@ pub(super) fn measurement_report(
                 .map(|v| v.id.clone())
                 .collect();
             let suite_complete = complete_version_ids.len() as u32;
-            let completions = cell_completions(&by_run, protocol, &score);
             let suite_cases: Vec<(i64, Vec<i64>)> = suite
                 .iter()
                 .map(|v| {
@@ -604,10 +609,10 @@ fn cell_completions<'a>(
 ) -> BTreeMap<&'a str, Vec<i64>> {
     let mut completions: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
     for list in by_run.values() {
-        let mut by_request: BTreeMap<&str, Vec<&Attempt>> = BTreeMap::new();
+        let mut by_request: BTreeMap<_, Vec<&Attempt>> = BTreeMap::new();
         for &attempt in list {
             by_request
-                .entry(attempt.configuration.id.as_str())
+                .entry((&attempt.configuration.id, &attempt.carried_from))
                 .or_default()
                 .push(attempt);
         }

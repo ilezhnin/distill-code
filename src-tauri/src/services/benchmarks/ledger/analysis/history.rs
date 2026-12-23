@@ -342,6 +342,7 @@ pub(super) fn history_observations<T>(
     // A run without a scored result must never borrow an older model score
     // and re-date it, even when a pool change makes that score look different.
     cells.retain(|run_id, attempts| {
+        select_carried_cells(attempts, &score);
         attempts.iter().any(|a| score(a).is_some())
             && (runs[run_id].baked_at.is_none()
                 || current_pool.iter().any(|version| {

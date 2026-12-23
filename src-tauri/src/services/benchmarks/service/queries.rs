@@ -45,9 +45,12 @@ impl BenchmarkService {
                         id.clone_from(to);
                     }
                 }
+                let mut seen = BTreeSet::new();
+                run.request.version_ids.retain(|id| seen.insert(id.clone()));
                 for attempt in &mut run.attempts {
                     if let Some(to) = carried.get(&attempt.version_id) {
-                        attempt.version_id.clone_from(to);
+                        attempt.carried_from =
+                            Some(std::mem::replace(&mut attempt.version_id, to.clone()));
                     }
                 }
             }

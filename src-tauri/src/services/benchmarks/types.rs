@@ -772,6 +772,9 @@ pub struct Attempt {
     pub id: String,
     pub run_id: String,
     pub version_id: String,
+    /// Original version when analysis reads this attempt under a later evaluator.
+    #[serde(skip)]
+    pub carried_from: Option<String>,
     pub configuration: Configuration,
     pub repetition: u32,
     pub phase: String,

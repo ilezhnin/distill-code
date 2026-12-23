@@ -777,6 +777,7 @@ mod tests {
                         attempts: vec![],
                     });
                     data.attempts.push(Attempt {
+                        carried_from: None,
                         pre_answer_refusals: 0,
                         infrastructure_retries: 0,
                         id: id.clone(),
