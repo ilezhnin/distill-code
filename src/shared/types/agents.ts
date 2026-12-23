@@ -129,14 +129,4 @@ export interface Agent {
   updatedAt: string;
 }
 
-export interface CreateAgentRequest {
-  name: string;
-  personaId?: string;
-  provider: ProviderType;
-  model: string;
-  systemPrompt?: string;
-  connectionType: AgentConnectionType;
-  acpEndpoint?: string;
-}
-
 // Session, TokenState, and ChatState are defined in ./chat.ts

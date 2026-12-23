@@ -31,7 +31,7 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import {
   SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
-  SIDEBAR_NAV_TEXT_CLASS,
+  APP_CHROME_NAV_TEXT_CLASS,
   SIDEBAR_ROW_HEIGHT_CLASS,
   SIDEBAR_ROW_ICON_TEXT_GAP_CLASS,
   SIDEBAR_ROW_HORIZONTAL_PADDING_CLASS,
@@ -155,7 +155,7 @@ export function WorkspaceRowActionsMenu({
     SIDEBAR_ROW_ICON_TEXT_GAP_CLASS,
     SIDEBAR_ROW_HORIZONTAL_PADDING_CLASS,
     SIDEBAR_ROW_VERTICAL_PADDING_CLASS,
-    SIDEBAR_NAV_TEXT_CLASS,
+    APP_CHROME_NAV_TEXT_CLASS,
     SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
     // `muted`, not `sidebar-accent`: identical in dark, visible in light.
     "rounded-xs text-foreground hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted",

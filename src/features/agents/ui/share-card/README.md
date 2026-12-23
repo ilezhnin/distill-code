@@ -5,17 +5,12 @@ runtime dependency. The foil phase advances only in response to pointer motion,
 and the card honors `prefers-reduced-motion`.
 
 ```tsx
-import {
-  agentShareCardArtworks,
-  HolographicAgentCard,
-} from "@/features/agents/ui/share-card";
+import { HolographicAgentCard } from "@/features/agents/ui/share-card";
 
-const artwork = agentShareCardArtworks[0];
-
-export function Example() {
+export function Example({ src, name }: { src: string; name: string }) {
   return (
     <div className="w-80 [perspective:1200px]">
-      <HolographicAgentCard src={artwork.src} alt={`${artwork.name} agent card`} />
+      <HolographicAgentCard src={src} alt={`${name} agent card`} />
     </div>
   );
 }

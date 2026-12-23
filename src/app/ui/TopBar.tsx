@@ -8,7 +8,6 @@ import {
   IconSearch,
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import { useTopBarActions } from "@/app/contexts/TopBarActionsContext";
 import { cn } from "@/shared/lib/cn";
 import { TopBarIconButton } from "@/shared/ui/top-bar-icon-button";
 
@@ -57,7 +56,6 @@ export function TopBar({
   onSearchClick,
 }: TopBarProps) {
   const { t } = useTranslation("sidebar");
-  const viewActions = useTopBarActions();
   // The product name fills the title slot when no view names the page.
   const topBarTitle =
     breadcrumbs.find((breadcrumb) => breadcrumb.id === "chat-session")?.label ??
@@ -79,8 +77,8 @@ export function TopBar({
   return (
     // The whole top bar is a window drag surface (`deep`). Tauri's drag
     // script exempts semantic controls (buttons, links, roles) automatically,
-    // so any interactive content rendered here — including `viewActions` —
-    // must use semantic elements, or it will start window drags on click.
+    // so any interactive content rendered here must use semantic elements, or
+    // it will start window drags on click.
     <header
       className={cn(
         "relative grid h-[var(--spacing-app-top-bar)] min-w-0 select-none items-center gap-2 pr-4",
@@ -132,8 +130,6 @@ export function TopBar({
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-3 text-app-top-bar-control-fg [&_svg]:size-[length:var(--text-app-top-bar-icon)]">
-        {viewActions}
-
         {onSearchClick ? (
           <TopBarIconButton
             type="button"

@@ -62,9 +62,3 @@ export function pokeSessionForInterimSummary(sessionId: string): void {
     }
   })();
 }
-
-/** Clears the process-local guard. Tests only. */
-export function resetWavePokeForTests(): void {
-  inFlight.clear();
-  listeners.clear();
-}

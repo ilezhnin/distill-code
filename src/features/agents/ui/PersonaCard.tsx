@@ -36,8 +36,6 @@ interface PersonaCardProps {
 
   onExport?: (persona: Persona) => void | Promise<void>;
   onShare?: (persona: Persona) => void;
-  /** @deprecated Share-card downloads now carry the importable agent data. */
-  onExportImage?: (persona: Persona) => void;
 
   isActive?: boolean;
 }

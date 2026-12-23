@@ -39,5 +39,3 @@ export interface ProjectArtifactMetadata {
   moodIntensity: number;
   contentMode: ProjectArtifactContentMode;
 }
-
-export type ProjectArtifactPinState = { projectId: string };

@@ -94,31 +94,6 @@ export function groupMcpServers(
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-export function filterMcpGroups(
-  groups: McpInventoryGroup[],
-  searchTerm: string,
-): McpInventoryGroup[] {
-  const query = searchTerm.trim().toLowerCase();
-  if (!query) return groups;
-
-  return groups.filter((group) => {
-    const searchable = [
-      group.displayName,
-      ...group.entries.flatMap((entry) => [
-        entry.configKey,
-        entry.name,
-        HARNESS_LABELS[entry.harness],
-        entry.source.label,
-        entry.source.scope,
-        entry.transport,
-      ]),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return searchable.includes(query);
-  });
-}
-
 export function harnessesWithErrors(
   inventory: McpInventory | undefined,
 ): McpHarnessInventory[] {

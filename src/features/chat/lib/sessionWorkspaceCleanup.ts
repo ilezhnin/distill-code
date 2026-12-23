@@ -33,11 +33,6 @@ export interface InspectedSessionWorkspaceCleanupPlan
   branchExists: boolean;
 }
 
-export interface SessionWorkspaceCleanupResourceCounts {
-  worktreeCount: number;
-  branchCount: number;
-}
-
 export function getSessionWorkspaceCleanupResourceKind(
   plan: InspectedSessionWorkspaceCleanupPlan,
 ): "worktree" | "branch" | null {
@@ -61,20 +56,6 @@ export function wouldSessionWorkspaceCleanupDiscardFiles(
   return (
     getSessionWorkspaceCleanupResourceKind(plan) !== null &&
     (plan.uncommittedFileCount > 0 || plan.hasIgnoredFiles)
-  );
-}
-
-export function countSessionWorkspaceCleanupResources(
-  plans: InspectedSessionWorkspaceCleanupPlan[],
-): SessionWorkspaceCleanupResourceCounts {
-  return plans.reduce<SessionWorkspaceCleanupResourceCounts>(
-    (counts, plan) => {
-      const kind = getSessionWorkspaceCleanupResourceKind(plan);
-      if (kind === "worktree") counts.worktreeCount += 1;
-      if (kind === "branch") counts.branchCount += 1;
-      return counts;
-    },
-    { worktreeCount: 0, branchCount: 0 },
   );
 }
 

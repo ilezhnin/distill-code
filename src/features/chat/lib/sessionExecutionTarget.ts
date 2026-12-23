@@ -26,10 +26,6 @@ export type SessionExecutionTarget =
   | ModelProviderExecutionTarget
   | ModelExecutionTarget;
 
-export type ModelLessSessionExecutionTarget =
-  | HarnessExecutionTarget
-  | ModelProviderExecutionTarget;
-
 interface SessionExecutionTargetInput {
   harnessId: string;
   modelProviderId?: string | null;

@@ -128,16 +128,6 @@ export function computeTranscriptVirtualRange({
   };
 }
 
-export function createTranscriptRangeExtractor(
-  protectedIndexes: () => readonly number[],
-): (range: TanStackRangeLike) => number[] {
-  return (range) =>
-    computeTanStackRangeIndexes({
-      range,
-      protectedIndexes: protectedIndexes(),
-    });
-}
-
 export function computeTranscriptPixelRangeIndexes({
   rows,
   range,
@@ -197,27 +187,6 @@ export function computeTranscriptPixelRangeIndexes({
       (left, right) => left - right,
     ),
   };
-}
-
-export function computeTanStackRangeIndexes({
-  range,
-  protectedIndexes = [],
-}: {
-  range: TanStackRangeLike;
-  protectedIndexes?: readonly number[];
-}): number[] {
-  const indexes = createContiguousRangeIndexes(
-    Math.max(0, range.startIndex - range.overscan),
-    Math.min(range.count - 1, range.endIndex + range.overscan),
-  );
-
-  for (const index of protectedIndexes) {
-    if (index >= 0 && index < range.count) {
-      indexes.add(index);
-    }
-  }
-
-  return Array.from(indexes).sort((left, right) => left - right);
 }
 
 interface RowMetric {

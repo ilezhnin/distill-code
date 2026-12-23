@@ -10,7 +10,6 @@ export {
   useOptionalTranscriptRowStateContext,
   useTranscriptActiveStreamingProtection,
   useTranscriptActiveToolProtection,
-  useTranscriptMcpActivityReporter,
   useTranscriptOpenOverlayProtection,
   useTranscriptRowRootAdapter,
   useTranscriptRowStateAdapter,
@@ -44,7 +43,6 @@ export type {
 } from "./transcriptRowStateRegistry";
 export type {
   TranscriptSelectedTextContextMenuEventDetail,
-  TranscriptMcpActivityReporter,
   TranscriptRowStateAdapter,
   TranscriptRowStateProviderProps,
 } from "./transcriptRowStateContext";

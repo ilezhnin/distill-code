@@ -722,24 +722,6 @@ export function getActiveWorkspaceAttachment(
   );
 }
 
-export function getActiveWorkspacePath(
-  session: WorkspaceSessionFields | null | undefined,
-  overridePath?: string | null,
-): string | null {
-  const normalizedOverridePath = normalizeWorkspacePath(overridePath);
-  if (normalizedOverridePath) {
-    return normalizedOverridePath;
-  }
-  if (!session) {
-    return null;
-  }
-
-  return (
-    getActiveWorkspaceAttachment(session)?.path ??
-    normalizeWorkspacePath(session.workingDir)
-  );
-}
-
 export function withWorkspaceBackfill<T extends WorkspaceSessionFields>(
   session: T,
 ): T {

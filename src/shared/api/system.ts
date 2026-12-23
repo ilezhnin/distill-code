@@ -192,11 +192,6 @@ export interface FileStatPayload {
 
 export type FileStatErrorKind = "missing" | "other";
 
-export interface FileStatError {
-  kind: FileStatErrorKind;
-  message: string;
-}
-
 /**
  * Narrow a `statFile` rejection to its structured kind. The Tauri command
  * rejects with the serialized `FileStatError`; anything else (IPC failures,

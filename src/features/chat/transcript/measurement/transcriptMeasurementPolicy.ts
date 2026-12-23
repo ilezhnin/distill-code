@@ -214,12 +214,6 @@ function hasOnlySystemNotificationContent(
   );
 }
 
-function isMessage(
-  value: Message | readonly MessageContent[],
-): value is Message {
-  return !Array.isArray(value);
-}
-
 function applyContentSafety(
   capabilities: TranscriptRowSafetyCapabilities,
   reasons: Set<TranscriptMeasurementSafetyReason>,
@@ -547,38 +541,6 @@ function canMeasureReal(
   }
 
   return false;
-}
-
-export function classifyMessageContentSafety(
-  messageOrContent: Message | readonly MessageContent[],
-  uiState?: TranscriptRowUiSafetyState,
-  overrides?: TranscriptRowSafetyCapabilityOverride,
-): Pick<
-  TranscriptMeasurementPolicyDecision,
-  "capabilities" | "layoutPendingPolicy" | "keepAlivePriority" | "reasons"
-> {
-  const message = isMessage(messageOrContent) ? messageOrContent : undefined;
-  const content = isMessage(messageOrContent)
-    ? messageOrContent.content
-    : messageOrContent;
-  const capabilities = createEmptyCapabilities();
-  const reasons = new Set<TranscriptMeasurementSafetyReason>();
-
-  applyContentSafety(capabilities, reasons, message, content);
-  applyUiSafetyState(capabilities, reasons, uiState);
-  applyCapabilityOverrides(capabilities, reasons, overrides);
-
-  const layoutPendingPolicy =
-    capabilities.hasPendingLayout || capabilities.hasDynamicAsyncLayout
-      ? "requires-stable-descendants"
-      : "can-finalize";
-
-  return {
-    capabilities,
-    layoutPendingPolicy,
-    keepAlivePriority: getKeepAlivePriority(capabilities, uiState),
-    reasons: [...reasons],
-  };
 }
 
 export function classifyTranscriptMeasurementPolicy(

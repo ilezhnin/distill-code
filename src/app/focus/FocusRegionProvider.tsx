@@ -9,11 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useShortcutBindings } from "@/features/shortcuts/lib/shortcutRegistry";
-import {
-  keyboardEventMatchesShortcut,
-  normalizeKeyboardShortcut,
-  type KeyboardShortcut,
-} from "@/shared/keyboard/keyboardShortcut";
+import { keyboardEventMatchesShortcut } from "@/shared/keyboard/keyboardShortcut";
 import { PaneJumpOverlay } from "./PaneJumpOverlay";
 
 export type FocusRegionId =
@@ -56,10 +52,6 @@ const KEYBOARD_OWNING_LAYER_SELECTOR = [
   "[data-radix-context-menu-content]",
 ].join(",");
 const DEFAULT_PANE_JUMP_SHORTCUT = "ctrl+;";
-
-export function normalizePaneJumpShortcut(shortcut: unknown): KeyboardShortcut {
-  return normalizeKeyboardShortcut(shortcut, DEFAULT_PANE_JUMP_SHORTCUT);
-}
 
 /** True while any modal/popper layer is mounted; global shortcuts should
     stand down regardless of where focus currently sits. */

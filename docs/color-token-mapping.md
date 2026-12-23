@@ -88,7 +88,7 @@ This follows the shadcn theming model: core tokens describe component anatomy an
 | `border-input` old alias | `input` | shadcn input token. |
 | `border-focus`, `ring-focus` | `ring` | shadcn focus token. |
 | `sidebar-nav-bg-hover`, `sidebar-nav-bg-selected`, `sidebar-nav-fg` | `sidebar-accent`, `sidebar-accent-foreground`, `sidebar-foreground` | shadcn already has sidebar state tokens. |
-| `sidebar-nav-font-weight-light` | `--sidebar-nav-font-weight` (400), `font-normal`, `SIDEBAR_NAV_TEXT_CLASS` | Sidebar navigation labels use regular weight, not light. |
+| `sidebar-nav-font-weight-light` | `--sidebar-nav-font-weight` (400), `font-normal`, `APP_CHROME_NAV_TEXT_CLASS` | Sidebar navigation labels use regular weight, not light. |
 | `sidebar` (shell), `sidebar-navigation-panel-bg` | `card-glass` | Floating chrome shells share the ladder's glass surface; sidebar row states keep their `sidebar-*` tokens. |
 | `canvas-project-tint` | `canvas-base` + runtime `--project-tint` | Project tinting is applied at runtime over the shared canvas token. |
 | `surface-agent-profile-bg` | `canvas-base` | The profile shell already resolved to the canvas value. |

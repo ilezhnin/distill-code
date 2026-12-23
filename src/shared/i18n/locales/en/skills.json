@@ -14,7 +14,6 @@
     "keepEditing": "Keep editing",
     "editTitle": "Edit skill",
     "global": "Personal",
-    "globalHint": "Available to all sessions",
     "instructions": "Instructions",
     "instructionsPlaceholder": "Markdown instructions the agent will follow...",
     "name": "Name",
@@ -24,20 +23,16 @@
     "nameValidation": "Use 1–64 lowercase letters, numbers, or hyphens. Names cannot start or end with a hyphen.",
     "pathOnDisk": "Path on disk",
     "newTitle": "New skill",
-    "projectHint": "Stored in the project folder",
     "saveLocation": "Save to",
     "saveErrorTitle": "Couldn't save skill",
     "saving": "Saving..."
   },
   "view": {
-    "backToSkills": "Back to skills",
     "deleteDescription": "This skill and its configuration will be permanently removed.",
     "deleteError": "Failed to delete skill",
     "deleteSuccess": "Deleted \"{{name}}\"",
     "deleteTitle": "Delete \"{{name}}\" permanently?",
     "description": "Use skills to add specific instructions or behaviors to any agent.",
-    "createManually": "Create manually",
-    "createWithChat": "Create with chat",
     "detailEmptyDescription": "Select a skill to inspect its source, location, and instructions.",
     "detailEmptyTitle": "Choose a skill",
     "exportError": "Failed to export skill",
@@ -76,13 +71,10 @@
     "startChat": "Start chat with {{name}}",
     "startChatShort": "Start chat",
     "title": "Skills",
-    "useInChat": "Use in chat",
     "importDialog": {
       "title": "Import a skill",
       "description": "Import a skill from a JSON file.",
-      "dropPrompt": "Drag and drop a skill file here",
       "formats": "Supports .skill.json and .json",
-      "chooseFile": "Choose a file",
       "unsupportedFile": "Choose a .skill.json or .json file.",
       "fileTooLarge": "Choose a skill file smaller than 10 MB."
     }

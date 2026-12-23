@@ -52,9 +52,6 @@ export const selectLocalMessageCountsBySession = (
   return cachedCounts;
 };
 
-export const selectSessionStateById = (state: ChatStore) =>
-  state.sessionStateById;
-
 export const selectNonEmptyDraftSessionIds = (state: ChatStore) =>
   state.nonEmptyDraftSessionIds;
 

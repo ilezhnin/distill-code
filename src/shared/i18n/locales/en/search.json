@@ -4,7 +4,6 @@
   "actions": {
     "clear": "Clear search",
     "openAgent": "Start chat with {{name}}",
-    "openAutomation": "Open automation {{name}}",
     "openExtension": "Open extension {{name}}",
     "openSession": "Open chat {{name}}",
     "openSettings": "Open {{name}} settings",

@@ -70,11 +70,6 @@ export async function showDesktopCompletionNotification(args: {
   }
 }
 
-/** Test seam: the once-per-window latch would otherwise leak between cases. */
-export function resetNotificationAvailabilityLogForTests(): void {
-  warnedDesktopNotificationUnavailable = false;
-}
-
 export function getCompletionOutcome(
   messages: Message[],
 ): "completed" | "error" | "stopped" {

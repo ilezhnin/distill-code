@@ -1,6 +1,5 @@
 {
   "dialog": {
-    "addDirectory": "Añadir directorio",
     "addDirectoryDialogTitle": "Seleccionar directorio",
     "chooseColor": "Elegir un color del proyecto",
     "color": "Color",
@@ -16,10 +15,8 @@
     "nameLabel": "¿En qué estás trabajando?",
     "nameInlinePlaceholder": "Proyecto Alfa",
     "workspacesLabel": "Carpetas del proyecto",
-    "workspacePlaceholder": "Añadir un repositorio o directorio",
     "addFolder": "Añadir una carpeta",
     "addAnotherFolder": "Añadir otra carpeta",
-    "addWorkspace": "Añadir un espacio de trabajo",
     "removeWorkspace": "Eliminar {{name}}",
     "workspacePolicy": {
       "label": "Comportamiento de chats nuevos para {{name}}",
@@ -55,7 +52,6 @@
     "creating": "Creando...",
     "customIcon": "Icono personalizado",
     "customIconDialogTitle": "Seleccionar icono",
-    "editFolder": "Editar carpeta",
     "editTitle": "Editar proyecto",
     "editWorkspace": "Editar {{name}}",
     "icon": "Icono",
@@ -72,8 +68,6 @@
       "database": "Base de datos",
       "design": "Diseño",
       "docs": "Documentación",
-      "folderCode": "Carpeta de código",
-      "gitBranch": "Rama de Git",
       "github": "GitHub",
       "launch": "Lanzamiento",
       "package": "Paquete",
@@ -90,14 +84,10 @@
     "namePlaceholder": "Mi proyecto",
     "newTitle": "Nuevo proyecto",
     "saving": "Guardando...",
-    "scanningIcons": "Escaneando...",
-    "updateFolder": "Actualizar carpeta",
     "uploadIcon": "Subir",
     "useWorktrees": "Usar git worktrees para aislar ramas"
   },
   "view": {
-    "deleteConfirmBody": "¿Seguro que quieres eliminar tu proyecto? No se puede deshacer y perderás todo el contexto y la memoria asociados con este proyecto.",
-    "deleteConfirmYes": "Sí, eliminar",
     "deleteDescription": "Este proyecto y todos sus datos se eliminarán de forma permanente.",
     "deleteTitle": "¿Eliminar \"{{name}}\" de forma permanente?",
     "description": "Organiza tu trabajo en contextos de proyecto enfocados",

@@ -40,7 +40,7 @@ import { accountQuotaWaitData } from "../lib/accountQuotaWait";
 import { QueuedMessageAlreadyAcceptedError } from "../lib/preCommitSendRejection";
 import { logRendererEvent } from "@/shared/api/rendererLog";
 
-// TODO: Remove this fallback once goose2 has first-class /-commands.
+// Compaction is requested by sending this text as a prompt.
 const MANUAL_COMPACT_TRIGGER = "/compact";
 const EMPTY_MESSAGES: Message[] = [];
 const cancellationOwnerBySession = new Map<string, symbol>();

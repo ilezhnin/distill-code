@@ -924,13 +924,6 @@ export class TranscriptVirtualController implements TranscriptVirtualEngine {
   }
 }
 
-export function createTranscriptVirtualController(
-  input: TranscriptSessionGeometry,
-  options?: TranscriptVirtualControllerOptions,
-): TranscriptVirtualController {
-  return new TranscriptVirtualController(input, options);
-}
-
 function getScrollDirection(
   previousScrollTop: number,
   nextScrollTop: number,

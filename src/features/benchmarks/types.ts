@@ -1,8 +1,3 @@
-// Mirrors services/benchmarks/types.rs. Missing measurements remain null.
-export interface BenchmarkError {
-  code: string;
-  message: string;
-}
 export interface Evaluator {
   kind: string;
   expected: string;

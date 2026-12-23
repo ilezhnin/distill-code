@@ -226,11 +226,6 @@ export function finishedTranscriptReady(
   return false;
 }
 
-/** True while a hydration started here has not settled. Tests only. */
-export function isHydratingTranscriptForTests(sessionId: string): boolean {
-  return hydrating.has(sessionId);
-}
-
 /** Clears the process-local hydration bookkeeping. Tests only. */
 export function resetConductorTranscriptsForTests(): void {
   hydrating.clear();

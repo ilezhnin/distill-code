@@ -11,26 +11,16 @@
     "newChat": "Nuevo chat",
     "newChatInProject": "Nuevo chat en el proyecto",
     "newConductorInProject": "Nuevo conductor en el proyecto",
-    "pinProject": "Añadir a Inicio",
-    "unpinProject": "Desfijar proyecto",
     "newProject": "Nuevo proyecto",
     "projectDisplayOptions": "Opciones de visualización de proyectos",
     "chatDisplayOptions": "Opciones de visualización de chats",
-    "viewSessionHistory": "Ver historial de sesiones",
     "showChatIcons": "Mostrar iconos de chat",
-    "hideChatIcons": "Ocultar iconos de chat",
-    "showTimestamp": "Mostrar marca de tiempo",
-    "hideTimestamp": "Ocultar marca de tiempo",
     "linkCopied": "Enlace local del chat copiado. Solo funciona en este dispositivo.",
     "groupChats": "Agrupar chats por proyecto",
     "markRead": "Marcar como leído",
     "markUnread": "Marcar como no leído",
     "editProject": "Editar proyecto {{name}}",
-    "editProjectFallback": "Editar proyecto",
-    "selectChat": "Seleccionar {{title}}",
-    "deselectChat": "Deseleccionar {{title}}",
-    "renameHint": "Haz doble clic para renombrar",
-    "pinnedDisplayOptions": "Opciones de visualización de elementos fijados"
+    "editProjectFallback": "Editar proyecto"
   },
   "bulk": {
     "selectedContext_one": "{{displayCount}} chat seleccionado",
@@ -40,7 +30,6 @@
     "optionsFor": "Opciones para {{label}}"
   },
   "empty": {
-    "chatsPinned": "Los chats están fijados",
     "createProject": "Crear un proyecto",
     "noChats": "No hay chats",
     "startChat": "Iniciar un chat"
@@ -56,13 +45,11 @@
     "connections": "Conexiones",
     "home": "Inicio",
     "main": "Navegación principal",
-    "sessionList": "Proyectos y chats",
     "sessionHistory": "Historial de sesiones",
     "skills": "Habilidades"
   },
   "search": {
     "error": "La búsqueda de mensajes falló. Mostrando solo coincidencias de metadatos. Inténtalo de nuevo.",
-    "loadingMore": "Buscando más chats...",
     "placeholder": "Buscar chats...",
     "searchMore": "Buscar más chats",
     "searching": "Buscando chats..."
@@ -78,13 +65,11 @@
     "childrenWorking_other": "{{count}} agentes siguen trabajando",
     "jobsRunning_one": "1 tarea sigue en marcha",
     "jobsRunning_other": "{{count}} tareas siguen en marcha",
-    "pinnedChat": "Chat fijado",
     "unreadMessages": "Mensajes no leídos"
   },
   "showLess": "Mostrar menos",
   "viewMoreChats": "Ver más",
   "viewAllInHistory": "Ver todo",
-  "olderChatsInHistory": "Ver chats antiguos en Historial de sesiones",
   "projectPreview": {
     "chats_one": "{{displayCount}} chat",
     "chats_other": "{{displayCount}} chats",

@@ -373,11 +373,3 @@ export function formatEffortStopLabel(
   const matched = options?.find((option) => option.id === id);
   return resolveStopLabel(id, matched?.name, t);
 }
-
-/** Display label for the currently selected effort. */
-export function selectedReasoningEffortLabel(
-  config: ChatSessionReasoningEffortConfig,
-  t?: EffortTranslate,
-): string {
-  return formatEffortStopLabel(config.currentValue, config.options, t);
-}

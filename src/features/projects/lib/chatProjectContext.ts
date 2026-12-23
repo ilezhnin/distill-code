@@ -1,26 +1,9 @@
 import type { ProjectInfo } from "../api/projects";
-import { defaultArtifactRootPath } from "@/shared/artifacts/sessionArtifactLocation";
 import type { Persona } from "@/shared/types/agents";
-
-export interface ProjectFolderOption {
-  id: string;
-  name: string;
-  path?: string;
-}
 
 function trimValue(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
-}
-
-export function getProjectFolderName(path: string): string {
-  const normalized = path.replace(/[\\/]+$/, "");
-  if (!normalized) {
-    return path;
-  }
-
-  const parts = normalized.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? normalized;
 }
 
 function resolveProjectRoots(
@@ -31,31 +14,11 @@ function resolveProjectRoots(
     .filter((directory): directory is string => directory !== null);
 }
 
-export function getProjectArtifactRoots(
-  project: Pick<ProjectInfo, "workingDirs"> | null | undefined,
-): string[] {
-  return resolveProjectRoots(project);
-}
-
 export function resolveProjectDefaultArtifactRoot(
   project: Pick<ProjectInfo, "workingDirs"> | null | undefined,
 ): string | undefined {
   const workingDirs = resolveProjectRoots(project);
   return workingDirs[0];
-}
-
-export async function defaultGlobalArtifactRoot(): Promise<string> {
-  return defaultArtifactRootPath();
-}
-
-export function getProjectFolderOption(
-  project: Pick<ProjectInfo, "workingDirs"> | null | undefined,
-): ProjectFolderOption[] {
-  return resolveProjectRoots(project).map((d) => ({
-    id: d,
-    name: getProjectFolderName(d),
-    path: d,
-  }));
 }
 
 export function formatPersonaSystemPrompt(

@@ -539,11 +539,6 @@ export async function archiveSessionIfUnchanged(
   return result.archived;
 }
 
-export async function deleteSession(sessionId: string): Promise<void> {
-  const client = await getClient();
-  await client.extMethod("session/delete", { sessionId });
-}
-
 export async function unarchiveSession(sessionId: string): Promise<void> {
   const bindingId = taskBindingId(sessionId);
   if (bindingId) {

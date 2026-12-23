@@ -117,24 +117,3 @@ export interface WorkspaceAttachment {
   lifecycle?: WorkspaceAttachmentLifecycle;
   usedByAgent: boolean;
 }
-
-// Session
-export interface Session {
-  id: string;
-  title: string;
-  projectId?: string | null;
-  providerId?: string;
-  accountId?: string | null;
-  personaId?: string;
-  modelId?: string;
-  modelName?: string;
-  workingDir?: string | null;
-  workspaceAttachments?: WorkspaceAttachment[];
-  activeWorkspaceId?: string | null;
-  createdAt: string;
-  updatedAt: string;
-  lastMessageAt?: string;
-  archivedAt?: string;
-  messageCount: number;
-  userSetName?: boolean;
-}

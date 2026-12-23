@@ -18,8 +18,6 @@ export type TranscriptScrollAnchor =
       anchorRevision: string;
     };
 
-export type TranscriptScrollSource = "browser" | "programmatic" | "correction";
-
 export type TranscriptScrollDirection = "up" | "down" | "none";
 
 export type TranscriptScrollAlign = "start" | "center" | "end" | "auto";
@@ -64,12 +62,6 @@ export type TranscriptMeasurementSource =
   | "offscreen-shell"
   | "reserved"
   | "estimate";
-
-export interface TranscriptMeasurementUpdate {
-  token: TranscriptVirtualMeasurementToken;
-  height: number;
-  source?: TranscriptMeasurementSource;
-}
 
 export interface TranscriptScrollCorrection {
   reason: TranscriptCorrectionReason;

@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 
+import { MAX_CRON_TIMEOUT_SECONDS } from "@/features/cron/cronTypes";
 import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
@@ -58,7 +59,7 @@ const createCronSchema = z
       .number()
       .int()
       .min(1)
-      .max(3600)
+      .max(MAX_CRON_TIMEOUT_SECONDS)
       .optional()
       .describe("Timeout in seconds for --command runs (1-3600, default 300)."),
     target: z

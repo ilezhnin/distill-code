@@ -2060,7 +2060,7 @@ function ComponentTokenDetails({
 const typographyInventory = [
   { className: "text-xs", count: "250", role: "Small metadata and labels" },
   {
-    className: "SIDEBAR_NAV_TEXT_CLASS",
+    className: "APP_CHROME_NAV_TEXT_CLASS",
     count: "app sidebar",
     role: "Sidebar nav labels at regular weight (text-sm font-normal)",
   },

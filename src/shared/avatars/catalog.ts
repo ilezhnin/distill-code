@@ -48,10 +48,6 @@ export function isAppAvatarRef(value: string): boolean {
   return parseAvatarRef(value) !== undefined;
 }
 
-export function userAvatarRef(id: string): string {
-  return `${USER_AVATAR_REF_PREFIX}${id}`;
-}
-
 export function parseUserAvatarRef(value: string): string | undefined {
   const trimmed = value.trim();
   if (!trimmed.startsWith(USER_AVATAR_REF_PREFIX)) {
@@ -64,10 +60,6 @@ export function parseUserAvatarRef(value: string): string | undefined {
 
 export function isUserAvatarRef(value: string): boolean {
   return parseUserAvatarRef(value) !== undefined;
-}
-
-export function agentAvatarRef(id: string): string {
-  return `${AGENT_AVATAR_REF_PREFIX}${id}`;
 }
 
 export function parseAgentAvatarRef(value: string): string | undefined {

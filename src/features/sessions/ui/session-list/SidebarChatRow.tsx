@@ -45,7 +45,7 @@ import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import {
   SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
-  SIDEBAR_NAV_TEXT_CLASS,
+  APP_CHROME_NAV_TEXT_CLASS,
   SIDEBAR_ROW_ACTIVE_CLASS,
   SIDEBAR_ROW_HEIGHT_CLASS,
   SIDEBAR_ROW_HOVER_CLASS,
@@ -535,7 +535,7 @@ export function SidebarChatRow({
         hasBranchName
           ? "h-auto py-1.5"
           : cn(SIDEBAR_ROW_HEIGHT_CLASS, SIDEBAR_ROW_VERTICAL_PADDING_CLASS),
-        SIDEBAR_NAV_TEXT_CLASS,
+        APP_CHROME_NAV_TEXT_CLASS,
         rowButtonStateClass,
       )}
       aria-pressed={selectionEnabled ? selected : undefined}

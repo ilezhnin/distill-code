@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 
 import { AppShell } from "@/app/AppShell";
-import { TopBarActionsProvider } from "@/app/contexts/TopBarActionsContext";
 import { showMainWindow } from "@/app/lib/showMainWindow";
 import { SelectedTextContextMenu } from "@/app/ui/SelectedTextContextMenu";
 import { useZoom } from "@/shared/hooks/useZoom";
@@ -28,9 +27,7 @@ export function App() {
 
   return (
     <>
-      <TopBarActionsProvider>
-        <AppShell />
-      </TopBarActionsProvider>
+      <AppShell />
       <SelectedTextContextMenu />
       <Toaster />
     </>

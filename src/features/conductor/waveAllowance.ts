@@ -75,7 +75,3 @@ export function spentAllowanceNote(
     ? `${label}: every account it could run on has used up its allowance, and the provider gives no reset time`
     : `${label}: every account it could run on has used up its allowance until ${new Date(spent.resetAt).toISOString()}`;
 }
-
-export function resetWaveAllowanceForTests(): void {
-  answers.clear();
-}

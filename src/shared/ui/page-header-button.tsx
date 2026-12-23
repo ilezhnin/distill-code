@@ -5,8 +5,7 @@ import { Button, type ButtonProps } from "@/shared/ui/button";
 import { APP_CHROME_NAV_TEXT_IMPORTANT_CLASS } from "@/shared/ui/sidebar-tokens";
 
 /**
- * Chrome button for view-header actions on the app canvas (the pills
- * rendered into the top strip via setTopBarActions: "New agent",
+ * Chrome button for view-header actions on the app canvas ("New agent",
  * "Search chat", "Unpin chat", ...).
  *
  * Composes Button. Base semantic variant: `subtle`.

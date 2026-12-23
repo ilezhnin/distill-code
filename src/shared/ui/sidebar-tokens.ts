@@ -8,9 +8,6 @@ export const APP_CHROME_NAV_TEXT_CLASS = "text-sm font-normal leading-normal";
 export const APP_CHROME_NAV_TEXT_IMPORTANT_CLASS =
   "!text-sm !font-normal !leading-normal";
 
-/** @deprecated Use APP_CHROME_NAV_TEXT_CLASS */
-export const SIDEBAR_NAV_TEXT_CLASS = APP_CHROME_NAV_TEXT_CLASS;
-
 /** Shared icon-to-label spacing for sidebar nav items and chat rows. */
 export const SIDEBAR_ROW_ICON_TEXT_GAP_CLASS = "gap-2";
 

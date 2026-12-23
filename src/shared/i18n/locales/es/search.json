@@ -3,7 +3,6 @@
   "placeholderDescription": "Busca en chats, proyectos, habilidades y agentes.",
   "actions": {
     "openAgent": "Iniciar chat con {{name}}",
-    "openAutomation": "Abrir automatización {{name}}",
     "openExtension": "Abrir extensión {{name}}",
     "openSession": "Abrir chat {{name}}",
     "openSettings": "Abrir la configuración de {{name}}",

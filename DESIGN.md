@@ -319,7 +319,7 @@ Use [Input](src/shared/ui/input.tsx), shared textareas, or shared selector compo
 
 Use the shared sidebar and nav item patterns as the baseline.
 
-- **Sidebar items:** `bg-sidebar-accent` / `text-sidebar-accent-foreground` for hover, focus, and active/menu-open states, `text-sidebar-foreground` for default labels, compact padding, `rounded-md`, and regular-weight labels via `--sidebar-nav-font-weight` / `SIDEBAR_NAV_TEXT_CLASS` (`text-sm font-normal`).
+- **Sidebar items:** `bg-sidebar-accent` / `text-sidebar-accent-foreground` for hover, focus, and active/menu-open states, `text-sidebar-foreground` for default labels, compact padding, `rounded-md`, and regular-weight labels via `--sidebar-nav-font-weight` / `APP_CHROME_NAV_TEXT_CLASS` (`text-sm font-normal`).
 - **Top bar:** compact icon-only actions using `Button` ghost icon variants.
 - **State:** Active state should be visible without relying on color alone.
 - **Behavior:** Collapsed labels may fade and width-collapse, but navigation must remain keyboard and screen-reader legible.

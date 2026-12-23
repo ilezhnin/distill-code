@@ -40,10 +40,6 @@ export function buildStartupDiagnosticIssue(
   };
 }
 
-export function classifyStartupError(error: unknown): StartupErrorKind {
-  return classifyStartupErrorFromRaw(serializeRawError(error));
-}
-
 function classifyStartupErrorFromRaw(rawError: string): StartupErrorKind {
   const lowerRaw = rawError.toLowerCase();
 

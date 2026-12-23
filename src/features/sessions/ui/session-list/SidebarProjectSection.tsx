@@ -17,7 +17,7 @@ import {
   SIDEBAR_GROUP_LABEL_TEXT_CLASS,
   SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
   SIDEBAR_NAV_ROW_SPACING_CLASS,
-  SIDEBAR_NAV_TEXT_CLASS,
+  APP_CHROME_NAV_TEXT_CLASS,
   SIDEBAR_ROW_TEXT_DEFAULT_CLASS,
   sidebarChatRowInsetPx,
 } from "@/shared/ui/sidebar-tokens";
@@ -357,7 +357,7 @@ export function SidebarProjectSection({
                   "flex-1 min-w-0 justify-start rounded-sm",
                   SIDEBAR_NAV_ROW_SPACING_CLASS,
                   SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
-                  SIDEBAR_NAV_TEXT_CLASS,
+                  APP_CHROME_NAV_TEXT_CLASS,
                   PROJECT_ROW_TEXT_CLASS,
                 )}
               >

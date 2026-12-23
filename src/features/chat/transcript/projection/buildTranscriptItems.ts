@@ -2399,12 +2399,6 @@ function getAssistantFragmentChromeEstimate(
   return 0;
 }
 
-export function getVisibleTranscriptMessages(
-  messages: readonly Message[],
-): readonly Message[] {
-  return messages.filter(isVisibleTranscriptMessage);
-}
-
 function isVisibleTranscriptMessage(message: Message): boolean {
   if (message.metadata?.userVisible === false) {
     return false;

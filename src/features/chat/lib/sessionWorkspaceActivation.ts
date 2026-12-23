@@ -298,9 +298,3 @@ export function applyPendingSessionWorkspaceActivation(
   applyingBySession.set(sessionId, operation);
   return applying;
 }
-
-export function hasPendingSessionWorkspaceActivation(
-  sessionId: string,
-): boolean {
-  return getPendingSessionWorkspaceActivation(sessionId) !== null;
-}

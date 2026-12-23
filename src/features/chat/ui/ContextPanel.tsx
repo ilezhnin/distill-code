@@ -23,7 +23,7 @@ import {
 import type { CreatedWorktree } from "@/shared/types/git";
 import type { WorkspaceAttachment } from "@/shared/types/chat";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
-import { SIDEBAR_NAV_TEXT_CLASS } from "@/shared/ui/sidebar-tokens";
+import { APP_CHROME_NAV_TEXT_CLASS } from "@/shared/ui/sidebar-tokens";
 import {
   useChatSessionStore,
   type ActiveWorkspace,
@@ -1064,21 +1064,21 @@ export function ContextPanel({
           <TabsTrigger
             value="details"
             variant="weight"
-            className={SIDEBAR_NAV_TEXT_CLASS}
+            className={APP_CHROME_NAV_TEXT_CLASS}
           >
             {t("contextPanel.tabs.details")}
           </TabsTrigger>
           <TabsTrigger
             value="changes"
             variant="weight"
-            className={SIDEBAR_NAV_TEXT_CLASS}
+            className={APP_CHROME_NAV_TEXT_CLASS}
           >
             {t("contextPanel.tabs.changes")}
           </TabsTrigger>
           <TabsTrigger
             value="files"
             variant="weight"
-            className={SIDEBAR_NAV_TEXT_CLASS}
+            className={APP_CHROME_NAV_TEXT_CLASS}
           >
             {t("contextPanel.tabs.files")}
           </TabsTrigger>

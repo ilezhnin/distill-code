@@ -50,10 +50,6 @@ function subscribe(onStoreChange: () => void) {
   };
 }
 
-export function getArtifactAutoOpen(): boolean {
-  return read();
-}
-
 export function setArtifactAutoOpen(enabled: boolean): void {
   try {
     getPreferenceStorage()?.setItem(

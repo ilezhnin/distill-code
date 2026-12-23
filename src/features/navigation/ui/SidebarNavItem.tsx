@@ -4,7 +4,7 @@ import { SIDEBAR_NAV_ICON_CLASS } from "./sidebarNavIcons";
 import {
   SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
   SIDEBAR_NAV_ROW_SPACING_CLASS,
-  SIDEBAR_NAV_TEXT_CLASS,
+  APP_CHROME_NAV_TEXT_CLASS,
   SIDEBAR_ROW_ACTIVE_CLASS,
   SIDEBAR_ROW_HOVER_CLASS,
   SIDEBAR_ROW_HEIGHT_CLASS,
@@ -66,7 +66,7 @@ export function SidebarNavItem({
   const className = cn(
     "flex items-center w-full rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring",
     SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
-    SIDEBAR_NAV_TEXT_CLASS,
+    APP_CHROME_NAV_TEXT_CLASS,
     rowSpacingClass,
     isActive
       ? SIDEBAR_ROW_ACTIVE_CLASS

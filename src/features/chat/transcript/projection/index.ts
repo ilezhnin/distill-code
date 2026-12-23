@@ -1,7 +1,6 @@
 export {
   buildTranscriptItems,
   getUserVisibleMessageContent,
-  getVisibleTranscriptMessages,
   toDateBucket,
 } from "./buildTranscriptItems";
 export {

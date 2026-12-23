@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 
+import { MAX_MONITOR_SILENCE_MINUTES } from "@/features/conductor/monitorJobs";
 import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
@@ -88,7 +89,7 @@ const reportJobSchema = z
       .number()
       .int()
       .min(0)
-      .max(24 * 60)
+      .max(MAX_MONITOR_SILENCE_MINUTES)
       .optional()
       .describe(
         "Minutes without a line, while the producer runs, after which the owning session is told once (0-1440; 0 never). Omit it for the app's default.",

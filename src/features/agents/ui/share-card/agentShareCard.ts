@@ -9,10 +9,7 @@ import {
   sampleAgentAvatarColor,
 } from "./agentCardColor";
 import { AGENT_CARD_HEIGHT, AGENT_CARD_WIDTH } from "./agentShareCardSpec";
-import {
-  deriveAgentShareCardTextLayout,
-  wrapAgentCardText,
-} from "./agentShareCardLayout";
+import { deriveAgentShareCardTextLayout } from "./agentShareCardLayout";
 import { loadAgentCardFonts } from "./agentShareCardFonts";
 import { AGENT_CARD_GEOMETRY } from "./agentShareCardGeometry";
 
@@ -179,20 +176,6 @@ export function loadShareCardImage(src: string): Promise<HTMLImageElement> {
       finish({ error: new Error("Failed to load card artwork") });
     image.src = src;
   });
-}
-
-export function wrapShareCardText(
-  context: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines: number,
-): string[] {
-  return wrapAgentCardText(
-    text,
-    maxWidth,
-    maxLines,
-    (value) => context.measureText(value).width,
-  );
 }
 
 function drawContainedImage(

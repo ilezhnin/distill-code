@@ -25,7 +25,3 @@ export function resolveAgentIcon(personaId: string): string {
   const index = Math.abs(hash) % AGENT_ICONS.length;
   return AGENT_ICONS[index];
 }
-
-export const __TEST_ONLY__ = {
-  AGENT_ICONS,
-};

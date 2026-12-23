@@ -1,6 +1,5 @@
 {
   "dialog": {
-    "addDirectory": "Add directory",
     "addDirectoryDialogTitle": "Select directory",
     "chooseColor": "Choose a project color",
     "color": "Color",
@@ -16,10 +15,8 @@
     "nameLabel": "What are you working on?",
     "nameInlinePlaceholder": "Project Alpha",
     "workspacesLabel": "Project folders",
-    "workspacePlaceholder": "Add a repository or directory",
     "addFolder": "Add a folder",
     "addAnotherFolder": "Add another folder",
-    "addWorkspace": "Add a workspace",
     "removeWorkspace": "Remove {{name}}",
     "workspacePolicy": {
       "label": "New chat behavior for {{name}}",
@@ -55,7 +52,6 @@
     "creating": "Creating...",
     "customIcon": "Custom icon",
     "customIconDialogTitle": "Select Icon",
-    "editFolder": "Edit folder",
     "editTitle": "Edit project",
     "editWorkspace": "Edit {{name}}",
     "icon": "Icon",
@@ -72,8 +68,6 @@
       "database": "Database",
       "design": "Design",
       "docs": "Docs",
-      "folderCode": "Folder code",
-      "gitBranch": "Git branch",
       "github": "GitHub",
       "launch": "Launch",
       "package": "Package",
@@ -90,14 +84,10 @@
     "namePlaceholder": "My Project",
     "newTitle": "New project",
     "saving": "Saving...",
-    "scanningIcons": "Scanning...",
-    "updateFolder": "Update folder",
     "uploadIcon": "Upload",
     "useWorktrees": "Use Git worktrees for branch isolation"
   },
   "view": {
-    "deleteConfirmBody": "Are you sure you want to delete your project? This can't be undone and you will lose all context and memory associated with this project.",
-    "deleteConfirmYes": "Yes, delete",
     "deleteDescription": "This project and all its data will be permanently removed.",
     "deleteTitle": "Delete \"{{name}}\" permanently?",
     "description": "Organize your work into focused project contexts",

@@ -30,12 +30,6 @@ export function isPillTone(value: string): value is PillTone {
   return (PILL_TONES as readonly string[]).includes(value);
 }
 
-/** Returns the `bg-pill-{tone}` Tailwind utility for a stored color string,
- *  or `null` if the value is not a known tone (e.g. legacy hex). */
-export function pillBgClass(value: string): string | null {
-  return isPillTone(value) ? `bg-pill-${value}` : null;
-}
-
 /** Returns a CSS color string for a stored tone, or `null` if the value is
  *  not a known tone. Resolves to the live `--color-pill-{tone}` variable so
  *  the stylesheet remains the single source of truth — no JS-side hex map. */

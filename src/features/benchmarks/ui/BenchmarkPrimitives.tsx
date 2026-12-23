@@ -42,7 +42,6 @@ import {
   HoverCardTrigger,
 } from "@/shared/ui/hover-card";
 import { getProviderIcon } from "@/shared/ui/icons/ProviderIcons";
-import { Progress } from "@/shared/ui/progress";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { TOOLTIP_DELAY } from "@/shared/ui/tooltip-delay";
@@ -332,26 +331,6 @@ export function SectionHeading({
         <p className="text-xs text-muted-foreground">{description}</p>
       ) : null}
     </div>
-  );
-}
-
-/** One board value as a bar: the leader fills it, the others follow in a quieter tone. */
-export function ScoreBar({
-  share,
-  leading,
-  label,
-}: {
-  share: number;
-  leading: boolean;
-  label: string;
-}) {
-  return (
-    <Progress
-      value={share}
-      aria-label={label}
-      className="h-2 bg-muted"
-      indicatorClassName={leading ? "bg-chart-1" : "bg-foreground/30"}
-    />
   );
 }
 

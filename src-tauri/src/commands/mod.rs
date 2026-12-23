@@ -8,7 +8,6 @@ pub mod cache;
 pub mod cron;
 pub mod diagnostics;
 pub mod distro;
-#[allow(dead_code)]
 pub mod doctor;
 pub mod flock_store;
 pub mod git;

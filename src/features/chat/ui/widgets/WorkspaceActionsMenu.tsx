@@ -14,7 +14,7 @@ import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/cn";
 import {
   SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
-  SIDEBAR_NAV_TEXT_CLASS,
+  APP_CHROME_NAV_TEXT_CLASS,
   SIDEBAR_ROW_HEIGHT_CLASS,
   SIDEBAR_ROW_ICON_TEXT_GAP_CLASS,
   SIDEBAR_ROW_VERTICAL_PADDING_CLASS,
@@ -113,7 +113,7 @@ export function WorkspaceActionsMenu({
     SIDEBAR_ROW_HEIGHT_CLASS,
     SIDEBAR_ROW_ICON_TEXT_GAP_CLASS,
     SIDEBAR_ROW_VERTICAL_PADDING_CLASS,
-    SIDEBAR_NAV_TEXT_CLASS,
+    APP_CHROME_NAV_TEXT_CLASS,
     SIDEBAR_MENU_HOVER_TRANSITION_CLASS,
     "rounded-sm pl-2 pr-3 text-foreground hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted",
   );

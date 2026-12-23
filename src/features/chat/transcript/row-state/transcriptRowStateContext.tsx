@@ -13,7 +13,6 @@ import {
 } from "react";
 import type {
   TranscriptDurableRowState,
-  TranscriptMcpActivityKind,
   TranscriptOpenOverlayKind,
   TranscriptRowStatePatchInput,
   TranscriptRowStateUpdateInput,
@@ -64,19 +63,6 @@ export interface TranscriptRowStateAdapter {
    * so an expand/collapse does not get overridden by bottom-follow.
    */
   pinScrollAnchor: () => void;
-}
-
-export interface TranscriptMcpActivityReporter {
-  enabled: boolean;
-  setMcpActivity: (
-    kind: TranscriptMcpActivityKind,
-    active: boolean,
-    options?: { sourceId?: string; ttlMs?: number },
-  ) => boolean;
-  patchMcpAppState: (
-    patch: NonNullable<TranscriptDurableRowState["mcpApp"]>,
-    options?: { markRecent?: boolean },
-  ) => TranscriptDurableRowState | undefined;
 }
 
 const ROW_FOCUS_SOURCE_ID = "row-focus";
@@ -412,65 +398,6 @@ export function useTranscriptOpenOverlayProtection({
       }
     };
   }, [context, open, overlayId, overlayKind]);
-}
-
-export function useTranscriptMcpActivityReporter(): TranscriptMcpActivityReporter {
-  const context = useOptionalTranscriptRowStateContext();
-
-  const setMcpActivity = useCallback<
-    TranscriptMcpActivityReporter["setMcpActivity"]
-  >(
-    (kind, active, options) => {
-      if (!context) {
-        return false;
-      }
-
-      const changed = context.registry.setMcpActivity({
-        ...getLookupInput(context),
-        active,
-        kind,
-        sourceId: options?.sourceId,
-        ttlMs: options?.ttlMs,
-      });
-      notifyRowStateChange(context, changed);
-      return changed;
-    },
-    [context],
-  );
-
-  const patchMcpAppState = useCallback<
-    TranscriptMcpActivityReporter["patchMcpAppState"]
-  >(
-    (patch, options) => {
-      if (!context) {
-        return undefined;
-      }
-
-      const nextState = context.registry.updateRowState({
-        ...getLookupInput(context),
-        markRecent: options?.markRecent,
-        updater: (current) => ({
-          ...current,
-          mcpApp: {
-            ...current.mcpApp,
-            ...patch,
-          },
-        }),
-      });
-      notifyRowStateChange(context, nextState !== undefined);
-      return nextState;
-    },
-    [context],
-  );
-
-  return useMemo(
-    () => ({
-      enabled: context !== null,
-      setMcpActivity,
-      patchMcpAppState,
-    }),
-    [context, patchMcpAppState, setMcpActivity],
-  );
 }
 
 function useTranscriptActiveRowProtection(active: boolean, sourceId: string) {

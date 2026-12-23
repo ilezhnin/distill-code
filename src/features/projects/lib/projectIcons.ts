@@ -19,7 +19,3 @@ export function isFileProjectIcon(icon: string): boolean {
 export function isImageProjectIcon(icon: string): boolean {
   return icon.startsWith("data:image/") || isFileProjectIcon(icon);
 }
-
-export function fileProjectIconValue(path: string): string {
-  return `file:${path}`;
-}

@@ -31,19 +31,10 @@ export const WAVE_GIT_PROBE_TIMEOUT_MS = 10_000;
 
 export type WaveGitProbePoint = "admission" | "digest";
 
-interface WaveGitProbeIo {
-  /** False when there is no Tauri to ask — the probe then settles inline. */
-  canProbe: () => boolean;
-  readGitState: (path: string) => Promise<GitState>;
+/** False when there is no Tauri to ask — the probe then settles inline. */
+function canProbe(): boolean {
+  return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
 }
-
-const defaultIo: WaveGitProbeIo = {
-  canProbe: () =>
-    typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__),
-  readGitState: getGitState,
-};
-
-let io: WaveGitProbeIo = defaultIo;
 
 /** `waveId:point` of probes currently awaiting git. */
 const inFlightProbes = new Set<string>();
@@ -108,7 +99,7 @@ export function startWaveGitProbe(args: {
 }): boolean {
   const key = probeKey(args.waveId, args.point);
   if (inFlightProbes.has(key)) return true;
-  if (!io.canProbe()) return false;
+  if (!canProbe()) return false;
   const workingDir = useChatSessionStore
     .getState()
     .getSession(args.conductorSessionId)
@@ -119,7 +110,7 @@ export function startWaveGitProbe(args: {
   void (async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const read = io.readGitState(workingDir);
+      const read = getGitState(workingDir);
       // The loser of the race may still reject later; that rejection is
       // nobody's business once the probe has settled.
       read.catch(() => {});
@@ -139,15 +130,7 @@ export function startWaveGitProbe(args: {
   return true;
 }
 
-/** Swaps the probe's IO. Tests only; call with no argument to restore. */
-export function setWaveGitProbeIoForTests(
-  next?: Partial<WaveGitProbeIo>,
-): void {
-  io = next ? { ...defaultIo, ...next } : defaultIo;
-}
-
 /** Clears the process-local guards. Tests only. */
 export function resetWaveGitProbeForTests(): void {
   inFlightProbes.clear();
-  io = defaultIo;
 }

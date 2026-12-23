@@ -24,8 +24,6 @@ export type TerminalDockedPlacement =
     };
 
 export type TerminalDockRegion = TerminalDockedPlacement["region"];
-export type TerminalDockSlot = TerminalDockedPlacement["slot"];
-
 export interface TerminalDockSize {
   height: number;
 }

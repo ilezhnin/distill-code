@@ -194,5 +194,4 @@ export function resolveAvatarMedia(
       };
 }
 
-export const isSupportedAvatarUrl = isSupportedAvatarRef;
 export const normalizeAvatarUrl = normalizeAvatarRef;

@@ -63,13 +63,7 @@ export const runtimeConfigLoadResultSchema = z.discriminatedUnion("status", [
     .strict(),
 ]);
 
-export type RuntimeIdentity = z.infer<typeof runtimeIdentitySchema>;
-export type RuntimeDoctorConfig = z.infer<typeof runtimeDoctorConfigSchema>;
 export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
-export type RuntimeConfigSource = z.infer<typeof runtimeConfigSourceSchema>;
-export type RuntimeConfigUnavailableReason = z.infer<
-  typeof runtimeConfigUnavailableReasonSchema
->;
 export type RuntimeConfigLoadResult = z.infer<
   typeof runtimeConfigLoadResultSchema
 >;

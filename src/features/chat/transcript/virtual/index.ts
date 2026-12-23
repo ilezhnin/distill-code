@@ -1,12 +1,7 @@
-export {
-  computeTanStackRangeIndexes,
-  computeTranscriptVirtualRange,
-  createTranscriptRangeExtractor,
-} from "./transcriptVirtualRange";
+export { computeTranscriptVirtualRange } from "./transcriptVirtualRange";
 export {
   TRANSCRIPT_SELECTION_SURFACE_ATTRIBUTE,
   TRANSCRIPT_SELECTION_SURFACE_ATTRIBUTES,
-  TRANSCRIPT_SELECTION_SURFACE_SELECTOR,
   TRANSCRIPT_SELECTION_SURFACE_VALUE,
 } from "./transcriptSelectionSurface";
 export {
@@ -15,10 +10,7 @@ export {
   type TranscriptGeometryViewportState,
   type TranscriptGeometryViewportTransition,
 } from "./transcriptGeometryTransition";
-export {
-  TranscriptVirtualController,
-  createTranscriptVirtualController,
-} from "./transcriptVirtualController";
+export { TranscriptVirtualController } from "./transcriptVirtualController";
 export {
   TranscriptTanStackVirtualAdapter,
   createTranscriptTanStackVirtualAdapter,
@@ -39,13 +31,11 @@ export type {
   TranscriptAnchorResolution,
   TranscriptCorrectionReason,
   TranscriptMeasurementSource,
-  TranscriptMeasurementUpdate,
   TranscriptRenderRange,
   TranscriptScrollAlign,
   TranscriptScrollAnchor,
   TranscriptScrollCorrection,
   TranscriptScrollDirection,
-  TranscriptScrollSource,
   TranscriptSessionGeometry,
   TranscriptViewportGeometry,
   TranscriptVirtualControllerOptions,

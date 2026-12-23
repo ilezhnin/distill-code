@@ -5,7 +5,6 @@
     "closeSession": "Close current session",
     "findInConversation": "Find in conversation",
     "forward": "Go forward",
-    "toggleVoiceDictation": "Start or stop voice dictation",
     "insertNewline": "Insert newline",
     "mentionAcceptSuggestion": "Accept selected suggestion",
     "mentionClose": "Close mention menu",

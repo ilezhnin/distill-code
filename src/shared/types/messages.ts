@@ -56,8 +56,6 @@ export type MessageRole = Role | "system";
 
 // ── Composer attachment drafts ────────────────────────────────────────
 
-export type ChatAttachmentKind = "image" | "file" | "directory";
-
 export interface ChatImageAttachmentDraft {
   id: string;
   kind: "image";
@@ -352,20 +350,6 @@ export interface Message {
 
 export function isTextContent(c: MessageContent): c is TextContent {
   return c.type === "text";
-}
-export function isToolRequest(c: MessageContent): c is ToolRequestContent {
-  return c.type === "toolRequest";
-}
-export function isThinking(c: MessageContent): c is ThinkingContent {
-  return c.type === "thinking";
-}
-export function isReasoning(c: MessageContent): c is ReasoningContent {
-  return c.type === "reasoning";
-}
-export function isActionRequired(
-  c: MessageContent,
-): c is ActionRequiredContent {
-  return c.type === "actionRequired";
 }
 export function isSystemNotification(
   c: MessageContent,

@@ -16,9 +16,6 @@ interface NativeCommandStoreState {
   clearSessionCommands: (sessionId: string) => void;
 }
 
-export const EMPTY_NATIVE_COMMANDS: readonly NativeSlashCommand[] =
-  Object.freeze([]);
-
 export function parseAvailableCommands(
   raw: unknown,
 ): NativeSlashCommand[] | null {

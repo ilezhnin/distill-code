@@ -162,14 +162,6 @@ export function formatSeconds(
     : t("seconds", { value: (milliseconds / 1000).toFixed(2) });
 }
 
-export function formatCost(
-  t: Translate,
-  cost: number | null | undefined,
-  digits = 4,
-): string {
-  return cost == null ? t("unknown") : cost.toFixed(digits);
-}
-
 export function formatTokens(
   t: Translate,
   tokens: number | null | undefined,
@@ -219,16 +211,6 @@ export function formatSpend(
 ): string {
   if (cost != null) return formatUsd(t, cost);
   return tokens != null && !priced ? t("noPrice") : t("unknown");
-}
-
-/** Signed percent change, for example +12.3% or −4.0%. */
-export function formatChange(
-  t: Translate,
-  percent: number | null | undefined,
-): string {
-  if (percent == null) return t("unknown");
-  const sign = percent > 0 ? "+" : percent < 0 ? "−" : "";
-  return t("percent", { value: `${sign}${Math.abs(percent).toFixed(1)}` });
 }
 
 /** A board's name: the work class, or the shared measurement. */
@@ -329,30 +311,6 @@ export function configurationOrigin(configuration: {
   providerId: string;
 }): string {
   return `${providerVendor(configuration.providerId)} · ${configuration.providerId}`;
-}
-
-/** Origin plus effort, fast mode and runtime revision, for dialog subtitles. */
-export function configurationDetails(
-  t: Translate,
-  configuration: {
-    providerId: string;
-    effort: string | null;
-    fastMode: boolean | null;
-    inventoryRevision: string | null;
-  },
-): string {
-  return [
-    configurationOrigin(configuration),
-    configuration.effort,
-    configuration.fastMode === true ? t("fastMode") : null,
-    configuration.inventoryRevision
-      ? t("leaderboard.runtime", {
-          id: shortId(configuration.inventoryRevision),
-        })
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 /**

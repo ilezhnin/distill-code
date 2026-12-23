@@ -16,9 +16,6 @@ export function getChatContextPanelCompactQuery(leftViewportOcclusionPx = 0) {
   return `(max-width: ${compactWidth}px)`;
 }
 
-export const CHAT_CONTEXT_PANEL_COMPACT_QUERY =
-  getChatContextPanelCompactQuery();
-
 export function useChatContextPanelCompactViewport(
   leftViewportOcclusionPx = 0,
 ) {

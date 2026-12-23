@@ -15,10 +15,6 @@ export function getCatalogEntry(
   return getCatalogEntryFromEntries(getProviderCatalog(), providerId);
 }
 
-export function getAgentProviders(): ProviderCatalogEntry[] {
-  return getProviderCatalog();
-}
-
 export function providerDisplayName(providerId: string): string {
   return (
     getCatalogEntry(providerId)?.displayName ?? formatProviderLabel(providerId)
