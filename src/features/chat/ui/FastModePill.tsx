@@ -44,6 +44,7 @@ export function FastModePill({
             disabled={disabled}
             tabIndex={triggerTabIndex}
             data-picker-nav-item
+            // i18n-check-ignore: joins two translated labels
             aria-label={`${title}, ${labels[speed.currentValue]}`}
             tooltip={title}
             visualState={enabled ? "on" : undefined}

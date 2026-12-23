@@ -303,7 +303,9 @@ describe("HomeComposer", () => {
     await user.click(
       screen.getByRole("button", { name: "Reasoning effort: Default" }),
     );
-    await user.click(await screen.findByRole("radio", { name: "Max" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: /^Max/ }),
+    );
 
     expect(current.handleReasoningEffortChange).toHaveBeenCalledWith("max");
   });

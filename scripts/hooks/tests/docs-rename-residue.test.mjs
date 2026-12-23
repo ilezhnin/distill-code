@@ -111,7 +111,6 @@ const residue = {
     "`DISTILL_MONITOR_STATE_DIR`, `DISTILL_MONITOR_FOREGROUND` and\n  `DISTILL_MONITOR_LAUNCH_TOKEN` variables",
     "`DISTILL_MONITOR_PENDING_V1`\n  pending-file header",
     "`distill-monitor-` delivery-id prefix",
-    "labelled `source: flock-monitor`",
     "`distillctl_cross_session`,\n  `distillSenderLabel` and `distillDeliveryId` keep their names",
   ],
   "docs/app-e2e.md": ["never the user's `~/.flock` or `~/.distill`"],
@@ -145,7 +144,6 @@ const residue = {
     "`<workspace>/.distill/skills`",
   ],
   "distro/skills/flock-monitor/SKILL.md": [
-    "`source: flock-monitor`",
     "`distill-monitor` is an alias of `flock-monitor`",
     "still called itself Distill",
   ],

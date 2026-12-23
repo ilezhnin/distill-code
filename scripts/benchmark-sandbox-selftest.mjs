@@ -239,10 +239,7 @@ print(json.dumps(results))`,
         "text",
       ),
     );
-    pass(
-      "public internet reachable from session",
-      network.publicInternet,
-    );
+    pass("public internet reachable from session", network.publicInternet);
     pass("public DNS reachable from session", network.publicDNS);
     pass("no Windows host access from session", network.noWindowsHost);
     pass("no WSL DNS tunnel from session", network.noWslDns);
@@ -317,8 +314,14 @@ print(json.dumps(results))`,
     // Offline checker has no network access.
     const checkNetwork = work(
       "/usr/local/sbin/bench-judge",
-      [id, "10", "--", "python3", "-c",
-       "import subprocess;r=subprocess.run(['curl','-s','-m','5','https://api.anthropic.com/'],capture_output=True);exit(0 if r.returncode==6 else 1)"],
+      [
+        id,
+        "10",
+        "--",
+        "python3",
+        "-c",
+        "import subprocess;r=subprocess.run(['curl','-s','-m','5','https://api.anthropic.com/'],capture_output=True);exit(0 if r.returncode==6 else 1)",
+      ],
       "check",
     );
     pass("offline checker has no network", checkNetwork !== undefined);
