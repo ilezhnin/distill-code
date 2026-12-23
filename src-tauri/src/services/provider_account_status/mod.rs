@@ -1262,23 +1262,6 @@ pub(crate) fn is_rate_limit_error(error: &Value) -> bool {
     .iter()
     .filter_map(|path| error.pointer(path).and_then(Value::as_str))
     .any(rate_kind);
-    let status_429 = [
-        "/data/http_status",
-        "/data/httpStatus",
-        "/data/httpStatusCode",
-        "/data/status",
-    ]
-    .iter()
-    .any(|path| error.pointer(path).and_then(Value::as_u64) == Some(429))
-        || ["/data/codexErrorInfo", "/codexErrorInfo"]
-            .iter()
-            .filter_map(|path| error.pointer(path).and_then(Value::as_object))
-            .flat_map(|info| info.values())
-            .any(|detail| {
-                ["httpStatusCode", "http_status_code"]
-                    .iter()
-                    .any(|key| detail.get(key).and_then(Value::as_u64) == Some(429))
-            });
     let said = [
         error.as_str(),
         error.pointer("/message").and_then(Value::as_str),
@@ -1292,18 +1275,126 @@ pub(crate) fn is_rate_limit_error(error: &Value) -> bool {
         text.contains("too many requests")
             || text.contains("rate limit")
             || text.contains("rate-limit")
-            || names_status_429(&text)
+            || names_status(&text, "429")
     });
-    typed || status_429 || said
+    typed || http_statuses(error).any(|status| status == 429) || said
 }
 
-/// Whether `text` names the status 429 as a number of its own, not as part
+/// The HTTP statuses a bridge states in a field of its own.
+fn http_statuses(error: &Value) -> impl Iterator<Item = u64> + '_ {
+    let direct = [
+        "/data/http_status",
+        "/data/httpStatus",
+        "/data/httpStatusCode",
+        "/data/status",
+        "/data/kimiTurnError/statusCode",
+    ]
+    .into_iter()
+    .filter_map(|path| error.pointer(path));
+    let codex = ["/data/codexErrorInfo", "/codexErrorInfo"]
+        .into_iter()
+        .filter_map(|path| error.pointer(path).and_then(Value::as_object))
+        .flat_map(|info| info.values())
+        .flat_map(|detail| {
+            ["httpStatusCode", "http_status_code"]
+                .into_iter()
+                .filter_map(|key| detail.get(key))
+        });
+    direct.chain(codex).filter_map(Value::as_u64)
+}
+
+/// The provider's service failed the request on its own side (overloaded, a
+/// passing HTTP 5xx, no model list) and may serve the same request later. A
+/// spent quota and a rate limit are not one, nor is a connection that never
+/// reached the provider. A kind the bridge names wins over the words beside it.
+pub(crate) fn is_outage_error(error: &Value) -> bool {
+    if is_quota_error(error) || is_rate_limit_error(error) {
+        return false;
+    }
+    if error.pointer("/data/modelsUnavailable") == Some(&Value::Bool(true))
+        // 501 and 505 to 511 answer the same request the same way every time;
+        // 520 to 530 are a proxy's (529 is Anthropic's) for a failing origin.
+        || http_statuses(error).any(|status| matches!(status, 500 | 502..=504 | 520..=530))
+    {
+        return true;
+    }
+    let kinds = [
+        "/data/errorKind",
+        "/errorKind",
+        "/data/codexErrorInfo",
+        "/codexErrorInfo",
+        "/data/error/type",
+        "/error/type",
+    ]
+    .into_iter()
+    .filter_map(|path| error.pointer(path).and_then(Value::as_str))
+    .map(str::to_ascii_lowercase)
+    // The bridges' names for a failure they could not tell apart.
+    .filter(|kind| !matches!(kind.as_str(), "provider_failure" | "unknown" | "other"))
+    .collect::<Vec<_>>();
+    if !kinds.is_empty() {
+        return kinds.iter().any(|kind| {
+            matches!(
+                kind.as_str(),
+                "overloaded"
+                    | "overloaded_error"
+                    | "server_error"
+                    | "serveroverloaded"
+                    | "server_overloaded"
+                    | "internalservererror"
+                    | "internal_server_error"
+            )
+        });
+    }
+    // So does a refusal stated without a kind: by the category of a session
+    // failure, or by an HTTP status that is no outage. Its words may hold any
+    // number, as "messages.503.content" does.
+    if matches!(
+        error
+            .pointer("/data/sessionFailure/category")
+            .and_then(Value::as_str),
+        Some("request" | "access" | "limit")
+    ) || http_statuses(error).any(|status| (400..=599).contains(&status))
+    {
+        return false;
+    }
+    [
+        error.as_str(),
+        error.pointer("/message").and_then(Value::as_str),
+        error.pointer("/data/message").and_then(Value::as_str),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|text| {
+        let text = text.to_ascii_lowercase();
+        [
+            "overloaded",
+            // Codex, whose bridge passes on its words and no kind.
+            "at capacity",
+            "experiencing high demand",
+            // `agy`.
+            "(code 500)",
+            "service unavailable",
+            "temporarily unavailable",
+            "bad gateway",
+            "gateway timeout",
+            "internal server error",
+        ]
+        .iter()
+        .any(|words| text.contains(words))
+            || (502..=504)
+                .chain(520..=530)
+                .any(|status| names_status(&text, &status.to_string()))
+    })
+}
+
+/// Whether `text` names the HTTP `status` as a number of its own, not as part
 /// of a longer one.
-fn names_status_429(text: &str) -> bool {
+fn names_status(text: &str, status: &str) -> bool {
     let bytes = text.as_bytes();
-    text.match_indices("429").any(|(at, _)| {
+    text.match_indices(status).any(|(at, _)| {
         let before = at.checked_sub(1).map(|index| bytes[index]);
-        let after = bytes.get(at + 3).copied();
+        let after = bytes.get(at + status.len()).copied();
         !before.is_some_and(|byte| byte.is_ascii_alphanumeric())
             && !after.is_some_and(|byte| byte.is_ascii_alphanumeric())
     })

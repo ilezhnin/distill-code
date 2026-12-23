@@ -260,7 +260,7 @@ impl Inner {
             .model
             .as_deref()
             .and_then(|model_id| harness::session_model_meta(spec, model_id));
-        let (bridge, bridge_session_id, mut snapshot) = self
+        let opened = self
             .open_bridge_session(
                 spec,
                 account_id.as_deref(),
@@ -268,9 +268,33 @@ impl Inner {
                 mcp_servers,
                 open_meta.as_ref(),
             )
-            .await?;
+            .await;
         // Native session ids are local to each account's process/home.
         let session_id = uuid::Uuid::new_v4().to_string();
+        let (bridge, bridge_session_id, mut snapshot) = match opened {
+            // The chat itself needs no provider: it opens on what was asked
+            // for, and its first message waits for the service in the queue
+            // like any other (LAWS/CHAT.md), which attaches the agent then.
+            Err(error) if super::super::antigravity::is_no_models_error(&error) => {
+                let snapshot = Self::snapshot_from(&Value::Null);
+                let record = Self::new_record(
+                    &params, session_id, harness_id, account_id, cwd, wanted, None, &snapshot,
+                );
+                self.store
+                    .insert_session(&record)
+                    .await
+                    .map_err(protocol::internal)?;
+                log::info!(
+                    "[agent-host] session {} opened without its agent: {} lists no models now",
+                    record.id,
+                    record.harness
+                );
+                let mut response = Self::created_response(&record, &snapshot);
+                response["_meta"]["modelsUnavailable"] = json!(true);
+                return Ok(response);
+            }
+            opened => opened?,
+        };
         let substitutions = self
             .apply_to_session(
                 &harness_id,
@@ -283,38 +307,26 @@ impl Inner {
             .await;
         let acknowledged = Self::selection_from(&snapshot["configOptions"]);
         let has_model_option = Self::has_model_option(&snapshot);
-        let now = now_iso();
-        let record = SessionRecord {
-            id: session_id.clone(),
-            harness: harness_id.clone(),
-            account_id: account_id.clone(),
-            bridge_session_id: Some(bridge_session_id.clone()),
-            cwd: cwd.clone(),
-            title: None,
-            user_set_name: false,
-            project_id: Self::meta_string(&params, "projectId"),
-            persona_id: Self::meta_string(&params, "personaId"),
-            model_id: Self::current_model(&snapshot),
-            // Only a choice made for this chat is stored. The effort a fresh
-            // session opens on is the harness's own (claude and codex both
-            // seed it from the operator's settings file), so a chat nobody
-            // chose an effort for keeps none — and what is kept is what the
-            // bridge acknowledged, never what was asked for.
-            reasoning_effort: wanted.effort.and(acknowledged.effort),
-            fast_mode: wanted.speed.and(acknowledged.speed).map(Speed::enabled),
-            legacy_model_id: None,
-            hidden: params
-                .pointer("/_meta/hidden")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            created_at: now.clone(),
-            updated_at: now,
-            last_message_at: None,
-            archived_at: None,
-            message_count: 0,
-            last_snippet: None,
-            snapshot: Some(snapshot.clone()),
+        // Only a choice made for this chat is stored. The effort a fresh
+        // session opens on is the harness's own (claude and codex both seed
+        // it from the operator's settings file), so a chat nobody chose an
+        // effort for keeps none — and what is kept is what the bridge
+        // acknowledged, never what was asked for.
+        let selection = Selection {
+            model: Self::current_model(&snapshot),
+            effort: wanted.effort.and(acknowledged.effort),
+            speed: wanted.speed.and(acknowledged.speed),
         };
+        let record = Self::new_record(
+            &params,
+            session_id.clone(),
+            harness_id.clone(),
+            account_id.clone(),
+            cwd,
+            selection,
+            Some(bridge_session_id.clone()),
+            &snapshot,
+        );
         let mut sessions = self.sessions.lock().await;
         if self.shutdown_prepared.load(Ordering::SeqCst) {
             drop(sessions);
@@ -360,17 +372,67 @@ impl Inner {
         if let Some(commands) = initial_commands {
             self.emit_available_commands(&session_id, &commands);
         }
-        let mut response = Self::presented_snapshot(&harness_id, &snapshot, has_model_option);
-        response["sessionId"] = json!(session_id);
+        Ok(Self::with_substitutions(
+            Self::created_response(&record, &snapshot),
+            &substitutions,
+        ))
+    }
+
+    /// The stored record of a chat `session/new` with `params` creates.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new_record(
+        params: &Value,
+        id: String,
+        harness: String,
+        account_id: Option<String>,
+        cwd: String,
+        selection: Selection,
+        bridge_session_id: Option<String>,
+        snapshot: &Value,
+    ) -> SessionRecord {
+        let now = now_iso();
+        SessionRecord {
+            id,
+            harness,
+            account_id,
+            bridge_session_id,
+            cwd,
+            title: None,
+            user_set_name: false,
+            project_id: Self::meta_string(params, "projectId"),
+            persona_id: Self::meta_string(params, "personaId"),
+            model_id: selection.model,
+            reasoning_effort: selection.effort,
+            fast_mode: selection.speed.map(Speed::enabled),
+            legacy_model_id: None,
+            hidden: params
+                .pointer("/_meta/hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            created_at: now.clone(),
+            updated_at: now,
+            last_message_at: None,
+            archived_at: None,
+            message_count: 0,
+            last_snippet: None,
+            snapshot: Some(snapshot.clone()),
+        }
+    }
+
+    /// What `session/new` answers for a chat stored as `record`.
+    pub(super) fn created_response(record: &SessionRecord, snapshot: &Value) -> Value {
+        let mut response =
+            Self::presented_snapshot(&record.harness, snapshot, Self::has_model_option(snapshot));
+        response["sessionId"] = json!(record.id);
         response["_meta"] = json!({
-            "providerId": harness_id,
-            "accountId": account_id,
+            "providerId": record.harness,
+            "accountId": record.account_id,
             "modelId": record.model_id,
             "reasoningEffort": record.reasoning_effort,
             "fastMode": record.fast_mode,
-            "nativeSlashCommands": harness::supports_native_commands(&harness_id),
+            "nativeSlashCommands": harness::supports_native_commands(&record.harness),
         });
-        Ok(Self::with_substitutions(response, &substitutions))
+        response
     }
 
     /// Start a fresh session on `spec`'s bridge in `cwd` with the configured

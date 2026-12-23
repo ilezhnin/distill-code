@@ -624,6 +624,7 @@
     "quotaWaitSubjectAccount": "La cuenta {{account}} de {{provider}}",
     "quotaWaitCountdown": "en {{duration}}",
     "quotaWaitCountdownNow": "en cualquier momento",
+    "outageWait": "El servicio de {{subject}} no funciona o está saturado. El mensaje sigue en la cola y se enviará de nuevo a las {{time}}.",
     "rateLimitWait": "{{subject}} rechazó la solicitud por límite de solicitudes (429). Sigue en la cola y se enviará de nuevo a las {{time}}."
   },
   "globalPill": {
@@ -989,6 +990,7 @@
       "tools_one": "{{count}} herramienta",
       "tools_other": "{{count}} herramientas",
       "rateLimited": "El proveedor limitó las solicitudes (429)",
+      "outageWait": "El servicio del proveedor no funciona, próximo intento a las {{time}}",
       "rateLimitWait": "Esperando al proveedor (429), próximo intento a las {{time}}",
       "quotaWait": "Esperando la cuota del proveedor, próximo intento a las {{time}}",
       "waitingOnJob": "Esperando su tarea {{label}} · {{duration}}",

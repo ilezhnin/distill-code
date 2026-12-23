@@ -85,9 +85,12 @@ export interface ExecutorHostAttempt {
     changes: ReportedExecutorSelection[];
     changesTruncated: boolean;
   } | null;
-  /** Native proof recorded only after a quota-rejected prompt was withdrawn. */
+  /** Native proof recorded only after a refused prompt was withdrawn. */
   rejection?: {
-    reason: "quota_not_accepted";
+    reason:
+      | "quota_not_accepted"
+      | "rate_limit_not_accepted"
+      | "outage_not_accepted";
     confirmedAt: string;
     accountId: string;
     automaticAccountRouting: boolean;

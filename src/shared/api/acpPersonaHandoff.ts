@@ -73,6 +73,8 @@ export function buildPersonaHandoffPreamble(systemPrompt: string): string {
 export interface PersonaHandoffClaim {
   preamble: string;
   markDelivered: () => void;
+  /** The host withdrew the prompt that carried it: the next one carries it. */
+  markWithdrawn: () => void;
 }
 
 export function preparePersonaHandoff(
@@ -99,6 +101,7 @@ export function preparePersonaHandoff(
   return {
     preamble: buildPersonaHandoffPreamble(combined),
     markDelivered: () => deliveredHandoffs.add(key),
+    markWithdrawn: () => deliveredHandoffs.delete(key),
   };
 }
 

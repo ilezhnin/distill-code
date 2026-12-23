@@ -290,19 +290,23 @@ pub(super) fn turn_error(reason: &str) -> Value {
     let quota = said.contains("usage limit reached") || said.contains("quota reached");
     // The CLI resolves a model against the list Google sends it. Without one
     // it knows no model at all, whichever the chat is on.
-    let message = if said.starts_with("failed to construct executor") {
-        NO_MODEL_SERVICE.to_string()
-    } else {
-        format!("Google Antigravity: {reason}")
-    };
-    protocol::error_with_data(
+    let no_models = said.starts_with("failed to construct executor");
+    let mut error = protocol::error_with_data(
         protocol::INTERNAL_ERROR,
-        message,
+        if no_models {
+            NO_MODEL_SERVICE.to_string()
+        } else {
+            format!("Google Antigravity: {reason}")
+        },
         json!({
             "errorKind": if quota { "quota_exhausted" } else { "provider_failure" },
             "antigravityTurnError": reason,
         }),
-    )
+    );
+    if no_models {
+        error["data"]["modelsUnavailable"] = json!(true);
+    }
+    error
 }
 
 const NO_MODEL_SERVICE: &str = "Google's model service did not answer, so Antigravity has no \
@@ -312,12 +316,15 @@ const NO_MODEL_SERVICE: &str = "Google's model service did not answer, so Antigr
 /// `agy` opened a session that lists no model: Google's model service did not
 /// answer it. Such a session refuses every model and every prompt, so whatever
 /// message was waiting for it is still the sender's: it stays first in the
-/// chat's queue (LAWS/CHAT.md).
+/// chat's queue and is sent again (LAWS/CHAT.md), which is why the renderer
+/// gets the kind of a wait whichever request met the outage.
 pub(super) fn no_models_error() -> Value {
     protocol::error_with_data(
         protocol::INTERNAL_ERROR,
         NO_MODEL_SERVICE,
         json!({
+            "kind": protocol::OUTAGE_WAIT,
+            "type": protocol::OUTAGE_WAIT,
             "errorKind": "provider_failure",
             "modelsUnavailable": true,
             "dispatchStarted": false,
@@ -1100,6 +1107,7 @@ mod tests {
             // Whether the message was taken shows only after the turn.
             assert!(!message.contains("sent"));
             assert_eq!(error["data"]["antigravityTurnError"], lost);
+            assert!(is_no_models_error(&error));
         }
         let other = turn_error("NOT_FOUND (code 404): Requested entity was not found.");
         assert_eq!(other["data"]["errorKind"], "provider_failure");
@@ -1115,6 +1123,7 @@ mod tests {
         assert!(is_no_models_error(&error));
         assert_eq!(error["data"]["dispatchStarted"], false);
         assert_eq!(error["data"]["promptNotAccepted"], true);
+        assert_eq!(error["data"]["kind"], "provider_outage_wait");
     }
 
     #[test]

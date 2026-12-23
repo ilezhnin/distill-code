@@ -461,6 +461,104 @@ fn a_refusal_of_too_many_requests_is_a_rate_limit_not_a_spent_quota() {
 }
 
 #[test]
+fn a_failure_of_the_providers_own_service_is_an_outage() {
+    for outage in [
+        // Claude Code names the kind, Codex its error info in either shape.
+        json!({"message":"Internal error: Overloaded","data":{"errorKind":"overloaded"}}),
+        json!({"data":{"errorKind":"server_error"}}),
+        json!({"data":{"codexErrorInfo":"serverOverloaded"}}),
+        json!({"data":{"codexErrorInfo":{"responseTooManyFailedAttempts":{"httpStatusCode":503}}}}),
+        json!({"data":{"kimiTurnError":{"statusCode":502}}}),
+        json!({"data":{"error":{"type":"overloaded_error"}}}),
+        // Only words, or a kind that says no more than "failed".
+        json!({"message":"exceeded retry limit, last status: 503 Service Unavailable"}),
+        json!({"message":"API Error: 529","data":{"errorKind":"unknown"}}),
+        json!({"message":"Google Antigravity: UNAVAILABLE (code 503)","data":{"errorKind":"provider_failure"}}),
+        json!({"data":{"modelsUnavailable":true}}),
+        // What Codex says when its model is overloaded, and `agy` on a 500.
+        json!({"message":"Selected model is at capacity. Please try a different model."}),
+        json!({"message":"We're currently experiencing high demand, which may cause temporary errors."}),
+        json!({"message":"Google Antigravity: INTERNAL (code 500): Internal error encountered."}),
+    ] {
+        assert!(is_outage_error(&outage), "{outage}");
+        assert!(!is_rate_limit_error(&outage), "{outage}");
+    }
+    for other in [
+        // Waits of their own.
+        json!({"message":"exceeded retry limit, last status: 429 Too Many Requests"}),
+        json!({"data":{"errorKind":"quota_exhausted","http_status":503}}),
+        // The bridges' wrapper is no HTTP 500, nor are digits in a longer number.
+        json!({"message":"Internal error: prompt is too long"}),
+        json!({"message":"request 15030 failed"}),
+        json!({"message":"the prompt has 500 lines"}),
+        json!({"data":{"http_status":400}}),
+        // A 5xx that answers the same request the same way every time.
+        json!({"data":{"http_status":501}}),
+        json!({"data":{"codexErrorInfo":{"other":{"httpStatusCode":505}}}}),
+        // The kind is the bridge's own finding, the words are only words.
+        json!({"message":"overloaded operator at line 503","data":{"errorKind":"invalid_request"}}),
+        json!({"data":{"transcript":"503 Service Unavailable"}}),
+    ] {
+        assert!(!is_outage_error(&other), "{other}");
+    }
+}
+
+#[test]
+fn a_refusal_the_bridge_states_as_one_is_no_outage_whatever_numbers_its_words_hold() {
+    let failed = |category: &str, title: &str| {
+        json!({"code":-32603,"message":title,"data":{"errorKind":"provider_failure",
+            "sessionFailure":{"category":category,"severity":"error","title":title,
+                "actions":["retry"]}}})
+    };
+    // Claude and Codex name the message of a long history a request is refused
+    // over by its place, and the bridges' only typed finding is the category.
+    for refused in [
+        failed(
+            "request",
+            "API Error: 400 messages.503.content.0: unexpected `tool_use_id`",
+        ),
+        failed("request", "Invalid 'input[502].id': string too long."),
+        failed("access", "Sign in again (request 504)."),
+        // An HTTP status in a field of its own, from Kimi and from Grok.
+        json!({"message":"Kimi Code: messages[503] must not be empty",
+            "data":{"errorKind":"provider_failure","kimiTurnError":{"statusCode":400}}}),
+        json!({"message":"Internal error","data":{"http_status":400,
+            "message":"messages[529]: invalid role"}}),
+    ] {
+        assert!(!is_outage_error(&refused), "{refused}");
+    }
+    // The same bridges put an outage under these categories.
+    for outage in [
+        failed("service", "Claude is temporarily overloaded."),
+        failed(
+            "connection",
+            "exceeded retry limit, last status: 503 Service Unavailable",
+        ),
+    ] {
+        assert!(is_outage_error(&outage), "{outage}");
+    }
+}
+
+#[test]
+fn a_proxy_status_named_only_in_words_is_an_outage() {
+    // Codex's own words: its bridge passes on neither the status nor a kind,
+    // and these numbers have no standard name.
+    for status in [520, 522, 524, 530] {
+        for said in [
+            format!("exceeded retry limit, last status: {status} <unknown status code>"),
+            format!(
+                "unexpected status {status} <unknown status code>: error, url: https://example.com"
+            ),
+        ] {
+            let error = json!({"message":said,"data":{"errorKind":"provider_failure"}});
+            assert!(is_outage_error(&error), "{error}");
+        }
+    }
+    let other = json!({"message":"unexpected status 531 <unknown status code>"});
+    assert!(!is_outage_error(&other));
+}
+
+#[test]
 fn zai_exhausted_subscription_window_is_quota_not_a_temporary_rate_limit() {
     let mut error = json!({"code":-32603,"data":{
         "errorName":"APIError","dispatchStarted":true,"promptNotAccepted":false

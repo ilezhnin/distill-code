@@ -438,7 +438,7 @@ fn cli_sign_in_refusal() -> Value {
 }
 
 #[tokio::test]
-async fn a_cli_sign_in_refusal_is_refused_for_good_and_keeps_the_decision_claimed() {
+async fn a_cli_sign_in_refusal_lets_the_same_decision_run_again() {
     let dir = crate::test_support::TempRoot::new();
     let store = SessionStore::open(&dir.path().join("host.sqlite"))
         .await
@@ -455,48 +455,78 @@ async fn a_cli_sign_in_refusal_is_refused_for_good_and_keeps_the_decision_claime
         .unwrap();
     let proof = ReceiptRejection::quota_not_accepted(&cli_sign_in_refusal(), false).unwrap();
     assert_eq!(proof.account_id, "cli-login-grok-acp");
-    // Asking again never helps: the receipt still names no account.
-    for _ in 0..2 {
-        assert_eq!(
-            store
-                .mark_executor_prompt_unaccepted(
-                    &start.link,
-                    &start.session_id,
-                    &start.host_run_id,
-                    &proof
-                )
-                .await,
-            Err(EvidenceError::Refused(
-                "Unaccepted prompt proof does not match the failed host attempt".into()
-            ))
-        );
-    }
-    // The account is all it misses: an attempt that recorded the sign-in
-    // takes the same proof.
-    let mut named = start.clone();
-    named.link.decision_key = "named-decision".into();
-    named.host_run_id = "named-run".into();
-    named.account_id = Some(proof.account_id.clone());
-    assert!(store.claim_executor_receipt(&named).await.unwrap());
     store
-        .finish_executor_receipt(&named, &failed)
+        .mark_executor_prompt_unaccepted(&start.link, &start.session_id, &start.host_run_id, &proof)
         .await
         .unwrap();
-    store
-        .mark_executor_prompt_unaccepted(&named.link, &named.session_id, &named.host_run_id, &proof)
-        .await
-        .unwrap();
-    // Without its proof the refused decision is never dispatched again.
-    let mut next = start.clone();
-    next.host_run_id = "retry-run".into();
-    assert!(!store.claim_executor_receipt(&next).await.unwrap());
     let receipt = store
         .executor_receipt(&start.link.decision_key)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(receipt.start, start);
-    assert!(receipt.rejection.is_none());
+    assert_eq!(receipt.rejection, Some(proof));
+    let mut next = start.clone();
+    next.host_run_id = "retry-run".into();
+    assert!(store.claim_executor_receipt(&next).await.unwrap());
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_refusal_by_another_account_is_refused_for_good_and_keeps_the_decision_claimed() {
+    let dir = crate::test_support::TempRoot::new();
+    let store = SessionStore::open(&dir.path().join("host.sqlite"))
+        .await
+        .unwrap();
+    dir.register(&store.pool);
+    let proof = ReceiptRejection::quota_not_accepted(&cli_sign_in_refusal(), false).unwrap();
+    for (provider, account) in [
+        // Another CLI's sign-in, a provider whose chats always name an
+        // account, and a chat that named a different one.
+        ("kimi-acp", None),
+        ("codex-acp", None),
+        ("grok-acp", Some("account-a")),
+    ] {
+        let mut start = start();
+        start.link.decision_key = format!("decision-{provider}");
+        start.host_run_id = format!("run-{provider}");
+        start.provider_id = provider.into();
+        start.account_id = account.map(str::to_owned);
+        assert!(store.claim_executor_receipt(&start).await.unwrap());
+        let mut failed = finish();
+        failed.status = "failed".into();
+        store
+            .finish_executor_receipt(&start, &failed)
+            .await
+            .unwrap();
+        // Asking again never helps.
+        for _ in 0..2 {
+            assert_eq!(
+                store
+                    .mark_executor_prompt_unaccepted(
+                        &start.link,
+                        &start.session_id,
+                        &start.host_run_id,
+                        &proof
+                    )
+                    .await,
+                Err(EvidenceError::Refused(
+                    "Unaccepted prompt proof does not match the failed host attempt".into()
+                ))
+            );
+        }
+        // Without its proof the refused decision is never dispatched again.
+        let mut next = start.clone();
+        next.host_run_id = format!("retry-{provider}");
+        assert!(!store.claim_executor_receipt(&next).await.unwrap());
+        let receipt = store
+            .executor_receipt(&start.link.decision_key)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(receipt.start, start);
+        assert!(receipt.rejection.is_none());
+    }
     dir.close().await;
 }
 
@@ -588,8 +618,41 @@ fn a_rate_limit_proof_requires_the_withdrawal_gate_and_a_rate_limit() {
     assert!(ReceiptRejection::rate_limit_not_accepted(&other, false).is_none());
 }
 
+#[test]
+fn an_outage_proof_requires_the_withdrawal_gate_and_an_outage() {
+    let mut outage = rate_limit_error();
+    outage["message"] = json!("Internal error: Overloaded");
+    let proof = ReceiptRejection::outage_not_accepted(&outage, false).unwrap();
+    assert_eq!(proof.reason, "outage_not_accepted");
+    assert!(ReceiptRejection::outage_not_accepted(&rate_limit_error(), false).is_none());
+    assert!(ReceiptRejection::outage_not_accepted(&quota_error(), false).is_none());
+    for (field, value) in [
+        ("dispatchStarted", json!(true)),
+        ("promptNotAccepted", json!(false)),
+        ("accountId", Value::Null),
+    ] {
+        let mut error = outage.clone();
+        error["data"][field] = value;
+        assert!(
+            ReceiptRejection::outage_not_accepted(&error, false).is_none(),
+            "{field}"
+        );
+    }
+}
+
 #[tokio::test]
-async fn a_prompt_refused_as_rate_limited_lets_the_same_decision_run_again() {
+async fn a_prompt_refused_before_its_turn_lets_the_same_decision_run_again() {
+    let mut outage = rate_limit_error();
+    outage["message"] = json!("Internal error: Overloaded");
+    for proof in [
+        ReceiptRejection::rate_limit_not_accepted(&rate_limit_error(), false).unwrap(),
+        ReceiptRejection::outage_not_accepted(&outage, false).unwrap(),
+    ] {
+        runs_again_after(proof).await;
+    }
+}
+
+async fn runs_again_after(proof: ReceiptRejection) {
     let dir = crate::test_support::TempRoot::new();
     let store = SessionStore::open(&dir.path().join("host.sqlite"))
         .await
@@ -604,7 +667,6 @@ async fn a_prompt_refused_as_rate_limited_lets_the_same_decision_run_again() {
         .finish_executor_receipt(&start, &failed)
         .await
         .unwrap();
-    let proof = ReceiptRejection::rate_limit_not_accepted(&rate_limit_error(), false).unwrap();
     store
         .mark_executor_prompt_unaccepted(&start.link, &start.session_id, &start.host_run_id, &proof)
         .await

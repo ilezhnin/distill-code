@@ -83,7 +83,7 @@ interface SendSessionResult {
     | "not_delivered";
   /** Set when the queued message is held for the target's provider. */
   provider_wait?: {
-    reason: "allowance_spent" | "rate_limited";
+    reason: "allowance_spent" | "rate_limited" | "service_down";
     until: string | null;
   };
 }
@@ -117,11 +117,12 @@ export const sendSessionCommand = defineCommand({
 
 Result:
   {"session_id": "...", "send_status": "dispatched"|"steered"|"queued"|"deduplicated"|"delivery_unconfirmed"|"not_delivered",
-   "provider_wait": {"reason": "allowance_spent"|"rate_limited", "until": "..."|null}?}
+   "provider_wait": {"reason": "allowance_spent"|"rate_limited"|"service_down", "until": "..."|null}?}
   "provider_wait" appears when the message is queued behind the target's
   provider: "allowance_spent" holds it until the target's account resets at
-  "until" (null when the provider gives no time), "rate_limited" until the
-  app sends it again at "until". It does not run before then; to have the
+  "until" (null when the provider gives no time), "rate_limited" and
+  "service_down" (the provider's own service fails) until the app sends it
+  again at "until". It does not run before then; to have the
   work done sooner, start a session on a harness whose allowance is
   available (\`flockctl info models\`).
   Unconfirmed input is saved for inspection and is not retried automatically.

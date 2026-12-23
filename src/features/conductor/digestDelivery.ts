@@ -22,6 +22,7 @@
  * | `SessionDispatchCreationIncompleteError` (pending) | `queued`   |
  * | `SessionDispatchCreationIncompleteError` (failed)  | `failed`   |
  * | other `PreCommitSendRejectedError`           | `queued`           |
+ * | the host's word that the provider cannot take it yet | `queued` |
  * | `SessionDispatchMissingError`                | `failed`           |
  * | `SessionDispatchUnresolvedError`             | `failed`           |
  * | anything else                                | `failed`           |
@@ -34,6 +35,7 @@ import {
   admitSystemInheritedQueuedMessage,
   type AdmittedQueuedMessagePayload,
 } from "@/features/chat/lib/admittedSend";
+import { accountQuotaWaitData } from "@/features/chat/lib/accountQuotaWait";
 import { PreCommitSendRejectedError } from "@/features/chat/lib/preCommitSendRejection";
 import { formatAcpErrorMessage } from "@/shared/api/acpErrors";
 import { isQueuedSessionReady } from "@/features/chat/lib/queuedMessageReadiness";
@@ -85,7 +87,10 @@ export function classifyDigestDispatchError(
   if (error instanceof SessionDispatchUnresolvedError) {
     return { status: "failed", detail: error.message };
   }
-  if (error instanceof PreCommitSendRejectedError) {
+  if (
+    error instanceof PreCommitSendRejectedError ||
+    accountQuotaWaitData(error)?.promptNotAccepted === true
+  ) {
     return { status: "queued" };
   }
   return { status: "failed", detail: formatAcpErrorMessage(error) };

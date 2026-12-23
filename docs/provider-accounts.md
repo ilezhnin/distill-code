@@ -35,13 +35,22 @@ can go silent for minutes. During such an outage:
 - A session that opens without a model list is closed and opened again, twice
   at most and not after 20 seconds; then the chat says that Google's model
   service did not answer. The chat keeps its model and its history, and the
-  message that needed the session stays first in the chat's queue.
+  message that needed the session stays first in the chat's queue. A new chat
+  or wave step still opens, on the model it was given, and its first message
+  waits the same way.
 - `agy` writes a failed turn into the reply as a message of its own
   (`⚠ <reason>`) and ends the turn normally. The host turns that message into
   the turn's error (`antigravity::failure_notice`). A prompt refused before the
   agent did anything is withdrawn from the history and goes back to the head of
   the chat's queue, with the reason, whoever sent it: the operator, another chat
-  or a child's report. It waits there until the operator sends it again.
+  or a child's report.
+- Flock sends a message the outage kept from starting again by itself, as it
+  does for any provider whose own service fails before the turn began
+  (overloaded, a passing HTTP 5xx such as 503): after 15 seconds, then at
+  doubling intervals of up to 5 minutes, and at once when the chat moves to
+  another model or account. The queue, the wave step and `flockctl` say that it
+  waits and until when. A message refused for any other reason waits until the
+  operator sends it again.
 - A spent limit waits for its reset like any other provider's. The refusal
   marks the window of the refused model's family alone, so a spent Claude limit
   leaves Gemini chats running, and the other way round.

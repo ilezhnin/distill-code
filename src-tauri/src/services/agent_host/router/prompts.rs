@@ -506,13 +506,24 @@ impl Inner {
             // left with no message starts over on a fresh bridge session, so
             // the message sent again is the only copy the agent's own thread
             // ever holds.
-            self.start_over_empty_session(&session_id).await;
+            self.release_after_withdrawal(
+                &session_id,
+                super::super::antigravity::is_no_models_error(error),
+            )
+            .await;
             // Too many requests at once passes by itself: the renderer keeps
             // the message first in its queue, says it waits for the provider
             // and sends it again (LAWS/CHAT.md).
             if let Some(wait) = Self::rate_limit_wait(error) {
                 log::info!(
                     "[agent-host] the provider refused the prompt of {session_id} as rate-limited before the turn began; it waits in the queue"
+                );
+                return Err(wait);
+            }
+            // So does an outage of the provider's service.
+            if let Some(wait) = Self::outage_wait(error) {
+                log::info!(
+                    "[agent-host] the provider's service failed the prompt of {session_id} before the turn began; it waits in the queue"
                 );
                 return Err(wait);
             }
@@ -589,25 +600,48 @@ impl Inner {
     /// (2026-11-05: eight of eleven Codex agents in nine seconds). `None` for
     /// anything else, a spent quota included, which has its own wait.
     pub(super) fn rate_limit_wait(error: &Value) -> Option<Value> {
-        if error
-            .pointer("/data/dispatchStarted")
-            .and_then(Value::as_bool)
-            != Some(false)
-            || error
-                .pointer("/data/promptNotAccepted")
-                .and_then(Value::as_bool)
-                != Some(true)
-            || !crate::services::provider_account_status::is_rate_limit_error(error)
+        crate::services::provider_account_status::is_rate_limit_error(error).then(|| {
+            Self::resend_wait(
+                error,
+                -32011,
+                "provider_rate_limit_wait",
+                "The provider refused the request as rate-limited; the message remains queued",
+            )
+        })?
+    }
+
+    /// The same answer for a prompt the provider's service failed on its own
+    /// side before the turn began (overloaded, an HTTP 5xx, no model list),
+    /// or before the agent could be attached at all.
+    pub(super) fn outage_wait(error: &Value) -> Option<Value> {
+        crate::services::provider_account_status::is_outage_error(error).then(|| {
+            Self::resend_wait(
+                error,
+                -32012,
+                protocol::OUTAGE_WAIT,
+                "The provider's service did not answer; the message remains queued",
+            )
+        })?
+    }
+
+    /// The answer that parks a prompt the renderer sends again by itself, or
+    /// `None` when the prompt cannot go again: its turn began, the chat still
+    /// holds it, or it was dispatched under no known account, which leaves no
+    /// proof of the withdrawal (`ReceiptRejection`) to run it again with.
+    fn resend_wait(error: &Value, code: i64, kind: &str, message: &str) -> Option<Value> {
+        let data = error.get("data")?;
+        if data["dispatchStarted"] != false
+            || data["promptNotAccepted"] != true
+            || data.get("accountId").is_some_and(Value::is_null)
         {
             return None;
         }
         let refused = crate::services::provider_account_status::refusal_words(error);
         Some(protocol::error_with_data(
-            -32011,
-            "The provider refused the request as rate-limited; the message remains queued",
+            code,
+            message,
             json!({
-                "kind":"provider_rate_limit_wait", "type":"provider_rate_limit_wait",
-                "accountId":error.pointer("/data/accountId").cloned().unwrap_or(Value::Null),
+                "kind":kind, "type":kind, "accountId":data["accountId"],
                 "dispatchStarted":false, "promptNotAccepted":true, "refused":refused,
             }),
         ))
@@ -619,15 +653,29 @@ impl Inner {
     /// the refused message — Codex records it before it asks the model — and
     /// the same message sent again into that thread would be its second copy
     /// there. A chat with history keeps its bridge session: starting it over
-    /// would lose the agent's context.
-    pub(super) async fn start_over_empty_session(&self, session_id: &str) {
+    /// would lose the agent's context. Only one whose agent lost its models
+    /// (`models_lost`) is let go of too, where the bridge can resume it: `agy`
+    /// asks Google for them once per session, so the message sent again into
+    /// the same session would fail for good.
+    pub(super) async fn release_after_withdrawal(&self, session_id: &str, models_lost: bool) {
         let lock = self.attach_lock(session_id).await;
         let _releasing = lock.lock().await;
-        if !self
-            .session_record(session_id)
-            .await
-            .is_ok_and(|record| record.message_count == 0)
-        {
+        let Ok(record) = self.session_record(session_id).await else {
+            return;
+        };
+        let Some((route, _, generation)) = self.runtime_route(session_id).await else {
+            return;
+        };
+        let bridge = self.live_bridge(&route).await;
+        let empty = record.message_count == 0;
+        let resumable = models_lost
+            && Self::resumable_after_release(
+                bridge
+                    .as_ref()
+                    .map(|bridge| (bridge.generation(), bridge.supports_load_session())),
+                generation,
+            );
+        if !empty && !resumable {
             return;
         }
         let released = {
@@ -645,12 +693,24 @@ impl Inner {
                 None
             }
         };
-        if let Some(runtime) = released {
+        let Some(runtime) = released else {
+            return;
+        };
+        if empty {
             log::info!(
                 "[agent-host] session {session_id} holds no message after a withdrawn prompt; its next prompt opens a fresh {} bridge session",
                 runtime.harness
             );
             self.let_go_of(&runtime).await;
+            return;
+        }
+        log::info!(
+            "[agent-host] session {session_id} lost its models; its next prompt resumes the {} bridge session anew",
+            runtime.harness
+        );
+        // Answered under the lock, so it cannot close the resumed session.
+        if let Some(bridge) = bridge.filter(|bridge| bridge.generation() == runtime.generation) {
+            bridge.close_session(&runtime.bridge_session_id).await;
         }
     }
 

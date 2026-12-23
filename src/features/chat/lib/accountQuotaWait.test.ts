@@ -288,4 +288,61 @@ describe("account quota waiting", () => {
       expect(isAccountQuotaWaiting("s1")).toBe(true);
     });
   });
+
+  describe("an outage of the provider before the turn began", () => {
+    const outage = {
+      code: -32012,
+      data: {
+        kind: "provider_outage_wait",
+        accountId: "a1",
+        dispatchStarted: false,
+        promptNotAccepted: true,
+        refused: "Overloaded",
+      },
+    };
+
+    it("parks the message and sends it again with the pace of a rate limit", async () => {
+      const waits: number[] = [];
+      for (let refusal = 0; refusal < 6; refusal += 1) {
+        expect(deferForAccountQuota("s1", outage)).toBe(true);
+        const wait = useAccountQuotaWaitStore.getState().waits.s1;
+        expect(wait?.reason).toBe("outage");
+        expect(
+          isQueuedSessionReady(useChatStore.getState().getSessionRuntime("s1")),
+        ).toBe(false);
+        waits.push((wait?.retryAt ?? 0) - Date.now());
+        await vi.advanceTimersByTimeAsync(wait ? wait.retryAt - Date.now() : 0);
+        expect(isAccountQuotaWaiting("s1")).toBe(false);
+      }
+      expect(waits).toEqual([
+        RATE_LIMIT_FIRST_WAIT_MS,
+        30_000,
+        60_000,
+        120_000,
+        240_000,
+        RATE_LIMIT_MAX_WAIT_MS,
+      ]);
+    });
+
+    it("ends when the chat moves to another provider or model, not on other changes", () => {
+      const store = useChatSessionStore.getState();
+      const moveTo = (harnessId: string, modelId: string) =>
+        store.replaceSessionExecutionTarget("s1", {
+          harnessId,
+          modelProviderId: harnessId,
+          modelId,
+          modelName: modelId,
+        });
+      moveTo("codex-acp", "model-one");
+      deferForAccountQuota("s1", outage);
+      store.patchSession("s1", { title: "Renamed" });
+      moveTo("codex-acp", "model-one");
+      expect(isAccountQuotaWaiting("s1")).toBe(true);
+      moveTo("codex-acp", "model-two");
+      expect(isAccountQuotaWaiting("s1")).toBe(false);
+      deferForAccountQuota("s1", outage);
+      moveTo("claude-acp", "model-two");
+      expect(isAccountQuotaWaiting("s1")).toBe(false);
+    });
+  });
 });

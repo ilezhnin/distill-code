@@ -114,29 +114,26 @@ pub struct ReceiptRejection {
 }
 
 impl ReceiptRejection {
+    /// Whether the account that refused the prompt is the one the attempt ran
+    /// on. A chat on a CLI sign-in stores no account, so its attempt names
+    /// none, while the refusal names the sign-in itself.
+    fn is_by_account_of(&self, start: &ReceiptStart) -> bool {
+        match start.account_id.as_deref() {
+            Some(account_id) => account_id == self.account_id,
+            None => crate::services::provider_accounts::is_cli_login_account(
+                &start.provider_id,
+                &self.account_id,
+            ),
+        }
+    }
+
     /// Called only after the host has withdrawn this turn's recorded prompt.
     pub(super) fn quota_not_accepted(
         error: &Value,
         automatic_account_routing: bool,
     ) -> Option<Self> {
-        if error
-            .pointer("/data/dispatchStarted")
-            .and_then(Value::as_bool)
-            != Some(false)
-            || error
-                .pointer("/data/promptNotAccepted")
-                .and_then(Value::as_bool)
-                != Some(true)
-            || !crate::services::provider_account_status::is_quota_error(error)
-        {
-            return None;
-        }
-        Some(Self {
-            reason: QUOTA_NOT_ACCEPTED.into(),
-            confirmed_at: super::protocol::now_iso(),
-            account_id: error.pointer("/data/accountId")?.as_str()?.to_string(),
-            automatic_account_routing,
-        })
+        crate::services::provider_account_status::is_quota_error(error)
+            .then(|| Self::not_accepted(QUOTA_NOT_ACCEPTED, error, automatic_account_routing))?
     }
 
     /// The same proof for a prompt the provider refused as rate-limited (HTTP
@@ -147,6 +144,22 @@ impl ReceiptRejection {
         error: &Value,
         automatic_account_routing: bool,
     ) -> Option<Self> {
+        crate::services::provider_account_status::is_rate_limit_error(error).then(|| {
+            Self::not_accepted(RATE_LIMIT_NOT_ACCEPTED, error, automatic_account_routing)
+        })?
+    }
+
+    /// The same proof for a prompt the provider's service failed on its own
+    /// side before the turn began (overloaded, an HTTP 5xx, no model list).
+    pub(super) fn outage_not_accepted(
+        error: &Value,
+        automatic_account_routing: bool,
+    ) -> Option<Self> {
+        crate::services::provider_account_status::is_outage_error(error)
+            .then(|| Self::not_accepted(OUTAGE_NOT_ACCEPTED, error, automatic_account_routing))?
+    }
+
+    fn not_accepted(reason: &str, error: &Value, automatic_account_routing: bool) -> Option<Self> {
         if error
             .pointer("/data/dispatchStarted")
             .and_then(Value::as_bool)
@@ -155,12 +168,11 @@ impl ReceiptRejection {
                 .pointer("/data/promptNotAccepted")
                 .and_then(Value::as_bool)
                 != Some(true)
-            || !crate::services::provider_account_status::is_rate_limit_error(error)
         {
             return None;
         }
         Some(Self {
-            reason: RATE_LIMIT_NOT_ACCEPTED.into(),
+            reason: reason.into(),
             confirmed_at: super::protocol::now_iso(),
             account_id: error.pointer("/data/accountId")?.as_str()?.to_string(),
             automatic_account_routing,
@@ -171,6 +183,7 @@ impl ReceiptRejection {
 /// The refusals before a turn began that let the same decision run again.
 const QUOTA_NOT_ACCEPTED: &str = "quota_not_accepted";
 const RATE_LIMIT_NOT_ACCEPTED: &str = "rate_limit_not_accepted";
+const OUTAGE_NOT_ACCEPTED: &str = "outage_not_accepted";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -314,7 +327,7 @@ impl SessionStore {
         if receipt.start.link != *link
             || receipt.start.session_id != session_id
             || receipt.start.host_run_id != host_run_id
-            || receipt.start.account_id.as_deref() != Some(rejection.account_id.as_str())
+            || !rejection.is_by_account_of(&receipt.start)
             || receipt
                 .finish
                 .as_ref()
@@ -465,9 +478,14 @@ fn decode_attempt(row: &SqliteRow, key: &str) -> Result<ExecutorAttempt, String>
             let finish = finish
                 .as_ref()
                 .ok_or("An unaccepted attempt must be terminal")?;
-            if ![QUOTA_NOT_ACCEPTED, RATE_LIMIT_NOT_ACCEPTED].contains(&rejection.reason.as_str())
+            if ![
+                QUOTA_NOT_ACCEPTED,
+                RATE_LIMIT_NOT_ACCEPTED,
+                OUTAGE_NOT_ACCEPTED,
+            ]
+            .contains(&rejection.reason.as_str())
                 || finish.status != "failed"
-                || start.account_id.as_deref() != Some(rejection.account_id.as_str())
+                || !rejection.is_by_account_of(&start)
             {
                 return Err("Unaccepted prompt proof is invalid".into());
             }

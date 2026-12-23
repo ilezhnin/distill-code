@@ -118,8 +118,11 @@ function isProvenUnaccepted(
 ) {
   return (
     receipt?.finish?.status === "failed" &&
-    receipt.rejection?.reason === "quota_not_accepted" &&
-    receipt.rejection.accountId === receipt.start.accountId &&
+    receipt.rejection != null &&
+    // A chat on a CLI sign-in records no account; the host kept the proof only
+    // after matching it to that sign-in.
+    (receipt.start.accountId == null ||
+      receipt.rejection.accountId === receipt.start.accountId) &&
     receipt.start.link.decisionKey === requestKey &&
     receipt.start.link.logicalRunId === requestKey &&
     receipt.start.sessionId === sessionId

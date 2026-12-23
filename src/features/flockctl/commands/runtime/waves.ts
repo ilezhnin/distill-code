@@ -38,6 +38,7 @@ import {
   type WaveCommandCaller,
 } from "@/features/conductor/waveNotices";
 import { runWaveEngineTick } from "@/features/conductor/waveRunner";
+import { WAIT_REASON_WIRE } from "@/features/flockctl/commands/runtime/sessions";
 import {
   checkExplicitWaveStepModel,
   checkWaveStepRunSettings,
@@ -106,7 +107,7 @@ export interface WaveStepActivityWire {
   tokens_used: number | null;
   /** Set while the session's message waits for its provider. */
   provider_wait: {
-    reason: "allowance_spent" | "rate_limited";
+    reason: "allowance_spent" | "rate_limited" | "service_down";
     until: string | null;
   } | null;
 }
@@ -136,11 +137,8 @@ export function waveStepActivity(
     tokens_used: typeof used === "number" && used > 0 ? used : null,
     provider_wait: wait
       ? {
-          reason:
-            wait.reason === "rate_limit" ? "rate_limited" : "allowance_spent",
-          until: isoTime(
-            wait.reason === "rate_limit" ? wait.retryAt : wait.resetAt,
-          ),
+          reason: WAIT_REASON_WIRE[wait.reason],
+          until: isoTime(wait.reason === "quota" ? wait.resetAt : wait.retryAt),
         }
       : null,
   };

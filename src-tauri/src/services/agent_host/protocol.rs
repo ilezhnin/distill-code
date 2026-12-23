@@ -9,6 +9,10 @@ pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
 pub const RESOURCE_NOT_FOUND: i64 = -32002;
 
+/// The `kind` of an error that parks a message until its provider's service
+/// is back (`accountQuotaWait.ts` in the renderer reads it).
+pub(super) const OUTAGE_WAIT: &str = "provider_outage_wait";
+
 /// The update that tells the renderer a turn has ended when no request of
 /// its own will carry the answer. `_meta.activeRunId == null` is what
 /// `acpSessionInfoUpdate.ts` settles a chat's active run on.

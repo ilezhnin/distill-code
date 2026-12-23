@@ -80,7 +80,7 @@ describe("a wave step waiting for a spent allowance", () => {
   });
 
   const wait = (
-    reason: "quota" | "rate_limit",
+    reason: "quota" | "rate_limit" | "outage",
     startedAt: number,
     resetAt: number | null,
   ) => ({
@@ -114,10 +114,13 @@ describe("a wave step waiting for a spent allowance", () => {
     ]);
   });
 
-  it("is not a rate-limit refusal, which is sent again within minutes", () => {
+  it.each([
+    "rate_limit",
+    "outage",
+  ] as const)("is not a %s refusal, which is sent again within minutes", (reason) => {
     const wave = waveWithRunningStep();
     useAccountQuotaWaitStore.setState({
-      waits: { "child-1": wait("rate_limit", START, null) },
+      waits: { "child-1": wait(reason, START, null) },
     });
     expect(allowanceWaitingWaveSteps(wave)).toEqual([]);
   });

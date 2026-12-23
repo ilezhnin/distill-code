@@ -421,9 +421,20 @@ impl Inner {
                     .unwrap_or(false);
                 if let (Some(link), Some(rejection)) = (
                     executor_link.as_ref(),
-                    ReceiptRejection::quota_not_accepted(error, automatic_routing).or_else(|| {
-                        ReceiptRejection::rate_limit_not_accepted(error, automatic_routing)
-                    }),
+                    ReceiptRejection::quota_not_accepted(error, automatic_routing)
+                        .or_else(|| {
+                            ReceiptRejection::rate_limit_not_accepted(error, automatic_routing)
+                        })
+                        .or_else(|| {
+                            // A benchmark or task runner decides itself what an
+                            // outage does to its attempt.
+                            executor_link
+                                .as_ref()
+                                .is_some_and(|link| !link.decision_key.starts_with("owned-task:"))
+                                .then(|| {
+                                    ReceiptRejection::outage_not_accepted(error, automatic_routing)
+                                })?
+                        }),
                 ) {
                     // Keep the claim until the host's withdrawal proof is durable.
                     // Neither a renderer error flag nor a failed receipt permits retry.

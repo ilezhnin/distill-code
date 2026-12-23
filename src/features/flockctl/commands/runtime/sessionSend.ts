@@ -126,7 +126,12 @@ export async function sendPromptToExistingSessionInBackground(
     returnOnDispatch?: boolean;
     sendOptions?: ChatSendOptions;
     validateHydratedTranscript?: () => void;
-    /** Explicit host rollback proof after an optimistic dispatch acknowledgement. */
+    /**
+     * Explicit host rollback proof of a prompt that waits for its provider. A
+     * queue owner puts its own records back; for everyone else the message is
+     * held first in the session's queue, which sends it again. Not called for
+     * a refusal before the dispatch that `returnOnDispatch` returns.
+     */
     onPromptNotAccepted?: () => void;
     /**
      * The host withdrew the prompt for a reason no wait ends by itself. A
@@ -151,20 +156,19 @@ export async function sendPromptToExistingSessionInBackground(
   }
   const targetLease = acquisition;
   const sendOptions = options.sendOptions ?? flockctlCrossSessionSendOptions();
+  const promptRecord = () => ({
+    kind: "transport-ready" as const,
+    recordId: crypto.randomUUID(),
+    payload: admitSystemInheritedQueuedMessage({ text: prompt, sendOptions }),
+  });
   const parkPrompt = (error: unknown) =>
-    parkWithdrawnQueuedMessage(
-      sessionId,
-      {
-        kind: "transport-ready",
-        recordId: crypto.randomUUID(),
-        payload: admitSystemInheritedQueuedMessage({
-          text: prompt,
-          sendOptions,
-        }),
-      },
-      error,
-      { notify: true },
-    );
+    parkWithdrawnQueuedMessage(sessionId, promptRecord(), error, {
+      notify: true,
+    });
+  const holdPrompt = () =>
+    useChatStore
+      .getState()
+      .restoreUnacceptedQueuedMessage(sessionId, promptRecord());
   let dispatched = false;
   let resolveDispatch: (() => void) | undefined;
   let rejectDispatch: ((error: unknown) => void) | undefined;
@@ -206,10 +210,10 @@ export async function sendPromptToExistingSessionInBackground(
       );
     } catch (error) {
       if (
-        dispatched &&
+        (dispatched || !options.returnOnDispatch) &&
         accountQuotaWaitData(error)?.promptNotAccepted === true
       ) {
-        options.onPromptNotAccepted?.();
+        (options.onPromptNotAccepted ?? holdPrompt)();
       }
       if (!dispatched) rejectDispatch?.(error);
       throw error;

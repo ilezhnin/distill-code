@@ -64,6 +64,9 @@ function decision(request: ApplicationExecutorRequest): ExecutorDecision {
 function rejectedReceipt(
   requestKey: string,
   automaticAccountRouting: boolean,
+  reason: NonNullable<
+    ExecutorHostReceipt["rejection"]
+  >["reason"] = "quota_not_accepted",
 ): ExecutorHostReceipt {
   return {
     start: {
@@ -95,7 +98,7 @@ function rejectedReceipt(
       changesTruncated: false,
     },
     rejection: {
-      reason: "quota_not_accepted",
+      reason,
       confirmedAt: "2026-01-01T00:00:02Z",
       accountId: "example-account",
       automaticAccountRouting,
@@ -823,9 +826,11 @@ it("refuses a restored or unknown-outcome dispatch when the host already recorde
 });
 
 it.each([
-  false,
-  true,
-])("retries a host-proven quota withdrawal with immutable decision identity (automatic routing: %s)", async (automatic) => {
+  ["quota_not_accepted", false],
+  ["quota_not_accepted", true],
+  ["rate_limit_not_accepted", false],
+  ["outage_not_accepted", false],
+] as const)("retries a host-proven withdrawal with immutable decision identity (%s, automatic routing: %s)", async (reason, automatic) => {
   const input = {
     sessionId: "example-chat",
     requestKey: "chat:withdrawn-retry",
@@ -835,7 +840,7 @@ it.each([
   const saved = decision(vi.mocked(executorSelection.select).mock.calls[0][0]);
   vi.mocked(executorSelection.get).mockResolvedValue({
     decision: saved,
-    hostExecution: rejectedReceipt(input.requestKey, automatic),
+    hostExecution: rejectedReceipt(input.requestKey, automatic, reason),
     observations: [],
   });
   vi.mocked(executorSelection.prepare).mockResolvedValue(saved);
@@ -856,9 +861,40 @@ it.each([
   });
 });
 
+it("retries a withdrawal of a chat on a CLI sign-in, whose attempt names no account", async () => {
+  useChatSessionStore
+    .getState()
+    .patchSession("example-chat", { accountId: undefined });
+  const input = {
+    sessionId: "example-chat",
+    requestKey: "chat:cli-sign-in-retry",
+    prompt: "Accepted example",
+  };
+  await prepareChatExecutorDispatch(input);
+  const saved = decision(vi.mocked(executorSelection.select).mock.calls[0][0]);
+  const receipt = rejectedReceipt(
+    input.requestKey,
+    false,
+    "outage_not_accepted",
+  );
+  receipt.start.accountId = null;
+  if (receipt.rejection) receipt.rejection.accountId = "cli-login-kimi-acp";
+  vi.mocked(executorSelection.get).mockResolvedValue({
+    decision: saved,
+    hostExecution: receipt,
+    observations: [],
+  });
+  vi.mocked(executorSelection.prepare).mockResolvedValue(saved);
+  await dispatchPrompt("example-chat", input.prompt, {
+    executorRequestKey: input.requestKey,
+  });
+  expect(mocks.send).toHaveBeenCalledOnce();
+});
+
 it.each([
   "unknown",
   "ordinary-failure",
+  "wrong-account",
   "wrong-session",
   "wrong-task",
   "manual-account",
@@ -879,6 +915,8 @@ it.each([
   );
   if (change === "unknown") receipt.finish = null;
   if (change === "ordinary-failure") receipt.rejection = null;
+  if (change === "wrong-account" && receipt.rejection)
+    receipt.rejection.accountId = "other-account";
   if (change === "wrong-session") receipt.start.sessionId = "other-chat";
   if (change === "wrong-task") receipt.start.link.logicalRunId = "other-task";
   if (change === "manual-account")

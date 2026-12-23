@@ -545,8 +545,8 @@ const allowanceWaitAnnounced = new Map<string, number>();
 
 /**
  * The steps of `wave` whose chat waits for a spent allowance to come
- * back, each wait returned once. A rate-limit refusal is not one: it is
- * sent again within minutes and is shown on the step.
+ * back, each wait returned once. A rate-limit refusal or an outage is not
+ * one: it is sent again within minutes and is shown on the step.
  */
 export function allowanceWaitingWaveSteps(
   wave: WaveState,

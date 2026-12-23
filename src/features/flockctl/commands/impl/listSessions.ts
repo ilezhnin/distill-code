@@ -53,7 +53,7 @@ interface ListSessionsResult {
       | "error";
     message_count: number;
     provider_wait: {
-      reason: "allowance_spent" | "rate_limited";
+      reason: "allowance_spent" | "rate_limited" | "service_down";
       until: string | null;
     } | null;
   }>;

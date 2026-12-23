@@ -50,7 +50,7 @@ Result:
                          "report": null|{"status": "...", "summary": "..."},
                          "activity": null|{"last_event_at": "..."|null, "quiet_seconds": 42|null,
                                            "tools_running": 0, "tokens_used": 12345|null,
-                                           "provider_wait": null|{"reason": "allowance_spent"|"rate_limited",
+                                           "provider_wait": null|{"reason": "allowance_spent"|"rate_limited"|"service_down",
                                                                   "until": "..."|null}},
                          "subtask": null}]}]}
   Newest first. "session_id" is the chat running the step; read it with

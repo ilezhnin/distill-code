@@ -117,22 +117,24 @@ export function formatBrigadeChipReason(
     : reason;
 }
 
+const WAIT_LINES = {
+  quota: "conductor.chip.quotaWait",
+  rate_limit: "conductor.chip.rateLimitWait",
+  outage: "conductor.chip.outageWait",
+} as const satisfies Record<AccountQuotaWait["reason"], string>;
+
 /**
  * The chip's line for an agent whose message waits for its provider: why,
  * and when it is sent again. A burst of agents the provider refused with a
- * 429 reads as waiting, not as failed rows (LAWS/WAVES.md).
+ * 429, or met with an outage, reads as waiting, not as failed rows
+ * (LAWS/WAVES.md).
  */
 export function formatProviderWait(
   wait: Pick<AccountQuotaWait, "reason" | "retryAt">,
   t: (key: string, options?: Record<string, unknown>) => string,
   formatTime: (at: number) => string,
 ): string {
-  return t(
-    wait.reason === "rate_limit"
-      ? "conductor.chip.rateLimitWait"
-      : "conductor.chip.quotaWait",
-    { time: formatTime(wait.retryAt) },
-  );
+  return t(WAIT_LINES[wait.reason], { time: formatTime(wait.retryAt) });
 }
 
 /** The chip's words for one set of facts. */

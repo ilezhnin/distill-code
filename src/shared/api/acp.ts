@@ -49,7 +49,7 @@ import {
 } from "@/shared/lib/reasoningEffortDiagnostics";
 import { normalizeConcreteModelId } from "@/shared/lib/modelIdentity";
 import { sameModelIdentity } from "@/shared/lib/foldedModelId";
-import { formatAcpErrorMessage } from "./acpErrors";
+import { formatAcpErrorMessage, isPromptWithdrawnError } from "./acpErrors";
 import { recordSessionTokens } from "@/features/stats/lib/usageLedger";
 
 export interface AcpProvider {
@@ -291,6 +291,9 @@ async function acpSendMessageNow(
     perfLog(
       `[perf:send] ${sid} prompt() resolved in ${(tDone - tPrompt).toFixed(1)}ms (total acpSendMessage ${(tDone - tStart).toFixed(1)}ms)`,
     );
+  } catch (error) {
+    if (isPromptWithdrawnError(error)) personaHandoffClaim?.markWithdrawn();
+    throw error;
   } finally {
     clearActiveMessageId(sessionId);
   }
@@ -419,7 +422,10 @@ export async function acpCreateSession(
     workingDir,
     configOptionsSnapshot.model?.modelId,
   );
-  if (!modelId) {
+  // The provider serves no models right now: the chat exists on the requested
+  // model, and its first prompt attaches the agent. Applying the model here
+  // would meet the same outage and read as the provider refusing the model.
+  if (!modelId || response._meta?.modelsUnavailable === true) {
     return { sessionId, ...account, configOptionsSnapshot };
   }
   // The host already asked the bridge for the model in `session/new` and

@@ -205,6 +205,53 @@ describe("acpSendMessage", () => {
     expect(retryBlocks[0].text).toContain("You are Starfriend.");
   });
 
+  it("hands the persona off again when the host withdrew the prompt that carried it", async () => {
+    const sessionRegistry = await import("../acpSessionRegistry");
+    const { __resetAllPersonaHandoffs } = await import("../acpPersonaHandoff");
+    const { acpSendMessage } = await import("../acp");
+    __resetAllPersonaHandoffs();
+    sessionRegistry.registerPreparedSession(
+      "acp-session-withdrawn-handoff",
+      "claude-acp",
+      "/tmp/project",
+      "test-model",
+    );
+    const failWith = (error: unknown) =>
+      mockPrompt.mockImplementationOnce(
+        (
+          _sessionId: string,
+          _content: unknown,
+          _meta: unknown,
+          callbacks?: { onPromptDispatching?: () => void },
+        ) => {
+          callbacks?.onPromptDispatching?.();
+          return Promise.reject(error);
+        },
+      );
+    const send = (prompt: string) =>
+      acpSendMessage("acp-session-withdrawn-handoff", prompt, {
+        systemPrompt: "You are Starfriend.",
+      });
+
+    const withdrawn = { data: { promptNotAccepted: true } };
+    failWith(withdrawn);
+    await expect(send("first")).rejects.toBe(withdrawn);
+    // The agent took this one, so it holds the persona.
+    const cutOff = { data: { promptNotAccepted: false } };
+    failWith(cutOff);
+    await expect(send("first again")).rejects.toBe(cutOff);
+    mockPrompt.mockResolvedValueOnce(undefined);
+    await send("second");
+
+    expect(mockPrompt.mock.calls[1][1][0].text).toContain(
+      "You are Starfriend.",
+    );
+    expect(mockPrompt.mock.calls[2][1][0]).toEqual({
+      type: "text",
+      text: "second",
+    });
+  });
+
   it("only hands the persona off once per agent, but re-injects after an agent switch", async () => {
     const sessionRegistry = await import("../acpSessionRegistry");
     const { __resetAllPersonaHandoffs } = await import("../acpPersonaHandoff");
@@ -371,6 +418,26 @@ describe("acpCreateSession", () => {
         reasoningEffort: null,
       },
     });
+  });
+
+  it("keeps the chosen model of a chat created while its provider serves none", async () => {
+    mockNewSession.mockResolvedValue({
+      sessionId: "acp-session-1",
+      _meta: { accountId: "account-1", modelsUnavailable: true },
+    });
+
+    const { acpCreateSession } = await import("../acp");
+    const created = await acpCreateSession("antigravity-acp", "/tmp/project", {
+      modelId: "example-model",
+    });
+
+    // The first prompt applies it, once the provider answers again.
+    expect(mockSetModel).not.toHaveBeenCalled();
+    expect(created).toMatchObject({
+      sessionId: "acp-session-1",
+      accountId: "account-1",
+    });
+    expect(created.rejectedModel).toBeUndefined();
   });
 });
 

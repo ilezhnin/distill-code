@@ -539,6 +539,7 @@ it.each([
   "provider error",
   "allowance",
   "rate limit",
+  "outage",
 ])("classifies %s at the transport boundary", async (mode) => {
   dispose = startChatAutomation();
   await command("review");
@@ -546,12 +547,14 @@ it.each([
     respond("declined", "refusal");
     await runQueued();
   } else {
-    const data =
-      mode === "rate limit"
-        ? { kind: "provider_rate_limit_wait", promptNotAccepted: true }
-        : mode === "allowance"
-          ? { kind: "account_quota_wait", promptNotAccepted: true }
-          : {};
+    const kinds: Record<string, string> = {
+      "rate limit": "provider_rate_limit_wait",
+      outage: "provider_outage_wait",
+      allowance: "account_quota_wait",
+    };
+    const data = kinds[mode]
+      ? { kind: kinds[mode], promptNotAccepted: true }
+      : {};
     const error = Object.assign(new Error(mode), { data });
     vi.mocked(acpSendMessage).mockImplementationOnce(
       async (_sid, _text, options) => {
@@ -561,8 +564,9 @@ it.each([
     );
     await expect(runQueued()).rejects.toBe(error);
   }
-  expect(goal()?.status).toBe(mode === "rate limit" ? "active" : "paused");
-  if (mode === "rate limit") {
+  const passesByItself = mode === "rate limit" || mode === "outage";
+  expect(goal()?.status).toBe(passesByItself ? "active" : "paused");
+  if (passesByItself) {
     expect(goal()?.turns).toBe(0);
     expect(queue()).toHaveLength(1);
     expect(chat().getSessionRuntime(id).accountQuotaWaitUntil).not.toBeNull();

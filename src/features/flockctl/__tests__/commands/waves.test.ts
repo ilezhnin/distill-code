@@ -264,6 +264,20 @@ describe("wave commands", () => {
       reason: "allowance_spent",
       until: "2026-11-14T19:00:00.000Z",
     });
+    useAccountQuotaWaitStore.setState(({ waits }) => ({
+      waits: {
+        child: {
+          ...waits.child,
+          reason: "outage",
+          retryAt: Date.UTC(2026, 10, 14, 18, 2),
+          resetAt: null,
+        },
+      },
+    }));
+    expect(waveStepActivity("child", at + 61_000).provider_wait).toEqual({
+      reason: "service_down",
+      until: "2026-11-14T18:02:00.000Z",
+    });
     useAccountQuotaWaitStore.setState({ waits: {} });
     resetSessionPulsesForTests();
   });

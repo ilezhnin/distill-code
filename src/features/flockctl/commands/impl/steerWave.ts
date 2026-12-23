@@ -54,7 +54,7 @@ Result:
   {"wave_id": "...", "deliveries": [{"session_id": "...",
       "send_status": "dispatched"|"steered"|"queued"|"deduplicated"|"delivery_unconfirmed"|"not_delivered",
       "delivered_after_turn": true?,
-      "provider_wait": {"reason": "allowance_spent"|"rate_limited", "until": "..."|null}?}]}
+      "provider_wait": {"reason": "allowance_spent"|"rate_limited"|"service_down", "until": "..."|null}?}]}
   "delivered_after_turn" marks a message queued behind a turn in progress:
   the executor has not read it, and will only when that turn ends.
   "provider_wait" appears when the message waits for the executor's provider.

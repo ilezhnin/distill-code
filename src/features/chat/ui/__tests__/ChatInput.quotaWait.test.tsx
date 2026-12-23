@@ -163,3 +163,17 @@ it("says a rate-limited message stays queued and when it is sent again", () => {
   );
   expect(line).toHaveTextContent(formatDate(retryAt, { timeStyle: "medium" }));
 });
+
+it("names the provider, not the account, for an outage and says when the message is sent again", () => {
+  const retryAt = Date.now() + 15_000;
+  parkOnQuota({ retryAt, resetAt: null, reason: "outage" });
+
+  renderQueuedComposer();
+
+  expect(screen.getByText("queued msg")).toBeInTheDocument();
+  const line = waitLine();
+  expect(line).toHaveTextContent(
+    /^The Claude Code service is down or overloaded\. The message stays queued and is sent again at .+\.$/,
+  );
+  expect(line).toHaveTextContent(formatDate(retryAt, { timeStyle: "medium" }));
+});

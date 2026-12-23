@@ -78,9 +78,9 @@ expectations all have to agree on the same words.
 - The app MUST NOT substitute a model for the one a step named without saying
   so where that step is shown.
 - The app MUST NOT retry a failed step without the operator asking for it.
-- A step whose prompt the provider refused as rate-limited before its agent did
-  anything is not a failed step: it MUST be shown as waiting for the provider,
-  not as failed.
+- A step whose prompt the provider refused as rate-limited, or could not take
+  because its own service was failing, before its agent did anything is not a
+  failed step: it MUST be shown as waiting for the provider, not as failed.
 - A step whose turn its account's allowance cut off is not a failed step:
   it MUST go on in the same session once an account can run it, MUST be
   shown as waiting while none can, and its conductor MUST be told that it

@@ -102,6 +102,18 @@ describe("deliverEnvelope", () => {
     expect(queueFor(SESSION)).toHaveLength(1);
   });
 
+  it("queues the digest when the provider is down before it goes out", async () => {
+    sendPromptToExistingSessionInBackground.mockRejectedValue({
+      message: "The provider's service did not answer",
+      data: { kind: "provider_outage_wait", promptNotAccepted: true },
+    });
+    const result = await deliverEnvelope(SESSION, "the digest");
+    expect(result).toEqual({ status: "queued" });
+    expect(queueFor(SESSION).map((record) => record.payload.text)).toEqual([
+      "the digest",
+    ]);
+  });
+
   it("reports a hard failure and queues nothing", async () => {
     sendPromptToExistingSessionInBackground.mockRejectedValue(
       new SessionDispatchMissingError(SESSION),

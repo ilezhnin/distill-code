@@ -95,7 +95,7 @@ import { DEFAULT_HARNESS_ID } from "@/features/providers/curatedProviders";
 import {
   accountQuotaWaitData,
   deferForAccountQuota,
-  PROVIDER_RATE_LIMIT_WAIT,
+  providerWaitReason,
 } from "@/features/chat/lib/accountQuotaWait";
 
 /** Persona recorded on the user message and forwarded to the ACP send. */
@@ -245,6 +245,23 @@ export function resolveAssistantCancellation(
   if (!race) return;
   race.cancellationResult = cancelled;
   finalizeAssistantCancellationRace(promptOwner);
+}
+
+/**
+ * Take a withdrawn prompt back out of the chat's message count. Only its own
+ * message goes: the session list may have corrected an outdated count while
+ * the prompt was out, and that correction stays.
+ */
+function uncountWithdrawnPrompt(
+  sessionId: string,
+  countBeforePrompt: number | undefined,
+): void {
+  const store = useChatSessionStore.getState();
+  const count = store.getSession(sessionId)?.messageCount;
+  if (countBeforePrompt === undefined || count === undefined) return;
+  if (count > countBeforePrompt) {
+    store.patchSession(sessionId, { messageCount: count - 1 });
+  }
 }
 
 /**
@@ -680,7 +697,7 @@ export async function dispatchPrompt(
       isCurrent()
     ) {
       if (quotaDeferred) rollbackGoalTurn(sessionId, userMessageId, automated);
-      if (!(quotaDeferred && quotaWait.kind === PROVIDER_RATE_LIMIT_WAIT)) {
+      if (!(quotaDeferred && providerWaitReason(quotaWait) !== "quota")) {
         const detail = formatAcpErrorMessage(err);
         useChatGoalStore
           .getState()
@@ -705,6 +722,7 @@ export async function dispatchPrompt(
       if (userMessageCommitted) {
         // Only the host's explicit zero-activity rollback proof permits this.
         useChatStore.getState().removeMessage(sessionId, userMessageId);
+        uncountWithdrawnPrompt(sessionId, messageCountBeforePrompt);
       }
       clearBufferedStreamingUpdatesForSession(sessionId, {
         owner: promptOwner,
@@ -732,11 +750,7 @@ export async function dispatchPrompt(
       // message, and must not read that as a conversation gone missing.
       const liveStore = useChatStore.getState();
       liveStore.removeMessage(sessionId, userMessageId);
-      if (messageCountBeforePrompt !== undefined) {
-        useChatSessionStore
-          .getState()
-          .patchSession(sessionId, { messageCount: messageCountBeforePrompt });
-      }
+      uncountWithdrawnPrompt(sessionId, messageCountBeforePrompt);
       opts.onPromptWithdrawn?.(err);
       if (isCurrent()) {
         clearBufferedStreamingUpdatesForSession(sessionId, {

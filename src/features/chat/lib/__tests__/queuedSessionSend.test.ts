@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
+import {
+  clearAccountQuotaWait,
+  isAccountQuotaWaiting,
+} from "@/features/chat/lib/accountQuotaWait";
 import { PreCommitSendRejectedError } from "@/features/chat/lib/preCommitSendRejection";
 import {
   acquireExistingSessionForBackgroundSend,
@@ -357,6 +361,23 @@ describe("sendQueuedPromptToExistingSessionInBackground", () => {
     expect(error).toBeInstanceOf(PreCommitSendRejectedError);
     expect(mocks.loadSessionMessages).not.toHaveBeenCalled();
     expect(beforeUserMessageCommitted).not.toHaveBeenCalled();
+  });
+
+  it("makes the queue wait when the provider is down before the prompt is sent", async () => {
+    seedSession();
+    const outage = Object.assign(new Error("The service did not answer"), {
+      data: { kind: "provider_outage_wait", promptNotAccepted: true },
+    });
+    mocks.acpPrepareSession.mockRejectedValueOnce(outage);
+
+    await expect(
+      sendQueuedPromptToExistingSessionInBackground(SESSION_ID, queuedRecord()),
+    ).rejects.toBe(outage);
+
+    expect(mocks.sendPromptInBackground).not.toHaveBeenCalled();
+    // Without the wait the queue would ask the same provider again at once.
+    expect(isAccountQuotaWaiting(SESSION_ID)).toBe(true);
+    clearAccountQuotaWait(SESSION_ID);
   });
 
   const PROJECT = {

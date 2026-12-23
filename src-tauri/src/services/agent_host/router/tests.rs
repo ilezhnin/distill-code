@@ -1366,10 +1366,92 @@ fn a_rate_limited_refusal_before_the_turn_waits_in_the_queue() {
     let mut kept = refused.clone();
     kept["data"]["promptNotAccepted"] = json!(false);
     assert!(Inner::rate_limit_wait(&kept).is_none());
+    // Dispatched under no known account, it has no proof to run again with.
+    let mut unproven = refused.clone();
+    unproven["data"]["accountId"] = Value::Null;
+    assert!(Inner::rate_limit_wait(&unproven).is_none());
     // Any other refusal fails as before.
     let mut other = refused;
     other["message"] = json!("Internal error: overloaded");
     assert!(Inner::rate_limit_wait(&other).is_none());
+}
+
+#[test]
+fn a_provider_outage_before_the_turn_waits_in_the_queue() {
+    use crate::services::agent_host::antigravity;
+    let withdrawn = |mut error: Value| {
+        error["data"]["accountId"] = json!("account-a");
+        error["data"]["dispatchStarted"] = json!(false);
+        error["data"]["promptNotAccepted"] = json!(true);
+        error
+    };
+    let overloaded = withdrawn(json!({"code":-32603,"message":"Internal error: Overloaded",
+        "data":{"errorKind":"overloaded"}}));
+    let wait = Inner::outage_wait(&overloaded).expect("a wait");
+    assert_eq!(wait["code"], -32012);
+    assert_eq!(wait["data"]["kind"], "provider_outage_wait");
+    assert_eq!(wait["data"]["accountId"], "account-a");
+    assert_eq!(wait["data"]["promptNotAccepted"], true);
+    assert_eq!(wait["data"]["dispatchStarted"], false);
+    assert_eq!(wait["data"]["refused"], "Overloaded");
+    // Google's model service, met by the turn and by the attach before it.
+    let turn = withdrawn(antigravity::turn_error(
+        "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found",
+    ));
+    for error in [turn, antigravity::no_models_error()] {
+        let wait = Inner::outage_wait(&error).expect("a wait");
+        assert!(wait["data"]["refused"]
+            .as_str()
+            .unwrap()
+            .starts_with("Google's model service did not answer"));
+    }
+    for (field, value) in [
+        ("dispatchStarted", json!(true)),
+        ("promptNotAccepted", json!(false)),
+        ("accountId", Value::Null),
+    ] {
+        let mut error = overloaded.clone();
+        error["data"][field] = value;
+        assert!(Inner::outage_wait(&error).is_none(), "{field}");
+    }
+    // A refusal of the request itself would be refused again.
+    let invalid = withdrawn(
+        json!({"code":-32603,"message":"Internal error: prompt is too long",
+        "data":{"errorKind":"invalid_request"}}),
+    );
+    assert!(Inner::outage_wait(&invalid).is_none());
+}
+
+#[test]
+fn an_overload_the_bridge_reports_as_a_failed_turn_waits_in_the_queue() {
+    // The Claude and Codex bridges put an overload, a refused model and a
+    // sandbox failure into one category: only the title tells them apart.
+    let refused = |title: &str| {
+        let mut failure = air_failure("service", json!(["retry"]));
+        failure["jetbrains"]["air"]["sessionFailure"]["title"] = json!(title);
+        let mut error =
+            Inner::prompt_response(Ok(json!({"stopReason":"end_turn","_meta":failure})))
+                .unwrap_err();
+        error["data"]["accountId"] = json!("account-a");
+        error["data"]["dispatchStarted"] = json!(false);
+        error["data"]["promptNotAccepted"] = json!(true);
+        Inner::outage_wait(&error)
+    };
+    for overloaded in [
+        "Claude is temporarily overloaded.",
+        "Selected model is at capacity. Please try a different model.",
+        "We're currently experiencing high demand, which may cause temporary errors.",
+        "exceeded retry limit, last status: 503 Service Unavailable",
+    ] {
+        assert!(refused(overloaded).is_some(), "{overloaded}");
+    }
+    for other in [
+        "Provider condition",
+        "The requested model does not exist.",
+        "The sandbox could not start.",
+    ] {
+        assert!(refused(other).is_none(), "{other}");
+    }
 }
 
 #[test]
@@ -3696,6 +3778,38 @@ mod antigravity_failures {
         let (answer, asked, closed) = ask("copilot-acp", vec![Ok(opened(false))]).await;
         assert!(answer.is_ok());
         assert_eq!((asked, closed), (1, 0));
+    }
+
+    /// A chat created during the outage opens on what was asked for; the
+    /// bridge acknowledged nothing yet, and its first prompt opens a session.
+    #[test]
+    fn a_chat_created_without_models_keeps_its_choice_for_the_first_prompt() {
+        let params = json!({"cwd":"C:/work","_meta":{"provider":"antigravity-acp",
+            "projectId":"project","personaId":"reader","model":"gemini-4-neon",
+            "reasoningEffort":"high"}});
+        let snapshot = Inner::snapshot_from(&Value::Null);
+        let record = Inner::new_record(
+            &params,
+            "chat".into(),
+            "antigravity-acp".into(),
+            Some("account".into()),
+            "C:/work".into(),
+            Inner::wanted_from_meta(&params),
+            None,
+            &snapshot,
+        );
+        assert_eq!(record.model_id.as_deref(), Some("gemini-4-neon"));
+        assert_eq!(record.reasoning_effort.as_deref(), Some("high"));
+        assert_eq!(record.fast_mode, None);
+        assert_eq!(record.persona_id.as_deref(), Some("reader"));
+        assert_eq!(Inner::resumable_bridge_session(&record), None);
+        // The session that opens later replaces the empty snapshot.
+        assert!(Inner::replaces_snapshot(&opened(true), &snapshot));
+        let response = Inner::created_response(&record, &snapshot);
+        assert_eq!(response["sessionId"], "chat");
+        assert_eq!(response["_meta"]["accountId"], "account");
+        assert_eq!(response["_meta"]["modelId"], "gemini-4-neon");
+        assert!(!Inner::has_model_option(&response));
     }
 
     /// A caller that resumes a chat starts a fresh session on any other error,

@@ -61,8 +61,8 @@ rate limit (HTTP 429). A session whose first message the provider refused
 that way has not failed: the message waits first in its queue, your chat
 shows the agent waiting for the provider and when it tries next, and the
 app sends the message again on its own, a little later after each refusal.
-Do not start that agent again yourself; a second one would do the work
-twice.
+The same goes for a provider whose service is down or overloaded. Do not
+start that agent again yourself; a second one would do the work twice.
 
 A spent allowance is different: it lasts until the account resets, often
 hours. `flockctl info models` and `flockctl info harnesses` give each
@@ -73,10 +73,10 @@ harness and model again and refuses a spent one with
 `provider_limit_reached`, naming the reset time; no session is created, so
 pick another harness or model. A message sent to an existing session whose
 provider waits is answered `queued` with a `provider_wait` (`reason`
-`allowance_spent` or `rate_limited`, and `until`): it does not run before
-then. `flockctl session get` reports the same `provider_wait` and its
-`queued_messages`, so an idle session with messages waiting is not read as
-finished.
+`allowance_spent`, `rate_limited` or `service_down`, and `until`): it does not
+run before then. `flockctl session get` reports the same `provider_wait` and
+its `queued_messages`, so an idle session with messages waiting is not read
+as finished.
 
 To stop one of those sessions, run `flockctl session stop --session-id <id>
 --session-token <your token>` with `--from` and `--reason` saying who and
@@ -120,8 +120,9 @@ are separate choices, and each model offers its own set of them.
   whose executor is at work carries an `activity`: when it last sent
   anything (`last_event_at`, `quiet_seconds`), the tool calls it waits on
   (`tools_running`), the tokens used, and a `provider_wait` when its
-  message waits for an allowance or a rate limit. Quiet for minutes with
-  no tool running and no provider wait is a step that may be stuck.
+  message waits for an allowance, a rate limit or a service that is down.
+  Quiet for minutes with no tool running and no provider wait is a step that
+  may be stuck.
 - `flockctl wave validate --plan '<json>'` checks a plan the way the app
   would on receiving it, and runs nothing: it answers with the refusal the
   plan would get or with the executors it would start.

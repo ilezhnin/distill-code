@@ -426,6 +426,88 @@ describe("sendPromptToExistingSessionInBackground", () => {
     clearAccountQuotaWait(SESSION_ID);
   });
 
+  it.each([
+    ["after the caller was told it went out", true],
+    ["while the caller waits for the turn", false],
+  ])("keeps a message nobody queued for the resend when the provider is down %s", async (_when, returnOnDispatch) => {
+    const outage = {
+      data: { kind: "provider_outage_wait", promptNotAccepted: true },
+    };
+    let failTurn!: (error: unknown) => void;
+    let signalDispatched!: () => void;
+    mocks.acpSendMessage.mockImplementation(
+      (...args: unknown[]) =>
+        new Promise<void>((_resolve, reject) => {
+          failTurn = reject;
+          signalDispatched = () =>
+            (args[2] as { onPromptDispatched?(): void }).onPromptDispatched?.();
+        }),
+    );
+    const send = sendPromptToExistingSessionInBackground(
+      SESSION_ID,
+      "report from a child chat",
+      undefined,
+      { returnOnDispatch },
+    ).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(signalDispatched).toBeTypeOf("function"));
+    signalDispatched();
+    if (returnOnDispatch) await send;
+    failTurn(outage);
+    await vi.waitFor(() =>
+      expect(
+        useChatStore.getState().queuedMessageBySession[SESSION_ID],
+      ).toHaveLength(1),
+    );
+    expect(await send).toBe(returnOnDispatch ? undefined : outage);
+    const [held] = useChatStore.getState().queuedMessageBySession[SESSION_ID];
+    // Ready to go again by itself, not parked for the operator.
+    expect(held).toMatchObject({
+      kind: "transport-ready",
+      payload: {
+        text: "report from a child chat",
+        sendOptions: {
+          userMessageMetadata: { origin: "distillctl_cross_session" },
+        },
+      },
+    });
+    clearAccountQuotaWait(SESSION_ID);
+  });
+
+  it("keeps a message nobody queued when the provider refuses it before the dispatch", async () => {
+    const outage = {
+      data: { kind: "provider_outage_wait", promptNotAccepted: true },
+    };
+    mocks.acpSendMessage.mockRejectedValue(outage);
+    await expect(
+      sendPromptToExistingSessionInBackground(SESSION_ID, "plan again"),
+    ).rejects.toBe(outage);
+    expect(
+      useChatStore.getState().queuedMessageBySession[SESSION_ID],
+    ).toMatchObject([
+      { kind: "transport-ready", payload: { text: "plan again" } },
+    ]);
+    clearAccountQuotaWait(SESSION_ID);
+  });
+
+  it("leaves a refusal before the dispatch to a caller that waits for it", async () => {
+    const outage = {
+      data: { kind: "provider_outage_wait", promptNotAccepted: true },
+    };
+    mocks.acpSendMessage.mockRejectedValue(outage);
+    await expect(
+      sendPromptToExistingSessionInBackground(
+        SESSION_ID,
+        "the digest",
+        undefined,
+        { returnOnDispatch: true },
+      ),
+    ).rejects.toBe(outage);
+    expect(
+      useChatStore.getState().queuedMessageBySession[SESSION_ID] ?? [],
+    ).toEqual([]);
+    clearAccountQuotaWait(SESSION_ID);
+  });
+
   it("parks a message nobody queued when the host withdraws it after dispatch", async () => {
     let failTurn!: (error: unknown) => void;
     let signalDispatched!: () => void;

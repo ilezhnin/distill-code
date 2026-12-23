@@ -2,15 +2,17 @@ import { create } from "zustand";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { logRendererEvent } from "@/shared/api/rendererLog";
+import { sameModelIdentity } from "@/shared/lib/foldedModelId";
 
 /**
  * Why a chat's queue waits for its provider: its account's quota is spent
- * (`quota`), or the provider refused the request as rate-limited before the
+ * (`quota`), the provider refused the request as rate-limited before the
  * turn began (`rate_limit`, the HTTP 429 a burst of agents on one account
- * meets). Both hold the refused message first in the queue and send it again
- * once the wait is over (LAWS/CHAT.md).
+ * meets), or its service failed on its own side before then (`outage`:
+ * overloaded, an HTTP 5xx, no model list). All hold the refused message first
+ * in the queue and send it again once the wait is over (LAWS/CHAT.md).
  */
-export type ProviderWaitReason = "quota" | "rate_limit";
+export type ProviderWaitReason = "quota" | "rate_limit" | "outage";
 
 export interface AccountQuotaWait {
   retryAt: number;
@@ -25,22 +27,28 @@ export interface AccountQuotaWait {
 }
 
 /** The host's wait kinds (`agent_host/router/prompts.rs`). */
-const ACCOUNT_QUOTA_WAIT = "account_quota_wait";
-export const PROVIDER_RATE_LIMIT_WAIT = "provider_rate_limit_wait";
+const WAIT_REASONS = {
+  account_quota_wait: "quota",
+  provider_rate_limit_wait: "rate_limit",
+  provider_outage_wait: "outage",
+} as const satisfies Record<string, ProviderWaitReason>;
 
 interface QuotaWaitData {
-  kind: typeof ACCOUNT_QUOTA_WAIT | typeof PROVIDER_RATE_LIMIT_WAIT;
+  kind: keyof typeof WAIT_REASONS;
   promptNotAccepted?: boolean;
   accountId?: string | null;
   nextReset?: number | null;
   resetTokensAvailable?: boolean;
-  /** The provider's own words for a rate-limit refusal. */
+  /** The provider's own words for a rate-limit refusal or an outage. */
   refused?: string;
 }
 
-/** The first wait after a rate-limit refusal; each refusal in a row doubles it. */
+/**
+ * The first wait after a rate-limit refusal or an outage; each refusal in a
+ * row doubles it.
+ */
 export const RATE_LIMIT_FIRST_WAIT_MS = 15_000;
-/** The longest a rate-limited message waits between two attempts. */
+/** The longest such a message waits between two attempts. */
 export const RATE_LIMIT_MAX_WAIT_MS = 5 * 60_000;
 /**
  * How far apart the waiting chats of one account are sent again. A burst of
@@ -61,7 +69,8 @@ let monitorStarted = false;
 
 /**
  * The host's word that a prompt waits for its provider — a spent quota, or a
- * rate-limit refusal before the turn began — or null for any other error.
+ * rate-limit refusal or an outage before the turn began — or null for any
+ * other error.
  */
 export function accountQuotaWaitData(error: unknown): QuotaWaitData | null {
   if (!error || typeof error !== "object" || !("data" in error)) return null;
@@ -70,10 +79,17 @@ export function accountQuotaWaitData(error: unknown): QuotaWaitData | null {
     !data ||
     typeof data !== "object" ||
     !("kind" in data) ||
-    (data.kind !== ACCOUNT_QUOTA_WAIT && data.kind !== PROVIDER_RATE_LIMIT_WAIT)
+    typeof data.kind !== "string" ||
+    !Object.hasOwn(WAIT_REASONS, data.kind)
   )
     return null;
   return data as QuotaWaitData;
+}
+
+export function providerWaitReason(
+  data: Pick<QuotaWaitData, "kind">,
+): ProviderWaitReason {
+  return WAIT_REASONS[data.kind];
 }
 
 export function isAccountQuotaWaiting(sessionId: string): boolean {
@@ -92,8 +108,8 @@ export function clearAccountQuotaWait(sessionId: string): void {
 }
 
 /**
- * When a rate-limited message of `sessionId` is sent again: 15 s after the
- * first refusal, doubling with each refusal in a row up to five minutes, and
+ * When a message of `sessionId` refused by a rate limit or an outage is sent
+ * again: 15 s after the first refusal, doubling with each refusal in a row up to five minutes, and
  * never within 5 s of another waiting chat of the same account, so a burst
  * the provider refused together goes back one at a time.
  */
@@ -130,14 +146,24 @@ function startMonitor(): void {
   if (monitorStarted) return;
   monitorStarted = true;
   useChatSessionStore.subscribe((state, previous) => {
-    for (const sessionId of Object.keys(
+    for (const [sessionId, wait] of Object.entries(
       useAccountQuotaWaitStore.getState().waits,
     )) {
       const session = state.getSession(sessionId);
       const oldSession = previous.sessions.find(
         (entry) => entry.id === sessionId,
       );
-      if (!session || session.accountId !== oldSession?.accountId)
+      const target = session?.executionTarget;
+      const oldTarget = oldSession?.executionTarget;
+      if (
+        !session ||
+        session.accountId !== oldSession?.accountId ||
+        // Another provider or model need not wait out this one's outage.
+        (wait.reason === "outage" &&
+          target !== oldTarget &&
+          (target?.harnessId !== oldTarget?.harnessId ||
+            !sameModelIdentity(target?.modelId, oldTarget?.modelId)))
+      )
         clearAccountQuotaWait(sessionId);
     }
   });
@@ -149,10 +175,10 @@ function startMonitor(): void {
         for (const [sessionId, wait] of Object.entries(
           useAccountQuotaWaitStore.getState().waits,
         )) {
-          // A rate limit is no state of the account: a fresh status saying
-          // "ready" said the same before the refusal. Only the wait itself,
-          // or the chat moving to another account, ends it.
-          if (wait.reason === "rate_limit") continue;
+          // A rate limit or an outage is no state of the account: a fresh
+          // status saying "ready" said the same before the refusal. Only the
+          // wait itself, or the chat moving elsewhere, ends it.
+          if (wait.reason !== "quota") continue;
           const providerId = wait.providerId;
           if (!providerId) continue;
           const routingChanged =
@@ -202,8 +228,9 @@ export function deferForAccountQuota(
   const session = useChatSessionStore.getState().getSession(sessionId);
   const providerId = session?.executionTarget?.harnessId;
   const accountId = data.accountId ?? undefined;
+  const reason = providerWaitReason(data);
   let wait: AccountQuotaWait;
-  if (data.kind === PROVIDER_RATE_LIMIT_WAIT) {
+  if (reason !== "quota") {
     const { retryAt, attempt } = rateLimitRetryAt(
       sessionId,
       `${providerId ?? ""}\u0000${accountId ?? session?.accountId ?? ""}`,
@@ -213,8 +240,10 @@ export function deferForAccountQuota(
       retryAt,
       startedAt: now,
       message:
-        "The provider refused the request as rate-limited. Your message remains queued.",
-      reason: "rate_limit",
+        reason === "outage"
+          ? "The provider's service is down or overloaded. Your message remains queued."
+          : "The provider refused the request as rate-limited. Your message remains queued.",
+      reason,
       accountId,
       providerId,
       resetAt: null,
@@ -222,7 +251,7 @@ export function deferForAccountQuota(
     };
     void logRendererEvent(
       "info",
-      `[queue] the provider refused the prompt of session ${sessionId} as rate-limited before the turn began (${data.refused ?? "no words given"}); refusal ${attempt} in a row, sending it again at ${new Date(retryAt).toISOString()}`,
+      `[queue] the provider ${reason === "outage" ? "had an outage and did not take" : "refused as rate-limited"} the prompt of session ${sessionId} before the turn began (${data.refused ?? "no words given"}); refusal ${attempt} in a row, sending it again at ${new Date(retryAt).toISOString()}`,
     );
   } else {
     const reset =

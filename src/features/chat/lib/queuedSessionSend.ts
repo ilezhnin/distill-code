@@ -16,6 +16,7 @@ import {
 } from "@/features/projects/lib/chatProjectContext";
 
 import { loadWorkspaceInstructionFiles } from "@/features/chat/api/workspaceContext";
+import { deferForAccountQuota } from "@/features/chat/lib/accountQuotaWait";
 import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
 import { composeBuilderSendOptions } from "@/features/chat/hooks/useBuilderSendInterceptor";
 import { getAgentBuilderQueuePreparedTargetPath } from "@/features/chat/lib/agentBuilderQueueReadiness";
@@ -303,6 +304,11 @@ export async function prepareExistingSessionForBackgroundSend(
     target: executionTarget,
     workingDir,
     dispatchToken: options.dispatchToken,
+  }).catch((error) => {
+    // The send core parks what fails once the prompt is on its way. A provider
+    // that is down already here would otherwise be asked again at once.
+    deferForAccountQuota(sessionId, error);
+    throw error;
   });
   throwIfPreparationFailed(result);
   if (!result.applied) {

@@ -100,7 +100,10 @@ describe("formatProviderWait", () => {
     ).toBe("conductor.chip.rateLimitWait|at:42");
   });
 
-  it("says the same of a spent quota in its own words", () => {
+  it("says the same of an outage and of a spent quota in their own words", () => {
+    expect(
+      formatProviderWait({ reason: "outage", retryAt: 9 }, tWith, time),
+    ).toBe("conductor.chip.outageWait|at:9");
     expect(
       formatProviderWait({ reason: "quota", retryAt: 7 }, tWith, time),
     ).toBe("conductor.chip.quotaWait|at:7");

@@ -10,6 +10,8 @@ import {
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import {
   accountQuotaWaitData,
+  providerWaitReason,
+  type ProviderWaitReason,
   useAccountQuotaWaitStore,
 } from "@/features/chat/lib/accountQuotaWait";
 import {
@@ -189,26 +191,29 @@ export async function refuseChatWithLiveTerminals(
 /**
  * Why a session's queue is held for its provider, or null when it is not:
  * "allowance_spent" until its account's allowance resets at `until` (null
- * when the provider gave no time), or "rate_limited" until the app sends the
- * message again at `until`. A message in that queue does not run before then.
+ * when the provider gave no time), or "rate_limited" or "service_down" until
+ * the app sends the message again at `until`. A message in that queue does not
+ * run before then.
  */
 export interface ProviderWait {
-  reason: "allowance_spent" | "rate_limited";
+  reason: (typeof WAIT_REASON_WIRE)[ProviderWaitReason];
   until: string | null;
 }
+
+/** The commands' words for each reason a queue waits for its provider. */
+export const WAIT_REASON_WIRE = {
+  quota: "allowance_spent",
+  rate_limit: "rate_limited",
+  outage: "service_down",
+} as const satisfies Record<ProviderWaitReason, string>;
 
 export function sessionProviderWait(sessionId: string): ProviderWait | null {
   const wait = useAccountQuotaWaitStore.getState().waits[sessionId];
   if (!wait) return null;
-  if (wait.reason === "rate_limit") {
-    return {
-      reason: "rate_limited",
-      until: new Date(wait.retryAt).toISOString(),
-    };
-  }
+  const until = wait.reason === "quota" ? wait.resetAt : wait.retryAt;
   return {
-    reason: "allowance_spent",
-    until: wait.resetAt ? new Date(wait.resetAt).toISOString() : null,
+    reason: WAIT_REASON_WIRE[wait.reason],
+    until: until ? new Date(until).toISOString() : null,
   };
 }
 
@@ -224,10 +229,11 @@ export function providerWaitAfter(
   if (recorded) return recorded;
   const data = accountQuotaWaitData(error);
   if (!data) return null;
-  if (data.kind === "provider_rate_limit_wait") {
-    return { reason: "rate_limited", until: null };
-  }
-  return { reason: "allowance_spent", until: resetTimeIso(data.nextReset) };
+  const reason = providerWaitReason(data);
+  return {
+    reason: WAIT_REASON_WIRE[reason],
+    until: reason === "quota" ? resetTimeIso(data.nextReset) : null,
+  };
 }
 
 export function sessionMetadata(

@@ -54,7 +54,7 @@ interface SessionMetadataResult {
   message_count: number;
   queued_messages: number;
   provider_wait: {
-    reason: "allowance_spent" | "rate_limited";
+    reason: "allowance_spent" | "rate_limited" | "service_down";
     until: string | null;
   } | null;
 }
@@ -84,7 +84,7 @@ Result:
    "created_at": "...", "updated_at": "...", "archived": false,
    "is_running": false, "is_open_in_window": false,
    "chat_state": "idle", "message_count": 12, "queued_messages": 0,
-   "provider_wait": {"reason": "allowance_spent"|"rate_limited",
+   "provider_wait": {"reason": "allowance_spent"|"rate_limited"|"service_down",
                      "until": "..."|null}|null,
    "messages": [{"role": "user"|"assistant"|null, "text": "..."}, ...]}
   "effort" and "fast_mode" are the reasoning effort and fast mode the
@@ -94,7 +94,8 @@ Result:
   chars. "queued_messages" counts the messages waiting in its queue.
   "provider_wait" says its queue is held for its provider: "allowance_spent"
   until its account's allowance resets at "until" (null when the provider
-  gives no time), or "rate_limited" until the app sends again at "until".
+  gives no time), or "rate_limited" or "service_down" (the provider's own
+  service fails) until the app sends again at "until".
   An idle session with a provider_wait has not run its queued messages.`,
   schema: getSessionSchema,
   execute: async (args): Promise<GetSessionResult> => {

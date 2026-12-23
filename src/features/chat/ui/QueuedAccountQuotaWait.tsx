@@ -81,21 +81,24 @@ export function QueuedAccountQuotaWait({
     duration === null || duration === "now"
       ? t("queue.quotaWaitCountdownNow")
       : t("queue.quotaWaitCountdown", { duration });
-  // A rate-limit refusal is sent again within seconds to minutes, so its time
-  // carries the seconds and needs no countdown. A wait with a reset time holds
+  // After a rate-limit refusal or an outage the message is sent again within
+  // seconds to minutes, so its time carries the seconds and needs no countdown. A wait with a reset time holds
   // until the provider's window turns over; one without is a blind re-check a
   // minute later, before the status refresh has said when the window resets.
   const text =
-    wait?.reason === "rate_limit"
-      ? t("queue.rateLimitWait", {
-          subject,
-          time: formatDate(
-            until,
-            sameDay
-              ? { timeStyle: "medium" }
-              : { dateStyle: "short", timeStyle: "medium" },
-          ),
-        })
+    wait && wait.reason !== "quota"
+      ? t(
+          wait.reason === "outage" ? "queue.outageWait" : "queue.rateLimitWait",
+          {
+            subject: wait.reason === "outage" ? providerLabel : subject,
+            time: formatDate(
+              until,
+              sameDay
+                ? { timeStyle: "medium" }
+                : { dateStyle: "short", timeStyle: "medium" },
+            ),
+          },
+        )
       : t(
           wait?.resetAt != null
             ? "queue.quotaWaitReset"

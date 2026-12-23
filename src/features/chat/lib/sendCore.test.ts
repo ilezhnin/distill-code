@@ -197,6 +197,65 @@ describe("dispatchPrompt withdrawn prompt", () => {
     );
   });
 
+  it("undoes the count of a prompt that waits for its provider", async () => {
+    const outage = {
+      data: { kind: "provider_outage_wait", promptNotAccepted: true },
+    };
+    mocks.acpSendMessage.mockImplementation(
+      (
+        _id: string,
+        _prompt: string,
+        options: { onPromptDispatching(): void },
+      ) => {
+        options.onPromptDispatching();
+        useChatSessionStore
+          .getState()
+          .patchSession("withdrawn-session", { messageCount: 3 });
+        return Promise.reject(outage);
+      },
+    );
+    await expect(dispatchPrompt("withdrawn-session", "hello", {})).rejects.toBe(
+      outage,
+    );
+    expect(
+      useChatSessionStore.getState().getSession("withdrawn-session")
+        ?.messageCount,
+    ).toBe(2);
+    clearAccountQuotaWait("withdrawn-session");
+  });
+
+  it.each([
+    ["waits for its provider", "provider_outage_wait", undefined],
+    ["goes back to its caller", undefined, () => {}],
+  ])("keeps a count the session list corrected while a prompt that %s was out", async (_case, kind, onPromptWithdrawn) => {
+    const error = { data: { kind, promptNotAccepted: true } };
+    // This window had not counted the two messages of the first turn yet.
+    useChatSessionStore
+      .getState()
+      .patchSession("withdrawn-session", { messageCount: 0 });
+    mocks.acpSendMessage.mockImplementation(
+      (
+        _id: string,
+        _prompt: string,
+        options: { onPromptDispatching(): void },
+      ) => {
+        options.onPromptDispatching();
+        useChatSessionStore
+          .getState()
+          .patchSession("withdrawn-session", { messageCount: 3 });
+        return Promise.reject(error);
+      },
+    );
+    await expect(
+      dispatchPrompt("withdrawn-session", "hello", { onPromptWithdrawn }),
+    ).rejects.toBe(error);
+    expect(
+      useChatSessionStore.getState().getSession("withdrawn-session")
+        ?.messageCount,
+    ).toBe(2);
+    clearAccountQuotaWait("withdrawn-session");
+  });
+
   it("hands the prompt back before the session is idle and undoes the count", async () => {
     const seen: string[] = [];
     const onPromptWithdrawn = vi.fn(() => {
