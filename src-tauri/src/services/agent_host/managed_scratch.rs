@@ -29,8 +29,10 @@ pub(super) struct Prompt {
     generation: String,
     folder_id: String,
     work_id: String,
-    // Refuses DELETE access even if the runtime is forgotten mid-turn.
+    // Refuse DELETE access even if the runtime is forgotten mid-turn: the
+    // agent can empty its directory, but not take it from the chat.
     _lease: std::fs::File,
+    _work: std::fs::File,
 }
 
 impl Prompt {
@@ -247,8 +249,17 @@ impl Service {
         }
         tx.commit().await?;
         let root = self.root.clone();
-        let prompt =
-            tokio::task::spawn_blocking(move || files::provision(&root, &row, true)).await??;
+        let (row, provisioned) = tokio::task::spawn_blocking(move || {
+            let provisioned = files::provision(&root, &row, true);
+            (row, provisioned)
+        })
+        .await?;
+        let prompt = match provisioned {
+            Err(error) if row.state == "ready" && error.kind() == std::io::ErrorKind::NotFound => {
+                self.lay_out_again(row).await?
+            }
+            provisioned => provisioned?,
+        };
         let updated = sqlx::query(
             "UPDATE managed_scratch SET state='ready',folder_id=?,work_id=?,touched_at=unixepoch()
             WHERE generation=? AND state IN ('reserved','ready') AND deleted_at IS NULL",
@@ -262,6 +273,32 @@ impl Service {
             return Err("Scratch owner changed during registration".into());
         }
         Ok(Some(prompt))
+    }
+
+    /// The directory of `lost`, a ready allocation, was deleted: by the chat's
+    /// own agent clearing up after itself, or by a disk cleanup. It held
+    /// disposable files only, so the same generation gets an empty one at the
+    /// same path instead of refusing every prompt of the chat from here on.
+    async fn lay_out_again(&self, lost: Allocation) -> Result<Prompt> {
+        log::warn!(
+            "[scratch] the directory of session {} was deleted; laying it out again",
+            lost.session_id
+        );
+        let generation = lost.generation.clone();
+        let root = self.root.clone();
+        tokio::task::spawn_blocking(move || files::clear_lost(&root, &lost)).await??;
+        // Reserved again first: a crash from here on resumes as one.
+        let row: Allocation = sqlx::query_as(
+            "UPDATE managed_scratch SET state='reserved',folder_id=NULL,work_id=NULL,
+            touched_at=unixepoch() WHERE generation=? AND state='ready' AND deleted_at IS NULL
+            RETURNING *",
+        )
+        .bind(&generation)
+        .fetch_optional(&self.store.pool)
+        .await?
+        .ok_or("Scratch owner changed during registration")?;
+        let root = self.root.clone();
+        Ok(tokio::task::spawn_blocking(move || files::provision(&root, &row, true)).await??)
     }
 
     async fn group(&self, conductor: &str, root: &str) -> Result<Vec<Allocation>> {

@@ -115,7 +115,13 @@ impl Inner {
             )
             .await
             .map_err(|error| {
-                protocol::internal(format!("Cannot prepare session scratch: {error}"))
+                // Nothing of the prompt is recorded or sent yet, so it stays
+                // first in the chat's queue (LAWS/CHAT.md).
+                protocol::error_with_data(
+                    protocol::INTERNAL_ERROR,
+                    format!("Cannot prepare session scratch: {error}"),
+                    json!({ "dispatchStarted": false, "promptNotAccepted": true }),
+                )
             })?;
         // A chat that came here from another agent owes this one the
         // conversation so far. Built before the turn is claimed: reading the

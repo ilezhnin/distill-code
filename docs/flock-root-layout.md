@@ -93,6 +93,9 @@ after restart. The app log records files and logical bytes reclaimed.
 Ordinary chats retain scratch across restarts and archive. In Settings, open
 Archived chats and confirm **Clear temporary files** for one chat to retire its
 current directory. Restoring it later gets fresh scratch on the next prompt.
+A chat whose directory was deleted by hand, by its agent or by a disk cleanup
+gets an empty one at the same path on its next prompt. While a turn runs, the
+directory can be emptied but not deleted.
 Startup can recover previously claimed generations and, after 24 hours,
 registered deleted owners or unpublished reservations. Age alone never
 retires a resumable chat. Legacy temporary folders are outside this lifecycle.

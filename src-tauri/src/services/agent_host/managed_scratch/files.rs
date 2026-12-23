@@ -253,13 +253,55 @@ pub(super) fn provision(root: &Path, row: &Allocation, admission: bool) -> io::R
     {
         return Err(Error::other("Replaced scratch directory"));
     }
+    // Taken while `payload` still pins the checked directory. Others may
+    // write to it, and none may delete or rename it.
+    let held = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FLAGS)
+        .open(&work)?;
     Ok(Prompt {
         generation: row.generation.clone(),
         path: work,
         folder_id: folder.id,
         work_id: payload.id,
         _lease: lease.file,
+        _work: held,
     })
+}
+
+/// Removes what is left of an allocation whose `work` directory is gone: its
+/// own marker and the empty folder around it. A `work` that is there, a
+/// marker or folder that is not the registered one and any other entry are
+/// refused and stay.
+pub(super) fn clear_lost(root: &Path, row: &Allocation) -> io::Result<()> {
+    // A cleanup may have taken the directories above it as well.
+    let (_pins, path) = base(root, row, true)?;
+    let folder = match Entry::open(&path, FILE_READ_ATTRIBUTES | DELETE) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        result => result?.folder()?,
+    };
+    if row.folder_id.as_ref() != Some(&folder.id) {
+        return Err(Error::other("Scratch allocation identity changed"));
+    }
+    for file in fs::read_dir(&path)? {
+        if file?.file_name().to_str() != Some(OWNER) {
+            return Err(Error::other("Unregistered scratch sibling"));
+        }
+    }
+    match Entry::open(&path.join(OWNER), FILE_GENERIC_READ | DELETE) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        result => {
+            let mut owner = result?;
+            let id = row
+                .work_id
+                .as_deref()
+                .ok_or_else(|| Error::other("Missing work identity"))?;
+            verify(&mut owner, &marker(row, &folder.id, id))?;
+            owner.remove()?;
+        }
+    }
+    folder.remove()
 }
 
 #[derive(Default)]

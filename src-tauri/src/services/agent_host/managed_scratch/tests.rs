@@ -196,6 +196,72 @@ async fn retains_tampered_or_replaced_work_and_unregistered_neighbors() {
     dir.close().await;
 }
 
+/// 12-23: a chat's agent cleared up after itself and deleted `work`, and disk
+/// cleanups removed whole allocations. Every later prompt of such a chat was
+/// refused with "The system cannot find the file specified".
+#[tokio::test]
+async fn a_chat_whose_directory_was_deleted_gets_an_empty_one_in_its_place() {
+    let (dir, s) = fixture().await;
+    s.bind(json!({"sessionId":"worker","parentSessionId":"chat","conductorSessionId":"chat","rootRequestId":"r","waveId":"first"}))
+        .await
+        .unwrap();
+    for (id, wave) in [("chat", None), ("worker", Some("first"))] {
+        let first = s.admit(id, wave).await.unwrap().unwrap();
+        let (path, generation) = (first.path.clone(), first.generation.clone());
+        drop(first);
+        let folder = path.parent().unwrap().to_owned();
+        let scratch = dir.path().join("scratch");
+        for lost in [&path, &folder, &scratch] {
+            fs::write(path.join("temp"), "old").unwrap();
+            fs::remove_dir_all(lost).unwrap();
+            let again = s.admit(id, wave).await.unwrap().unwrap();
+            assert_eq!((&again.path, &again.generation), (&path, &generation));
+            assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+            drop(again);
+            // The new directory is registered like the first one.
+            s.admit(id, wave).await.unwrap().unwrap();
+        }
+    }
+    let request = confirm(&s.admit("chat", None).await.unwrap().unwrap().generation);
+    archive(&s).await;
+    let result = release(&s, request).await;
+    assert_eq!(result["status"], "completed", "{result}");
+    drop(s);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_directory_put_in_the_place_of_a_lost_one_is_neither_used_nor_removed() {
+    let (dir, s) = fixture().await;
+    let path = s.admit("chat", None).await.unwrap().unwrap().path.clone();
+    fs::rename(&path, dir.path().join("moved")).unwrap();
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("sentinel"), "user").unwrap();
+    assert!(s.admit("chat", None).await.is_err());
+    assert!(path.join("sentinel").exists());
+    drop(s);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_running_turn_can_empty_its_directory_but_not_delete_it() {
+    let (dir, s) = fixture().await;
+    let prompt = s.admit("chat", None).await.unwrap().unwrap();
+    let path = prompt.path.clone();
+    fs::create_dir(path.join("nested")).unwrap();
+    fs::write(path.join("nested/temp"), "old").unwrap();
+    assert!(fs::remove_dir_all(&path).is_err());
+    assert!(fs::rename(&path, dir.path().join("moved")).is_err());
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+    fs::write(path.join("next"), "new").unwrap();
+    // A message steered into the turn is admitted beside it.
+    assert_eq!(s.admit("chat", None).await.unwrap().unwrap().path, path);
+    drop(prompt);
+    fs::remove_dir_all(&path).unwrap();
+    drop(s);
+    dir.close().await;
+}
+
 #[tokio::test]
 async fn blocks_junctions_and_hard_links() {
     let (dir, s) = fixture().await;
