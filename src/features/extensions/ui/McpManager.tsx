@@ -60,6 +60,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { ConnectionCard } from "./ConnectionCard";
 import { McpEditorDialog } from "./McpEditorDialog";
 import { McpStatusBadge } from "./McpStatusBadge";
+import { TrelloConnection } from "./TrelloConnection";
 
 interface McpTarget {
   item: McpItem;
@@ -523,6 +524,7 @@ export function McpManager({ workspacePaths }: { workspacePaths: string[] }) {
               </div>
             }
           />
+          <TrelloConnection />
           <div className="flex flex-wrap items-center justify-between gap-4">
             <Tabs value={filter} onValueChange={setFilter}>
               <TabsList>
@@ -561,7 +563,7 @@ export function McpManager({ workspacePaths }: { workspacePaths: string[] }) {
                       ? "connections.noResults"
                       : filter === "issues"
                         ? "mcpManager.noIssues"
-                        : "connections.empty.title",
+                        : "mcpManager.emptyTitle",
                   )}
                 </p>
                 {filter === "installed" && !search.trim() ? (

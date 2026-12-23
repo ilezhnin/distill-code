@@ -177,6 +177,7 @@ clippy:
     just _tauri-cargo-windows clippy --all-targets --features {{ app_features }} -- -D warnings
     just _tauri-cargo-windows clippy --all-targets -p flockctl -- -D warnings
     just _tauri-cargo-windows clippy --all-targets -p flock-monitor -- -D warnings
+    just _tauri-cargo-windows clippy --all-targets -p flock-trello -- -D warnings
     just _tauri-cargo-windows clippy --all-targets -p tauri-plugin-flockctl --features server -- -D warnings
     just _tauri-cargo-windows clippy --all-targets -p tauri-plugin-app-test-driver -- -D warnings
 
@@ -190,11 +191,12 @@ tauri-check:
     just tauri-check-windows
 
 # Run the Rust tests with external sidecars disabled: the app library's own
-# unit tests, then the flockctl plugin, CLI and monitor crates. The app library
+# unit tests, Trello server, flockctl plugin, CLI and monitor. The app library
 # runs with the full app feature set, so a test behind `#[cfg(feature = ...)]`
 # (flockctl, app-test-driver) is actually executed instead of compiled away.
 [windows]
 tauri-test:
+    just _tauri-cargo-windows test -p flock-trello
     just _tauri-cargo-windows test --lib --features {{ app_features }} -- --skip {{ turn_seat_perf_test }}
     just _tauri-cargo-windows test --lib --features {{ app_features }} {{ turn_seat_perf_test }} -- --exact --test-threads=1
     just _tauri-cargo-windows test -p tauri-plugin-flockctl --features server

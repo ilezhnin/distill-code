@@ -31,7 +31,9 @@ impl Inner {
         if self.active_run_id(session_id).await.is_some() {
             return Err(running());
         }
-        let mcp_servers = self.mcp_servers(&Value::Null, Some(session_id)).await;
+        let mcp_servers = self
+            .mcp_servers(&Value::Null, Some(session_id), &record.cwd)
+            .await;
         let (bridge, bridge_session_id, snapshot) = self
             .open_bridge_session(spec, account_id.as_deref(), &record.cwd, mcp_servers, None)
             .await?;
@@ -251,7 +253,8 @@ impl Inner {
                 spec,
                 Some(&selected.id),
                 &record.cwd,
-                self.mcp_servers(&Value::Null, Some(session_id)).await,
+                self.mcp_servers(&Value::Null, Some(session_id), &record.cwd)
+                    .await,
                 open_meta.as_ref(),
             )
             .await?;

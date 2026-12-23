@@ -270,6 +270,17 @@ impl Inner {
         if let Some(room) = &scratch {
             owed.push(room.block());
         }
+        let mut trello_turn = None;
+        if !native_command && current.harness == "antigravity-acp" && task_admission.is_none() {
+            match flock_trello::command_hint(&self.roots.root, &current.cwd) {
+                Ok(Some((block, context))) => {
+                    owed.push(block);
+                    trello_turn = Some(context);
+                }
+                Ok(None) => {}
+                Err(error) => log::warn!("[agent-host] Could not describe Trello: {error}"),
+            }
+        }
         if let Some(block) = carryover.or(import_handoff) {
             owed.push(block);
         }
@@ -285,6 +296,7 @@ impl Inner {
                 ids.owned_deadline,
             )
             .await;
+        drop(trello_turn);
         if let Err(error) = &mut result {
             let dispatch_started = self
                 .sessions

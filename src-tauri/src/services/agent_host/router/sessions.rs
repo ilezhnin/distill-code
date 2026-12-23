@@ -2,14 +2,14 @@
 use super::*;
 
 impl Inner {
-    /// The tool servers a bridge session is opened with: the ones the request
-    /// names, the user's enabled servers, and, for a chat with computer use
-    /// on, Flock's own computer use server, which takes the place of any
-    /// other server of that name.
+    /// Open the bridge with the requested and enabled servers, plus Trello
+    /// when connected. A chat with computer use enabled also gets Flock's
+    /// computer use server in place of any other server with that name.
     pub(super) async fn mcp_servers(
         &self,
         requested: &Value,
         session_id: Option<&str>,
+        cwd: &str,
     ) -> Vec<Value> {
         let mut servers: Vec<Value> = requested.as_array().cloned().unwrap_or_default();
         match self.store.mcp_list().await {
@@ -21,6 +21,9 @@ impl Inner {
                 }
             }
             Err(error) => log::warn!("[agent-host] failed to read MCP servers: {error}"),
+        }
+        if let Err(error) = flock_trello::add_server(&mut servers, &self.roots.root, cwd) {
+            log::warn!("[agent-host] Could not attach Trello: {error}");
         }
         if let Some(session_id) = session_id {
             if self.computer_use_on(session_id).await {
@@ -237,7 +240,7 @@ impl Inner {
             .and_then(Value::as_str)
             .map(str::to_string)
             .ok_or_else(|| invalid_params("session/new requires cwd"))?;
-        let mcp_servers = self.mcp_servers(&params["mcpServers"], None).await;
+        let mcp_servers = self.mcp_servers(&params["mcpServers"], None, &cwd).await;
         // A model this harness runs only in a session opened on it decides how
         // the session is opened; every other one is written afterwards.
         let wanted = Self::wanted_from_meta(&params);
@@ -621,7 +624,9 @@ impl Inner {
         stored_bridge_id: String,
         mut snapshot: Value,
     ) -> Result<(Arc<Bridge>, String), Value> {
-        let mcp_servers = self.mcp_servers(&Value::Null, Some(&record.id)).await;
+        let mcp_servers = self
+            .mcp_servers(&Value::Null, Some(&record.id), &record.cwd)
+            .await;
         let mut bridge_session_id = stored_bridge_id.clone();
         let mut resumed = false;
         // A model the bridge runs only when a session is opened on it, over

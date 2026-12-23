@@ -26,4 +26,5 @@ pub mod renderer;
 pub mod runtime_config;
 pub mod system;
 pub mod terminal;
+pub mod trello;
 pub mod workspace_context;
