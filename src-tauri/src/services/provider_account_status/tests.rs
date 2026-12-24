@@ -179,6 +179,63 @@ async fn usage_cooldown_blocks_cli_refresh_until_the_deadline_even_when_forced()
 }
 
 #[tokio::test]
+async fn a_finished_claude_turn_asks_for_a_new_read_only_near_the_limit() {
+    let state = AccountStatusCache::default();
+    let target = account("a");
+    let claude = || {
+        let mut status = fresh_status("a");
+        status.provider_id = "claude-acp".into();
+        status
+    };
+    let scoped = |used: f64| {
+        let mut status = claude();
+        let mut window = status.limits[0].clone();
+        window.id = "fable-weekly".into();
+        window.model_id = Some("fable".into());
+        window.used_percent = Some(used);
+        status.limits.push(window);
+        status
+    };
+    let mut paused = claude();
+    paused.state = AccountState::Error;
+    paused.stale = true;
+    let mut limited = claude();
+    limited.state = AccountState::Limited;
+    let mut near = claude();
+    near.limits[0].used_percent = Some(90.5);
+    let mut unread = claude();
+    unread.limits.clear();
+    for (status, model, read_again) in [
+        // Codex answers every read, and a spent plan there draws on credits.
+        (fresh_status("a"), None, true),
+        (claude(), None, false),
+        // A failed read waits for the schedule too: asking again as soon as
+        // each pause ends is what keeps the provider refusing.
+        (paused, None, false),
+        (scoped(95.0), Some("claude-opus"), false),
+        (scoped(95.0), Some("claude-fable"), true),
+        (near, None, true),
+        (limited, None, true),
+        (unread, None, true),
+    ] {
+        state.cache.lock().await.insert("a".into(), status.clone());
+        state.turn_ended("a", model).await;
+        let asked = AtomicU64::new(0);
+        state
+            .refresh(&target, false, async {
+                asked.fetch_add(1, Ordering::SeqCst);
+                fresh_status("a")
+            })
+            .await;
+        assert_eq!(
+            asked.load(Ordering::SeqCst) == 1,
+            read_again,
+            "{model:?} {status:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn expired_authorization_releases_the_usage_pause() {
     let state = AccountStatusCache::default();
     let target = account("a");

@@ -111,10 +111,13 @@ login ID, verifies saved authorization, and reaps the account process before
 allowing another attempt. OAuth URLs and provider error details are not logged
 or sent to the renderer.
 
-The account panel polls every minute and refreshes on window focus or request.
-It shows reported subscription, quota windows, reset times, account identity,
-reset-credit inventory, and freshness. Missing provider telemetry is displayed
-as unknown, never as an unlimited allowance. API-key accounts do not expose a
+Flock reads each account's usage every five minutes and on request, and every
+view shows the last reading. After a finished turn the next one waits for a new
+read. Claude refuses reads that come this often, so a Claude account keeps to
+the schedule until less than a tenth of a limit that applies to the turn's model
+is left. The account panel shows reported subscription, quota windows,
+reset times, account identity, reset-credit inventory, and freshness. Missing
+provider telemetry is displayed as unknown, never as an unlimited allowance. API-key accounts do not expose a
 subscription quota meter; their card reads "Billed per use". A Codex API key is
 checked with OpenAI's model list, which spends nothing: a key OpenAI rejects
 (401) asks to be entered again, and a failed check leaves the account usable and

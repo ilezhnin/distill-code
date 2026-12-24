@@ -36,6 +36,8 @@ const CACHE_MS: i64 = 5 * 60_000;
 /// A status older than this is shown as stale. It must outlast the cache
 /// window, or every account looks stale between two scheduled reads.
 const STALE_MS: i64 = 2 * CACHE_MS;
+/// The share left, in percent, under which a Claude turn could meet the limit.
+const NEAR_LIMIT_SHARE: f64 = 10.0;
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Bound allocation while reading, including a provider that never sends a newline.
@@ -137,6 +139,28 @@ impl AccountStatusCache {
         if let Some(status) = self.cache.lock().await.get_mut(account_id) {
             status.last_attempt_at = 0;
             slot.observations.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// A turn of `model_id` on `account_id` ended and moved its usage, so the
+    /// next one waits for a new sample: it can then go to a spare account
+    /// instead of being refused or drawing on credits. Claude refuses reads
+    /// that come this often (HTTP 429), on a busy account for twenty minutes
+    /// on end, so there the scheduled read is soon enough while the last one
+    /// leaves room.
+    async fn turn_ended(&self, account_id: &str, model_id: Option<&str>) {
+        let read_can_wait = self
+            .cache
+            .lock()
+            .await
+            .get(account_id)
+            .is_some_and(|status| {
+                status.provider_id == "claude-acp"
+                    && status.state != AccountState::Limited
+                    && headroom(status, model_id).is_some_and(|share| share >= NEAR_LIMIT_SHARE)
+            });
+        if !read_can_wait {
+            self.invalidate(account_id).await;
         }
     }
 
@@ -279,6 +303,13 @@ pub(super) fn timestamp(value: &Value) -> Option<i64> {
 pub async fn invalidate(app: &AppHandle, account_id: &str) {
     if let Some(state) = app.try_state::<ProviderAccountStatusState>() {
         state.native.invalidate(account_id).await;
+    }
+}
+
+/// See [`AccountStatusCache::turn_ended`].
+pub(crate) async fn turn_ended(app: &AppHandle, account_id: &str, model_id: Option<&str>) {
+    if let Some(state) = app.try_state::<ProviderAccountStatusState>() {
+        state.native.turn_ended(account_id, model_id).await;
     }
 }
 

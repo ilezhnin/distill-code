@@ -568,7 +568,12 @@ impl Inner {
         }
         if result.is_ok() {
             if let Some(account_id) = &record.account_id {
-                crate::services::provider_account_status::invalidate(&self.app, account_id).await;
+                crate::services::provider_account_status::turn_ended(
+                    &self.app,
+                    account_id,
+                    record.model_id.as_deref(),
+                )
+                .await;
             }
         }
         result
