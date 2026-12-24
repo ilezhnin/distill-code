@@ -97,6 +97,9 @@ const IN_WORK = new Set([
   "execution_violation",
 ]);
 
+/** How the runner words an answer whose own code broke the check of it. */
+const BROKE_CHECK = /^The candidate's (?:code|page) drove its /;
+
 /**
  * A recorded reason as words to read: a host error's own message without its
  * payload (which carries account ids), a queue wait without its prefix.
@@ -199,6 +202,8 @@ function endedIn(attempt: Attempt, outcome: string | null): TrailStepId | null {
   if (outcome === "fail" || outcome === "evaluation_error")
     return judged ? "judges" : "check";
   if (judged) return "judges";
+  if (outcome === "budget_reached" && BROKE_CHECK.test(attempt.reason ?? ""))
+    return "check";
   const dispatched =
     attempt.phaseTimes?.dispatched != null || attempt.sessionId != null;
   if (outcome != null && IN_WORK.has(outcome)) return "work";

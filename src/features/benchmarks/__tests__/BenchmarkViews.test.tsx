@@ -2169,7 +2169,8 @@ describe("benchmark authoring and saved evidence", () => {
         }}
       />,
     );
-    expect(screen.getByText("Artifact budget exceeded")).toBeInTheDocument();
+    // A row says only that a limit was reached, so it names none.
+    expect(screen.getByText("Limit reached")).toBeInTheDocument();
     expect(screen.getByText("Selection changed")).toBeInTheDocument();
     expect(screen.getByText("Untested")).toBeInTheDocument();
   });

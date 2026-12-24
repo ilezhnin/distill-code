@@ -59,7 +59,7 @@ describe("benchmark copy", () => {
     expect(stateLabel(t, "execution_violation")).toBe("Policy violation");
   });
 
-  it("tells an answer cut off at the output-token maximum from an oversized artifact", () => {
+  it("names the limit that stopped an attempt from its recorded reason", () => {
     const state = (reason: string | null) =>
       attemptState({ phase: "terminal", outcome: "budget_reached", reason });
     for (const reason of [
@@ -70,22 +70,39 @@ describe("benchmark copy", () => {
     ])
       expect(state(reason)).toBe("output_token_limit");
     for (const reason of [
+      'A command the agent ran for the candidate (python3) passed the session\'s own memory ceiling; the session then ended with {"code":-32603,"message":"bridge exited"}',
+      "The candidate's page drove its browser job past the job's memory ceiling",
+      "The candidate's code drove its check past the job's memory ceiling",
+    ])
+      expect(state(reason)).toBe("memory_limit");
+    for (const reason of [
       "The answer exceeded the published artifact cap; cancellation acknowledged",
       "The repository patch exceeds the published artifact cap",
-      "The candidate's code drove its check past the job's memory ceiling",
-      null,
     ])
-      expect(state(reason)).toBe("budget_reached");
+      expect(state(reason)).toBe("artifact_limit");
+    // Without a cause on record it reads as a limit, not as a guess at one.
+    expect(state(null)).toBe("budget_reached");
     expect(
       attemptState({ phase: "running", outcome: null, reason: null }),
     ).toBe("running");
-    expect(stateTone("output_token_limit")).toBe("negative");
-    expect(strings("en").states.output_token_limit).toBe(
-      "Output token limit reached",
-    );
-    expect(strings("es").states.output_token_limit).toBe(
-      "Límite de tokens de salida alcanzado",
-    );
+    for (const [name, en, es] of [
+      ["budget_reached", "Limit reached", "Límite alcanzado"],
+      [
+        "artifact_limit",
+        "Artifact budget exceeded",
+        "Presupuesto de artefacto superado",
+      ],
+      ["memory_limit", "Memory limit reached", "Límite de memoria alcanzado"],
+      [
+        "output_token_limit",
+        "Output token limit reached",
+        "Límite de tokens de salida alcanzado",
+      ],
+    ]) {
+      expect(stateTone(name)).toBe("negative");
+      expect(strings("en").states[name]).toBe(en);
+      expect(strings("es").states[name]).toBe(es);
+    }
   });
 
   it("shows the CLI sign-in identity by name, never by its id", () => {

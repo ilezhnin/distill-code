@@ -13,6 +13,8 @@ const NEGATIVE = new Set([
   "no_available_worker",
   "budget_timeout",
   "budget_reached",
+  "artifact_limit",
+  "memory_limit",
   "output_token_limit",
   "selection_changed",
   "execution_violation",
@@ -37,22 +39,28 @@ export function stateTone(state: string | null | undefined): StateTone {
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-/** An answer cut off at the model's output-token maximum, in each CLI's words. */
-const OUTPUT_TOKEN_STOP =
-  /output token maximum|-token output maximum|max_tokens_truncation/;
+/** The limit that stopped an attempt, in the runner's and each CLI's words. */
+const LIMIT_STOPS: [RegExp, string][] = [
+  [/memory ceiling/, "memory_limit"],
+  [
+    /output token maximum|-token output maximum|max_tokens_truncation/i,
+    "output_token_limit",
+  ],
+  [/artifact/i, "artifact_limit"],
+];
 
 /**
  * The state an attempt reads as: its outcome, or its phase before it has one.
- * The service settles an oversized artifact and an answer cut off at the
- * output-token maximum alike; only the recorded reason tells them apart.
+ * The service settles a stop at any limit as `budget_reached`; only the
+ * recorded reason names which, and a try the run set aside keeps none.
  */
 export function attemptState(
   attempt: Pick<Attempt, "outcome" | "phase" | "reason">,
 ): string {
-  return attempt.outcome === "budget_reached" &&
-    OUTPUT_TOKEN_STOP.test(attempt.reason ?? "")
-    ? "output_token_limit"
-    : (attempt.outcome ?? attempt.phase);
+  const { outcome, phase, reason } = attempt;
+  if (outcome !== "budget_reached") return outcome ?? phase;
+  const stop = LIMIT_STOPS.find(([words]) => words.test(reason ?? ""));
+  return stop?.[1] ?? outcome;
 }
 
 export function stateLabel(

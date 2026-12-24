@@ -960,6 +960,39 @@ describe("an attempt that is still open", () => {
     expect(within(trail).queryByText(/ \/ 2:00$/)).not.toBeInTheDocument();
   });
 
+  it("names a memory stop on the step it ended: the model's turn or the check of its answer", async () => {
+    catalog([definition]);
+    for (const [ended, reason] of [
+      [
+        "Model",
+        "A command the agent ran for the candidate (python3) passed the session's own memory ceiling",
+      ],
+      [
+        "Check",
+        "The candidate's code drove its check past the job's memory ceiling",
+      ],
+    ]) {
+      vi.mocked(benchmarkApi.getEvidence).mockResolvedValue({
+        ...attempt,
+        outcome: "budget_reached",
+        sessionId: "session",
+        evaluations: [],
+        reason,
+      });
+      showEvidence();
+      const trail = await screen.findByRole("region", { name: "Progress" });
+      // The card's badge and the result step both name the limit.
+      expect(within(trail).getAllByText("Memory limit reached")).toHaveLength(
+        2,
+      );
+      expect(
+        within(trail).getByRole("button", { name: `${ended}: failed` }),
+      ).toBeInTheDocument();
+      expect(within(trail).getByText(reason)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it("opens the step an attempt ended in on its cause, and folds it away", async () => {
     vi.mocked(benchmarkApi.getEvidence).mockResolvedValue({
       ...attempt,
