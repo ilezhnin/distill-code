@@ -9,9 +9,8 @@ import type { Message } from "@/shared/types/messages";
 
 import { useConductorGraphStore } from "./conductorGraphStore";
 import type { SessionNode, StructuredReport } from "./types";
-import { scheduleChildCleanup } from "@/features/cron/childCleanup";
-import { getCronJobs, resetCronStoreForTests } from "@/features/cron/cronStore";
 import { waveDigestMarker } from "./waveDigest";
+import { isWorkerReleased } from "./waveVerdict";
 
 vi.mock("./sessionScratch", () => ({ scratchAvailable: () => true }));
 
@@ -199,7 +198,6 @@ describe("wave closed loop", () => {
     await i18n.loadNamespaces("chat");
     createdClock = 1_000;
     window.localStorage.clear();
-    resetCronStoreForTests();
     resetWaveEngineStateCache();
     resetWaveRunnerForTests();
     spawnConductorChildSession.mockReset();
@@ -227,7 +225,6 @@ describe("wave closed loop", () => {
         stepIndex: args.stepIndex,
         anchorMessageId: args.anchorMessageId,
       });
-      scheduleChildCleanup(sessionId);
       return { sessionId, runId };
     });
     deliverEnvelope.mockImplementation(
@@ -257,6 +254,13 @@ describe("wave closed loop", () => {
     resetWaveRunnerForTests();
   });
 
+  /** Whether cleanup may archive this worker now. */
+  function isReleased(sessionId: string): boolean {
+    const node = useConductorGraphStore.getState().getNode(sessionId);
+    if (!node) throw new Error("Expected a wave worker");
+    return isWorkerReleased(node, getWaveEngineState().waves);
+  }
+
   async function runWaveToDigest(): Promise<void> {
     await settle();
     expect(spawnConductorChildSession).toHaveBeenCalledTimes(1);
@@ -283,8 +287,7 @@ describe("wave closed loop", () => {
   it("closes the wave on accept and posts nothing extra", async () => {
     await runWaveToDigest();
     const noticesBefore = noticeTexts().length;
-    const [job] = Object.values(getCronJobs());
-    expect(job.cleanupTargets?.[0].handoff).toBeUndefined();
+    expect(isReleased("child-1")).toBe(false);
     appendConductorMessage(
       assistant(
         "verdict-1",
@@ -293,7 +296,7 @@ describe("wave closed loop", () => {
     );
     await settle();
     expect(getWaveEngineState().waves).toHaveLength(0);
-    expect(getCronJobs()[job.id].cleanupTargets?.[0].handoff).toBe("delivered");
+    expect(isReleased("child-1")).toBe(true);
     expect(getWaveEngineState().pendingScratchChecks).toEqual([
       expect.objectContaining({
         conductorSessionId: CONDUCTOR_ID,
@@ -335,6 +338,9 @@ describe("wave closed loop", () => {
     const [revision] = getWaveEngineState().waves;
     expect(revision.phase).toBe("running");
     expect(revision.revisionCount).toBe(1);
+    completeAllSteps("second pass");
+    expect(isReleased("child-1")).toBe(true);
+    expect(isReleased("child-2")).toBe(false);
     // The root request identity is inherited, which is what makes the cap
     // "per root request" rather than "per wave".
     expect(revision.rootRequestId).toBe("plan-1");
@@ -456,6 +462,7 @@ describe("wave closed loop", () => {
     await settle();
     const wave = getWaveEngineState().waves[0];
     expect(wave.phase).toBe("needsOperator");
+    expect(isReleased("child-3")).toBe(true);
     expect(spawnConductorChildSession).toHaveBeenCalledTimes(3);
     expect(noticeTexts().join("\n")).toContain("2 revisions");
   });

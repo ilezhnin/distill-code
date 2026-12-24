@@ -76,24 +76,9 @@ interface RunAutoArchiveSweepOptions {
 // Its revalidation callback also prevents any Git or terminal cleanup.
 let automaticArchive: RunAutoArchiveSweepOptions["archiveSession"] | undefined;
 
-// The host updates updatedAt on restore, even when lastMessageAt stays old.
-export function childChangedSinceFinish(
-  session: Pick<ChatSession, "updatedAt" | "lastMessageAt">,
-  finishedAt: number,
-): boolean {
-  const updated = Date.parse(session.updatedAt);
-  const activity = Date.parse(sessionActivityAt(session));
-  return (
-    !Number.isFinite(updated) ||
-    !Number.isFinite(activity) ||
-    updated > finishedAt ||
-    activity > finishedAt
-  );
-}
-
 export async function archiveIdleChild(
   sessionId: string,
-  finishedAt: number,
+  operatorReturned: (info: AcpSessionInfo) => Promise<boolean>,
   stillEligible: () => boolean,
   ownerAvailable: () => Promise<boolean>,
 ): Promise<"archived" | "defer" | "leave"> {
@@ -110,7 +95,6 @@ export async function archiveIdleChild(
       !local?.pinnedLoadState &&
       !local?.activeRunId &&
       !local?.archivedAt &&
-      (!local || !childChangedSinceFinish(local, finishedAt)) &&
       !hasLocalAutoArchiveBlocker(sessionId) &&
       stillEligible()
     );
@@ -121,8 +105,8 @@ export async function archiveIdleChild(
   if (info.archivedAt) return "leave";
   const observed = observeArchive(info, sessionId);
   if (!observed || !idle()) return "defer";
+  if (await operatorReturned(info)) return "leave";
   const session = acpSessionToChatSession(info);
-  if (childChangedSinceFinish(session, finishedAt)) return "leave";
   const result = await archive(session, async () => {
     if (!idle() || !(await ownerAvailable())) return false;
     const latest = await acpGetSessionInfo(sessionId);

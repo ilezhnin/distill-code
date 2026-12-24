@@ -1,3 +1,7 @@
+import { parseHistoryPage } from "@/features/chat/acp/acpNotificationHandler";
+import { LIMIT_CONTINUATION_TEXT } from "@/features/chat/lib/limitContinuation";
+import { FLOCKCTL_CROSS_SESSION_ORIGIN } from "@/features/chat/lib/queuedMessageOrigin";
+import { SPARE_ACCOUNT_CONTINUATION_TEXT } from "@/features/chat/lib/spareAccountContinuation";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChatGoal } from "@/features/chat-automation/goalStore";
@@ -14,13 +18,13 @@ import {
   isWaveEngineStateHydrated,
 } from "@/features/conductor/waveStore";
 import { findDigestMessageIndex } from "@/features/conductor/waveDigest";
-import { getWaveTelemetry } from "@/features/conductor/waveTelemetryStore";
+import { isTerminalRunStatus } from "@/features/conductor/waveEngine";
 import { readConductorTranscript } from "@/features/conductor/waveTranscripts";
-import {
-  archiveIdleChild,
-  childChangedSinceFinish,
-} from "@/features/sessions/hooks/useAutoArchiveSessions";
-import { acpGetSessionInfo } from "@/shared/api/acp";
+import { isWaveLive, isWorkerReleased } from "@/features/conductor/waveVerdict";
+import { archiveIdleChild } from "@/features/sessions/hooks/useAutoArchiveSessions";
+import { acpGetSessionInfo, type AcpSessionInfo } from "@/shared/api/acp";
+import { readHistoryPage } from "@/shared/api/acpApi";
+import { getTextContent, type Message } from "@/shared/types/messages";
 import { getCronJob, getCronJobs, patchCronJob } from "./cronStore";
 import {
   isCronJobVisibleInTray,
@@ -52,6 +56,55 @@ function hasUnarchivedDescendant(id: string): boolean {
   return false;
 }
 
+/** What the app tells a worker whose turn an account's limit cut off. */
+const LIMIT_CONTINUATIONS: readonly string[] = [
+  LIMIT_CONTINUATION_TEXT,
+  SPARE_ACCOUNT_CONTINUATION_TEXT,
+];
+
+function isOperatorMessage(message: Message): boolean {
+  return (
+    message.role === "user" &&
+    message.metadata?.origin !== FLOCKCTL_CROSS_SESSION_ORIGIN &&
+    !LIMIT_CONTINUATIONS.includes(getTextContent(message))
+  );
+}
+
+/**
+ * Whether the operator came back to a chat after its run ended: restored,
+ * renamed or moved it, or wrote in it. Activity alone does not say so, since
+ * monitors and the app itself also wake a worker that had finished.
+ */
+export async function operatorReturned(
+  info: AcpSessionInfo,
+  finishedAt: number,
+): Promise<boolean> {
+  const updatedAt = Date.parse(info.updatedAt ?? "");
+  const lastMessageAt = info.lastMessageAt ? Date.parse(info.lastMessageAt) : 0;
+  // A message moves both times on the host, any other change only updatedAt.
+  if (!(updatedAt <= Math.max(finishedAt, lastMessageAt))) return true;
+  if (lastMessageAt <= finishedAt) return false;
+  let cursor: number | null = Number.MAX_SAFE_INTEGER;
+  while (cursor !== null) {
+    const page = await readHistoryPage(info.sessionId, cursor);
+    const messages = await parseHistoryPage(
+      info.sessionId,
+      page.events,
+      cursor,
+    );
+    if (
+      messages.some(
+        (message) => message.created > finishedAt && isOperatorMessage(message),
+      )
+    )
+      return true;
+    // The newest page comes first, so older ones hold only the run itself.
+    if (messages.some((message) => message.created <= finishedAt)) return false;
+    cursor = page.olderCursor;
+  }
+  return false;
+}
+
 function disposition(
   owner: string,
   target: CleanupTarget,
@@ -59,53 +112,37 @@ function disposition(
   const { sessionId: id, runId, handoff } = target;
   const graph = useConductorGraphStore.getState();
   const node = graph.getNode(id);
-  const sessions = useChatSessionStore.getState();
-  const child = sessions.getSession(id);
-  const report = graph.getReport(runId);
   if (!node) return "defer";
   if (
     owner === id ||
-    node?.parentSessionId !== owner ||
+    node.parentSessionId !== owner ||
     node.runId !== runId ||
     node.role !== "worker" ||
-    child?.archivedAt ||
-    (child &&
-      node.finishedAt &&
-      childChangedSinceFinish(child, node.finishedAt)) ||
-    node.status === "failed" ||
-    node.status === "stopped" ||
-    node.status === "cancelled" ||
-    report?.needsOperator ||
-    report?.operatorIntervened ||
-    (report && report.status !== "completed")
+    useChatSessionStore.getState().getSession(id)?.archivedAt
   )
     return "leave";
   const waves = getWaveEngineState();
-  if (
-    node.managedBy === "wave" &&
-    !handoff &&
-    !waves.waves.some(
-      (wave) =>
-        wave.waveId === node.waveId && wave.conductorSessionId === owner,
+  if (node.managedBy === "wave") {
+    if (!isWorkerReleased(node, waves.waves)) return "defer";
+  } else {
+    const report = graph.getReport(runId);
+    // Its parent answers a question in that same chat.
+    if (
+      report?.status === "blocked" ||
+      (report?.status === "completed" && report.needsOperator)
     )
-  ) {
-    // Retired without an acceptance, e.g. replaced by a revision.
-    return "leave";
+      return "leave";
+    if (
+      !isTerminalRunStatus(node.status) ||
+      !report ||
+      (node.status === "completed" && report.synthesized) ||
+      !handoff
+    )
+      return "defer";
   }
-  if (node.status !== "completed" || !report || report.synthesized || !handoff)
-    return "defer";
   const chat = useChatStore.getState();
   const runtime = chat.sessionStateById[id];
   const goal = getChatGoal(id);
-  const rootRequestId =
-    node.taskId ??
-    (node.waveId
-      ? getWaveTelemetry().records.find(
-          (record) =>
-            record.conductorSessionId === owner &&
-            record.waveId === node.waveId,
-        )?.rootRequestId
-      : undefined);
   if (
     chat.loadingSessionIds.has(id) ||
     chat.queuedMessageBySession[owner]?.length ||
@@ -122,10 +159,7 @@ function disposition(
     waves.waves.some(
       (wave) =>
         wave.conductorSessionId === id ||
-        wave.waveId === node.waveId ||
-        (wave.conductorSessionId === owner &&
-          wave.rootRequestId === rootRequestId) ||
-        wave.steps.some((step) => step.sessionId === id),
+        (isWaveLive(wave) && wave.steps.some((step) => step.sessionId === id)),
     ) ||
     hasUnarchivedDescendant(id) ||
     Object.values(getCronJobs()).some(
@@ -135,7 +169,7 @@ function disposition(
     )
   )
     return "defer";
-  if (handoff !== "delivered") {
+  if (handoff && handoff !== "delivered") {
     const transcript = readConductorTranscript(owner, () => undefined);
     if (transcript.kind === "unknown") return "defer";
     if (findDigestMessageIndex(transcript.messages, handoff.marker) < 0)
@@ -178,7 +212,7 @@ export async function archiveFinishedChildren(
     try {
       const result = await archiveIdleChild(
         target.sessionId,
-        finishedAt,
+        (info) => operatorReturned(info, finishedAt),
         () =>
           running() &&
           getCronJob(job.id)?.cleanupTargets?.includes(target) === true &&

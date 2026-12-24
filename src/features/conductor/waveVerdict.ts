@@ -38,8 +38,9 @@
 
 import type { FlockVerdictParse } from "./flockVerdict";
 import type { WaveStep } from "./flockWave";
-import type { StructuredReport } from "./types";
+import type { SessionNode, StructuredReport } from "./types";
 import {
+  isTerminalRunStatus,
   waveRequiresVerification,
   waveVerificationStep,
   type WavePhase,
@@ -434,4 +435,20 @@ export function isWaveLive(wave: WaveState): boolean {
  */
 export function isWaveRetired(wave: WaveState): boolean {
   return wave.phase === "accepted" || wave.phase === "revised";
+}
+
+/**
+ * True once a worker has ended and its wave has closed, so its chat may be
+ * archived. Neither the verdict nor what came of the worker matters: the
+ * conductor has the report by then, or has given up on it, and a revision
+ * starts sessions of its own. A wave missing from `waves` was retired.
+ */
+export function isWorkerReleased(
+  node: Pick<SessionNode, "status" | "waveId">,
+  waves: readonly WaveState[],
+): boolean {
+  return (
+    isTerminalRunStatus(node.status) &&
+    !waves.some((wave) => wave.waveId === node.waveId && isWaveLive(wave))
+  );
 }

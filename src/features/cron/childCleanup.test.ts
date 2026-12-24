@@ -1,23 +1,27 @@
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LIMIT_CONTINUATION_TEXT } from "@/features/chat/lib/limitContinuation";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { resetBackgroundWorkForTests } from "@/features/conductor/backgroundWork";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { useMonitorJobStore } from "@/features/conductor/monitorJobStore";
-import {
-  resetTaskMemoryIoForTests,
-  setTaskMemoryIoForTests,
-  taskMemoryDocumentPath,
-} from "@/features/conductor/taskMemory";
+import type { SessionNode, StructuredReport } from "@/features/conductor/types";
 import {
   buildGroupDigest,
   digestMarker,
 } from "@/features/conductor/waveDigest";
 import {
-  resetWaveTelemetryForTests,
-  WAVE_TELEMETRY_STORAGE_KEY,
-} from "@/features/conductor/waveTelemetryStore";
+  createWaveState,
+  type WavePhase,
+  withWavePhase,
+} from "@/features/conductor/waveEngine";
+import {
+  emptyWaveEngineState,
+  getWaveEngineState,
+  setWaveEngineState,
+  withWave,
+} from "@/features/conductor/waveStore";
 import {
   type RevalidateAutoArchive,
   useAutoArchiveSessions,
@@ -127,6 +131,72 @@ function delegate(id: string, owner = "parent", enroll = true) {
   return { runId };
 }
 
+function setReport(id: string, patch: Partial<StructuredReport>) {
+  const graph = useConductorGraphStore.getState();
+  const report = graph.getReport(`run-${id}`);
+  if (!report) throw new Error("Expected a child report");
+  graph.attachReport({ ...report, ...patch });
+}
+
+function waveWorker(
+  id: string,
+  waveId: string,
+  node: Partial<SessionNode> = {},
+  enroll = true,
+) {
+  delegate(id, "parent", enroll);
+  useConductorGraphStore
+    .getState()
+    .patchNode(id, { managedBy: "wave", waveId, ...node });
+}
+
+/** A wave the engine still keeps. Accepted and revised ones leave its store. */
+function keepWave(waveId: string, phase: WavePhase) {
+  const wave = createWaveState({
+    waveId,
+    conductorSessionId: "parent",
+    planMessageId: "request",
+    createdAt: finishedAt,
+    steps: [],
+  });
+  setWaveEngineState(
+    withWave(getWaveEngineState(), withWavePhase(wave, phase)),
+  );
+}
+
+const archivedIds = () => archive.mock.calls.map(([candidate]) => candidate.id);
+const later = new Date(finishedAt + 60_000).toISOString();
+
+/** The host's row of a chat that got a message after its run had ended. */
+function messagedLater(id: string) {
+  return {
+    ...session(id),
+    sessionId: id,
+    updatedAt: later,
+    lastMessageAt: later,
+  };
+}
+
+function lateMessage(id: string, text: string, origin?: string) {
+  const { events } = workerHistory(id);
+  return {
+    olderCursor: null,
+    events: [
+      ...events,
+      {
+        sessionId: id,
+        update: {
+          sessionUpdate: "user_message_chunk",
+          content: { type: "text", text },
+          _meta: {
+            distill: { messageId: `late-${id}`, created: later, origin },
+          },
+        },
+      },
+    ],
+  };
+}
+
 function job(owner = "parent") {
   const found = Object.values(getCronJobs()).find(
     (item) => item.ownerSessionId === owner,
@@ -140,7 +210,7 @@ describe("built-in child cleanup", () => {
     localStorage.clear();
     resetCronStoreForTests();
     resetBackgroundWorkForTests();
-    resetWaveTelemetryForTests();
+    setWaveEngineState(emptyWaveEngineState());
     useChatSessionStore.setState({
       sessions: [session("parent"), session("one"), session("two")],
       activeSessionId: "parent",
@@ -168,7 +238,6 @@ describe("built-in child cleanup", () => {
   });
   afterEach(() => {
     stopCronSchedulerForTests();
-    resetTaskMemoryIoForTests();
     cleanup();
     expect(mocks.runCommand).not.toHaveBeenCalled();
     vi.clearAllMocks();
@@ -213,7 +282,91 @@ describe("built-in child cleanup", () => {
     expect(useChatStore.getState().messagesBySession).toEqual({});
   });
 
-  it("revives a completed queue after hydration for successful workers of an accepted request", async () => {
+  it("archives every worker of a closed wave, whatever its verdict or their reports", async () => {
+    waveWorker("accepted", "accepted-wave");
+    setReport("accepted", { status: "failed", needsOperator: true });
+    waveWorker("rejected", "revised-wave");
+    waveWorker("crashed", "revised-wave", { status: "failed" });
+    waveWorker("blocked", "revised-wave");
+    setReport("blocked", { status: "blocked", needsOperator: true });
+    keepWave("parked-wave", "needsOperator");
+    waveWorker("stopped", "parked-wave", { status: "stopped" });
+    waveWorker("silent", "parked-wave", { runId: "run-without-report" });
+    scheduleChildCleanup("silent");
+    // The revision of the same request still runs and needs its workers.
+    keepWave("revision", "running");
+    waveWorker("one", "revision");
+    waveWorker("two", "revision", { status: "failed" });
+
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual([
+      "accepted",
+      "rejected",
+      "crashed",
+      "blocked",
+      "stopped",
+      "silent",
+    ]);
+    expect(job()).toMatchObject({
+      status: "active",
+      cleanupTargets: [{ sessionId: "one" }, { sessionId: "two" }],
+    });
+
+    keepWave("revision", "needsOperator");
+    archive.mockClear();
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["one", "two"]);
+    expect(job().status).toBe("completed");
+  });
+
+  it("keeps a worker the operator came back to, not one the app woke", async () => {
+    for (const id of ["restored", "answered", "monitored", "continued"])
+      waveWorker(id, "revised-wave");
+    mocks.info.mockImplementation((id: string) =>
+      id === "restored"
+        ? {
+            ...session(id),
+            sessionId: id,
+            updatedAt: later,
+            lastMessageAt: stamp,
+          }
+        : messagedLater(id),
+    );
+    const text: Record<string, [string, string?]> = {
+      answered: ["Please try the other approach"],
+      monitored: ["Build finished", "distillctl_cross_session"],
+      continued: [LIMIT_CONTINUATION_TEXT],
+    };
+    mocks.history.mockImplementation(async (id: string) =>
+      lateMessage(id, ...text[id]),
+    );
+
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["monitored", "continued"]);
+    expect(job().status).toBe("completed");
+  });
+
+  it("finds the operator's message behind a page of later monitor events", async () => {
+    waveWorker("one", "revised-wave");
+    mocks.info.mockImplementation(messagedLater);
+    mocks.history.mockImplementation(async (id: string, before: number) =>
+      before === 50
+        ? lateMessage(id, "Please try the other approach")
+        : {
+            events: lateMessage(
+              id,
+              "Build",
+              "distillctl_cross_session",
+            ).events.slice(1),
+            olderCursor: 50,
+          },
+    );
+    await executeCronJob(job().id);
+    expect(archive).not.toHaveBeenCalled();
+    expect(job().status).toBe("completed");
+  });
+
+  it("revives a completed queue after hydration for workers of waves that closed earlier", async () => {
     delegate("one");
     recordChildHandoff("parent", [{ runId: "run-one" }], "failed");
     const id = job().id;
@@ -224,70 +377,45 @@ describe("built-in child cleanup", () => {
       parseCronJobsDocument({ version: 1, jobs: snapshots }),
     );
 
-    const graph = useConductorGraphStore.getState();
-    function historical(id: string, waveId: string, taskId: string) {
-      delegate(id, "parent", false);
-      graph.patchNode(id, { managedBy: "wave", waveId, taskId });
-    }
-    historical("one", "superseded", "request");
-    historical("two", "accepted", "request");
-    historical("failed", "superseded", "request");
-    graph.patchNode("failed", { status: "failed" });
-    historical("blocked", "superseded", "request");
-    const blocked = graph.getReport("run-blocked");
-    if (!blocked) throw new Error("Expected a blocked worker report");
-    graph.attachReport({
-      ...blocked,
-      status: "blocked",
+    keepWave("live-wave", "awaitingVerdict");
+    keepWave("parked-wave", "needsOperator");
+    waveWorker("one", "revised-wave", { status: "failed" }, false);
+    waveWorker("two", "accepted-wave", {}, false);
+    setReport("two", { status: "failed", needsOperator: true });
+    waveWorker("stopped", "parked-wave", { status: "stopped" }, false);
+    waveWorker("live", "live-wave", {}, false);
+    waveWorker("working", "revised-wave", { status: "running" }, false);
+    waveWorker("archived", "revised-wave", {}, false);
+    waveWorker("answered", "revised-wave", {}, false);
+    mocks.info.mockImplementation((id: string) => {
+      if (id === "answered") return messagedLater(id);
+      return {
+        ...session(id),
+        sessionId: id,
+        ...(id === "archived" ? { archivedAt: stamp } : {}),
+      };
     });
-    historical("cancelled", "superseded", "request");
-    graph.patchNode("cancelled", { status: "cancelled" });
-    historical("unresolved", "other", "other-request");
-    historical("prose", "accepted", "request");
-    historical("pruned", "pruned", "request");
     mocks.history.mockImplementation(async (id: string) =>
-      id === "prose" ? workerHistory(id, "Done") : workerHistory(id),
+      lateMessage(id, "Please try the other approach"),
     );
     useChatSessionStore.setState({ hasHydratedSessions: false });
     await restoreAndStartCronScheduler();
     expect(job().status).toBe("completed");
-    resetWaveTelemetryForTests();
-    localStorage.setItem(
-      WAVE_TELEMETRY_STORAGE_KEY,
-      JSON.stringify({
-        records: [
-          { waveId: "pruned", outcome: "pruned", revisionIndex: 0 },
-          { waveId: "superseded", outcome: "revised", revisionIndex: 1 },
-          { waveId: "accepted", outcome: "accepted", revisionIndex: 2 },
-        ].map((record) => ({
-          ...record,
-          conductorSessionId: "parent",
-          rootRequestId: "request",
-          closedAt: finishedAt + 10 + record.revisionIndex,
-        })),
-      }),
-    );
     useChatSessionStore.setState({ hasHydratedSessions: true });
     await vi.waitFor(() =>
-      expect(job().cleanupTargets?.map(({ sessionId }) => sessionId)).toEqual([
-        "one",
-        "two",
-      ]),
+      expect(mocks.history).toHaveBeenCalledWith(
+        "answered",
+        Number.MAX_SAFE_INTEGER,
+      ),
     );
     expect(job()).toMatchObject({ id, status: "active" });
-    // The backend records a restore in updatedAt while retaining lastMessageAt.
-    mocks.info.mockImplementation((sessionId: string) => ({
-      ...session(sessionId),
-      sessionId,
-      lastMessageAt: stamp,
-      ...(sessionId === "two"
-        ? { updatedAt: new Date(finishedAt + 1).toISOString() }
-        : {}),
-    }));
-    await executeCronJob(id);
-    expect(archive.mock.calls.map(([candidate]) => candidate.id)).toEqual([
+    expect(job().cleanupTargets?.map(({ sessionId }) => sessionId)).toEqual([
       "one",
+      "two",
+      "stopped",
     ]);
+    await executeCronJob(id);
+    expect(archivedIds()).toEqual(["one", "two", "stopped"]);
   });
 
   it("persists one half-hour schedule per parent, with no archive before handoff or before the first tick", async () => {
@@ -365,78 +493,30 @@ describe("built-in child cleanup", () => {
     expect(job().status).toBe("completed");
   });
 
-  it("uses project task memory when the accepted wave aged out of telemetry", async () => {
-    const graph = useConductorGraphStore.getState();
-    delegate("one", "parent", false);
-    delegate("two", "parent", false);
-    graph.patchNode("one", {
-      managedBy: "wave",
-      waveId: "revision-one",
-      taskId: "root",
-    });
-    graph.patchNode("two", {
-      managedBy: "wave",
-      waveId: "unlisted",
-      taskId: "root",
-    });
-    setTaskMemoryIoForTests({
-      projectRootFor: () => "test-project",
-      read: async (_, path) =>
-        path === taskMemoryDocumentPath("root")
-          ? JSON.stringify({
-              waves: [
-                {
-                  waveId: "revision-one",
-                  attempt: 1,
-                  verdict: "revise",
-                  steps: [],
-                },
-                {
-                  waveId: "revision-two",
-                  attempt: 2,
-                  verdict: "accept",
-                  steps: [],
-                },
-              ],
-            })
-          : null,
-    });
-    await restoreAndStartCronScheduler();
-    await vi.waitFor(() =>
-      expect(job().cleanupTargets).toEqual([
-        { sessionId: "one", runId: "run-one", handoff: "delivered" },
-      ]),
-    );
-    await executeCronJob(job().id);
-    expect(archive.mock.calls.map(([candidate]) => candidate.id)).toEqual([
-      "one",
-    ]);
-  });
-
-  it("leaves blocked, failed, retired, reparented and manually resumed children alone", async () => {
-    const graph = useConductorGraphStore.getState();
+  it("archives a standalone child whose failure was delivered, not one that waits for an answer", async () => {
     recordChildHandoff(
       "parent",
-      [delegate("one"), delegate("two"), delegate("blocked")],
+      [
+        delegate("one"),
+        delegate("failed"),
+        delegate("blocked"),
+        delegate("asking"),
+      ],
       "delivered",
     );
+    const graph = useConductorGraphStore.getState();
     graph.patchNode("one", { parentSessionId: "different" });
-    const blocked = graph.getReport("run-blocked");
-    if (!blocked) throw new Error("Expected a child report");
-    graph.attachReport({
-      ...blocked,
-      status: "blocked",
+    graph.patchNode("failed", { status: "failed" });
+    setReport("failed", {
+      status: "failed",
+      needsOperator: true,
+      synthesized: true,
     });
-    delegate("retired");
-    graph.patchNode("retired", { managedBy: "wave", waveId: "revised" });
-    recordChildHandoff("parent", [delegate("failed")], "failed");
-    mocks.info.mockResolvedValueOnce({
-      ...session("two"),
-      sessionId: "two",
-      lastMessageAt: new Date(finishedAt + 1).toISOString(),
-    });
+    setReport("blocked", { status: "blocked", needsOperator: true });
+    setReport("asking", { needsOperator: true });
+    recordChildHandoff("parent", [delegate("undelivered")], "failed");
     await executeCronJob(job().id);
-    expect(archive).not.toHaveBeenCalled();
+    expect(archivedIds()).toEqual(["failed"]);
     expect(job().status).toBe("completed");
   });
 
@@ -444,9 +524,7 @@ describe("built-in child cleanup", () => {
     recordChildHandoff("parent", [delegate("one")], "delivered");
     archive.mockImplementationOnce(async (_, check) => {
       delegate("two");
-      useChatSessionStore.getState().patchSession("one", {
-        lastMessageAt: new Date(finishedAt + 10).toISOString(),
-      });
+      mocks.info.mockImplementation(messagedLater);
       expect(await check()).toBe(false);
       return { ok: false };
     });

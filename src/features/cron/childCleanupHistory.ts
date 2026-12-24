@@ -11,7 +11,6 @@ import {
   type PublishGroup,
 } from "@/features/conductor/publishGroups";
 import { lastCompletedAssistantSummary } from "@/features/conductor/runStatus";
-import { readTaskMemory } from "@/features/conductor/taskMemory";
 import type { SessionNode } from "@/features/conductor/types";
 import {
   buildGroupDigest,
@@ -19,82 +18,13 @@ import {
   parseDigestEnvelope,
 } from "@/features/conductor/waveDigest";
 import { getWaveEngineState } from "@/features/conductor/waveStore";
-import {
-  getWaveTelemetry,
-  hasWaveTelemetryHydrationFailed,
-  isWaveTelemetryHydrated,
-} from "@/features/conductor/waveTelemetryStore";
-import { childChangedSinceFinish } from "@/features/sessions/hooks/useAutoArchiveSessions";
+import { isWorkerReleased } from "@/features/conductor/waveVerdict";
 import { acpGetSessionInfo } from "@/shared/api/acp";
 import { readHistoryPage } from "@/shared/api/acpApi";
 import { getTextContent } from "@/shared/types/messages";
-import { childCleanupReady } from "./archiveFinishedChildren";
+import { childCleanupReady, operatorReturned } from "./archiveFinishedChildren";
 import { enrollChildCleanup } from "./childCleanup";
 import { getCronJobs } from "./cronStore";
-
-async function acceptedWave(
-  node: SessionNode,
-  owner: string,
-): Promise<boolean> {
-  if (!node.waveId) return false;
-  const records = getWaveTelemetry().records.filter(
-    (record) => record.conductorSessionId === owner,
-  );
-  const own = records.find((record) => record.waveId === node.waveId);
-  if (own && node.taskId && own.rootRequestId !== node.taskId) return false;
-  const root = node.taskId ?? own?.rootRequestId;
-  if (!root) return false;
-  if (
-    getWaveEngineState().waves.some(
-      (wave) =>
-        wave.conductorSessionId === owner &&
-        (wave.waveId === node.waveId || wave.rootRequestId === root),
-    )
-  )
-    return false;
-  const attempts = new Map<
-    number,
-    { waveId: string; verdict: string; closedAt?: number }
-  >();
-  for (const record of records) {
-    if (record.rootRequestId !== root) continue;
-    if (attempts.has(record.revisionIndex + 1)) return false;
-    attempts.set(record.revisionIndex + 1, {
-      waveId: record.waveId,
-      verdict:
-        record.outcome === "accepted"
-          ? "accept"
-          : record.outcome === "revised"
-            ? "revise"
-            : record.outcome,
-      closedAt: record.closedAt,
-    });
-  }
-  // Task memory retains engine verdicts and lineage after telemetry rolls off.
-  const memory = await readTaskMemory(owner, root);
-  for (const entry of memory.waves) {
-    const known = attempts.get(entry.attempt);
-    if (
-      known &&
-      (known.waveId !== entry.waveId || known.verdict !== entry.verdict)
-    )
-      return false;
-    if (!known) attempts.set(entry.attempt, entry);
-  }
-  const ordered = [...attempts].sort(([left], [right]) => left - right);
-  const index = ordered.findIndex(([, entry]) => entry.waveId === node.waveId);
-  if (index < 0 || ordered.at(-1)?.[1].verdict !== "accept") return false;
-  return ordered.slice(index, -1).every(([number, entry], offset) => {
-    const [nextNumber, next] = ordered[index + offset + 1];
-    return (
-      entry.verdict === "revise" &&
-      nextNumber === number + 1 &&
-      (entry.closedAt === undefined ||
-        next.closedAt === undefined ||
-        entry.closedAt < next.closedAt)
-    );
-  });
-}
 
 async function hasWorkerReport(node: SessionNode): Promise<boolean> {
   const runId = node.runId;
@@ -103,10 +33,6 @@ async function hasWorkerReport(node: SessionNode): Promise<boolean> {
   const cursor = Number.MAX_SAFE_INTEGER;
   const page = await readHistoryPage(node.sessionId, cursor);
   const messages = await parseHistoryPage(node.sessionId, page.events, cursor);
-  if (
-    messages.some((message) => message.metadata?.origin === "operator_direct")
-  )
-    return false;
   const text = lastCompletedAssistantSummary(messages);
   if (!text || !hasCompletedReportClaim(text)) return false;
   const parsed = parseStructuredReport(runId, "completed", text);
@@ -179,22 +105,17 @@ function candidate(node: SessionNode): node is SessionNode & {
     node.role !== "worker" ||
     !node.runId ||
     !node.finishedAt ||
-    node.status !== "completed"
+    useChatSessionStore.getState().getSession(node.sessionId)?.archivedAt
   )
     return false;
+  if (node.managedBy === "wave")
+    return isWorkerReleased(node, getWaveEngineState().waves);
   const report = useConductorGraphStore.getState().getReport(node.runId);
-  if (
-    !report ||
-    report.status !== "completed" ||
-    isSynthesizedStepReport(report) ||
-    report.needsOperator ||
-    report.operatorIntervened
-  )
-    return false;
-  const child = useChatSessionStore.getState().getSession(node.sessionId);
   return (
-    !child ||
-    (!child.archivedAt && !childChangedSinceFinish(child, node.finishedAt))
+    node.status === "completed" &&
+    report?.status === "completed" &&
+    !isSynthesizedStepReport(report) &&
+    !report.needsOperator
   );
 }
 
@@ -207,10 +128,7 @@ export function startChildCleanupHistory(): () => void {
     if (!stopped) timer = setTimeout(() => void scan(), delay);
   };
   async function scan() {
-    if (
-      !childCleanupReady() ||
-      (!isWaveTelemetryHydrated() && !hasWaveTelemetryHydrationFailed())
-    ) {
+    if (!childCleanupReady()) {
       schedule(500);
       return;
     }
@@ -250,7 +168,8 @@ export function startChildCleanupHistory(): () => void {
           job?.status !== "stopped" &&
           !job?.cleanupTargets?.some(
             (target) =>
-              target.runId === node.runId && target.handoff === "delivered",
+              target.runId === node.runId &&
+              (node.managedBy === "wave" || target.handoff === "delivered"),
           )
         );
       });
@@ -270,9 +189,15 @@ export function startChildCleanupHistory(): () => void {
         const { parentSessionId: owner, runId, finishedAt } = node;
         try {
           const report = graph.getReport(runId);
-          if (node.managedBy === "wave") {
-            if (!(await acceptedWave(node, owner))) continue;
-          } else {
+          const child = await acpGetSessionInfo(node.sessionId);
+          if (
+            !child ||
+            child.sessionId !== node.sessionId ||
+            child.archivedAt ||
+            (await operatorReturned(child, finishedAt))
+          )
+            continue;
+          if (node.managedBy !== "wave") {
             const group = groups.get(node.sessionId);
             if (!group) continue;
             const parent = group.parentSessionId;
@@ -287,28 +212,12 @@ export function startChildCleanupHistory(): () => void {
               );
             }
             if (!deliveries.get(parent)?.has(group)) continue;
+            if (!(await hasWorkerReport(node))) continue;
           }
-          if (!(await hasWorkerReport(node))) continue;
-          const sessions = useChatSessionStore.getState();
           const parent =
-            sessions.getSession(owner) ?? (await acpGetSessionInfo(owner));
+            useChatSessionStore.getState().getSession(owner) ??
+            (await acpGetSessionInfo(owner));
           if (!parent || parent.archivedAt) continue;
-          if (!sessions.getSession(node.sessionId)) {
-            const child = await acpGetSessionInfo(node.sessionId);
-            if (
-              !child ||
-              child.sessionId !== node.sessionId ||
-              child.archivedAt ||
-              childChangedSinceFinish(
-                {
-                  updatedAt: child.updatedAt ?? "",
-                  lastMessageAt: child.lastMessageAt ?? undefined,
-                },
-                finishedAt,
-              )
-            )
-              continue;
-          }
           const current = useConductorGraphStore
             .getState()
             .getNode(node.sessionId);
@@ -321,7 +230,7 @@ export function startChildCleanupHistory(): () => void {
             enrollChildCleanup(owner, {
               sessionId: node.sessionId,
               runId,
-              handoff: "delivered",
+              ...(node.managedBy === "wave" ? {} : { handoff: "delivered" }),
             });
           }
         } catch (error) {

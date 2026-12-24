@@ -54,7 +54,6 @@ import {
 import { isLegacyReplayReplyId } from "@/shared/api/acpReplayMetadata";
 import { createSystemNotificationMessage } from "@/shared/types/messages";
 
-import { recordChildHandoff } from "@/features/cron/childCleanup";
 import { scratchAvailable } from "./sessionScratch";
 import { isSynthesizedStepReport } from "./orchestratorReport";
 import { useConductorGraphStore } from "./conductorGraphStore";
@@ -798,7 +797,6 @@ function applyVerdictDecision(
     ? withoutWave(next, wave.waveId)
     : withWave(next, closed);
   if (decision.phase === "accepted") {
-    recordChildHandoff(wave.conductorSessionId, wave.steps, "delivered");
     if (scratchAvailable() && scratchEvidenceClear(wave, verdict)) {
       next = {
         ...next,

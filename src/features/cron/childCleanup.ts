@@ -67,8 +67,8 @@ export function enrollChildCleanup(
   });
 }
 
-/** Publication is marked before sending for idempotency. Only actual
- * delivery, or acceptance for a wave, releases a child for archiving. */
+/** Publication is marked before sending for idempotency. Only actual delivery
+ * releases a standalone child for archiving. A wave's end releases its own. */
 export function recordChildHandoff(
   ownerSessionId: string,
   runs: readonly { runId?: string | null }[],

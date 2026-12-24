@@ -46,9 +46,9 @@ A chat can have five loops, including paused ones. Each expires seven days after
 
 ## Conductors and wave workers
 
-When a chat delegates work, Flock automatically starts one cleanup job for that parent chat. By default it checks every 30 minutes without using model tokens. It archives finished child chats after the parent accepts their wave or receives their standalone report. Active, blocked or still-needed chats stay open. Archived chats keep their history.
+When a chat delegates work, Flock automatically starts one cleanup job for that parent chat. By default it checks every 30 minutes without using model tokens. It archives the finished workers of a wave once that wave has closed, whether it was accepted, revised, stopped or left for you to decide, and whether the workers succeeded or failed. A child chat started outside a wave is archived after its parent has received its report. Chats that still work or hold a draft, a queued message or a running terminal stay open, and so does the chat you are looking at. A child outside a wave also stays open while it is blocked or waits for an answer. Archived chats keep their history.
 
-After an upgrade or restart, Flock checks local history for earlier delegations, even if their parent never had a job or its cleanup queue finished. A successful worker from an earlier revision can be archived once the same request is accepted. Failed, cancelled, blocked and unconfirmed workers stay available. If you restore a chat from the archive or resume work in it, delegated cleanup leaves it alone.
+After an upgrade or restart, Flock checks local history for earlier delegations, even if their parent never had a job or its cleanup queue finished. If you restore a chat from the archive, or write in it after its work has ended, delegated cleanup leaves it alone.
 
 Use Jobs to pause, resume or stop cleanup. To check the schedule and recent stops, run `flockctl cron list --session-id <your-session-id> --include-stopped`. No extra script or prompt is needed.
 
