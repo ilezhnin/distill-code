@@ -1,7 +1,18 @@
 import type { ComponentType } from "react";
 import type { SeasonalStage } from "../calendar";
 
-export type SeasonalSlot = "composer" | "ledge" | "avatar" | "toast";
+/** A rim sits on the outer top edge of its surface, above the surface itself.
+ * Themes without rim or hanging artwork keep their plain ledge or toast art. */
+export type SeasonalSlot =
+  | "composer"
+  | "ledge"
+  | "avatar"
+  | "toast"
+  | "sidebar-rim"
+  | "chat-rim"
+  | "chat-hang"
+  | "toast-rim"
+  | "toast-emblem";
 export interface SeasonalArtProps {
   readonly intensity: number;
 }

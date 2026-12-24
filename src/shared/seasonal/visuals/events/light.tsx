@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ComponentType, CSSProperties, ReactNode } from "react";
 import type { SeasonalEventId } from "../../calendar";
 import type {
   SeasonalArtProps,
@@ -36,36 +36,85 @@ function Figure({
   );
 }
 
-/** Scenes are drawn at 1:1 in the 34px ledge and shrink whole on narrow ones. */
+const sceneDurations = {
+  mouse: 12_000,
+  scarecrow: 12_000,
+  kindling: 12_000,
+  relay: 12_500,
+  dragon: 12_500,
+  plum: 12_500,
+} as const;
+
+/** Scenes are drawn at 1:1 in the 34px ledge and shrink whole on narrow ones.
+ * CSS keyframes run on the same clock that removes the scene. */
 function Stage({
-  name = "",
+  scene,
   children,
 }: {
-  name?: string;
+  scene: keyof typeof sceneDurations;
   children: ReactNode;
 }) {
   return (
-    <Figure
-      className={`light-art light-scene ${name}`.trimEnd()}
-      viewBox="0 0 200 34"
+    <span
+      className="light-art light-stage"
+      style={{ "--light-scene": `${sceneDurations[scene]}ms` } as ArtVariables}
     >
-      {children}
-    </Figure>
+      <Figure
+        className={`light-scene light-${scene}-scene`}
+        viewBox="0 0 200 34"
+      >
+        {children}
+      </Figure>
+    </span>
   );
 }
 
-/** Evenly scattered, repeatable positions; negative delays start mid-flight. */
+/** Evenly scattered, repeatable positions; negative delays start mid-flight.
+ * Beside a transcript the stylesheet folds the places into its two margins. */
 function drift(index: number, duration: number, sway: number): ArtVariables {
   return {
-    left: `${(index * 56.98 + 9) % 100}%`,
+    "--light-place": (index * 0.5698 + 0.09) % 1,
+    "--light-side": index % 2,
     "--light-duration": `${duration}s`,
     "--light-delay": `${-duration * ((index * 0.7549 + 0.13) % 1)}s`,
-    "--light-sway": `${sway}px`,
+    "--light-reach": `${sway}px`,
   };
 }
 
 function particles(intensity: number, most: number): number[] {
   return Array.from({ length: Math.ceil(intensity * most) }, (_, i) => i);
+}
+
+/** The longest run each surface can show, in pixels. */
+const runLength = { sidebar: 640, chat: 2200, composer: 800, toast: 640 };
+
+/** Repeats a 9px-high motif. Only whole motifs show, centred on the edge.
+ * Rims meet their surface at y=8 and the composer at y=9. */
+function run(
+  surface: keyof typeof runLength,
+  width: number,
+  Motif: ComponentType,
+) {
+  const steps = particles(1, runLength[surface] / width);
+  return function Run() {
+    return (
+      <span className={`light-art light-run light-${surface}`}>
+        {steps.map((step) => (
+          <Figure key={step} viewBox={`0 0 ${width} 9`}>
+            <Motif />
+          </Figure>
+        ))}
+      </span>
+    );
+  };
+}
+
+function Emblem({ children }: { children: ReactNode }) {
+  return (
+    <span className="light-art light-emblem">
+      <Figure viewBox="0 0 28 28">{children}</Figure>
+    </span>
+  );
 }
 
 // Harvest: ripe grain, a climbing mouse and an unconvincing scarecrow.
@@ -97,21 +146,40 @@ function Ear() {
   );
 }
 
+/** A filled ear for small placements, 22 units along +x from its cut end. */
+function BoldEar() {
+  return (
+    <>
+      <path className="light-stem" d="M0 0H8" />
+      <path
+        className="light-grain light-contour"
+        d="M7 0 9.4-2.7 11.4-1.8 13.4-2.9 15.3-1.8 17.4-2.5 19-1.2 22 0 19 1.2 17.4 2.5 15.3 1.8 13.4 2.9 11.4 1.8 9.4 2.7Z"
+      />
+      <path
+        className="light-crease"
+        d="M10.2-1.2 12 0 10.2 1.2M13.8-1.3 15.6 0 13.8 1.3M17.2-1 18.6 0 17.2 1"
+      />
+    </>
+  );
+}
+
 function HarvestAir({ intensity }: SeasonalArtProps) {
   return (
     <span className="light-art light-air">
       <Figure className="light-field" viewBox="0 0 600 90" stretch>
         <path d="M0 34Q150 6 310 30T600 18M0 52Q170 22 330 46T600 36M0 72Q190 40 350 64T600 56M60 90Q170 58 300 54M230 90Q300 66 390 60M410 90Q440 72 520 58" />
       </Figure>
-      <Figure className="light-geese" viewBox="0 0 74 40">
-        <path d="M66 20q-4-4-7-2 3 0 4 3-3 1-4 4 4 0 7-5ZM54 13q-4-4-7-2 3 0 4 3M43 8q-4-4-7-2 3 0 4 3M30 4q-4-4-7-2 3 0 4 3M53 27q-4-3-7-1 3 0 4 3M41 32q-4-3-7-1 3 0 4 3M28 36q-4-3-7-1 3 0 4 3M15 38q-4-3-7-1 3 0 4 3" />
-      </Figure>
+      <span className="light-sky">
+        <Figure className="light-geese" viewBox="0 0 74 40">
+          <path d="M66 20q-4-4-7-2 3 0 4 3-3 1-4 4 4 0 7-5ZM54 13q-4-4-7-2 3 0 4 3M43 8q-4-4-7-2 3 0 4 3M30 4q-4-4-7-2 3 0 4 3M53 27q-4-3-7-1 3 0 4 3M41 32q-4-3-7-1 3 0 4 3M28 36q-4-3-7-1 3 0 4 3M15 38q-4-3-7-1 3 0 4 3" />
+        </Figure>
+      </span>
       {particles(intensity, 24).map((index) => {
         const near = index % 3;
         return (
           <span
             key={index}
-            className="light-fall"
+            className="light-drift light-fall"
             style={{
               ...drift(
                 index,
@@ -153,42 +221,86 @@ function HarvestAir({ intensity }: SeasonalArtProps) {
   );
 }
 
-function HarvestComposer() {
+/** Starts and ends outside the motif, so repeats join without a seam. */
+const ropeStrands = particles(1, 10);
+
+function HarvestMotif() {
   return (
-    <span className="light-art light-trim">
-      <span className="light-stubble" />
-      {[52, 58, 74, 90].map((left, index) => (
-        <Figure
-          key={left}
-          className="light-piece"
-          viewBox="0 -3.5 28 7"
-          style={{ left: `${left}%`, scale: index % 2 ? "-1 1" : undefined }}
-        >
-          <Ear />
-        </Figure>
-      ))}
-    </span>
+    <>
+      <path
+        className="light-grain light-contour"
+        d={`M-12 9.4V6.8${"q3-1.8 6 0t6 0".repeat(ropeStrands.length)}V9.4`}
+      />
+      <path
+        className="light-crease"
+        d={ropeStrands
+          .map((strand) => `M${strand * 12 - 10.4} 8.8l3-2.4m3.4 2.6 3-2`)
+          .join("")}
+      />
+      <g transform="translate(43 6) rotate(191)">
+        <BoldEar />
+      </g>
+      <g transform="translate(53 6) rotate(-11)">
+        <BoldEar />
+      </g>
+      <path
+        className="light-russet light-contour"
+        d="M48 2.2C45 .8 42 2.4 42 5.4 42 8 45 9 48 9S54 8 54 5.4C54 2.4 51 .8 48 2.2Z"
+      />
+      <path
+        className="light-crease"
+        d="M48 2.4V9M45.4 2.4Q43.8 5.6 45.6 8.6M50.6 2.4Q52.2 5.6 50.4 8.6"
+      />
+      <path className="light-stalk-end" d="M48 2.2 48.5.7 50 .8" />
+      <path
+        className="light-russet light-contour"
+        d="M9 3.4C6.8 2 4.8 3.4 5 5.6 5.2 7.8 7.2 9.2 9 8.4 10.8 9.2 12.8 7.8 13 5.6 13.2 3.4 11.2 2 9 3.4Z"
+      />
+      <path className="light-leaf" d="M9 3.4Q9.2.8 12.4.8 12 3.2 9 3.4Z" />
+      <path
+        className="light-leaf light-contour"
+        d="M84 8.4C82.6 5.4 84.6 2.4 89.4 2 90 5.8 88 8.6 84 8.4Z"
+      />
+      <path className="light-crease" d="M84.4 8Q86.4 5.6 88.4 3.4" />
+    </>
   );
 }
 
-function HarvestLedge() {
+function PlaitMotif() {
   return (
-    <span className="light-art light-trim">
-      <span className="light-plait" />
-      <Figure
-        className="light-piece"
-        viewBox="0 -3.5 28 7"
-        style={{ right: 0 }}
-      >
-        <Ear />
-      </Figure>
-      <Figure className="light-piece" viewBox="0 0 18 7" style={{ right: 24 }}>
-        <path
-          className="light-russet"
-          d="M9 3.5Q4-1 1 1.2 2 5 9 3.5 14-1 17 1.2 16 5 9 3.5L6 6.8M9 3.5l3 3.3"
+    <>
+      {[4, 12].map((x, strand) => (
+        <ellipse
+          key={x}
+          className="light-grain light-contour"
+          rx="5.4"
+          ry="2.2"
+          transform={`translate(${x} 5.5) rotate(${strand % 2 ? 32 : -32})`}
         />
-      </Figure>
-    </span>
+      ))}
+      <path className="light-crease" d="M1.4 4 6.4 7M9.6 7 14.6 4" />
+    </>
+  );
+}
+
+function StubbleMotif() {
+  return (
+    <>
+      <path
+        className="light-stubble"
+        d="M12 9 9.6 3.6M12.4 9 13 1.8M12.8 9 16 4.4M38 9 35.6 4.6M38.4 9 38.8 2.6M38.8 9 41.6 3.8M96 9 93.4 3.8M96.4 9 96.8 1.8M96.8 9 100 4.8"
+      />
+      <g transform="translate(55 6.4) rotate(-7)">
+        <BoldEar />
+      </g>
+      <ellipse
+        className="light-grain light-contour"
+        cx="83"
+        cy="7.6"
+        rx="2"
+        ry="1.2"
+      />
+    </>
   );
 }
 
@@ -196,33 +308,58 @@ function HarvestAvatar() {
   return (
     <span className="light-art light-frame light-harvest-frame">
       <Figure viewBox="0 0 32 32">
-        <g transform="translate(3 28) rotate(-90) scale(.72)">
-          <Ear />
+        <g transform="translate(6.6 26) rotate(-92) scale(.78)">
+          <BoldEar />
         </g>
-        <g transform="translate(4 29) scale(.72)">
-          <Ear />
+        <g transform="translate(6 25.8) rotate(3) scale(.78)">
+          <BoldEar />
         </g>
-        <path className="light-russet" d="M1.5 27.5 6 31M1.6 31 6 27.4" />
+        <path
+          className="light-russet light-contour"
+          d="M6.8 25 4.6 23 4.4 26.2ZM6.8 25 8.8 27.4 5.6 27.8Z"
+        />
+        <circle
+          className="light-russet light-contour"
+          cx="6.8"
+          cy="25"
+          r="1.3"
+        />
       </Figure>
     </span>
   );
 }
 
-function HarvestToast() {
+function SheafEmblem() {
   return (
-    <span className="light-art light-trim">
-      <Figure className="light-piece" viewBox="0 -3.5 28 7" style={{ left: 4 }}>
-        <Ear />
-      </Figure>
-      <Figure className="light-piece" viewBox="0 0 24 7" style={{ right: 5 }}>
-        <path
-          className="light-apple"
-          d="M5 2.2C2.6.9 1 2.4 1.3 4.2 1.6 6 3.5 7.2 5 6.4 6.5 7.2 8.4 6 8.7 4.2 9 2.4 7.4.9 5 2.2ZM17 3.1C15.2 2 14 3.2 14.2 4.6 14.4 6 15.9 7 17 6.4 18.1 7 19.6 6 19.8 4.6 20 3.2 18.8 2 17 3.1Z"
-        />
-        <path className="light-leaf" d="M5 2.2Q5.4.2 8 .2 7.4 2 5 2.2Z" />
-        <path className="light-straw-line" d="M17 3.1 17.6 1M2.8 3.4l-.2 1" />
-      </Figure>
-    </span>
+    <Emblem>
+      <path
+        className="light-grain light-contour"
+        d="M11 16.6 5.6 25.2H18.4L13 16.6Z"
+      />
+      <path
+        className="light-crease"
+        d="M11.4 18.6 9 24.6M12.6 18.6 13.6 24.6"
+      />
+      {[-58, 58, -29, 29, 0].map((angle) => (
+        <g
+          key={angle}
+          className="light-sheaf"
+          transform={`translate(12.4 17) rotate(${angle - 90}) scale(.62)`}
+        >
+          <BoldEar />
+        </g>
+      ))}
+      <path className="light-russet light-contour" d="M9.8 15.4H14.6V18H9.8Z" />
+      <path
+        className="light-russet light-contour"
+        d="M20.4 18C17.6 16.2 15.2 18 15.5 20.8 15.8 23.8 18.2 25.9 20.4 24.8 22.6 25.9 25 23.8 25.3 20.8 25.6 18 23.2 16.2 20.4 18Z"
+      />
+      <path className="light-stalk-end" d="M20.4 18V15.4" />
+      <path
+        className="light-leaf light-contour"
+        d="M20.6 16.6Q21.4 13.8 25 14 24.4 16.8 20.6 16.6Z"
+      />
+    </Emblem>
   );
 }
 
@@ -241,7 +378,7 @@ function Stalk({ x, height }: { x: number; height: number }) {
 
 function MouseScene() {
   return (
-    <Stage>
+    <Stage scene="mouse">
       <Stalk x={44} height={12} />
       <Stalk x={118} height={15} />
       <Stalk x={129} height={10} />
@@ -287,7 +424,7 @@ function MouseScene() {
 
 function ScarecrowScene() {
   return (
-    <Stage name="light-scarecrow-scene">
+    <Stage scene="scarecrow">
       <path
         className="light-straw-line"
         d="M78 34l1-4m4 4-1-5m52 5 1-5m4 5-1-4m6 4 1-3m-78 3 1-3"
@@ -318,33 +455,33 @@ function ScarecrowScene() {
           />
         </g>
       </g>
-      <g className="light-hat-flight">
+      <g className="light-theft">
         <g transform="translate(22 6.8) scale(.8)">
           <path
-            className="light-hat"
+            className="light-hat light-contour"
             d="M103 14Q106 12.6 106.6 12.4L108 7.4Q110 6.2 112.4 7.6L113.6 12.4Q115 12.8 117 14 110 15.4 103 14Z"
           />
         </g>
-      </g>
-      <g className="light-crow">
-        <g transform="scale(.78)">
-          <g className="light-crow-body">
-            <path d="M0-1.6V0m2.6-1.8V0" />
-            <path d="M-5-4-13-1.4-12-.2-4-1.4Z" />
-            <path d="M-7-2C-5-7 0-8 3-8.6 5-10.4 8-9.4 8.3-7.2L12-6 8.2-5.4C7-2.4 3-1-1-1.2Z" />
-            <path
-              className="light-crow-folded"
-              d="M-8-1.8C-5-6 0-7 3-5.8 1-3-3-1.8-8-1.8Z"
-            />
-            <g transform="translate(0 -5)">
-              <g className="light-crow-open">
-                <path
-                  className="light-flap"
-                  d="M3 .4C1-5-3-8-10-9l1.6 2.6-2.6.2L-7-3.4l-2.4.6L-3 1.4Z"
-                />
+        <g className="light-crow">
+          <g transform="scale(.86)">
+            <g className="light-crow-body">
+              <path className="light-crow-leg" d="M-.4-1.8V0M2.4-1.8V0" />
+              <path d="M-5-4.4-14-2.6-13.4-.4-3-1Z" />
+              <path d="M-8-2.4C-6-7-1-7.8 2.4-8 4.2-10.8 8.4-10.2 8.8-7.2L13.2-5.8 8.6-4.8C7.6-2-1.6.2-8-2.4Z" />
+              <path
+                className="light-crow-folded"
+                d="M-9.6-2.2C-6-6.6-1-7 2.6-5.8 1-2.6-4-1.2-9.6-2.2Z"
+              />
+              <g transform="translate(0 -5)">
+                <g className="light-crow-open">
+                  <path
+                    className="light-flap"
+                    d="M3.4.6C2-4-2-7-9-8.4L-7.8-5.8-11-5.4-8.6-3.2-10.6-2-3.4 1.8Z"
+                  />
+                </g>
               </g>
+              <circle className="light-crow-eye" cx="5.9" cy="-7.4" r=".9" />
             </g>
-            <circle className="light-crow-eye" cx="5.8" cy="-7.6" r=".7" />
           </g>
         </g>
       </g>
@@ -355,14 +492,20 @@ function ScarecrowScene() {
 const harvest: SeasonalVisuals = {
   Atmosphere: HarvestAir,
   ornaments: {
-    composer: HarvestComposer,
-    ledge: HarvestLedge,
+    composer: run("composer", 104, StubbleMotif),
+    "sidebar-rim": run("sidebar", 96, HarvestMotif),
+    "chat-rim": run("chat", 96, HarvestMotif),
     avatar: HarvestAvatar,
-    toast: HarvestToast,
+    "toast-rim": run("toast", 16, PlaitMotif),
+    "toast-emblem": SheafEmblem,
   },
   scenes: [
-    { id: "harvest-mouse", durationMs: 8200, Art: MouseScene },
-    { id: "harvest-scarecrow", durationMs: 7800, Art: ScarecrowScene },
+    { id: "harvest-mouse", durationMs: sceneDurations.mouse, Art: MouseScene },
+    {
+      id: "harvest-scarecrow",
+      durationMs: sceneDurations.scarecrow,
+      Art: ScarecrowScene,
+    },
   ],
 };
 
@@ -373,7 +516,7 @@ function SkyLantern({ kindle }: { kindle?: string }) {
   return (
     <>
       <path
-        className="light-paper"
+        className="light-paper light-contour"
         d="M-5-1C-7-5-8.4-10-7.4-14-6.6-18-3-19 0-19S6.6-18 7.4-14C8.4-10 7-5 5-1Z"
       />
       <g className={kindle}>
@@ -400,30 +543,56 @@ function PaperBird() {
   return (
     <>
       <g className="light-flap light-far-flap">
-        <path className="light-fold-dark" d="M1-1 5-10-3 0Z" />
+        <path className="light-fold-dark light-fold" d="M1-1 5-10-3 0Z" />
       </g>
-      <path className="light-fold-mid" d="M-11-3-3-1 4-1.6 1 3Z" />
-      <path className="light-fold-light" d="M4-1.6 7.4-5 1 3Z" />
-      <path className="light-fold-dark" d="M7.4-5 11.4-3 6.4-3.6Z" />
+      <path className="light-fold-mid light-fold" d="M-11-3-3-1 4-1.6 1 3Z" />
+      <path className="light-fold-light light-fold" d="M4-1.6 7.4-5 1 3Z" />
+      <path className="light-fold-dark light-fold" d="M7.4-5 11.4-3 6.4-3.6Z" />
       <g className="light-flap">
-        <path className="light-fold-light" d="M3-1-7-10-3 .4Z" />
-        <path className="light-fold-mid" d="M-7-10-6-2-3 .4Z" />
+        <path className="light-fold-light light-fold" d="M3-1-7-10-3 .4Z" />
+        <path className="light-fold-mid light-fold" d="M-7-10-6-2-3 .4Z" />
       </g>
     </>
   );
 }
 
-const lanternShapes = [
-  "M2 2.4H6Q7.6 4.2 6 6H2Q.4 4.2 2 2.4Z",
-  "M2.2 2.2H5.8V6.4H2.2Z",
-  "M4 2 6.8 4.2 4 6.6 1.2 4.2Z",
-];
-
-function Bead({ shape }: { shape: number }) {
+/** Round paper lantern standing on its rim at the origin, 8.6 by 8.4. */
+function RoundLantern() {
   return (
     <>
-      <path className="light-glow" d={lanternShapes[shape]} />
-      <path className="light-rib" d="M4 1V2.2M2.6 2.2h2.8M4 2.4v3.8" />
+      <path
+        className="light-glow light-contour"
+        d="M-1.8-1.4C-5.1-1.8-5.1-6.4-1.8-6.8H1.8C5.1-6.4 5.1-1.8 1.8-1.4Z"
+      />
+      <ellipse className="light-core" cy="-4.1" rx="2" ry="1.9" />
+      <path
+        className="light-cap"
+        d="M-.5-8.4H.5V-7.8H2V-6.5H-2V-7.8H-.5ZM-2-1.7H2V.2H-2Z"
+      />
+    </>
+  );
+}
+
+/** Folded paper bird at rest, facing +x with its base at the origin. */
+function RestingBird() {
+  return (
+    <>
+      <path
+        className="light-fold-dark light-fold"
+        d="M-9-5.6-2-3.8 1 .2H-3.6Z"
+      />
+      <path
+        className="light-fold-mid light-fold"
+        d="M.6.2 2-4.6 4.4-8 5.8-5.4Z"
+      />
+      <path
+        className="light-fold-light light-fold"
+        d="M-6-7.8 2.4-4.4.8.2-2.8-1Z"
+      />
+      <path
+        className="light-fold-dark light-fold"
+        d="M4.4-8 8.6-5.8 5.4-5.4Z"
+      />
     </>
   );
 }
@@ -439,7 +608,7 @@ function LanternAir({ intensity }: SeasonalArtProps) {
         return (
           <span
             key={index}
-            className="light-rise"
+            className="light-drift light-rise"
             style={{
               ...drift(
                 index,
@@ -464,58 +633,72 @@ function LanternAir({ intensity }: SeasonalArtProps) {
   );
 }
 
-function LanternComposer() {
+/** Birds and lanterns stand on the edge, each lantern in its own light. */
+function RoostMotif() {
   return (
-    <span className="light-art light-trim light-run">
-      {particles(1, 14).map((step) => (
-        <Figure
-          key={step}
-          viewBox="0 0 72 7"
-          style={{ "--light-delay": `${-step * 1.7}s` }}
-        >
-          <path className="light-cord" d="M0 .5Q36 2.6 72 .5" />
-          <g transform="translate(32 .4)" className="light-breathe">
-            <Bead shape={step % 3} />
-          </g>
-          <path className="light-cord" d="M0 .5V2.4M13 1.1v2.2M57 1.2v2.2" />
-          <circle className="light-pip" cx="13" cy="3.8" r=".8" />
-          <circle className="light-pip" cx="57" cy="3.9" r=".8" />
-        </Figure>
-      ))}
-    </span>
+    <>
+      <path
+        className="light-pool-rest"
+        d="M-1 9.4Q16.5 5.8 34 9.4ZM72 9.4Q82.5 6.6 93 9.4Z"
+      />
+      <g transform="translate(13.5 8.8)">
+        <RoundLantern />
+      </g>
+      <g transform="translate(25.5 8.8) scale(.74)">
+        <RoundLantern />
+      </g>
+      <g transform="translate(48.5 8.8)">
+        <RestingBird />
+      </g>
+      <g transform="translate(66.5 8.8) scale(-.76 .76)">
+        <RestingBird />
+      </g>
+      <g transform="translate(82.5 8.8) scale(.88)">
+        <RoundLantern />
+      </g>
+    </>
   );
 }
 
-function LanternLedge() {
+function GarlandMotif() {
   return (
-    <span className="light-art light-trim">
-      <span className="light-wire" />
-      {[8, 14, 22, 66].map((left, index) => (
-        <Figure
-          key={left}
-          className="light-piece"
-          viewBox="0 0 11 7"
-          style={{ left: `${left}%`, scale: index % 3 ? undefined : "-1 1" }}
+    <>
+      <path
+        className="light-cap"
+        d="M0 9.4V.2H1.2V.6Q60 3.4 118.8.6V.2H120V9.4H118.8V1.8Q60 3.5 1.2 1.8V9.4Z"
+      />
+      {[24, 60, 96].map((x, index) => (
+        <g
+          key={x}
+          transform={`translate(${x} ${index === 1 ? 8 : 7.6}) scale(.68)`}
         >
-          <path className="light-fold-mid" d="M0 5.6 4 2.6 7.4 3 6 6Z" />
-          <path
-            className="light-fold-light"
-            d="M7.4 3 8 .6 6 6ZM2.4 4 7 3 5 6Z"
-          />
-          <path className="light-fold-dark" d="M8 .6 10.8 1.8 7.8 2Z" />
-        </Figure>
+          <RoundLantern />
+        </g>
       ))}
-      {[42, 84].map((left) => (
-        <Figure
-          key={left}
-          className="light-piece light-breathe"
-          viewBox="0 0 8 7"
-          style={{ left: `${left}%` }}
-        >
-          <Bead shape={0} />
-        </Figure>
-      ))}
-    </span>
+    </>
+  );
+}
+
+/** A lit paper boat rides each pair of waves. */
+function WaterMotif() {
+  return (
+    <>
+      <path
+        className="light-fold-dark"
+        d="M-10.25 9.4V6.4q5.125-2.8 10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0V9.4Z"
+      />
+      <g transform="translate(41 6.4) scale(.68)">
+        <RoundLantern />
+      </g>
+      <path
+        className="light-fold-light light-fold"
+        d="M31 4.6 37.4 5.8H44.6L51 4.6 47 9H35Z"
+      />
+      <path
+        className="light-fold-mid light-fold"
+        d="M-15 10V8.2q5.125-2.4 10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0t10.25 0V10Z"
+      />
+    </>
   );
 }
 
@@ -523,38 +706,40 @@ function LanternAvatar() {
   return (
     <span className="light-art light-frame light-lantern-frame">
       <Figure viewBox="0 0 32 32">
-        <path
-          className="light-rib"
-          d="M1 7Q4.4 16 1 25M31 13Q28.6 19 31 25M11 31Q16 28.8 21 31M10 1.4H20"
-        />
-        <path className="light-cord" d="M26 0v3" />
-        <g className="light-breathe" transform="translate(20.8 .8) scale(1.3)">
-          <Bead shape={0} />
+        <path className="light-cord" d="M24 2.6V4.4" />
+        <g className="light-breathe" transform="translate(24 9.8) scale(.7)">
+          <RoundLantern />
         </g>
-        <path className="light-cord" d="M26 9v2.6m-1-2.6-.4 2m1.8-2 .4 2" />
+        <g transform="translate(10 28.2) scale(.66)">
+          <RestingBird />
+        </g>
       </Figure>
     </span>
   );
 }
 
-function LanternToast() {
+function LanternEmblem() {
   return (
-    <span className="light-art light-trim">
-      <Figure className="light-piece" viewBox="0 0 64 7" style={{ right: 4 }}>
-        <path
-          className="light-ripple"
-          d="M2 6.3h12m4 0h10m10 0h10m5 0h9M8 5h7m34 0h6"
-        />
-        <g className="light-breathe">
-          <path className="light-glow" d="M27.4 4.6 28.4.6H37.6L38.6 4.6Z" />
-          <path
-            className="light-flame"
-            d="M33 1.2Q34.6 3 33 4.4 31.4 3 33 1.2Z"
-          />
-        </g>
-        <path className="light-fold-mid" d="M24 4.4H42L39 6.8H27Z" />
-      </Figure>
-    </span>
+    <Emblem>
+      <path
+        className="light-emblem-cord"
+        d="M14 5V2.4M14 22v3.6M11.4 22v2.4M16.6 22v2.4"
+      />
+      <path
+        className="light-glow light-contour"
+        d="M10 5.6C1.6 7.4 1.6 18.6 10 20.6H18C26.4 18.6 26.4 7.4 18 5.6Z"
+      />
+      <ellipse className="light-core" cx="14" cy="13.4" rx="5" ry="5.8" />
+      <path
+        className="light-flame"
+        d="M14 9.4Q17.4 13.6 14 16.8 10.6 13.6 14 9.4Z"
+      />
+      <path
+        className="light-crease"
+        d="M10.4 6Q5.4 13 10.4 20.4M17.6 6Q22.6 13 17.6 20.4"
+      />
+      <path className="light-cap" d="M9 4.2H19V6.4H9ZM9 19.8H19V22.2H9Z" />
+    </Emblem>
   );
 }
 
@@ -562,7 +747,7 @@ const kindled = [38, 88, 138];
 
 function KindlingScene() {
   return (
-    <Stage>
+    <Stage scene="kindling">
       {kindled.map((x, index) => (
         <g key={x} transform={`translate(${x} 33)`}>
           <ellipse
@@ -587,7 +772,12 @@ function KindlingScene() {
           <path d="M-.6-1C-4-5-6-4-5-2-4-.6-2-.4-.6-1ZM.4-1.2C1-6 4-6 4-4 4-2 2-1 .4-1.2Z" />
         </g>
         <path className="light-ink-shape" d="M-2.4-.4Q1-2 3 0 1 1.6-2 1Z" />
-        <circle className="light-flame" cx="-2.6" cy=".5" r="1.5" />
+        <circle
+          className="light-flame light-contour"
+          cx="-2.6"
+          cy=".5"
+          r="1.5"
+        />
       </g>
     </Stage>
   );
@@ -595,7 +785,7 @@ function KindlingScene() {
 
 function RelayScene() {
   return (
-    <Stage name="light-procession">
+    <Stage scene="relay">
       <g className="light-relay">
         <path className="light-cord" d="M11 9C28 21 70 21 86 9" />
         {[27, 48, 69].map((x, index) => (
@@ -605,7 +795,7 @@ function RelayScene() {
               style={{ "--light-delay": `${-index * 0.6}s` } as ArtVariables}
             >
               <path
-                className="light-glow"
+                className="light-glow light-contour"
                 d="M-3.6 2.4H3.6Q6.4 6.4 3.6 10.6H-3.6Q-6.4 6.4-3.6 2.4Z"
               />
               <path
@@ -629,15 +819,15 @@ function RelayScene() {
             <PaperBird />
           </g>
         </g>
-      </g>
-      <g className="light-straggler">
-        <g className="light-bob">
-          <g transform="scale(.68)">
-            <PaperBird />
-          </g>
-          <path className="light-cord" d="M7-2V4" />
-          <g transform="translate(3 2.6)">
-            <Bead shape={2} />
+        <g className="light-straggler">
+          <g className="light-bob">
+            <g transform="scale(.7)">
+              <PaperBird />
+            </g>
+            <path className="light-cord" d="M4-1V4" />
+            <g transform="translate(4 11.4) scale(.9)">
+              <RoundLantern />
+            </g>
           </g>
         </g>
       </g>
@@ -648,14 +838,20 @@ function RelayScene() {
 const lanternFestival: SeasonalVisuals = {
   Atmosphere: LanternAir,
   ornaments: {
-    composer: LanternComposer,
-    ledge: LanternLedge,
+    composer: run("composer", 120, GarlandMotif),
+    "sidebar-rim": run("sidebar", 96, RoostMotif),
+    "chat-rim": run("chat", 96, RoostMotif),
     avatar: LanternAvatar,
-    toast: LanternToast,
+    "toast-rim": run("toast", 82, WaterMotif),
+    "toast-emblem": LanternEmblem,
   },
   scenes: [
-    { id: "lantern-kindling", durationMs: 9400, Art: KindlingScene },
-    { id: "lantern-relay", durationMs: 9000, Art: RelayScene },
+    {
+      id: "lantern-kindling",
+      durationMs: sceneDurations.kindling,
+      Art: KindlingScene,
+    },
+    { id: "lantern-relay", durationMs: sceneDurations.relay, Art: RelayScene },
   ],
 };
 
@@ -687,27 +883,29 @@ const cloudScroll =
 function LunarAir({ intensity }: SeasonalArtProps) {
   return (
     <span className="light-art light-air">
-      {[0, 1, 2, 3, 4].map((index) => (
-        <Figure
-          key={index}
-          className="light-cloud"
-          viewBox="0 0 82 28"
-          style={{
-            top: `${[9, 27, 48, 66, 85][index]}%`,
-            width: [104, 66, 132, 78, 110][index],
-            "--light-duration": `${[170, 230, 145, 210, 185][index]}s`,
-            "--light-delay": `${[-20, -150, -100, -45, -160][index]}s`,
-          }}
-        >
-          <path d={cloudScroll} />
-        </Figure>
-      ))}
+      <span className="light-sky">
+        {[0, 1, 2, 3, 4].map((index) => (
+          <Figure
+            key={index}
+            className="light-cloud"
+            viewBox="0 0 82 28"
+            style={{
+              top: `${[9, 27, 48, 66, 85][index]}%`,
+              width: [104, 66, 132, 78, 110][index],
+              "--light-duration": `${[170, 230, 145, 210, 185][index]}s`,
+              "--light-delay": `${[-20, -150, -100, -45, -160][index]}s`,
+            }}
+          >
+            <path d={cloudScroll} />
+          </Figure>
+        ))}
+      </span>
       {particles(intensity, 24).map((index) => {
         const near = index % 3;
         return (
           <span
             key={index}
-            className="light-fall"
+            className="light-drift light-fall"
             style={{
               ...drift(
                 index,
@@ -743,44 +941,77 @@ function LunarAir({ intensity }: SeasonalArtProps) {
 
 function LunarComposer() {
   return (
-    <span className="light-art light-trim light-lunar-trim">
+    <span className="light-art light-composer light-lunar-trim">
       <span className="light-fret" />
       <span className="light-fret light-fret-end" />
-      {[58, 61, 76].map((left, index) => (
-        <Figure
-          key={left}
-          className="light-piece"
-          viewBox="-4.5 -4.5 9 9"
-          style={{ left: `${left}%`, height: index === 1 ? 5 : 7 }}
-        >
-          <PlumBlossom />
-        </Figure>
-      ))}
+      <Figure className="light-spray" viewBox="0 0 92 9">
+        <path
+          className="light-branch"
+          d="M1 8.4C16 8.4 24 6.4 38 6.2S66 7.2 91 3.6M30 6.8Q34 3.4 40 2.6M62 6.6Q68 7.6 74 8.2"
+        />
+        {[
+          { x: 22, y: 4.6, size: 0.92 },
+          { x: 43, y: 4.4, size: 0.8 },
+          { x: 58, y: 4.6, size: 0.96 },
+          { x: 78, y: 4.6, size: 0.84 },
+        ].map(({ x, y, size }) => (
+          <g key={x} transform={`translate(${x} ${y}) scale(${size})`}>
+            <PlumBlossom />
+          </g>
+        ))}
+        <circle className="light-plum" cx="90" cy="3.6" r="1.4" />
+      </Figure>
     </span>
   );
 }
 
-function LunarLedge() {
+/** Red paper-cut clouds and gold ingots on a gilt rail. */
+function PaperCutMotif() {
   return (
-    <span className="light-art light-trim light-run">
-      {particles(1, 11).map((step) => (
-        <Figure key={step} viewBox="0 0 24 7">
-          <path className="light-gilt-line" d="M0 1Q6 0 12 1T24 1" />
-          {[4, 12, 20].map((x, place) => (
-            <g
-              key={x}
-              transform={`translate(${x} 1) rotate(${place % 2 ? 24 : -24})`}
-            >
-              <path className="light-red" d="M-1.2.8H1.2V5.6H-1.2Z" />
-              <path
-                className="light-gilt-line"
-                d="M-1.2 1.6H1.2M-1.2 4.8H1.2"
-              />
-            </g>
-          ))}
-        </Figure>
+    <>
+      <path className="light-gilt" d="M0 7.4H32V9.4H0Z" />
+      <path
+        className="light-red light-contour-red"
+        d="M3 8.4C.6 8.4.6 4.8 3.2 4.6 3 1.4 7.4.2 10 2.2 12.6.2 17 1.4 16.8 4.6 19.4 4.8 19.4 8.4 17 8.4Z"
+      />
+      <path
+        className="light-cut-line"
+        d="M5 6.6Q5 4 7.4 4.4M15 6.6Q15 4 12.6 4.4M10 4V6.8"
+      />
+      <path
+        className="light-gilt light-contour"
+        d="M20.4 3.6C21.2 5.4 22.8 5.6 23.4 5 23.8 2.4 27.4 2.4 27.8 5 28.4 5.6 30 5.4 30.8 3.6 31.2 6.8 29.6 8.6 27.6 8.6H23.6C21.6 8.6 20 6.8 20.4 3.6Z"
+      />
+    </>
+  );
+}
+
+const cordWidth = 35.5;
+const cordStrands = particles(1, 6).map(
+  (strand) => ((strand + 0.5) * cordWidth) / 6,
+);
+
+function CordMotif() {
+  return (
+    <>
+      {cordStrands.map((x) => (
+        <ellipse
+          key={x}
+          className="light-gilt light-contour"
+          rx="4"
+          ry="1.9"
+          transform={`translate(${x} 6.3) rotate(-28)`}
+        />
       ))}
-    </span>
+      <path
+        className="light-red light-contour-red"
+        d="M17.75.5 22.75 4.8 17.75 9.2 12.75 4.8Z"
+      />
+      <path
+        className="light-cut-line"
+        d="M15.35 4.8 17.75 2.7 20.15 4.8 17.75 6.9Z"
+      />
+    </>
   );
 }
 
@@ -790,84 +1021,105 @@ function LunarAvatar() {
       <Figure viewBox="0 0 32 32">
         <path
           className="light-gilt-line"
-          d="M2 11V2H11V5H5V8M30 21V30H21V27H27V24M2 25V30H7"
+          d="M5.4 13V5.4H13V8H8V10M26.6 19V26.6H19V24H24V22"
         />
-        <path className="light-branch" d="M31 13Q29 8 25 6.4 21 5 18.6 1.6" />
-        <g transform="translate(26 5.6)">
+        <path
+          className="light-branch"
+          d="M27.8 14Q27.4 10 24.4 7.2 21.4 5.2 18 4.6"
+        />
+        <g transform="translate(24.4 7) scale(.9)">
           <PlumBlossom />
         </g>
-        <circle className="light-plum" cx="19" cy="2.4" r="1.3" />
-        <circle className="light-plum" cx="30" cy="12" r="1.2" />
+        <circle className="light-plum" cx="18.4" cy="4.7" r="1.4" />
+        <circle className="light-plum" cx="27.7" cy="13.4" r="1.3" />
       </Figure>
     </span>
   );
 }
 
-function LunarToast() {
+const knotLoops =
+  "M14 5C10.8 1.6 17.2 1.6 14 5M10.4 8.4C-.4 2.8-.4 18.2 10.4 12.6M17.6 8.4C28.4 2.8 28.4 18.2 17.6 12.6";
+
+function KnotEmblem() {
   return (
-    <span className="light-art light-trim">
-      <Figure className="light-piece" viewBox="0 0 70 7" style={{ right: 4 }}>
-        <path className="light-red-line" d="M0 3.5H24M38 3.5H46" />
-        <path
-          className="light-red-line"
-          d="M24 3.5 27.4.6 34.6 6.4 38 3.5 34.6.6 27.4 6.4ZM27.6 3.5 31 .6 34.4 3.5 31 6.4Z"
-        />
-        <path className="light-gilt" d="M46 1.8h3v3.4h-3Z" />
-        <path
-          className="light-red-line"
-          d="M49 2.2Q58 1 68 1.8M49 3.1Q58 2.6 69 3.4M49 4Q58 4.4 68 5M49 4.8Q57 6 66 6.4"
-        />
-      </Figure>
-    </span>
+    <Emblem>
+      <g className="light-knot">
+        <path className="light-knot-edge" d={knotLoops} />
+        <path d={knotLoops} />
+      </g>
+      <path
+        className="light-red light-contour-red"
+        d="M11.8 19H16.2L17.2 26.2H10.8Z"
+      />
+      <path
+        className="light-cut-line"
+        d="M13 21.4 12.7 25.4M15 21.4 15.3 25.4"
+      />
+      <path
+        className="light-red light-contour-red"
+        d="M14 3.4 21.2 10.5 14 17.6 6.8 10.5Z"
+      />
+      <path
+        className="light-knot-gilt"
+        d="M12 8.5 16 12.5M16 8.5 12 12.5M14 6.6 17.9 10.5 14 14.4 10.1 10.5Z"
+      />
+      <path className="light-gilt light-contour" d="M11.4 17H16.6V19.8H11.4Z" />
+    </Emblem>
   );
 }
 
-const coils = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+/** Coils taper towards the tail and overlap at every phase of the wave. */
+const coils = Array.from({ length: 12 }, (_, index) => {
+  const taper = (place: number) => 1 - Math.max(0, place - 6) * 0.08;
+  let offset = 0;
+  for (let place = 1; place <= index + 1; place++) offset += 7.4 * taper(place);
+  return { place: index + 1, size: taper(index + 1), offset };
+}).reverse();
+const tail = coils[0];
 
 function coilDelay(place: number): ArtVariables {
-  return { "--light-delay": `${-3 + place * 0.15}s` };
+  return { "--light-delay": `${-3 + place * 0.12}s` };
 }
 
 function DragonScene() {
   return (
-    <Stage name="light-procession">
+    <Stage scene="dragon">
       <g className="light-dragon">
-        <g className="light-coil" style={coilDelay(11)}>
-          <path
-            className="light-gilt"
-            d="M-84 18C-92 17-95 11-102 11-99 14-100 15-104 16-100 18-100 20-103 23-96 24-91 21-84 19Z"
-          />
+        <g transform={`translate(${-tail.offset} 18)`}>
+          <g className="light-coil" style={coilDelay(tail.place)}>
+            <path
+              className="light-gilt"
+              d="M1-1.6C-6-2-9-8-17-8-13.4-4.4-14.4-3-19-1.6-14.4 0-14.4 2.4-18 6-10.4 7-6 3-1 2Z"
+            />
+          </g>
         </g>
-        {coils.map((place) => {
-          const size = 1 - Math.max(0, place - 5) * 0.1;
-          return (
-            <g key={place} transform={`translate(${-place * 8} 18)`}>
-              <g className="light-coil" style={coilDelay(place)}>
-                <g transform={`scale(${size})`}>
-                  <path
-                    className="light-gilt"
-                    d="M-4-3.6-3-8.6 0-5.4 3.4-7.6 4-3.4Z"
-                  />
-                  <ellipse className="light-red" rx="6.4" ry="4.8" />
+        {coils.map(({ place, size, offset }) => (
+          <g key={place} transform={`translate(${-offset} 18)`}>
+            <g className="light-coil" style={coilDelay(place)}>
+              <g transform={`scale(${size})`}>
+                <path
+                  className="light-gilt"
+                  d="M-4-3.6-3-8.6 0-5.4 3.4-7.6 4-3.4Z"
+                />
+                <ellipse className="light-red" rx="6.4" ry="4.8" />
+                <path
+                  className="light-gilt-line"
+                  d="M-3-2.6Q0 0-3 2.8M1-3Q4 0 1 3.2"
+                />
+                <path
+                  className="light-gilt"
+                  d="M-5 2.8Q0 6.4 5 2.8 4 5.8 0 5.8T-5 2.8Z"
+                />
+                {place % 4 === 2 && (
                   <path
                     className="light-gilt-line"
-                    d="M-3-2.6Q0 0-3 2.8M1-3Q4 0 1 3.2"
+                    d="M-1 4.4-3 8l-2.4.4M-3 8l.4 2M-3 8l2 .8"
                   />
-                  <path
-                    className="light-gilt"
-                    d="M-5 2.8Q0 6.4 5 2.8 4 5.8 0 5.8T-5 2.8Z"
-                  />
-                  {place % 4 === 2 && (
-                    <path
-                      className="light-gilt-line"
-                      d="M-1 4.4-3 8l-2.4.4M-3 8l.4 2M-3 8l2 .8"
-                    />
-                  )}
-                </g>
+                )}
               </g>
             </g>
-          );
-        })}
+          </g>
+        ))}
         <g transform="translate(2 18)">
           <g className="light-coil" style={coilDelay(0)}>
             <path
@@ -919,11 +1171,15 @@ const sparks = [
 
 function PlumScene() {
   return (
-    <Stage name="light-plum-scene">
-      <path className="light-branch" d="M20 2.4 38 .8" />
+    <Stage scene="plum">
+      <path
+        className="light-branch light-hook"
+        pathLength="1"
+        d="M20 3.4 38 1.8"
+      />
       <path
         className="light-gilt-line light-fuse"
-        d="M30 1.5V33"
+        d="M30 2.4V33.9"
         pathLength="1"
       />
       <path
@@ -982,6 +1238,16 @@ function PlumScene() {
           </g>
         );
       })}
+      {[sparks[1], sparks[3]].map(({ x, y }, index) => (
+        <g key={x} transform={`translate(${x} ${y})`}>
+          <ellipse
+            className="light-plum light-petal"
+            rx="2"
+            ry="1.4"
+            style={{ "--light-turn": index } as ArtVariables}
+          />
+        </g>
+      ))}
       <circle className="light-fuse-spark" cx="30" r="1.7" />
     </Stage>
   );
@@ -991,13 +1257,15 @@ const lunarNewYear: SeasonalVisuals = {
   Atmosphere: LunarAir,
   ornaments: {
     composer: LunarComposer,
-    ledge: LunarLedge,
+    "sidebar-rim": run("sidebar", 32, PaperCutMotif),
+    "chat-rim": run("chat", 32, PaperCutMotif),
     avatar: LunarAvatar,
-    toast: LunarToast,
+    "toast-rim": run("toast", cordWidth, CordMotif),
+    "toast-emblem": KnotEmblem,
   },
   scenes: [
-    { id: "lunar-dragon", durationMs: 8800, Art: DragonScene },
-    { id: "lunar-plum", durationMs: 9200, Art: PlumScene },
+    { id: "lunar-dragon", durationMs: sceneDurations.dragon, Art: DragonScene },
+    { id: "lunar-plum", durationMs: sceneDurations.plum, Art: PlumScene },
   ],
 };
 

@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "@/features/chat/stores/chatStore";
@@ -100,6 +102,7 @@ describe("useCompletionNotifications", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.removeItem(SEASONAL_STORAGE_KEY);
+    localStorage.removeItem("flock:notifications");
     vi.clearAllMocks();
     delete window.__TAURI_INTERNALS__;
   });
@@ -120,6 +123,78 @@ describe("useCompletionNotifications", () => {
     );
     return { clips, play };
   }
+
+  const AUDIO_DIR = "src/shared/seasonal/audio";
+
+  /** Serves the bundled cues from disk, as the app's asset origin does. */
+  function serveCues(status = 200) {
+    const fetchCue = vi.fn(async (url: string) => {
+      const wav = await readFile(`${AUDIO_DIR}/${basename(url)}`);
+      return new Response(new Uint8Array(wav), { status });
+    });
+    vi.stubGlobal("fetch", fetchCue);
+    return fetchCue;
+  }
+
+  async function renderInBackground() {
+    window.__TAURI_INTERNALS__ = {};
+    let focusListener: ((event: { payload: boolean }) => void) | undefined;
+    mocks.onFocusChanged.mockImplementation(
+      async (listener: (event: { payload: boolean }) => void) => {
+        focusListener = listener;
+        return () => {};
+      },
+    );
+    mocks.invoke.mockResolvedValue(undefined);
+    renderHook(() => useCompletionNotifications(() => {}));
+    await vi.waitFor(() => expect(focusListener).toBeDefined());
+    focusListener?.({ payload: false });
+  }
+
+  async function useDecemberNotificationSettings(soundEnabled: boolean) {
+    const { getNotificationPrefs } = await vi.importActual<
+      typeof import("@/features/settings/lib/notificationPrefs")
+    >("@/features/settings/lib/notificationPrefs");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T12:00:00-08:00"));
+    localStorage.setItem(
+      "flock:notifications",
+      JSON.stringify({
+        inAppSound: "berd-sounds-4.mp3",
+        desktopSound: "berd-sounds-4.mp3",
+      }),
+    );
+    mocks.getNotificationPrefs.mockImplementation(getNotificationPrefs);
+    updateSeasonalPreferences({ mode: "automatic", soundEnabled, volume: 0.5 });
+  }
+
+  it.each([
+    false,
+    true,
+  ])("plays the expected Dec 23 Pacific in-app cue with seasonal sound enabled=%s", async (soundEnabled) => {
+    await useDecemberNotificationSettings(soundEnabled);
+    const { clips, play } = captureAudio();
+    renderHook(() => useCompletionNotifications(() => {}));
+    setRuntime("s1", runtime("streaming"));
+    setRuntime("s1", runtime("idle"));
+
+    if (soundEnabled) {
+      expect(clips).toEqual([
+        expect.objectContaining({
+          url: expect.stringContaining("winter.wav"),
+          volume: 0.5,
+        }),
+      ]);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(mocks.playNotificationSound).not.toHaveBeenCalled();
+    } else {
+      expect(clips).toHaveLength(0);
+      expect(mocks.playNotificationSound).toHaveBeenCalledExactlyOnceWith(
+        "flock-sounds-4.mp3",
+      );
+    }
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
 
   it("uses the updated occasion and volume for an already pending session", () => {
     const { clips, play } = captureAudio();
@@ -331,33 +406,11 @@ describe("useCompletionNotifications", () => {
     expect(mocks.showCompletionNotificationToast).not.toHaveBeenCalled();
   });
 
-  it("asks the host for an OS toast that names the finished chat when the window is not in front", async () => {
+  it("hands the host the ordinary sound with Dec 23 seasonal sound off", async () => {
+    await useDecemberNotificationSettings(false);
+    const fetchCue = serveCues();
     const { clips } = captureAudio();
-    updateSeasonalPreferences({
-      mode: "manual",
-      manualEvent: "halloween",
-      soundEnabled: true,
-    });
-    mocks.getNotificationPrefs.mockReturnValue({
-      enabled: true,
-      inApp: true,
-      desktop: true,
-      inAppSound: "flock-sounds-4.mp3",
-      desktopSound: "flock-sounds-2.mp3",
-    });
-    window.__TAURI_INTERNALS__ = {};
-    let focusListener: ((event: { payload: boolean }) => void) | undefined;
-    mocks.onFocusChanged.mockImplementation(
-      async (listener: (event: { payload: boolean }) => void) => {
-        focusListener = listener;
-        return () => {};
-      },
-    );
-    mocks.invoke.mockResolvedValue(undefined);
-
-    renderHook(() => useCompletionNotifications(() => {}));
-    await vi.waitFor(() => expect(focusListener).toBeDefined());
-    focusListener?.({ payload: false });
+    await renderInBackground();
 
     setRuntime("s1", runtime("streaming"));
     setRuntime("s1", runtime("idle"));
@@ -365,17 +418,173 @@ describe("useCompletionNotifications", () => {
     // The host opens this chat when the toast is clicked, so the id is the
     // part of the payload the click depends on.
     await vi.waitFor(() =>
-      expect(mocks.invoke).toHaveBeenCalledWith(
+      expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(
         "show_completion_notification",
         {
           body: expect.any(String),
           sessionId: "s1",
-          sound: "flock-sounds-2.mp3",
+          sound: "flock-sounds-4.mp3",
+          cue: null,
         },
       ),
     );
     expect(mocks.showCompletionNotificationToast).not.toHaveBeenCalled();
+    expect(fetchCue).not.toHaveBeenCalled();
     expect(clips).toHaveLength(0);
     expect(mocks.playNotificationSound).not.toHaveBeenCalled();
+  });
+
+  it("hands the host one winter cue at the set volume for a Dec 23 background completion", async () => {
+    await useDecemberNotificationSettings(true);
+    serveCues();
+    const { clips } = captureAudio();
+    await renderInBackground();
+
+    setRuntime("s1", runtime("streaming"));
+    setRuntime("s1", runtime("idle"));
+    // A runtime write that leaves the chat idle is not another completion.
+    setRuntime("s1", runtime("idle", { hasUnread: true }));
+
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledTimes(1));
+    const [command, args] = mocks.invoke.mock.calls[0];
+    expect(command).toBe("show_completion_notification");
+    expect(args).toEqual({
+      body: expect.any(String),
+      sessionId: "s1",
+      sound: null,
+      cue: { wav: expect.any(Uint8Array), volume: 0.5 },
+    });
+    const winter = await readFile(`${AUDIO_DIR}/winter.wav`);
+    expect(winter.equals(args.cue.wav)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+    // The window is behind others: the host plays the cue, because only it
+    // can ask Windows whether notifications may make a sound right now.
+    expect(clips).toHaveLength(0);
+    expect(mocks.playNotificationSound).not.toHaveBeenCalled();
+    expect(mocks.showCompletionNotificationToast).not.toHaveBeenCalled();
+    expect(mocks.reportRendererError).not.toHaveBeenCalled();
+  });
+
+  it("reports a cue the host could not play once the toast is up", async () => {
+    await useDecemberNotificationSettings(true);
+    serveCues();
+    await renderInBackground();
+    mocks.invoke.mockResolvedValue("no output device");
+
+    setRuntime("s1", runtime("streaming"));
+    setRuntime("s1", runtime("idle"));
+
+    await vi.waitFor(() =>
+      expect(mocks.reportRendererError).toHaveBeenCalledExactlyOnceWith(
+        "seasonal_completion_sound_failed",
+        "no output device",
+        { occasion: "christmas-and-new-year" },
+      ),
+    );
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a cue that does not load and still raises the toast", async () => {
+    await useDecemberNotificationSettings(true);
+    serveCues(404);
+    await renderInBackground();
+
+    setRuntime("s1", runtime("streaming"));
+    setRuntime("s1", runtime("idle"));
+
+    await vi.waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(
+        "show_completion_notification",
+        { body: expect.any(String), sessionId: "s1", sound: null, cue: null },
+      ),
+    );
+    expect(mocks.reportRendererError).toHaveBeenCalledExactlyOnceWith(
+      "seasonal_completion_sound_failed",
+      expect.any(Error),
+      { occasion: "christmas-and-new-year" },
+    );
+  });
+
+  it.each([
+    { preferences: { mode: "off" }, expectedSound: "flock-sounds-2.mp3" },
+    {
+      preferences: { optedOut: ["christmas-and-new-year"] },
+      expectedSound: "flock-sounds-2.mp3",
+    },
+    { preferences: { volume: 0 }, expectedSound: null },
+    { desktopSound: "silent", expectedSound: null },
+    { desktop: false, expectedSound: undefined },
+    { enabled: false, expectedSound: undefined },
+  ] as const)("sends no seasonal cue in the background with %o", async ({
+    preferences,
+    expectedSound,
+    ...prefs
+  }) => {
+    const fetchCue = serveCues();
+    const { clips } = captureAudio();
+    updateSeasonalPreferences({
+      mode: "manual",
+      manualEvent: "christmas-and-new-year",
+      soundEnabled: true,
+      ...preferences,
+    });
+    const defaults = mocks.getNotificationPrefs();
+    mocks.getNotificationPrefs.mockReturnValue({
+      ...defaults,
+      desktop: true,
+      desktopSound: "flock-sounds-2.mp3",
+      ...prefs,
+    });
+    await renderInBackground();
+    setRuntime("s1", runtime("streaming"));
+    setRuntime("s1", runtime("idle"));
+
+    if (expectedSound === undefined) {
+      expect(mocks.invoke).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() =>
+        expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(
+          "show_completion_notification",
+          {
+            body: expect.any(String),
+            sessionId: "s1",
+            sound: expectedSound,
+            cue: null,
+          },
+        ),
+      );
+    }
+    expect(fetchCue).not.toHaveBeenCalled();
+    expect(clips).toHaveLength(0);
+    expect(mocks.playNotificationSound).not.toHaveBeenCalled();
+    expect(mocks.showCompletionNotificationToast).not.toHaveBeenCalled();
+  });
+
+  it("reports one desktop failure without playing a renderer sound", async () => {
+    await useDecemberNotificationSettings(true);
+    serveCues();
+    const { clips } = captureAudio();
+    await renderInBackground();
+    const error = new Error("Toast unavailable");
+    mocks.invoke.mockRejectedValue(error);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      setRuntime("s1", runtime("streaming"));
+      setRuntime("s1", runtime("idle"));
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+      setRuntime("s2", runtime("streaming"));
+      setRuntime("s2", runtime("idle"));
+      await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledTimes(2));
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "Desktop completion notifications are unavailable in this build:",
+        error,
+      );
+      expect(clips).toHaveLength(0);
+      expect(mocks.playNotificationSound).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      mocks.invoke.mockReset();
+    }
   });
 });

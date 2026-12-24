@@ -1,27 +1,36 @@
 .studio-art {
   --studio-play: var(--seasonal-play-state, running);
-  opacity: var(--seasonal-intensity, 1);
+  /* The default 50% setting must still show solid trims, not tints. */
+  --studio-solid: min(1, calc(var(--seasonal-intensity, 1) * 1.9));
+  opacity: var(--studio-solid);
   pointer-events: none;
 }
 .studio-code {
-  --studio-trace: #3d7f77;
-  --studio-amber: #b9761a;
-  --studio-lit: #f7bd4a;
+  --studio-trace: #2f6f67;
+  --studio-amber: #955a0c;
+  --studio-lit: #f9bc3f;
   --studio-glass: #e3edec;
-  --studio-metal: #6d858b;
-  --studio-tape: #a98c4f;
+  --studio-metal: #566e76;
+  --studio-tape: #e6cf97;
+  --studio-tape-edge: #80612a;
+  --studio-punch: #80612a;
+  --studio-chip: #3d8a80;
+  --studio-chip-edge: #1d544d;
+  --studio-print: #dff3ee;
   --studio-shell: #b8435a;
   --studio-shell-dark: #5a2236;
 }
 .studio-flock {
   --studio-wing: #3c9fd2;
-  --studio-wing-edge: #21749f;
-  --studio-coral: #d8430f;
+  --studio-wing-edge: #1c6a94;
+  --studio-wing-shade: #2a7eab;
+  --studio-coral: #e8551f;
   --studio-coral-edge: #a5330b;
-  --studio-line: #5b8196;
+  --studio-line: #4f7388;
   --studio-cream: #fff3dc;
   --studio-sponge: #d99a5b;
-  --studio-lit: #f5ac2d;
+  --studio-crust: #a2602a;
+  --studio-lit: #f9b233;
 }
 :is([data-theme="dark"], .dark) .studio-code {
   --studio-trace: #79beae;
@@ -29,16 +38,23 @@
   --studio-lit: #ffd36f;
   --studio-glass: #29454d;
   --studio-metal: #9db7bd;
-  --studio-tape: #d8c48e;
+  --studio-tape: #cbb57c;
+  --studio-tape-edge: #f1e0ae;
+  --studio-punch: #1b2f38;
+  --studio-chip: #3f8f83;
+  --studio-chip-edge: #a6dfd2;
+  --studio-print: #e6faf5;
   --studio-shell: #e9788b;
   --studio-shell-dark: #7b3048;
 }
 :is([data-theme="dark"], .dark) .studio-flock {
   --studio-wing: #e6f4fc;
   --studio-wing-edge: #8cc7e6;
+  --studio-wing-shade: #7fb4d2;
   --studio-coral: #ff6f43;
   --studio-coral-edge: #ffab8c;
   --studio-line: #9cc0d3;
+  --studio-crust: #c98444;
   --studio-lit: #ffd06b;
 }
 
@@ -47,17 +63,98 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  opacity: var(--seasonal-intensity, 1);
 }
-.studio-trim {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 7px;
+.studio-drift {
+  position: absolute;
+  inset: 0;
+}
+/* Beside a transcript, moving shapes keep to the margins of the text column. */
+[data-seasonal-chat-atmosphere] .studio-drift {
+  --studio-margin: max(
+    22px,
+    calc((100% - var(--chat-transcript-max-width, 768px)) / 2 - 14px)
+  );
+  mask: linear-gradient(
+    90deg,
+    #000 calc(var(--studio-margin) - 20px),
+    transparent var(--studio-margin) calc(100% - var(--studio-margin)),
+    #000 calc(100% - var(--studio-margin) + 20px)
+  );
+}
+/* Motifs that do not fit whole wrap onto a hidden second row. */
+.studio-run {
+  display: flex;
+  flex-wrap: wrap;
+  place-content: flex-start center;
+  height: 100%;
   overflow: hidden;
 }
-.studio-trim svg {
+.studio-run > svg,
+.studio-tape > svg {
+  flex: none;
+  height: 9px;
+}
+/* Composer trims take the same 9px as the rims. */
+.seasonal-composer-ledge
+> [data-seasonal-slot="composer"]:has(.studio-composer) {
+  height: 9px;
+}
+[data-seasonal-slot="composer"] > .seasonal-surface-art:has(.studio-composer) {
+  height: min(9px, 100%);
+}
+/* The Home composer has a 20px corner; its ledge starts 10px in. */
+.studio-composer {
   display: block;
-  height: 7px;
+  height: 100%;
+  margin-inline: 4px;
+  mask: linear-gradient(
+    90deg,
+    rgb(0 0 0 / var(--studio-trim-shown)) 236px,
+    #000 276px
+  );
+}
+/* How much of the trim shows in the 236px a scene stands on. */
+@property --studio-trim-shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+/* A scene stands on the composer alone. The trim there fades out before the
+   scene appears and returns after it has gone, so the two never overlap, and is
+   back in full before the scene is removed. Same length as sceneMs. */
+[data-seasonal-slot="composer"]:has(.studio-scene) .studio-composer {
+  animation: studio-yield 12s linear both;
+}
+@keyframes studio-yield {
+  0%,
+  99.5%,
+  100% {
+    --studio-trim-shown: 1;
+  }
+  2%,
+  96.8% {
+    --studio-trim-shown: 0;
+  }
+}
+.studio-emblem {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--studio-tile) 13%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--studio-tile) 36%, transparent);
+}
+.studio-code.studio-emblem {
+  --studio-tile: var(--studio-trace);
+}
+.studio-flock.studio-emblem {
+  --studio-tile: var(--studio-wing-edge);
+}
+.studio-emblem > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .studio-frame {
   position: absolute;
@@ -70,10 +167,33 @@
   height: 100%;
 }
 .studio-scene {
+  --studio-run: 12s;
   display: block;
-  width: min(100%, 168px);
+  width: min(100%, 240px);
   height: 34px;
   overflow: hidden;
+  /* Whatever enters or leaves sideways dissolves instead of being cut. */
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 12px calc(100% - 12px),
+    transparent
+  );
+}
+.studio-life {
+  animation: studio-life var(--studio-run) linear both;
+}
+@keyframes studio-life {
+  0%,
+  2%,
+  96.8%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  93.5% {
+    opacity: 1;
+  }
 }
 .studio-halo {
   fill: var(--studio-lit);
@@ -166,72 +286,99 @@
 
 /* Programmers' Day: trim */
 .studio-tape {
-  position: absolute;
-  inset: 1px 0 0 7px;
-  border-block: 0.5px solid var(--studio-tape);
-  background: color-mix(in srgb, var(--studio-tape) 44%, transparent);
-  mask:
-    linear-gradient(90deg, #000 12%, #0006 58%, transparent),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='6'%3E%3Cpath fill-rule='evenodd' d='M0 0h72v6H0ZM3 .9h2v1.6H3ZM3 3.7h2v1.6H3ZM12 3.7h2v1.6h-2ZM21 .9h2v1.6h-2ZM30 .9h2v1.6h-2ZM30 3.7h2v1.6h-2ZM48 .9h2v1.6h-2ZM57 3.7h2v1.6h-2ZM66 .9h2v1.6h-2Z'/%3E%3C/svg%3E")
-    0 0 / 72px 6px;
-  mask-composite: intersect;
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  /* Two whole repeats stay solid before the strip fades out. */
+  mask-image: linear-gradient(90deg, #000 175px, transparent min(100%, 600px));
 }
-.studio-tape-curl {
-  position: absolute;
-  left: 0;
-  width: 10px;
-  fill: none;
-  stroke: var(--studio-tape);
-  stroke-width: 0.8;
-  stroke-linecap: round;
+.studio-tape-body {
+  fill: var(--studio-tape);
 }
-.studio-ledge svg {
-  width: 96px;
+.studio-tape-edge,
+.studio-tape-roll {
   fill: none;
+  stroke: var(--studio-tape-edge);
+}
+.studio-tape-punch {
+  fill: var(--studio-punch);
+}
+.studio-tape-roll {
+  fill: var(--studio-tape);
+}
+.studio-lead-out,
+.studio-solder {
+  fill: none;
+  stroke: var(--studio-metal);
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+}
+.studio-solder {
   stroke: var(--studio-trace);
+  stroke-width: 1.4;
+}
+.studio-chip,
+.studio-can,
+.studio-emblem-chip {
+  fill: var(--studio-chip);
+  stroke: var(--studio-chip-edge);
   stroke-width: 0.8;
+  stroke-linejoin: round;
+}
+.studio-can {
+  fill: var(--studio-metal);
+}
+.studio-chip-print,
+.studio-band {
+  fill: none;
+  stroke: var(--studio-print);
+  stroke-width: 0.8;
+}
+.studio-resistor {
+  fill: var(--studio-tape);
+  stroke: var(--studio-tape-edge);
+  stroke-width: 0.8;
+}
+.studio-band {
+  stroke: var(--studio-shell);
+  stroke-width: 1.2;
+}
+.studio-band-two {
+  stroke: var(--studio-chip);
+}
+.studio-emblem-pins,
+.studio-emblem-one {
+  fill: none;
+  stroke: var(--studio-chip-edge);
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.studio-ledge .studio-chip {
-  fill: color-mix(in srgb, var(--studio-trace) 30%, transparent);
+.studio-emblem-one {
+  stroke: #6b3f05;
+  stroke-width: 1.4;
 }
-.studio-chip-lamp {
-  fill: var(--studio-amber);
-  stroke: none;
-  animation: studio-breathe 5s ease-in-out infinite;
-  animation-play-state: var(--studio-play);
+.studio-emblem-chip {
+  stroke-width: 1.2;
 }
-@keyframes studio-breathe {
-  50% {
-    opacity: 0.35;
-  }
+/* A copy of the avatar's outline, kept at two opposite corners. */
+.studio-bracket {
+  position: absolute;
+  inset: 1px;
+  border: 2px solid var(--studio-amber);
+  border-radius: inherit;
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 46% 46% no-repeat,
+    linear-gradient(#000 0 0) 100% 100% / 46% 46% no-repeat;
 }
-.studio-code.studio-frame svg {
-  fill: none;
-  stroke: var(--studio-amber);
-  stroke-width: 1.7;
-  stroke-linecap: round;
-}
-.studio-frame .studio-frame-fine {
-  stroke: var(--studio-trace);
-  stroke-width: 1.1;
-}
-.studio-frame .studio-frame-via {
-  stroke: var(--studio-trace);
-  stroke-width: 1.1;
-}
-.studio-toast svg {
-  width: 74px;
-  margin-left: auto;
+.studio-frame-fine,
+.studio-frame-via {
   fill: none;
   stroke: var(--studio-trace);
-  stroke-width: 0.7;
+  stroke-width: 1.4;
   stroke-linecap: round;
 }
-.studio-toast .studio-toast-lit {
-  fill: var(--studio-lit);
-  stroke: var(--studio-amber);
+.studio-toast-lit {
   animation: studio-appear 0.24s var(--studio-at) ease-out backwards;
   animation-play-state: var(--studio-play);
 }
@@ -245,13 +392,13 @@
 .studio-rail {
   fill: none;
   stroke: var(--studio-trace);
-  stroke-width: 1;
+  stroke-width: 1.2;
   stroke-linecap: round;
 }
 .studio-glass {
   fill: var(--studio-glass);
   stroke: var(--studio-metal);
-  stroke-width: 0.7;
+  stroke-width: 0.9;
 }
 .studio-filament {
   fill: none;
@@ -264,7 +411,7 @@
 .studio-lit {
   fill: var(--studio-lit);
   stroke: var(--studio-amber);
-  stroke-width: 0.7;
+  stroke-width: 1;
 }
 .studio-shine {
   fill: none;
@@ -279,9 +426,10 @@
   animation: studio-extinguish 0.24s var(--studio-at) ease-in forwards;
 }
 .studio-carry {
-  fill: var(--studio-amber);
+  fill: var(--studio-lit);
+  stroke: var(--studio-amber);
   opacity: 0;
-  animation: studio-carry 1.15s 5.4s linear both;
+  animation: studio-carry 1.35s 7.2s linear both;
 }
 .studio-ninth-rays {
   fill: none;
@@ -289,7 +437,7 @@
   stroke-width: 1;
   stroke-linecap: round;
   transform-origin: 0 -5px;
-  animation: studio-burst 1.7s 6.6s ease-out both;
+  animation: studio-burst 0.7s 8.6s ease-out both;
 }
 @keyframes studio-ignite {
   0% {
@@ -321,7 +469,7 @@
   }
   100% {
     opacity: 0;
-    transform: translate(-122px, 0);
+    transform: translate(-170px, 0);
   }
 }
 @keyframes studio-burst {
@@ -329,21 +477,20 @@
     opacity: 0;
     transform: scale(0.6);
   }
-  25%,
   60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
     opacity: 1;
     transform: scale(1);
   }
-  100% {
-    opacity: 0;
-    transform: scale(1.12);
-  }
 }
 .studio-beetle {
-  animation: studio-beetle-visit 8.4s linear both;
+  animation: studio-beetle-visit var(--studio-run) linear both;
 }
 .studio-beetle-fidget {
-  animation: studio-fidget 0.9s 1.4s ease-in-out 3;
+  animation: studio-fidget 0.9s 1.8s ease-in-out 3;
 }
 .studio-beetle-leg {
   fill: none;
@@ -358,45 +505,45 @@
 .studio-beetle-shell {
   fill: var(--studio-shell);
   transform-origin: 4px -1px;
-  animation: studio-shell-open 8.4s ease-in-out both;
+  animation: studio-shell-open var(--studio-run) ease-in-out both;
 }
 .studio-beetle-spot {
-  animation: studio-spots 8.4s linear both;
+  animation: studio-spots var(--studio-run) linear both;
 }
 .studio-beetle-wing {
   fill: var(--studio-metal);
   opacity: 0;
   transform-origin: 2.6px -4px;
   animation:
-    studio-wing-show 8.4s linear both,
+    studio-wing-show var(--studio-run) linear both,
     studio-wing-beat 0.14s linear infinite alternate;
 }
 @keyframes studio-beetle-visit {
   0% {
     opacity: 0;
-    transform: translate(-46px, -4px) rotate(8deg);
+    transform: translate(-60px, 1px) rotate(4deg);
   }
-  3% {
+  4% {
     opacity: 1;
   }
-  7% {
-    transform: translate(-16px, -6px) rotate(6deg);
+  8% {
+    transform: translate(-18px, -2px) rotate(3deg);
   }
-  11%,
-  46% {
+  12%,
+  42% {
     transform: translate(0, 0) rotate(0);
   }
-  51% {
-    transform: translate(4px, -6px) rotate(-12deg);
+  46% {
+    transform: translate(4px, -3px) rotate(-8deg);
   }
-  58% {
+  53% {
     opacity: 1;
-    transform: translate(26px, -4px) rotate(4deg);
+    transform: translate(30px, -2px) rotate(3deg);
   }
-  63%,
+  59%,
   100% {
     opacity: 0;
-    transform: translate(44px, -7px) rotate(-8deg);
+    transform: translate(52px, -3px) rotate(-5deg);
   }
 }
 @keyframes studio-fidget {
@@ -409,44 +556,44 @@
 }
 @keyframes studio-shell-open {
   0%,
-  9% {
-    transform: rotate(38deg);
+  11% {
+    transform: rotate(34deg);
   }
-  12%,
-  44% {
+  14%,
+  40% {
     transform: rotate(0);
   }
-  47%,
+  43%,
   100% {
-    transform: rotate(38deg);
+    transform: rotate(34deg);
   }
 }
 @keyframes studio-spots {
   0%,
-  11% {
+  12.5% {
     opacity: 0;
   }
-  13%,
-  43% {
+  14.5%,
+  39.5% {
     opacity: 1;
   }
-  45%,
+  41%,
   100% {
     opacity: 0;
   }
 }
 @keyframes studio-wing-show {
   0%,
-  10% {
-    opacity: 0.6;
+  12% {
+    opacity: 0.7;
   }
-  12%,
-  44% {
+  14%,
+  40% {
     opacity: 0;
   }
-  47%,
+  43%,
   100% {
-    opacity: 0.6;
+    opacity: 0.7;
   }
 }
 @keyframes studio-wing-beat {
@@ -462,33 +609,37 @@
 .studio-thread {
   fill: none;
   stroke: var(--studio-shell);
-  stroke-width: 1.3;
+  stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
   animation:
-    studio-untangle 8.8s ease-in-out both,
+    studio-untangle var(--studio-run) ease-in-out both,
     studio-appear 0.6s ease-out backwards;
 }
 /* Same command list throughout, so the thread loosens instead of swapping. */
 @keyframes studio-untangle {
   0%,
   30% {
-    d: path("M45 19C58 25 104 2 108 14S80 34 82 16 118 2 112 22 78 12 146 19");
+    d: path(
+      "M60 19C84 26 142 1 147 14S117 35 119 16 157 1 151 23 112 12 207 19"
+    );
   }
   36%,
   46% {
-    d: path("M40 19C56 23 98 6 104 15S86 29 88 17 116 8 116 21 104 14 146 19");
+    d: path(
+      "M55 19C82 24 137 5 143 15S122 30 125 17 156 7 156 21 142 13 207 19"
+    );
   }
   53%,
   57% {
     d: path(
-      "M38 19C54 20 72 15 82 18S98 23 104 20 118 15 124 18 136 19 146 19"
+      "M53 19C78 21 104 14 118 18S138 23.5 146 20 166 14.5 174 18 192 19 207 19"
     );
   }
   63%,
   100% {
     d: path(
-      "M45 19C58 19 64 19 76 19S96 19 104 19 118 19 124 19 136 19 146 19"
+      "M60 19C82 19 92 19 108 19S138 19 148 19 166 19 174 19 192 19 207 19"
     );
   }
 }
@@ -500,7 +651,7 @@
   stroke-dasharray: 9 200;
   stroke-dashoffset: 10;
   opacity: 0;
-  animation: studio-signal 0.9s 5.75s ease-in both;
+  animation: studio-signal 1s 7.6s ease-in both;
 }
 @keyframes studio-signal {
   0% {
@@ -528,23 +679,23 @@
 }
 .studio-plug-lit,
 .studio-plug-halo {
-  animation: studio-appear 0.3s 6.6s ease-out backwards;
+  animation: studio-appear 0.3s 8.55s ease-out backwards;
 }
 .studio-plug-rays {
   fill: none;
   stroke: var(--studio-amber);
   stroke-width: 1.1;
   stroke-linecap: round;
-  animation: studio-burst 1.5s 6.6s ease-out both;
+  animation: studio-burst 0.7s 8.55s ease-out both;
 }
 .studio-duck {
-  animation: studio-duck-work 8.8s ease-in-out both;
+  animation: studio-duck-work var(--studio-run) ease-in-out both;
 }
 .studio-duck-body,
 .studio-duck-wing {
   fill: #f3c244;
-  stroke: #94671c;
-  stroke-width: 0.8;
+  stroke: #8a5a12;
+  stroke-width: 1.1;
   stroke-linejoin: round;
 }
 .studio-duck-wing {
@@ -559,7 +710,7 @@
 .studio-duck-tuft,
 .studio-duck-temple {
   fill: none;
-  stroke: #94671c;
+  stroke: #8a5a12;
   stroke-width: 0.9;
   stroke-linecap: round;
 }
@@ -575,14 +726,14 @@
 }
 .studio-duck-head {
   transform-origin: 4px -10px;
-  animation: studio-duck-ponder 8.8s ease-in-out both;
+  animation: studio-duck-ponder var(--studio-run) ease-in-out both;
 }
 @keyframes studio-duck-work {
   0% {
     opacity: 0;
     transform: translate(-14px, 0);
   }
-  8%,
+  7%,
   30% {
     opacity: 1;
     transform: translate(0, 0);
@@ -600,13 +751,13 @@
     transform: translate(0, 0) rotate(0);
   }
   79% {
-    transform: translate(0, -3px) rotate(-3deg);
+    transform: translate(0, -1.4px) rotate(-3deg);
   }
   82% {
     transform: translate(0, 0);
   }
   85% {
-    transform: translate(0, -2px) rotate(3deg);
+    transform: translate(0, -1.2px) rotate(2deg);
   }
   88%,
   100% {
@@ -643,7 +794,7 @@
   stroke: var(--studio-amber);
   stroke-width: 1;
   stroke-linecap: round;
-  animation: studio-hum 1.2s 6.8s ease-out both;
+  animation: studio-hum 1.6s 8.8s ease-out both;
 }
 @keyframes studio-hum {
   0%,
@@ -660,13 +811,13 @@
 .studio-bird {
   fill: var(--studio-wing);
   stroke: var(--studio-wing-edge);
-  stroke-width: 0.6;
+  stroke-width: 0.9;
   stroke-linejoin: round;
 }
 .studio-lead {
   fill: var(--studio-coral);
   stroke: var(--studio-coral-edge);
-  stroke-width: 0.6;
+  stroke-width: 0.9;
   stroke-linejoin: round;
 }
 .studio-flock.studio-atmosphere {
@@ -738,62 +889,29 @@
 }
 
 /* Flock anniversary: trim */
-.studio-bunting {
-  position: absolute;
-  inset: 0;
-  background: var(--studio-wing-edge);
-  mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='7'%3E%3Cpath fill='none' stroke='%23000' stroke-width='.7' d='M0 .6Q55 3.8 110 .6'/%3E%3Cpath d='m8 1.2 6 .3-3 4.5ZM30 2l6 .1-3 4.5ZM74 2.1l6-.1-3 4.5ZM96 1.5l6-.3-3 4.5Z'/%3E%3C/svg%3E")
-    0 0 / 110px 7px;
-}
-.studio-bunting-lead {
-  background: var(--studio-coral);
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='7'%3E%3Cpath d='M52 2.3h6L55 6.9Z'/%3E%3C/svg%3E");
-}
 .studio-wire,
-.studio-post {
+.studio-post,
+.studio-perch {
   fill: none;
   stroke: var(--studio-line);
-  stroke-width: 0.9;
+  stroke-width: 1;
   stroke-linecap: round;
 }
-.studio-flock.studio-ledge :is(.studio-bird, .studio-lead) {
-  stroke: none;
+.studio-perch {
+  stroke-width: 1.4;
+  stroke-linecap: butt;
 }
-.studio-flock.studio-ledge .studio-bird {
-  fill: var(--studio-wing-edge);
+.studio-ribbon-back {
+  fill: var(--studio-wing-shade);
+  stroke: var(--studio-wing-edge);
+  stroke-width: 0.6;
 }
-.studio-flock.studio-ledge .studio-lead {
-  fill: var(--studio-coral);
-}
-.studio-flock.studio-ledge .studio-wire {
-  stroke: var(--studio-line);
-}
-[data-seasonal-slot="avatar"]:has(.studio-frame) {
-  border-radius: inherit;
+.studio-emblem :is(.studio-bird, .studio-lead) {
+  stroke-width: 1.4;
 }
 .studio-frame-ring {
   box-shadow: inset 0 0 0 1px
     color-mix(in srgb, var(--studio-wing-edge) 72%, transparent);
-}
-.studio-toast .studio-ribbon {
-  stroke: var(--studio-wing-edge);
-  stroke-width: 1.2;
-  stroke-dasharray: 100;
-  animation: studio-ribbon 1.1s 0.25s ease-out backwards;
-  animation-play-state: var(--studio-play);
-}
-.studio-toast .studio-lead {
-  stroke: var(--studio-coral-edge);
-}
-.studio-toast-bird {
-  animation: studio-appear 0.4s 0.9s ease-out backwards;
-  animation-play-state: var(--studio-play);
-}
-@keyframes studio-ribbon {
-  from {
-    stroke-dashoffset: 100;
-  }
 }
 
 /* Flock anniversary: room on the wire */
@@ -810,11 +928,8 @@
   stroke: var(--studio-line);
   stroke-width: 0.8;
 }
-.studio-roost {
-  animation: studio-fade-scene 8.2s linear both;
-}
 .studio-shuffle {
-  animation: studio-shuffle 0.75s 2.85s ease-in-out both;
+  animation: studio-shuffle 0.8s 3.7s ease-in-out both;
 }
 .studio-arrive {
   animation: studio-arrive 0.75s var(--studio-land) ease-out both;
@@ -825,18 +940,11 @@
 .studio-perched-out {
   animation: studio-extinguish 0.16s var(--studio-leave) linear forwards;
 }
-.studio-depart {
-  animation: studio-depart 2.8s var(--studio-leave) linear both;
+.studio-glide {
+  animation: studio-glide var(--studio-run) linear both;
 }
-@keyframes studio-fade-scene {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  5%,
-  90% {
-    opacity: 1;
-  }
+.studio-depart {
+  animation: studio-depart 1.9s var(--studio-leave) linear both;
 }
 /* Early birds start close together and step aside for the leader. */
 @keyframes studio-shuffle {
@@ -859,7 +967,7 @@
 @keyframes studio-arrive {
   0% {
     opacity: 0;
-    transform: translate(var(--studio-from-x), -17px) rotate(34deg);
+    transform: translate(var(--studio-from-x), -14px) rotate(34deg);
   }
   25%,
   82% {
@@ -890,39 +998,48 @@
     transform: translate(0, 0);
   }
 }
+/* Each bird climbs clear of the others first, then slides into its place. */
 @keyframes studio-depart {
   0% {
     opacity: 0;
     transform: translate(0, -3px);
     animation-timing-function: ease-in-out;
   }
-  6% {
+  7% {
     opacity: 1;
   }
-  45% {
+  32% {
     transform: translate(
-      calc(var(--studio-form-x) - 20px),
+      calc(var(--studio-form-x) * 0.14),
       var(--studio-form-y)
     );
-  }
-  82% {
-    opacity: 1;
+    animation-timing-function: ease-out;
   }
   100% {
-    opacity: 0;
-    transform: translate(
-      var(--studio-form-x),
-      calc(var(--studio-form-y) - 1px)
-    );
+    opacity: 1;
+    transform: translate(var(--studio-form-x), var(--studio-form-y));
+  }
+}
+/* The finished line keeps flying until the scene has faded. */
+@keyframes studio-glide {
+  0%,
+  78% {
+    transform: translate(0, 0);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    transform: translate(14px, 0);
   }
 }
 
 /* Flock anniversary: candle courier */
 .studio-cake {
-  animation: studio-cake-rise 8s ease-out both;
+  animation: studio-cake-set-down var(--studio-run) ease-out both;
 }
 .studio-cake-base {
   fill: var(--studio-sponge);
+  stroke: var(--studio-crust);
+  stroke-width: 1;
 }
 .studio-cake-layer {
   stroke: var(--studio-cream);
@@ -930,8 +1047,8 @@
 }
 .studio-icing {
   fill: var(--studio-cream);
-  stroke: var(--studio-sponge);
-  stroke-width: 0.5;
+  stroke: var(--studio-crust);
+  stroke-width: 1;
 }
 .studio-plate {
   stroke: var(--studio-line);
@@ -952,165 +1069,156 @@
   stroke-width: 0.8;
 }
 .studio-candle-halo {
-  animation: studio-candle-light 8s linear both;
+  animation: studio-candle-light var(--studio-run) linear both;
 }
 .studio-flame {
   fill: var(--studio-lit);
   stroke: var(--studio-coral);
-  stroke-width: 0.5;
-  animation: studio-flame 8s linear both;
+  stroke-width: 1;
+  animation: studio-flame var(--studio-run) linear both;
 }
 .studio-smoke {
   fill: none;
   stroke: var(--studio-line);
   stroke-width: 0.8;
   stroke-linecap: round;
-  animation: studio-smoke 1.3s 6.4s ease-out both;
+  animation: studio-smoke 1.3s 9.95s ease-out both;
 }
 .studio-garland {
-  transform-origin: 17px 15px;
-  animation: studio-garland 8s ease-in-out both;
+  transform-origin: 17px 19px;
+  animation: studio-garland var(--studio-run) ease-in-out both;
 }
 .studio-garland-bird {
-  animation: studio-garland-bird 8s ease-in-out both;
+  animation: studio-garland-bird var(--studio-run) ease-in-out both;
 }
 .studio-courier {
-  animation: studio-courier 8s linear both;
+  animation: studio-courier var(--studio-run) linear both;
 }
 .studio-spark {
   fill: var(--studio-lit);
-  animation: studio-spark 8s linear both;
+  animation: studio-spark var(--studio-run) linear both;
 }
 .studio-confetti {
-  animation: studio-confetti 2.7s var(--studio-at) ease-in-out both;
+  animation: studio-confetti 2.4s var(--studio-at) ease-in-out both;
 }
-@keyframes studio-cake-rise {
-  0% {
-    opacity: 0;
-    transform: translate(0, 6px);
+/* The cake is set down from above, so its plate never leaves the stage. */
+@keyframes studio-cake-set-down {
+  0%,
+  2% {
+    transform: translate(0, -4px);
   }
   7%,
-  93% {
-    opacity: 1;
-    transform: translate(0, 0);
-  }
   100% {
-    opacity: 0;
     transform: translate(0, 0);
   }
 }
 @keyframes studio-garland {
   0%,
-  8% {
+  6% {
     opacity: 0;
     transform: scaleX(0.05);
   }
-  11% {
+  8% {
     opacity: 1;
   }
-  27%,
-  92% {
-    opacity: 1;
-    transform: scaleX(1);
-  }
-  98%,
+  21%,
   100% {
-    opacity: 0;
+    opacity: 1;
     transform: scaleX(1);
   }
 }
 @keyframes studio-garland-bird {
   0%,
-  8% {
+  6% {
     opacity: 0;
-    transform: translate(-44px, 4px);
+    transform: translate(-62px, 3px);
   }
-  12% {
+  9% {
     opacity: 1;
   }
-  27%,
-  60% {
-    opacity: 1;
+  21%,
+  49%,
+  77% {
     transform: translate(0, 0);
   }
-  44%,
-  76% {
+  35%,
+  63%,
+  91% {
     transform: translate(0, 1.4px);
   }
-  92% {
+  100% {
     opacity: 1;
     transform: translate(0, 0);
   }
-  98%,
-  100% {
-    opacity: 0;
-    transform: translate(4px, -2px);
-  }
 }
+/* The courier flies above the garland and passes behind the lit candle. */
 @keyframes studio-courier {
   0%,
-  28% {
+  24% {
     opacity: 0;
-    transform: translate(-72px, 8px) rotate(24deg);
+    transform: translate(-108px, 6px) rotate(14deg);
   }
-  31% {
+  28% {
     opacity: 1;
   }
-  39% {
-    transform: translate(-38px, 9px) rotate(18deg);
+  36% {
+    transform: translate(-42px, 6px) rotate(12deg);
   }
-  47%,
-  50% {
-    transform: translate(-9px, 14px) rotate(2deg);
+  42%,
+  45% {
+    transform: translate(-8px, 12.6px) rotate(2deg);
   }
-  57% {
-    transform: translate(14px, 7px) rotate(-4deg);
+  51% {
+    transform: translate(16px, 6px) rotate(-4deg);
   }
-  66% {
+  62% {
     opacity: 1;
-    transform: translate(42px, 9px) rotate(20deg);
+    transform: translate(78px, 6px) rotate(12deg);
   }
-  72%,
+  67%,
   100% {
     opacity: 0;
-    transform: translate(66px, 6px) rotate(4deg);
+    transform: translate(108px, 6px) rotate(8deg);
   }
 }
 @keyframes studio-spark {
   0%,
-  48% {
+  43.5% {
     opacity: 1;
   }
-  50%,
+  45%,
   100% {
     opacity: 0;
   }
 }
 @keyframes studio-flame {
   0%,
-  48% {
+  43% {
     opacity: 0;
     transform: scale(0.2);
   }
-  51% {
+  45.5% {
     opacity: 1;
-    transform: scale(1.2);
+    transform: scale(1.05);
   }
-  54%,
-  62%,
-  70% {
+  48%,
+  56%,
+  64%,
+  72%,
+  80% {
     transform: scale(1) skewX(-4deg);
   }
-  58%,
-  66%,
-  74% {
-    transform: scale(0.94, 1.06) skewX(5deg);
+  52%,
+  60%,
+  68%,
+  76% {
+    transform: scale(0.94, 1.05) skewX(5deg);
   }
-  78% {
+  82% {
     opacity: 1;
     transform: scale(1);
   }
-  80%,
+  83.5%,
   100% {
     opacity: 0;
     transform: scale(0.5) skewX(-24deg);
@@ -1118,14 +1226,14 @@
 }
 @keyframes studio-candle-light {
   0%,
-  48% {
+  43% {
     opacity: 0;
   }
-  52%,
-  77% {
-    opacity: 0.26;
+  46%,
+  81% {
+    opacity: 0.28;
   }
-  80%,
+  83.5%,
   100% {
     opacity: 0;
   }
@@ -1146,21 +1254,18 @@
 @keyframes studio-confetti {
   0% {
     opacity: 0;
-    transform: translate(0, -8px) rotate(-20deg);
+    transform: translate(0, -2px) rotate(-10deg);
   }
   15%,
   75% {
-    opacity: 0.9;
+    opacity: 1;
   }
-  40% {
-    transform: translate(12px, 10px) rotate(40deg);
-  }
-  70% {
-    transform: translate(-4px, 28px) rotate(-14deg);
+  45% {
+    transform: translate(9px, 4px) rotate(35deg);
   }
   100% {
     opacity: 0;
-    transform: translate(8px, 44px) rotate(24deg);
+    transform: translate(-2px, 13px) rotate(-14deg);
   }
 }
 

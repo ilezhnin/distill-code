@@ -3,89 +3,111 @@
   inset: 0;
   display: block;
   pointer-events: none;
+  /* The default 50% setting must still read as objects, not as a tint. */
+  --bloom-solid: min(1, calc(0.35 + 1.2 * var(--seasonal-intensity)));
+  --bloom-halo: var(--card);
 }
 .bloom-art svg {
   overflow: visible;
 }
 .bloom-art[data-bloom="valentines"] {
-  --bloom-rose: #c9546f;
-  --bloom-rose-fold: #a93d58;
-  --bloom-wax: #9f2740;
-  --bloom-wax-lit: #f0b3bd;
-  --bloom-plum: #7d6296;
+  --bloom-rose: #c44764;
+  --bloom-rose-fold: #9c304c;
+  --bloom-wax: #a3243f;
+  --bloom-wax-lit: #ffe3e6;
+  --bloom-plum: #75588f;
   --bloom-snail: #d9b896;
   --bloom-paper: #fff7ef;
-  --bloom-paper-shade: #efd9cb;
-  --bloom-steel: #8fa0ac;
+  --bloom-paper-shade: #f0d6c6;
+  --bloom-steel: #5d7487;
   --bloom-ink: #5c3b47;
+  --bloom-outline: #6b1c30;
 }
 :is([data-theme="dark"], .dark) .bloom-art[data-bloom="valentines"] {
   --bloom-rose: #f08ba0;
-  --bloom-rose-fold: #c9637d;
-  --bloom-wax: #cc4761;
-  --bloom-wax-lit: #ffd3d9;
+  --bloom-rose-fold: #d56d87;
+  --bloom-wax: #d9506b;
+  --bloom-wax-lit: #ffe3e6;
   --bloom-plum: #a78bc4;
   --bloom-snail: #e6c8a6;
   --bloom-paper: #fdf0e6;
   --bloom-paper-shade: #dcbfb2;
-  --bloom-steel: #c3d2dc;
+  --bloom-steel: #a9c0d1;
   --bloom-ink: #472a37;
+  --bloom-outline: #f6b3c0;
 }
 .bloom-art[data-bloom="saint-patrick"] {
-  --bloom-clover: #3b8a55;
+  --bloom-clover: #2c7a47;
   --bloom-clover-lit: #a5d3a8;
-  --bloom-moss: #e3f0df;
-  --bloom-gold: #b98a22;
-  --bloom-rain: #6f9fb0;
-  --bloom-cloud: #e4edf1;
-  --bloom-stone: #b4beba;
-  --bloom-stone-edge: #6d7d79;
+  --bloom-gold: #a87708;
+  --bloom-buckle: #e6b93f;
+  --bloom-nail: #fff3cf;
+  --bloom-rain: #2f7694;
+  --bloom-cloud: #d3e2ea;
+  --bloom-cloud-edge: #57707d;
+  --bloom-stone: #a3b0ab;
+  --bloom-stone-edge: #465551;
   --bloom-shoe: #2f6b48;
   --bloom-ink: #24443a;
-  --bloom-arc-1: #d9705f;
-  --bloom-arc-2: #dba640;
-  --bloom-arc-3: #57a46c;
-  --bloom-arc-4: #5b8fc4;
+  --bloom-outline: #1f3d33;
+  --bloom-arc-1: #cc4f3b;
+  --bloom-arc-2: #b27a00;
+  --bloom-arc-3: #2e8a4c;
+  --bloom-arc-4: #3273b8;
 }
 :is([data-theme="dark"], .dark) .bloom-art[data-bloom="saint-patrick"] {
   --bloom-clover: #69bd80;
-  --bloom-clover-lit: #c9efc9;
-  --bloom-moss: #1d4536;
+  --bloom-clover-lit: #d5f3d5;
   --bloom-gold: #e8c264;
+  --bloom-buckle: #ffdc7d;
+  --bloom-nail: #4d3a10;
   --bloom-rain: #9cc9d8;
   --bloom-cloud: #cfdee5;
-  --bloom-stone: #7f918f;
-  --bloom-stone-edge: #4b5f60;
-  --bloom-shoe: #3f8f60;
+  --bloom-cloud-edge: #6f8794;
+  --bloom-stone: #9fb0ae;
+  --bloom-stone-edge: #55696a;
+  --bloom-shoe: #357d53;
   --bloom-ink: #15332a;
+  --bloom-outline: #a9dcb5;
   --bloom-arc-1: #f08d7c;
   --bloom-arc-2: #f2c767;
   --bloom-arc-3: #7ccb8f;
   --bloom-arc-4: #82b4e6;
 }
 .bloom-art[data-bloom="spring-festival"] {
-  --bloom-leaf: #5c9a4b;
-  --bloom-petal: #f3c6cd;
-  --bloom-petal-edge: #a56f70;
-  --bloom-sun: #e3ab2c;
-  --bloom-poppy: #d95f43;
-  --bloom-sky: #5f9fc6;
-  --bloom-seed: #75868c;
-  --bloom-husk: #9a7449;
-  --bloom-wing: #e2f0f6;
+  --bloom-leaf: #44823a;
+  --bloom-petal: #ffe1e8;
+  --bloom-petal-edge: #a8446a;
+  --bloom-blossom: #c4527c;
+  --bloom-sun: #b57d08;
+  --bloom-honey: #f0b93a;
+  --bloom-poppy: #cb4a2e;
+  --bloom-sky: #3a7fb0;
+  --bloom-seed: #4b616a;
+  --bloom-husk: #83602f;
+  --bloom-wing: #dcedf6;
   --bloom-ink: #3a332c;
+  --bloom-outline: #3a332c;
 }
 :is([data-theme="dark"], .dark) .bloom-art[data-bloom="spring-festival"] {
   --bloom-leaf: #8cc577;
   --bloom-petal: #fff6e4;
-  --bloom-petal-edge: #8c8270;
+  --bloom-petal-edge: #b9698a;
+  --bloom-blossom: #f7a9c4;
   --bloom-sun: #f4c653;
+  --bloom-honey: #f4c653;
   --bloom-poppy: #f0795c;
   --bloom-sky: #83bfe4;
   --bloom-seed: #dbe8ec;
   --bloom-husk: #c79d6b;
   --bloom-wing: #e2f3fa;
   --bloom-ink: #2b2521;
+  --bloom-outline: #f3e3c0;
+}
+/* The day's gold emblem fill needs its dark contour, not a darker metal. */
+.bloom-emblem[data-bloom="saint-patrick"] {
+  --bloom-gold: #e0ac35;
+  --bloom-nail: #4d3a10;
 }
 
 /* Atmosphere. Travel is relative to the surface, so particles enter and leave offscreen. */
@@ -192,142 +214,148 @@
   }
 }
 
-/* Trims stay inside the shared 7px slots. */
-.bloom-trim,
-.bloom-avatar {
-  opacity: calc(0.3 + 0.7 * var(--seasonal-intensity));
-}
-.bloom-trim {
+/* Chat text fills the middle column; particles rise in the margins beside it. */
+[data-seasonal-chat-atmosphere] .bloom-atmosphere {
+  --bloom-margin: calc(50cqw - var(--chat-composer-max-width) / 2 - 10px);
+  inset: 48px 0 12px;
   overflow: hidden;
 }
-.bloom-trim svg {
-  position: absolute;
+[data-seasonal-chat-atmosphere] .bloom-drift {
+  left: calc(
+    var(--side) *
+    (100cqw - var(--bloom-margin)) +
+    8px +
+    var(--lane) *
+    (var(--bloom-margin) - var(--size) - 16px)
+  );
+  animation-name: bloom-lane;
 }
-.bloom-pin {
-  top: 0;
-  width: auto;
-  height: 7px;
-  translate: -50% 0;
+[data-seasonal-chat-atmosphere]
+  [data-bloom="saint-patrick"]
+  .bloom-drift:not([data-depth="0"]) {
+  animation-direction: reverse;
 }
-.bloom-side {
-  top: 0;
-  left: 3%;
+[data-seasonal-chat-atmosphere]
+  [data-bloom="saint-patrick"]
+  .bloom-drift[data-depth="0"] {
+  display: none;
 }
-.bloom-side-end {
-  right: 3%;
-  left: auto;
-  scale: -1 1;
-}
-.bloom-ground {
-  bottom: 0;
-  left: 2px;
-}
-@container seasonal-composer (width < 320px) {
-  .bloom-trim .bloom-side-end {
+@container (width < 860px) {
+  [data-seasonal-chat-atmosphere] .bloom-drift {
     display: none;
   }
 }
-.bloom-stitches {
-  position: absolute;
-  inset: 3px 2% auto;
-  height: 1px;
-  background: repeating-linear-gradient(
-    90deg,
-    var(--bloom-rose) 0 8px,
-    transparent 8px 13px
-  );
-  mask-image: linear-gradient(90deg, transparent, #000 6% 94%, transparent);
-  animation: bloom-reveal 2.4s ease-out both;
+@keyframes bloom-lane {
+  from {
+    transform: translate(-4px, calc((100 - var(--y)) * 1cqh + 24px));
+  }
+  50% {
+    transform: translate(4px, calc((50 - var(--y)) * 1cqh));
+  }
+  to {
+    transform: translate(-4px, calc(var(--y) * -1cqh - 24px));
+  }
 }
-[data-seasonal-slot="ledge"] .bloom-stitches {
-  right: 62px;
-  mask-image: linear-gradient(90deg, transparent, #000 12%);
+
+/* Trims. Artwork is 9px tall and stands on the last pixel row of its slot, which
+   is the painted edge of the surface below. */
+.seasonal-composer-ledge
+> [data-seasonal-slot="composer"]:has(.bloom-trim, .bloom-hang) {
+  height: 9px;
+}
+[data-seasonal-slot="composer"]
+  > .seasonal-surface-art:has(.bloom-trim, .bloom-hang) {
+  height: min(9px, 100%);
+}
+.bloom-trim,
+.bloom-hang {
+  overflow: hidden;
+  opacity: var(--bloom-solid);
+}
+.bloom-trim {
+  container-type: inline-size;
+}
+/* A scene owns the edge it plays on: the trim draws back, then returns. */
+@property --bloom-cleared {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+[data-seasonal-slot="composer"] .bloom-trim {
+  mask-image: linear-gradient(
+    90deg,
+    transparent var(--bloom-cleared),
+    #000 calc(var(--bloom-cleared) * 1.1)
+  );
+  transition: --bloom-cleared 0.6s ease-in-out;
+}
+[data-seasonal-slot="composer"]:has(.bloom-scene) .bloom-trim {
+  --bloom-cleared: 364px;
+}
+/* Hanging art starts on the composer's outline and drops 8px into its empty top
+   padding (at least 12px), clear of the editor. Scenes still stand on the edge. */
+.seasonal-composer-ledge:has(.bloom-hang) {
+  position: relative;
+  z-index: 11;
+  pointer-events: none;
+}
+.seasonal-composer-ledge
+  > .seasonal-ornament[data-seasonal-slot="composer"]:has(.bloom-hang) {
+  height: 9px;
+  margin-bottom: -8px;
+}
+.seasonal-ornament:has(.bloom-hang) > .seasonal-scene-anchor {
+  bottom: 8px;
+}
+/* The shared scene height plus the overlap, on the shared scene condition. */
+@media (prefers-reduced-motion: no-preference) {
+  @container seasonal-composer (width >= 260px) {
+    .seasonal-composer-ledge
+      > .seasonal-ornament[data-seasonal-slot="composer"]:has(.bloom-hang):has(
+        > .seasonal-scene-anchor
+      ) {
+      height: 42px;
+    }
+  }
+}
+@container seasonal-chat (height < 360px) {
+  .seasonal-composer-ledge
+    > .seasonal-ornament[data-seasonal-slot="composer"]:has(.bloom-hang):has(
+      > .seasonal-scene-anchor
+    ) {
+    height: 9px;
+  }
+}
+.bloom-row {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  column-gap: 6px;
+  height: 9px;
+  overflow: hidden;
+}
+.bloom-hang .bloom-row {
+  justify-content: space-between;
+}
+.bloom-row > svg {
+  display: block;
+  flex: none;
+}
+.bloom-sewing {
+  --bloom-sew: 2.8s cubic-bezier(0.3, 0, 0.3, 1) both;
+}
+.bloom-seam {
+  position: absolute;
+  inset: 0 48px 0 0;
+  animation: bloom-reveal var(--bloom-sew);
 }
 .bloom-needle {
-  right: 4px;
-  animation: bloom-needle 2.4s ease-out both;
-}
-.bloom-airmail {
   position: absolute;
-  inset: 1px 28px auto 4px;
-  height: 2.5px;
-  background: repeating-linear-gradient(
-    120deg,
-    var(--bloom-rose) 0 7px,
-    transparent 7px 13px,
-    var(--bloom-steel) 13px 20px,
-    transparent 20px 26px
-  );
-  mask-image: linear-gradient(90deg, transparent, #000 45%);
-  opacity: 0.75;
-}
-.bloom-gold-line {
-  position: absolute;
-  inset: 3px 4px auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0 14%,
-    var(--bloom-gold) 24% 46%,
-    transparent 47% 53%,
-    var(--bloom-gold) 54% 76%,
-    transparent 86%
-  );
-  opacity: 0.6;
-}
-[data-seasonal-slot="toast"] .bloom-gold-line {
-  right: 34px;
-  background: linear-gradient(90deg, transparent, var(--bloom-gold));
-}
-.bloom-toast-mark {
-  top: 0;
-  right: 8px;
-  width: 7px;
-  height: 7px;
-  animation: bloom-press 0.7s 0.25s ease-out both;
-}
-.bloom-toast-side {
-  top: 0;
-  right: 20px;
-  width: 7px;
-  height: 7px;
-}
-.bloom-toast-bee {
-  top: 0;
-  right: 8px;
-  width: auto;
-  height: 7px;
-  animation: bloom-bee-arrive 1.6s 0.2s ease-out both;
-}
-[data-seasonal-slot="avatar"]:has(.bloom-avatar) {
-  border-radius: inherit;
-}
-.bloom-avatar {
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1.5px var(--bloom-frame);
-}
-.bloom-avatar[data-bloom="valentines"] {
-  border: 1.5px dashed var(--bloom-rose);
-  box-shadow: none;
-}
-.bloom-avatar[data-bloom="saint-patrick"] {
-  box-shadow:
-    inset 0 0 0 1px var(--bloom-gold),
-    inset 0 0 0 2px var(--bloom-moss),
-    inset 0 0 0 3px var(--bloom-clover);
-}
-.bloom-avatar[data-bloom="spring-festival"] {
-  --bloom-frame: var(--bloom-leaf);
-}
-.bloom-corner {
-  position: absolute;
-  top: 0;
   right: 0;
-  width: clamp(8px, 30%, 15px);
-  height: auto;
-}
-.bloom-corner-low {
-  inset: auto auto 0 0;
+  bottom: 0;
+  animation: bloom-needle var(--bloom-sew);
 }
 @keyframes bloom-reveal {
   from {
@@ -339,53 +367,93 @@
 }
 @keyframes bloom-needle {
   from {
-    transform: translateX(-90px);
-    opacity: 0;
-  }
-  30% {
-    opacity: 1;
-  }
-  to {
-    transform: none;
-  }
-}
-@keyframes bloom-press {
-  from {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(0.85);
-    opacity: 1;
-  }
-  to {
-    transform: none;
-  }
-}
-@keyframes bloom-bee-arrive {
-  from {
-    transform: translateX(-40px);
-    opacity: 0;
+    transform: translateX(calc(48px - 100cqw));
   }
   to {
     transform: none;
   }
 }
 
-/* Scenes. One pixel per drawing unit, 34px tall; cqw spreads action over wide ledges. */
+/* The toast emblem, a filled object on a quiet tile. */
+.bloom-emblem {
+  border-radius: 9px;
+  opacity: var(--bloom-solid);
+}
+.bloom-emblem[data-bloom="valentines"] {
+  --bloom-tile: var(--bloom-rose);
+}
+.bloom-emblem[data-bloom="saint-patrick"] {
+  --bloom-tile: var(--bloom-clover);
+}
+.bloom-emblem[data-bloom="spring-festival"] {
+  --bloom-tile: var(--bloom-leaf);
+}
+.bloom-emblem {
+  /* Opaque, so a dark bubble behind the glass toast cannot sink the emblem. */
+  background: color-mix(in srgb, var(--bloom-tile) 10%, var(--card));
+}
+.bloom-stamp {
+  display: block;
+  animation: bloom-press 0.8s 0.2s ease-out both;
+}
+@keyframes bloom-press {
+  from {
+    transform: scale(0.5) rotate(-12deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(0.94) rotate(3deg);
+    opacity: 1;
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* The avatar frame is one unbroken line with a charm inside the rounded corner. */
+.bloom-avatar {
+  border-radius: inherit;
+  opacity: var(--bloom-solid);
+}
+.bloom-avatar[data-bloom="valentines"] {
+  box-shadow:
+    inset 0 0 0 1.5px var(--bloom-rose),
+    inset 0 0 0 2.5px color-mix(in srgb, var(--bloom-rose) 30%, transparent);
+}
+.bloom-avatar[data-bloom="saint-patrick"] {
+  box-shadow:
+    inset 0 0 0 1px var(--bloom-gold),
+    inset 0 0 0 2.5px var(--bloom-clover);
+}
+.bloom-avatar[data-bloom="spring-festival"] {
+  box-shadow: inset 0 0 0 2px var(--bloom-leaf);
+}
+.bloom-charm {
+  position: absolute;
+  top: 7.5%;
+  right: 7.5%;
+  width: clamp(9px, 30%, 18px);
+  height: auto;
+}
+.bloom-charm-low {
+  inset: auto auto 9% 9%;
+  width: clamp(7px, 21%, 13px);
+}
+
+/* Scenes. One pixel per drawing unit, 34px tall; cqw spreads action over wide
+   ledges. Every moment is a fraction of --run, set from the scene's duration. */
 .bloom-scene {
   container-type: inline-size;
   overflow: hidden;
-  opacity: calc(0.54 + 0.46 * var(--seasonal-intensity));
+  opacity: var(--bloom-solid);
 }
 .bloom-stage {
-  --run: 8s;
   position: absolute;
   inset: 0;
-  animation: bloom-stage var(--run) both;
+  animation: bloom-stage var(--run) linear both;
 }
 .bloom-stage svg,
-.bloom-stage > span {
+.bloom-stage span {
   position: absolute;
 }
 @keyframes bloom-stage {
@@ -393,8 +461,8 @@
   to {
     opacity: 0;
   }
-  5%,
-  93% {
+  4%,
+  95% {
     opacity: 1;
   }
 }
@@ -404,14 +472,18 @@
 }
 .bloom-sprout-stem {
   stroke-dasharray: 1;
-  animation: bloom-draw 0.6s var(--at) ease-out both;
+  animation: bloom-draw 0.8s calc(var(--run) * var(--at)) ease-out both;
 }
 .bloom-sprout-head {
-  animation: bloom-pop 0.7s calc(var(--at) + 0.4s) ease-out both;
+  animation: bloom-pop 0.9s calc(var(--run) * var(--at) + 0.5s) ease-out both;
 }
 @keyframes bloom-draw {
   from {
     stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
   }
   to {
     stroke-dashoffset: 0;
@@ -422,24 +494,22 @@
     transform: rotate(-70deg) scale(0);
   }
   65% {
-    transform: rotate(10deg) scale(1.15);
+    transform: rotate(10deg) scale(1.1);
   }
   to {
     transform: none;
   }
 }
 
-/* A love letter. */
-.bloom-love-letter {
-  --run: 7.4s;
-}
-.bloom-flight-trail {
+/* A love letter: open 8-14%, fold by 24%, loop to 47%, away by 80%. */
+.bloom-loop {
   top: 0;
   left: 0;
 }
 .bloom-envelope {
   top: 0;
   left: 0;
+  transform-origin: 17px 34px;
   animation: bloom-envelope var(--run) ease-out both;
 }
 .bloom-flap-closed {
@@ -455,10 +525,10 @@
 }
 .bloom-letter-thread {
   stroke-dasharray: 1;
-  animation: bloom-letter-thread var(--run) both;
+  animation: bloom-letter-thread var(--run) linear both;
 }
 .bloom-letter-heart {
-  transform-origin: 60px 18px;
+  transform-origin: 60px 20px;
   animation: bloom-letter-heart var(--run) ease-in-out both;
 }
 .bloom-plane {
@@ -466,28 +536,53 @@
   left: 0;
   width: 16px;
   height: 10px;
-  animation: bloom-plane var(--run) both;
+  animation: bloom-plane var(--run) linear both;
+}
+.bloom-exit-x,
+.bloom-exit-y {
+  top: 0;
+  left: 0;
+}
+.bloom-exit-x {
+  animation: bloom-exit-x var(--run) linear both;
+}
+.bloom-exit-y {
+  animation: bloom-exit-y var(--run) linear both;
+}
+.bloom-exit-trail {
+  top: 0;
+  left: 66px;
+  width: calc(100cqw - 78px);
+  height: 34px;
+  animation: bloom-exit-trail var(--run) linear both;
+}
+.bloom-exit-trail svg {
+  width: 100%;
+  height: 100%;
+}
+.bloom-exit-trail path,
+.bloom-rainbow path {
+  vector-effect: non-scaling-stroke;
 }
 @keyframes bloom-envelope {
   from {
-    transform: translateY(24px);
+    transform: scale(0.3);
   }
-  8%,
-  82% {
-    transform: none;
+  5% {
+    transform: scale(1.03);
   }
-  94%,
+  7%,
   to {
-    transform: translateY(24px);
+    transform: none;
   }
 }
 @keyframes bloom-flap-closed {
   0%,
-  13% {
+  8% {
     transform: none;
     visibility: visible;
   }
-  17%,
+  11%,
   to {
     transform: scaleY(0);
     visibility: hidden;
@@ -495,86 +590,145 @@
 }
 @keyframes bloom-flap-open {
   0%,
-  17% {
+  11% {
     transform: scaleY(0);
   }
-  21%,
+  14%,
   to {
     transform: scaleY(-1);
   }
 }
 @keyframes bloom-letter-sheet {
   0%,
-  20% {
+  14% {
     transform: none;
     opacity: 1;
   }
-  29% {
+  20% {
     transform: translateY(-13px);
     opacity: 1;
   }
-  34%,
+  24%,
   to {
-    transform: translateY(-14px) rotate(-14deg) scale(0.75, 0.2);
+    transform: translateY(-13px) rotate(-14deg) scale(0.75, 0.2);
     opacity: 0;
   }
 }
 @keyframes bloom-plane {
   0%,
-  31% {
+  22% {
     offset-distance: 0%;
     opacity: 0;
   }
-  35%,
-  37% {
+  24%,
+  25% {
     offset-distance: 0%;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0.1, 0.7, 0.7);
+  }
+  47% {
+    offset-distance: 100%;
+    transform: none;
+  }
+  54% {
+    transform: rotate(-9deg);
+  }
+  66% {
+    transform: rotate(-6deg);
+  }
+  76% {
     opacity: 1;
   }
   80%,
   to {
     offset-distance: 100%;
-    opacity: 1;
+    transform: rotate(4deg);
+    opacity: 0;
   }
 }
 @keyframes bloom-letter-thread {
   0%,
-  37% {
+  25% {
     stroke-dashoffset: 1;
+    animation-timing-function: cubic-bezier(0.4, 0.1, 0.7, 0.7);
   }
-  80% {
+  47% {
+    stroke-dashoffset: 0;
+  }
+  76% {
     stroke-dashoffset: 0;
     opacity: 1;
   }
-  90%,
+  82%,
   to {
     stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes bloom-exit-x {
+  0%,
+  47% {
+    transform: none;
+  }
+  80%,
+  to {
+    transform: translateX(calc(100cqw - 78px));
+  }
+}
+@keyframes bloom-exit-y {
+  0%,
+  47% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.3333, 0, 0.6667, 1.2);
+  }
+  80%,
+  to {
+    transform: translateY(-20px);
+  }
+}
+@keyframes bloom-exit-trail {
+  0%,
+  47% {
+    clip-path: inset(0 100% 0 0);
+  }
+  76% {
+    opacity: 1;
+  }
+  80% {
+    clip-path: inset(0);
+  }
+  82%,
+  to {
+    clip-path: inset(0);
     opacity: 0;
   }
 }
 @keyframes bloom-letter-heart {
   0%,
-  60% {
+  47% {
     opacity: 0;
     transform: scale(0.9);
   }
-  70% {
-    opacity: 0.8;
-    transform: scale(1);
-  }
-  76% {
-    transform: scale(0.93);
-  }
-  82%,
+  55%,
+  61%,
+  67%,
+  73%,
+  79%,
+  85%,
+  91%,
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: none;
+  }
+  58%,
+  70%,
+  82%,
+  94% {
+    transform: scale(0.9);
   }
 }
 
-/* Two snails. */
-.bloom-snail-meeting {
-  --run: 8.2s;
-}
+/* Two snails: they meet at 42%, close the heart by 60%, then sigh. */
 .bloom-snail {
   top: 0;
   left: calc(50% - 36px);
@@ -586,11 +740,17 @@
   scale: -1 1;
 }
 .bloom-crawl {
-  transform-origin: 36px 33px;
-  animation: bloom-crawl var(--run) ease-in-out both;
+  animation: bloom-crawl var(--run) both;
+}
+.bloom-slime {
+  animation: bloom-slime var(--run) linear both;
+}
+.bloom-stretch {
+  transform-origin: 34px 33px;
+  animation: bloom-stretch calc(var(--run) * 0.05) ease-in-out 8 alternate both;
 }
 .bloom-stalk {
-  transform-origin: 32px 21px;
+  transform-origin: 31px 21px;
   animation: bloom-stalk var(--run) both;
 }
 .bloom-half-heart {
@@ -600,39 +760,45 @@
 .bloom-sigh {
   top: 3px;
   left: calc(50% - 5px + var(--x));
-  animation: bloom-sigh var(--run) calc(var(--order) * 0.28s) ease-out both;
+  animation: bloom-sigh calc(var(--run) * 0.17)
+    calc(var(--run) * (0.62 + 0.05 * var(--order))) ease-out both;
 }
 @keyframes bloom-crawl {
   from {
-    transform: translateX(-20cqw);
-  }
-  8% {
-    transform: translateX(-17cqw) scaleX(1.09);
-  }
-  15% {
-    transform: translateX(-13cqw);
-  }
-  22% {
-    transform: translateX(-9cqw) scaleX(1.09);
-  }
-  29% {
-    transform: translateX(-6cqw);
-  }
-  36% {
-    transform: translateX(-1cqw) scaleX(1.09);
+    transform: translateX(calc(38px - 50cqw));
+    animation-timing-function: cubic-bezier(0.3, 0.25, 0.6, 1);
   }
   42%,
   to {
     transform: none;
   }
 }
+@keyframes bloom-slime {
+  0%,
+  6% {
+    opacity: 0;
+  }
+  14%,
+  45% {
+    opacity: 0.7;
+  }
+  56%,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes bloom-stretch {
+  to {
+    transform: scaleX(0.93);
+  }
+}
 @keyframes bloom-stalk {
   0%,
-  42% {
+  46% {
     transform: none;
     opacity: 1;
   }
-  46%,
+  50%,
   to {
     transform: scale(0);
     opacity: 0;
@@ -640,11 +806,11 @@
 }
 @keyframes bloom-half-heart {
   0%,
-  45% {
+  47% {
     stroke-dashoffset: 1;
     opacity: 0;
   }
-  46% {
+  48% {
     opacity: 1;
   }
   60%,
@@ -654,36 +820,33 @@
   }
 }
 @keyframes bloom-sigh {
-  0%,
-  60% {
-    transform: translateY(9px) scale(0);
-    opacity: 0;
+  from {
+    transform: translateY(5px) scale(0);
   }
-  70% {
-    transform: translateY(4px) scale(0.6);
+  25% {
+    transform: translateY(3px) scale(0.6);
     opacity: 1;
   }
-  84%,
+  70% {
+    opacity: 1;
+  }
   to {
-    transform: translate(calc(var(--x) * 1.4), -2px) scale(0.45);
+    transform: translate(calc(var(--x) * 0.25), -3px) scale(0.5);
     opacity: 0;
   }
 }
 
-/* A fourth leaf. */
-.bloom-fourth-leaf {
-  --run: 7.8s;
-}
+/* A fourth leaf: rain to 60%, rainbow by 74%, then the lucky leaf. */
 .bloom-cloud {
   top: 0;
   left: 0;
   animation: bloom-cloud var(--run) linear both;
 }
 .bloom-shower {
-  animation: bloom-shower 0.55s linear infinite;
+  animation: bloom-shower 0.6s linear infinite;
 }
 .bloom-rainbow {
-  inset: 0 28% 0 14%;
+  inset: 0 calc(28% + 2px) 0 calc(14% + 8px);
   animation: bloom-rainbow var(--run) ease-in-out both;
 }
 .bloom-rainbow svg {
@@ -691,27 +854,34 @@
   height: 100%;
 }
 .bloom-rainbow path {
-  vector-effect: non-scaling-stroke;
+  stroke-width: 2;
+}
+.bloom-lucky-halo {
+  opacity: 0;
+  animation: bloom-lucky-halo 0.4s calc(var(--run) * 0.68) both;
 }
 .bloom-lucky-leaf {
-  animation: bloom-pop 0.8s 5.5s ease-out both;
+  animation: bloom-pop 0.9s calc(var(--run) * 0.74) ease-out both;
 }
 .bloom-lucky-glint {
-  top: 1px;
-  left: calc(72% - 16px);
-  animation: bloom-glint 1.3s 5.9s ease-in-out both;
+  top: 5px;
+  left: calc(72% - 17px);
+  animation: bloom-glint calc(var(--run) * 0.08) calc(var(--run) * 0.79)
+    ease-in-out 2 both;
 }
 @keyframes bloom-cloud {
-  from {
-    transform: translateX(-44px);
+  0%,
+  3% {
+    transform: translateX(2px);
   }
-  56% {
-    transform: translateX(calc(72cqw - 18px));
+  56%,
+  60% {
+    transform: translateX(calc(72cqw - 21px));
     opacity: 1;
   }
-  66%,
+  69%,
   to {
-    transform: translateX(calc(85cqw - 18px));
+    transform: translateX(calc(100cqw - 44px));
     opacity: 0;
   }
 }
@@ -722,14 +892,17 @@
 }
 @keyframes bloom-rainbow {
   0%,
-  54% {
+  60% {
     clip-path: inset(0 100% 0 0);
-    opacity: 0.75;
   }
-  70%,
+  74%,
   to {
     clip-path: inset(0);
-    opacity: 0.75;
+  }
+}
+@keyframes bloom-lucky-halo {
+  to {
+    opacity: 1;
   }
 }
 @keyframes bloom-glint {
@@ -742,163 +915,263 @@
   }
 }
 
-/* Empty shoes. */
-.bloom-empty-shoes {
-  --run: 7.6s;
-}
+/* Empty shoes: three stops, a double heel click at 64% and 70%, a bow. */
 .bloom-jig {
   bottom: 0;
   left: 0;
-  width: 42px;
+  width: 48px;
   height: 34px;
   animation: bloom-jig var(--run) ease-in-out both;
 }
-.bloom-shoe-far,
-.bloom-shoe-near {
+.bloom-shoe {
   bottom: 0;
-  transform-origin: 8px 15px;
+  width: 23px;
+  height: 17px;
 }
-.bloom-shoe-far {
-  left: 17px;
-  animation: bloom-shoe-far var(--run) ease-in-out both;
-}
-.bloom-shoe-near {
+.bloom-shoe-left {
   left: 0;
-  animation: bloom-shoe-near var(--run) ease-in-out both;
+  transform-origin: 21.4px 16.5px;
+  animation: bloom-shoe-left var(--run) ease-in-out both;
+}
+.bloom-shoe-right {
+  left: 25px;
+  transform-origin: 1.6px 16.5px;
+  animation: bloom-shoe-right var(--run) ease-in-out both;
+}
+.bloom-tap {
+  inset: 0;
+  transform-origin: 2px 16.5px;
+  animation: bloom-tap-left var(--run) ease-in-out both;
+}
+.bloom-shoe-right .bloom-tap {
+  animation-name: bloom-tap-right;
+}
+.bloom-shoe-left .bloom-turn {
+  animation:
+    bloom-turn var(--run) ease-in-out both,
+    bloom-profile var(--run) step-end both;
+}
+/* The toe faces the viewer while the profile is too thin to read. */
+.bloom-toe {
+  visibility: hidden;
+  animation: bloom-toe var(--run) step-end both;
 }
 .bloom-click {
-  top: 8px;
-  left: -8px;
-  animation: bloom-glint 1.1s 5.05s ease-in-out both;
+  top: 20px;
+  left: 15px;
+  transform-origin: 9px 4px;
+  animation: bloom-glint calc(var(--run) * 0.07) calc(var(--run) * 0.625)
+    ease-in-out 2 both;
 }
 @keyframes bloom-jig {
-  from {
-    transform: translateX(-30px);
+  0%,
+  23% {
+    transform: translateX(4cqw);
   }
-  10%,
-  25% {
-    transform: translateX(2cqw);
+  31%,
+  47% {
+    transform: translateX(28cqw);
   }
-  33%,
-  49% {
-    transform: translateX(20cqw);
-  }
-  57%,
+  55%,
   to {
-    transform: translateX(40cqw);
+    transform: translateX(54cqw);
   }
 }
-@keyframes bloom-shoe-near {
+@keyframes bloom-shoe-left {
   0%,
-  12%,
-  18%,
-  25% {
+  6%,
+  23%,
+  31%,
+  47%,
+  55%,
+  57% {
+    transform: none;
+  }
+  3% {
+    transform: translateY(-5px);
+  }
+  27%,
+  51% {
+    transform: translateY(-10px);
+  }
+  61% {
+    transform: translateY(-11px) rotate(12deg);
+  }
+  64%,
+  66%,
+  71%,
+  73% {
+    transform: translate(2px, -13px) rotate(20deg);
+  }
+  68.5% {
+    transform: translate(-2px, -12px) rotate(13deg);
+  }
+  81%,
+  to {
+    transform: none;
+  }
+}
+@keyframes bloom-shoe-right {
+  0%,
+  2%,
+  8%,
+  24%,
+  32%,
+  48%,
+  56%,
+  57% {
     transform: none;
   }
   5% {
     transform: translateY(-5px);
   }
-  15% {
-    transform: translateY(-6px) rotate(-16deg);
+  28%,
+  52% {
+    transform: translateY(-10px);
   }
-  29% {
-    transform: translateY(-9px) rotate(-8deg);
+  61% {
+    transform: translateY(-11px) rotate(-12deg);
   }
-  33%,
-  36%,
-  42%,
-  49% {
-    transform: none;
-  }
-  39% {
-    transform: translateY(-5px) rotate(20deg);
-  }
-  53% {
-    transform: translateY(-9px) rotate(-8deg);
-  }
-  57%,
-  66% {
-    transform: none;
-  }
+  64%,
+  66%,
+  71%,
   73% {
-    transform: translate(6px, -12px) rotate(-30deg);
+    transform: translate(-2px, -13px) rotate(-20deg);
+  }
+  68.5% {
+    transform: translate(2px, -12px) rotate(-13deg);
+  }
+  81%,
+  to {
+    transform: none;
+  }
+}
+@keyframes bloom-turn {
+  0%,
+  57% {
+    transform: none;
+  }
+  58.6% {
+    transform: scaleX(0.45);
+  }
+  60.4% {
+    transform: scaleX(-0.45);
+  }
+  62%,
+  75% {
+    transform: scaleX(-1);
+  }
+  76.6% {
+    transform: scaleX(-0.45);
+  }
+  78.4% {
+    transform: scaleX(0.45);
   }
   80%,
   to {
     transform: none;
   }
 }
-@keyframes bloom-shoe-far {
+@keyframes bloom-profile {
   0%,
-  10%,
-  18%,
-  24%,
-  26% {
-    transform: none;
+  60.4%,
+  78.4% {
+    visibility: visible;
   }
-  21% {
-    transform: translateY(-6px) rotate(-18deg);
+  58.6%,
+  76.6% {
+    visibility: hidden;
   }
-  30% {
-    transform: translateY(-11px) rotate(6deg);
+}
+@keyframes bloom-toe {
+  0%,
+  60.4%,
+  78.4% {
+    visibility: hidden;
   }
-  34%,
-  42%,
-  48%,
-  50% {
-    transform: none;
+  58.6%,
+  76.6% {
+    visibility: visible;
   }
-  45% {
-    transform: translateY(-5px) rotate(18deg);
-  }
-  54% {
-    transform: translateY(-11px) rotate(6deg);
-  }
-  58%,
-  60%,
-  64%,
-  66% {
-    transform: none;
-  }
-  62% {
-    transform: rotate(-20deg);
-  }
-  73% {
-    transform: translate(-6px, -9px) rotate(-30deg);
-  }
-  80%,
+}
+@keyframes bloom-tap-left {
+  0%,
+  9%,
+  12%,
+  15%,
+  33%,
+  36%,
+  39%,
+  83%,
+  91%,
   to {
     transform: none;
+  }
+  10.5%,
+  13.5%,
+  34.5%,
+  37.5%,
+  87% {
+    transform: rotate(-20deg);
+  }
+}
+@keyframes bloom-tap-right {
+  0%,
+  15%,
+  18%,
+  21%,
+  39%,
+  42%,
+  45%,
+  83%,
+  91%,
+  to {
+    transform: none;
+  }
+  16.5%,
+  19.5%,
+  40.5%,
+  43.5%,
+  87% {
+    transform: rotate(-20deg);
   }
 }
 
-/* The maypole. */
-.bloom-maypole-bees {
-  --run: 8.4s;
-  --lap: 3.2s;
-}
+/* The maypole. x follows a cosine; each half lap has its own depth layer. The
+   ribbon's end and its bee share keyframe times and easing, so they stay tied. */
 .bloom-maypole {
+  --lap: calc(var(--run) / 3.25);
   bottom: 0;
-  left: calc(50% - 52px);
+  left: calc(50% - 48px);
   transform-origin: bottom;
   animation: bloom-maypole var(--run) ease-out both;
 }
 .bloom-unfurl {
-  transform-origin: 0 5px;
+  transform-origin: 0 6px;
   animation: bloom-unfurl var(--run) ease-out both;
 }
+.bloom-ribbon {
+  vector-effect: non-scaling-stroke;
+}
+.bloom-half,
 .bloom-ribbon,
-.bloom-bee-orbit,
-.bloom-bee-face {
-  animation: bloom-ribbon var(--lap) cubic-bezier(0.37, 0, 0.63, 1) infinite;
+.bloom-bee-orbit {
+  animation: bloom-ribbon var(--lap) infinite;
   animation-delay: calc(var(--turn) * var(--lap) * -1);
 }
 .bloom-bee-orbit {
   animation-name: bloom-bee-orbit;
 }
-.bloom-bee-face {
-  animation-name: bloom-bee-face;
+.bloom-half {
+  animation-name: bloom-half-front;
   animation-timing-function: step-end;
+}
+.bloom-half-back {
+  animation-name: bloom-half-back;
+}
+.bloom-bee-turn {
+  animation: bloom-bee-turn calc(var(--lap) / 2) ease-in-out infinite;
+  animation-delay: calc(var(--turn) * var(--lap) * -1);
 }
 .bloom-weave {
   animation: bloom-weave var(--run) linear both;
@@ -907,79 +1180,117 @@
   from {
     transform: scaleY(0);
   }
-  9%,
+  8%,
   to {
     transform: none;
   }
 }
 @keyframes bloom-unfurl {
   0%,
-  8% {
+  7% {
     transform: scale(0);
   }
-  20%,
+  17%,
   to {
     transform: none;
   }
 }
+/* At the pole the ribbon trails its bee in a loop instead of folding flat. */
 @keyframes bloom-ribbon {
+  from,
+  to {
+    d: path("M0 0Q22 9 38 23");
+    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0);
+  }
+  25% {
+    d: path("M0 0Q17 10 0 23");
+    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1);
+  }
   50% {
-    transform: scaleX(-1);
+    d: path("M0 0Q-22 9 -38 23");
+    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0);
+  }
+  75% {
+    d: path("M0 0Q-17 10 0 23");
+    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1);
   }
 }
 @keyframes bloom-bee-orbit {
   from,
   to {
-    transform: translateX(40px);
+    transform: translateX(38px);
+    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0);
+  }
+  25% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1);
   }
   50% {
-    transform: translateX(-40px);
+    transform: translateX(-38px);
+    animation-timing-function: cubic-bezier(0.12, 0, 0.39, 0);
+  }
+  75% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.61, 1, 0.88, 1);
   }
 }
-@keyframes bloom-bee-face {
+@keyframes bloom-half-front {
   from {
-    transform: scaleX(-1);
+    visibility: visible;
   }
   50%,
   to {
+    visibility: hidden;
+  }
+}
+@keyframes bloom-half-back {
+  from {
+    visibility: hidden;
+  }
+  50%,
+  to {
+    visibility: visible;
+  }
+}
+@keyframes bloom-bee-turn {
+  from,
+  to {
+    transform: scaleX(0.55);
+  }
+  16%,
+  84% {
     transform: none;
   }
 }
 @keyframes bloom-weave {
   0%,
-  22% {
+  20% {
     clip-path: inset(0 0 100% 0);
   }
-  85%,
+  78%,
   to {
     clip-path: inset(0);
   }
 }
 
-/* The dandelion clock. */
-.bloom-dandelion-flight {
-  --run: 8.6s;
-}
+/* The dandelion clock: the climb ends at 42%, the gust frees the seeds. */
 .bloom-dandelion {
   bottom: 0;
   left: 0;
 }
 .bloom-dandelion-stem {
-  transform-origin: 28px 34px;
+  transform-origin: 29px 34px;
   animation: bloom-dandelion-stem var(--run) ease-in-out both;
 }
-.bloom-clock-seed,
-.bloom-rider {
+.bloom-clock-seed {
   /* The seed's foot, not its box, sits on the flower head. */
-  top: 3px;
+  top: 1px;
   left: 27px;
   transform-origin: 7px 15px;
-}
-.bloom-clock-seed {
-  top: -2.5px;
   rotate: var(--angle);
+  scale: 0.85;
   animation: bloom-clock-seed var(--run) both;
-  animation-delay: calc(var(--order) * 0.07s);
+  animation-delay: calc(var(--run) * 0.006 * var(--order));
 }
 .bloom-gust {
   top: 0;
@@ -987,61 +1298,71 @@
   stroke-dasharray: 0.4 1;
   animation: bloom-gust var(--run) ease-in-out both;
 }
-.bloom-climber {
+.bloom-rider {
   top: 0;
   left: 0;
-  width: 12px;
-  height: 8px;
-  offset-anchor: 50% 95%;
-  animation: bloom-climber var(--run) linear both;
+  animation: bloom-rider var(--run) both;
 }
-.bloom-rider {
-  top: -3px;
-  left: 26px;
-  transform-origin: 8px 16px;
-  animation: bloom-rider var(--run) ease-in-out both;
+.bloom-rider-bob {
+  top: 0;
+  left: 0;
+  transform-origin: 34px 15px;
+  animation: bloom-rider-bob var(--run) ease-in-out both;
+}
+.bloom-rider-seed {
+  top: 0.3px;
+  left: 27px;
 }
 .bloom-rider-bug {
-  animation: bloom-rider-bug var(--run) step-end both;
+  top: -4.5px;
+  left: -7px;
+  animation: bloom-rider-bug var(--run) linear both;
 }
 @keyframes bloom-dandelion-stem {
   0%,
   42% {
     transform: none;
   }
-  49% {
-    transform: rotate(9deg);
+  45%,
+  53% {
+    transform: rotate(4deg);
   }
-  56% {
-    transform: rotate(-5deg);
+  59% {
+    transform: rotate(-4deg);
   }
-  63% {
+  65% {
     transform: rotate(2deg);
   }
-  70%,
+  71%,
   to {
     transform: none;
   }
 }
 @keyframes bloom-clock-seed {
   0%,
-  43% {
+  42% {
     translate: none;
     rotate: var(--angle);
     opacity: 1;
   }
-  46% {
-    translate: 2px 0;
-    rotate: calc(var(--angle) + 8deg);
-    opacity: 1;
+  45% {
+    translate: 1.3px 0;
+    rotate: calc(var(--angle) + 6deg);
+    animation-timing-function: linear;
   }
-  80% {
-    opacity: 0.9;
+  64% {
+    translate: calc((100cqw - 56px) * var(--reach) * 0.45)
+      calc(var(--drop) * 0.4 - 1px);
+    rotate: 12deg;
+    animation-timing-function: linear;
+  }
+  82% {
+    opacity: 1;
   }
   90%,
   to {
-    translate: var(--reach) var(--lift);
-    rotate: 24deg;
+    translate: calc((100cqw - 56px) * var(--reach)) var(--drop);
+    rotate: 22deg;
     opacity: 0;
   }
 }
@@ -1051,61 +1372,71 @@
     stroke-dashoffset: 0.4;
     opacity: 0;
   }
-  43% {
-    opacity: 0.7;
+  43%,
+  47% {
+    opacity: 0.8;
   }
-  56%,
+  50% {
+    opacity: 0;
+  }
+  58%,
   to {
     stroke-dashoffset: -1;
     opacity: 0;
   }
 }
-@keyframes bloom-climber {
-  0%,
-  8% {
-    offset-distance: 0%;
-    visibility: visible;
-  }
-  20%,
-  24% {
-    offset-distance: 45%;
-  }
-  40%,
-  47% {
-    offset-distance: 96%;
-    visibility: visible;
-  }
-  48%,
-  to {
-    offset-distance: 96%;
-    visibility: hidden;
-  }
-}
 @keyframes bloom-rider {
   0%,
-  47% {
+  46% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.4, 0.2, 0.7, 0.9);
+  }
+  94%,
+  to {
+    transform: translateX(calc(100cqw - 50px));
+  }
+}
+@keyframes bloom-rider-bob {
+  0%,
+  46% {
     transform: none;
   }
   56% {
-    transform: translate(9cqw, 3px) rotate(12deg);
+    transform: translateY(5px) rotate(8deg);
   }
-  70% {
-    transform: translate(27cqw, 7px) rotate(-7deg);
+  68% {
+    transform: translateY(10px) rotate(-6deg);
   }
-  84% {
-    transform: translate(46cqw, 3px) rotate(9deg);
+  80% {
+    transform: translateY(3px) rotate(7deg);
   }
+  94%,
   to {
-    transform: translate(66cqw, 5px) rotate(-3deg);
+    transform: translateY(9px) rotate(-3deg);
   }
 }
+/* On the ground, up the stem, then upright under the seed it will ride. */
 @keyframes bloom-rider-bug {
-  from {
-    visibility: hidden;
+  0%,
+  2% {
+    transform: translate(9px, 30.2px);
   }
-  48%,
+  13% {
+    transform: translate(22px, 30.2px);
+  }
+  17% {
+    transform: translate(26.5px, 28.5px) rotate(-52deg);
+  }
+  25%,
+  28% {
+    transform: translate(30px, 23.5px) rotate(-68deg);
+  }
+  37% {
+    transform: translate(31px, 19.5px) rotate(-92deg);
+  }
+  42%,
   to {
-    visibility: visible;
+    transform: translate(34px, 18px);
   }
 }
 
@@ -1116,5 +1447,8 @@
 @media (prefers-reduced-motion: reduce) {
   .bloom-art .bloom-motion {
     animation: none;
+  }
+  [data-seasonal-slot="composer"] .bloom-trim {
+    transition: none;
   }
 }

@@ -1,10 +1,74 @@
-import type { CSSProperties } from "react";
+import type { ComponentType, CSSProperties, ReactNode } from "react";
 import type { SeasonalEventId } from "../../calendar";
 import type { SeasonalVisualTheme, SeasonalVisuals } from "../theme";
 import "./studio.css";
 
 function vars(values: Record<`--${string}`, string | number>) {
   return values as CSSProperties;
+}
+
+type Family = "code" | "flock";
+
+/** The longest run each surface can show, in pixels. */
+const runLength = { sidebar: 640, chat: 2200, composer: 1000, toast: 640 };
+
+/** Repeats a 9px-high motif. Only whole motifs show, centred on the edge.
+ * Rims meet their surface at y=8 and the composer at y=9. */
+function run(
+  family: Family,
+  surface: keyof typeof runLength,
+  width: number,
+  Motif: ComponentType,
+) {
+  const keys = Array.from(
+    { length: Math.ceil(runLength[surface] / width) },
+    (_, index) => `${surface}-${index}`,
+  );
+  return function Run() {
+    return (
+      <span className={`studio-art studio-${family} studio-run`}>
+        {keys.map((key) => (
+          <svg
+            key={key}
+            viewBox={`0 0 ${width} 9`}
+            width={width}
+            aria-hidden="true"
+            focusable="false"
+          >
+            <Motif />
+          </svg>
+        ))}
+      </span>
+    );
+  };
+}
+
+function Emblem({ family, children }: { family: Family; children: ReactNode }) {
+  return (
+    <span className={`studio-art studio-${family} studio-emblem`}>
+      <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+        {children}
+      </svg>
+    </span>
+  );
+}
+
+/** Every scene runs this long. `--studio-run` in studio.css is the same value,
+ * so keyframes, exit fade and composer trim follow the clock of the director. */
+const sceneMs = 12_000;
+
+/** Scenes are drawn 1:1 in the 34px ledge and stand on its lower edge. */
+function Stage({ family, children }: { family: Family; children: ReactNode }) {
+  return (
+    <svg
+      className={`studio-art studio-${family} studio-scene`}
+      viewBox="0 0 240 34"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <g className="studio-life">{children}</g>
+    </svg>
+  );
 }
 
 /* Programmers' Day: punched tape, copper traces and day 256 as a carried bit. */
@@ -52,99 +116,165 @@ function BoardCorner({ className }: { className: string }) {
 function MachineRoom() {
   return (
     <span className="studio-art studio-code studio-atmosphere">
-      <BoardCorner className="studio-board-low" />
-      <BoardCorner className="studio-board-high" />
-      {chads.map(({ key, far, style }) => (
-        <i
-          key={key}
-          className={far ? "studio-chad studio-chad-far" : "studio-chad"}
-          style={style}
-        />
-      ))}
+      <span className="studio-drift">
+        <BoardCorner className="studio-board-low" />
+        <BoardCorner className="studio-board-high" />
+        {chads.map(({ key, far, style }) => (
+          <i
+            key={key}
+            className={far ? "studio-chad studio-chad-far" : "studio-chad"}
+            style={style}
+          />
+        ))}
+      </span>
     </span>
   );
 }
+
+/** Two tracks of holes, eight columns to a repeat. */
+const punches = [
+  [3, 3.2],
+  [3, 5.7],
+  [12, 5.7],
+  [21, 3.2],
+  [30, 3.2],
+  [30, 5.7],
+  [48, 3.2],
+  [57, 5.7],
+  [66, 3.2],
+]
+  .map(([x, y]) => `M${x} ${y}h3.6v1.6h-3.6Z`)
+  .join("");
+
+const tapeRepeats = Array.from({ length: 8 }, (_, index) => `tape-${index}`);
 
 function PunchedTape() {
   return (
-    <span className="studio-art studio-code studio-trim">
-      <span className="studio-tape" />
-      <svg
-        className="studio-tape-curl"
-        viewBox="0 0 10 7"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path d="M5.6 3.2A1.2 1.2 0 1 1 3.6 4.4 2.6 2.6 0 0 1 8.8 3.8 2.8 2.8 0 0 1 6.2 6.5" />
-      </svg>
+    <span className="studio-art studio-code studio-composer">
+      <span className="studio-tape">
+        <svg viewBox="0 0 14 9" width="14" aria-hidden="true" focusable="false">
+          <path className="studio-tape-body" d="M5 1.5H14V8.5H5Z" />
+          <path className="studio-tape-edge" d="M5 1.5H14M5 8.5H14" />
+          <circle className="studio-tape-roll" cx="4.9" cy="4.9" r="4" />
+          <path className="studio-tape-edge" d="M5 2.9a1.8 1.8 0 1 1-1.8 1.8" />
+        </svg>
+        {tapeRepeats.map((key) => (
+          <svg
+            key={key}
+            viewBox="0 0 72 9"
+            width="72"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path className="studio-tape-body" d="M0 1.5H72V8.5H0Z" />
+            <path className="studio-tape-edge" d="M0 1.5H72M0 8.5H72" />
+            <path className="studio-tape-punch" d={punches} />
+          </svg>
+        ))}
+      </span>
     </span>
   );
 }
 
-function ChipLedge() {
+/** A populated board edge: chip, lit diode, resistor and capacitor. */
+function BoardMotif() {
   return (
-    <span className="studio-art studio-code studio-trim studio-ledge">
-      <svg viewBox="0 0 96 7" aria-hidden="true" focusable="false">
-        <path d="M0 6h12l3-3h9M52 3h9l3 3h32M52 5h5l2 1.5M70 6l3-3h8" />
-        <path
-          className="studio-chip"
-          d="M27 1.2h22v4.4H27V4.4a1 1 0 0 0 0-2Z"
-        />
-        <path d="M30 1.2V.2M35 1.2V.2M40 1.2V.2M45 1.2V.2M30 5.6v1M35 5.6v1M40 5.6v1M45 5.6v1" />
-        <circle className="studio-chip-lamp" cx="83" cy="3" r="1.3" />
-      </svg>
-    </span>
+    <>
+      <path
+        className="studio-lead-out"
+        d="M12 5.6V8M17 5.6V8M22 5.6V8M27 5.6V8M32 5.6V8M46.8 6V8M49.4 6V8M59.5 4.4H57.4V8M71.5 4.4h2.1V8M83.6 6.4V8M86.6 6.4V8"
+      />
+      <path className="studio-solder" d="M0 8.2H96" />
+      <path
+        className="studio-chip"
+        d="M8.4 1.3H35.6V5.7H8.4V4.7a1.2 1.2 0 0 0 0-2.4Z"
+      />
+      <path className="studio-chip-print" d="M15 3.5H25M28 3.5h3" />
+      <path
+        className="studio-lit"
+        d="M45.4 5.2V3.6a2.7 2.7 0 0 1 5.4 0v1.6h.8v1h-7v-1Z"
+      />
+      <path
+        className="studio-resistor"
+        d="M59.5 3.6q0-1.4 1.6-1.4 1 0 1.8.6h5.2q.8-.6 1.8-.6 1.6 0 1.6 1.4v1.6q0 1.4-1.6 1.4-1 0-1.8-.6h-5.2q-.8.6-1.8.6-1.6 0-1.6-1.4Z"
+      />
+      <path className="studio-band" d="M63.6 2.9v3" />
+      <path className="studio-band studio-band-two" d="M66 2.9v3" />
+      <path className="studio-band" d="M68.3 2.9v3" />
+      <path className="studio-can" d="M81.6 1h7v5.6h-7Z" />
+      <path className="studio-chip-print" d="M86.8 1.8v4" />
+    </>
   );
 }
 
+/** The bends follow the avatar's own corner radius, so its clip cannot cut them. */
 function BracketFrame() {
   return (
     <span className="studio-art studio-code studio-frame">
+      <span className="studio-bracket" />
       <svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-        <path d="M13 1.2H5Q1.2 1.2 1.2 5v8M27 38.8h8q3.8 0 3.8-3.8v-8" />
-        <path className="studio-frame-fine" d="M38.8 21v-9l-4-4M1.2 19v9l4 4" />
-        <path
-          className="studio-frame-via"
-          d="M34 5.6a1.5 1.5 0 1 1-.1 0ZM6 31.4a1.5 1.5 0 1 1-.1 0Z"
-        />
+        <path className="studio-frame-fine" d="M32 9.8V15M8 30.2V25" />
+        <circle className="studio-frame-via" cx="32" cy="8" r="1.8" />
+        <circle className="studio-frame-via" cx="8" cy="32" r="1.8" />
       </svg>
     </span>
   );
 }
 
-const toastBits = [0, 1, 2, 3, 4, 5, 6, 7];
+const byte = [0, 1, 2, 3, 4, 5, 6, 7];
 
-function LampToast() {
+/** One byte of lamps switching on in place order. */
+function ByteMotif() {
   return (
-    <span className="studio-art studio-code studio-trim studio-toast">
-      <svg viewBox="0 0 74 7" aria-hidden="true" focusable="false">
-        <path d="M0 5.8h74" />
-        {toastBits.map((bit) => (
-          <g key={bit} transform={`translate(${6 + bit * 8} 5)`}>
-            <path
-              className="studio-glass"
-              d="M-1.8 0v-1.8a1.8 1.8 0 0 1 3.6 0V0Z"
-            />
-            <path
-              className="studio-toast-lit"
-              style={vars({ "--studio-at": `${250 + bit * 110}ms` })}
-              d="M-1.8 0v-1.8a1.8 1.8 0 0 1 3.6 0V0Z"
-            />
-          </g>
-        ))}
-      </svg>
-    </span>
+    <>
+      <path className="studio-solder" d="M0 8.2H84" />
+      {byte.map((bit) => (
+        <g key={bit} transform={`translate(${7 + bit * 10} 0)`}>
+          <path
+            className="studio-glass"
+            d="M-2.6 6.2V3.6a2.6 2.6 0 0 1 5.2 0v2.6Z"
+          />
+          <path
+            className="studio-lit studio-toast-lit"
+            style={vars({ "--studio-at": `${250 + bit * 110}ms` })}
+            d="M-2.6 6.2V3.6a2.6 2.6 0 0 1 5.2 0v2.6Z"
+          />
+          <path className="studio-socket" d="M-2.2 6h4.4v2.2h-4.4Z" />
+        </g>
+      ))}
+    </>
+  );
+}
+
+function ChipEmblem() {
+  return (
+    <Emblem family="code">
+      <path
+        className="studio-emblem-pins"
+        d="M9.5 7V3M14 7V3M18.5 7V3M9.5 25v-4M14 25v-4M18.5 25v-4M7 9.5H3M7 14H3M7 18.5H3M25 9.5h-4M25 14h-4M25 18.5h-4"
+      />
+      <rect
+        className="studio-emblem-chip"
+        x="6.2"
+        y="6.2"
+        width="15.6"
+        height="15.6"
+        rx="2.6"
+      />
+      <circle className="studio-lit" cx="14" cy="14" r="4.4" />
+      <path className="studio-emblem-one" d="m12.6 12.6 1.7-1.2v5.2" />
+    </Emblem>
   );
 }
 
 const bulb = "M-4 0c0-2-1.2-2.8-1.2-5a5.2 5.2 0 0 1 10.4 0c0 2.2-1.2 3-1.2 5Z";
 
 /** Eight lamps in place order. The beetle keeps the third one dark. */
-const lamps = [0, 1, 2, 3, 4, 5, 6, 7].map((bit) => ({
+const lamps = byte.map((bit) => ({
   bit,
-  x: 144 - bit * 14,
-  on: bit === 2 ? 4350 : 1100 + bit * 170,
-  off: 5450 + bit * 130,
+  x: 206 - bit * 19,
+  on: bit === 2 ? 5450 : 800 + bit * 220,
+  off: 7300 + bit * 150,
 }));
 
 function Lamp({ on, off }: { on: number; off?: number }) {
@@ -160,7 +290,7 @@ function Lamp({ on, off }: { on: number; off?: number }) {
           className="studio-lamp-on"
           style={vars({ "--studio-at": `${on}ms` })}
         >
-          <circle className="studio-halo" cy="-5" r="8" />
+          <circle className="studio-halo" cy="-5" r="7.6" />
           <path className="studio-lit" d={bulb} />
           <path className="studio-shine" d="M-2.6-6q.5-2 2.3-2.5" />
         </g>
@@ -173,27 +303,22 @@ function Lamp({ on, off }: { on: number; off?: number }) {
 /** A beetle stalls the count at 255. Once it leaves, the carry lights bit nine. */
 function CarryScene() {
   return (
-    <svg
-      className="studio-art studio-code studio-scene"
-      viewBox="0 0 168 34"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path className="studio-rail" d="M6 30.5h154M6 30.5v2M160 30.5v2" />
+    <Stage family="code">
+      <path className="studio-rail" d="M14 32.9H226" />
       {lamps.map(({ bit, x, on, off }) => (
-        <g key={bit} transform={`translate(${x} 27.5)`}>
+        <g key={bit} transform={`translate(${x} 29) scale(1.15)`}>
           <Lamp on={on} off={off} />
         </g>
       ))}
-      <circle className="studio-carry" cx="144" cy="30.5" r="1.6" />
-      <g transform="translate(22 27.5) scale(1.3)">
+      <circle className="studio-carry" cx="206" cy="31" r="2.3" />
+      <g transform="translate(36 27.9) scale(1.6)">
         <path
           className="studio-ninth-rays"
-          d="M-8.5-5h-3M8.5-5h3M-6-11l-2-2.4M6-11l2-2.4M0-13.5v-3.2M-7.6-1l-2.4 1.2M7.6-1 10 .2"
+          d="M-7.6-5h-2.6M7.6-5h2.6M-5.4-10.6l-1.8-2M5.4-10.6l1.8-2M0-12.8v-2.6"
         />
-        <Lamp on={6550} />
+        <Lamp on={8500} />
       </g>
-      <g transform="translate(116 17)">
+      <g transform="translate(168 17.2)">
         <g className="studio-beetle">
           <g className="studio-beetle-fidget">
             <path
@@ -202,7 +327,7 @@ function CarryScene() {
             />
             <path
               className="studio-beetle-wing"
-              d="M2.6-4Q-5-13-10-9q0 4 12.6 5Z"
+              d="M2.6-4Q-4.6-11.4-9.4-8.2q0 3.4 12 4.2Z"
             />
             <path
               className="studio-beetle-belly"
@@ -221,36 +346,31 @@ function CarryScene() {
           </g>
         </g>
       </g>
-    </svg>
+    </Stage>
   );
 }
 
 /** Listening duck, tangled thread: two patient tugs and the signal gets through. */
 function DuckScene() {
   return (
-    <svg
-      className="studio-art studio-code studio-scene"
-      viewBox="0 0 168 34"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path className="studio-rail" d="M4 32h158" />
+    <Stage family="code">
+      <path className="studio-rail" d="M14 32.9H226" />
       <path
         className="studio-thread"
-        d="M45 19C58 19 64 19 76 19S96 19 104 19 118 19 124 19 136 19 146 19"
+        d="M60 19C82 19 92 19 108 19S138 19 148 19 166 19 174 19 192 19 207 19"
       />
-      <path className="studio-thread-signal" pathLength="100" d="M45 19H146" />
-      <g transform="translate(152 19)">
+      <path className="studio-thread-signal" pathLength="100" d="M60 19H207" />
+      <g transform="translate(213 19)">
         <circle className="studio-halo studio-plug-halo" r="9" />
         <path
           className="studio-plug-rays"
-          d="M0-10v-3M7-7l2-2.2M7 7l2 2.2M10 0h2.6"
+          d="M0-9.4v-3M-6.6-6.6l-2-2.2M6.6-6.6l2-2.2"
         />
-        <path className="studio-plug" d="M-6-1.4h2v2.8h-2ZM0 6v7M-4 13h8" />
+        <path className="studio-plug" d="M-6-1.4h2v2.8h-2ZM0 6v7.4M-4 13.4h8" />
         <circle className="studio-glass" r="5.4" />
         <circle className="studio-plug-lit" r="5.4" />
       </g>
-      <g transform="translate(29 31)">
+      <g transform="translate(42 32.6) scale(1.08)">
         <g className="studio-duck">
           <path
             className="studio-duck-body"
@@ -276,8 +396,8 @@ function DuckScene() {
           </g>
         </g>
       </g>
-      <path className="studio-duck-hum" d="M50 9q3-2 3-5M54 11q5-2 5.5-7" />
-    </svg>
+      <path className="studio-duck-hum" d="M66 9q3-2 3-5M70 11q5-2 5.5-7" />
+    </Stage>
   );
 }
 
@@ -285,13 +405,15 @@ const programmersDay: SeasonalVisuals = {
   Atmosphere: MachineRoom,
   ornaments: {
     composer: PunchedTape,
-    ledge: ChipLedge,
     avatar: BracketFrame,
-    toast: LampToast,
+    "sidebar-rim": run("code", "sidebar", 96, BoardMotif),
+    "chat-rim": run("code", "chat", 96, BoardMotif),
+    "toast-rim": run("code", "toast", 84, ByteMotif),
+    "toast-emblem": ChipEmblem,
   },
   scenes: [
-    { id: "carry-the-one", durationMs: 8400, Art: CarryScene },
-    { id: "duck-untangles", durationMs: 8800, Art: DuckScene },
+    { id: "carry-the-one", durationMs: sceneMs, Art: CarryScene },
+    { id: "duck-untangles", durationMs: sceneMs, Art: DuckScene },
   ],
 };
 
@@ -340,54 +462,87 @@ function Feather() {
 function OpenSky() {
   return (
     <span className="studio-art studio-flock studio-atmosphere">
-      {skeins.map(({ top, size, duration, delay }) => (
-        <span
-          key={top}
-          className="studio-skein"
-          style={{
-            top,
-            animationDuration: `${duration}s`,
-            animationDelay: `-${delay}s`,
-          }}
-        >
+      <span className="studio-drift">
+        {skeins.map(({ top, size, duration, delay }) => (
+          <span
+            key={top}
+            className="studio-skein"
+            style={{
+              top,
+              animationDuration: `${duration}s`,
+              animationDelay: `-${delay}s`,
+            }}
+          >
+            <svg
+              viewBox="12 4 60 52"
+              width={size}
+              aria-hidden="true"
+              focusable="false"
+            >
+              {formation.map(({ x, y, lead }) => (
+                <path
+                  key={x}
+                  className={lead ? "studio-lead" : "studio-bird"}
+                  transform={`translate(${x} ${y})`}
+                  d={dart}
+                />
+              ))}
+            </svg>
+          </span>
+        ))}
+        {plumes.map(({ key, style }) => (
           <svg
-            viewBox="12 4 60 52"
-            width={size}
+            key={key}
+            className="studio-plume"
+            viewBox="0 0 15 14"
+            style={style}
             aria-hidden="true"
             focusable="false"
           >
-            {formation.map(({ x, y, lead }) => (
-              <path
-                key={x}
-                className={lead ? "studio-lead" : "studio-bird"}
-                transform={`translate(${x} ${y})`}
-                d={dart}
-              />
-            ))}
+            <Feather />
           </svg>
-        </span>
-      ))}
-      {plumes.map(({ key, style }) => (
-        <svg
-          key={key}
-          className="studio-plume"
-          viewBox="0 0 15 14"
-          style={style}
-          aria-hidden="true"
-          focusable="false"
-        >
-          <Feather />
-        </svg>
-      ))}
+        ))}
+      </span>
     </span>
   );
 }
 
+/** Flags on a line between two posts that stand on the composer. */
+const flags = [
+  { x: 9, y: 1.6 },
+  { x: 23.5, y: 2.3, lead: true },
+  { x: 38, y: 2.7 },
+  { x: 52.5, y: 2.8 },
+  { x: 67, y: 2.7, lead: true },
+  { x: 81.5, y: 2.3 },
+  { x: 96, y: 1.6 },
+];
+
+function BuntingMotif() {
+  return (
+    <>
+      <path
+        className="studio-wire"
+        d="M.7 9V.6M104.3 9V.6M.7 1Q52.5 4.6 104.3 1"
+      />
+      {flags.map(({ x, y, lead }) => (
+        <path
+          key={x}
+          className={lead ? "studio-lead" : "studio-bird"}
+          transform={`translate(${x} ${y})`}
+          d="M-3.4 0H3.4L0 5.4Z"
+        />
+      ))}
+    </>
+  );
+}
+
+const BuntingRun = run("flock", "composer", 105, BuntingMotif);
+
 function Bunting() {
   return (
-    <span className="studio-art studio-flock studio-trim">
-      <span className="studio-bunting" />
-      <span className="studio-bunting studio-bunting-lead" />
+    <span className="studio-composer">
+      <BuntingRun />
     </span>
   );
 }
@@ -395,29 +550,28 @@ function Bunting() {
 const perched =
   "M-6.5-2.6-11-.2l4.8-.3C-5 1-3.2 1.6-.8 1.4 2.6 1.2 4.2-1 4.2-4L6.8-5 4-6.2C2.8-8.2-.4-8-1-5.6-1.5-4-4-3.8-6.5-2.6Z";
 
-const ledgePerches = [
-  { x: 16 },
-  { x: 25 },
-  { x: 41, lead: true },
-  { x: 58 },
-  { x: 66 },
+/** Two pairs leave room around the leader; every bird keeps its own outline. */
+const rimPerches = [
+  { x: 15 },
+  { x: 34 },
+  { x: 60, lead: true },
+  { x: 86 },
+  { x: 105 },
 ];
 
-function PerchLedge() {
+function PerchMotif() {
   return (
-    <span className="studio-art studio-flock studio-trim studio-ledge">
-      <svg viewBox="0 0 96 7" aria-hidden="true" focusable="false">
-        <path className="studio-wire" d="M0 5.6Q40 7.2 96 5.2" />
-        {ledgePerches.map(({ x, lead }) => (
-          <path
-            key={x}
-            className={lead ? "studio-lead" : "studio-bird"}
-            transform={`translate(${x} 5.2) scale(.6)`}
-            d={perched}
-          />
-        ))}
-      </svg>
-    </span>
+    <>
+      <path className="studio-perch" d="M0 8.2H120" />
+      {rimPerches.map(({ x, lead }) => (
+        <path
+          key={x}
+          className={lead ? "studio-lead" : "studio-bird"}
+          transform={`translate(${x} 6.7) scale(.78)`}
+          d={perched}
+        />
+      ))}
+    </>
   );
 }
 
@@ -425,17 +579,17 @@ function PlumeFrame() {
   return (
     <span className="studio-art studio-flock studio-frame studio-frame-ring">
       <svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-        <g transform="translate(27 1.5) scale(.8)">
+        <g transform="translate(26 4) scale(.66)">
           <Feather />
         </g>
         <path
           className="studio-bird"
-          transform="translate(6.5 33) scale(.55)"
+          transform="translate(11.4 31.4) scale(.6)"
           d={dart}
         />
         <path
           className="studio-lead"
-          transform="translate(13.5 34) scale(.45)"
+          transform="translate(23 33.6) scale(.6)"
           d={dart}
         />
       </svg>
@@ -443,114 +597,155 @@ function PlumeFrame() {
   );
 }
 
-function RibbonToast() {
+/** The leader tows a folded ribbon along the edge. */
+function RibbonMotif() {
   return (
-    <span className="studio-art studio-flock studio-trim studio-toast">
-      <svg viewBox="0 0 74 7" aria-hidden="true" focusable="false">
-        <path
-          className="studio-ribbon"
-          pathLength="100"
-          d="M2 4.5Q9 1 16 4T30 4 44 4 58 3.5"
-        />
-        <path
-          className="studio-lead studio-toast-bird"
-          transform="translate(64 3.5) scale(.5)"
-          d={dart}
-        />
-      </svg>
-    </span>
+    <>
+      <path className="studio-perch" d="M0 8.4H82" />
+      {[0, 28].map((x) => (
+        <g key={x} transform={`translate(${x} 0)`}>
+          <path
+            className="studio-ribbon-back"
+            d="M14 1.6C20 1.6 22 8.4 28 8.4h6C28 8.4 26 1.6 20 1.6Z"
+          />
+          <path
+            className="studio-bird"
+            d="M0 8.4C6 8.4 8 1.6 14 1.6h6C14 1.6 12 8.4 6 8.4Z"
+          />
+        </g>
+      ))}
+      <path
+        className="studio-lead"
+        transform="translate(73 4.2) scale(.62)"
+        d={dart}
+      />
+    </>
   );
 }
 
-/** Four birds share a wire, shuffle over for the latecomer, then form up. */
+function FlockEmblem() {
+  return (
+    <Emblem family="flock">
+      <path
+        className="studio-bird"
+        transform="translate(7.9 14.6) scale(.76)"
+        d={dart}
+      />
+      <path
+        className="studio-bird"
+        transform="translate(17.4 21.4) scale(.76)"
+        d={dart}
+      />
+      <path
+        className="studio-lead"
+        transform="translate(18.2 8) scale(1.08)"
+        d={dart}
+      />
+    </Emblem>
+  );
+}
+
+/** Four birds share a wire, shuffle over for the latecomer, then form up in a
+ * line behind it. The leader clears the others before they take off. */
 const roost = [
-  { perch: 38, shuffle: 10, land: 300, form: [66, -17.7] },
-  { perch: 58, shuffle: 10, land: 850, form: [67, -17.7] },
-  { perch: 106, shuffle: -10, land: 1300, form: [30, -9] },
-  { perch: 126, shuffle: -10, land: 1800, form: [5, -2] },
-  { perch: 82, shuffle: 0, land: 3300, form: [66, -17.2], lead: true },
+  { perch: 62, shuffle: 12, land: 300, leave: 8700, form: [134, 16] },
+  { perch: 90, shuffle: 12, land: 950, leave: 8500, form: [152, 13.5] },
+  { perch: 150, shuffle: -12, land: 1600, leave: 8300, form: [170, 11] },
+  { perch: 178, shuffle: -12, land: 2250, leave: 8100, form: [188, 8.5] },
+  {
+    perch: 120,
+    shuffle: 0,
+    land: 4400,
+    leave: 6650,
+    form: [206, 6.4],
+    lead: true,
+  },
 ];
 
 function RoostScene() {
   return (
-    <svg
-      className="studio-art studio-flock studio-scene"
-      viewBox="0 0 168 34"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <g className="studio-roost">
-        <path className="studio-wire" d="M4 23Q84 31 164 23" />
-        <path
-          className="studio-post"
-          d="M4 17v16M164 17v16M1.5 20h5M161.5 20h5"
-        />
-      </g>
-      {roost.map(({ perch, shuffle, land, form, lead }, index) => {
+    <Stage family="flock">
+      <path className="studio-wire" d="M16 23Q120 31 224 23" />
+      <path
+        className="studio-post"
+        d="M16 16.5V34M224 16.5V34M12.5 20h7M220.5 20h7"
+      />
+      {roost.map(({ perch, shuffle, land, leave, form, lead }, index) => {
         const tone = lead ? "studio-lead" : "studio-bird";
-        const y = 26.2 - ((perch - 84) / 80) ** 2 * 3;
+        const y = 24.3 - ((perch - 120) / 104) ** 2 * 4;
         return (
           <g
             key={perch}
             transform={`translate(${perch} ${y.toFixed(1)})`}
             style={vars({
               "--studio-land": `${land}ms`,
-              "--studio-leave": `${5200 + (lead ? 0 : 120 + index * 90)}ms`,
+              "--studio-leave": `${leave}ms`,
               "--studio-shuffle": `${shuffle}px`,
-              "--studio-form-x": `${form[0]}px`,
-              "--studio-form-y": `${form[1]}px`,
+              "--studio-form-x": `${form[0] - perch}px`,
+              "--studio-form-y": `${(form[1] - y).toFixed(1)}px`,
               "--studio-from-x": `${-26 - index * 4}px`,
             })}
           >
             <g className="studio-shuffle">
               <g className="studio-perched-in">
                 <g className="studio-perched-out">
-                  <path className={tone} d={perched} />
-                  <path className="studio-bird-eye" d="M1.6-5.6h.1" />
-                  <path
-                    className="studio-bird-foot"
-                    d="M-1.5 1.3v1.3M.6 1.2v1.3"
-                  />
+                  <g transform="scale(1.15)">
+                    <path className={tone} d={perched} />
+                    <path className="studio-bird-eye" d="M1.6-5.6h.1" />
+                    <path
+                      className="studio-bird-foot"
+                      d="M-1.5 1.3v1.1M.6 1.2v1.2"
+                    />
+                  </g>
                 </g>
               </g>
               <path className={`studio-arrive ${tone}`} d={dart} />
             </g>
-            <path className={`studio-depart ${tone}`} d={dart} />
+            <g className="studio-glide">
+              <path className={`studio-depart ${tone}`} d={dart} />
+            </g>
           </g>
         );
       })}
-    </svg>
+    </Stage>
   );
 }
 
-const pennants = [10, 20, 30, 40];
+const pennants = [
+  { x: 30, y: 22 },
+  { x: 43, y: 23.6, lead: true },
+  { x: 56, y: 23.6 },
+  { x: 68, y: 22.1, lead: true },
+];
+/** The left feathers fall once the candle is lit, the right ones after the
+ * courier has passed. All of them settle above the garland. */
 const crumbs = [
-  { x: -44, y: 8, delay: 0 },
-  { x: -29, y: 3, delay: 220 },
-  { x: -15, y: 6, delay: 90 },
-  { x: 17, y: 4, delay: 160 },
-  { x: 31, y: 7, delay: 30 },
-  { x: 46, y: 3, delay: 260 },
+  { x: -74, y: 4.4, delay: 5900 },
+  { x: -54, y: 4, delay: 6400 },
+  { x: -34, y: 4, delay: 6100 },
+  { x: 24, y: 4, delay: 7700 },
+  { x: 45, y: 4, delay: 8100 },
+  { x: 66, y: 4.4, delay: 7900 },
 ];
 
 function Garland({ side }: { side: "left" | "right" }) {
   return (
     <g transform={side === "left" ? "scale(-1 1)" : undefined}>
       <g className="studio-garland">
-        <path className="studio-wire" d="M17 15Q40 24 62 11" />
-        {pennants.map((at, index) => (
+        <path className="studio-wire" d="M17 19Q50 29 81 18" />
+        {pennants.map(({ x, y, lead }) => (
           <path
-            key={at}
-            className={index % 2 ? "studio-lead" : "studio-bird"}
-            transform={`translate(${16 + at} ${[17.6, 18.7, 18, 15][index]})`}
-            d="M-3-.4 3-.6.2 5.6Z"
+            key={x}
+            className={lead ? "studio-lead" : "studio-bird"}
+            transform={`translate(${x} ${y})`}
+            d="M-3.6-.4 3.6-.6.2 6Z"
           />
         ))}
       </g>
       <g className="studio-garland-bird">
         <path
           className="studio-bird"
-          transform="translate(66 9) scale(.8)"
+          transform="translate(87 16.8) scale(.86)"
           d={dart}
         />
       </g>
@@ -561,15 +756,16 @@ function Garland({ side }: { side: "left" | "right" }) {
 /** Two birds draw the garland open; the leader brings the spark for the candle. */
 function CandleScene() {
   return (
-    <svg
-      className="studio-art studio-flock studio-scene"
-      viewBox="0 0 168 34"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <g transform="translate(84 0)">
+    <Stage family="flock">
+      <g transform="translate(120 0)">
         <Garland side="left" />
         <Garland side="right" />
+        <g className="studio-courier">
+          <g transform="scale(.85)">
+            <path className="studio-lead" d={dart} />
+            <circle className="studio-spark" cx="8.5" cy="-5.2" r="1.7" />
+          </g>
+        </g>
         <g className="studio-cake">
           <path className="studio-cake-base" d="M-16 22h32v9.5h-32Z" />
           <path className="studio-cake-layer" d="M-16 27h32" />
@@ -577,38 +773,37 @@ function CandleScene() {
             className="studio-icing"
             d="M-17 23q0-4 4-4h26q4 0 4 4 0 2.5-2.2 2.5T12.5 23q-.4 3.5-2.8 3.5T7 23q-.4 2.3-2.4 2.3T2.3 23Q2 27-.4 27t-2.5-4q-.3 2.5-2.5 2.5T-7.8 23q-.4 3.6-2.5 3.6T-12.5 23q-.3 2.5-2.4 2.5T-17 23Z"
           />
-          <path className="studio-plate" d="M-22 32h44" />
+          <path className="studio-plate" d="M-22 32.4h44" />
           <path className="studio-candle" d="M-1.5 11.5h3V19h-3Z" />
           <path
             className="studio-candle-stripe"
             d="m-1.5 14.5 3-1.5m-3 4.5 3-1.5"
           />
           <path className="studio-wick" d="M0 11.5V9.8" />
-          <circle className="studio-halo studio-candle-halo" cy="7" r="6.5" />
-          <g transform="translate(0 10.4)">
+          <circle className="studio-halo studio-candle-halo" cy="7.6" r="6.3" />
+          <g transform="translate(0 10.6) scale(1.15)">
             <path
               className="studio-flame"
               d="M0 0C-3-.6-2.8-3.6-.4-7 0-5 2.8-4 2.4-1.6 2-.3 1 0 0 0Z"
             />
           </g>
-          <path className="studio-smoke" d="M0 9.5C-3 7 3 6-.5 3.5S1.5 1 0 0" />
-        </g>
-        <g className="studio-courier">
-          <path className="studio-lead" d={dart} />
-          <circle className="studio-spark" cx="8.5" cy="-5.2" r="1.3" />
+          <path
+            className="studio-smoke"
+            d="M0 10C-3 8 3 7.2-.5 5.6S1.4 3.8 0 3"
+          />
         </g>
         {crumbs.map(({ x, y, delay }) => (
-          <g key={x} transform={`translate(${x} ${y}) scale(.45)`}>
+          <g key={x} transform={`translate(${x} ${y}) scale(.5)`}>
             <g
               className="studio-confetti"
-              style={vars({ "--studio-at": `${4300 + delay}ms` })}
+              style={vars({ "--studio-at": `${delay}ms` })}
             >
               <Feather />
             </g>
           </g>
         ))}
       </g>
-    </svg>
+    </Stage>
   );
 }
 
@@ -616,13 +811,15 @@ const flockAnniversary: SeasonalVisuals = {
   Atmosphere: OpenSky,
   ornaments: {
     composer: Bunting,
-    ledge: PerchLedge,
     avatar: PlumeFrame,
-    toast: RibbonToast,
+    "sidebar-rim": run("flock", "sidebar", 120, PerchMotif),
+    "chat-rim": run("flock", "chat", 120, PerchMotif),
+    "toast-rim": run("flock", "toast", 82, RibbonMotif),
+    "toast-emblem": FlockEmblem,
   },
   scenes: [
-    { id: "room-on-the-wire", durationMs: 8200, Art: RoostScene },
-    { id: "candle-courier", durationMs: 8000, Art: CandleScene },
+    { id: "room-on-the-wire", durationMs: sceneMs, Art: RoostScene },
+    { id: "candle-courier", durationMs: sceneMs, Art: CandleScene },
   ],
 };
 

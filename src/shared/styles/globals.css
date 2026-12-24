@@ -1284,8 +1284,12 @@
     var(--spacing-app-panel-gutter-inline) -
     var(--scrollbar-size)
   );
-  --toast-bottom-offset: calc(1.75rem + 8px);
-  --toast-mobile-bottom-offset: 16px;
+  /* The stack hangs in line with the panels, under the top bar. The Toaster
+     limits it to the room above the composers. */
+  --toast-top-offset: calc(
+    var(--spacing-app-top-bar) +
+    var(--spacing-app-panel-gutter-inline)
+  );
   --spacing-input: 3.25rem;
   --spacing-input-sm: 2.75rem;
   --spacing-editor-field: 42px;
@@ -2302,6 +2306,12 @@ body,
 @layer components {
   .chat-composer-shell {
     container: chat-composer / inline-size;
+  }
+
+  /* A toast beyond the Toaster's limit leaves the page at once. Sonner only
+     fades it, which would keep its buttons in the tab order. */
+  [data-sonner-toast][data-visible="false"] {
+    visibility: hidden;
   }
 
   @container chat-composer (max-width: 520px) {

@@ -1,8 +1,12 @@
 /* Harvest, flock lantern festival and Lunar New Year. */
 .light-art {
-  --light-strength: calc(0.54 + 0.46 * var(--seasonal-intensity));
+  /* The default 50% setting must still read as solid artwork. */
+  --light-strength: min(1, calc(var(--seasonal-intensity) * 1.9));
+  --light-contour: #7a4a16;
+  --light-contour-red: #7d1526;
+  --light-fold-edge: #2f4a80;
   --light-straw: #a87723;
-  --light-grain: #c8922f;
+  --light-grain: #d9a238;
   --light-russet: #b04a28;
   --light-leaf: #5f7f3a;
   --light-fur: #8d6848;
@@ -11,6 +15,7 @@
   --light-sack: #e3c795;
   --light-ink: #26333d;
   --light-ink-edge: #26333d;
+  --light-ink-seam: #a9bcc8;
   --light-paper: #f1ddc3;
   --light-rib: #9a5a34;
   --light-glow: #f0a04b;
@@ -29,6 +34,9 @@
   stroke-linejoin: round;
 }
 :is([data-theme="dark"], .dark) .light-art {
+  --light-contour: #ffe3b3;
+  --light-contour-red: #ffd9a0;
+  --light-fold-edge: #eef4ff;
   --light-straw: #cfa656;
   --light-grain: #ecc873;
   --light-russet: #e0784c;
@@ -38,7 +46,8 @@
   --light-coat: #5f8ba3;
   --light-sack: #e6cd9f;
   --light-ink: #0c161e;
-  --light-ink-edge: #93b2c6;
+  --light-ink-edge: #c3dbea;
+  --light-ink-seam: #c3dbea;
   --light-paper: #57504f;
   --light-rib: #c98a58;
   --light-glow: #ee9a45;
@@ -57,32 +66,140 @@
 
 /* Slots */
 .light-air {
+  --light-air-top: 44px;
   position: absolute;
   inset: 0;
   container-type: size;
   opacity: var(--seasonal-intensity);
+  /* Nothing is cut by a surface boundary: every edge dissolves. */
+  mask-image:
+    linear-gradient(
+      180deg,
+      transparent calc(var(--light-air-top) - 40px),
+      #000 calc(var(--light-air-top) + 16px),
+      #000 calc(100% - 64px),
+      transparent
+    ),
+    linear-gradient(
+      90deg,
+      transparent,
+      #000 24px,
+      #000 calc(100% - 24px),
+      transparent
+    );
+  mask-composite: intersect;
 }
 .light-air svg {
   display: block;
 }
-.light-trim {
-  position: relative;
-  display: block;
+.light-sky {
+  position: absolute;
+  inset: 0;
+}
+.light-drift {
+  --light-sway: var(--light-reach);
+  position: absolute;
+  top: 0;
+  left: calc(var(--light-place) * 100%);
+}
+/* The window layer starts below the title bar. An open chat draws its own
+   particles, so the window layer keeps none that its card would cut. */
+.app-zoom-scope > .seasonal-atmosphere > .light-air {
+  --light-air-top: 96px;
+}
+.app-zoom-scope:has([data-seasonal-chat-atmosphere])
+  > .seasonal-atmosphere
+  :is(.light-drift, .light-sky) {
+  display: none;
+}
+/* Beside a transcript, moving shapes keep to the margins of the text column. */
+[data-seasonal-chat-atmosphere] > .light-air {
+  --light-margin: max(
+    22px,
+    calc((100cqw - var(--chat-transcript-max-width, 768px)) / 2 - 14px)
+  );
+}
+[data-seasonal-chat-atmosphere] .light-drift {
+  --light-margin: max(
+    22px,
+    calc((100cqw - var(--chat-transcript-max-width, 768px)) / 2 - 14px)
+  );
+  --light-sway: min(var(--light-reach), calc(var(--light-margin) * 0.16));
+  left: calc(
+    var(--light-side) *
+    (100cqw - var(--light-margin)) +
+    var(--light-margin) *
+    0.12 +
+    var(--light-place) *
+    var(--light-margin) *
+    0.5
+  );
+}
+[data-seasonal-chat-atmosphere] .light-sky {
+  --light-margin: max(
+    22px,
+    calc((100cqw - var(--chat-transcript-max-width, 768px)) / 2 - 14px)
+  );
+  mask: linear-gradient(
+    90deg,
+    #000 calc(var(--light-margin) - 28px),
+    transparent var(--light-margin) calc(100% - var(--light-margin)),
+    #000 calc(100% - var(--light-margin) + 28px)
+  );
+}
+/* Motifs that do not fit whole wrap onto a hidden second row. */
+.light-run {
+  display: flex;
+  flex-wrap: wrap;
+  place-content: flex-start center;
   height: 100%;
   overflow: hidden;
   opacity: var(--light-strength);
 }
-.light-piece {
-  position: absolute;
-  bottom: 0;
-  height: 7px;
-}
-.light-run {
-  display: flex;
-}
 .light-run > svg {
   flex: none;
-  height: 7px;
+  height: 100%;
+}
+/* Plait and cord strands reach into the next motif; the end strands stay whole. */
+.light-toast {
+  padding-inline: 4px;
+}
+.light-toast > svg {
+  overflow: visible;
+}
+.seasonal-composer-ledge
+  > [data-seasonal-slot="composer"]:has(.light-composer) {
+  height: 9px;
+}
+[data-seasonal-slot="composer"] > .seasonal-surface-art:has(.light-composer) {
+  height: min(9px, 100%);
+}
+/* The Home composer has a 20px corner; its ledge starts 10px in. While a scene
+   plays, the trim dissolves behind the 360px it uses. */
+.light-composer {
+  margin-inline: 4px;
+  mask:
+    linear-gradient(90deg, transparent 356px, #000 400px) -400px 0 /
+    calc(100% + 400px) 100% no-repeat;
+  transition: mask-position 0.7s ease-out;
+}
+[data-seasonal-slot="composer"]:has(.light-stage) .light-composer {
+  mask-position: 0 0;
+}
+.light-emblem {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  /* Opaque, so a dark bubble behind the glass toast cannot sink the emblem. */
+  background: color-mix(in srgb, var(--light-glow) 12%, var(--card));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--light-glow) 36%, transparent);
+  opacity: var(--light-strength);
+}
+.light-emblem > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .light-frame {
   position: absolute;
@@ -95,20 +212,25 @@
   width: 100%;
   height: 100%;
 }
+.light-stage {
+  display: block;
+  height: 100%;
+  container-type: inline-size;
+}
+/* Actors dissolve at both ends of the anchor. Routes use --light-span, the
+   anchor's width in drawing units, so they fit narrow composers too. */
 .light-scene {
+  --light-span: max(200px, 100cqw);
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
   opacity: var(--light-strength);
-}
-/* Travelling groups cross the whole anchor and dissolve at its edges. */
-.light-procession {
   mask-image: linear-gradient(
     90deg,
     transparent,
-    #000 9%,
-    #000 86%,
+    #000 14px,
+    #000 calc(100% - 34px),
     transparent
   );
 }
@@ -119,7 +241,6 @@
 .light-red-line,
 .light-cord,
 .light-rib,
-.light-ripple,
 .light-branch,
 .light-stitch,
 .light-mouse-tail,
@@ -147,9 +268,7 @@
   fill: var(--light-grain);
 }
 .light-russet {
-  fill: none;
-  stroke: var(--light-russet);
-  stroke-width: 1.2;
+  fill: var(--light-russet);
 }
 .light-leaf {
   fill: var(--light-leaf);
@@ -169,12 +288,82 @@
 .light-ink-dot {
   fill: #17212a;
 }
+/* One outline carries small shapes on both light and dark surfaces. */
+.light-contour {
+  stroke: var(--light-contour);
+  stroke-width: 0.7;
+}
+.light-crease,
+.light-stem,
+.light-stalk-end,
+.light-stubble,
+.light-cut-line,
+.light-emblem-cord,
+.light-knot,
+.light-knot-gilt {
+  fill: none;
+}
+.light-contour-red {
+  stroke: var(--light-contour-red);
+  stroke-width: 0.7;
+}
+.light-crease {
+  stroke: var(--light-contour);
+  stroke-width: 0.6;
+}
+.light-stem {
+  stroke: var(--light-contour);
+  stroke-width: 1.1;
+}
+.light-stalk-end {
+  stroke: var(--light-leaf);
+  stroke-width: 1.2;
+}
+.light-stubble {
+  stroke: var(--light-straw);
+  stroke-width: 1.2;
+}
+.light-cut-line {
+  stroke: var(--light-cut);
+  stroke-width: 0.8;
+}
+.light-cap {
+  fill: var(--light-contour);
+}
+.light-emblem :is(.light-contour, .light-contour-red) {
+  stroke-width: 1;
+}
+.light-emblem .light-crease {
+  stroke-width: 0.8;
+}
+/* The ears are drawn at .62, so their outline and stem need the extra width to
+   stay one line down to the tie. */
+.light-emblem .light-sheaf .light-contour {
+  stroke-width: 1.9;
+}
+.light-emblem .light-sheaf .light-stem {
+  stroke-width: 3;
+}
+.light-emblem-cord {
+  stroke: var(--light-contour);
+  stroke-width: 1.2;
+}
+.light-knot {
+  stroke: var(--light-red);
+  stroke-width: 1.2;
+}
+.light-knot-edge {
+  stroke: var(--light-contour-red);
+  stroke-width: 3;
+}
+.light-knot-gilt {
+  stroke: #ffd978;
+  stroke-width: 1.1;
+}
 
 /* Atmosphere */
 .light-fall,
 .light-rise {
-  position: absolute;
-  top: 0;
   animation: light-fall var(--light-duration) linear var(--light-delay) infinite;
 }
 @keyframes light-fall {
@@ -367,20 +556,21 @@ svg.light-swing {
 .light-flame {
   fill: var(--light-flame);
 }
-.light-pip {
-  fill: var(--light-core);
-}
 .light-breathe {
   animation: light-breathe 5s ease-in-out var(--light-delay, 0s) infinite
     alternate;
 }
 @keyframes light-breathe {
   from {
-    opacity: 0.62;
+    opacity: 0.8;
   }
   to {
     opacity: 1;
   }
+}
+.light-fold {
+  stroke: var(--light-fold-edge);
+  stroke-width: 0.5;
 }
 .light-fold-light {
   fill: var(--light-fold-light);
@@ -391,45 +581,30 @@ svg.light-swing {
 .light-fold-dark {
   fill: var(--light-fold-dark);
 }
-.light-ripple {
-  stroke: var(--light-glow);
-  opacity: 0.7;
-}
-.light-wire {
-  position: absolute;
-  inset: auto 0 0.5px;
-  height: 1px;
-  background: var(--light-cord);
+.light-pool-rest {
+  fill: var(--light-glow);
+  opacity: 0.45;
 }
 
-/* Repeating trims */
-.light-stubble,
-.light-plait,
-.light-fret {
-  position: absolute;
-  inset: 0;
-  background: var(--light-straw);
-}
-.light-stubble {
-  opacity: 0.62;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 6.5H46M4 6.5 3.4 3M9 6.5 10 4M17 6.5V2.4M21 6.5 20 4.4M29 6.5 30 3.2M36 6.5 35.4 4.6M42 6.5 42.6 3.4' stroke-width='.9'/%3E%3C/svg%3E")
-    repeat-x;
-}
-.light-plait {
-  right: 48px;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-1 5.6C2 5.6 4 1.4 7 1.4M5 5.6C8 5.6 10 1.4 13 1.4M1 1.6 3.4 3M7 1.6 9.4 3M3 5.6 5 4.6M9 5.6 11 4.6' stroke-width='1.1'/%3E%3C/svg%3E")
-    repeat-x;
-}
+/* Lunar composer: fretwork in the corners and a flowering twig between. */
 .light-lunar-trim {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  opacity: var(--light-strength);
   background:
-    linear-gradient(var(--light-gilt), var(--light-gilt)) bottom / 100% 0.8px
+    linear-gradient(var(--light-gilt), var(--light-gilt)) bottom / 100% 1px
     no-repeat;
 }
 .light-fret {
-  right: auto;
+  position: absolute;
+  bottom: 0;
+  left: 0;
   width: round(down, min(120px, 22%), 20px);
+  height: 7px;
   background: var(--light-gilt);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 6.3H16V1H5V4.4H12.5V2.8H8M16 6.3H20' stroke-width='.9'/%3E%3C/svg%3E")
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='7' fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M0 6.4H16V.8H5V4.6H12.5V2.8H8M16 6.4H20' stroke-width='1.1'/%3E%3C/svg%3E")
     repeat-x;
 }
 .light-fret-end {
@@ -437,13 +612,19 @@ svg.light-swing {
   left: auto;
   transform: scaleX(-1);
 }
-.light-apple {
-  fill: var(--light-russet);
+.light-spray {
+  position: absolute;
+  bottom: 0;
+  left: 58%;
+  height: 100%;
 }
 
 /* Avatar edges stay outside the face. */
 [data-seasonal-slot="avatar"]:has(.light-frame) {
   border-radius: inherit;
+}
+.light-frame .light-gilt-line {
+  stroke-width: 1.2;
 }
 .light-harvest-frame {
   box-shadow: inset 0 0 0 1px var(--light-straw);
@@ -461,88 +642,92 @@ svg.light-swing {
   stroke-width: 1.3;
 }
 
+/* Every scene keyframe is a share of --light-scene, the registered lifetime. */
+
 /* Mouse on the ear */
 .light-stalk {
-  animation: light-sprout 8.2s ease-in-out both;
+  animation: light-sprout var(--light-scene) ease-in-out both;
 }
 @keyframes light-sprout {
   0%,
   100% {
     transform: scaleY(0);
   }
-  9%,
-  93% {
+  6%,
+  95% {
     transform: scaleY(1);
   }
 }
 .light-bend-low,
 .light-bend-high {
   --light-bend: 18deg;
-  animation: light-bend 8.2s ease-in-out both;
+  animation: light-bend var(--light-scene) ease-in-out both;
 }
 .light-bend-high {
   --light-bend: 50deg;
 }
 @keyframes light-bend {
   0%,
-  32% {
+  36% {
     transform: rotate(0);
   }
-  44%,
-  54% {
+  46%,
+  56% {
     transform: rotate(var(--light-bend));
   }
-  49% {
+  51% {
     transform: rotate(calc(var(--light-bend) * 0.93));
   }
-  61% {
+  62% {
     transform: rotate(calc(var(--light-bend) * -0.3));
   }
   67% {
     transform: rotate(calc(var(--light-bend) * 0.14));
   }
-  74%,
+  72%,
   100% {
     transform: rotate(0);
   }
 }
 .light-mouse {
-  animation: light-mouse 8.2s ease-in-out both;
+  animation: light-mouse var(--light-scene) ease-in-out both;
 }
 @keyframes light-mouse {
-  0%,
-  5% {
-    transform: translate(-20px, 34px);
+  0% {
+    transform: translate(-16px, 34px);
     animation-timing-function: ease-out;
   }
+  13%,
   17% {
-    transform: translate(65px, 34px);
+    transform: translate(64px, 34px);
   }
-  20% {
-    transform: translate(73px, 29px) rotate(-70deg);
+  23% {
+    transform: translate(73px, 28px) rotate(-70deg);
   }
-  32% {
+  36% {
     transform: translate(74px, 16px) rotate(-90deg);
   }
-  44%,
-  54% {
+  46%,
+  56% {
     transform: translate(86px, 22.6px) rotate(-22deg);
   }
-  49% {
+  51% {
     transform: translate(85.4px, 22px) rotate(-26deg);
   }
-  60%,
-  70% {
+  61%,
+  74% {
     transform: translate(94px, 34px);
-    opacity: 1;
   }
-  84% {
-    opacity: 1;
+  69% {
+    transform: translate(94px, 34px) rotate(5deg);
   }
-  92%,
+  78% {
+    transform: translate(97px, 34px) rotate(-7deg);
+    animation-timing-function: ease-in;
+  }
+  97%,
   100% {
-    transform: translate(236px, 34px);
-    opacity: 0;
+    transform: translate(calc(var(--light-span) + 22px), 34px);
   }
 }
 .light-scurry {
@@ -554,42 +739,42 @@ svg.light-swing {
   }
 }
 .light-dropped-grain {
-  animation: light-drop 8.2s ease-in both;
+  animation: light-drop var(--light-scene) ease-in both;
 }
 @keyframes light-drop {
   0%,
-  46% {
+  49% {
     transform: translate(97px, 20px);
     opacity: 0;
   }
-  47% {
+  50% {
     opacity: 1;
   }
-  53% {
+  54% {
     transform: translate(103px, 32.6px);
   }
-  55% {
+  56% {
     transform: translate(105px, 30px);
   }
-  57%,
-  67% {
+  58%,
+  69% {
     transform: translate(106px, 32.6px);
     opacity: 1;
   }
-  67.1%,
+  69.1%,
   100% {
     transform: translate(106px, 32.6px);
     opacity: 0;
   }
 }
 .light-carried-grain {
-  animation: light-carry 8.2s step-end both;
+  animation: light-carry var(--light-scene) step-end both;
 }
 @keyframes light-carry {
   0% {
     opacity: 0;
   }
-  67%,
+  69%,
   100% {
     opacity: 1;
   }
@@ -607,15 +792,15 @@ svg.light-swing {
 
 /* Scarecrow and crow */
 .light-scarecrow-scene {
-  animation: light-curtain 7.8s ease-in-out both;
+  animation: light-curtain var(--light-scene) ease-in-out both;
 }
 @keyframes light-curtain {
   0%,
   100% {
     opacity: 0;
   }
-  6%,
-  93% {
+  4%,
+  96% {
     opacity: var(--light-strength);
   }
 }
@@ -643,159 +828,161 @@ svg.light-swing {
 }
 .light-scarecrow {
   transform-origin: 110px 34px;
-  animation: light-shrug 7.8s ease-in-out both;
+  animation: light-shrug var(--light-scene) ease-in-out both;
 }
 @keyframes light-shrug {
   0%,
-  20%,
-  32%,
-  56%,
-  84%,
+  17%,
+  27%,
+  60%,
+  90%,
   100% {
     transform: rotate(0);
   }
-  24% {
+  20% {
     transform: rotate(-4deg);
   }
-  63% {
+  54% {
+    transform: rotate(2deg);
+  }
+  66% {
     transform: rotate(6deg);
   }
-  70% {
-    transform: rotate(-4deg);
+  74% {
+    transform: rotate(-5deg);
   }
-  77% {
-    transform: rotate(2deg);
+  82% {
+    transform: rotate(3deg);
   }
 }
 .light-tuft {
   transform-origin: 110px 13px;
-  animation: light-tuft 7.8s ease-out both;
+  animation: light-tuft var(--light-scene) ease-out both;
 }
 @keyframes light-tuft {
   0%,
-  52% {
+  56% {
     transform: scaleY(0);
   }
-  57% {
+  61% {
     transform: scaleY(1.35);
   }
-  62%,
+  66%,
   100% {
     transform: scaleY(1);
   }
 }
-.light-hat-flight {
-  animation: light-hat 7.8s ease-in-out both;
+/* Two tugs, then crow and hat leave on the same path. */
+.light-theft {
+  animation: light-theft var(--light-scene) ease-in-out both;
 }
-@keyframes light-hat {
+@keyframes light-theft {
   0%,
-  50% {
+  48%,
+  52% {
     transform: translate(0, 0);
-    opacity: 1;
   }
-  55% {
-    transform: translate(4px, -1.5px);
-    animation-timing-function: ease-in;
+  50%,
+  54% {
+    transform: translate(0.6px, -1.4px);
   }
-  72% {
-    opacity: 1;
+  60% {
+    transform: translate(10px, -1px);
+    animation-timing-function: cubic-bezier(0.4, 0.2, 0.7, 0.6);
   }
-  80%,
+  75% {
+    transform: translate(calc(var(--light-span) * 0.75 - 104px), 1.5px);
+    animation-timing-function: cubic-bezier(0.3, 0.3, 0.7, 0.8);
+  }
+  92%,
   100% {
-    transform: translate(150px, -0.5px);
-    opacity: 0;
-  }
-}
-.light-crow {
-  animation: light-crow 7.8s ease-in-out both;
-}
-@keyframes light-crow {
-  0%,
-  7% {
-    transform: translate(-16px, 14px);
-    animation-timing-function: ease-out;
-  }
-  22%,
-  37% {
-    transform: translate(101px, 23.4px);
-  }
-  40% {
-    transform: translate(104px, 12px);
-  }
-  43%,
-  50% {
-    transform: translate(110px, 13px);
-    opacity: 1;
-  }
-  55% {
-    transform: translate(114px, 11.5px);
-    animation-timing-function: ease-in;
-  }
-  72% {
-    opacity: 1;
-  }
-  80%,
-  100% {
-    transform: translate(260px, 12.5px);
-    opacity: 0;
+    transform: translate(calc(var(--light-span) - 88px), 0);
   }
 }
 .light-crow {
   fill: var(--light-ink);
   stroke: var(--light-ink-edge);
-  stroke-width: 0.6;
+  stroke-width: 1.2;
+  animation: light-crow var(--light-scene) ease-in-out both;
+}
+@keyframes light-crow {
+  0%,
+  3% {
+    transform: translate(-16px, 14px);
+    animation-timing-function: ease-out;
+  }
+  18%,
+  35% {
+    transform: translate(100px, 23.4px);
+  }
+  39% {
+    transform: translate(103px, 13.4px);
+  }
+  43%,
+  100% {
+    transform: translate(110px, 14px);
+  }
+}
+.light-crow-leg {
+  fill: none;
+}
+.light-crow-folded,
+.light-flap {
+  stroke: var(--light-ink-seam);
 }
 .light-crow-eye {
   fill: var(--light-core);
   stroke: none;
 }
 .light-crow-body {
-  animation: light-peer 7.8s ease-in-out both;
+  animation: light-peer var(--light-scene) ease-in-out both;
 }
 @keyframes light-peer {
   0%,
-  25%,
-  35%,
-  45%,
+  21%,
+  33%,
+  44%,
+  54%,
   100% {
     transform: rotate(0);
   }
-  27%,
-  30% {
+  24%,
+  27% {
     transform: rotate(-12deg);
   }
-  32% {
+  30% {
     transform: rotate(14deg);
   }
-  47% {
-    transform: rotate(16deg);
+  46%,
+  52% {
+    transform: rotate(14deg);
   }
 }
 .light-crow-open,
 .light-crow-folded {
-  animation: light-crow-open 7.8s step-end both;
+  animation: light-crow-open var(--light-scene) step-end both;
 }
 .light-crow-folded {
   animation-name: light-crow-folded;
 }
 @keyframes light-crow-open {
   0%,
-  37%,
-  50% {
+  35%,
+  53% {
     opacity: 1;
   }
-  22%,
+  18%,
   43% {
     opacity: 0;
   }
 }
 @keyframes light-crow-folded {
   0%,
-  37%,
-  50% {
+  35%,
+  53% {
     opacity: 0;
   }
-  22%,
+  18%,
   43% {
     opacity: 1;
   }
@@ -815,11 +1002,12 @@ svg.light-swing {
   }
 }
 
-/* Kindling: each lantern follows the firefly's visit by its turn. */
+/* Kindling: the firefly reaches a lantern every 19% of the scene. Each one
+   catches light on that visit and later leaves in the same order. */
 .light-kindle {
   opacity: 0;
-  animation: light-kindle 1s ease-out calc(1.7s + var(--light-turn) * 1.41s)
-    forwards;
+  animation: light-kindle calc(var(--light-scene) * 0.08) ease-out
+    calc(var(--light-scene) * (0.165 + var(--light-turn) * 0.19)) forwards;
 }
 @keyframes light-kindle {
   0% {
@@ -837,8 +1025,9 @@ svg.light-swing {
 }
 .light-release {
   animation:
-    light-arrive 0.8s ease-out both,
-    light-release 2.8s ease-in calc(5.6s + var(--light-turn) * 0.45s) forwards;
+    light-arrive calc(var(--light-scene) * 0.06) ease-out both,
+    light-release calc(var(--light-scene) * 0.21) ease-in
+    calc(var(--light-scene) * (0.44 + var(--light-turn) * 0.175)) forwards;
 }
 @keyframes light-arrive {
   from {
@@ -846,31 +1035,26 @@ svg.light-swing {
     transform: translateY(5px);
   }
 }
+/* The lantern recedes as it climbs, so its crown stays inside the ledge. */
 @keyframes light-release {
   0% {
     opacity: 1;
-    transform: translate(0, 0);
+    transform: translate(0, 0) scale(1);
   }
-  35% {
-    transform: translate(-1px, -5px) rotate(-4deg);
-  }
-  50% {
+  72% {
     opacity: 1;
   }
-  70% {
-    transform: translate(4px, -20px) rotate(4deg);
-  }
-  84%,
   100% {
     opacity: 0;
-    transform: translate(9px, -40px) rotate(-2deg);
+    transform: translate(12px, -24px) scale(0.4) rotate(5deg);
   }
 }
 .light-pool {
   fill: var(--light-glow);
   opacity: 0;
-  animation: light-pool 5.6s ease-in-out calc(1.8s + var(--light-turn) * 0.9s)
-    both;
+  animation: light-pool
+    calc(var(--light-scene) * (0.38 - var(--light-turn) * 0.015)) ease-in-out
+    calc(var(--light-scene) * (0.165 + var(--light-turn) * 0.19)) both;
 }
 @keyframes light-pool {
   0%,
@@ -879,48 +1063,48 @@ svg.light-swing {
     transform: scaleX(0.4);
   }
   20%,
-  70% {
+  74% {
     opacity: 0.45;
     transform: scaleX(1);
   }
 }
 .light-firefly {
-  animation: light-firefly 9.4s ease-in-out both;
+  animation: light-firefly var(--light-scene) ease-in-out both;
 }
 @keyframes light-firefly {
   0% {
-    transform: translate(-12px, 8px);
-    opacity: 1;
+    transform: translate(-10px, 8px);
   }
-  9% {
-    transform: translate(16px, 18px);
+  7% {
+    transform: translate(14px, 17px);
   }
-  17%,
-  20% {
+  15%,
+  19% {
     transform: translate(38px, 29px);
   }
-  26% {
-    transform: translate(63px, 8px);
+  27% {
+    transform: translate(63px, 7px);
   }
-  32%,
-  35% {
+  34%,
+  38% {
     transform: translate(88px, 29px);
   }
-  41% {
-    transform: translate(113px, 8px);
+  46% {
+    transform: translate(113px, 7px);
   }
-  47%,
-  50% {
+  53%,
+  57% {
     transform: translate(138px, 29px);
   }
-  60% {
-    transform: translate(168px, 9px);
-    opacity: 1;
+  67% {
+    transform: translate(162px, 9px);
   }
-  74%,
+  78% {
+    transform: translate(172px, 18px);
+  }
+  98%,
   100% {
-    transform: translate(236px, 15px);
-    opacity: 0;
+    transform: translate(calc(var(--light-span) + 12px), 9px);
   }
 }
 .light-firefly-halo {
@@ -936,35 +1120,44 @@ svg.light-swing {
   fill: var(--light-ink-edge);
 }
 
-/* Relay */
+/* Relay and dragon enter quickly, linger mid-stage, then leave. The curves
+   match speeds where the segments meet. */
 .light-relay {
-  animation: light-relay 9s linear both;
+  animation: light-relay var(--light-scene) linear both;
 }
 @keyframes light-relay {
-  from {
-    transform: translateX(-112px);
-  }
-  to {
-    transform: translateX(400px);
-  }
-}
-.light-straggler {
-  animation: light-straggler 9s linear both;
-}
-/* The smallest bird loses ground, then hurries back to the others. */
-@keyframes light-straggler {
   0% {
-    transform: translate(-150px, 17px);
+    transform: translateX(-104px);
+    animation-timing-function: cubic-bezier(0.3, 0.55, 0.6, 0.8);
   }
-  40% {
-    transform: translate(36px, 20px);
-    animation-timing-function: ease-in;
+  25% {
+    transform: translateX(calc(var(--light-span) * 0.05 + 22px));
   }
-  78% {
-    transform: translate(262px, 13px);
+  75% {
+    transform: translateX(calc(var(--light-span) * 0.87 - 112px));
+    animation-timing-function: cubic-bezier(0.4, 0.2, 0.7, 0.45);
   }
   100% {
-    transform: translate(376px, 14px);
+    transform: translateX(calc(var(--light-span) + 40px));
+  }
+}
+/* The smallest bird loses ground, then hurries back to the others. */
+.light-straggler {
+  animation: light-straggler var(--light-scene) ease-in-out both;
+}
+@keyframes light-straggler {
+  0% {
+    transform: translate(-34px, 17px);
+  }
+  38% {
+    transform: translate(-52px, 19px);
+  }
+  66% {
+    transform: translate(-22px, 13px);
+  }
+  78%,
+  100% {
+    transform: translate(-25px, 15px);
   }
 }
 .light-bob {
@@ -984,14 +1177,22 @@ svg.light-swing {
 
 /* Dragon: every coil repeats the head's path a beat later. */
 .light-dragon {
-  animation: light-dragon 8.8s linear both;
+  animation: light-dragon var(--light-scene) linear both;
 }
 @keyframes light-dragon {
-  from {
-    transform: translateX(-46px);
+  0% {
+    transform: translateX(-38px);
+    animation-timing-function: cubic-bezier(0.3, 0.55, 0.6, 0.85);
   }
-  to {
-    transform: translateX(470px);
+  24% {
+    transform: translateX(calc(var(--light-span) * 0.1 + 86px));
+  }
+  76% {
+    transform: translateX(calc(var(--light-span) * 0.75 - 6px));
+    animation-timing-function: cubic-bezier(0.4, 0.15, 0.7, 0.45);
+  }
+  100% {
+    transform: translateX(calc(var(--light-span) + 102px));
   }
 }
 .light-coil {
@@ -1023,34 +1224,44 @@ svg.light-swing {
   stroke: var(--light-red);
 }
 
-/* Firecrackers into plum blossom */
+/* Firecrackers into plum blossom: one cracker every 15% of the scene. */
 .light-plum-scene {
-  animation: light-curtain 9.2s ease-in-out both;
+  animation: light-curtain var(--light-scene) ease-in-out both;
 }
 .light-grow {
   stroke-dasharray: 1 1.2;
   stroke-dashoffset: 1.1;
-  animation: light-draw 1.9s ease-out 0.4s forwards;
+  animation: light-draw calc(var(--light-scene) * 0.16) ease-out
+    calc(var(--light-scene) * 0.03) forwards;
 }
 .light-twig {
   stroke-width: 1;
-  animation-duration: 1.1s;
-  animation-delay: 1.7s;
+  animation-duration: calc(var(--light-scene) * 0.09);
+  animation-delay: calc(var(--light-scene) * 0.14);
 }
 @keyframes light-draw {
   to {
     stroke-dashoffset: 0;
   }
 }
+/* The spark passes each cracker as it bursts. */
 .light-fuse {
   stroke-dasharray: 1 1.2;
-  animation: light-burn 5.25s linear 0.77s both;
+  animation: light-burn var(--light-scene) linear both;
 }
 @keyframes light-burn {
-  from {
+  0%,
+  5% {
     stroke-dashoffset: 0;
   }
-  to {
+  16% {
+    stroke-dashoffset: 0.254;
+  }
+  61% {
+    stroke-dashoffset: 0.825;
+  }
+  66%,
+  100% {
     stroke-dashoffset: 1.05;
   }
 }
@@ -1059,23 +1270,51 @@ svg.light-swing {
   stroke: var(--light-gilt);
   stroke-width: 0.8;
   stroke-dasharray: 0.4 1.6;
-  animation: light-fuse-spark 5.25s linear 0.77s both;
+  animation: light-fuse-spark var(--light-scene) linear both;
 }
 @keyframes light-fuse-spark {
-  from {
-    transform: translateY(33px);
+  0%,
+  5% {
+    transform: translateY(32px);
   }
-  96% {
+  16% {
+    transform: translateY(25px);
+  }
+  61% {
+    transform: translateY(7px);
+  }
+  65% {
     opacity: 1;
   }
-  to {
-    transform: translateY(1.5px);
+  66%,
+  100% {
+    transform: translateY(2.6px);
+    opacity: 0;
+  }
+}
+/* The hook retracts once nothing hangs from it. */
+.light-hook {
+  stroke-dasharray: 1 1.2;
+  animation: light-hook var(--light-scene) ease-in both;
+}
+@keyframes light-hook {
+  0%,
+  65% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  71%,
+  100% {
+    stroke-dashoffset: 1.05;
     opacity: 0;
   }
 }
 .light-cracker {
-  animation: light-spent 0.3s ease-out calc(2.1s + var(--light-turn) * 1s)
-    forwards;
+  animation: light-spent calc(var(--light-scene) * 0.03) ease-out
+    calc(var(--light-scene) * (0.16 + var(--light-turn) * 0.15)) forwards;
 }
 @keyframes light-spent {
   40% {
@@ -1089,7 +1328,9 @@ svg.light-swing {
 }
 .light-burst {
   opacity: 0;
-  animation: light-burst 0.7s ease-out calc(2.15s + var(--light-turn) * 1s);
+  stroke-width: 1.2;
+  animation: light-burst calc(var(--light-scene) * 0.07) ease-out
+    calc(var(--light-scene) * (0.164 + var(--light-turn) * 0.15));
 }
 @keyframes light-burst {
   0% {
@@ -1103,7 +1344,8 @@ svg.light-swing {
 }
 .light-flying-scrap {
   opacity: 0;
-  animation: light-flying-scrap 1.1s linear calc(2.2s + var(--light-turn) * 1s);
+  animation: light-flying-scrap calc(var(--light-scene) * 0.11) linear
+    calc(var(--light-scene) * (0.168 + var(--light-turn) * 0.15));
 }
 @keyframes light-flying-scrap {
   0% {
@@ -1126,8 +1368,8 @@ svg.light-swing {
 }
 .light-open {
   transform: scale(0);
-  animation: light-open 0.8s ease-out calc(3.25s + var(--light-turn) * 1s)
-    forwards;
+  animation: light-open calc(var(--light-scene) * 0.08) ease-out
+    calc(var(--light-scene) * (0.272 + var(--light-turn) * 0.15)) forwards;
 }
 @keyframes light-open {
   0% {
@@ -1138,6 +1380,32 @@ svg.light-swing {
   }
   100% {
     transform: scale(1);
+  }
+}
+/* The finished branch lets two petals go. */
+.light-petal {
+  opacity: 0;
+  animation: light-petal calc(var(--light-scene) * 0.17) linear
+    calc(var(--light-scene) * (0.79 + var(--light-turn) * 0.04)) both;
+}
+@keyframes light-petal {
+  0% {
+    opacity: 0;
+    transform: translate(1px, 2px);
+  }
+  10%,
+  80% {
+    opacity: 1;
+  }
+  40% {
+    transform: translate(9px, 9px) rotate(110deg);
+  }
+  70% {
+    transform: translate(4px, 16px) rotate(200deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(10px, 21px) rotate(290deg);
   }
 }
 
@@ -1155,7 +1423,7 @@ svg.light-swing {
   .light-geese {
     transform: translate(12cqw, 0);
   }
-  .light-scene {
+  .light-stage {
     display: none;
   }
 }

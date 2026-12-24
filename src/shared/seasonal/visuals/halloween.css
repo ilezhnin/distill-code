@@ -3,8 +3,18 @@
   --halloween-amber: #ad6319;
   --halloween-light: #ffe099;
   --halloween-mist: #587082;
-  --halloween-moth: #dce4bd;
-  opacity: var(--seasonal-intensity, 1);
+  --halloween-moth: #8a6a28;
+  --halloween-moth-edge: #49371a;
+  --halloween-thread: #5b6f80;
+  --halloween-gourd: #cf611f;
+  --halloween-gourd-edge: #6d2c12;
+  --halloween-carved: #ffe07a;
+  --halloween-stalk: #5f6b35;
+  --halloween-stone: #75838f;
+  --halloween-night: #2a2038;
+  --halloween-night-edge: #2a2038;
+  /* The default 50% setting must still read as objects, not as a tint. */
+  opacity: min(1, calc(var(--seasonal-intensity, 1) * 1.9));
   pointer-events: none;
 }
 
@@ -12,13 +22,22 @@
   --halloween-copper: #dc925d;
   --halloween-amber: #f5b653;
   --halloween-mist: #b4cddd;
-  --halloween-moth: #e9eac7;
+  --halloween-moth: #f3efc4;
+  --halloween-moth-edge: #8a8157;
+  --halloween-thread: #a9bfce;
+  --halloween-gourd: #ee8237;
+  --halloween-gourd-edge: #5c2410;
+  --halloween-stalk: #a3b06a;
+  --halloween-stone: #9fb0bd;
+  --halloween-night: #1a1228;
+  --halloween-night-edge: #8471a8;
 }
 
 .halloween-atmosphere {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  opacity: var(--seasonal-intensity, 1);
   background: radial-gradient(
     ellipse at 100% 100%,
     color-mix(in srgb, var(--halloween-copper) 7%, transparent),
@@ -26,21 +45,24 @@
   );
 }
 
+/* One web per corner: this one hangs in the chat's lower right, inside the
+   card's rounded corner. The rims carry their own. */
 .halloween-web {
   position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: none;
   width: min(64px, 12%);
   height: auto;
   fill: none;
   stroke: var(--halloween-mist);
-  stroke-width: 0.55;
-  opacity: 0.42;
+  stroke-width: 0.7;
+  opacity: 0.7;
+  rotate: 180deg;
 }
 
-.halloween-web + .halloween-web {
-  right: 0;
-  bottom: 0;
-  width: min(47px, 9%);
-  rotate: 180deg;
+[data-seasonal-chat-atmosphere] .halloween-web {
+  display: block;
 }
 
 .halloween-atmosphere :is(.halloween-dust, .halloween-ember, .halloween-leaf) {
@@ -100,100 +122,175 @@
 
 .halloween-trim {
   display: flex;
-  position: relative;
-  width: 100%;
-  height: 7px;
-  overflow: hidden;
-  align-items: end;
-  color: var(--halloween-amber);
+  height: 100%;
+  justify-content: space-between;
 }
 
-.halloween-trim svg {
-  height: 7px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 0.75;
+.halloween-trim > svg {
+  flex: none;
+  height: 9px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
+.seasonal-composer-ledge
+  > [data-seasonal-slot="composer"]:has(.halloween-composer) {
+  height: 9px;
+}
+
+[data-seasonal-slot="composer"]
+  > .seasonal-surface-art:has(.halloween-composer) {
+  height: min(9px, 100%);
+}
+
 .halloween-composer {
   justify-content: end;
-  background:
-    linear-gradient(
-      90deg,
-      transparent 53%,
-      color-mix(in srgb, currentColor 42%, transparent) 90%,
-      transparent
-    )
-    bottom / 100% 1px no-repeat;
+  margin-inline-end: 14px;
 }
 
-.halloween-composer svg {
-  margin-right: 13px;
-  fill: color-mix(in srgb, var(--halloween-copper) 32%, transparent);
+.halloween-thread,
+.halloween-spider-legs,
+.halloween-stone-mark,
+.halloween-gourd-ribs {
+  fill: none;
 }
 
-.halloween-ledge {
-  color: var(--halloween-mist);
-  background:
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, currentColor 42%, transparent),
-      transparent 78%
-    )
-    bottom / 100% 1px no-repeat;
+.halloween-thread {
+  stroke: var(--halloween-thread);
+  stroke-width: 0.8;
+}
+
+.halloween-post {
+  fill: #6e4a2c;
+}
+
+:is([data-theme="dark"], .dark) .halloween-post {
+  fill: #b98a5e;
+}
+
+.halloween-spider,
+.halloween-bat {
+  fill: var(--halloween-night);
+  stroke: var(--halloween-night-edge);
+  stroke-width: 0.5;
+}
+
+:is([data-theme="dark"], .dark) :is(.halloween-spider, .halloween-bat) {
+  fill: #a08cc8;
+  stroke: var(--halloween-night);
+}
+
+.halloween-spider-legs {
+  stroke: var(--halloween-night-edge);
+  stroke-width: 0.6;
+}
+
+.halloween-stone {
+  fill: var(--halloween-stone);
+}
+
+.halloween-stone-mark {
+  stroke: var(--halloween-night);
+  stroke-width: 0.9;
+}
+
+.halloween-stalk {
+  fill: var(--halloween-stalk);
+}
+
+.halloween-gourd {
+  fill: var(--halloween-gourd);
+  stroke: var(--halloween-gourd-edge);
+  stroke-width: 0.6;
+}
+
+.halloween-gourd-ribs {
+  stroke: var(--halloween-gourd-edge);
+  stroke-width: 0.7;
+}
+
+.halloween-carved {
+  fill: var(--halloween-carved);
+  stroke: var(--halloween-gourd-edge);
+  stroke-width: 0.35;
+}
+
+.halloween-leaf-litter {
+  fill: #6e4a2c;
+}
+
+:is([data-theme="dark"], .dark) .halloween-leaf-litter {
+  fill: #a9714a;
+}
+
+.halloween-leaf-copper {
+  fill: var(--halloween-copper);
+}
+
+.halloween-leaf-rust {
+  fill: #8f2f22;
+}
+
+:is([data-theme="dark"], .dark) .halloween-leaf-rust {
+  fill: #e0634d;
+}
+
+.halloween-leaf-amber {
+  fill: var(--halloween-amber);
 }
 
 .halloween-frame {
   position: absolute;
   inset: 0;
-  border: 1px solid color-mix(in srgb, var(--halloween-amber) 69%, transparent);
   border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--halloween-copper);
 }
 
+/* Far enough in to clear the avatar's rounded corner. */
 .halloween-frame svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: var(--halloween-mist);
-  stroke-width: 1.1;
-  stroke-linecap: round;
-}
-
-.halloween-frame .halloween-rivets {
-  stroke: var(--halloween-amber);
-  stroke-width: 2;
-}
-
-.halloween-toast {
-  justify-content: space-between;
-}
-
-.halloween-toast::after {
   position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  content: "";
-  background:
-    linear-gradient(90deg, transparent, currentColor, transparent) left / 28%
-    100% no-repeat;
-  opacity: 0;
-  animation: halloween-toast-sheen 1.3s 0.4s ease-out;
-  animation-play-state: var(--seasonal-play-state, running);
+  inset: 3.5px 3.5px auto auto;
+  width: min(20%, 20px);
+  stroke-linejoin: round;
 }
 
-@keyframes halloween-toast-sheen {
-  0% {
-    opacity: 0;
+.halloween-frame svg + svg {
+  inset: auto auto 3.5px 3.5px;
+}
+
+.halloween-emblem {
+  display: block;
+  height: 100%;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--halloween-gourd) 14%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--halloween-gourd) 34%, transparent);
+}
+
+.halloween-emblem > svg {
+  display: block;
+  stroke-linejoin: round;
+}
+
+.halloween-emblem .halloween-gourd {
+  stroke-width: 1;
+}
+
+/* The candle inside catches once and then stays lit. */
+.halloween-emblem .halloween-carved {
+  animation: halloween-emblem-light 1.4s ease-out both;
+}
+
+@keyframes halloween-emblem-light {
+  0%,
+  30% {
+    fill: #5a2412;
   }
   45% {
-    opacity: 0.8;
+    fill: #ffe07a;
   }
-  100% {
-    opacity: 0;
-    background-position: right;
+  58% {
+    fill: #b5651d;
   }
 }
 
@@ -204,45 +301,135 @@
   overflow: hidden;
 }
 
+.halloween-eyes {
+  --halloween-eyes-duration: 10.8s;
+  width: 200px;
+}
+
 .halloween-vigil {
   --halloween-vigil-duration: 19.9s;
   margin-inline-start: auto;
 }
 
-.halloween-eye-pair {
-  fill: var(--halloween-amber);
-  filter: drop-shadow(0 0 2px var(--halloween-amber));
-  opacity: 0;
+.halloween-hedge {
+  fill: var(--halloween-night);
+  stroke: var(--halloween-night-edge);
+  stroke-width: 0.8;
+  animation: halloween-hedge var(--halloween-eyes-duration) ease-in-out both;
+}
+
+.halloween-cat {
+  animation: halloween-cat var(--halloween-eyes-duration) ease-in-out both;
+}
+
+.halloween-flight {
+  animation: halloween-flight var(--halloween-eyes-duration) linear both;
+}
+
+.halloween-flight > path {
   transform-box: fill-box;
-  transform-origin: center;
-  animation: halloween-blink 2.4s linear both;
+  animation: halloween-bat-flap 0.36s ease-in-out infinite alternate;
+}
+
+.halloween-eye-pair {
+  fill: #ffc44d;
+  stroke: none;
+  opacity: 0;
+  animation: halloween-blink 2.9s linear var(--halloween-delay) 3 both;
 }
 
 .halloween-eye-pair .halloween-pupils {
   fill: none;
-  stroke: #291721;
-  stroke-width: 1.5;
+  stroke: #21102b;
+  stroke-width: 1.7;
   stroke-linecap: round;
-  animation: halloween-side-eye 2.4s ease both;
-  animation-delay: inherit;
+  animation: halloween-side-eye 2.9s ease var(--halloween-delay) 3 both;
+}
+
+@keyframes halloween-hedge {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  5%,
+  95% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes halloween-cat {
+  0%,
+  42%,
+  90%,
+  100% {
+    transform: translateY(26px);
+  }
+  48%,
+  60%,
+  72%,
+  84% {
+    transform: none;
+  }
+  66% {
+    transform: translateY(2.5px);
+  }
+}
+
+@keyframes halloween-flight {
+  0%,
+  14% {
+    transform: translate(196px, 14px);
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  22% {
+    transform: translate(142px, 7px);
+  }
+  28% {
+    transform: translate(92px, 11px);
+  }
+  34% {
+    transform: translate(44px, 6px);
+  }
+  38% {
+    opacity: 1;
+  }
+  40%,
+  100% {
+    transform: translate(6px, 12px);
+    opacity: 0;
+  }
+}
+
+@keyframes halloween-bat-flap {
+  from {
+    scale: 1 0.55;
+  }
+  to {
+    scale: 1;
+  }
 }
 
 @keyframes halloween-blink {
   0%,
   100% {
     opacity: 0;
-    scale: 1 0.1;
+    transform: scaleY(0.1);
   }
-  17%,
+  8%,
   49%,
-  61%,
-  83% {
+  57%,
+  92% {
     opacity: 1;
-    scale: 1;
+    transform: none;
   }
-  55% {
-    opacity: 0.3;
-    scale: 1 0.12;
+  53% {
+    opacity: 1;
+    transform: scaleY(0.12);
   }
 }
 
@@ -251,12 +438,16 @@
   18% {
     translate: 0;
   }
-  45%,
-  66% {
-    translate: 1.4px;
+  28%,
+  48% {
+    translate: 1.7px;
+  }
+  60%,
+  80% {
+    translate: -1.7px;
   }
   100% {
-    translate: 0.6px;
+    translate: 0;
   }
 }
 
@@ -266,18 +457,18 @@
 }
 
 .halloween-stem {
-  fill: #827852;
+  fill: var(--halloween-stalk);
 }
 
 .halloween-rind {
-  fill: #c46a35;
-  stroke: #804226;
-  stroke-width: 0.6;
+  fill: var(--halloween-gourd);
+  stroke: var(--halloween-gourd-edge);
+  stroke-width: 1;
 }
 
 .halloween-ribs {
   fill: none;
-  stroke: #f5aa5c;
+  stroke: var(--halloween-gourd-edge);
   stroke-width: 0.7;
 }
 
@@ -460,18 +651,21 @@
 
 .halloween-moth {
   fill: var(--halloween-moth);
-  stroke: var(--halloween-mist);
-  stroke-width: 0.5;
+  stroke: var(--halloween-moth-edge);
+  stroke-width: 0.6;
   opacity: 0;
   animation: halloween-moth-visit var(--halloween-vigil-duration) ease both;
 }
 
+/* Each moth keeps to its own side of the pumpkin, so the two never merge. */
 .halloween-moth-first {
-  transform: translate(71px, 13px);
+  --halloween-orbit: 0.62;
+  transform: translate(35px, 16px) scale(1.35);
 }
 
 .halloween-moth-second {
-  transform: translate(74px, 10px) scale(0.8);
+  --halloween-orbit: 0.42;
+  transform: translate(99px, 15px) scale(1.15);
   animation-name: halloween-moth-visit-late;
 }
 
@@ -494,7 +688,7 @@
   0%,
   14.57% {
     opacity: 0;
-    translate: 40px -2px;
+    translate: -20px -2px;
   }
   20.1%,
   87.69% {
@@ -504,7 +698,7 @@
   93.22%,
   100% {
     opacity: 0;
-    translate: -75px 1px;
+    translate: -28px 1px;
   }
 }
 
@@ -512,7 +706,7 @@
   0%,
   19.35% {
     opacity: 0;
-    translate: 45px 2px;
+    translate: 8px 4px;
   }
   24.87%,
   87.69% {
@@ -529,28 +723,33 @@
 @keyframes halloween-moth-orbit {
   0%,
   100% {
-    transform: translate(15px, 0) rotate(-30deg);
+    transform: translate(calc(15px * var(--halloween-orbit)), 0px)
+      rotate(-30deg);
   }
   16% {
-    transform: translate(8px, -4px) rotate(-52deg);
+    transform: translate(calc(8px * var(--halloween-orbit)), -4px)
+      rotate(-52deg);
   }
   32% {
-    transform: translate(-7px, 4px) rotate(-64deg);
+    transform: translate(calc(-7px * var(--halloween-orbit)), 4px)
+      rotate(-64deg);
   }
   50% {
-    transform: translate(-18px, 0) rotate(10deg);
+    transform: translate(calc(-18px * var(--halloween-orbit)), 0px)
+      rotate(10deg);
   }
   66% {
-    transform: translate(-9px, -4px) rotate(54deg);
+    transform: translate(calc(-9px * var(--halloween-orbit)), -4px)
+      rotate(54deg);
   }
   82% {
-    transform: translate(8px, 4px) rotate(62deg);
+    transform: translate(calc(8px * var(--halloween-orbit)), 4px) rotate(62deg);
   }
 }
 
 @keyframes halloween-wingbeat {
   from {
-    scale: 0.45 1;
+    scale: 0.62 1;
   }
   to {
     scale: 1;
@@ -559,14 +758,14 @@
 
 /* Keep play state after animation shorthands. */
 .halloween-art,
-.halloween-art [class] {
+.halloween-art [class],
+.halloween-flight > path {
   animation-play-state: var(--seasonal-play-state, running);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .halloween-art,
-  .halloween-art [class],
-  .halloween-toast::after {
+  .halloween-art [class] {
     animation: none;
   }
 

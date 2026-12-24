@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode, SVGProps } from "react";
+import type { ComponentType, CSSProperties, ReactNode, SVGProps } from "react";
 import type { SeasonalEventId } from "../../calendar";
 import type { SeasonalVisuals, SeasonalVisualTheme } from "../theme";
 import "./nature.css";
@@ -8,15 +8,18 @@ type NatureEventId = Extract<
   "easter" | "earth-day" | "cosmonautics-day"
 >;
 
+type ArtVariables = CSSProperties & Record<`--${string}`, string | number>;
+
 function Drawing(props: SVGProps<SVGSVGElement>) {
   return <svg aria-hidden="true" focusable="false" {...props} />;
 }
 
-function delay(seconds: number): CSSProperties {
-  return { animationDelay: `${seconds}s` };
+function steps(count: number): number[] {
+  return Array.from({ length: count }, (_, index) => index);
 }
 
-/** Scatter copies of one drawing; coprime steps keep neighbours apart. */
+/** Scatter copies of one drawing; coprime steps keep neighbours apart.
+ * Beside a transcript the stylesheet folds the places into its two margins. */
 function Scatter({
   className,
   count,
@@ -30,21 +33,23 @@ function Scatter({
   viewBox: string;
   children: ReactNode;
 }) {
-  return Array.from({ length: count }, (_, index) => {
-    const left = (index * 61 + offset) % 100;
-    const size = 0.7 + ((index * 5) % 7) / 10;
+  return steps(count).map((index) => {
+    const place = (index * 61 + offset) % 100;
     return (
       <Drawing
-        key={left}
-        className={className}
+        key={place}
+        className={`nature-mote ${className}`}
         viewBox={viewBox}
-        style={{
-          left: `${left}%`,
-          top: `${(index * 37 + offset * 3) % 100}%`,
-          scale: size,
-          animationDelay: `-${index * 3.7}s`,
-          animationDuration: `${17 + ((index * 5) % 11)}s`,
-        }}
+        style={
+          {
+            "--nature-place": place / 100,
+            "--nature-side": index % 2,
+            top: `${(index * 37 + offset * 3) % 100}%`,
+            scale: 0.7 + ((index * 5) % 7) / 10,
+            animationDelay: `-${index * 3.7}s`,
+            animationDuration: `${17 + ((index * 5) % 11)}s`,
+          } as ArtVariables
+        }
       >
         {children}
       </Drawing>
@@ -52,22 +57,88 @@ function Scatter({
   });
 }
 
+/** The longest run each surface can show, in pixels. */
+const runLength = { sidebar: 640, chat: 2200, composer: 800, toast: 640 };
+
+/** Repeats 9px-high motifs in turn. Only whole motifs show, centred on the edge.
+ * Rims meet their surface at y=8 and the composer at y=9. */
+function run(
+  surface: keyof typeof runLength,
+  width: number,
+  ...motifs: ComponentType[]
+) {
+  const copies = steps(Math.ceil(runLength[surface] / width));
+  return function Run() {
+    return (
+      <span
+        className={`nature-art nature-run nature-${surface}`}
+        style={{ "--nature-motif": `${width}px` } as ArtVariables}
+      >
+        {copies.map((copy) => {
+          const Motif = motifs[copy % motifs.length];
+          return (
+            <Drawing key={copy} viewBox={`0 0 ${width} 9`} style={{ width }}>
+              <Motif />
+            </Drawing>
+          );
+        })}
+      </span>
+    );
+  };
+}
+
+function Emblem({ tint, children }: { tint: string; children: ReactNode }) {
+  return (
+    <span
+      className="nature-art nature-emblem"
+      style={{ "--nature-tint": `var(--nature-${tint})` } as ArtVariables}
+    >
+      <Drawing viewBox="0 0 28 28">{children}</Drawing>
+    </span>
+  );
+}
+
+function Frame({ kind, children }: { kind: string; children: ReactNode }) {
+  return (
+    <span className={`nature-art nature-frame nature-frame-${kind}`}>
+      <Drawing viewBox="0 0 36 36">{children}</Drawing>
+    </span>
+  );
+}
+
+const sceneDurations = {
+  hare: 12_000,
+  chick: 12_000,
+  maple: 12_500,
+  tide: 12_500,
+  liftoff: 12_000,
+  landing: 12_500,
+} as const;
+
+/** Scenes are drawn at 1:1 in the 34px ledge with their ground on y=34.
+ * CSS keyframes run on the same clock that removes the scene. */
 function Scene({
-  className,
+  name,
   children,
 }: {
-  className: string;
+  name: keyof typeof sceneDurations;
   children: ReactNode;
 }) {
   return (
     <Drawing
-      className={`nature-art nature-scene ${className}`}
-      viewBox="0 0 180 34"
+      className={`nature-art nature-scene nature-scene-${name}`}
+      viewBox="0 0 240 34"
       preserveAspectRatio="xMinYMax meet"
+      style={{ "--nature-scene": `${sceneDurations[name]}ms` } as ArtVariables}
     >
       {children}
     </Drawing>
   );
+}
+
+/** Starts an animation at a fraction of the scene. */
+function cue(at: number): CSSProperties {
+  return { animationDelay: `calc(var(--nature-scene) * ${at})` };
 }
 
 /* Easter: willow, wicker and hidden painted eggs. */
@@ -82,19 +153,19 @@ function PaintedEgg({ pattern }: { pattern: "zigzag" | "bands" | "petals" }) {
       {pattern === "zigzag" && (
         <path
           className="nature-egg-paint"
-          d="m-4-.6 1.6-1.6L-.8-.6.8-2.2 2.4-.6 4-2M-3.6 2.6h7.2"
+          d="m-3.6-.6 1.4-1.4L-.8-.6.8-2 2.2-.6 3.6-2M-3.2 2.4h6.4"
         />
       )}
       {pattern === "bands" && (
         <path
           className="nature-egg-paint"
-          d="M-3.4-2.2q3.4 1.6 6.8 0M-4.2 1.4q4.2 1.8 8.4 0M-2 0h.1M0 .4h.1M2 0h.1"
+          d="M-2.9-2.2q2.9 1.4 5.8 0M-3.6 1.4q3.6 1.6 7.2 0"
         />
       )}
       {pattern === "petals" && (
         <path
           className="nature-egg-paint"
-          d="M0-2.8v5.2M-2.3-1.5l4.6 2.6m0-2.6-4.6 2.6M-1.4 3.8h2.8"
+          d="M0-2.8v5.2M-2.3-1.5l4.6 2.6m0-2.6-4.6 2.6"
         />
       )}
     </>
@@ -140,7 +211,7 @@ function EasterAtmosphere() {
         <g transform="translate(31 40) rotate(-14) scale(1.5)">
           <PaintedEgg pattern="petals" />
         </g>
-        <g transform="translate(75 43) rotate(18) scale(1.1)">
+        <g transform="translate(75 42) rotate(18) scale(1.1)">
           <PaintedEgg pattern="bands" />
         </g>
       </Drawing>
@@ -156,144 +227,182 @@ function EasterAtmosphere() {
   );
 }
 
-function EggHuntTrim() {
+/** Rows of strands that pass over and under the stakes in turn. */
+function weave(width: number, top: number, rows: readonly number[]) {
+  const strands = rows.map((y, row) =>
+    steps(width / 8 + 1)
+      .map((pair) => `M${pair * 8 + (row % 2 ? -2.6 : 1.4)} ${y}h3.2`)
+      .join(""),
+  );
   return (
-    <span className="nature-art nature-trim nature-trim-grass">
-      <Drawing viewBox="0 0 44 7">
-        <path
-          className="nature-blades"
-          d="M2 7Q3 4 1 2M6 7Q6 3 9 1.5M10 7Q11 5 10 3M29 7Q28 4 31 2M33 7q1-3 0-5M38 7q0-2 3-3.5"
-        />
-        <g transform="translate(17 4) rotate(-22) scale(.66)">
-          <PaintedEgg pattern="bands" />
-        </g>
-        <path
-          className="nature-blades"
-          d="M13 7q0-2 2-3M20 7q0-2 2.5-3.4M24 7V5"
-        />
-      </Drawing>
-      <Drawing viewBox="0 0 64 7">
-        <path
-          className="nature-blades"
-          d="M1 7Q2 5 0 4M5 7Q4 3 7 1M9 7q1-2 0-4M27 7q-1-3 2-5M31 7q1-2 0-3M49 7q-1-3 2-5.5M53 7q1-3 0-4M58 7q0-2 3-3"
-        />
-        <g transform="translate(17 3.9) rotate(16) scale(.66)">
-          <PaintedEgg pattern="petals" />
-        </g>
-        <g transform="translate(40 4.2) rotate(-70) scale(.62)">
-          <PaintedEgg pattern="zigzag" />
-        </g>
-        <path
-          className="nature-blades"
-          d="M13 7q0-2-1-3M20 7q0-2 2-3M36 7q0-1-1-2M44 7q0-2 1-3"
-        />
-      </Drawing>
-    </span>
+    <>
+      <path className="nature-basket-shade" d={`M0 ${top}H${width}V9H0Z`} />
+      <path className="nature-basket-strands" d={strands.join("")} />
+    </>
   );
 }
 
-const wickerOver = Array.from(
-  { length: 22 },
-  (_, i) => `M${i * 12} 5.6q3-5 6-2.6t6-1.2`,
-).join("");
-const wickerUnder = Array.from(
-  { length: 22 },
-  (_, i) => `M${i * 12} 1.8q3 5 6 2.4M${i * 12 + 8} 4.8l4 .8`,
-).join("");
-
-function WickerLedge() {
+function BasketMotif() {
   return (
-    <span className="nature-art nature-trim nature-trim-fade">
-      <Drawing viewBox="0 0 264 7">
-        <path className="nature-wicker-under" d={wickerUnder} />
-        <path className="nature-wicker" d={wickerOver} />
-      </Drawing>
-    </span>
+    <>
+      <path
+        className="nature-leaf nature-contour"
+        d="M31 6Q28.4 4.4 28.4 1.6 31.4 2.4 32 5 32.4 1.8 35.4.8 35.8 4.2 33 6ZM60.4 6Q57.6 4.8 57.4 2 60 2.4 61 4.8 61.6 2 64.4 1.4 64 4.6 61.6 6Z"
+      />
+      <g transform="translate(12 4.9) rotate(-12) scale(.8)">
+        <PaintedEgg pattern="zigzag" />
+      </g>
+      <g transform="translate(21 5.2) rotate(14) scale(.74)">
+        <PaintedEgg pattern="bands" />
+      </g>
+      <g transform="translate(47 4.9) rotate(10) scale(.8)">
+        <PaintedEgg pattern="petals" />
+      </g>
+      {weave(72, 5.3, [6.4, 8.2])}
+    </>
+  );
+}
+
+function WickerMotif() {
+  return weave(24, 1.6, [2.7, 4.5, 6.3, 8.1]);
+}
+
+function EggHuntMotif() {
+  return (
+    <>
+      <path
+        className="nature-blades"
+        d="M9 9Q9 4.6 6 2.6M11 9Q11.4 5 11 1.6M13 9Q13 5.4 16.4 3.4M36 9Q36 5.6 39 3.4M38 9Q39 6.4 42 6M78 9Q78 5.6 75 4M80 9Q80.4 5 80 2.4M82 9Q82.4 5.6 85.4 4"
+      />
+      <g transform="translate(22 5.4) rotate(-20) scale(.72)">
+        <PaintedEgg pattern="bands" />
+      </g>
+      <g transform="translate(30 5.5) rotate(16) scale(.7)">
+        <PaintedEgg pattern="zigzag" />
+      </g>
+      <g transform="translate(91 5.6) rotate(68) scale(.7)">
+        <PaintedEgg pattern="petals" />
+      </g>
+      <path
+        className="nature-blades"
+        d="M18 9Q18 7 16.6 6M26 9Q26 7 27 6M86.4 9Q86.4 7.4 85.4 6.6M96 9Q96 6.6 98.4 5"
+      />
+    </>
   );
 }
 
 function WillowFrame() {
   return (
-    <span className="nature-art nature-frame nature-frame-willow">
-      <Drawing viewBox="0 0 36 36">
+    <Frame kind="willow">
+      <path
+        className="nature-twig nature-frame-stem"
+        d="M4.4 24C2.6 16.6 3.4 9 9 5.2 12.4 3.2 16 3 20 3.2M31.4 13C33 19.6 32 26 27.6 30"
+      />
+      {[
+        [4.4, 19.6, -30],
+        [5, 11.6, 14],
+        [11.6, 4.4, 62],
+        [32, 19.4, 160],
+      ].map(([x, y, angle]) => (
         <path
-          className="nature-twig"
-          d="M2 25C.8 16 2 6 10 2.4 16 .4 21 1.4 26 1.8M34 11c1 9 0 17-7 21.6-5 2-10 1.4-16 1.2M1.4 20C3 11 6 5 14 1.2M34.6 16c-1.6 9-5 15-13 18.8"
+          key={y}
+          className="nature-catkin nature-contour"
+          transform={`translate(${x} ${y}) rotate(${angle})`}
+          d="M0 2C-2.4.4-2-2.8 0-4 2-2.8 2.4.4 0 2Z"
         />
-        <path
-          className="nature-catkin"
-          d="M3 14Q.2 11 2 8.4 5 10.6 3 14ZM8.5 4.5Q7 .8 10.3.5 12 3.3 8.5 4.5ZM20 1.7Q22.5-.7 25.3 1 23.2 4 20 1.7ZM33 22q2.8 3 1 5.6Q31 25.4 33 22ZM27.5 31.5q1.5 3.7-1.8 4-1.7-2.8 1.8-4ZM16 34.3q-2.5 2.4-5.3.7 2.1-3 5.3-.7Z"
-        />
-        <path
-          className="nature-ribbon"
-          d="M4.5 31.5Q0 27.5.5 32T4.5 31.5Q9 27.5 8.5 32T4.5 31.5l-2 4m2-4 2.5 4"
-        />
-      </Drawing>
-    </span>
+      ))}
+      <path
+        className="nature-bow nature-contour"
+        d="M15 31.2Q9.8 27.6 10.4 31.2T15 31.2Q20.2 27.6 19.6 31.2T15 31.2ZM15 31.4 12.8 34.2M15 31.4 17.2 34.2"
+      />
+    </Frame>
   );
 }
 
-function EasterToast() {
+function BasketEmblem() {
   return (
-    <span className="nature-art nature-trim nature-trim-toast">
-      <Drawing viewBox="0 0 34 7">
-        <path
-          className="nature-wicker"
-          d="M7 3.2Q17 8 27 3.2M9 5l2 1.6m1-1 2 1.2m2-1 2 1.2m2-1.8 2 .8m1-2 2 .6"
-        />
-        <g transform="translate(13 3) rotate(-18) scale(.52)">
-          <PaintedEgg pattern="zigzag" />
-        </g>
-        <g transform="translate(20 3) rotate(20) scale(.52)">
-          <PaintedEgg pattern="petals" />
-        </g>
-      </Drawing>
-    </span>
+    <Emblem tint="gold">
+      <path
+        className="nature-emblem-hoop-edge"
+        d="M5.4 15.4C5.4-.4 22.6-.4 22.6 15.4"
+      />
+      <path
+        className="nature-emblem-hoop"
+        d="M5.4 15.4C5.4-.4 22.6-.4 22.6 15.4"
+      />
+      <g transform="translate(8.8 13.6) rotate(-18) scale(.86)">
+        <PaintedEgg pattern="bands" />
+      </g>
+      <g transform="translate(19.2 13.6) rotate(18) scale(.86)">
+        <PaintedEgg pattern="petals" />
+      </g>
+      <g transform="translate(14 11.8) scale(1.16)">
+        <PaintedEgg pattern="zigzag" />
+      </g>
+      <path
+        className="nature-basket nature-contour"
+        d="M4.4 15.4H23.6L21.4 25H6.6Z"
+      />
+      <path
+        className="nature-basket-lines"
+        d="M6 18.6H22M6.6 21.8H21.4M10 16v2.4M14 16v2.4M18 16v2.4M8.2 19v2.6M12 19v2.6M16 19v2.6M19.8 19v2.6M10.2 22v2.6M14 22v2.6M17.8 22v2.6"
+      />
+      <rect
+        className="nature-basket nature-contour"
+        x="3.2"
+        y="13.8"
+        width="21.6"
+        height="2.8"
+        rx="1.4"
+      />
+    </Emblem>
   );
 }
 
 function HareHidesEgg() {
   return (
-    <Scene className="nature-scene-hare">
-      <g transform="translate(0 2)">
-        <path
-          className="nature-blades nature-stage"
-          d="M100 32q0-6-4-9M104 32q1-9-1-14M121 32q-1-8 4-12M125 32q0-4 5-7"
-        />
-        <g className="nature-rolling-egg">
+    <Scene name="hare">
+      <path
+        className="nature-blades nature-stage"
+        d="M139 34q0-6-4-9M143 34q1-9-1-14M160 34q-1-8 4-12M164 34q0-4 5-7"
+      />
+      <g className="nature-rolling-egg">
+        <g className="nature-rolling-rest">
           <g className="nature-rolling-turn">
-            <PaintedEgg pattern="zigzag" />
+            <g transform="scale(1.15)">
+              <PaintedEgg pattern="zigzag" />
+            </g>
           </g>
         </g>
-        <g className="nature-hare">
-          <path
-            className="nature-fur-shade"
-            d="M8-11C5-15 1-19-1-18.5 0-15 4-12 7-10Z"
-          />
-          <g className="nature-hare-ear">
-            <path
-              className="nature-fur"
-              d="M10-11C8-16 6-20.5 4-21 3.5-17 6-13 8.5-10Z"
-            />
-            <path className="nature-ear-lining" d="M8.2-12.8Q6.5-16 5.2-18" />
-          </g>
-          <circle className="nature-catkin" cx="-11" cy="-5.5" r="2.3" />
+      </g>
+      <g className="nature-hare">
+        <path
+          className="nature-fur-shade"
+          d="M8-11C5-15 1-19-1-18.5 0-15 4-12 7-10Z"
+        />
+        <g className="nature-hare-ear">
           <path
             className="nature-fur"
-            d="M-10 0C-13-4-11-10-5-10-1-10 2-9 4-8 5-11 8-13 11-12 14-11 15-9 14.5-8 14-6.5 12-6 10-6 9-3 9-2 8.5 0H5L4.5-3C2-2 1-1.5 1 0Z"
+            d="M10-11C8-16 6-20.5 4-21 3.5-17 6-13 8.5-10Z"
           />
-          <path
-            className="nature-fur-line"
-            d="M-7-7Q-1-8-1-3-2-1-6-1M12-7l3 .6M12-6.6l2.4 1.3"
-          />
-          <circle className="nature-ink" cx="11" cy="-9.3" r=".8" />
+          <path className="nature-ear-lining" d="M8.2-12.8Q6.5-16 5.2-18" />
         </g>
-        <g className="nature-tuft">
-          <path
-            className="nature-leaf"
-            d="M101 32Q101 23 97 20 104 23 105 27 106 20 104 15 110 20 110 26 111 19 116 15 114 21 115 26 118 21 124 20 119 25 119 32Z"
-          />
-        </g>
+        <circle className="nature-catkin" cx="-11" cy="-5.5" r="2.3" />
+        <path
+          className="nature-fur"
+          d="M-10 0C-13-4-11-10-5-10-1-10 2-9 4-8 5-11 8-13 11-12 14-11 15-9 14.5-8 14-6.5 12-6 10-6 9-3 9-2 8.5 0H5L4.5-3C2-2 1-1.5 1 0Z"
+        />
+        <path
+          className="nature-fur-line"
+          d="M-7-7Q-1-8-1-3-2-1-6-1M12-7l3 .6M12-6.6l2.4 1.3"
+        />
+        <circle className="nature-ink" cx="11" cy="-9.3" r=".8" />
+      </g>
+      <g className="nature-tuft">
+        <path
+          className="nature-leaf"
+          d="M140 34Q140 25 136 22 143 25 144 29 145 22 143 17 149 22 149 28 150 21 155 17 153 23 154 28 157 23 163 22 158 27 158 34Z"
+        />
       </g>
     </Scene>
   );
@@ -303,42 +412,61 @@ const crack = "L-5-10.5-2.5-7.5 0-10.5 2.5-7.5 5-10.5 7.5-8";
 
 function ChickHatches() {
   return (
-    <Scene className="nature-scene-chick">
+    <Scene name="chick">
       <g className="nature-stage">
         <path
-          className="nature-wicker"
-          d="M34 29q26 6 53 0M37 31.5q23 4 47 0M36 27l5 5m4-3 5 4m3-3 5 3m4-3 5 3m4-4 5 3M85 27l-5 5m-4-3-5 4m-4-3-5 3m-4-3-5 3m-5-3-4 2"
+          className="nature-nest"
+          d="M58 29q32 7 64 0-3 5-8 5H66q-5 0-8-5Z"
         />
-        <g transform="translate(43 25) rotate(-16) scale(1.15)">
+        <path
+          className="nature-nest-straw"
+          d="M58 29q32 6 64 0M61 31.6q29 4.6 58 0M61 29l5 4m5-3 5 4m4-3 5 3m5-3 5 3m4-3 5 2.4m4-3.4-5 4M118 28l-4 4"
+        />
+        <g transform="translate(70 26.6) rotate(-16) scale(1.15)">
           <PaintedEgg pattern="bands" />
         </g>
-        <g transform="translate(78 25)">
+        <g transform="translate(110 26.6)">
           <g className="nature-egg-answer">
             <g transform="rotate(14) scale(1.15)">
               <PaintedEgg pattern="petals" />
             </g>
+            <path
+              className="nature-crack nature-crack-answer"
+              pathLength="1"
+              d="M-4.6-1.6-2.4-3.6-1.2-1 .8-3.4 2.4-.8 4.8-2.4"
+            />
           </g>
         </g>
       </g>
-      <g className="nature-stage" transform="translate(60 31)">
+      <g className="nature-stage" transform="translate(90 33)">
         <g className="nature-hatching">
           <g className="nature-chick">
             <path
-              className="nature-chick-body"
-              d="M-5.5-7Q-9-10-7.5-13-5-12-4-9M5.5-7Q9-10 7.5-13 5-12 4-9"
+              className="nature-chick-body nature-chick-wing"
+              d="M-5.5-7Q-9-10-7.5-13-5-12-4-9Z"
             />
-            <circle className="nature-chick-body" cx="0" cy="-13" r="6.2" />
-            <path className="nature-beak" d="M-1.5-12.4 0-13.4l1.5 1L0-10.8Z" />
+            <path
+              className="nature-chick-body nature-chick-wing nature-chick-wing-right"
+              d="M5.5-7Q9-10 7.5-13 5-12 4-9Z"
+            />
+            <path
+              className="nature-chick-body"
+              d="M-6.2-13C-6.2-21.2 6.2-21.2 6.2-13V-4H-6.2Z"
+            />
+            <path
+              className="nature-beak"
+              d="M-1.7-12.4 0-13.6l1.7 1.2L0-10.6Z"
+            />
             <g className="nature-chick-eyes">
-              <circle className="nature-ink" cx="-2.9" cy="-13.7" r=".85" />
-              <circle className="nature-ink" cx="2.9" cy="-13.7" r=".85" />
+              <circle className="nature-ink" cx="-2.9" cy="-13.7" r=".95" />
+              <circle className="nature-ink" cx="2.9" cy="-13.7" r=".95" />
             </g>
           </g>
           <path
             className="nature-shell"
             d={`M-7.5-8${crack}C7.8-3 4.5 0 0 0S-7.8-3-7.5-8Z`}
           />
-          <path className="nature-egg-paint" d="M-6.7-4.5q6.7 3 13.4 0" />
+          <path className="nature-egg-paint" d="M-6.5-4.5q6.5 2.8 13 0" />
           <g className="nature-shell-cap">
             <path
               className="nature-shell"
@@ -346,7 +474,7 @@ function ChickHatches() {
             />
             <path
               className="nature-egg-paint"
-              d="M-5.8-14q5.8 3 11.6 0M-2-17h.1M2-17h.1"
+              d="M-5.6-14q5.6 2.8 11.2 0M-2-17h.1M2-17h.1"
             />
           </g>
           <path className="nature-crack" pathLength="1" d={`M-7.5-8${crack}`} />
@@ -395,214 +523,252 @@ function EarthAtmosphere() {
   );
 }
 
-function RootsTrim() {
+/** Two crests that start and end in a trough, so repeats join. */
+const swell = "M0 6.4c4 0 6-3.2 10-3.2s4 3.2 10 3.2 6-3.2 10-3.2 4 3.2 10 3.2";
+
+function Leaves({ x, y }: { x: number; y: number }) {
   return (
-    <span className="nature-art nature-trim nature-trim-soil">
-      <Drawing viewBox="0 0 40 7">
-        <path
-          className="nature-root"
-          d="M9 4.5q-1 1.5-4 2M9 4.5l1 2.5M9 4.5q3 1 5 2M29 4.5l-2 2.5M29 4.5q3 .5 4 2"
-        />
-        <path className="nature-stem" d="M9 4.5V2M29 4.5Q29 1 32 1t1 2-1.5 0" />
-        <path
-          className="nature-leaf"
-          d="M9 2.5Q6 3 5 .8 8 .2 9 2.5ZM9 2.5Q12 2.8 13 .3 10 0 9 2.5Z"
-        />
-      </Drawing>
-      <Drawing viewBox="0 0 62 7">
-        <path
-          className="nature-root"
-          d="M10 4.5 7 7M10 4.5l3 2M31 4.5q-3 .5-5 2.5M31 4.5v2.5M31 4.5q4 .5 6 2.5M52 4.5l-3 2M52 4.5l2 2.5"
-        />
-        <path className="nature-stem" d="M10 4.5V2.6M31 4.5 30 .8M52 4.5V2" />
-        <path
-          className="nature-leaf"
-          d="M10 2.7Q7 3.5 7 1.7T10 2.7Q8.5 0 10 0T10 2.7Q13 0 13 1.7T10 2.7ZM30 1.5 27 .3l1 1.6 2 .8ZM30.5 2.6l3-1.8-.6 1.9-2.2.9ZM52 2.5Q48.5 3 47.5.7 51 0 52 2.5ZM52 2.5Q55.5 3 56.5.7 53 0 52 2.5Z"
-        />
-      </Drawing>
-    </span>
+    <g transform={`translate(${x} ${y})`}>
+      <path className="nature-stem nature-shoot" d="M0 4V-1" />
+      <path
+        className="nature-leaf nature-contour"
+        d="M0 0Q-4.2.4-5-3.6-.8-4 0 0ZM0 0Q4.2.4 5-3.6.8-4 0 0Z"
+      />
+    </g>
   );
 }
 
-const riverLines = [1.3, 3.5, 5.7]
-  .map(
-    (y, line) =>
-      `M${line * 9} ${y}${Array.from({ length: 11 }, () => "q6-2.2 12 0t12 0").join("")}`,
-  )
-  .join("");
-
-function RiverLedge() {
+function Swell() {
   return (
-    <span className="nature-art nature-trim nature-trim-fade">
-      <Drawing viewBox="0 0 264 7">
-        <path className="nature-river-lines" d={riverLines} />
+    <>
+      <path className="nature-swell" d={`${swell}V9H0Z`} />
+      <path className="nature-crest" d={swell} />
+      <path className="nature-ripple" d="M6 7.6h8M26 7.6h8" />
+    </>
+  );
+}
+
+function FishMotif() {
+  return (
+    <>
+      <Swell />
+      <g transform="translate(16 3.6) rotate(-10)">
         <path
-          className="nature-fish"
-          d="M31 3.6q5-3.3 10 0l3-2v4l-3-2q-5 3.3-10 0ZM60 4.2q3.5-2.4 7 0l2-1.4v2.8l-2-1.4q-3.5 2.4-7 0Z"
+          className="nature-fish nature-contour"
+          d="M2.4 0C4.6-3 9.4-2.8 12 0 9.4 2.8 4.6 3 2.4 0L-1-2.4Q0 0-1 2.4Z"
         />
-      </Drawing>
-    </span>
+        <circle className="nature-ink" cx="9.2" cy="-.5" r=".7" />
+      </g>
+    </>
+  );
+}
+
+function SproutMotif() {
+  return (
+    <>
+      <Leaves x={20} y={4.6} />
+      <Swell />
+    </>
+  );
+}
+
+function SeedlingMotif() {
+  return (
+    <>
+      <path
+        className="nature-soil"
+        d="M8 9Q14 6.6 20 9ZM39 9Q46 6.4 53 9ZM71 9Q76 6.8 81 9Z"
+      />
+      <path
+        className="nature-stem nature-shoot"
+        d="M46 8Q46.4 4 45.6 2.4M76 8Q76 3 79.4 2.6 82 3 80.6 5"
+      />
+      <Leaves x={14} y={4.6} />
+      <path
+        className="nature-leaf nature-contour"
+        d="M45.8 3.2Q42.6 3.4 41.4.6 45 .2 45.8 3.2ZM45.8 3.2Q49 3.2 50 0 46.4 0 45.8 3.2ZM46 6.4Q50 6.8 51.4 3.8 47.6 3.2 46 6.4Z"
+      />
+    </>
   );
 }
 
 function VineFrame() {
   return (
-    <span className="nature-art nature-frame nature-frame-vine">
-      <Drawing viewBox="0 0 36 36">
+    <Frame kind="vine">
+      <path
+        className="nature-stem nature-frame-stem"
+        d="M10 32.4C4.4 30.4 2.6 25 2.8 19S3.4 7.6 9 4 17 2.8 22 3"
+      />
+      <path
+        className="nature-leaf nature-contour"
+        d="M2.6 24Q6.4 24 6.8 19.6 2.6 19.8 2.6 24ZM2.8 14.6Q6.6 14.6 6.8 10.2 3 10.4 2.8 14.6ZM10.6 3.2Q11.6 7 15.8 6.2 15.2 2.2 10.6 3.2ZM20.4 2.6Q21.6 6.4 25.8 5.6 25 1.8 20.4 2.6ZM9.6 32.4Q11 28.8 15 29.8 14 33.6 9.6 32.4Z"
+      />
+      <g transform="translate(32 21.6) rotate(-8)">
         <path
-          className="nature-stem"
-          d="M7 35C-1 35 2 27 1.5 21S2.5 11 1.5 7 5 1 10 1.5 19 .5 24 1.5 30-.5 32 2.5 28 6 28.5 3"
+          className="nature-beetle-legs"
+          d="M-2.8-.8 2.8-.8M-2.6 1.6 2.6 1.6"
         />
+        <circle className="nature-ink" cy="-2.6" r="1.4" />
         <path
-          className="nature-leaf"
-          d="M1.5 27Q6 27 6.5 22.5 2 22.5 1.5 27ZM1.5 17Q6 17 6 12.5 1.8 13 1.5 17ZM5 2.5Q6 7.5 10.5 6.5 10 2 5 2.5ZM16 1Q17.5 5.5 21.5 4.5 20.5.7 16 1ZM7 35q1-4.5 5-4.3Q12 35 7 35Z"
+          className="nature-beetle"
+          d="M0-2.4C3.2-2.4 3.4 3.4 0 3.6-3.4 3.4-3.2-2.4 0-2.4Z"
         />
-        <path
-          className="nature-vein"
-          d="M2 26.5l3-3M2 16.5l3-3M6 3l3 2.6M17 1.5l3 2M8 34.5l3-3"
-        />
-        <g transform="translate(33 31) rotate(-28)">
-          <path
-            className="nature-beetle"
-            d="M0-2.6C3-2.6 3 2.4 0 2.4S-3-2.6 0-2.6Z"
-          />
-          <path
-            className="nature-beetle-marks"
-            d="M0-2.5v4.8M-1.2-.6h.1M1.1-.6h.1M-1 1.2h.1M.9 1.2H1"
-          />
-        </g>
-      </Drawing>
-    </span>
+        <path className="nature-beetle-marks" d="M0-2.2v5.6" />
+      </g>
+    </Frame>
   );
 }
 
-function EarthToast() {
+function GlobeEmblem() {
   return (
-    <span className="nature-art nature-trim nature-trim-toast">
-      <Drawing viewBox="0 0 34 7">
-        <path className="nature-stem" d="M1 5.5Q7 3 12 5M22 5q5-2 11 .5" />
-        <path
-          className="nature-leaf"
-          d="M6 4.2Q3 4 2.5 1.5 6 1.3 6 4.2ZM28 4.2Q31 4 31.5 1.5 28 1.3 28 4.2Z"
-        />
-        <circle className="nature-ocean" cx="17" cy="3.5" r="3.2" />
-        <path
-          className="nature-leaf"
-          d="M15 .9Q17 .2 18 1.2L16.5 2.5 17 3.6 15.5 4.2 14.2 2.7ZM18.5 3l1.5.2Q20 5 18.5 6L17.8 4.5Z"
-        />
-      </Drawing>
-    </span>
+    <Emblem tint="sky">
+      <path className="nature-stem nature-emblem-stem" d="M14 8V4.6" />
+      <path
+        className="nature-leaf nature-contour"
+        d="M14 5.6Q8.8 6.2 7.6 1.4 13.2.8 14 5.6ZM14 5.6Q19.2 6.2 20.4 1.4 14.8.8 14 5.6Z"
+      />
+      <circle className="nature-ocean nature-contour" cx="14" cy="16" r="9.6" />
+      <path
+        className="nature-land"
+        d="M6.6 11.4Q9 7.6 13.4 7.2L15 9 12.6 11 13.2 13 10.6 14.4 9.2 13.2 7.4 14.8 5.6 14ZM16.6 11.4 20.4 9.6Q23 12.4 22.9 16.4L21 20.4 18.4 19.6 18 16.6 15.8 14.8ZM9 17 13 17.4 14 19.6 11.8 24.6Q8.4 23.6 6.6 20.6Z"
+      />
+      <path className="nature-glint" d="M7 13Q8 10.6 10 9.4" />
+    </Emblem>
   );
 }
 
 const crown = [
-  { d: "M68 15Q59 17 57 12 55 7 61 7 62 2 68 4 74 9 68 15Z", at: 3.7 },
-  { d: "M72 15Q71 6 76 4 82 2 84 7 90 9 86 14 81 18 72 15Z", at: 4 },
-  { d: "M61 9Q62 1 69 3 72-1 78 3 83 6 78 11 70 16 61 9Z", at: 4.3 },
+  {
+    d: "M108 18Q99 20 97 15 95 10 101 10 102 5 108 7 114 12 108 18Z",
+    at: 0.55,
+  },
+  {
+    d: "M112 18Q111 9 116 7 122 5 124 10 130 12 126 17 121 21 112 18Z",
+    at: 0.59,
+  },
+  {
+    d: "M101 12Q102 4 109 6 112 2 118 6 123 9 118 14 110 19 101 12Z",
+    at: 0.63,
+  },
 ] as const;
+
+/** The seed stays put while the wing turns, so a key never thins to nothing. */
+function SpinningKey({ size = 1 }: { size?: number }) {
+  return (
+    <g transform={`scale(${size})`}>
+      <g className="nature-spinning-key">
+        <path
+          className="nature-key"
+          transform="translate(-2.6 -9.8)"
+          d={samara}
+        />
+      </g>
+      <circle className="nature-key-seed" r="1.7" />
+    </g>
+  );
+}
 
 function MapleKeyGrows() {
   return (
-    <Scene className="nature-scene-maple">
-      <path
-        className="nature-soil nature-stage"
-        d="M42 32Q55 30 63 30.5T77 30.3Q89 30 103 32Z"
-      />
+    <Scene name="maple">
       <g className="nature-falling-key">
-        <g className="nature-spinning-key">
-          <path
-            className="nature-key"
-            transform="translate(-3 -9)"
-            d={samara}
-          />
-        </g>
+        <SpinningKey size={1.15} />
       </g>
-      <g className="nature-tree">
+      <g className="nature-stage">
         <g className="nature-sprout">
-          <path className="nature-stem" d="M70 31V25" />
+          <path className="nature-stem nature-shoot" d="M110 33V27" />
           <path
             className="nature-leaf"
-            d="M70 26Q64 26 63 21.5 69 21 70 26ZM70 26Q76 26 77 21.5 71 21 70 26Z"
+            d="M110 28.4Q103 28.4 102 23.4 109 22.6 110 28.4ZM110 28.4Q117 28.4 118 23.4 111 22.6 110 28.4Z"
           />
         </g>
-        <path className="nature-trunk" pathLength="1" d="M70 31Q69 22 71 12" />
+        <path
+          className="nature-trunk"
+          pathLength="1"
+          d="M110 34Q109 25 111 15"
+        />
         <path
           className="nature-branch"
           pathLength="1"
-          d="M70 21Q66 17 63 12M70.3 19Q76 16 79 10"
+          d="M110 24Q106 20 103 15M110.3 22Q116 19 119 13"
         />
         {crown.map(({ d, at }) => (
           <path
             key={at}
             className="nature-leaf nature-crown"
             d={d}
-            style={delay(at)}
+            style={cue(at)}
           />
         ))}
         <path
           className="nature-vein nature-crown"
-          d="M65 9l2 2 3-4M77 8l1 3 3-2M71 5v3"
-          style={delay(4.5)}
+          d="M105 12l2 2 3-4M117 11l1 3 3-2M111 8v3"
+          style={cue(0.66)}
         />
       </g>
-      {[0, 1].map((index) => (
-        <g
-          key={index}
-          className="nature-leaving-key"
-          style={delay(5.4 + index * 0.6)}
-        >
-          <g className="nature-spinning-key">
-            <path
-              className="nature-key"
-              transform="translate(-3 -9) scale(.7)"
-              d={samara}
-            />
-          </g>
+      <path
+        className="nature-soil nature-stage"
+        d="M76 34Q94 31.4 104 32T120 31.8Q132 31.8 148 34Z"
+      />
+      {[0.7, 0.77].map((at) => (
+        <g key={at} className="nature-leaving-key" style={cue(at)}>
+          <SpinningKey size={0.8} />
         </g>
       ))}
     </Scene>
   );
 }
 
-const flipperPrints = Array.from({ length: 10 }, (_, index) => ({
-  x: 13 + index * 8,
-  at: 0.45 + index * 0.33,
+/** Prints appear just behind the hatchling, at its pace across the sand. */
+const flipperPrints = steps(12).map((index) => ({
+  x: 14 + index * 8,
+  at: 0.05 + index * 0.037,
 }));
 
 function HatchlingMeetsTide() {
   return (
-    <Scene className="nature-scene-tide">
+    <Scene name="tide">
       <path
         className="nature-sand nature-stage"
-        d="M0 32Q24 28 52 30T104 30.5 180 33V34H0Z"
+        d="M0 32Q24 28.6 60 30.4T130 31 240 33V34H0Z"
       />
       <path
         className="nature-broken-shell nature-stage"
-        d="M7 29q0-5 4-6l1.5 2 1.5-1.5Q17 25 16 29ZM17 29.5l3-1.6 1.5 1.8Z"
+        d="M7 30.4q0-6 4.6-7l1.5 2 1.8-1.6Q18 26 17 30.4ZM19 30.8l3.4-2 1.8 2.2Z"
       />
       {flipperPrints.map(({ x, at }) => (
         <path
           key={x}
           className="nature-print"
-          d={`M${x} 29.5l-2-1.5M${x + 1} 31.5l-2 1.3`}
-          style={delay(at)}
+          d={`M${x} 31l-2.2-1.4M${x + 1} 33l-2.2 1`}
+          style={cue(at)}
         />
       ))}
+      <g className="nature-tide">
+        <path
+          className="nature-water"
+          d="M0 34C9 32 11 25 19 21 26 18 32 21 32 25 29 23 26 24 27 27 40 21 52 26 65 23S90 25 105 22 145 24 240 22V44H0Z"
+        />
+        <path
+          className="nature-foam"
+          d="M0 34C9 32 11 25 19 21 26 18 32 21 32 25 29 23 26 24 27 27M71 25q9-1 15 .5M104 28q9-2 16 0"
+        />
+      </g>
       <g className="nature-turtle">
         <g className="nature-turtle-rock">
           <path
             className="nature-turtle-skin"
-            d="M-7-2-11 .5-6 0ZM8-5Q9-8.5 13-8 16.5-7 15.5-4.5 13-2.5 8-2.5Z"
+            d="M-7-2-11.6.8-6 .6ZM8-5Q9-9 13.4-8.4 17.4-7.4 16.2-4.6 13.4-2.2 8-2.2Z"
           />
           <path
             className="nature-turtle-shell"
-            d="M-9-2C-7-9 3-11 9-3Q3-.5-9-2Z"
+            d="M-9-1.8C-7.4-10.4 4-11.6 9.4-2.8Q3-.2-9-1.8Z"
           />
           <path
             className="nature-turtle-scutes"
-            d="M-4-2-3-6 1-8 5-5.5 4-2M-3-6-6.5-4.5M1-8V-5.5L5-5.5M1-5.5-3-6"
+            d="M-4-2.2-3-6.4 1-8.4 5-5.9 4-2.2M-3-6.4-6.4-4.8M1-8.4V-5.8L5-5.9M1-5.8-3-6.4"
           />
-          <circle className="nature-ink" cx="13" cy="-6.2" r=".7" />
+          <circle className="nature-ink" cx="13.4" cy="-6.4" r=".85" />
           <path
             className="nature-turtle-skin nature-flipper"
             d="M5-3Q9-1 7 3.5 2 2 2-2.5Z"
@@ -611,12 +777,12 @@ function HatchlingMeetsTide() {
       </g>
       <g className="nature-tide">
         <path
-          className="nature-water"
-          d="M0 33C9 31 11 24 19 20 26 17 32 20 32 24 29 22 26 23 27 26 40 20 52 25 65 22S90 24 105 21 145 23 200 21V36H0Z"
+          className="nature-water-front"
+          d="M12 34Q20 27 30 28.6T50 28 72 28.6 96 27.6 122 28.6 240 28V44H12Z"
         />
         <path
           className="nature-foam"
-          d="M0 33C9 31 11 24 19 20 26 17 32 20 32 24 29 22 26 23 27 26M36 25q10-3 18-.5M71 24q9-1 15 .5M44 29q8-2 15 0M12 30l2-2M17 30.5l1.5-1.5"
+          d="M20 29.4Q25 27.8 30 28.6T50 28M60 28.8Q66 29.4 72 28.6T84 27.6"
         />
       </g>
     </Scene>
@@ -626,6 +792,7 @@ function HatchlingMeetsTide() {
 /* Cosmonautics Day: lift-off, orbit and the steppe landing. */
 
 const sparkle = "M4 0Q4 4 8 4 4 4 4 8 4 4 0 4 4 4 4 0Z";
+const star = "M0-4Q.8-.8 4 0 .8.8 0 4-.8.8-4 0-.8-.8 0-4Z";
 
 function Beacon() {
   return (
@@ -654,7 +821,7 @@ function CosmosAtmosphere() {
           d="M0 62Q48 58 58 0M0 88Q82 80 96 0M0 36Q27 33 33 0"
         />
       </Drawing>
-      <span className="nature-planet">
+      <span className="nature-corner nature-planet">
         <Drawing viewBox="0 0 200 200">
           <circle className="nature-planet-body" cx="100" cy="100" r="38" />
           <path
@@ -682,162 +849,171 @@ function CosmosAtmosphere() {
   );
 }
 
-function TrajectoryTrim() {
+/** Four wide bays with a red lamp over every other post. */
+function GantryMotif() {
   return (
-    <span className="nature-art nature-trim nature-trim-orbit">
-      <Drawing viewBox="0 0 74 7">
-        <path
-          className="nature-trajectory"
-          d="M0 6.5C22 6.5 32 1 50 1.5S68 4 74 6.5"
-        />
-        <path
-          className="nature-star-fill"
-          transform="translate(16 0) scale(.42)"
-          d={sparkle}
-        />
-        <path
-          className="nature-star-fill"
-          transform="translate(60 3.5) scale(.36)"
-          d={sparkle}
-        />
-        <g transform="translate(37 .3) scale(.42)">
-          <Beacon />
-        </g>
-      </Drawing>
-      <Drawing viewBox="0 0 40 7">
-        <path
-          className="nature-planet-body nature-solid"
-          d="M8 7Q9 1 17 1T26 7Z"
-        />
-        <path className="nature-planet-bands" d="M11 4q4 1.5 7 .3t6 .5" />
-        <path className="nature-ring" d="M4 6.5Q17 7 31 1.5" />
-        <circle className="nature-metal" cx="35" cy="2" r="1.2" />
-      </Drawing>
-    </span>
+    <>
+      <path className="nature-truss-panel" d="M-.3 3.2H48.3V8.4H-.3Z" />
+      <path
+        className="nature-truss"
+        d="M0 8.2 6 3.4 12 8.2 18 3.4 24 8.2 30 3.4 36 8.2 42 3.4 48 8.2"
+      />
+      <path className="nature-truss nature-chord" d="M0 3.2H48M0 8.3H48" />
+      <path className="nature-lamp-post" d="M18 3V1.4M42 3V1.4" />
+      <path
+        className="nature-lamp"
+        d="M16.2 2.6Q16.2.2 18 .2T19.8 2.6ZM40.2 2.6Q40.2.2 42 .2T43.8 2.6Z"
+      />
+    </>
   );
 }
 
-const trussBays = Array.from(
-  { length: 22 },
-  (_, i) => `M${i * 12} 1v5l6-5 6 5M${i * 12 + 6} 1v5`,
-).join("");
-
-function GantryLedge() {
+function TrajectoryMotif() {
   return (
-    <span className="nature-art nature-trim nature-trim-fade">
-      <Drawing viewBox="0 0 264 7">
-        <path className="nature-truss-web" d={trussBays} />
-        <path className="nature-truss" d="M0 1h264M0 6h264" />
-        <path className="nature-lamp" d="M30 1h.1M102 1h.1M174 1h.1" />
-      </Drawing>
-    </span>
+    <>
+      <path
+        className="nature-planet-solid nature-contour"
+        d="M10 9Q11 1.4 20 1.4T30 9Z"
+      />
+      <path className="nature-planet-stripe" d="M13 5.4q4 1.6 7.4.2t6.8.2" />
+      <path className="nature-ring" d="M5 8.4Q20 8 35 2.8" />
+      <path
+        className="nature-trajectory"
+        d="M40 7.4Q56 2.4 73 3M91 4Q105 5.2 112 8.2"
+      />
+      <g transform="translate(76.4 .1) scale(.8)">
+        <Beacon />
+      </g>
+      <path
+        className="nature-star-fill"
+        transform="translate(126 4.6) scale(.9)"
+        d={star}
+      />
+    </>
   );
 }
 
 function PortholeFrame() {
   return (
-    <span className="nature-art nature-frame nature-frame-porthole">
-      <Drawing viewBox="0 0 36 36">
-        <rect
-          className="nature-truss"
-          x="2.2"
-          y="2.2"
-          width="31.6"
-          height="31.6"
-          rx="6"
-        />
+    <Frame kind="porthole">
+      <path className="nature-hatch" d="M3.6 13v10M32.4 13v10M13 32.4h10" />
+      <path className="nature-porthole-glint" d="M5.2 9.8Q6.4 6.4 9.8 5.2" />
+      <g transform="translate(26.2 4.4) scale(-1 1)">
         <path
-          className="nature-hatch"
-          d="M12 .7h12M12 35.3h12M.7 12v12M35.3 12v12"
+          className="nature-antenna nature-frame-stem"
+          d="M1 .2 8.6-1.6M1 .8 9 1.6"
         />
-        <path className="nature-glint" d="M4.3 13Q4.3 5 12 4.3M4.2 16.5v.1" />
-        <g transform="translate(26 1) scale(.62)">
-          <Beacon />
-        </g>
-      </Drawing>
-    </span>
+        <circle className="nature-metal nature-contour" r="2.2" />
+      </g>
+    </Frame>
   );
 }
 
-function CosmosToast() {
+/** Hull and fins as one shape. */
+const rocketOutline =
+  "M-3 9.6V-2.6Q-3-7.6 0-10.4 3-7.6 3-2.6V9.6ZM-2.6 2-7 10H-2.2ZM2.6 2 7 10H2.2Z";
+
+/** Nose up, 20 units long with its centre on the origin. */
+function Rocket() {
   return (
-    <span className="nature-art nature-trim nature-trim-toast">
-      <Drawing viewBox="0 0 44 7">
-        <path className="nature-trajectory" d="M0 6.5Q12 1.5 23 3.5" />
-        <g transform="translate(24 3.5) rotate(90) scale(.33)">
-          <path className="nature-hull" d="M-3 8V-4Q-3-10 0-13 3-10 3-4V8Z" />
-          <path
-            className="nature-hull-red"
-            d="M-3 1-7 9h4ZM3 1l4 8H3ZM-2.7-7Q-2-11 0-13 2-11 2.7-7Z"
-          />
-        </g>
+    <>
+      <path
+        className="nature-hull-red nature-rocket-edge"
+        d="M-2.6 2-7 10H-2.2ZM2.6 2 7 10H2.2Z"
+      />
+      <path
+        className="nature-hull nature-rocket-edge"
+        d="M-3 9.6V-2.6Q-3-7.6 0-10.4 3-7.6 3-2.6V9.6Z"
+      />
+      <path
+        className="nature-hull-red"
+        d="M-2.7-4.6Q-2-8.2 0-10.2 2-8.2 2.7-4.6Z"
+      />
+      <circle className="nature-window" cy="-1" r="1.5" />
+      <path className="nature-hull-line" d="M-2.8 3.4H2.8" />
+    </>
+  );
+}
+
+function RocketEmblem() {
+  return (
+    <Emblem tint="star">
+      <g transform="translate(15.4 12.3) rotate(42)">
         <path
-          className="nature-star-fill"
-          transform="translate(34 1) scale(.5)"
-          d={sparkle}
+          className="nature-fire"
+          d="M-2.8 9.6Q-3 13 0 16.8 3 13 2.8 9.6Z"
         />
-      </Drawing>
-    </span>
+        <path
+          className="nature-fire-core"
+          d="M-1.4 9.6Q-1.4 12 0 14 1.4 12 1.4 9.6Z"
+        />
+        <path className="nature-rocket-keyline" d={rocketOutline} />
+        <Rocket />
+      </g>
+      <path
+        className="nature-star-fill"
+        d="M6 3.4Q6.6 5.8 9 6.4 6.6 7 6 9.4 5.4 7 3 6.4 5.4 5.8 6 3.4ZM22 19.4Q22.4 21.2 24.2 21.6 22.4 22 22 23.8 21.6 22 19.8 21.6 21.6 21.2 22 19.4Z"
+      />
+    </Emblem>
   );
 }
 
 const exhaust = [
   { x: 60, r: 4.5, drift: 0 },
-  { x: 54, r: 4, drift: -17 },
-  { x: 66, r: 4, drift: 18 },
-  { x: 51, r: 3.2, drift: -30 },
-  { x: 69, r: 3.2, drift: 32 },
+  { x: 54, r: 4, drift: -14 },
+  { x: 66, r: 4, drift: 15 },
+  { x: 51, r: 3.2, drift: -24 },
+  { x: 69, r: 3.2, drift: 27 },
 ] as const;
 
 function Liftoff() {
   return (
-    <Scene className="nature-scene-liftoff">
-      <path className="nature-truss nature-stage" d="M38 32h44M46 32v-2h28v2" />
+    <Scene name="liftoff">
+      <path
+        className="nature-truss nature-stage"
+        d="M38 33.4h44M46 33.4v-1.6h28v1.6"
+      />
+      <path
+        className="nature-contrail"
+        pathLength="1"
+        d="M60 20Q59 12 70 11.6 100 12.6 124 12.6T200 10"
+      />
       <g className="nature-first-star">
         <path
           className="nature-star-fill"
-          transform="translate(113 5)"
-          d={sparkle}
+          transform="translate(208 12) scale(1.3)"
+          d={star}
         />
-        <circle className="nature-orbit-line" cx="117" cy="9" r="7" />
+        <circle className="nature-orbit-line" cx="208" cy="12" r="8.4" />
       </g>
       <g className="nature-rocket">
         <g className="nature-flame">
           <path
             className="nature-fire"
-            d="M56.5 29Q56 34 60 40 64 34 63.5 29Z"
+            d="M-3 9.4Q-3.2 13 0 17.6 3.2 13 3 9.4Z"
           />
           <path
             className="nature-fire-core"
-            d="M58.5 29Q58.5 32 60 35 61.5 32 61.5 29Z"
+            d="M-1.5 9.4Q-1.5 12 0 14.4 1.5 12 1.5 9.4Z"
           />
         </g>
-        <path
-          className="nature-hull"
-          d="M57 29V13Q57 7 60 3.5 63 7 63 13V29Z"
-        />
-        <path
-          className="nature-hull-red"
-          d="M57.3 10.5Q58 6 60 3.5 62 6 62.7 10.5ZM56.8 17 52.5 29h4.3ZM63.2 17l4.3 12h-4.3Z"
-        />
-        <circle className="nature-window" cx="60" cy="14" r="1.3" />
-        <path className="nature-hull-line" d="M57 19h6M60 21v8" />
+        <Rocket />
       </g>
       <path
         className="nature-truss nature-arm nature-arm-left"
-        d="M48 30V13M52 30V13M48 13h4l4 2M48 30l4-4-4-4 4-4-4-5"
+        d="M48 31.8V14M52 31.8V14M48 14h4l3 2M48 31.8l4-4.4-4-4.4 4-4.4-4-4.6"
       />
       <path
         className="nature-truss nature-arm nature-arm-right"
-        d="M72 30V13M68 30V13M72 13h-4l-4 2M72 30l-4-4 4-4-4-4 4-5"
+        d="M72 31.8V14M68 31.8V14M72 14h-4l-3 2M72 31.8l-4-4.4 4-4.4-4-4.4 4-4.6"
       />
       {exhaust.map(({ x, r, drift }) => (
-        <g key={x} transform={`translate(${x} 29.5) scale(${r / 4})`}>
+        <g key={x} transform={`translate(${x} 30.6) scale(${r / 4.4})`}>
           <path
             className="nature-exhaust"
             d="M-5 3C-7.5 2-6.5-1.5-4-1.5-4.5-4.5 0-5.5 1-3 4-4.5 6.5-1.5 5 0 7 1.5 5.5 3.5 3.5 3Z"
             style={
-              { "--nature-drift": `${(drift * 4) / r}px` } as CSSProperties
+              { "--nature-drift": `${(drift * 4.4) / r}px` } as ArtVariables
             }
           />
         </g>
@@ -848,54 +1024,57 @@ function Liftoff() {
 
 function CapsuleReturns() {
   return (
-    <Scene className="nature-scene-landing">
+    <Scene name="landing">
       <path
         className="nature-steppe nature-stage"
-        d="M36 32Q62 30.5 82 31T146 32M48 31l-1-3M50 31l1-4M125 31.5l1-3M128 31.5l2-2.5M131 31.5l-1-3"
+        d="M62 33.4Q100 32.4 120 32.8T184 33.4M76 32.8l-1-3.4M78.4 32.8l1-4.4M164 33l1-3.4M167 33l2-2.8M170 33l-1-3.4"
       />
       <g className="nature-descent">
         <g className="nature-sway">
           <g className="nature-canopy-fold">
             <path
-              className="nature-antenna"
-              d="M72 12 85 22M81 13l5 9M99 13l-5 9M108 12 95 22"
+              className="nature-shroud"
+              d="M-14.4-15-4.4-9.6M-7.4-14.6-2.6-9.8M7.4-14.6 2.6-9.8M14.4-15 4.4-9.6"
             />
             <path
               className="nature-chute"
-              d="M72 12Q73 1 90 1T108 12Q104 10 99 13 95 10 90 12.5 85 10 81 13 76 10 72 12Z"
+              d="M-15-15Q-13.6-23 0-23T15-15Q11-17 7.5-14.5 3.6-16.6 0-14.8-3.6-16.6-7.5-14.5-11-17-15-15Z"
             />
             <path
               className="nature-chute-stripe"
-              d="M81 13Q80 4 90 1 100 4 99 13 95 10 90 12.5 85 10 81 13Z"
+              d="M-7.5-14.5Q-7.4-21 0-23 7.4-21 7.5-14.5 3.6-16.6 0-14.8-3.6-16.6-7.5-14.5Z"
             />
           </g>
           <g className="nature-pilot">
             <g className="nature-wave">
-              <path className="nature-suit-limb" d="M92 21 96.5 16" />
+              <path className="nature-suit-limb" d="M2-10.5 6.6-15.6" />
             </g>
-            <path className="nature-suit" d="M86.5 26Q86 19 90 19T93.5 26Z" />
-            <circle className="nature-hull" cx="90" cy="15.5" r="3.7" />
+            <path
+              className="nature-suit"
+              d="M-3.8-5.5Q-4.2-12.5 0-12.5T3.8-5.5Z"
+            />
+            <circle className="nature-hull" cy="-15.8" r="3.8" />
             <path
               className="nature-window"
-              d="M87.6 15Q90 12.8 92.5 15 92.3 17.7 90 17.7T87.6 15Z"
+              d="M-2.5-16.3Q0-18.6 2.6-16.3 2.4-13.5 0-13.5T-2.5-16.3Z"
             />
           </g>
           <path
             className="nature-capsule"
-            d="M84.5 22.5Q90 20.5 95.5 22.5 97.5 31 90 31.5 82.5 31 84.5 22.5Z"
+            d="M-5.6-9Q0-11 5.6-9 7.8-.4 0 0-7.8-.4-5.6-9Z"
           />
           <path
             className="nature-capsule-mark"
-            d="M84 25.5q6 2 12 0M84.5 29q5.5 1.5 11 0"
+            d="M-6-6q6 2 12 0M-5.6-2.6q5.6 1.5 11.2 0"
           />
           <g className="nature-hatch-lid">
-            <path className="nature-hull" d="M86 22.3q4-3 8 0Z" />
+            <path className="nature-hatch-plate" d="M-4.2-9.3q4.2-3 8.4 0Z" />
           </g>
         </g>
       </g>
       <path
         className="nature-dust"
-        d="M82 31q-5-4-8-1M98 31q5-4 8-1M79 28l-3-2M101 28l3-2"
+        d="M112 33q-6-5-9-1M128 33q6-5 9-1M108 29l-3.4-2.4M132 29l3.4-2.4"
       />
     </Scene>
   );
@@ -904,42 +1083,68 @@ function CapsuleReturns() {
 const easter: SeasonalVisuals = {
   Atmosphere: EasterAtmosphere,
   ornaments: {
-    composer: EggHuntTrim,
-    ledge: WickerLedge,
+    composer: run("composer", 104, EggHuntMotif),
+    "sidebar-rim": run("sidebar", 72, BasketMotif),
+    "chat-rim": run("chat", 72, BasketMotif),
     avatar: WillowFrame,
-    toast: EasterToast,
+    "toast-rim": run("toast", 24, WickerMotif),
+    "toast-emblem": BasketEmblem,
   },
   scenes: [
-    { id: "hare-hides-egg", durationMs: 7600, Art: HareHidesEgg },
-    { id: "chick-hatches", durationMs: 7200, Art: ChickHatches },
+    {
+      id: "hare-hides-egg",
+      durationMs: sceneDurations.hare,
+      Art: HareHidesEgg,
+    },
+    {
+      id: "chick-hatches",
+      durationMs: sceneDurations.chick,
+      Art: ChickHatches,
+    },
   ],
 };
 
 const earthDay: SeasonalVisuals = {
   Atmosphere: EarthAtmosphere,
   ornaments: {
-    composer: RootsTrim,
-    ledge: RiverLedge,
+    composer: run("composer", 92, SeedlingMotif),
+    "sidebar-rim": run("sidebar", 40, FishMotif, SproutMotif),
+    "chat-rim": run("chat", 40, FishMotif, SproutMotif),
     avatar: VineFrame,
-    toast: EarthToast,
+    "toast-rim": run("toast", 40, SproutMotif),
+    "toast-emblem": GlobeEmblem,
   },
   scenes: [
-    { id: "maple-key-grows", durationMs: 8200, Art: MapleKeyGrows },
-    { id: "hatchling-meets-tide", durationMs: 7800, Art: HatchlingMeetsTide },
+    {
+      id: "maple-key-grows",
+      durationMs: sceneDurations.maple,
+      Art: MapleKeyGrows,
+    },
+    {
+      id: "hatchling-meets-tide",
+      durationMs: sceneDurations.tide,
+      Art: HatchlingMeetsTide,
+    },
   ],
 };
 
 const cosmonauticsDay: SeasonalVisuals = {
   Atmosphere: CosmosAtmosphere,
   ornaments: {
-    composer: TrajectoryTrim,
-    ledge: GantryLedge,
+    composer: run("composer", 140, TrajectoryMotif),
+    "sidebar-rim": run("sidebar", 48, GantryMotif),
+    "chat-rim": run("chat", 48, GantryMotif),
     avatar: PortholeFrame,
-    toast: CosmosToast,
+    "toast-rim": run("toast", 48, GantryMotif),
+    "toast-emblem": RocketEmblem,
   },
   scenes: [
-    { id: "liftoff", durationMs: 6600, Art: Liftoff },
-    { id: "capsule-returns", durationMs: 8200, Art: CapsuleReturns },
+    { id: "liftoff", durationMs: sceneDurations.liftoff, Art: Liftoff },
+    {
+      id: "capsule-returns",
+      durationMs: sceneDurations.landing,
+      Art: CapsuleReturns,
+    },
   ],
 };
 

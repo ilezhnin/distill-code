@@ -19,25 +19,76 @@ const completionCues: Readonly<Record<SeasonalEventId, string>> = {
   sakura,
 };
 
+export function getSeasonalCompletionEvent({
+  current,
+  preferences,
+}: SeasonalSnapshot): SeasonalEventId | undefined {
+  return preferences.soundEnabled ? current?.id : undefined;
+}
+
+/** A bundled cue for the host to play beside the OS notification. */
+export interface SeasonalDesktopCue {
+  readonly occasion: SeasonalEventId;
+  readonly wav: Uint8Array;
+  readonly volume: number;
+}
+
+export function reportSeasonalCueFailure(
+  occasion: SeasonalEventId,
+  error: unknown,
+): void {
+  reportRendererError("seasonal_completion_sound_failed", error, { occasion });
+}
+
+/**
+ * The cue a background completion sounds, or null when the channel, the
+ * seasonal settings or the calendar ask for none.
+ *
+ * The renderer only supplies the bytes. Whether Windows lets a notification
+ * make a sound at this moment is known to the host, which plays them.
+ */
+export async function loadSeasonalDesktopCue(
+  sound: NotificationSoundId,
+  seasonal: SeasonalSnapshot,
+): Promise<SeasonalDesktopCue | null> {
+  const occasion = getSeasonalCompletionEvent(seasonal);
+  const { volume } = seasonal.preferences;
+  if (sound === SILENT_NOTIFICATION_SOUND || !occasion || volume === 0) {
+    return null;
+  }
+  try {
+    const response = await fetch(completionCues[occasion]);
+    if (!response.ok) {
+      throw new Error(`The cue did not load: HTTP ${response.status}`);
+    }
+    const wav = new Uint8Array(await response.arrayBuffer());
+    return { occasion, wav, volume };
+  } catch (error) {
+    // The finished chat is still worth its notification without the cue.
+    reportSeasonalCueFailure(occasion, error);
+    return null;
+  }
+}
+
 export async function playSeasonalCompletionSound(
   sound: NotificationSoundId,
-  { current, preferences }: SeasonalSnapshot,
+  seasonal: SeasonalSnapshot,
 ): Promise<void> {
   if (sound === SILENT_NOTIFICATION_SOUND) return;
 
-  if (!preferences.soundEnabled || !current) {
+  const occasion = getSeasonalCompletionEvent(seasonal);
+  if (!occasion) {
     playNotificationSound(sound);
     return;
   }
-  if (preferences.volume === 0) return;
+  const { volume } = seasonal.preferences;
+  if (volume === 0) return;
 
   const reportFailure = (error: unknown) =>
-    reportRendererError("seasonal_completion_sound_failed", error, {
-      occasion: current.id,
-    });
+    reportSeasonalCueFailure(occasion, error);
   try {
-    const audio = new Audio(completionCues[current.id]);
-    audio.volume = preferences.volume;
+    const audio = new Audio(completionCues[occasion]);
+    audio.volume = volume;
     await audio.play();
     audio.addEventListener(
       "error",

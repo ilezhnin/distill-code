@@ -42,6 +42,23 @@ const themes: Readonly<Record<SeasonalEventId, SeasonalVisualTheme>> = {
   ...studio,
 };
 
+/** The plain slot that stands in for a placement a theme does not draw. */
+const plainSlots: Readonly<Partial<Record<SeasonalSlot, SeasonalSlot>>> = {
+  "sidebar-rim": "ledge",
+  "chat-hang": "ledge",
+  "toast-rim": "toast",
+};
+
+function resolveOrnament(
+  visuals: SeasonalVisuals | undefined,
+  requested: SeasonalSlot,
+) {
+  const slot = visuals?.ornaments?.[requested]
+    ? requested
+    : (plainSlots[requested] ?? requested);
+  return { slot, Art: visuals?.ornaments?.[slot] };
+}
+
 function useVisualSelection() {
   const { current, preferences } = useSeasonalThemes();
   const resolve =
@@ -58,6 +75,8 @@ interface Ledges {
   nodes: Set<HTMLSpanElement>;
   observer?: IntersectionObserver;
   forget?: (node: HTMLSpanElement) => void;
+  /** Re-reads CSS visibility, which an intersection observer does not report. */
+  recheck?: () => void;
 }
 
 const VisualContext = createContext<{
@@ -91,47 +110,66 @@ const SceneDirector = memo(function SceneDirector({
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const eligible = new Set<HTMLSpanElement>();
     const registered = ledges.nodes;
-    let timer: number | undefined;
-    let due = 0;
-    let remaining = randomDelay();
-    let playing: HTMLSpanElement | undefined;
+    const inView = new Set<HTMLSpanElement>();
     let intersection: IntersectionObserver | undefined;
+    // One countdown serves every composer. It runs only while at least one of
+    // them can show a scene and otherwise keeps the exact delay left.
+    let remaining = randomDelay();
+    let due = 0;
+    let countdown: number | undefined;
+    let finish: number | undefined;
+    let playing: HTMLSpanElement | undefined;
 
     function randomDelay() {
       return (minMinutes + Math.random() * (maxMinutes - minMinutes)) * 60_000;
     }
 
-    function schedule() {
-      due = performance.now() + remaining;
-      timer = window.setTimeout(startScene, remaining);
+    function isUsable(node: HTMLSpanElement) {
+      return (
+        inView.has(node) && node.checkVisibility({ visibilityProperty: true })
+      );
     }
 
-    function finishScene() {
+    function holdCountdown() {
+      if (countdown === undefined) return;
+      window.clearTimeout(countdown);
+      countdown = undefined;
+      remaining = Math.max(0, due - performance.now());
+    }
+
+    function endScene() {
+      window.clearTimeout(finish);
+      finish = undefined;
       playing = undefined;
       setActive(undefined);
       remaining = randomDelay();
-      schedule();
+    }
+
+    function update() {
+      if (playing) {
+        if (isUsable(playing)) return;
+        endScene();
+      }
+      if (![...inView].some(isUsable)) {
+        holdCountdown();
+      } else if (countdown === undefined) {
+        due = performance.now() + remaining;
+        countdown = window.setTimeout(startScene, remaining);
+      }
+    }
+
+    function finishScene() {
+      endScene();
+      update();
     }
 
     function startScene() {
-      timer = undefined;
-      if (document.hidden || motion.matches) {
-        remaining = randomDelay();
-        sync();
-        return;
-      }
-      const anchor = [...eligible].find(
-        (node) =>
-          registered.has(node) &&
-          node.checkVisibility({ visibilityProperty: true }),
-      );
-      if (!anchor) {
-        remaining = randomDelay();
-        schedule();
-        return;
-      }
+      countdown = undefined;
+      remaining = 0;
+      const anchor = [...inView].find(isUsable);
+      // The scene stays due until a composer can show it.
+      if (!anchor) return;
       const alternatives = scenes.filter(
         (scene) => scene.id !== lastScene.current,
       );
@@ -140,30 +178,20 @@ const SceneDirector = memo(function SceneDirector({
       lastScene.current = scene.id;
       playing = anchor;
       setActive({ scene, anchor });
-      timer = window.setTimeout(finishScene, scene.durationMs);
+      finish = window.setTimeout(finishScene, scene.durationMs);
     }
 
-    function pause() {
-      if (timer !== undefined) {
-        window.clearTimeout(timer);
-        remaining = playing
-          ? randomDelay()
-          : Math.max(0, due - performance.now());
-        timer = undefined;
-      }
+    function disconnect() {
       intersection?.disconnect();
       intersection = undefined;
       ledges.observer = undefined;
-      eligible.clear();
+      inView.clear();
+      update();
     }
 
     function sync() {
       if (document.hidden || motion.matches) {
-        pause();
-        if (playing) {
-          playing = undefined;
-          setActive(undefined);
-        }
+        disconnect();
       } else if (!intersection) {
         const nextObserver = new IntersectionObserver(
           (entries) => {
@@ -175,33 +203,33 @@ const SceneDirector = memo(function SceneDirector({
                 entry.isIntersecting &&
                 entry.intersectionRatio >= 0.95
               ) {
-                eligible.add(anchor);
+                inView.add(anchor);
               } else {
-                eligible.delete(anchor);
-                if (playing === anchor) setActive(undefined);
+                inView.delete(anchor);
               }
             }
+            update();
           },
           { threshold: 0.95 },
         );
         intersection = nextObserver;
         ledges.observer = intersection;
         for (const anchor of registered) intersection.observe(anchor);
-        schedule();
       }
     }
 
     ledges.forget = (node) => {
-      eligible.delete(node);
-      if (playing === node) setActive(undefined);
+      inView.delete(node);
+      update();
     };
-    setActive(undefined);
+    ledges.recheck = update;
     sync();
     document.addEventListener("visibilitychange", sync);
     motion.addEventListener("change", sync);
     return () => {
-      pause();
+      disconnect();
       ledges.forget = undefined;
+      ledges.recheck = undefined;
       document.removeEventListener("visibilitychange", sync);
       motion.removeEventListener("change", sync);
     };
@@ -311,11 +339,12 @@ export const SeasonalAtmosphere = memo(function SeasonalAtmosphere({
 });
 
 export const SeasonalOrnament = memo(function SeasonalOrnament({
-  slot,
+  slot: requested,
 }: {
-  slot: Exclude<SeasonalSlot, "toast">;
+  slot: Exclude<SeasonalSlot, "toast" | "toast-rim" | "toast-emblem">;
 }) {
   const context = useContext(VisualContext);
+  const { slot, Art: slotArt } = resolveOrnament(context?.visuals, requested);
   const ledges = slot === "composer" ? context?.ledges : undefined;
   const register = useCallback(
     (node: HTMLSpanElement | null) => {
@@ -331,7 +360,7 @@ export const SeasonalOrnament = memo(function SeasonalOrnament({
     [ledges],
   );
   const Art = (slot === "avatar" ? context?.avatar : context?.surface)
-    ? context?.visuals.ornaments?.[slot]
+    ? slotArt
     : undefined;
   if (!context || (!Art && !ledges)) return null;
   const ornament = (
@@ -346,7 +375,13 @@ export const SeasonalOrnament = memo(function SeasonalOrnament({
           <Art intensity={context.intensity} />
         </span>
       )}
-      {ledges && <span className="seasonal-scene-anchor" ref={register} />}
+      {ledges && (
+        <span
+          className="seasonal-scene-anchor"
+          ref={register}
+          onTransitionEnd={() => ledges.recheck?.()}
+        />
+      )}
     </span>
   );
   return slot === "composer" ? (
@@ -359,18 +394,20 @@ export const SeasonalOrnament = memo(function SeasonalOrnament({
 /** Sonner renders the action outside AppShellLayout's React tree. */
 export function SeasonalToastOrnament() {
   const { visuals, preferences } = useVisualSelection();
-  const Art = preferences.surfaceDecoration
-    ? visuals?.ornaments?.toast
-    : undefined;
-  const paused = useDecorationPaused(Boolean(Art));
-  return Art ? (
-    <span
-      aria-hidden="true"
-      className="seasonal-ornament"
-      data-seasonal-slot="toast"
-      style={decorationStyle(preferences.intensity, paused)}
-    >
-      <Art intensity={preferences.intensity} />
-    </span>
-  ) : null;
+  const decorated = preferences.surfaceDecoration ? visuals : undefined;
+  const paused = useDecorationPaused(Boolean(decorated));
+  return (["toast-rim", "toast-emblem"] as const).map((requested) => {
+    const { slot, Art } = resolveOrnament(decorated, requested);
+    return Art ? (
+      <span
+        key={requested}
+        aria-hidden="true"
+        className="seasonal-ornament"
+        data-seasonal-slot={slot}
+        style={decorationStyle(preferences.intensity, paused)}
+      >
+        <Art intensity={preferences.intensity} />
+      </span>
+    ) : null;
+  });
 }

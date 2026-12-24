@@ -2,7 +2,10 @@ import { ChevronDown } from "lucide-react";
 import { useId, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { getNotificationPrefs } from "@/features/settings/lib/notificationPrefs";
-import { SILENT_NOTIFICATION_SOUND } from "@/shared/notifications/notificationSounds";
+import {
+  NOTIFICATION_SOUNDS,
+  SILENT_NOTIFICATION_SOUND,
+} from "@/shared/notifications/notificationSounds";
 import {
   SEASONAL_EVENT_IDS,
   type SeasonalEvent,
@@ -40,12 +43,17 @@ const EFFECTS = [
   "rareScenes",
 ] as const;
 
-function notificationsAreSilent() {
+function getInAppCompletionSound() {
   const { enabled, inApp, inAppSound } = getNotificationPrefs();
-  return !enabled || !inApp || inAppSound === SILENT_NOTIFICATION_SOUND;
+  return enabled && inApp ? inAppSound : SILENT_NOTIFICATION_SOUND;
 }
 
-function subscribeToNotificationSilence(refresh: () => void) {
+function canDesktopCompletionSound() {
+  const { enabled, desktop, desktopSound } = getNotificationPrefs();
+  return enabled && desktop && desktopSound !== SILENT_NOTIFICATION_SOUND;
+}
+
+function subscribeToNotificationSettings(refresh: () => void) {
   window.addEventListener("storage", refresh);
   window.addEventListener("focus", refresh);
   return () => {
@@ -108,11 +116,18 @@ export function SeasonalThemeSettings() {
   const { preferences, current, upcoming } = useSeasonalThemes();
   const { mode, manualEvent, optedOut, frequencyMinutes, soundEnabled } =
     preferences;
-  const notificationSilence = useSyncExternalStore(
-    subscribeToNotificationSilence,
-    notificationsAreSilent,
-    () => true,
+  const inAppSound = useSyncExternalStore(
+    subscribeToNotificationSettings,
+    getInAppCompletionSound,
+    () => SILENT_NOTIFICATION_SOUND,
   );
+  const inAppAudible = inAppSound !== SILENT_NOTIFICATION_SOUND;
+  const desktopAudible = useSyncExternalStore(
+    subscribeToNotificationSettings,
+    canDesktopCompletionSound,
+    () => false,
+  );
+  const notificationsSilent = !inAppAudible && !desktopAudible;
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
   const minutes = new Intl.NumberFormat(locale, {
@@ -126,6 +141,26 @@ export function SeasonalThemeSettings() {
     return event.stage === "celebration"
       ? name
       : t("eventStage", { event: name, stage: t(`stages.${event.stage}`) });
+  }
+
+  function soundDescription() {
+    if (notificationsSilent) return t("silentNotifications");
+    if (soundEnabled && current) {
+      if (preferences.volume === 0) return t("zeroSoundVolume");
+      const event = t(`events.${current.id}`);
+      if (!desktopAudible) return t("activeSoundInApp", { event });
+      if (!inAppAudible) return t("activeSoundDesktop", { event });
+      return t("activeSound", { event });
+    }
+    // Windows toasts cannot play the bundled sounds, only the seasonal cue.
+    if (!inAppAudible) return t("ordinarySoundDesktop");
+    const ordinarySound = NOTIFICATION_SOUNDS.find(
+      ({ id }) => id === inAppSound,
+    );
+    if (!ordinarySound) throw new Error("Unknown in-app notification sound");
+    return t("ordinarySound", {
+      sound: i18n.t(`settings:${ordinarySound.labelKey}`),
+    });
   }
 
   return (
@@ -216,6 +251,34 @@ export function SeasonalThemeSettings() {
               />
             )}
           </div>
+          <SettingsRow
+            label={t("sound")}
+            description={soundDescription()}
+            action={({ labelId, descriptionId }) => (
+              <Switch
+                aria-labelledby={labelId}
+                aria-describedby={descriptionId}
+                checked={soundEnabled}
+                disabled={notificationsSilent}
+                onCheckedChange={(checked) =>
+                  updateSeasonalPreferences({ soundEnabled: checked })
+                }
+              />
+            )}
+          />
+          {soundEnabled && (
+            <RangeSetting
+              label={t("volume")}
+              min={0}
+              max={100}
+              disabled={notificationsSilent}
+              value={Math.round(preferences.volume * 100)}
+              formattedValue={percent.format(preferences.volume)}
+              onChange={(value) =>
+                updateSeasonalPreferences({ volume: value / 100 })
+              }
+            />
+          )}
           <SettingsRow
             label={t("exclusions")}
             action={({ labelId }) => (
@@ -331,37 +394,6 @@ export function SeasonalThemeSettings() {
                     }
                   />
                 </fieldset>
-              )}
-              <SettingsRow
-                label={t("sound")}
-                description={
-                  notificationSilence ? t("silentNotifications") : undefined
-                }
-                density="compact"
-                action={({ labelId, descriptionId }) => (
-                  <Switch
-                    aria-labelledby={labelId}
-                    aria-describedby={descriptionId}
-                    checked={soundEnabled}
-                    disabled={notificationSilence}
-                    onCheckedChange={(checked) =>
-                      updateSeasonalPreferences({ soundEnabled: checked })
-                    }
-                  />
-                )}
-              />
-              {soundEnabled && (
-                <RangeSetting
-                  label={t("volume")}
-                  min={0}
-                  max={100}
-                  disabled={notificationSilence}
-                  value={Math.round(preferences.volume * 100)}
-                  formattedValue={percent.format(preferences.volume)}
-                  onChange={(value) =>
-                    updateSeasonalPreferences({ volume: value / 100 })
-                  }
-                />
               )}
             </CollapsibleContent>
           </Collapsible>

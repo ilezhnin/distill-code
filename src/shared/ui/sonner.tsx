@@ -1,4 +1,5 @@
-import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { useEffect, useState } from "react";
+import { Toaster as Sonner, type ToasterProps, useSonner } from "sonner";
 import { useTheme } from "@/shared/theme/ThemeProvider";
 import { cn } from "@/shared/lib/cn";
 import { Button, type ButtonProps, buttonVariants } from "@/shared/ui/button";
@@ -18,27 +19,97 @@ type ToastActionButtonProps = Omit<ButtonProps, "size" | "variant"> & {
   emphasis?: "primary" | "secondary";
 };
 
+const MAX_VISIBLE_TOASTS = 3;
+const TOAST_GAP = 12;
+/** Keeps the last chat line above a composer readable. */
+const COMPOSER_CLEARANCE = 56;
+
+/** The number of newest toasts that fit above every composer, at least one. */
+function useVisibleToasts() {
+  const [visibleToasts, setVisibleToasts] = useState(MAX_VISIBLE_TOASTS);
+  const hasToasts = useSonner().toasts.length > 0;
+
+  useEffect(() => {
+    if (!hasToasts) return;
+
+    const findToasts = () =>
+      document.querySelectorAll<HTMLElement>("[data-sonner-toast]");
+    // The parent also holds the composer's seasonal ledge and message queue.
+    const findComposers = () =>
+      [...document.querySelectorAll(".chat-composer-shell")].flatMap(
+        (shell) => shell.parentElement ?? [],
+      );
+
+    const measure = () => {
+      const [newest, ...older] = findToasts();
+      const stack = newest?.parentElement;
+      if (!stack) return;
+      const composerTops = findComposers()
+        .map((composer) => composer.getBoundingClientRect())
+        .filter(({ height }) => height > 0)
+        .map(({ top }) => top);
+      const limit =
+        Math.min(window.innerHeight, ...composerTops) - COMPOSER_CLEARANCE;
+      let bottom = stack.getBoundingClientRect().top + newest.offsetHeight;
+      let count = 1;
+      for (const toast of older) {
+        bottom += TOAST_GAP + toast.offsetHeight;
+        if (bottom > limit) break;
+        count += 1;
+      }
+      setVisibleToasts(
+        count > older.length
+          ? MAX_VISIBLE_TOASTS
+          : Math.min(count, MAX_VISIBLE_TOASTS),
+      );
+    };
+
+    // Each observed element reports once at the start, so a changed page is
+    // also measured again.
+    const sizes = new ResizeObserver(measure);
+    const observe = () => {
+      sizes.disconnect();
+      for (const element of [
+        document.documentElement,
+        ...findToasts(),
+        ...findComposers(),
+      ]) {
+        sizes.observe(element);
+      }
+    };
+    const page = new MutationObserver(observe);
+    page.observe(document.body, { childList: true, subtree: true });
+    observe();
+    return () => {
+      page.disconnect();
+      sizes.disconnect();
+    };
+  }, [hasToasts]);
+
+  return visibleToasts;
+}
+
 const Toaster = ({ ...props }: ToasterProps) => {
   const { isDark } = useTheme();
+  const visibleToasts = useVisibleToasts();
 
   return (
     <Sonner
       theme={isDark ? "dark" : "light"}
       className="toaster group"
-      position="bottom-right"
+      position="top-right"
       expand
-      visibleToasts={3}
-      gap={8}
-      swipeDirections={["right", "bottom"]}
-      offset={{ bottom: "var(--toast-bottom-offset)", right: 12 }}
-      mobileOffset={{
-        bottom: "var(--toast-mobile-bottom-offset)",
-        left: 16,
-        right: 16,
-      }}
+      visibleToasts={visibleToasts}
+      gap={TOAST_GAP}
+      swipeDirections={["right", "top"]}
+      offset={{ top: "var(--toast-top-offset)", right: 12 }}
+      mobileOffset={{ top: "var(--toast-top-offset)", left: 16, right: 16 }}
       style={
         {
-          "--normal-bg": "var(--surface-composer-glass)",
+          // White glass leaves dark text unreadable over ink user bubbles.
+          "--normal-bg": isDark
+            ? "var(--surface-composer-glass)"
+            : "color-mix(in srgb, var(--popover) 96%, transparent)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius-md)",

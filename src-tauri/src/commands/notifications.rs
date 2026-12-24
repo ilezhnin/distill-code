@@ -8,6 +8,14 @@
 //! renderer's `onAction` cannot subscribe to clicks either. Owning the toast
 //! here gives the click a handler: it opens the chat the toast is about the
 //! way a `flock://session/<id>` link does, then brings the window forward.
+//!
+//! A seasonal cue is played here too, beside a silent toast. A toast's own
+//! `<audio>` cannot carry it: Windows accepts custom audio only as a package
+//! resource (`ms-appx:`, `ms-resource:`), an NSIS or MSI install has no package
+//! identity, and file paths are unsupported. Playing it ourselves makes us
+//! responsible for the quiet a toast's sound would have kept, so the cue
+//! sounds only when Windows would let this app's notification sound; see
+//! [`cue::SoundPolicy`].
 
 use tauri::{AppHandle, Runtime};
 
@@ -16,14 +24,42 @@ use crate::deep_links;
 /// The title every completion toast carries.
 const TOAST_TITLE: &str = "Levocat Flock";
 
+/// Raises the toast, then plays the cue if there is one.
+///
+/// An `Err` means the toast itself failed. The returned string is the reason a
+/// cue that Windows permitted did not play; the toast is up in that case.
 #[tauri::command]
 pub async fn show_completion_notification(
     app: AppHandle,
     session_id: String,
     body: String,
     sound: Option<String>,
-) -> Result<(), String> {
-    show_toast(app, ToastClick::for_session(&session_id), body, sound)
+    cue: Option<CompletionCue>,
+) -> Result<Option<String>, String> {
+    let click = ToastClick::for_session(&session_id);
+    let Some(cue) = cue else {
+        show_toast(app, click, body, sound)?;
+        return Ok(None);
+    };
+    // The cue replaces the toast's sound, so one completion makes one sound.
+    show_toast(app.clone(), click, body, None)?;
+    // Playback blocks until the cue ends.
+    let played = tauri::async_runtime::spawn_blocking(move || play_cue(&app, cue))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
+    Ok(played.err().inspect(|error| {
+        log::warn!("The seasonal completion cue did not play: {error}");
+    }))
+}
+
+/// A bundled seasonal cue and the volume the operator set for it.
+#[derive(serde::Deserialize)]
+pub struct CompletionCue {
+    /// The bytes of a PCM WAV file.
+    wav: Vec<u8>,
+    /// Linear gain between 0 and 1, as an HTML media element applies it.
+    volume: f32,
 }
 
 /// What a click on a completion toast does.
@@ -66,11 +102,7 @@ fn show_toast(
     use std::str::FromStr;
     use tauri_winrt_notification::{Duration, Sound, Toast};
 
-    let exe = tauri::utils::platform::current_exe().map_err(|error| error.to_string())?;
-    let exe_dir = exe
-        .parent()
-        .ok_or_else(|| "the executable has no parent directory".to_owned())?;
-    let app_id = toast_app_id(&app.config().identifier, exe_dir);
+    let app_id = current_toast_app_id(&app)?;
     // Windows toasts play only the system notification sounds; a bundled
     // sound file is not one of them, so that choice leaves the toast silent,
     // as it did through the plugin.
@@ -86,6 +118,30 @@ fn show_toast(
         })
         .show()
         .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn play_cue(app: &AppHandle, cue: CompletionCue) -> Result<(), String> {
+    let app_id = current_toast_app_id(app)?;
+    cue::play_if_allowed(
+        cue,
+        || cue::SoundPolicy::read(&app_id),
+        cue::play_as_system_sound,
+    )
+}
+
+#[cfg(not(windows))]
+fn play_cue(_app: &AppHandle, _cue: CompletionCue) -> Result<(), String> {
+    Err("seasonal cues beside an OS notification are supported on Windows only".to_owned())
+}
+
+#[cfg(windows)]
+fn current_toast_app_id(app: &AppHandle) -> Result<String, String> {
+    let exe = tauri::utils::platform::current_exe().map_err(|error| error.to_string())?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "the executable has no parent directory".to_owned())?;
+    Ok(toast_app_id(&app.config().identifier, exe_dir))
 }
 
 /// The AppUserModelID the toast is raised under.
@@ -127,6 +183,253 @@ fn show_toast(
         builder = builder.sound(sound);
     }
     builder.show().map_err(|error| error.to_string())
+}
+
+/// Playing a completion cue under the rules a toast's own sound follows.
+#[cfg(windows)]
+mod cue {
+    use windows::core::HSTRING;
+    use windows::UI::Notifications::{
+        NotificationSetting, ToastNotificationManager, ToastNotificationMode,
+    };
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows_sys::Win32::Media::Audio::{
+        PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC, SND_SYSTEM,
+    };
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUERY_USER_NOTIFICATION_STATE, QUNS_ACCEPTS_NOTIFICATIONS,
+    };
+
+    use super::CompletionCue;
+
+    /// Where Windows Settings keeps its per-user notification switches.
+    const SETTINGS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+
+    /// What Windows says about this app's notifications at one moment.
+    #[derive(Debug, Clone, Copy)]
+    pub(super) struct SoundPolicy {
+        /// Whether the user or an administrator turned the app's toasts off.
+        pub setting: NotificationSetting,
+        /// Do Not Disturb, set by hand or by one of its automatic rules.
+        pub mode: ToastNotificationMode,
+        /// Full-screen apps, presentations, a locked or absent session.
+        pub presence: QUERY_USER_NOTIFICATION_STATE,
+        /// "Allow notifications to play sounds", for every app.
+        pub sounds_on: bool,
+        /// "Play a sound when a notification arrives", for this app.
+        pub app_sound_on: bool,
+    }
+
+    impl SoundPolicy {
+        /// Reads the policy after the toast is up: Windows knows no setting
+        /// for an app that has never raised one. A question it cannot answer
+        /// is an error, not permission to play.
+        pub fn read(app_id: &str) -> Result<Self, String> {
+            let describe = |error: windows::core::Error| error.to_string();
+            let setting =
+                ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
+                    .and_then(|notifier| notifier.Setting())
+                    .map_err(describe)?;
+            let mode = ToastNotificationManager::GetDefault()
+                .and_then(|manager| manager.NotificationMode())
+                .map_err(describe)?;
+            let mut presence = 0;
+            // SAFETY: `presence` is a valid out pointer for the call.
+            let status = unsafe { SHQueryUserNotificationState(&mut presence) };
+            if status < 0 {
+                return Err(format!(
+                    "Windows did not report the notification state: {status:#010x}"
+                ));
+            }
+            Ok(Self {
+                setting,
+                mode,
+                presence,
+                sounds_on: sounds_on()?,
+                app_sound_on: app_sound_on(app_id)?,
+            })
+        }
+
+        pub fn allows_sound(&self) -> bool {
+            self.setting == NotificationSetting::Enabled
+                && self.mode == ToastNotificationMode::Unrestricted
+                && self.presence == QUNS_ACCEPTS_NOTIFICATIONS
+                && self.sounds_on
+                && self.app_sound_on
+        }
+    }
+
+    /// Windows has no API for its two sound switches, only for the ones that
+    /// hide toasts. These are the values its Settings app writes; a value that
+    /// is absent leaves the sound on.
+    fn sounds_on() -> Result<bool, String> {
+        let mut value = 0u32;
+        let found = read_setting(
+            SETTINGS_KEY,
+            "NOC_GLOBAL_SETTING_ALLOW_NOTIFICATION_SOUND",
+            RRF_RT_REG_DWORD,
+            (&raw mut value).cast(),
+            size_of::<u32>(),
+        )?;
+        Ok(!found || value != 0)
+    }
+
+    /// See [`sounds_on`]. Turning an app's sound off empties its `SoundFile`.
+    pub(super) fn app_sound_on(app_id: &str) -> Result<bool, String> {
+        let mut value = [0u16; 1024];
+        let found = read_setting(
+            &format!(r"{SETTINGS_KEY}\{app_id}"),
+            "SoundFile",
+            RRF_RT_REG_SZ,
+            value.as_mut_ptr().cast(),
+            size_of_val(&value),
+        )?;
+        Ok(!found || value[0] != 0)
+    }
+
+    /// Reads one value into `data`; false when the user never set it.
+    fn read_setting(
+        key: &str,
+        name: &str,
+        kind: u32,
+        data: *mut core::ffi::c_void,
+        size: usize,
+    ) -> Result<bool, String> {
+        let (key, wide_name) = (HSTRING::from(key), HSTRING::from(name));
+        let mut size = size as u32;
+        // SAFETY: both strings are NUL-terminated and outlive the call, and
+        // `data` points at `size` writable bytes owned by the caller.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                wide_name.as_ptr(),
+                kind,
+                std::ptr::null_mut(),
+                data,
+                &mut size,
+            )
+        };
+        match status {
+            ERROR_SUCCESS => Ok(true),
+            ERROR_FILE_NOT_FOUND => Ok(false),
+            status => Err(format!("cannot read the {name} setting: error {status}")),
+        }
+    }
+
+    /// Plays the cue once when the policy allows it. Quiet is not a failure.
+    pub(super) fn play_if_allowed(
+        cue: CompletionCue,
+        read_policy: impl FnOnce() -> Result<SoundPolicy, String>,
+        play: impl FnOnce(&[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let CompletionCue { wav, volume } = cue;
+        if volume == 0.0 {
+            return Ok(());
+        }
+        let policy = read_policy()?;
+        if !policy.allows_sound() {
+            log::info!("Windows keeps notifications quiet; no completion cue: {policy:?}");
+            return Ok(());
+        }
+        play(&prepare(&wav, volume)?)
+    }
+
+    /// Plays a WAV held in memory to its end, in the system sounds session, so
+    /// the operator's volume slider for system sounds governs it like the
+    /// sound of any other notification.
+    pub(super) fn play_as_system_sound(wav: &[u8]) -> Result<(), String> {
+        // SAFETY: with SND_MEMORY the pointer names a WAV image, built by
+        // `prepare`, and SND_SYNC keeps it borrowed until playback ends.
+        let played = unsafe {
+            PlaySoundW(
+                wav.as_ptr().cast(),
+                std::ptr::null_mut(),
+                SND_MEMORY | SND_SYNC | SND_NODEFAULT | SND_SYSTEM,
+            )
+        };
+        if played == 0 {
+            return Err("Windows could not play the sound".to_owned());
+        }
+        Ok(())
+    }
+
+    /// The WAV to play: the cue at `volume`, after a tenth of a second of
+    /// silence.
+    ///
+    /// Neither a toast nor `PlaySoundW` takes a volume, so the samples carry
+    /// it. The silence is there because Windows sometimes drops about 30 ms
+    /// right after a stream starts, which would otherwise cut the cue's attack.
+    pub(super) fn prepare(wav: &[u8], volume: f32) -> Result<Vec<u8>, String> {
+        if !(volume > 0.0 && volume <= 1.0) {
+            return Err(format!("the cue volume {volume} is outside 0 to 1"));
+        }
+        let (format, samples) = pcm_samples(wav)?;
+        let bytes_per_second = u32::from_le_bytes([format[8], format[9], format[10], format[11]]);
+        let frame = usize::from(u16::from_le_bytes([format[12], format[13]])).max(1);
+        let lead_in = (bytes_per_second as usize / 10).next_multiple_of(frame);
+        let data_size = lead_in + samples.len();
+
+        let mut out = Vec::with_capacity(44 + data_size);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_size as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(format);
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data_size as u32).to_le_bytes());
+        out.resize(44 + lead_in, 0);
+        match u16::from_le_bytes([format[14], format[15]]) {
+            16 => {
+                for sample in samples.chunks_exact(2) {
+                    let value = f32::from(i16::from_le_bytes([sample[0], sample[1]]));
+                    out.extend_from_slice(&((value * volume).round() as i16).to_le_bytes());
+                }
+            }
+            24 => {
+                for sample in samples.chunks_exact(3) {
+                    // The sample fills the top three bytes, which carries its sign.
+                    let value = i32::from_le_bytes([0, sample[0], sample[1], sample[2]]) >> 8;
+                    let scaled = (f64::from(value) * f64::from(volume)).round() as i32;
+                    out.extend_from_slice(&scaled.to_le_bytes()[..3]);
+                }
+            }
+            bits => return Err(format!("the cue has unsupported {bits}-bit samples")),
+        }
+        Ok(out)
+    }
+
+    /// The 16 format bytes and the sample bytes of a PCM WAV.
+    fn pcm_samples(wav: &[u8]) -> Result<(&[u8], &[u8]), String> {
+        const PCM: [u8; 2] = 1u16.to_le_bytes();
+
+        if wav.len() < 12 || &wav[..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+            return Err("the cue is not a WAV file".to_owned());
+        }
+        let mut format = None;
+        let mut chunks = &wav[12..];
+        while chunks.len() >= 8 {
+            let (header, rest) = chunks.split_at(8);
+            let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+            if size > rest.len() {
+                return Err("the cue is cut short".to_owned());
+            }
+            match &header[..4] {
+                b"fmt " if size >= 16 && rest[..2] == PCM => format = Some(&rest[..16]),
+                b"data" => {
+                    let format = format.ok_or("the cue is not PCM audio")?;
+                    return Ok((format, &rest[..size]));
+                }
+                _ => {}
+            }
+            // Chunks are padded to an even length.
+            chunks = &rest[(size + size % 2).min(rest.len())..];
+        }
+        Err("the cue has no samples".to_owned())
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +493,274 @@ mod tests {
                 Toast::POWERSHELL_APP_ID,
                 "{exe_dir}"
             );
+        }
+    }
+
+    #[cfg(windows)]
+    mod cue {
+        use windows::UI::Notifications::{NotificationSetting, ToastNotificationMode};
+        use windows_sys::Win32::UI::Shell::{
+            QUNS_ACCEPTS_NOTIFICATIONS, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+            QUNS_QUIET_TIME, QUNS_RUNNING_D3D_FULL_SCREEN,
+        };
+
+        use super::super::cue::{play_if_allowed, prepare, SoundPolicy};
+        use super::super::CompletionCue;
+
+        /// The bundled cues and the prepared ones carry a plain WAV header.
+        const HEADER: usize = 44;
+        const WINTER: &[u8] = include_bytes!("../../../src/shared/seasonal/audio/winter.wav");
+        const ALLOWED: SoundPolicy = SoundPolicy {
+            setting: NotificationSetting::Enabled,
+            mode: ToastNotificationMode::Unrestricted,
+            presence: QUNS_ACCEPTS_NOTIFICATIONS,
+            sounds_on: true,
+            app_sound_on: true,
+        };
+
+        fn winter(volume: f32) -> CompletionCue {
+            CompletionCue {
+                wav: WINTER.to_vec(),
+                volume,
+            }
+        }
+
+        /// The samples of a prepared WAV after its tenth of a second of silence.
+        fn after_lead_in(prepared: &[u8], bytes_per_second: usize) -> &[u8] {
+            let samples = &prepared[HEADER..];
+            let size = u32::from_le_bytes(prepared[40..44].try_into().unwrap());
+            assert_eq!(size as usize, samples.len());
+            let riff_size = u32::from_le_bytes(prepared[4..8].try_into().unwrap());
+            assert_eq!(riff_size as usize, prepared.len() - 8);
+            let (silence, cue) = samples.split_at(bytes_per_second / 10);
+            assert!(silence.iter().all(|byte| *byte == 0));
+            cue
+        }
+
+        fn samples_24(samples: &[u8]) -> Vec<i32> {
+            samples
+                .chunks_exact(3)
+                .map(|sample| i32::from_le_bytes([0, sample[0], sample[1], sample[2]]) >> 8)
+                .collect()
+        }
+
+        #[test]
+        fn bundled_cues_keep_their_format_and_scale_after_100_ms_of_silence() {
+            macro_rules! bundled {
+                ($($file:literal),+ $(,)?) => {
+                    [$(($file, &include_bytes!(concat!(
+                        "../../../src/shared/seasonal/audio/", $file
+                    ))[..])),+]
+                };
+            }
+
+            let core = bundled!("halloween.wav", "sakura.wav", "winter.wav");
+            let events = bundled!(
+                "events/april-fools.wav",
+                "events/cosmonautics-day.wav",
+                "events/earth-day.wav",
+                "events/easter.wav",
+                "events/flock-anniversary.wav",
+                "events/flock-lantern-festival.wav",
+                "events/friday-the-13th.wav",
+                "events/harvest.wav",
+                "events/lunar-new-year.wav",
+                "events/perseids.wav",
+                "events/programmers-day.wav",
+                "events/saint-patrick.wav",
+                "events/spring-festival.wav",
+                "events/summer-solstice.wav",
+                "events/talk-like-a-pirate-day.wav",
+                "events/tanabata.wav",
+                "events/valentines.wav",
+            );
+
+            for (cues, rate, sample_bytes) in [(core.as_slice(), 48_000, 3), (&events, 24_000, 2)] {
+                let frame_bytes = 2 * sample_bytes;
+                for &(file, wav) in cues {
+                    assert_eq!(&wav[20..24], &[1, 0, 2, 0], "{file}: stereo PCM");
+                    assert_eq!(&wav[24..28], &(rate as u32).to_le_bytes(), "{file}");
+                    assert_eq!(&wav[32..34], &(frame_bytes as u16).to_le_bytes(), "{file}");
+                    assert_eq!(
+                        &wav[34..36],
+                        &((8 * sample_bytes) as u16).to_le_bytes(),
+                        "{file}"
+                    );
+                    let source = &wav[HEADER..];
+                    assert_eq!(source.len() % frame_bytes, 0, "{file}: whole frames");
+                    assert!(source.iter().any(|byte| *byte != 0), "{file}: audible data");
+
+                    for volume in [0.5, 1.0] {
+                        let prepared = prepare(wav, volume)
+                            .unwrap_or_else(|error| panic!("{file} at {volume}: {error}"));
+                        assert_eq!(&prepared[12..36], &wav[12..36], "{file}: format");
+                        let output = after_lead_in(&prepared, rate * frame_bytes);
+                        assert_eq!(output.len(), source.len(), "{file}: cue length");
+                        if volume == 1.0 {
+                            assert_eq!(output, source, "{file}: unity gain");
+                            continue;
+                        }
+
+                        let signed = |sample: &[u8]| {
+                            let sign = if sample[sample_bytes - 1] & 0x80 == 0 {
+                                0
+                            } else {
+                                0xff
+                            };
+                            let mut bytes = [sign; 4];
+                            bytes[..sample_bytes].copy_from_slice(sample);
+                            i32::from_le_bytes(bytes)
+                        };
+                        for (index, (input, output)) in source
+                            .chunks_exact(sample_bytes)
+                            .zip(output.chunks_exact(sample_bytes))
+                            .enumerate()
+                        {
+                            let input = signed(input);
+                            let expected = (input + input.signum()) / 2;
+                            assert_eq!(signed(output), expected, "{file}: sample {index}");
+                        }
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn an_allowed_cue_plays_the_winter_samples_once_at_the_set_volume() {
+            let mut played = Vec::new();
+            play_if_allowed(
+                winter(0.5),
+                || Ok(ALLOWED),
+                |wav| {
+                    played.push(wav.to_vec());
+                    Ok(())
+                },
+            )
+            .unwrap();
+
+            assert_eq!(played.len(), 1);
+            assert_eq!(played[0][12..36], WINTER[12..36], "the format is kept");
+            let source = samples_24(&WINTER[HEADER..]);
+            let output = samples_24(after_lead_in(&played[0], 48_000 * 6));
+            assert_eq!(source.len(), output.len());
+            assert!(source.iter().any(|sample| *sample != 0));
+            for (source, output) in source.iter().zip(&output) {
+                assert!((source - 2 * output).abs() <= 1, "{source} became {output}");
+            }
+        }
+
+        #[test]
+        fn a_cue_stays_quiet_whenever_windows_would_silence_the_toast() {
+            let mut quiet = vec![
+                SoundPolicy {
+                    sounds_on: false,
+                    ..ALLOWED
+                },
+                SoundPolicy {
+                    app_sound_on: false,
+                    ..ALLOWED
+                },
+            ];
+            for setting in [
+                NotificationSetting::DisabledForApplication,
+                NotificationSetting::DisabledForUser,
+                NotificationSetting::DisabledByGroupPolicy,
+                NotificationSetting::DisabledByManifest,
+            ] {
+                quiet.push(SoundPolicy { setting, ..ALLOWED });
+            }
+            for mode in [
+                ToastNotificationMode::PriorityOnly,
+                ToastNotificationMode::AlarmsOnly,
+            ] {
+                quiet.push(SoundPolicy { mode, ..ALLOWED });
+            }
+            for presence in [
+                QUNS_NOT_PRESENT,
+                QUNS_BUSY,
+                QUNS_RUNNING_D3D_FULL_SCREEN,
+                QUNS_PRESENTATION_MODE,
+                QUNS_QUIET_TIME,
+            ] {
+                quiet.push(SoundPolicy {
+                    presence,
+                    ..ALLOWED
+                });
+            }
+            for policy in quiet {
+                let result = play_if_allowed(
+                    winter(0.5),
+                    || Ok(policy),
+                    |_| panic!("played under {policy:?}"),
+                );
+                assert_eq!(result, Ok(()), "{policy:?}");
+            }
+        }
+
+        #[test]
+        fn zero_volume_plays_nothing() {
+            let result = play_if_allowed(winter(0.0), || Ok(ALLOWED), |_| panic!("played"));
+            assert_eq!(result, Ok(()));
+        }
+
+        #[test]
+        fn an_unreadable_policy_is_reported_and_plays_nothing() {
+            let result = play_if_allowed(
+                winter(0.5),
+                || Err("no policy".to_owned()),
+                |_| panic!("played"),
+            );
+            assert_eq!(result, Err("no policy".to_owned()));
+        }
+
+        #[test]
+        fn a_failed_playback_is_reported() {
+            let result = play_if_allowed(
+                winter(0.5),
+                || Ok(ALLOWED),
+                |_| Err("no output device".to_owned()),
+            );
+            assert_eq!(result, Err("no output device".to_owned()));
+        }
+
+        #[test]
+        fn a_damaged_cue_is_reported_instead_of_played() {
+            for (wav, expected) in [
+                (b"not audio".to_vec(), "not a WAV"),
+                (WINTER[..WINTER.len() - 1].to_vec(), "cut short"),
+                (WINTER[..HEADER - 8].to_vec(), "no samples"),
+            ] {
+                let error = play_if_allowed(
+                    CompletionCue { wav, volume: 0.5 },
+                    || Ok(ALLOWED),
+                    |_| panic!("played"),
+                )
+                .unwrap_err();
+                assert!(error.contains(expected), "{error}");
+            }
+            for volume in [-0.5, 1.5, f32::NAN] {
+                assert!(prepare(WINTER, volume).is_err());
+            }
+        }
+
+        #[test]
+        fn a_16_bit_cue_is_scaled_with_its_sign() {
+            const EASTER: &[u8] =
+                include_bytes!("../../../src/shared/seasonal/audio/events/easter.wav");
+            let samples = |samples: &[u8]| -> Vec<i32> {
+                samples
+                    .chunks_exact(2)
+                    .map(|sample| i16::from_le_bytes([sample[0], sample[1]]).into())
+                    .collect()
+            };
+            let prepared = prepare(EASTER, 0.5).unwrap();
+            let source = samples(&EASTER[HEADER..]);
+            let output = samples(after_lead_in(&prepared, 24_000 * 4));
+            assert_eq!(source.len(), output.len());
+            assert!(source.iter().any(|sample| *sample < 0));
+            for (source, output) in source.iter().zip(&output) {
+                assert!((source - 2 * output).abs() <= 1, "{source} became {output}");
+            }
         }
     }
 }

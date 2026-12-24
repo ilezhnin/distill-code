@@ -1593,6 +1593,7 @@ export function ChatView({
                 : null),
             }}
           >
+            <SeasonalOrnament slot="chat-rim" />
             <div
               ref={conversationDropTargetRef}
               data-seasonal-chat
@@ -1602,7 +1603,7 @@ export function ChatView({
               )}
             >
               <SeasonalAtmosphere chat />
-              <SeasonalOrnament slot="ledge" />
+              <SeasonalOrnament slot="chat-hang" />
               {isAgentBuilderSession || isSidePanelOpen ? (
                 <button
                   type="button"

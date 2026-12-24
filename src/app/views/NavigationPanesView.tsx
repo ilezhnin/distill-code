@@ -378,7 +378,7 @@ export function NavigationPanesView({
       testId="sidebar-root"
       width={width}
     >
-      {!collapsed && <SeasonalOrnament slot="ledge" />}
+      {!collapsed && <SeasonalOrnament slot="sidebar-rim" />}
       <PrimaryNavigationSurface
         activeBenchmarkSection={activeBenchmarkSection}
         benchmarkProgress={benchmarkProgress}

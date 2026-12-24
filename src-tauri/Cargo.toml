@@ -96,9 +96,13 @@ webview2-com = "0.38"
 # The crate the notification plugin raises Windows toasts with, used directly
 # in commands/notifications.rs so the completion toast keeps its click handler.
 tauri-winrt-notification = "0.7"
+# Same version tauri-winrt-notification builds; commands/notifications.rs asks
+# it whether Windows lets this app's notifications sound right now.
+windows = { version = "0.61", features = ["UI_Notifications"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

@@ -13,7 +13,13 @@ import {
   type NotificationSoundId,
 } from "@/shared/notifications/notificationSounds";
 import { useSeasonalThemes } from "@/shared/seasonal";
-import { playSeasonalCompletionSound } from "@/shared/seasonal/audio";
+import {
+  getSeasonalCompletionEvent,
+  loadSeasonalDesktopCue,
+  playSeasonalCompletionSound,
+  reportSeasonalCueFailure,
+  type SeasonalDesktopCue,
+} from "@/shared/seasonal/audio";
 import { ASSISTIVE_UX_RULES } from "@/shared/assistive-ux/registry";
 import { i18n } from "@/shared/i18n";
 import {
@@ -46,6 +52,10 @@ let warnedDesktopNotificationUnavailable = false;
  * the renderer can hear that click: the notification plugin registers no
  * action listener on desktop.
  *
+ * So is the seasonal cue: the host plays it beside a silent toast, and only
+ * while Windows lets this app's notifications make a sound. The command
+ * resolves to the reason a permitted cue failed to play, or to null.
+ *
  * The invoke can reject — Windows toasts need a registered AppUserModelID,
  * which dev builds and some portable installs do not have — and a
  * fire-and-forget invoke turned every completed turn into an unhandled
@@ -56,10 +66,16 @@ export async function showDesktopCompletionNotification(args: {
   body: string;
   sessionId: string;
   sound: string | null;
+  cue: SeasonalDesktopCue | null;
 }): Promise<void> {
+  const { cue, ...toast } = args;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("show_completion_notification", args);
+    const cueError = await invoke<string | null>(
+      "show_completion_notification",
+      { ...toast, cue: cue && { wav: cue.wav, volume: cue.volume } },
+    );
+    if (cue && cueError) reportSeasonalCueFailure(cue.occasion, cueError);
   } catch (error) {
     if (warnedDesktopNotificationUnavailable) return;
     warnedDesktopNotificationUnavailable = true;
@@ -167,6 +183,20 @@ export function useCompletionNotifications(
   const playInAppSound = useEffectEvent((sound: NotificationSoundId) => {
     void playSeasonalCompletionSound(sound, seasonal);
   });
+  const notifyDesktop = useEffectEvent(
+    async (body: string, sessionId: string, sound: NotificationSoundId) => {
+      const ordinarySound = getSeasonalCompletionEvent(seasonal)
+        ? null
+        : (getNotificationSoundResource(sound) ?? null);
+      const cue = await loadSeasonalDesktopCue(sound, seasonal);
+      await showDesktopCompletionNotification({
+        body,
+        sessionId,
+        sound: ordinarySound,
+        cue,
+      });
+    },
+  );
   // Keep a stable ref so the Zustand subscriber never has a stale callback.
   const navigateRef = useRef(onNavigateToSession);
   useEffect(() => {
@@ -259,11 +289,7 @@ export function useCompletionNotifications(
 
             if (!windowFocusedRef.current) {
               if (!prefs.desktop) continue;
-              void showDesktopCompletionNotification({
-                body,
-                sessionId,
-                sound: getNotificationSoundResource(prefs.desktopSound) ?? null,
-              });
+              void notifyDesktop(body, sessionId, prefs.desktopSound);
             } else {
               if (!prefs.inApp) continue;
               playInAppSound(prefs.inAppSound);

@@ -1,6 +1,6 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resolveSeasonalCalendar,
   SEASONAL_EVENT_IDS,
@@ -39,7 +39,12 @@ vi.mock("./events/studio", { spy: true });
 const artwork: Readonly<
   Record<SeasonalEventId, readonly [SeasonalVisualTheme, ...string[]]>
 > = {
-  "winter-wonderland": [winterWonderland, "bullfinch"],
+  "winter-wonderland": [
+    winterWonderland,
+    "snowman-build",
+    "bullfinch",
+    "fox-pounce",
+  ],
   valentines: [
     bloom.valentines,
     "valentines-love-letter",
@@ -70,7 +75,12 @@ const artwork: Readonly<
     "lantern-kindling",
     "lantern-relay",
   ],
-  "christmas-and-new-year": [christmasAndNewYear, "bullfinch"],
+  "christmas-and-new-year": [
+    christmasAndNewYear,
+    "bullfinch",
+    "sleigh-delivery",
+    "snowman-build",
+  ],
   "lunar-new-year": [light["lunar-new-year"], "lunar-dragon", "lunar-plum"],
   easter: [nature.easter, "hare-hides-egg", "chick-hatches"],
   "april-fools": [play["april-fools"], "spring-can", "stowaway-paper-fish"],
@@ -110,6 +120,10 @@ function expectOnlyTheme(id: SeasonalEventId) {
 }
 
 const observers: TestIntersectionObserver[] = [];
+/** Anchors hidden by CSS alone, which an intersection observer never reports. */
+const cssHidden = new Set<Element>();
+/** The intersection ratio a new observation reports, or null to withhold it. */
+let initialRatio: number | null;
 
 class TestIntersectionObserver {
   readonly observed = new Set<Element>();
@@ -119,15 +133,19 @@ class TestIntersectionObserver {
   }
 
   observe(node: HTMLElement) {
-    node.checkVisibility = () => true;
+    node.checkVisibility = () => !cssHidden.has(node);
     this.observed.add(node);
+    if (initialRatio !== null) this.report(node, initialRatio);
+  }
+
+  report(node: Element, intersectionRatio: number) {
     const rect = new DOMRectReadOnly(0, 0, 100, 7);
     this.callback(
       [
         {
           target: node,
-          isIntersecting: true,
-          intersectionRatio: 1,
+          isIntersecting: intersectionRatio > 0,
+          intersectionRatio,
           boundingClientRect: rect,
           intersectionRect: rect,
           rootBounds: rect,
@@ -174,6 +192,8 @@ beforeEach(() => {
   hidden = false;
   reduced = false;
   observers.length = 0;
+  cssHidden.clear();
+  initialRatio = 1;
   vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   vi.stubGlobal("matchMedia", () => ({
@@ -207,9 +227,15 @@ function Surfaces({ draft = "" }: { draft?: string }) {
   return (
     <>
       <SeasonalVisualRuntime>
+        <nav>
+          <SeasonalOrnament slot="sidebar-rim" />
+        </nav>
+        <header>
+          <SeasonalOrnament slot="chat-rim" />
+        </header>
         <div>
           <SeasonalAtmosphere chat />
-          <SeasonalOrnament slot="ledge" />
+          <SeasonalOrnament slot="chat-hang" />
           <SeasonalOrnament slot="avatar" />
           <SeasonalOrnament slot="composer" />
           <textarea aria-label="Draft" defaultValue={draft} />
@@ -218,7 +244,9 @@ function Surfaces({ draft = "" }: { draft?: string }) {
           <SeasonalOrnament slot="composer" />
         </div>
       </SeasonalVisualRuntime>
-      <SeasonalToastOrnament />
+      <div data-sonner-toast data-styled="true">
+        <SeasonalToastOrnament />
+      </div>
     </>
   );
 }
@@ -254,15 +282,31 @@ it.each(
   expectOnlyTheme(id);
   expect(theme).toHaveBeenLastCalledWith("celebration");
   const scenes = theme("celebration").scenes ?? [];
-  expect(scenes.map((scene) => scene.id)).toEqual(sceneIds);
+  expect(scenes.map((scene) => scene.id)).toEqual(
+    expect.arrayContaining(sceneIds),
+  );
 
   expect(has(".seasonal-atmosphere > *")).toBe(true);
-  for (const slot of ["composer", "ledge", "avatar"]) {
-    expect(
-      has(`[data-seasonal-slot="${slot}"] > .seasonal-surface-art > *`),
-    ).toBe(true);
-  }
-  expect(has('[data-seasonal-slot="toast"] > *')).toBe(true);
+  const surfaceArt = [
+    ...container.querySelectorAll(
+      "[data-seasonal-slot] > .seasonal-surface-art:not(:empty)",
+    ),
+  ].map((art) => art.parentElement?.dataset.seasonalSlot);
+  const { ornaments } = theme("celebration");
+  expect(surfaceArt).toEqual([
+    "sidebar-rim",
+    "chat-rim",
+    ...(ornaments?.["chat-hang"] ? ["chat-hang"] : []),
+    "avatar",
+    "composer",
+    "composer",
+  ]);
+  expect(has('[data-seasonal-slot="toast-rim"] > *')).toBe(true);
+  const emblem = container.querySelector('[data-seasonal-slot="toast-emblem"]');
+  expect(emblem?.firstElementChild).toBeTruthy();
+  if (!emblem) throw new Error("Expected toast emblem");
+  const { width, height } = getComputedStyle(emblem);
+  expect([width, height]).toEqual(["28px", "28px"]);
 
   // Math.random is fixed at 0.5, which picks the middle of the scene pool.
   const scene = scenes[Math.floor(scenes.length / 2)];
@@ -307,7 +351,7 @@ it("applies independent decoration switches and removes every visual on Off", ()
   const has = (name: string) => Boolean(container.querySelector(name));
   expect(has(".seasonal-atmosphere")).toBe(true);
   expect(has('[data-seasonal-slot="avatar"]')).toBe(true);
-  expect(has('[data-seasonal-slot="toast"]')).toBe(true);
+  expect(has('[data-seasonal-slot^="toast"]')).toBe(true);
 
   act(() =>
     updateSeasonalPreferences({
@@ -318,7 +362,7 @@ it("applies independent decoration switches and removes every visual on Off", ()
   );
   expect(has(".seasonal-atmosphere")).toBe(false);
   expect(has('[data-seasonal-slot="avatar"]')).toBe(false);
-  expect(has('[data-seasonal-slot="toast"]')).toBe(false);
+  expect(has('[data-seasonal-slot^="toast"]')).toBe(false);
   expect(has(".seasonal-scene-anchor")).toBe(true);
   expect(vi.getTimerCount()).toBe(1);
 
@@ -334,7 +378,8 @@ it("applies independent decoration switches and removes every visual on Off", ()
 it("uses one visible-time interval across split composers and streaming rerenders", () => {
   enableWinter();
   const { container, rerender } = render(<Surfaces />);
-  const scenes = () => container.querySelectorAll(".winter-bullfinch").length;
+  const scenes = () =>
+    container.querySelectorAll(".seasonal-scene-anchor:not(:empty)").length;
   const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
   expect(observedCount()).toBe(2);
   expect(vi.getTimerCount()).toBe(1);
@@ -353,7 +398,8 @@ it("uses one visible-time interval across split composers and streaming rerender
   expect(scenes()).toBe(0);
   advance(1);
   expect(scenes()).toBe(1);
-  advance(4_400);
+  expect(container.querySelector(".winter-bullfinch")).toBeTruthy();
+  advance(11_000);
   expect(scenes()).toBe(0);
   advance(89_999);
   expect(scenes()).toBe(0);
@@ -365,6 +411,61 @@ it("uses one visible-time interval across split composers and streaming rerender
   expect(scenes()).toBe(0);
   expect(observedCount()).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  "winter-wonderland",
+  "christmas-and-new-year",
+] as const)("hangs %s icicles only inside the chat, without a joining line", (id) => {
+  updateSeasonalPreferences({ mode: "manual", manualEvent: id });
+  const { container } = render(<Surfaces />);
+  const icicles = container.querySelectorAll(".winter-icicles");
+  expect(icicles).toHaveLength(1);
+  expect(icicles[0].closest("[data-seasonal-slot]")).toHaveAttribute(
+    "data-seasonal-slot",
+    "chat-hang",
+  );
+  const shapes = [...icicles[0].querySelectorAll("g > path:first-child")];
+  expect(shapes).toHaveLength(9);
+  for (const shape of shapes) {
+    // Each icicle is its own closed, filled shape.
+    expect(shape.getAttribute("fill")).toMatch(/^url\(#/);
+    expect(shape.getAttribute("d")).toMatch(/^M[^M]+Z$/);
+  }
+  expect(container.querySelector(".winter-bell-clapper")).toBeTruthy();
+});
+
+it("ends both rims on the edge of their surface, outside the transcript", () => {
+  enableWinter();
+  const { container } = render(<Surfaces />);
+  for (const slot of ["sidebar-rim", "chat-rim"]) {
+    const rim = container.querySelector(`[data-seasonal-slot="${slot}"]`);
+    const art = rim?.querySelector(".seasonal-surface-art");
+    if (!rim || !art) throw new Error(`Expected art on ${slot}`);
+    const { height, marginBottom, contain } = getComputedStyle(rim);
+    expect(parseFloat(marginBottom)).toBe(0);
+    // The art stands on y=8 and the slot clips the row below it.
+    expect([height, contain]).toEqual(["8px", "paint"]);
+    expect(getComputedStyle(art).height).toBe("9px");
+  }
+});
+
+it("fades the bullfinch's tracks before its scene ends", () => {
+  const scene = winterWonderland("ambient").scenes?.find(
+    ({ id }) => id === "bullfinch",
+  );
+  if (!scene) throw new Error("Expected the bullfinch scene");
+  const { container } = render(<scene.Art intensity={0.5} />);
+  const landings = [
+    ...container.querySelectorAll<SVGElement>(".winter-landing"),
+  ];
+  expect(landings).toHaveLength(4);
+  for (const { style } of landings) {
+    const seconds = (name: string) => parseFloat(style.getPropertyValue(name));
+    expect(seconds("--winter-delay") + seconds("--winter-fade")).toBeLessThan(
+      scene.durationMs / 1000,
+    );
+  }
 });
 
 it("holds static art and releases scene callbacks with reduced motion", () => {
@@ -466,8 +567,8 @@ it("releases an active scene at the scheduled automatic event boundary", () => {
   expect(playing()).toHaveLength(0);
   advance(1);
   expect(playing()).toHaveLength(1);
-  expect(playing()[0].querySelector(".bloom-snail-meeting")).toBeTruthy();
-  advance(8_199);
+  const pool = bloom.valentines("ambient").scenes ?? [];
+  advance(pool[Math.floor(pool.length / 2)].durationMs - 1);
   expect(playing()).toHaveLength(1);
   advance(1);
   expect(playing()).toHaveLength(0);
@@ -517,4 +618,272 @@ it("hands Christmas and New Year visuals over at local midnight", () => {
   unmount();
   expect(observedCount()).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+describe("scene countdown", () => {
+  /** With a random value of 0.5, [1, 2] minutes sample a 90,000ms delay. */
+  function mountComposers() {
+    enableWinter();
+    const view = (names: readonly string[]) => (
+      <SeasonalVisualRuntime>
+        {names.map((name) => (
+          <section key={name} aria-label={name}>
+            <SeasonalOrnament slot="composer" />
+          </section>
+        ))}
+      </SeasonalVisualRuntime>
+    );
+    const { getByRole, rerender, unmount } = render(view(["A", "B"]));
+    const anchor = (name: string) => {
+      const node = getByRole("region", { name }).querySelector(
+        ".seasonal-scene-anchor",
+      );
+      if (!node) throw new Error(`Composer ${name} has no scene anchor`);
+      return node;
+    };
+    let now = 0;
+    return {
+      anchor,
+      unmount,
+      show: (...names: string[]) => rerender(view(names)),
+      at(ms: number) {
+        act(() => vi.advanceTimersByTime(ms - now));
+        now = ms;
+      },
+      ratio: (name: string, ratio: number) =>
+        act(() => observers.at(-1)?.report(anchor(name), ratio)),
+      css(name: string, visible: boolean, signal = true) {
+        const node = anchor(name);
+        if (visible) cssHidden.delete(node);
+        else cssHidden.add(node);
+        if (signal) fireEvent.transitionEnd(node);
+      },
+      document(isHidden: boolean) {
+        hidden = isHidden;
+        act(() => document.dispatchEvent(new Event("visibilitychange")));
+      },
+      playing: () =>
+        [...document.querySelectorAll(".seasonal-scene-anchor:not(:empty)")]
+          .map((node) => node.closest("section")?.getAttribute("aria-label"))
+          .join(),
+    };
+  }
+
+  type Composers = ReturnType<typeof mountComposers>;
+
+  /** No scene one millisecond before `ms`, one scene in `name` at `ms`. */
+  function expectStart({ at, playing }: Composers, ms: number, name: string) {
+    at(ms - 1);
+    expect(playing()).toBe("");
+    expect(vi.getTimerCount()).toBe(1);
+    at(ms);
+    expect(playing()).toBe(name);
+    expect(vi.getTimerCount()).toBe(1);
+  }
+
+  it("resumes the exact delay after the document was hidden", () => {
+    const composers = mountComposers();
+    composers.at(40_000);
+    composers.document(true);
+    expect(vi.getTimerCount()).toBe(0);
+    composers.at(340_000);
+    composers.document(false);
+    expectStart(composers, 390_000, "A");
+  });
+
+  it("pauses while the only composer is cut off", () => {
+    const composers = mountComposers();
+    composers.show("A");
+    composers.at(40_000);
+    composers.ratio("A", 0.94);
+    expect(vi.getTimerCount()).toBe(0);
+    composers.at(91_000);
+    composers.ratio("A", 0.95);
+    expectStart(composers, 141_000, "A");
+  });
+
+  it("pauses while CSS hides the only composer in place", () => {
+    const composers = mountComposers();
+    composers.show("A");
+    composers.at(40_000);
+    composers.css("A", false);
+    expect(vi.getTimerCount()).toBe(0);
+    composers.at(91_000);
+    composers.css("A", true);
+    expectStart(composers, 141_000, "A");
+  });
+
+  it("keeps a due scene waiting when eligibility was lost without a signal", () => {
+    const composers = mountComposers();
+    composers.show("A");
+    composers.at(40_000);
+    composers.css("A", false, false);
+    composers.at(500_000);
+    expect(composers.playing()).toBe("");
+    expect(vi.getTimerCount()).toBe(0);
+    const draws = vi.mocked(Math.random).mock.calls.length;
+    composers.css("A", true);
+    composers.at(500_001);
+    expect(composers.playing()).toBe("A");
+    // Only the choice of scene is random; the delay was not drawn again.
+    expect(vi.mocked(Math.random).mock.calls.length).toBe(draws + 1);
+  });
+
+  it("starts counting when the first composer appears", () => {
+    const composers = mountComposers();
+    composers.show();
+    composers.document(true);
+    composers.document(false);
+    expect(vi.getTimerCount()).toBe(0);
+    composers.at(91_000);
+    composers.show("A");
+    expectStart(composers, 181_000, "A");
+  });
+
+  it("keeps one countdown while another composer stays usable", () => {
+    const composers = mountComposers();
+    composers.at(40_000);
+    composers.ratio("A", 0.94);
+    expectStart(composers, 90_000, "B");
+  });
+
+  it("waits for a delayed observer report with one millisecond left", () => {
+    const composers = mountComposers();
+    composers.show("A");
+    composers.at(89_999);
+    composers.document(true);
+    composers.at(100_000);
+    initialRatio = null;
+    composers.document(false);
+    composers.at(100_001);
+    expect(vi.getTimerCount()).toBe(0);
+    composers.ratio("A", 1);
+    expectStart(composers, 100_002, "A");
+  });
+
+  it.each([
+    ["unmounts", (composers: Composers) => composers.show("B")],
+    ["is cut off", (composers: Composers) => composers.ratio("A", 0.5)],
+    ["is hidden by CSS", (composers: Composers) => composers.css("A", false)],
+  ])("releases a playing scene at once when its composer %s", (_, lose) => {
+    const composers = mountComposers();
+    composers.ratio("B", 0);
+    expectStart(composers, 90_000, "A");
+    composers.at(91_000);
+    lose(composers);
+    expect(composers.playing()).toBe("");
+    expect(vi.getTimerCount()).toBe(0);
+    composers.at(92_000);
+    composers.ratio("B", 1);
+    expectStart(composers, 182_000, "B");
+    composers.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts one next delay at once when another composer is usable", () => {
+    const composers = mountComposers();
+    expectStart(composers, 90_000, "A");
+    composers.at(91_000);
+    composers.show("B");
+    expectStart(composers, 181_000, "B");
+  });
+
+  it("never repeats a scene back to back", () => {
+    const { container } = render(<Surfaces />);
+    act(enableWinter);
+    let previous = "";
+    for (const random of [0, 0.9, 0.2, 0.6, 0.99, 0, 0.5, 0.4, 0.7, 0.1]) {
+      vi.mocked(Math.random).mockReturnValue(random);
+      let scene = "";
+      while (!scene) {
+        act(() => vi.advanceTimersByTime(1_000));
+        scene =
+          container.querySelector(".seasonal-scene-anchor > *")?.innerHTML ??
+          "";
+      }
+      expect(scene).not.toBe(previous);
+      previous = scene;
+      act(() => vi.advanceTimersByTime(12_500));
+      expect(container.querySelector(".seasonal-scene-anchor > *")).toBeNull();
+    }
+  });
+});
+
+const winterStates = [
+  ["wonderland", winterWonderland("ambient")],
+  ...(
+    [
+      "ambient",
+      "buildup",
+      "celebration",
+      "new-year-countdown",
+      "new-year",
+      "afterglow",
+    ] as const
+  ).map((stage) => [stage, christmasAndNewYear(stage)] as const),
+] as const;
+
+it("draws its own objects on both rims and in the chat for every winter state", () => {
+  for (const slot of ["sidebar-rim", "chat-rim", "chat-hang"] as const) {
+    const drawings = winterStates.map(([state, { ornaments }]) => {
+      const Art = ornaments?.[slot];
+      if (!Art) throw new Error(`${state} draws nothing on ${slot}`);
+      const { container, unmount } = render(<Art intensity={0.5} />);
+      const shapes = [...container.querySelectorAll("[d], circle, text")]
+        .map((shape) => shape.getAttribute("d") ?? shape.outerHTML)
+        .join();
+      unmount();
+      return shapes;
+    });
+    expect(new Set(drawings).size).toBe(winterStates.length);
+  }
+});
+
+it.each([
+  ...winterStates,
+  ["halloween", halloween("celebration")] as const,
+  ["sakura", sakura("ambient")] as const,
+])("gives %s long, varied scenes", (state, { scenes = [] }) => {
+  const ids = scenes.map((scene) => scene.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const { durationMs } of scenes) {
+    expect(durationMs).toBeGreaterThanOrEqual(10_500);
+  }
+  if (state === "halloween" || state === "sakura") return;
+  expect(ids.length).toBeGreaterThanOrEqual(3);
+  const festive = ids.some((id) =>
+    ["sleigh-delivery", "midnight-clock"].includes(id),
+  );
+  expect(festive).toBe(state !== "wonderland");
+});
+
+it.each(
+  SEASONAL_EVENT_IDS,
+)("registers explicit rims, a toast emblem and long scenes for %s", (id) => {
+  for (const stage of [
+    "ambient",
+    "buildup",
+    "celebration",
+    "new-year-countdown",
+    "new-year",
+    "afterglow",
+  ] as const) {
+    const { ornaments, scenes = [] } = artwork[id][0](stage);
+    for (const slot of [
+      "sidebar-rim",
+      "chat-rim",
+      "toast-rim",
+      "toast-emblem",
+    ]) {
+      expect(ornaments, stage).toHaveProperty(slot, expect.any(Function));
+    }
+    expect(ornaments, stage).not.toHaveProperty("ledge");
+    expect(ornaments, stage).not.toHaveProperty("toast");
+    const minimum =
+      id === "winter-wonderland" || id === "christmas-and-new-year" ? 3 : 2;
+    expect(scenes.length, stage).toBeGreaterThanOrEqual(minimum);
+    for (const { id: scene, durationMs } of scenes) {
+      expect(durationMs, `${stage}/${scene}`).toBeGreaterThanOrEqual(10_000);
+    }
+  }
 });

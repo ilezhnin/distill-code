@@ -1,4 +1,4 @@
-import type { AnimationEvent, CSSProperties } from "react";
+import type { AnimationEvent, CSSProperties, ReactNode } from "react";
 import type {
   SeasonalArtProps,
   SeasonalVisuals,
@@ -12,7 +12,7 @@ const petalOutline =
 function Petal() {
   return (
     <>
-      <path d={petalOutline} fill="currentColor" />
+      <path className="sakura-petal" d={petalOutline} fill="currentColor" />
       <path
         d="M0 3.2Q.4 1.1 0-.9"
         fill="none"
@@ -67,8 +67,10 @@ function Atmosphere({ intensity }: SeasonalArtProps) {
       {Array.from({ length: count }, (_, index) => {
         const row = (index * 67 + 11) % 100;
         const depth = index % 3;
-        const duration = 26 - depth * 5 + (index % 6);
-        const elapsed = duration * (((index * 43 + 17) % 101) / 101);
+        // Every petal travels the same 720px, so the fastest one moves 1.3px
+        // per frame however wide the window is.
+        const duration = 36 - depth * 5 + (index % 6);
+        const elapsed = duration * (((index * 37 + 5) % 101) / 101);
         return (
           <span
             key={row}
@@ -98,38 +100,85 @@ function Atmosphere({ intensity }: SeasonalArtProps) {
   );
 }
 
-function TrimPetal({ at, tilt }: { at: number; tilt: number }) {
+/** Edge art shares one coordinate system: the branch rests on y=8. */
+function EdgeArt({
+  width,
+  flip = false,
+  children,
+}: {
+  width: number;
+  flip?: boolean;
+  children: ReactNode;
+}) {
   return (
     <svg
       aria-hidden="true"
-      className="sakura-resting"
-      viewBox="-5 -5 10 10"
-      style={{ left: `${at}%` }}
+      viewBox={`0 0 ${width} 9`}
+      style={{ width, scale: flip ? "-1 1" : undefined }}
     >
-      <g transform={`rotate(${tilt}) scale(1 .62)`}>
-        <Petal />
-      </g>
+      {children}
     </svg>
   );
 }
 
-function Composer() {
+function SmallBlossom({ x, y, size }: { x: number; y: number; size: number }) {
   return (
-    <span className="sakura-art sakura-trim sakura-composer">
-      <TrimPetal at={9} tilt={-38} />
-      <TrimPetal at={24} tilt={40} />
-      <TrimPetal at={77} tilt={54} />
-      <TrimPetal at={94} tilt={-57} />
+    <g transform={`translate(${x} ${y}) rotate(${x * 7}) scale(${size})`}>
+      <Blossom />
+    </g>
+  );
+}
+
+/** A flowering twig lying along the edge. */
+function Sprig({ flip }: { flip?: boolean }) {
+  return (
+    <EdgeArt width={74} flip={flip}>
+      <path
+        d="M1 7.8Q18 8.5 34 7.7T73 7.4M27 7.9Q33 5.5 39 4.2M52 7.6Q57 6 62 5.2"
+        fill="none"
+        stroke="var(--sakura-branch)"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M20 7.9Q22 3.5 27.5 3.2 27 7 20 7.9ZM44 7.7Q46 4 51 4.2 50 7.5 44 7.7Z"
+        fill="var(--sakura-leaf)"
+      />
+      <SmallBlossom x={12} y={4.3} size={0.56} />
+      <SmallBlossom x={38} y={4.3} size={0.54} />
+      <g transform="translate(63 4.6) rotate(74) scale(.72)">
+        <Petal />
+      </g>
+      <g transform="translate(65.5 6) rotate(108) scale(.6)">
+        <Petal />
+      </g>
+    </EdgeArt>
+  );
+}
+
+function Rim() {
+  return (
+    <span className="sakura-art sakura-trim">
+      <Sprig />
+      <Sprig flip />
     </span>
   );
 }
 
-function Ledge() {
+/** Fallen blossoms gathered at one end, a loose pair at the other. */
+function Composer() {
   return (
-    <span className="sakura-art sakura-trim sakura-ledge">
-      <TrimPetal at={15} tilt={34} />
-      <TrimPetal at={36} tilt={-52} />
-      <TrimPetal at={58} tilt={66} />
+    <span className="sakura-art sakura-trim sakura-composer">
+      <EdgeArt width={34}>
+        <SmallBlossom x={8} y={4.3} size={0.55} />
+        <g transform="translate(20 6.3) rotate(82) scale(.62)">
+          <Petal />
+        </g>
+        <g transform="translate(28.5 6.5) rotate(-76) scale(.54)">
+          <Petal />
+        </g>
+      </EdgeArt>
+      <Sprig flip />
     </span>
   );
 }
@@ -137,48 +186,35 @@ function Ledge() {
 function Avatar() {
   return (
     <span className="sakura-art sakura-avatar">
-      <svg aria-hidden="true" viewBox="0 0 16 16">
-        <path
-          d="M8.4 8.1Q2 2 0 7.6q3.1 2.2 8.4.5M8.6 8.4Q15 8.9 13.6 15q-4.7-.6-5-6.6"
-          fill="var(--sakura-leaf)"
-        />
-        <g transform="translate(8.2 7.5) scale(.88)">
-          <Blossom />
+      <svg aria-hidden="true" viewBox="-7.6 -7.6 15.2 15.2">
+        <Blossom />
+      </svg>
+      <svg aria-hidden="true" viewBox="-6 -6 12 12">
+        <g transform="rotate(38) translate(-1.6 0)">
+          <Petal />
         </g>
+        <path d="M-1 4Q0-1.5 5-3.5 5.5 2.5-1 4Z" fill="var(--sakura-leaf)" />
       </svg>
     </span>
   );
 }
 
-function Toast() {
+function ToastBlossom() {
   return (
-    <span className="sakura-art sakura-trim sakura-toast">
-      <span className="sakura-toast-shine sakura-motion" />
+    <span className="sakura-art sakura-emblem">
       <svg
         aria-hidden="true"
-        className="sakura-toast-bloom sakura-motion"
-        viewBox="-8 -8 16 16"
+        className="sakura-emblem-bloom sakura-motion"
+        viewBox="-14 -14 28 28"
       >
-        <Blossom />
+        <path
+          d="M4 6Q11 5 12 11.5 5 12.5 4 6ZM-4 6Q-11 5-12 11.5-5 12.5-4 6Z"
+          fill="var(--sakura-leaf)"
+        />
+        <g transform="scale(1.5)">
+          <Blossom />
+        </g>
       </svg>
-      {[-61, 76, 103].map((angle, index) => (
-        <span
-          key={angle}
-          className="sakura-toast-petal sakura-motion"
-          style={
-            {
-              "--petal-delay": `${0.25 + index * 0.15}s`,
-              right: 17 + index * 9,
-            } as CSSProperties
-          }
-        >
-          <svg aria-hidden="true" viewBox="-5 -5 10 10">
-            <g transform={`rotate(${angle}) scale(1 .65)`}>
-              <Petal />
-            </g>
-          </svg>
-        </span>
-      ))}
     </span>
   );
 }
@@ -244,7 +280,7 @@ function BlossomScene() {
           </g>
         </svg>
       ))}
-      {[17, 48, 74].map((at, index) => (
+      {[17, 48, 74, 33, 60, 86, 24].map((at, index) => (
         <svg
           aria-hidden="true"
           key={at}
@@ -253,7 +289,7 @@ function BlossomScene() {
           style={
             {
               left: `${at}%`,
-              "--petal-delay": `${1.8 + index * 0.36}s`,
+              "--petal-delay": `${3.6 + index * 0.75}s`,
             } as CSSProperties
           }
         >
@@ -294,7 +330,7 @@ function Bell() {
             strokeWidth=".55"
           />
         </g>
-        {[1.55, 3.15].map((delay) => (
+        {[1.9, 4.2, 7].map((delay) => (
           <circle
             key={delay}
             className="sakura-ring sakura-motion"
@@ -381,7 +417,7 @@ function GustScene() {
       >
         <path d="M4 30c37-1 45-13 79-12 42 2 54-3 68-14M53 29c23-7 45 3 70-7s18-14 47-16M114 30c36-3 50-11 60-18" />
       </svg>
-      {[17, 32, 52, 65, 73, 82, 89].map((at, index) => (
+      {[8, 19, 30, 41, 52, 60, 25].map((at, index) => (
         <svg
           aria-hidden="true"
           key={at}
@@ -390,7 +426,7 @@ function GustScene() {
           style={
             {
               left: `${at}%`,
-              "--petal-delay": `${2.45 + index * 0.11}s`,
+              "--petal-delay": `${2.2 + index * 0.55}s`,
               "--lift-height": `${13 + (index % 4) * 4}px`,
               "--lift-drift": `${13 + (index % 3) * 8}px`,
             } as CSSProperties
@@ -407,10 +443,17 @@ function GustScene() {
 
 const visuals: SeasonalVisuals = {
   Atmosphere,
-  ornaments: { composer: Composer, ledge: Ledge, avatar: Avatar, toast: Toast },
+  ornaments: {
+    composer: Composer,
+    "sidebar-rim": Rim,
+    "chat-rim": Rim,
+    avatar: Avatar,
+    "toast-rim": Rim,
+    "toast-emblem": ToastBlossom,
+  },
   scenes: [
-    { id: "sakura-blossoms", durationMs: 5650, Art: BlossomScene },
-    { id: "sakura-gust", durationMs: 7100, Art: GustScene },
+    { id: "sakura-blossoms", durationMs: 11000, Art: BlossomScene },
+    { id: "sakura-gust", durationMs: 11500, Art: GustScene },
   ],
 };
 

@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setNotificationPrefs } from "@/features/settings/lib/notificationPrefs";
 import { i18n } from "@/shared/i18n";
 import { SILENT_NOTIFICATION_SOUND } from "@/shared/notifications/notificationSounds";
-import { updateSeasonalPreferences } from "@/shared/seasonal";
+import {
+  SEASONAL_STORAGE_KEY,
+  updateSeasonalPreferences,
+} from "@/shared/seasonal";
 import { ThemeProvider } from "@/shared/theme/ThemeProvider";
 import { AppearanceSettings } from "./AppearanceSettings";
 
@@ -52,6 +55,14 @@ describe("seasonal appearance settings", () => {
       "Next automatic change",
     );
     expect(screen.getByRole("status")).toHaveTextContent("Dec 24, 2026");
+    const sound = screen.getByRole("switch", { name: "Seasonal sounds" });
+    expect(sound).toBeVisible();
+    expect(sound).not.toBeChecked();
+    expect(sound).toHaveAccessibleDescription(/your selected in-app sound/i);
+    fireEvent.click(sound);
+    expect(sound).toBeChecked();
+    expect(sound).toHaveAccessibleDescription(/Christmas and New Year/i);
+    expect(sound).toHaveAccessibleDescription(/in the background/i);
 
     fireEvent.keyDown(screen.getByRole("button", { name: "0 excluded" }), {
       key: "Enter",
@@ -64,6 +75,8 @@ describe("seasonal appearance settings", () => {
     ).toHaveAttribute("aria-checked", "true");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(screen.getByRole("status")).toHaveTextContent("No active occasion");
+    expect(sound).toBeChecked();
+    expect(sound).toHaveAccessibleDescription(/your selected in-app sound/i);
   });
 
   it("preserves manual selection, separate effects, base theme and accent through Off", () => {
@@ -116,15 +129,108 @@ describe("seasonal appearance settings", () => {
     expect(localStorage.getItem("goose-primary-color")).toBe("#e03060");
   });
 
-  it("keeps the saved sound and volume while in-app notifications are silent", () => {
+  const flags = [true, false];
+  const channelSettings = flags.flatMap((enabled) =>
+    flags.flatMap((inApp) =>
+      flags.flatMap((desktop) =>
+        flags.flatMap((inAppSilent) =>
+          flags.map((desktopSilent) => ({
+            enabled,
+            inApp,
+            desktop,
+            inAppSilent,
+            desktopSilent,
+          })),
+        ),
+      ),
+    ),
+  );
+
+  it.each(
+    channelSettings,
+  )("enables the sound controls only when a channel can play them: %o", ({
+    inAppSilent,
+    desktopSilent,
+    ...channels
+  }) => {
+    updateSeasonalPreferences({
+      mode: "automatic",
+      soundEnabled: true,
+      volume: 0.5,
+    });
+    setNotificationPrefs({
+      ...channels,
+      ...(inAppSilent && { inAppSound: SILENT_NOTIFICATION_SOUND }),
+      ...(desktopSilent && { desktopSound: SILENT_NOTIFICATION_SOUND }),
+    });
+    renderAppearance();
+    const sound = screen.getByRole("switch", { name: "Seasonal sounds" });
+    const volume = screen.getByRole("slider", {
+      name: "Seasonal sound volume",
+    });
+    const inApp = channels.enabled && channels.inApp && !inAppSilent;
+    const desktop = channels.enabled && channels.desktop && !desktopSilent;
+
+    if (inApp || desktop) {
+      expect(sound).toBeEnabled();
+      expect(volume).toBeEnabled();
+    } else {
+      expect(sound).toBeDisabled();
+      expect(volume).toBeDisabled();
+    }
+    expect(sound).toHaveAccessibleDescription(
+      inApp && desktop
+        ? /play the Christmas and New Year cue in the app and.*in the background/
+        : inApp
+          ? /^In-app .* play the Christmas and New Year cue\. Desktop notifications are off or silent/
+          : desktop
+            ? /^Desktop .* play the Christmas and New Year cue in the background.*In-app notifications are off or silent/
+            : /muted by your notification settings/,
+    );
+  });
+
+  it("turns the background cue on when only desktop notifications sound", () => {
+    updateSeasonalPreferences({ mode: "automatic" });
+    setNotificationPrefs({ inApp: false });
+    renderAppearance();
+    const sound = screen.getByRole("switch", { name: "Seasonal sounds" });
+    expect(sound).not.toBeChecked();
+    expect(sound).toHaveAccessibleDescription(
+      "Desktop notifications make no sound without a seasonal cue.",
+    );
+    fireEvent.click(sound);
+    expect(sound).toBeChecked();
+    fireEvent.change(
+      screen.getByRole("slider", { name: "Seasonal sound volume" }),
+      { target: { value: "30" } },
+    );
+    const saved = localStorage.getItem(SEASONAL_STORAGE_KEY);
+    expect(JSON.parse(saved ?? "{}")).toMatchObject({
+      soundEnabled: true,
+      volume: 0.3,
+    });
+  });
+
+  it("describes the background cue in Spanish", async () => {
+    await i18n.changeLanguage("es");
+    updateSeasonalPreferences({ mode: "automatic", soundEnabled: true });
+    renderAppearance();
+    const sound = screen.getByRole("switch", { name: "Sonidos de temporada" });
+    expect(sound).toHaveAccessibleDescription(/en segundo plano/);
+    expect(sound).not.toHaveAccessibleDescription(/silenciosas/);
+  });
+
+  it("keeps the saved sound and volume while every channel is silent", () => {
     updateSeasonalPreferences({
       mode: "manual",
       soundEnabled: true,
       volume: 0.35,
     });
-    setNotificationPrefs({ inAppSound: SILENT_NOTIFICATION_SOUND });
+    setNotificationPrefs({
+      inAppSound: SILENT_NOTIFICATION_SOUND,
+      desktopSound: SILENT_NOTIFICATION_SOUND,
+    });
     renderAppearance();
-    customize();
     const sound = screen.getByRole("switch", { name: "Seasonal sounds" });
     const volume = screen.getByRole("slider", {
       name: "Seasonal sound volume",
@@ -134,7 +240,7 @@ describe("seasonal appearance settings", () => {
     expect(volume).toBeDisabled();
     expect(volume).toHaveValue("35");
     expect(sound).toHaveAccessibleDescription(
-      /muted by your in-app notification settings/,
+      /muted by your notification settings/,
     );
     act(() => {
       localStorage.removeItem("flock:notifications");
