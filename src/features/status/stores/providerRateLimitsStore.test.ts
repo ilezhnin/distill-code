@@ -147,7 +147,7 @@ describe("the status-bar view of the account model", () => {
     vi.restoreAllMocks();
   });
 
-  it("records non-default accounts without another refresh and excludes stale data", async () => {
+  it("records non-default accounts without another refresh and excludes a refused turn's numbers", async () => {
     const now = Date.now();
     const fresh = status("two", { lastUpdatedAt: now });
     fresh.limits[0].resetsAt = now + 60000;
@@ -155,7 +155,12 @@ describe("the status-bar view of the account model", () => {
       accounts: [account("one", "codex-acp"), account("two", "codex-acp")],
       defaults: { "codex-acp": "one" },
       statuses: {
-        one: { ...fresh, accountId: "one", stale: true },
+        one: {
+          ...fresh,
+          accountId: "one",
+          state: "limited",
+          error: "The provider reported an exhausted usage allowance",
+        },
         two: fresh,
       },
     });

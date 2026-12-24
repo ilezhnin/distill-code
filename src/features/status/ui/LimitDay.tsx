@@ -24,6 +24,7 @@ export function LimitDay({
   cycle,
   now,
   stale,
+  cachedAt,
   detail,
 }: {
   periods: Period[];
@@ -32,6 +33,8 @@ export function LimitDay({
   cycle: Period | null;
   now: number;
   stale: boolean;
+  /** When the last reading was taken, while newer ones are missing. */
+  cachedAt: number | null;
   detail: boolean;
 }) {
   const { t } = useTranslation("status");
@@ -155,6 +158,19 @@ export function LimitDay({
         {detail && stale && <span role="status">{t("pace.stale")}</span>}
         {detail && !stale && cycle?.samples.at(-1)?.[1] === 100 && (
           <span role="status">{t("pace.spent")}</span>
+        )}
+        {detail && cachedAt !== null && (
+          <span>
+            {t("pace.updated", {
+              date: formatDate(cachedAt, {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+                hourCycle: "h23",
+              }),
+            })}
+          </span>
         )}
       </div>
       <div

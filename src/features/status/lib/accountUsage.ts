@@ -97,6 +97,19 @@ export function accountUsageFor(
 }
 
 /**
+ * Whether the windows of `usage` were measured at its account's last update.
+ * A read that failed or was put off keeps the last good windows and their
+ * time; a turn refused for a spent limit stamps its own time on older ones.
+ */
+export function isMeasured(usage: ProviderRateLimits): boolean {
+  return (
+    !usage.refused &&
+    (usage.status === "ok" ||
+      (usage.status === "error" && !(usage.accountLimited && usage.error)))
+  );
+}
+
+/**
  * One telemetry owner per account; the status bar shows each provider's
  * default account, whether Flock stores it or the provider's CLI keeps it.
  */

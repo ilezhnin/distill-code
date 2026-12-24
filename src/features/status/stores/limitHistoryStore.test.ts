@@ -2,10 +2,15 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type {
   LocalLimitReading,
   ProviderAccount,
+  ProviderAccountStatus,
 } from "@/features/providers/api/providerAccounts";
 import { useProviderAccountsStore } from "@/features/providers/stores/providerAccountsStore";
 import { parseHistory, seriesKey } from "../lib/limitHistory";
-import { restoreLimitHistory, useLimitHistory } from "./limitHistoryStore";
+import {
+  recordLimitHistory,
+  restoreLimitHistory,
+  useLimitHistory,
+} from "./limitHistoryStore";
 
 const { scan, write } = vi.hoisted(() => ({
   scan: vi.fn<(id: string) => Promise<LocalLimitReading[]>>(),
@@ -13,7 +18,7 @@ const { scan, write } = vi.hoisted(() => ({
 }));
 vi.mock("@/shared/api/flockStore", () => ({ isDesktopRuntime: () => true }));
 vi.mock("@/shared/lib/flockDocument", () => ({
-  flockDocument: () => ({ write }),
+  flockDocument: () => ({ read: async () => null, write }),
 }));
 vi.mock("@/features/providers/api/providerAccounts", () => ({
   getLocalLimitReadings: scan,
@@ -116,4 +121,48 @@ it("discards a disabled account's pending scan and allows a fresh one after re-e
   expect(useLimitHistory.getState().history[weekly][0].samples).toEqual([
     [at, 42],
   ]);
+});
+
+it("records a good reading a failed read has overtaken, never a refused turn's time", async () => {
+  const status: ProviderAccountStatus = {
+    accountId: account.id,
+    providerId: account.providerId,
+    state: "error",
+    subscription: null,
+    accountLabel: null,
+    credits: null,
+    resetTokens: null,
+    stale: true,
+    error: "Claude usage requests are paused by the provider.",
+    usageRetryAt: at + 60000,
+    lastUpdatedAt: at,
+    lastAttemptAt: at + 20000,
+    limits: [
+      {
+        id: "weekly",
+        label: "Weekly",
+        usedPercent: 21,
+        remaining: 79,
+        resetsAt: end,
+        windowMinutes: 10080,
+        modelId: null,
+      },
+    ],
+  };
+  const record = async (patch: Partial<ProviderAccountStatus>) => {
+    useProviderAccountsStore.setState({
+      statuses: { [account.id]: { ...status, ...patch } },
+    });
+    recordLimitHistory();
+    await vi.dynamicImportSettled();
+    return useLimitHistory.getState().history[weekly]?.[0].samples;
+  };
+  expect(await record({})).toEqual([[at, 21]]);
+  const later = at + 60000;
+  expect(await record({ state: "limited", lastUpdatedAt: later })).toEqual([
+    [at, 21],
+  ]);
+  expect(await record({ refused: "No balance", lastUpdatedAt: later })).toEqual(
+    [[at, 21]],
+  );
 });

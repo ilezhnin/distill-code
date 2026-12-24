@@ -125,7 +125,9 @@ and cleared with the key on sign-out or removal. OpenAI offers no API for the
 remaining credit balance. An isolated (E2E) run checks no key. Claude's `get_usage` reply omits reset grants, so
 Flock reads quota and `cedar_ember` grants together through the native CLI's
 first-party usage endpoint. Missing telemetry stays unknown. Failed reads retain the last known
-values as stale. A 429 pauses usage requests for at least one minute, increasing
+values as stale. The limit chart goes on forecasting from the last good reading
+and says when it was taken, until that reading is older than a tenth of its
+window, at most two hours. A 429 pauses usage requests for at least one minute, increasing
 to five minutes on repeated failures, or longer if requested by Retry-After.
 One Refresh action at the top updates the panel; account cards have no duplicate.
 Manual refresh respects this pause. Expired or removed OAuth authorization

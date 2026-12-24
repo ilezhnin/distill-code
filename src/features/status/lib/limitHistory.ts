@@ -423,6 +423,12 @@ export function chartHistory(
   return charts;
 }
 
+// The longest pause between two readings a trend may cross: a tenth of the
+// window, at most two hours. The last reading carries a forecast for as long.
+export function longestGap(minutes: number) {
+  return Math.min((minutes * 60000) / 10, 2 * hour);
+}
+
 function freshReading(p: Period, now: number) {
   const last = p.samples.at(-1);
   if (
@@ -430,7 +436,7 @@ function freshReading(p: Period, now: number) {
     !last ||
     now >= p.end ||
     last[0] > now ||
-    now - last[0] > 15 * 60000 ||
+    now - last[0] > longestGap(p.minutes) ||
     last[1] >= 100
   )
     return null;
@@ -449,7 +455,7 @@ export function forecast(p: Period, now: number, netUsage = false) {
     const sample = p.samples[i];
     if (
       last[0] - sample[0] > lookback ||
-      first[0] - sample[0] > Math.min(lookback / 2, 2 * hour)
+      first[0] - sample[0] > longestGap(p.minutes)
     )
       break;
     if (sample[1] > first[1]) {

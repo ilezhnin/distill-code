@@ -563,7 +563,12 @@ it("switches the local limit chart between day and reset week without refreshing
   expect(modal).not.toHaveTextContent("Forecast needs");
   act(() =>
     useProviderAccountsStore.setState({
-      statuses: { primary: { ...spent, stale: true } },
+      statuses: {
+        primary: {
+          ...spent,
+          lastUpdatedAt: spent.lastUpdatedAt - 121 * 60000,
+        },
+      },
     }),
   );
   expect(chart.getByRole("status")).toHaveTextContent("Cached reading");
@@ -635,10 +640,75 @@ it("plans around the remaining weekly budget and previews other rates without ch
   expect(status).toHaveTextContent("3d 16h early");
   act(() =>
     useProviderAccountsStore.setState({
-      statuses: { primary: { ...primary, stale: true, limits: [weekly] } },
+      statuses: {
+        primary: {
+          ...primary,
+          lastUpdatedAt: now - 121 * 60000,
+          limits: [weekly],
+        },
+      },
     }),
   );
   expect(chart.queryByRole("textbox")).toBeNull();
+  expect(chart.queryByText("Sustainable pace")).toBeNull();
+  await userEvent.keyboard("{Escape}");
+});
+
+it("keeps the forecast while the provider holds back usage reads, until the last one is too old", async () => {
+  const chart = within(await openWeeklyChart("claude-acp"));
+  const { primary } = useProviderAccountsStore.getState().statuses;
+  const read = primary.lastUpdatedAt;
+  const show = (status: Partial<typeof primary>) =>
+    act(() =>
+      useProviderAccountsStore.setState({
+        statuses: { primary: { ...primary, ...status } },
+      }),
+    );
+  expect(chart.getByText("Forecast")).toBeVisible();
+  expect(chart.getByRole("status")).toHaveTextContent("3.17% left at reset");
+  expect(chart.queryByText(/^Updated/)).toBeNull();
+  // A 429 answers seconds after a good read and leaves its numbers in place.
+  const paused = {
+    state: "error" as const,
+    stale: true,
+    error: "Claude usage requests are paused by the provider.",
+    usageRetryAt: read + 60000,
+    lastAttemptAt: read + 20000,
+  };
+  show(paused);
+  expect(chart.getByText("Forecast")).toBeVisible();
+  expect(chart.getByText("Sustainable pace")).toBeVisible();
+  expect(chart.getByRole("status")).toHaveTextContent("3.17% left at reset");
+  expect(chart.getByText(/^Updated/)).toBeVisible();
+  // So does a spent window's own reading, which the chart has kept.
+  const [weekly] = primary.limits;
+  const end = weekly.resetsAt ?? 0;
+  act(() =>
+    useLimitHistory.setState({
+      history: {
+        [JSON.stringify(["claude-acp", "primary", "weekly"])]: [
+          { minutes: 10080, end, samples: [[read, 100]] },
+        ],
+      },
+    }),
+  );
+  show({
+    ...paused,
+    state: "limited",
+    limits: [{ ...weekly, usedPercent: 100, remaining: 0 }],
+  });
+  expect(chart.getByRole("status")).toHaveTextContent("Limit reached");
+  // A turn refused for its limit leaves numbers older than their time.
+  show({
+    state: "limited",
+    error: "The provider reported an exhausted usage allowance",
+    lastUpdatedAt: read + 10000,
+  });
+  expect(chart.getByRole("status")).toHaveTextContent("Cached reading");
+  expect(chart.queryByText("Forecast")).toBeNull();
+  show({ ...paused, lastUpdatedAt: read - 121 * 60000 });
+  expect(chart.getByRole("status")).toHaveTextContent("Cached reading");
+  expect(chart.queryByText("Forecast")).toBeNull();
   expect(chart.queryByText("Sustainable pace")).toBeNull();
   await userEvent.keyboard("{Escape}");
 });
@@ -748,6 +818,7 @@ it("shows the daily balance and peak from the same hourly readings", () => {
     charts: chartHistory([cycle], now, null),
     now,
     cycle,
+    cachedAt: null,
     detail: true,
   };
   const { rerender } = render(<LimitDay {...props} stale={false} />);
@@ -758,6 +829,9 @@ it("shows the daily balance and peak from the same hourly readings", () => {
   expect(screen.getByText("Peak hour").parentElement).toHaveTextContent(
     "07:00–08:00",
   );
+  rerender(<LimitDay {...props} stale={false} cachedAt={now} />);
+  expect(screen.getByText("Left today")).toBeVisible();
+  expect(screen.getByText("Updated Jun 10, 09:00")).toBeVisible();
   rerender(<LimitDay {...props} stale />);
   expect(screen.queryByText("Left today")).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("Cached reading");

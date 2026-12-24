@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
+import { accountStatusIsStale } from "@/features/providers/lib/providerAccountStatus";
 import { useProviderAccountsStore } from "@/features/providers/stores/providerAccountsStore";
 import { providerDisplayName } from "@/features/providers/providerCatalog";
 import { formatUsageTokens } from "@/features/stats/lib/usageFormatters";
@@ -25,12 +26,13 @@ import {
 } from "@/shared/ui/select";
 import { getProviderIcon } from "@/shared/ui/icons/ProviderIcons";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
-import { accountUsageFor } from "../lib/accountUsage";
+import { accountUsageFor, isMeasured } from "../lib/accountUsage";
 import {
   seriesKey,
   appendReading,
   chartHistory,
   isWeeklyQuota,
+  longestGap,
   monitorSections,
   estimatePace,
   weeklyAxis,
@@ -161,17 +163,23 @@ export function LimitMonitor({
     provider: provider?.provider ?? "",
   });
   const end = section?.window.resetsAt;
-  const stale =
-    provider?.status !== "ok" ||
-    !!status?.usageRetryAt ||
-    !!status?.refused ||
-    at > now ||
-    now - at > 15 * 60000;
   const key =
     provider && accountId && section
       ? seriesKey(provider.provider, accountId, section)
       : "";
   const saved = history[key] ?? [];
+  // A read that failed or was put off does not undo the last good one: it
+  // stands until its window ends or it is too old to forecast from. A limited
+  // account's status may carry a refused turn's time, so its reading counts
+  // once it is charted.
+  const stale =
+    !provider ||
+    !section ||
+    (!isMeasured(provider) && saved[0]?.samples.at(-1)?.[0] !== at) ||
+    (!!end && end <= now) ||
+    at > now ||
+    now - at > longestGap(section.window.windowMinutes);
+  const cachedAt = at && accountStatusIsStale(status, now) ? at : null;
   const periods = section && !stale ? appendReading(saved, section, at) : saved;
   const current = periods[0];
 
@@ -371,6 +379,7 @@ export function LimitMonitor({
                   end={cycle?.end ?? null}
                   awaitingUsage={!!section.awaitingUsage}
                   stale={stale}
+                  cachedAt={cachedAt}
                   trend={trend}
                 />
               )}
@@ -391,6 +400,7 @@ export function LimitMonitor({
                   cycle={cycle}
                   now={now}
                   stale={stale}
+                  cachedAt={cachedAt}
                   detail={dayDetail}
                 />
               )}

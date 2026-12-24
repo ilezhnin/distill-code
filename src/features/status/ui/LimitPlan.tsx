@@ -20,6 +20,7 @@ export function LimitPlan({
   now,
   end,
   stale,
+  cachedAt,
   awaitingUsage,
   trend,
 }: {
@@ -28,6 +29,8 @@ export function LimitPlan({
   now: number;
   end: number | null;
   stale: boolean;
+  /** When the reading was taken, while newer ones are missing. */
+  cachedAt: number | null;
   awaitingUsage: boolean;
   trend: ReturnType<typeof estimatePace>;
 }) {
@@ -72,7 +75,7 @@ export function LimitPlan({
         : spent
           ? t("pace.spent")
           : !trend
-            ? t("pace.wait")
+            ? t(cachedAt === null ? "pace.wait" : "pace.stale")
             : trend.rate === 0
               ? t("pace.flat", { duration: formatDuration(trend.elapsed) })
               : verdict(trend);
@@ -158,7 +161,14 @@ export function LimitPlan({
           )}
         >
           <Icon aria-hidden="true" className="size-4 shrink-0" />
-          {status}
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            {status}
+            {cachedAt !== null && (
+              <span className="text-xs font-normal text-muted-foreground">
+                {t("pace.updated", { date: date(cachedAt) })}
+              </span>
+            )}
+          </span>
         </div>
 
         {budget !== null && !spent && (

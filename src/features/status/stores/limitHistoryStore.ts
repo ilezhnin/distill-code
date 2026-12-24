@@ -3,7 +3,7 @@ import { flockDocument } from "@/shared/lib/flockDocument";
 import { isDesktopRuntime } from "@/shared/api/flockStore";
 import { getLocalLimitReadings } from "@/features/providers/api/providerAccounts";
 import { useProviderAccountsStore } from "@/features/providers/stores/providerAccountsStore";
-import { accountUsageFor } from "../lib/accountUsage";
+import { accountUsageFor, isMeasured } from "../lib/accountUsage";
 import {
   appendReading,
   mergeReadings,
@@ -115,14 +115,8 @@ function sampleAccounts() {
   for (const account of accounts) {
     const status = statuses[account.id];
     const provider = accountUsageFor(account, status);
-    if (
-      !status ||
-      provider.status !== "ok" ||
-      status.refused ||
-      status.usageRetryAt ||
-      !status.lastUpdatedAt
-    )
-      continue;
+    // A later read can fail before the good one before it was seen here.
+    if (!status?.lastUpdatedAt || !isMeasured(provider)) continue;
     for (const section of monitorSections(provider, status.lastUpdatedAt)) {
       const key = seriesKey(account.providerId, account.id, section);
       const prior = history[key] ?? [];

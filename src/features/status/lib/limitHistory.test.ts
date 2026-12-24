@@ -271,7 +271,8 @@ it("marks an initial reset-cycle estimate separately and never invents historica
   expect(estimatePace({ ...cycle, samples: [[now, 29]] }, now)?.basis).toBe(
     "cycle",
   );
-  expect(estimatePace(cycle, now + 16 * minute)).toBeNull();
+  expect(estimatePace(cycle, now + 120 * minute)?.hit).toBe(early?.hit);
+  expect(estimatePace(cycle, now + 121 * minute)).toBeNull();
   expect(estimatePace({ ...cycle, samples: [[now, 100]] }, now)).toBeNull();
   expect(
     estimatePace(
@@ -604,7 +605,8 @@ it("forecasts exhaustion or the percentage at reset from recent samples", () => 
 });
 it("withholds forecasts across stale reads, drops, long gaps and fresh starts", () => {
   const now = end - 120 * minute;
-  expect(forecast(p, now + 16 * minute)).toBeNull();
+  expect(forecast(p, now + 30 * minute)).toEqual(forecast(p, now));
+  expect(forecast(p, now + 31 * minute)).toBeNull();
   for (const samples of [
     [[now, 20]],
     [
@@ -689,7 +691,7 @@ it("counts Gemini corrections once without changing the raw chart or using futur
   expect(atClose?.basis).toBe("cycle");
   expect(atClose?.rate).toBeCloseTo(46 / 27);
   expect(estimatePace(cycle, atHour(3))).toBeNull();
-  expect(estimatePace(cycle, atHour(4), true)).toBeNull();
+  expect(estimatePace(cycle, atHour(5.5), true)).toBeNull();
 });
 
 it("caps the daily budget at reset, splits cycles and ignores negative deltas", () => {
