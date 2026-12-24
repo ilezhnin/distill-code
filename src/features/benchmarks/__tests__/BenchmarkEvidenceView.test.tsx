@@ -682,6 +682,26 @@ describe("creative rubric review", () => {
     }
   });
 
+  it("names an answer cut off at the model's output-token maximum, not an artifact", async () => {
+    catalog([creativeDefinition]);
+    const cut =
+      "API Error: Claude's response exceeded the 128000 output token maximum.";
+    vi.mocked(benchmarkApi.getEvidence).mockResolvedValue({
+      ...drawing,
+      outcome: "budget_reached",
+      reason: JSON.stringify({ code: -32603, message: cut }),
+      evaluations: [],
+    });
+    showEvidence();
+    await screen.findByText("model-1");
+    // The progress badge and the result step both name the limit.
+    expect(screen.getAllByText("Output token limit reached")).toHaveLength(2);
+    expect(screen.getByText(cut)).toBeInTheDocument();
+    expect(
+      screen.queryByText("Artifact budget exceeded"),
+    ).not.toBeInTheDocument();
+  });
+
   it("names OpenCode's last request as all a GLM repository turn's counters cover, and prices none of it", async () => {
     catalog([creativeDefinition]);
     const reason =

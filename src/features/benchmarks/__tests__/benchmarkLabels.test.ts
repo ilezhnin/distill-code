@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   attentionLabel,
   accountDisplay,
+  attemptState,
   configurationOrigin,
   formatElapsed,
   formatSpend,
@@ -56,6 +57,35 @@ describe("benchmark copy", () => {
         ? "Policy violation"
         : key) as Parameters<typeof stateLabel>[0];
     expect(stateLabel(t, "execution_violation")).toBe("Policy violation");
+  });
+
+  it("tells an answer cut off at the output-token maximum from an oversized artifact", () => {
+    const state = (reason: string | null) =>
+      attemptState({ phase: "terminal", outcome: "budget_reached", reason });
+    for (const reason of [
+      '{"code":-32603,"message":"API Error: Claude\'s response exceeded the 128000 output token maximum."}',
+      '{"code":-32603,"data":{"error_kind":"max_tokens_truncation","message":"response truncated by max_tokens"},"message":"Internal error"}',
+      '{"code":-32603,"data":{"errorKind":"max_tokens_truncation"},"message":"Internal error"}',
+      "OpenCode stopped the model's last request at its 32000-token output maximum",
+    ])
+      expect(state(reason)).toBe("output_token_limit");
+    for (const reason of [
+      "The answer exceeded the published artifact cap; cancellation acknowledged",
+      "The repository patch exceeds the published artifact cap",
+      "The candidate's code drove its check past the job's memory ceiling",
+      null,
+    ])
+      expect(state(reason)).toBe("budget_reached");
+    expect(
+      attemptState({ phase: "running", outcome: null, reason: null }),
+    ).toBe("running");
+    expect(stateTone("output_token_limit")).toBe("negative");
+    expect(strings("en").states.output_token_limit).toBe(
+      "Output token limit reached",
+    );
+    expect(strings("es").states.output_token_limit).toBe(
+      "Límite de tokens de salida alcanzado",
+    );
   });
 
   it("shows the CLI sign-in identity by name, never by its id", () => {

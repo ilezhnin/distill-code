@@ -857,6 +857,7 @@
     "no_available_worker": "No available worker",
     "budget_timeout": "Time limit reached",
     "budget_reached": "Artifact budget exceeded",
+    "output_token_limit": "Output token limit reached",
     "quota_blocked": "Quota blocked",
     "unsupported": "Unsupported",
     "selection_changed": "Selection changed",

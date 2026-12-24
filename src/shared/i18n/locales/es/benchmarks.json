@@ -857,6 +857,7 @@
     "no_available_worker": "No hay ejecutor disponible",
     "budget_timeout": "Límite de tiempo alcanzado",
     "budget_reached": "Presupuesto de artefacto superado",
+    "output_token_limit": "Límite de tokens de salida alcanzado",
     "quota_blocked": "Bloqueado por cuota",
     "unsupported": "No compatible",
     "selection_changed": "Selección cambiada",

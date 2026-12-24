@@ -2,6 +2,7 @@
 // values fall back to a readable form instead of a raw key.
 import { humanizeRawModelId } from "@/features/providers/lib/humanizeModelId";
 import { formatProviderLabel } from "@/shared/ui/icons/ProviderIcons";
+import type { Attempt } from "../types";
 import { executionIssue, judgingFailureLabel } from "./benchmarkRunIssues";
 export type StateTone = "positive" | "negative" | "neutral";
 
@@ -12,6 +13,7 @@ const NEGATIVE = new Set([
   "no_available_worker",
   "budget_timeout",
   "budget_reached",
+  "output_token_limit",
   "selection_changed",
   "execution_violation",
   "quota_blocked",
@@ -34,6 +36,24 @@ export function stateTone(state: string | null | undefined): StateTone {
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** An answer cut off at the model's output-token maximum, in each CLI's words. */
+const OUTPUT_TOKEN_STOP =
+  /output token maximum|-token output maximum|max_tokens_truncation/;
+
+/**
+ * The state an attempt reads as: its outcome, or its phase before it has one.
+ * The service settles an oversized artifact and an answer cut off at the
+ * output-token maximum alike; only the recorded reason tells them apart.
+ */
+export function attemptState(
+  attempt: Pick<Attempt, "outcome" | "phase" | "reason">,
+): string {
+  return attempt.outcome === "budget_reached" &&
+    OUTPUT_TOKEN_STOP.test(attempt.reason ?? "")
+    ? "output_token_limit"
+    : (attempt.outcome ?? attempt.phase);
+}
 
 export function stateLabel(
   t: Translate,

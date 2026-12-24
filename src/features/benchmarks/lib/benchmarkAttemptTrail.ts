@@ -3,6 +3,7 @@
 // its trail; everything here is read from the stored attempt alone.
 import type { Attempt, Evaluation } from "../types";
 import {
+  attemptState,
   modelDisplayName,
   stateLabel,
   stateTone,
@@ -510,7 +511,7 @@ export function attemptTrail(
                 : ended == null
                   ? "done"
                   : "skipped";
-          step.status = stateLabel(t, attempt.outcome ?? attempt.phase);
+          step.status = stateLabel(t, attemptState(attempt));
           // A try the run set aside names what it had come to.
           if (attempt.outcome === "superseded" && outcome != null)
             step.substeps.push({

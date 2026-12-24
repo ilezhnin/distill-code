@@ -55,6 +55,7 @@ import {
   weightedShare,
 } from "../lib/benchmarkPreview";
 import {
+  attemptState,
   formatElapsed,
   formatSpend,
   modelDisplayName,
@@ -547,7 +548,7 @@ export function BenchmarkEvidenceView({
                 <StateBadge
                   state={
                     !open
-                      ? (attempt.outcome ?? attempt.phase)
+                      ? attemptState(attempt)
                       : run.data && HELD_RUN.has(run.data.state)
                         ? run.data.state
                         : attempt.phase
@@ -898,10 +899,7 @@ export function BenchmarkEvidenceView({
                     <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-4 text-xs">
                       {JSON.stringify(
                         {
-                          outcome: stateLabel(
-                            t,
-                            attempt.outcome ?? attempt.phase,
-                          ),
+                          outcome: stateLabel(t, attemptState(attempt)),
                           requested: attempt.configuration,
                           observed: attempt.observed,
                           usage: attempt.usage,
