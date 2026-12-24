@@ -1,12 +1,15 @@
-import type {
-  HistorySnapshot,
-  ModelHistoryViewPoint,
+import {
+  type HistorySnapshot,
+  type ModelHistoryViewPoint,
+  type useLeaderboard,
+  useLeaderboardRow,
 } from "../hooks/useBenchmarks";
 import {
   act,
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -24,7 +27,7 @@ import { BenchmarksView } from "../ui/BenchmarksView";
 import { LeaderboardView } from "../ui/LeaderboardView";
 import { BenchmarkConfigurationPage } from "../ui/BenchmarkConfigurationPage";
 import { rowKey } from "../lib/benchmarkBoards";
-import { modelKey } from "../lib/benchmarkModels";
+import { modelKey, reportModels } from "../lib/benchmarkModels";
 import { BenchmarkRoutingDialog } from "../ui/BenchmarkRoutingDialog";
 import {
   BenchmarkExportDialog,
@@ -32,7 +35,13 @@ import {
   BenchmarkSchedulesDialog,
 } from "../ui/BenchmarkManagementDialogs";
 import { useBenchmarkViewStore } from "../stores/benchmarkViewStore";
-import type { BenchmarkDefinition } from "../types";
+import type {
+  BenchmarkDefinition,
+  BoardRow,
+  LeaderboardReport,
+  LeaderboardRow,
+  RunSummary,
+} from "../types";
 import {
   BENCHMARK_SECTIONS,
   type BenchmarkLocation,
@@ -92,10 +101,13 @@ vi.mock("../api/benchmarks", () => ({
     getRun: vi.fn(),
     getEvidence: vi.fn(),
     getLeaderboard: vi.fn(),
+    getStoredLeaderboard: vi.fn().mockResolvedValue(null),
+    getLeaderboardRow: vi.fn(),
     getModelHistoryView: vi.fn().mockResolvedValue([]),
     listDesigns: vi.fn(),
     listReleases: vi.fn().mockResolvedValue([]),
     getCaseStats: vi.fn().mockResolvedValue([]),
+    getStoredCaseStats: vi.fn().mockResolvedValue(null),
     selectorHarness: vi.fn(),
     getRoutingEvidence: vi.fn(),
     listSchedules: vi.fn(),
@@ -125,6 +137,37 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   convertFileSrc: (path: string) => path,
 }));
+
+/** The board's rows, as the service lists them: no evidence behind any. */
+function listedReport(report: LeaderboardReport): LeaderboardReport<BoardRow> {
+  const listed = (row: LeaderboardRow): LeaderboardRow => ({
+    ...row,
+    scoredVersionIds: [],
+    attemptIds: [],
+    resultAttemptIds: [],
+    missingVersionIds: [],
+    unsupportedVersionIds: [],
+  });
+  return {
+    ...report,
+    rows: report.rows.map(listed),
+    models: report.models?.map((model) => ({
+      ...model,
+      row: listed(model.row),
+    })),
+  };
+}
+
+/** Lists this leaderboard and serves each model's own row apart. */
+function serveLeaderboard(report: LeaderboardReport) {
+  vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue(
+    listedReport(report),
+  );
+  vi.mocked(benchmarkApi.getLeaderboardRow).mockImplementation(
+    async (_marks, key) =>
+      reportModels(report).find((model) => model.key === key)?.row ?? null,
+  );
+}
 
 /** Lists these tests and serves each one in full, the way the service does. */
 function catalog(definitions: BenchmarkDefinition[]) {
@@ -241,7 +284,7 @@ describe("benchmark authoring and saved evidence", () => {
     vi.mocked(benchmarkApi.getCandidateObservations).mockResolvedValue([]);
     vi.mocked(benchmarkApi.listCatalog).mockResolvedValue([]);
     vi.mocked(benchmarkApi.listDesigns).mockResolvedValue([]);
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort: null,
       rows: [],
     });
@@ -458,7 +501,7 @@ describe("benchmark authoring and saved evidence", () => {
   });
   it("keeps the page actions in the first row of the board and the model page", async () => {
     const row = leaderboardRow({ points: 120 });
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort,
       rows: [row],
     });
@@ -511,7 +554,7 @@ describe("benchmark authoring and saved evidence", () => {
         points: 100 + index,
       }),
     );
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort,
       rows,
     });
@@ -635,7 +678,7 @@ describe("benchmark authoring and saved evidence", () => {
       attemptIds: ["repository-attempt"],
       resultAttemptIds: [],
     });
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort,
       rows: [repository, text],
       models: [
@@ -1024,7 +1067,7 @@ describe("benchmark authoring and saved evidence", () => {
   });
   it("keeps settled model cards unchanged while opening Run and uses fresh evidence navigation", async () => {
     const row = leaderboardRow({});
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort,
       rows: [row],
     });
@@ -1098,7 +1141,7 @@ describe("benchmark authoring and saved evidence", () => {
       scoredVersionIds: ["version-1", "version-2"],
       attemptIds: [attempt.id, secondAttempt.id],
     });
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort: { ...cohort, versionIds: row.scoredVersionIds },
       rows: [row],
     });
@@ -1230,7 +1273,7 @@ describe("benchmark authoring and saved evidence", () => {
       backfilledVersionIds: [],
       revisedVersionIds: [],
     };
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue(report);
+    serveLeaderboard(report);
     vi.mocked(benchmarkApi.getModelHistoryView).mockResolvedValue([snapshot]);
     vi.mocked(benchmarkApi.listRuns).mockResolvedValue([]);
     vi.mocked(benchmarkApi.listAttempts).mockResolvedValue([
@@ -1331,7 +1374,7 @@ describe("benchmark authoring and saved evidence", () => {
       scoredVersionIds: [],
       missingVersionIds: ["version-1"],
     });
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort,
       rows: [unfinished],
     });
@@ -1422,7 +1465,7 @@ describe("benchmark authoring and saved evidence", () => {
       attemptIds: ["older-only"],
       completeVersionIds: ["version-1"],
     });
-    vi.mocked(benchmarkApi.getLeaderboard).mockResolvedValue({
+    serveLeaderboard({
       cohort,
       rows: [own, other],
       models: [
@@ -1459,6 +1502,123 @@ describe("benchmark authoring and saved evidence", () => {
     expect(
       await within(dialog).findByText("0 of 1 tests, 0 attempts"),
     ).toBeInTheDocument();
+  });
+  it("starts a model's run only from the results as they stand now", async () => {
+    // The test was finished after the leaderboard was last counted: that
+    // one still owes it, and starting it would pay for it again.
+    const counted = (completeVersionIds: string[]): LeaderboardReport => ({
+      cohort,
+      rows: [leaderboardRow({ completeVersionIds })],
+    });
+    serveLeaderboard(counted([]));
+    vi.mocked(benchmarkApi.getStoredLeaderboard).mockResolvedValueOnce(
+      listedReport(counted([])),
+    );
+    let fail = (_: Error) => {};
+    vi.mocked(benchmarkApi.getLeaderboard).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    vi.mocked(benchmarkApi.listRuns).mockResolvedValue([]);
+    vi.mocked(benchmarkApi.getCapabilities).mockResolvedValue([]);
+    vi.mocked(benchmarkApi.getInventory).mockResolvedValue([
+      {
+        configuration,
+        name: "Test model",
+        efforts: ["high"],
+        supportsFastMode: true,
+        available: true,
+        reason: null,
+      },
+    ]);
+    vi.mocked(benchmarkApi.previewRun).mockResolvedValue({
+      valid: true,
+      issues: [],
+      executionCount: 3,
+      estimatedCost: null,
+      costReason: "",
+    });
+    vi.mocked(invoke).mockResolvedValue({
+      accounts: [],
+      defaults: {},
+      automaticSwitching: {},
+    });
+    wrap(
+      <BenchmarksView
+        location={{
+          section: "leaderboard",
+          configurationId: modelKey(configuration),
+        }}
+        onNavigate={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+    const dialog = await screen.findByRole("dialog");
+    const start = within(dialog).getByRole("button", { name: "Start" });
+    // The model's runtime is known; only the count is awaited.
+    await waitFor(() => expect(benchmarkApi.previewRun).toHaveBeenCalled());
+    expect(
+      within(dialog).getByText("Loading saved results…"),
+    ).toBeInTheDocument();
+    expect(start).toBeDisabled();
+    fail(new Error("The results cannot be read"));
+    const again = await within(dialog).findByRole("button", {
+      name: "Check again",
+    });
+    expect(
+      within(dialog).getByText("The results cannot be read"),
+    ).toBeInTheDocument();
+    expect(start).toBeDisabled();
+    serveLeaderboard(counted(["version-1"]));
+    await userEvent.click(again);
+    expect(
+      await within(dialog).findByText("0 of 1 tests, 0 attempts"),
+    ).toBeInTheDocument();
+    // Measuring it again is still a choice.
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: definition.versions[0].manifest.name,
+      }),
+    );
+    await waitFor(() => expect(start).toBeEnabled());
+  });
+  it("offers a model's run once the runs are read, so it follows an unfinished one", async () => {
+    let list = (_: RunSummary[]) => {};
+    vi.mocked(benchmarkApi.listRuns).mockReturnValueOnce(
+      new Promise((resolve) => {
+        list = resolve;
+      }),
+    );
+    serveLeaderboard({ cohort, rows: [leaderboardRow()] });
+    vi.mocked(benchmarkApi.getCapabilities).mockResolvedValue([]);
+    vi.mocked(benchmarkApi.getInventory).mockResolvedValue([]);
+    vi.mocked(invoke).mockResolvedValue({
+      accounts: [],
+      defaults: {},
+      automaticSwitching: {},
+    });
+    wrap(
+      <BenchmarksView
+        location={{
+          section: "leaderboard",
+          configurationId: modelKey(configuration),
+        }}
+        onNavigate={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+    const start = await screen.findByRole("button", { name: "Run" });
+    const reading = "Checking for newer results, a few seconds";
+    expect(start).toBeDisabled();
+    expect(screen.getByText(reading)).toBeInTheDocument();
+    list([{ ...runSummary, state: "paused" }]);
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(screen.queryByText(reading)).not.toBeInTheDocument();
+    await userEvent.click(start);
+    await screen.findByRole("dialog");
+    expect(benchmarkApi.getRun).toHaveBeenCalledWith(runSummary.id);
   });
   it("starts a different attempt set on its first page", async () => {
     serveListedPages();
@@ -1679,7 +1839,20 @@ describe("benchmark authoring and saved evidence", () => {
     // cannot rank; they follow every ranked row.
     expect(ranks()).toEqual(["–", "–", "–", "–", "–"]);
   });
-  it("asks the service for the whole leaderboard at once", async () => {
+  it("shows the leaderboard last counted at once, then the current one", async () => {
+    let count = (_: LeaderboardReport<BoardRow>) => {};
+    const report = (points: number): LeaderboardReport => ({
+      cohort,
+      rows: [leaderboardRow({ points })],
+    });
+    vi.mocked(benchmarkApi.getStoredLeaderboard).mockResolvedValueOnce(
+      listedReport(report(640)),
+    );
+    vi.mocked(benchmarkApi.getLeaderboard).mockReturnValue(
+      new Promise((resolve) => {
+        count = resolve;
+      }),
+    );
     wrap(
       <BenchmarksView
         location={{ section: "leaderboard" }}
@@ -1687,14 +1860,165 @@ describe("benchmark authoring and saved evidence", () => {
         onSelectSession={vi.fn()}
       />,
     );
-    await waitFor(() =>
-      expect(benchmarkApi.getLeaderboard).toHaveBeenCalledWith({
-        runId: null,
-        versionIds: null,
-        offset: 0,
-        limit: 500,
+    const row = async () => (await screen.findAllByRole("row"))[1];
+    expect(await row()).toHaveTextContent("640");
+    const updating = "Checking for newer results, a few seconds";
+    expect(screen.getByText(updating)).toBeInTheDocument();
+    expect(benchmarkApi.getLeaderboard).toHaveBeenCalledWith([]);
+    count(listedReport(report(655)));
+    await waitFor(async () => expect(await row()).toHaveTextContent("655"));
+    expect(screen.queryByText(updating)).not.toBeInTheDocument();
+    expect(benchmarkApi.getStoredLeaderboard).toHaveBeenCalledOnce();
+    // The list never asks for what stands behind its rows.
+    expect(benchmarkApi.getLeaderboardRow).not.toHaveBeenCalled();
+  });
+  it("keeps the leaderboard last counted when counting it again fails", async () => {
+    vi.mocked(benchmarkApi.getStoredLeaderboard).mockResolvedValueOnce(
+      listedReport({ cohort, rows: [leaderboardRow({ points: 640 })] }),
+    );
+    vi.mocked(benchmarkApi.getLeaderboard).mockRejectedValue(
+      new Error("The results cannot be read"),
+    );
+    wrap(
+      <BenchmarksView
+        location={{ section: "leaderboard" }}
+        onNavigate={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The results cannot be read",
+    );
+    expect(screen.getAllByRole("row")[1]).toHaveTextContent("640");
+    expect(
+      screen.queryByText("Checking for newer results, a few seconds"),
+    ).not.toBeInTheDocument();
+  });
+  it("waits for the current leaderboard to open a model the last one lacks", async () => {
+    let count = (_: LeaderboardReport<BoardRow>) => {};
+    const report: LeaderboardReport = { cohort, rows: [leaderboardRow()] };
+    serveLeaderboard(report);
+    vi.mocked(benchmarkApi.getLeaderboard).mockReturnValueOnce(
+      new Promise((resolve) => {
+        count = resolve;
       }),
     );
+    vi.mocked(benchmarkApi.getStoredLeaderboard).mockResolvedValueOnce({
+      cohort,
+      rows: [],
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <BenchmarksView
+          location={{
+            section: "leaderboard",
+            configurationId: modelKey(configuration),
+          }}
+          onNavigate={vi.fn()}
+          onSelectSession={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        client.getQueryData(["benchmarks", "stored-report", "leaderboard", []]),
+      ).toBeDefined(),
+    );
+    expect(screen.getByText("Loading saved results…")).toBeInTheDocument();
+    count(listedReport(report));
+    expect(
+      await screen.findByRole("heading", { name: "model-1" }),
+    ).toBeInTheDocument();
+    client.clear();
+  });
+  it("keeps an opened model's row for a newer count, never for other judges", async () => {
+    vi.mocked(benchmarkApi.getLeaderboardRow).mockResolvedValueOnce(
+      leaderboardRow({ points: 640 }),
+    );
+    const client = new QueryClient();
+    const { result, rerender } = renderHook(
+      ({ hidden, readAt }) =>
+        useLeaderboardRow("model-1", hidden, {
+          readAt,
+          current: {} as ReturnType<typeof useLeaderboard>["current"],
+        }),
+      {
+        initialProps: { hidden: [] as string[], readAt: 1 },
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.data?.row?.points).toBe(640));
+    vi.mocked(benchmarkApi.getLeaderboardRow).mockReturnValue(
+      new Promise(() => {}),
+    );
+    rerender({ hidden: [], readAt: 2 });
+    expect(result.current.data?.row?.points).toBe(640);
+    rerender({ hidden: ["sameVendor"], readAt: 2 });
+    expect(result.current.data).toBeUndefined();
+    client.clear();
+  });
+  it("reads an opened model again with every newer leaderboard and keeps its page meanwhile", async () => {
+    const measured = (points: number, attemptIds: string[]) => ({
+      cohort,
+      rows: [leaderboardRow({ points, attemptIds })],
+    });
+    serveLeaderboard(measured(640, ["first"]));
+    vi.mocked(benchmarkApi.listRuns).mockResolvedValue([]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <BenchmarksView
+          location={{
+            section: "leaderboard",
+            configurationId: modelKey(configuration),
+          }}
+          onNavigate={vi.fn()}
+          onSelectSession={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("heading", { name: "model-1" });
+    expect(benchmarkApi.getLeaderboardRow).toHaveBeenLastCalledWith(
+      [],
+      modelKey(configuration),
+    );
+    await waitFor(() =>
+      expect(benchmarkApi.listAttempts).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptIds: ["first"] }),
+      ),
+    );
+    serveLeaderboard(measured(655, ["first", "second"]));
+    let read = (_: LeaderboardRow | null) => {};
+    vi.mocked(benchmarkApi.getLeaderboardRow).mockReturnValue(
+      new Promise((resolve) => {
+        read = resolve;
+      }),
+    );
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["benchmarks", "leaderboard"] }),
+    );
+    await waitFor(() =>
+      expect(benchmarkApi.getLeaderboardRow).toHaveBeenCalledTimes(2),
+    );
+    expect(screen.getByRole("heading", { name: "model-1" })).toBeVisible();
+    expect(screen.getAllByText("640").length).toBeGreaterThan(0);
+    read(leaderboardRow({ points: 655, attemptIds: ["first", "second"] }));
+    await waitFor(() =>
+      expect(screen.getAllByText("655").length).toBeGreaterThan(0),
+    );
+    await waitFor(() =>
+      expect(benchmarkApi.listAttempts).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptIds: ["first", "second"] }),
+      ),
+    );
+    client.clear();
   });
   it("labels every outcome the service emits instead of showing raw keys", () => {
     wrap(
@@ -2044,6 +2368,41 @@ describe("benchmark authoring and saved evidence", () => {
     expect(second).toHaveTextContent("Smoke set");
     expect(within(second).getByText("3 / 3")).toBeInTheDocument();
     expect(second).not.toHaveTextContent("flaky");
+  });
+  it("shows the test statistics last counted, also when counting them again fails", async () => {
+    vi.mocked(benchmarkApi.getStoredCaseStats).mockResolvedValueOnce([
+      {
+        versionId: "version-1",
+        definitionId: definition.id,
+        models: 3,
+        passed: 2,
+        spread: 0.5,
+        flaky: 1,
+        smoke: false,
+      },
+    ]);
+    let fail = (_: Error) => {};
+    vi.mocked(benchmarkApi.getCaseStats).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    wrap(
+      <BenchmarksView
+        location={{ section: "development" }}
+        onNavigate={vi.fn()}
+        onSelectSession={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("2 / 3")).toBeInTheDocument();
+    const updating = "Checking for newer results, a few seconds";
+    expect(screen.getByText(updating)).toBeInTheDocument();
+    fail(new Error("The results cannot be read"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The results cannot be read",
+    );
+    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    expect(screen.queryByText(updating)).not.toBeInTheDocument();
   });
   it("imports several definition files in one step and returns to the library", async () => {
     if (!File.prototype.text) {

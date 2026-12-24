@@ -24,6 +24,20 @@ pub fn leaderboard(data: &QueryData, query: &ResultQuery) -> LeaderboardReport {
     )
 }
 
+impl LeaderboardRow {
+    /// Leaves out the attempts and cases behind the row. They are most of a
+    /// report's size, no list shows them, and an opened model loads its own.
+    pub fn leave_out_evidence(&mut self) {
+        self.comparison_key = String::new();
+        self.scored_version_ids = Vec::new();
+        self.attempt_ids = Vec::new();
+        self.result_attempt_ids = Vec::new();
+        self.own_version_ids = Vec::new();
+        self.missing_version_ids = Vec::new();
+        self.unsupported_version_ids = Vec::new();
+    }
+}
+
 /// Whether a panel that judged `attempt` carries one of `flags`, the marks
 /// a render records when a judge shares the candidate's lab or model or is
 /// the case author's model.

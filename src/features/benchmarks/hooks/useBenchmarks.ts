@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  type Query,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { benchmarkApi } from "../api/benchmarks";
@@ -60,7 +65,14 @@ function useWindowVisible() {
   );
 }
 const usageLedgerKey = [...benchmarkKeys, "usage-ledger"] as const;
-const OFF_EVENTS = new Set(["usage-ledger", "diagnostics"]);
+const OFF_EVENTS = new Set([
+  "usage-ledger",
+  "diagnostics",
+  // What was counted before is read once, until the current count replaces
+  // it; an opened model's row follows the leaderboard it is read from.
+  "stored-report",
+  "leaderboard-row",
+]);
 const onEvents = (query: { queryKey: readonly unknown[] }) =>
   !OFF_EVENTS.has(String(query.queryKey[1]));
 const THROTTLED_QUERIES = new Set([
@@ -209,6 +221,91 @@ export const useBenchmarkDefinitions = () =>
     queryKey: [...benchmarkKeys, "definitions"],
     queryFn: benchmarkApi.listDefinitions,
   });
+
+/**
+ * A report over every saved result. Counting it takes the service several
+ * seconds, so it shows at once as it was last counted, and as it stands now
+ * once that is counted.
+ */
+function useCountedReport<T>(
+  report: { queryKey: readonly unknown[]; queryFn: () => Promise<T> },
+  readStored: () => Promise<T | null>,
+  enabled: boolean,
+) {
+  const current = useQuery({ ...report, enabled });
+  const stored = useQuery({
+    queryKey: [...benchmarkKeys, "stored-report", ...report.queryKey.slice(1)],
+    queryFn: readStored,
+    enabled: enabled && current.isPending,
+  });
+  const shown = current.data === undefined ? stored : current;
+  return {
+    data: shown.data ?? undefined,
+    /** When `data` was read. */
+    readAt: shown.dataUpdatedAt,
+    /** The count as the results stand now; `data` is older until it is in. */
+    current,
+    /** Nothing to show yet. */
+    loading: current.isPending && !stored.data,
+    /** `data` was counted before; the current count is on its way. */
+    updating: current.isLoading && Boolean(stored.data),
+    error: current.error ?? (current.isPending ? stored.error : null),
+  };
+}
+
+/**
+ * The leaderboard as it stands, without the scores of judge panels that
+ * carry one of the `hidden` marks.
+ */
+export const leaderboardQuery = (hidden: readonly string[] = []) => ({
+  queryKey: [...benchmarkKeys, "leaderboard", [...hidden].sort()],
+  queryFn: () => benchmarkApi.getLeaderboard([...hidden].sort()),
+});
+
+export const useLeaderboard = (hidden: readonly string[], enabled: boolean) =>
+  useCountedReport(
+    leaderboardQuery(hidden),
+    () => benchmarkApi.getStoredLeaderboard([...hidden].sort()),
+    enabled,
+  );
+
+/**
+ * One model of `leaderboard` with the attempts and cases behind its row, and
+ * whether that leaderboard is the current count. While a newer one's row
+ * loads, the row before it stays.
+ */
+export const useLeaderboardRow = (
+  key: string | undefined,
+  hidden: readonly string[],
+  leaderboard: Pick<ReturnType<typeof useLeaderboard>, "readAt" | "current">,
+) => {
+  const marks = [...hidden].sort();
+  const model = [...benchmarkKeys, "leaderboard-row", key, marks];
+  const current = leaderboard.current.data !== undefined;
+  return useQuery({
+    queryKey: [...model, current, leaderboard.readAt],
+    queryFn: async () => ({
+      row: await benchmarkApi.getLeaderboardRow(marks, key as string),
+      current,
+    }),
+    enabled: key !== undefined,
+    placeholderData: (previous, query) =>
+      query && hashKey(query.queryKey.slice(0, -2)) === hashKey(model)
+        ? previous
+        : undefined,
+  });
+};
+
+/** How each pool case separates the models measured on it. */
+export const useCaseStats = (enabled: boolean) =>
+  useCountedReport(
+    {
+      queryKey: [...benchmarkKeys, "case-stats"],
+      queryFn: benchmarkApi.getCaseStats,
+    },
+    benchmarkApi.getStoredCaseStats,
+    enabled,
+  );
 
 /** One test with its full draft and versions, for its detail and editor. */
 export const useBenchmarkDefinition = (id: string | undefined) =>

@@ -116,6 +116,7 @@ impl BenchmarkState {
                 tauri::async_runtime::spawn(async move {
                     background.run_loop().await;
                 });
+                tauri::async_runtime::spawn(service.clone().keep_leaderboard());
                 Ok(service)
             })
             .await

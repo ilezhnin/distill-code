@@ -477,22 +477,35 @@ pub fn case_tracker(data: &QueryData) -> Vec<CaseStats> {
         pool.clone(),
     )
     .rows;
-    let attempts: BTreeMap<&str, &Attempt> =
+    let attempts: HashMap<&str, &Attempt> =
         data.attempts.iter().map(|a| (a.id.as_str(), a)).collect();
+    // Each row's scores by case, gathered in one pass: looking for every case
+    // through all the attempts of every row took nine seconds on 85,000.
+    let by_row: Vec<HashMap<&str, Vec<f64>>> = rows
+        .iter()
+        .map(|row| {
+            let mut scores: HashMap<&str, Vec<f64>> = HashMap::new();
+            for id in &row.attempt_ids {
+                let Some(attempt) = attempts.get(id.as_str()) else {
+                    continue;
+                };
+                if let Some(score) = score_as_of(attempt, None) {
+                    scores
+                        .entry(attempt.version_id.as_str())
+                        .or_default()
+                        .push(score);
+                }
+            }
+            scores
+        })
+        .collect();
     pool.into_iter()
         .map(|version| {
             let required = required_repetitions(data, version) as usize;
             // Each model's share of passed repetitions, over complete cells.
             let mut shares = Vec::new();
             let mut flaky = 0;
-            for row in &rows {
-                let scores: Vec<f64> = row
-                    .attempt_ids
-                    .iter()
-                    .filter_map(|id| attempts.get(id.as_str()))
-                    .filter(|a| a.version_id == version.id)
-                    .filter_map(|a| score_as_of(a, None))
-                    .collect();
+            for scores in by_row.iter().filter_map(|row| row.get(version.id.as_str())) {
                 if scores.len() < required {
                     continue;
                 }

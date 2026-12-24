@@ -4,10 +4,10 @@
 // how cheaply the solved cases were done. The operator and the selector read
 // identical numbers; this module only orders and labels them.
 import type {
+  BoardRow,
   Configuration,
   LeaderboardAxis,
   LeaderboardCohort,
-  LeaderboardRow,
 } from "../types";
 
 export const CLASS_BOARD_PREFIX = "class:";
@@ -19,7 +19,7 @@ export interface Board {
   /** Work class id for a class board; null for the overall board. */
   workClass: string | null;
   /** Points out of 1000 on this board. */
-  points: (row: LeaderboardRow) => number | null;
+  points: (row: BoardRow) => number | null;
 }
 
 export function boardsFor(
@@ -50,7 +50,7 @@ export interface BoardShares {
 }
 
 export function boardShares(
-  row: LeaderboardRow,
+  row: BoardRow,
   board: Pick<Board, "workClass">,
 ): BoardShares {
   const source: Pick<
@@ -73,7 +73,7 @@ export function boardShares(
 }
 
 export interface RankedRow {
-  row: LeaderboardRow;
+  row: BoardRow;
   points: number | null;
   /** 1-based; tied points share a rank and the next rank skips. Null when unranked. */
   rank: number | null;
@@ -81,7 +81,7 @@ export interface RankedRow {
   share: number | null;
 }
 
-export function rowKey(row: LeaderboardRow): string {
+export function rowKey(row: BoardRow): string {
   return configurationKey(row.configuration);
 }
 
@@ -132,10 +132,10 @@ export function configurationKey(configuration: Configuration): string {
  * Display ranked rows by points, then unranked rows by completed suite cases.
  * Only comparable rows receive a rank; preliminary scores never earn a place.
  */
-export function rankRows(rows: LeaderboardRow[], board: Board): RankedRow[] {
+export function rankRows(rows: BoardRow[], board: Board): RankedRow[] {
   // Only a fully tested row ranks, so the ranked rows come first and the
   // partial scores follow by completion count, breaking ties by points.
-  const rankable = (entry: { row: LeaderboardRow; points: number | null }) =>
+  const rankable = (entry: { row: BoardRow; points: number | null }) =>
     entry.row.status === "comparable" && entry.points != null;
   const entries = rows
     .map((row) => ({ row, points: board.points(row) }))

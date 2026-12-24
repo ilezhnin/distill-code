@@ -76,6 +76,7 @@ it("keeps the user's scroll position when another test starts", async () => {
   render(
     <QueryClientProvider client={client}>
       <BenchmarkModelRunDialog
+        awaiting={[]}
         row={leaderboardRow({})}
         definitions={definitions}
         runId="run-2"
@@ -309,6 +310,7 @@ it("keeps existing result dots while a changed standing loads", async () => {
   const view = (ids: string[]) => (
     <QueryClientProvider client={client}>
       <BenchmarkModelRunDialog
+        awaiting={[]}
         row={leaderboardRow({ attemptIds: ids })}
         definitions={definitions}
         runId={null}
@@ -831,6 +833,7 @@ function show(
       }
     >
       <BenchmarkModelRunDialog
+        awaiting={[]}
         row={leaderboardRow({
           configuration: options.configuration ?? configuration,
           scoredVersionIds: options.measured?.versionIds ?? [],
@@ -1670,6 +1673,7 @@ it("owes exactly what the board names incomplete, a carried cell included", asyn
       }
     >
       <BenchmarkModelRunDialog
+        awaiting={[]}
         row={leaderboardRow({
           configuration,
           scoredVersionIds: ["version-2"],
@@ -2022,6 +2026,7 @@ it("keeps paused rows still, updates the archive date, and expires only after th
   render(
     <QueryClientProvider client={client}>
       <BenchmarkModelRunDialog
+        awaiting={[]}
         row={leaderboardRow({})}
         definitions={definitions}
         runId="run-2"

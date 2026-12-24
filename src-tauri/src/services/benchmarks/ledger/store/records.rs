@@ -46,22 +46,28 @@ impl Store {
     }
 
     pub async fn save_catalog_entry(&self, entry: &CatalogEntry) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query("INSERT INTO catalog_entries(id,kind,effective_from,created_at,data_json) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,effective_from=excluded.effective_from,data_json=excluded.data_json")
             .bind(&entry.id)
             .bind(&entry.kind)
             .bind(entry.effective_from)
             .bind(entry.created_at)
             .bind(serde_json::to_string(entry)?)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        event(&mut tx, &entry.id, "catalog_changed").await?;
+        tx.commit().await?;
         Ok(())
     }
 
     pub async fn delete_catalog_entry(&self, id: &str) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM catalog_entries WHERE id=?")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        event(&mut tx, id, "catalog_changed").await?;
+        tx.commit().await?;
         Ok(())
     }
 

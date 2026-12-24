@@ -1,7 +1,7 @@
 //! Per-case measurements, boards and history.
 use crate::services::benchmarks::types::*;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[cfg(test)]
 pub(in crate::services::benchmarks) mod tests;

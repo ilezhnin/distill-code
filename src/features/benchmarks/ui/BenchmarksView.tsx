@@ -38,6 +38,8 @@ import {
   benchmarkKeys,
   useBenchmarkDefinitions,
   useBenchmarkRuns,
+  useLeaderboard,
+  useLeaderboardRow,
 } from "../hooks/useBenchmarks";
 import type { LeaderboardRow } from "../types";
 import type { TaskGridFocusReturn } from "../hooks/useTaskGridWindow";
@@ -57,7 +59,11 @@ import { modelKey, reportModels } from "../lib/benchmarkModels";
 import { BenchmarkActivity } from "./BenchmarkActivity";
 import { BenchmarkConfigurationPage } from "./BenchmarkConfigurationPage";
 import { DesignBenchView } from "./DesignBenchView";
-import { BenchmarkAlert, BenchmarkEmpty } from "./BenchmarkPrimitives";
+import {
+  BenchmarkAlert,
+  BenchmarkEmpty,
+  UpdatingNotice,
+} from "./BenchmarkPrimitives";
 import { BenchmarkRoutingDialog } from "./BenchmarkRoutingDialog";
 import { BenchmarkLearningDialog } from "./BenchmarkLearningDialog";
 import { WorkflowCampaignDialog } from "./WorkflowCampaignDialog";
@@ -137,27 +143,12 @@ export function BenchmarksView({
         ),
     [definitions.data],
   );
-  // Ranks, places and the model filter need every row; the board pages its
-  // own rendered list. 500 is the service's cap.
   // Scores whose judge panel sat close to the candidate, left out on request.
   const [hiddenJudgeFlags, setHiddenJudgeFlags] = useState<JudgeFlag[]>([]);
-  const leaderboardQuery = useMemo(
-    () => ({
-      runId: null,
-      versionIds: null,
-      offset: 0,
-      limit: 500,
-      ...(hiddenJudgeFlags.length
-        ? { excludeJudgeFlags: [...hiddenJudgeFlags].sort() }
-        : {}),
-    }),
-    [hiddenJudgeFlags],
+  const leaderboard = useLeaderboard(
+    hiddenJudgeFlags,
+    location.section === "leaderboard" || Boolean(location.runId),
   );
-  const leaderboard = useQuery({
-    queryKey: [...benchmarkKeys, "leaderboard", leaderboardQuery],
-    queryFn: () => benchmarkApi.getLeaderboard(leaderboardQuery),
-    enabled: location.section === "leaderboard" || Boolean(location.runId),
-  });
   const taskOrder = useMemo(
     () => poolTaskOrder(versions, leaderboard.data?.cohort),
     [versions, leaderboard.data?.cohort],
@@ -181,7 +172,18 @@ export function BenchmarksView({
         (row) => rowKey(row) === location.configurationId,
       ),
   );
-  const openedRow = openedModel?.row ?? null;
+  const opened = useLeaderboardRow(
+    openedModel?.key,
+    hiddenJudgeFlags,
+    leaderboard,
+  );
+  const openedRow = opened.data?.row ?? null;
+  // The dialog follows its own model, whatever page is open behind it.
+  const running = useLeaderboardRow(
+    modelRun ? modelKey(modelRun.row.configuration) : undefined,
+    hiddenJudgeFlags,
+    leaderboard,
+  );
   // Opening evidence changes the route, not the cards behind the dialog.
   // Keep their handler stable while reading the latest committed navigation.
   const evidenceNavigation = useRef({ location, onNavigate });
@@ -219,7 +221,13 @@ export function BenchmarksView({
     );
   const errors = [
     ...new Set(
-      [definitions.error, runs.error, leaderboard.error, designs.error]
+      [
+        definitions.error,
+        runs.error,
+        leaderboard.error,
+        opened.error,
+        designs.error,
+      ]
         .filter(Boolean)
         .map(benchmarkErrorMessage),
     ),
@@ -308,7 +316,9 @@ export function BenchmarksView({
                 setDialog("campaigns");
               })
             }
-            attentionFor={location.section === "leaderboard" ? openedRow : null}
+            attentionFor={
+              location.section === "leaderboard" ? openedModel?.row : null
+            }
             poolVersionIds={leaderboard.data?.cohort?.versionIds}
           />
         ) : null}
@@ -332,12 +342,15 @@ export function BenchmarksView({
         ) : null}
         {location.section === "leaderboard" && location.configurationId ? (
           openedRow && openedModel && leaderboard.data ? (
-            <div className="space-y-6">
+            <div className="relative">
+              {leaderboard.updating || runs.isPending ? (
+                <UpdatingNotice className="bottom-full" />
+              ) : null}
               <BenchmarkConfigurationPage
                 key={openedModel.key}
                 row={openedRow}
                 report={leaderboard.data}
-                runs={runs.data ?? []}
+                runs={runs.data}
                 versions={versions}
                 onEvidence={openEvidence}
                 focusReturn={taskFocusReturn}
@@ -353,9 +366,11 @@ export function BenchmarksView({
                 onOpenRun={openRun}
               />
             </div>
-          ) : leaderboard.isPending ? (
+          ) : leaderboard.loading ||
+            opened.isLoading ||
+            leaderboard.updating ? (
             <BenchmarkEmpty title={t("loading")} compact />
-          ) : (
+          ) : opened.error ? null : (
             <BenchmarkEmpty
               title={t("configuration.missing")}
               action={
@@ -383,7 +398,8 @@ export function BenchmarksView({
             report={leaderboard.data}
             runs={runs.data ?? []}
             onOpenRun={openRun}
-            loading={leaderboard.isPending}
+            loading={leaderboard.loading}
+            updating={leaderboard.updating}
             page={page}
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
@@ -429,11 +445,8 @@ export function BenchmarksView({
           // The model's own row, refreshed: its cells span every
           // configuration of the model, so the dialog owes what the board
           // owes, never what one configuration alone lacks.
-          row={
-            models.find(
-              (model) => model.key === modelKey(modelRun.row.configuration),
-            )?.row ?? modelRun.row
-          }
+          row={running.data?.row ?? modelRun.row}
+          awaiting={running.data?.current ? [] : [leaderboard.current, running]}
           definitions={definitions.data ?? []}
           runId={modelRun.runId}
           onClose={() => setModelRun(null)}

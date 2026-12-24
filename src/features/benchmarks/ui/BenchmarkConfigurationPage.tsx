@@ -40,6 +40,7 @@ import {
 import { formatContextWindows, resolveCatalogEntry } from "../lib/modelCatalog";
 import type {
   BenchmarkVersionSummary,
+  BoardRow,
   LeaderboardReport,
   LeaderboardRow,
   ResultQuery,
@@ -78,11 +79,6 @@ interface BoardStanding {
   of: number;
 }
 
-/** Every test result belongs to the model, regardless of execution settings. */
-function rowOf(report: LeaderboardReport, key: string): LeaderboardRow | null {
-  return reportModels(report).find((model) => model.key === key)?.row ?? null;
-}
-
 /** A history point's identity; older snapshots carry only their run. */
 function pointId(snapshot: { id?: string; runId: string }): string {
   return snapshot.id ?? snapshot.runId;
@@ -100,7 +96,7 @@ function money(value: number | null | undefined): string {
 export function BenchmarkConfigurationPage({
   row,
   report,
-  runs,
+  runs: readRuns,
   versions,
   onEvidence,
   onRun,
@@ -109,8 +105,9 @@ export function BenchmarkConfigurationPage({
   restoreFocus,
 }: {
   row: LeaderboardRow;
-  report: LeaderboardReport;
-  runs: RunSummary[];
+  report: LeaderboardReport<BoardRow>;
+  /** Undefined until they are read. */
+  runs: RunSummary[] | undefined;
   versions: BenchmarkVersionSummary[];
   onEvidence: (id: string) => void;
   /** Opens this model's run dialog, following the run measuring it now. */
@@ -121,6 +118,7 @@ export function BenchmarkConfigurationPage({
   restoreFocus?: boolean;
 }) {
   const { t } = useTranslation("benchmarks");
+  const runs = useMemo(() => readRuns ?? [], [readRuns]);
   const releases = useBenchmarkReleases();
   const releaseMarks = useMemo(
     () =>
@@ -202,7 +200,7 @@ export function BenchmarkConfigurationPage({
   };
   // History changes the page only after an explicit point selection.
   const shownReport = selected?.report ?? report;
-  const shownRow = selected?.row ?? rowOf(report, key) ?? row;
+  const shownRow = selected?.row ?? row;
   // A point is dated by its observation, not by later evidence it borrows.
   const shownAt = selected ? selected.snapshot.createdAt : shownRow.measuredAt;
   // The attempts that measured something: a cell kept only for its spend,
@@ -465,6 +463,9 @@ export function BenchmarkConfigurationPage({
             type="button"
             size="sm"
             leftIcon={<IconPlayerPlay />}
+            // Before the runs are read, an unfinished one of this model is
+            // not known, and the dialog would start a second beside it.
+            disabled={!readRuns}
             onClick={() => onRun(dialogRunId)}
           >
             {t("configuration.run")}

@@ -93,12 +93,7 @@ export function BenchmarkLearningDialog({
   });
   const board = useQuery({
     queryKey: ["benchmarks", "learning-candidates"],
-    queryFn: () =>
-      benchmarkApi.getLeaderboard({
-        runId: null,
-        versionIds: null,
-        limit: 500,
-      }),
+    queryFn: () => benchmarkApi.getLeaderboard([]),
   });
   const candidates = (board.data?.rows ?? [])
     .filter((r) => r.configuration.inventoryRevision)

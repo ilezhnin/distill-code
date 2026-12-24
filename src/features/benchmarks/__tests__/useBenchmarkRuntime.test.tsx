@@ -470,10 +470,16 @@ describe("persistent benchmark runtime", () => {
     const history = ["benchmarks", "history", "model"];
     const catalog = ["benchmarks", "definitions"];
     const version = ["benchmarks", "version", "version-1"];
-    const board = ["benchmarks", "leaderboard", { runId: null }];
+    const board = ["benchmarks", "leaderboard", []];
     const runs = ["benchmarks", "runs"];
-    const diagnostics = ["benchmarks", "diagnostics", "attempt-1"];
-    for (const key of [history, catalog, version, board, runs, diagnostics])
+    // An event changes neither of these: a diagnostics page, the leaderboard
+    // as it was counted before, and an opened model of the one shown.
+    const settled = [
+      ["benchmarks", "diagnostics", "attempt-1"],
+      ["benchmarks", "stored-report", "leaderboard", []],
+      ["benchmarks", "leaderboard-row", "model", [], 1],
+    ];
+    for (const key of [history, catalog, version, board, runs, ...settled])
       client.setQueryData(key, []);
     const stale = (key: readonly unknown[]) =>
       client.getQueryState(key)?.isInvalidated;
@@ -491,13 +497,12 @@ describe("persistent benchmark runtime", () => {
       expect(stale(catalog)).toBe(false);
       expect(stale(version)).toBe(false);
       expect(stale(board)).toBe(false);
-      expect(stale(diagnostics)).toBe(false);
       await act(() => vi.advanceTimersByTimeAsync(THROTTLED_REFRESH_MS));
       expect(stale(history)).toBe(true);
       expect(stale(catalog)).toBe(true);
       expect(stale(version)).toBe(true);
       expect(stale(board)).toBe(true);
-      expect(stale(diagnostics)).toBe(false);
+      expect(settled.map(stale)).toEqual([false, false, false]);
     } finally {
       vi.useRealTimers();
     }

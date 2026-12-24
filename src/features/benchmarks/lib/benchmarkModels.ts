@@ -1,4 +1,5 @@
 import type {
+  BoardRow,
   Configuration,
   LeaderboardReport,
   LeaderboardRow,
@@ -26,15 +27,15 @@ export function modelKey(configuration: Configuration): string {
   ]);
 }
 
-export interface LeaderboardModel {
+export interface LeaderboardModel<Row extends BoardRow = LeaderboardRow> {
   key: string;
   /** Scores calculated from the model's test cells by the native service. */
-  row: LeaderboardRow;
-  configurations: LeaderboardRow[];
+  row: Row;
+  configurations: Row[];
 }
 
 /** Prefer coverage, then recency, never the highest score or cheapest run. */
-function coverageOrder(a: LeaderboardRow, b: LeaderboardRow): number {
+function coverageOrder(a: BoardRow, b: BoardRow): number {
   return (
     (b.complete ?? b.scored) - (a.complete ?? a.scored) ||
     b.scored - a.scored ||
@@ -44,8 +45,10 @@ function coverageOrder(a: LeaderboardRow, b: LeaderboardRow): number {
 }
 
 /** Keep execution evidence separate while displaying each model once. */
-export function leaderboardModels(rows: LeaderboardRow[]): LeaderboardModel[] {
-  const groups = new Map<string, LeaderboardRow[]>();
+export function leaderboardModels<Row extends BoardRow>(
+  rows: Row[],
+): LeaderboardModel<Row>[] {
+  const groups = new Map<string, Row[]>();
   for (const row of rows) {
     const key = modelKey(row.configuration);
     const group = groups.get(key) ?? [];
@@ -59,9 +62,9 @@ export function leaderboardModels(rows: LeaderboardRow[]): LeaderboardModel[] {
 }
 
 /** The service owns aggregation; the UI never averages configuration scores. */
-export function reportModels(
-  report: LeaderboardReport | undefined,
-): LeaderboardModel[] {
+export function reportModels<Row extends BoardRow>(
+  report: LeaderboardReport<Row> | undefined,
+): LeaderboardModel<Row>[] {
   if (!report) return [];
   if (!report.models?.length) return leaderboardModels(report.rows);
   const byKey = new Map(report.rows.map((row) => [rowKey(row), row]));
@@ -94,7 +97,7 @@ export function workingModels(run: RunSummary): Configuration[] {
 
 /** Activity from any configuration belongs to the model's single row. */
 export function modelActivity(
-  model: LeaderboardModel,
+  model: LeaderboardModel<BoardRow>,
   runs: RunSummary[],
   poolVersionIds?: readonly string[],
 ) {

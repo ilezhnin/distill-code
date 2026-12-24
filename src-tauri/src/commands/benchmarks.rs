@@ -842,16 +842,38 @@ async fn shared<T: Clone + Send + Sync + 'static>(
         .await?;
     Ok(Arc::unwrap_or_clone(value))
 }
+/// The leaderboard as it stands, without the scores of judge panels carrying
+/// one of `exclude_judge_flags`. Its rows leave out the evidence behind them;
+/// an opened model loads its own with [`benchmark_get_leaderboard_row`].
 #[tauri::command]
 pub async fn benchmark_get_leaderboard(
     app: AppHandle,
-    query: ResultQuery,
+    exclude_judge_flags: Vec<String>,
 ) -> Result<LeaderboardReport> {
-    let s = service(&app).await?;
-    shared(&s, format!("leaderboard\u{1f}{query:?}"), move |data| {
-        benchmarks::analysis::leaderboard(data, &query)
-    })
-    .await
+    service(&app).await?.leaderboard(exclude_judge_flags).await
+}
+/// The same leaderboard as it was last counted, read at once.
+#[tauri::command]
+pub async fn benchmark_get_stored_leaderboard(
+    app: AppHandle,
+    exclude_judge_flags: Vec<String>,
+) -> Result<Option<LeaderboardReport>> {
+    service(&app)
+        .await?
+        .stored_leaderboard(&exclude_judge_flags)
+        .await
+}
+/// One model's row of the leaderboard last counted, evidence included.
+#[tauri::command]
+pub async fn benchmark_get_leaderboard_row(
+    app: AppHandle,
+    exclude_judge_flags: Vec<String>,
+    key: String,
+) -> Result<Option<LeaderboardRow>> {
+    service(&app)
+        .await?
+        .leaderboard_row(&exclude_judge_flags, &key)
+        .await
 }
 /// Each author identity's relative quality, speed and cost on the cases it
 /// wrote against other authors' cases, with uncertainty.
@@ -893,8 +915,12 @@ pub async fn benchmark_get_provider_data_use(
 }
 #[tauri::command]
 pub async fn benchmark_get_case_stats(app: AppHandle) -> Result<Vec<CaseStats>> {
-    let s = service(&app).await?;
-    shared(&s, "case-stats".into(), benchmarks::analysis::case_tracker).await
+    service(&app).await?.case_stats().await
+}
+/// The same statistics as they were last counted, read at once.
+#[tauri::command]
+pub async fn benchmark_get_stored_case_stats(app: AppHandle) -> Result<Option<Vec<CaseStats>>> {
+    service(&app).await?.stored_case_stats().await
 }
 /// Chooses a configuration for a class of work from the evidence, or the
 /// persona's prior while evidence is short; `record` keeps the decision.

@@ -1594,6 +1594,21 @@ test's contents with `benchmark_get_definition({ id })`, which returns its
 draft and every published version, or one version with
 `benchmark_get_version({ id })`.
 
+`benchmark_get_leaderboard({ excludeJudgeFlags })` counts the leaderboard over
+every attempt, which takes seconds on a large ledger. The service keeps what it
+counted, so Benchmarks opens on `benchmark_get_stored_leaderboard`, the
+leaderboard as it was last counted, and shows the current one once it is ready.
+A count stays current while the app runs and nothing is committed to the ledger,
+and is then served again without counting. A minute after a start and every five
+minutes from then on, with Benchmarks open or closed, the service counts the
+leaderboard of all judges again if its count is no longer current, and writes
+what was counted to `benchmarks.db` for the next start. The rows of both answers
+leave out the attempts and cases behind them;
+`benchmark_get_leaderboard_row({ excludeJudgeFlags, key })` returns one model's
+row with them. The tests' statistics work the same way through
+`benchmark_get_case_stats` and `benchmark_get_stored_case_stats`, but are
+counted only when asked for.
+
 For example, application code reads the artifact after fitting rather than
 treating the summary as a model:
 

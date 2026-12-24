@@ -1,6 +1,7 @@
 {
   "title": "Benchmarks",
   "loading": "Cargando resultados guardados…",
+  "updating": "Comprobando si hay resultados nuevos, unos segundos",
   "unknown": "No informado",
   "noPrice": "Sin precio",
   "all": "Todos",

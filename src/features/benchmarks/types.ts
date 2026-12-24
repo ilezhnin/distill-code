@@ -639,13 +639,9 @@ export interface ResultQuery {
   asOf?: number | null;
   offset?: number | null;
   limit?: number | null;
-  /** Judge panel marks whose scores a board leaves out. */
-  excludeJudgeFlags?: string[] | null;
 }
-export interface LeaderboardRow {
-  comparisonKey?: string;
-  /** Exact measured case set; equal counts alone do not make a trend. */
-  scoredVersionIds: string[];
+/** A row as every list of models shows it. */
+export interface BoardRow {
   configuration: Configuration;
   passed: number;
   scored: number;
@@ -672,29 +668,8 @@ export interface LeaderboardRow {
   costShare?: number | null;
   status: string;
   reason: string;
-  attemptIds: string[];
-  /** The attempts whose cases have a score; absent on older snapshots. */
-  resultAttemptIds?: string[];
-  /**
-   * Pool cases this candidate helped write, named for the statistics alone:
-   * their cells count for quality, points and rank like any other.
-   */
-  ownVersionIds?: string[];
   /** Success per work class of the suite, in the cohort's class order. */
   axes: LeaderboardAxis[];
-  /** Pool cases without a scored result: the gap a catch-up run fills. */
-  missingVersionIds: string[];
-  /**
-   * Pool cases without a scored result that the provider refused
-   * (`unsupported`): no catch-up offers them, a run of the whole pool does.
-   * Rows recorded before it was kept have none.
-   */
-  unsupportedVersionIds?: string[];
-  /**
-   * Pool cases the provider's data use keeps this configuration from: out
-   * of its plan and never owed. Rows recorded before it was kept have none.
-   */
-  refusedVersionIds?: string[];
   /** Every model the counted attempts' usage named, sorted. */
   resolvedModels?: string[];
   /** Attempts of this configuration its standing run flew at once. */
@@ -717,6 +692,36 @@ export interface LeaderboardRow {
    * before the suite grew; null when it never did.
    */
   fullyTestedAt?: number | null;
+}
+/**
+ * A row with the attempts and cases behind it. The board leaves these out,
+ * as they are most of its size; an opened model loads its own.
+ */
+export interface LeaderboardRow extends BoardRow {
+  comparisonKey?: string;
+  /** Exact measured case set; equal counts alone do not make a trend. */
+  scoredVersionIds: string[];
+  attemptIds: string[];
+  /** The attempts whose cases have a score; absent on older snapshots. */
+  resultAttemptIds?: string[];
+  /**
+   * Pool cases this candidate helped write, named for the statistics alone:
+   * their cells count for quality, points and rank like any other.
+   */
+  ownVersionIds?: string[];
+  /** Pool cases without a scored result: the gap a catch-up run fills. */
+  missingVersionIds: string[];
+  /**
+   * Pool cases without a scored result that the provider refused
+   * (`unsupported`): no catch-up offers them, a run of the whole pool does.
+   * Rows recorded before it was kept have none.
+   */
+  unsupportedVersionIds?: string[];
+  /**
+   * Pool cases the provider's data use keeps this configuration from: out
+   * of its plan and never owed. Rows recorded before it was kept have none.
+   */
+  refusedVersionIds?: string[];
 }
 /** One metric of an author's home advantage (`author-home-advantage-v1`). */
 export interface HomeAdvantageMetric {
@@ -776,17 +781,17 @@ export interface LeaderboardCohort {
   newestRunAt: number;
   workClasses: string[];
 }
-export interface LeaderboardReport {
+export interface LeaderboardReport<Row extends BoardRow = LeaderboardRow> {
   cohort: LeaderboardCohort | null;
   /** Per-configuration evidence, not separate model identities. */
-  rows: LeaderboardRow[];
+  rows: Row[];
   /** Native model identities; older backends and historical reports omit these. */
   models?: {
     key: string;
     providerId: string;
     modelId: string;
     configurationKeys: string[];
-    row: LeaderboardRow;
+    row: Row;
   }[];
 }
 /** One policy's mean reward over a selector harness's held-out cases. */

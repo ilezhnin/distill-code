@@ -3,6 +3,7 @@ import {
   keepPreviousData,
   useQuery,
   useQueryClient,
+  type UseQueryResult,
 } from "@tanstack/react-query";
 import {
   CalendarClock,
@@ -215,12 +216,21 @@ const RunTestRow = memo(function RunTestRow({
  */
 export function BenchmarkModelRunDialog({
   row,
+  awaiting,
   definitions,
   runId: activeRunId,
   onClose,
 }: {
   /** The model's leaderboard row, as the leaderboard stands now. */
   row: LeaderboardRow;
+  /**
+   * What must still be read before `row` is. Until then it may name tests
+   * finished since as owed, and starting them would pay for them twice.
+   */
+  awaiting: readonly Pick<
+    UseQueryResult,
+    "isError" | "error" | "isFetching" | "refetch"
+  >[];
   definitions: BenchmarkDefinitionSummary[];
   /** The model's newest run inside its window: followed, finished or warned about. */
   runId: string | null;
@@ -512,13 +522,15 @@ export function BenchmarkModelRunDialog({
     (run.isPending ||
       (mine.length > 0 &&
         (summaries.isPending || summaries.isPlaceholderData)));
-  const failedRead = [run, summaries, standingAttempts].find(
+  const failedRead = [run, summaries, standingAttempts, ...awaiting].find(
     (query) => query.isError,
   );
   // A legacy board needs the standing scores even for an existing run.
   // Otherwise Finish would add paid tests already measured by another run.
   const countsPending =
-    resolvingRun || (row.completeVersionIds == null && resolvingStanding);
+    awaiting.length > 0 ||
+    resolvingRun ||
+    (row.completeVersionIds == null && resolvingStanding);
   const countsUnavailable = countsPending || failedRead != null;
   const legacyRun =
     run.data != null && run.data.request.repetitions < REQUIRED_REPETITIONS;

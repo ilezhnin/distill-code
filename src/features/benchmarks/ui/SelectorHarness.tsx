@@ -13,7 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { TOOLTIP_DELAY } from "@/shared/ui/tooltip-delay";
 import { benchmarkApi } from "../api/benchmarks";
-import { benchmarkKeys } from "../hooks/useBenchmarks";
+import { benchmarkKeys, leaderboardQuery } from "../hooks/useBenchmarks";
 import { workClassLabel } from "../lib/benchmarkLabels";
 import { personaPrior, rewardPoints } from "../lib/benchmarkSelector";
 import type { SelectorHarnessReport } from "../types";
@@ -29,14 +29,7 @@ const POLICIES = ["selector", "best_fixed", "persona", "oracle"] as const;
  */
 export function SelectorHarness() {
   const { t } = useTranslation(["benchmarks", "settings"]);
-  const query = useMemo(
-    () => ({ runId: null, versionIds: null, offset: 0, limit: 500 }),
-    [],
-  );
-  const leaderboard = useQuery({
-    queryKey: [...benchmarkKeys, "leaderboard", query],
-    queryFn: () => benchmarkApi.getLeaderboard(query),
-  });
+  const leaderboard = useQuery(leaderboardQuery());
   const configurations = useMemo(
     () =>
       (leaderboard.data?.rows ?? [])

@@ -21,6 +21,7 @@ import { REQUIRED_REPETITIONS } from "../lib/benchmarkPlan";
 import type {
   Attempt,
   AttemptSummary,
+  BoardRow,
   DesignEntry,
   BenchmarkDefinition,
   BenchmarkDefinitionSummary,
@@ -61,6 +62,7 @@ import type {
 import type {
   ExportResult,
   LeaderboardReport,
+  LeaderboardRow,
   ResultQuery,
   Schedule,
   UsageLedgerEntry,
@@ -304,13 +306,37 @@ export const benchmarkApi = {
     invoke<CatalogEntry>("benchmark_save_catalog_entry", { entry }),
   deleteCatalogEntry: (id: string) =>
     invoke<void>("benchmark_delete_catalog_entry", { id }),
-  getLeaderboard: (query: ResultQuery) =>
-    invoke<LeaderboardReport>("benchmark_get_leaderboard", { query }),
+  /**
+   * The leaderboard as it stands, without the scores of judge panels that
+   * carry one of these marks. Counting it reads every attempt.
+   */
+  getLeaderboard: (excludeJudgeFlags: readonly string[]) =>
+    invoke<LeaderboardReport<BoardRow>>("benchmark_get_leaderboard", {
+      excludeJudgeFlags,
+    }),
+  /** The same leaderboard as it was last counted; null before the first. */
+  getStoredLeaderboard: (excludeJudgeFlags: readonly string[]) =>
+    invoke<LeaderboardReport<BoardRow> | null>(
+      "benchmark_get_stored_leaderboard",
+      { excludeJudgeFlags },
+    ),
+  /**
+   * A model's row of the leaderboard last counted, with the attempts and
+   * cases behind it; null for a model that leaderboard does not name.
+   */
+  getLeaderboardRow: (excludeJudgeFlags: readonly string[], key: string) =>
+    invoke<LeaderboardRow | null>("benchmark_get_leaderboard_row", {
+      excludeJudgeFlags,
+      key,
+    }),
   /** The held-out harness of one class: the selector against fixed policies. */
   selectorHarness: (query: SelectorHarnessQuery) =>
     invoke<SelectorHarnessReport>("benchmark_selector_harness", { query }),
   /** Discrimination and flakiness of every pool case over the standing cells. */
   getCaseStats: () => invoke<CaseStats[]>("benchmark_get_case_stats"),
+  /** The same statistics as they were last counted; null before the first. */
+  getStoredCaseStats: () =>
+    invoke<CaseStats[] | null>("benchmark_get_stored_case_stats"),
   getHomeAdvantage: (cutoffAt: number | null = null) =>
     invoke<HomeAdvantageReport>("benchmark_get_home_advantage", { cutoffAt }),
   /** The credit limit set for benchmark tests and what they spent so far. */

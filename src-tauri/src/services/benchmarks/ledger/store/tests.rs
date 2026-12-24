@@ -901,6 +901,7 @@ async fn catalog_seed_sets_insert_new_vendors_once() {
             root: directory.path().to_owned(),
             parsed: Arc::default(),
             run_list: Arc::default(),
+            reports: Arc::default(),
         };
         let (_, anthropic) = crate::services::benchmarks::model_catalog::seed_sets().remove(0);
         for entry in anthropic.iter().skip(1) {

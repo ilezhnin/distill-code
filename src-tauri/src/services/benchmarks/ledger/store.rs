@@ -16,6 +16,8 @@ pub struct Store {
     parsed: Arc<Parsed>,
     /// What the run listing read last (see `run_list`).
     run_list: Arc<tokio::sync::Mutex<run_list::Kept>>,
+    /// The reports computed last (see `reports`).
+    reports: Arc<reports::Kept>,
 }
 /// Parsed copies of what is read most and changes least: published versions
 /// by id and drafts by definition. A version's columns and a draft's revision
@@ -82,6 +84,10 @@ impl Store {
                 step_mark INTEGER NOT NULL,
                 runs_json TEXT NOT NULL
              )",
+            "CREATE TABLE IF NOT EXISTS report_cache (
+                name TEXT PRIMARY KEY,
+                data_json TEXT NOT NULL
+             )",
         ] {
             sqlx::query(index).execute(&pool).await?;
         }
@@ -90,6 +96,7 @@ impl Store {
             root: root.to_owned(),
             parsed: Arc::default(),
             run_list: Arc::default(),
+            reports: Arc::default(),
         };
         store.reclassify_legacy_work_classes().await?;
         Ok(store)
@@ -181,7 +188,9 @@ impl Store {
 /// Records that `id` changed, in the transaction that changed it. Every write
 /// of an attempt names the attempt's run here: the app refreshes a run's views
 /// on it, and the run listing reads a run's attempts again only after it (see
-/// `run_list`).
+/// `run_list`). Every write an analysis reads comes with one, save the price
+/// seeds, which each analysis plants before it reads: a kept report counts as
+/// current until the next (see `reports`).
 pub async fn event(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: &str,
@@ -204,6 +213,7 @@ mod definitions;
 mod designs;
 pub(crate) mod pool_guard;
 mod records;
+mod reports;
 mod run_list;
 mod runs;
 

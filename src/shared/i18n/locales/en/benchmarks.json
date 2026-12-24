@@ -1,6 +1,7 @@
 {
   "title": "Benchmarks",
   "loading": "Loading saved results…",
+  "updating": "Checking for newer results, a few seconds",
   "unknown": "Not reported",
   "noPrice": "No price",
   "all": "All",

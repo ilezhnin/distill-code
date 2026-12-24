@@ -40,6 +40,8 @@ pub use self::{engine::*, judging::*, provider::*};
 mod pipeline_tests;
 
 #[cfg(test)]
+mod leaderboard_tests;
+#[cfg(test)]
 mod mixed_profile_tests;
 #[cfg(test)]
 mod run_faults_tests;

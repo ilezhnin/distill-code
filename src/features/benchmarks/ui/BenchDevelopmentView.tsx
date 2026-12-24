@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { modelPreferenceClassIds } from "@/features/agents/lib/modelRanking";
 import {
@@ -30,7 +30,11 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { TOOLTIP_DELAY } from "@/shared/ui/tooltip-delay";
 import { benchmarkApi, benchmarkErrorMessage } from "../api/benchmarks";
-import { benchmarkKeys, useBenchmarkDefinition } from "../hooks/useBenchmarks";
+import {
+  benchmarkKeys,
+  useBenchmarkDefinition,
+  useCaseStats,
+} from "../hooks/useBenchmarks";
 import { hasDifficulty } from "../lib/benchmarkReleases";
 import type { BenchmarkDefinitionSummary, CaseStats } from "../types";
 import { BenchmarkDetail } from "./BenchmarkDetail";
@@ -42,6 +46,7 @@ import {
   BenchmarkClassTabs,
   BoardIcon,
   FilterMenu,
+  UpdatingNotice,
 } from "./BenchmarkPrimitives";
 
 /** Family name when the definition carries a deterministic variant generator. */
@@ -118,12 +123,7 @@ export function BenchDevelopmentView({
       ].sort(),
     [definitions],
   );
-  // How each pool case separates the models measured on it.
-  const caseStats = useQuery({
-    queryKey: [...benchmarkKeys, "case-stats"],
-    queryFn: benchmarkApi.getCaseStats,
-    enabled: !benchmarkId,
-  });
+  const caseStats = useCaseStats(!benchmarkId);
   const statsOf = useMemo(
     () =>
       new Map<string, CaseStats>(
@@ -232,19 +232,29 @@ export function BenchDevelopmentView({
           className="w-64"
         />
       </BenchmarkToolbar>
-      <BenchmarkClassTabs
-        value={workClassId ?? "all"}
-        onChange={(value) => onWorkClassChange(value === "all" ? null : value)}
-        options={[
-          { id: "all", workClass: null, label: t("benchmarks:all") },
-          ...workClasses.map((id) => ({
-            id,
-            workClass: id,
-            label: t(`settings:routing.classes.${id}`, { defaultValue: id }),
-          })),
-        ]}
-      />
+      <div className="relative">
+        <BenchmarkClassTabs
+          value={workClassId ?? "all"}
+          onChange={(value) =>
+            onWorkClassChange(value === "all" ? null : value)
+          }
+          options={[
+            { id: "all", workClass: null, label: t("benchmarks:all") },
+            ...workClasses.map((id) => ({
+              id,
+              workClass: id,
+              label: t(`settings:routing.classes.${id}`, { defaultValue: id }),
+            })),
+          ]}
+        />
+        {caseStats.updating ? <UpdatingNotice className="top-full" /> : null}
+      </div>
       {error ? <BenchmarkAlert>{error}</BenchmarkAlert> : null}
+      {caseStats.error ? (
+        <BenchmarkAlert>
+          {benchmarkErrorMessage(caseStats.error)}
+        </BenchmarkAlert>
+      ) : null}
       {loading ? (
         <BenchmarkEmpty title={t("benchmarks:loading")} compact />
       ) : visible.length === 0 ? (

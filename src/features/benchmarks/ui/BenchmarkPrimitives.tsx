@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { Label } from "@/shared/ui/label";
+import { Spinner } from "@/shared/ui/spinner";
 import {
   HoverCard,
   HoverCardContent,
@@ -60,7 +61,7 @@ import {
   stateTone,
 } from "../lib/benchmarkLabels";
 import { runWindowCloses } from "../lib/benchmarkPlan";
-import type { Configuration, LeaderboardRow, RunSummary } from "../types";
+import type { BoardRow, Configuration, RunSummary } from "../types";
 import { cellProgress } from "../lib/benchmarkActivity";
 import { boardShares, type Board } from "../lib/benchmarkBoards";
 
@@ -199,6 +200,27 @@ export function BenchmarkToolbar({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * What is shown was counted before, and the current count is on its way.
+ * `className` puts the line into a gap of its positioned parent, so nothing
+ * moves when it goes.
+ */
+export function UpdatingNotice({ className }: { className: string }) {
+  const { t } = useTranslation("benchmarks");
+  return (
+    <p
+      role="status"
+      className={cn(
+        "absolute right-0 flex items-center gap-2 text-xs text-muted-foreground",
+        className,
+      )}
+    >
+      <Spinner decorative className="size-3.5" />
+      {t("updating")}
+    </p>
   );
 }
 
@@ -437,7 +459,7 @@ export function RatingValue({
   className,
 }: {
   points: number | null;
-  row: LeaderboardRow;
+  row: BoardRow;
   board: Pick<Board, "workClass">;
   className?: string;
 }) {

@@ -30,7 +30,7 @@ import { roughSpan, runPace } from "../lib/benchmarkRunPace";
 import { modelActivity, modelKey, workingModels } from "../lib/benchmarkModels";
 import { attentionLabel, modelDisplayName } from "../lib/benchmarkLabels";
 import { runWindowCloses } from "../lib/benchmarkPlan";
-import type { CarryActivity, LeaderboardRow, RunSummary } from "../types";
+import type { BoardRow, CarryActivity, RunSummary } from "../types";
 import { StateBadge } from "./BenchmarkPrimitives";
 import {
   BenchmarkWorkflowActivity,
@@ -59,7 +59,7 @@ export function BenchmarkActivity({
   onOpenRun: (id: string) => void;
   onOpenCampaign?: (id: string) => void;
   /** The row whose stalled runs the line names; none on a list page. */
-  attentionFor?: LeaderboardRow | null;
+  attentionFor?: BoardRow | null;
   poolVersionIds?: readonly string[];
 }) {
   const { t } = useTranslation("benchmarks");

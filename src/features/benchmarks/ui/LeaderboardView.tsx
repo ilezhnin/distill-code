@@ -39,9 +39,9 @@ import {
   resolveCatalogEntry,
 } from "../lib/modelCatalog";
 import type {
+  BoardRow,
   CatalogEntry,
   LeaderboardReport,
-  LeaderboardRow,
   RunSummary,
 } from "../types";
 import {
@@ -54,17 +54,20 @@ import {
   ModelIdentity,
   RatingValue,
   StateBadge,
+  UpdatingNotice,
 } from "./BenchmarkPrimitives";
 import { JudgeFlagFilter, type JudgeFlag } from "./JudgeFlagFilter";
 import { ModelFilter } from "./ModelFilter";
 
 interface Props {
-  report: LeaderboardReport | undefined;
+  report: LeaderboardReport<BoardRow> | undefined;
   /** Runs whose open cells mark the rows they still measure. */
   runs?: RunSummary[];
   /** Opens a run from a row's warning. */
   onOpenRun?: (id: string) => void;
   loading: boolean;
+  /** The report was counted before; the current count is on its way. */
+  updating?: boolean;
   page: number;
   pageSize: number;
   onPageChange: (page: number) => void;
@@ -85,7 +88,7 @@ const MotionRow = motion.create(TableRow);
  * coverage, the leaderboard's complete-cell count, whatever it covered
  * before the suite grew.
  */
-function FullyTested({ row }: { row: LeaderboardRow }) {
+function FullyTested({ row }: { row: BoardRow }) {
   const { t } = useTranslation("benchmarks");
   const { formatDate } = useLocaleFormatting();
   const planned = row.suitePlanned;
@@ -110,6 +113,7 @@ export function LeaderboardView({
   runs = [],
   onOpenRun,
   loading,
+  updating = false,
   page,
   pageSize,
   onPageChange,
@@ -127,7 +131,7 @@ export function LeaderboardView({
   const [boardId, setBoardId] = useState<BoardId>("overall");
   const models = useMemo(() => reportModels(report), [report]);
   const rows = useMemo(() => models.map((model) => model.row), [models]);
-  const modelOf = (row: LeaderboardRow) =>
+  const modelOf = (row: BoardRow) =>
     models.find((model) => model.key === modelKey(row.configuration)) ?? {
       key: modelKey(row.configuration),
       row,
@@ -153,18 +157,18 @@ export function LeaderboardView({
       ),
     [rows, catalog, names, cohort],
   );
-  const factOf = (row: LeaderboardRow): CatalogEntry | null =>
+  const factOf = (row: BoardRow): CatalogEntry | null =>
     facts.get(modelKey(row.configuration)) ?? null;
-  const nameOf = (row: LeaderboardRow) =>
+  const nameOf = (row: BoardRow) =>
     factOf(row)?.displayName ??
     modelDisplayName(
       row.configuration,
       names.get(modelNameKey(row.configuration)),
     );
-  const vendorOf = (row: LeaderboardRow) =>
+  const vendorOf = (row: BoardRow) =>
     factOf(row)?.vendor ?? providerVendor(row.configuration.providerId);
   // Rows of one model differ by effort and fast mode only.
-  const labelOf = (row: LeaderboardRow) =>
+  const labelOf = (row: BoardRow) =>
     [
       nameOf(row),
       explicitEffort(row.configuration.effort),
@@ -337,44 +341,47 @@ export function LeaderboardView({
   };
   return (
     <section className="space-y-4">
-      {/* Boards on the left; the model filters and the page actions on the
-          right. */}
-      <BenchmarkToolbar
-        actions={actions}
-        trailing={
-          <>
-            <ModelFilter
-              options={rows.map((entry) => ({
-                key: modelKey(entry.configuration),
-                name: labelOf(entry),
-                vendor: vendorOf(entry),
-                terms: `${entry.configuration.modelId} ${entry.configuration.providerId}`,
-              }))}
-              selected={chosen}
-              onChange={(next) => {
-                setChosen(next);
-                onPageChange(0);
-              }}
-            />
-            {onHiddenJudgeFlagsChange ? (
-              <JudgeFlagFilter
-                hidden={hiddenJudgeFlags}
-                onChange={onHiddenJudgeFlagsChange}
+      <div className="relative">
+        {/* Boards on the left; the model filters and the page actions on the
+            right. */}
+        <BenchmarkToolbar
+          actions={actions}
+          trailing={
+            <>
+              <ModelFilter
+                options={rows.map((entry) => ({
+                  key: modelKey(entry.configuration),
+                  name: labelOf(entry),
+                  vendor: vendorOf(entry),
+                  terms: `${entry.configuration.modelId} ${entry.configuration.providerId}`,
+                }))}
+                selected={chosen}
+                onChange={(next) => {
+                  setChosen(next);
+                  onPageChange(0);
+                }}
               />
-            ) : null}
-          </>
-        }
-      >
-        <BenchmarkClassTabs
-          value={board.id}
-          onChange={(value) => chooseBoard(value as BoardId)}
-          options={boards.map((entry) => ({
-            ...entry,
-            label: boardLabel(entry),
-            description: boardDescription(t, entry),
-          }))}
-        />
-      </BenchmarkToolbar>
+              {onHiddenJudgeFlagsChange ? (
+                <JudgeFlagFilter
+                  hidden={hiddenJudgeFlags}
+                  onChange={onHiddenJudgeFlagsChange}
+                />
+              ) : null}
+            </>
+          }
+        >
+          <BenchmarkClassTabs
+            value={board.id}
+            onChange={(value) => chooseBoard(value as BoardId)}
+            options={boards.map((entry) => ({
+              ...entry,
+              label: boardLabel(entry),
+              description: boardDescription(t, entry),
+            }))}
+          />
+        </BenchmarkToolbar>
+        {updating ? <UpdatingNotice className="top-full" /> : null}
+      </div>
       {loading ? (
         <BenchmarkEmpty title={t("loading")} compact />
       ) : visible.length === 0 ? (

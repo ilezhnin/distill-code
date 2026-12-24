@@ -2,8 +2,8 @@
 // Benchmarks pages and a model's rows show it while runs have work left.
 import type {
   Attempt,
+  BoardRow,
   Configuration,
-  LeaderboardRow,
   RunSummary,
   WorkflowActivity,
 } from "../types";
@@ -206,7 +206,7 @@ export function workingConfigurations(run: RunSummary): Configuration[] {
  * such run.
  */
 export function rowActivity(
-  row: LeaderboardRow,
+  row: BoardRow,
   runs: RunSummary[],
 ): { open: number; running: number; runId: string | null } {
   let open = 0;
@@ -234,7 +234,7 @@ export function rowActivity(
  * explains once it closed; a baked run is history.
  */
 export function rowOpenRun(
-  row: LeaderboardRow,
+  row: BoardRow,
   runs: RunSummary[],
 ): RunSummary | null {
   return runs
@@ -254,10 +254,7 @@ export function rowOpenRun(
 }
 
 /** The stalled runs that measure this row, newest first: its own warnings. */
-export function rowAttention(
-  row: LeaderboardRow,
-  runs: RunSummary[],
-): RunSummary[] {
+export function rowAttention(row: BoardRow, runs: RunSummary[]): RunSummary[] {
   return stalledRuns(runs)
     .filter((run) =>
       run.request.configurations.some((entry) =>
