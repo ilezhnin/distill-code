@@ -851,7 +851,16 @@ pub fn claude_release_for_alias(alias: &str, name: &str) -> Option<&'static Mode
 /// Declared rows place and name a model; probed rows say what it can do.
 /// The merge happens at request time, so a change to the table above reaches
 /// the picker without re-probing a bridge.
-pub fn merge_inventory(harness_id: &str, probed: Vec<Value>) -> Vec<Value> {
+pub fn merge_inventory(harness_id: &str, mut probed: Vec<Value>) -> Vec<Value> {
+    // A Google plan also sells partner models (Claude, GPT). Flock runs only
+    // Google's own through Antigravity; the others have their own providers.
+    if harness_id == super::antigravity::ID {
+        probed.retain(|row| {
+            row["id"]
+                .as_str()
+                .is_some_and(super::antigravity::is_google_model)
+        });
+    }
     let declared: &[ModelDecl] = harness(harness_id).map(|spec| spec.models).unwrap_or(&[]);
     let releases: Vec<_> = probed
         .iter()
@@ -1848,6 +1857,29 @@ mod tests {
                 "claude-haiku-4-5-20251001",
             ]
         );
+    }
+
+    #[test]
+    fn antigravity_offers_only_googles_own_models() {
+        let row = |id: &str| json!({ "id": id, "name": id });
+        let listed = vec![
+            row("gemini-4-neon"),
+            row("gemini-pro-orchestrator"),
+            row("claude-opus-5-5"),
+            row("gpt-oss-120b"),
+        ];
+        let ids = |harness_id: &str| -> Vec<String> {
+            merge_inventory(harness_id, listed.clone())
+                .iter()
+                .filter_map(|row| row["id"].as_str().map(str::to_string))
+                .collect()
+        };
+        assert_eq!(
+            ids("antigravity-acp"),
+            ["gemini-4-neon", "gemini-pro-orchestrator"]
+        );
+        // Another provider's list is left as its bridge gave it.
+        assert_eq!(ids("grok-acp").len(), 4);
     }
 
     #[test]

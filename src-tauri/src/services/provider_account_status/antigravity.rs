@@ -14,9 +14,10 @@ use tauri::AppHandle;
 const LICENSES_URL: &str = "https://aicode.googleapis.com/v1alpha:fetchLicenses";
 const MAX_LICENSE_BYTES: usize = 64 * 1024;
 
-/// The usage window behind a bucket of Google's report. Google keeps one
-/// allowance for its own models and one for the others, which are Claude's
-/// ("Claude and GPT models", 12-23).
+/// The usage window behind a bucket id. Google keeps one allowance for its own
+/// models and one for its partners' ("Claude and GPT models", 12-23). Flock
+/// offers none of the partners' models, so only a refused turn of an older
+/// Claude chat still names theirs (see [`spent_window`]).
 fn family_window(
     bucket: &str,
     used_percent: Option<f64>,
@@ -90,13 +91,15 @@ pub(super) fn spent_window(
     family_window(&format!("{family}-{period}"), Some(100.0), resets_at)
 }
 
+/// The windows of Google's own models. The partners' are left out with the
+/// models themselves (`harness::merge_inventory`).
 fn reported_windows(groups: &[Value]) -> Vec<AccountLimitWindow> {
     let mut windows = Vec::new();
     for bucket in groups
         .iter()
         .flat_map(|group| group["buckets"].as_array().into_iter().flatten())
     {
-        let Some(id) = bucket["id"].as_str() else {
+        let Some(id) = bucket["id"].as_str().filter(|id| !id.starts_with("3p-")) else {
             continue;
         };
         if bucket["disabled"] == true || windows.iter().any(|w: &AccountLimitWindow| w.id == id) {
@@ -254,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spent_claude_allowance_on_a_google_account_leaves_gemini_available() {
+    fn the_partner_models_allowance_is_not_reported() {
         // The report of 12-23, with the third-party session window spent.
         let mut status = ProviderAccountStatus::empty("test-account", antigravity::ID, 1);
         let response = json!({"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[
@@ -266,13 +269,8 @@ mod tests {
                 {"id":"3p-5h","window":"5h","remaining_fraction":0,"reset_time":"2026-12-01T00:00:00Z"}]}
         ]}}});
         apply_usage(&mut status, &response).unwrap();
-        assert_eq!(status.limits.len(), 4);
-        for spent in ["claude-opus-5-5", "claude-sonnet-5-5"] {
-            assert_eq!(
-                super::super::blocked(&status, Some(spent), false, 1),
-                (true, Some(1796083200000))
-            );
-        }
+        let reported: Vec<_> = status.limits.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(reported, ["gemini-weekly", "gemini-5h"]);
         assert_eq!(
             super::super::blocked(&status, Some("gemini-4-neon"), false, 1),
             (false, None)

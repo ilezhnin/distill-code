@@ -39,6 +39,12 @@ const USAGE_ARGS: &[&str] = &[
     "12s",
 ];
 
+/// Whether a model `agy` lists is Google's own: every one of them, the
+/// orchestrators included, carries a Gemini id.
+pub(super) fn is_google_model(model_id: &str) -> bool {
+    model_id.starts_with("gemini")
+}
+
 fn profile(root: &Path) -> PathBuf {
     root.join("provider-accounts").join(ACCOUNT_ID)
 }
