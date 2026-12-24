@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { i18n } from "@/shared/i18n";
 import { formatAcpErrorMessage, isProviderNotSetError } from "../acpErrors";
 
 describe("formatAcpErrorMessage", () => {
@@ -52,6 +53,24 @@ describe("formatAcpErrorMessage", () => {
     [null, "Fallback"],
   ])("extracts readable text from %j", (error, expected) => {
     expect(formatAcpErrorMessage(error, "Fallback")).toBe(expected);
+  });
+
+  it("says the computer ran out of memory instead of showing the crash output", async () => {
+    await i18n.loadNamespaces("common");
+    const crash =
+      "The agent exited with code 3221226505.\nmemory allocation of 1073741824 bytes failed\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace";
+    const expected = i18n.t("common:errors.agentOutOfMemory");
+    expect(expected).toContain("ran out of memory");
+    expect(formatAcpErrorMessage(new Error(crash))).toBe(expected);
+    expect(
+      formatAcpErrorMessage({
+        message: "Internal error",
+        data: { message: crash, promptNotAccepted: true },
+      }),
+    ).toBe(expected);
+    // The exit code alone is any abort, not proof of a memory failure.
+    const abort = "The agent exited with code 3221226505.";
+    expect(formatAcpErrorMessage(new Error(abort))).toBe(abort);
   });
 
   it("does not serialize cyclic diagnostic data", () => {

@@ -10,9 +10,12 @@
  * real user turn in the conductor's transcript rather than a hidden nudge.
  */
 
+import { useChatStore } from "@/features/chat/stores/chatStore";
 import { sendPromptToExistingSessionInBackground } from "@/features/flockctl/commands/runtime/sessionSend";
 
+import { waveDigestMarker } from "./waveDigest";
 import { withWavePhase } from "./waveEngine";
+import { findQueuedMarker } from "./waveLifecycle";
 import { buildWaveReplanRequest } from "./wavePrompts";
 import { runWaveEngineTick } from "./waveRunner";
 import { updateWaveEngineState, withWave } from "./waveStore";
@@ -38,17 +41,27 @@ export function requestWaveReplan(sessionId: string, detail?: string): void {
  *
  * A wave that is not parked on `needsOperator` is left alone: the operator may
  * be looking at an old notice whose wave has since moved on.
+ *
+ * A copy whose send failed is still first in the conductor's queue, and the new
+ * digest would wait behind it for good, so the new one takes its place.
  */
 export function retryWaveDigest(sessionId: string, waveId: string): void {
+  let replacedMarker: string | undefined;
   updateWaveEngineState((state) => {
     const wave = state.waves.find((candidate) => candidate.waveId === waveId);
     if (!wave || wave.conductorSessionId !== sessionId) return state;
     if (wave.phase !== "needsOperator") return state;
+    replacedMarker = waveDigestMarker(wave.waveId, wave.digestAttempt);
     return withWave(state, {
       ...withWavePhase(wave, "digestPending"),
       digestAttempt: wave.digestAttempt + 1,
     });
   });
+  const replaced =
+    replacedMarker && findQueuedMarker(sessionId, replacedMarker);
+  if (replaced && replaced.kind === "deferred") {
+    useChatStore.getState().dismissQueuedMessage(sessionId, replaced.recordId);
+  }
   // The wave store has no subscribers; without this the re-armed wave would sit
   // until some unrelated chat change happened to run a tick.
   runWaveEngineTick();

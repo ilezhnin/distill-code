@@ -111,6 +111,7 @@
     "view": "View"
   },
   "errors": {
+    "agentOutOfMemory": "This computer ran out of memory, so the agent stopped. Close programs you do not need or wait for heavy work to finish, then send the message again.",
     "clipboardUnavailable": "Clipboard API not available",
     "searchFailed": "Search failed"
   },

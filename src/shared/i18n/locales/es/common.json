@@ -111,6 +111,7 @@
     "view": "Ver"
   },
   "errors": {
+    "agentOutOfMemory": "Este equipo se quedó sin memoria y el agente se detuvo. Cierra los programas que no necesites o espera a que terminen las tareas pesadas y vuelve a enviar el mensaje.",
     "clipboardUnavailable": "La API del portapapeles no está disponible",
     "searchFailed": "La búsqueda falló"
   },

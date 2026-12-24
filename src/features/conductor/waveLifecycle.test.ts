@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { admitSystemInheritedQueuedMessage } from "@/features/chat/lib/admittedSend";
+import { parkWithdrawnQueuedMessage } from "@/features/chat/lib/queuedMessageFailure";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { i18n } from "@/shared/i18n";
@@ -69,8 +71,14 @@ vi.mock("@/features/chat/lib/sessionActivation", async (importOriginal) => ({
 const { resetWaveRunnerForTests, runWaveEngineTick } = await import(
   "./waveRunner"
 );
-const { getWaveEngineState, resetWaveEngineStateCache, hasWaveTombstone } =
-  await import("./waveStore");
+const {
+  getWaveEngineState,
+  resetWaveEngineStateCache,
+  hasWaveTombstone,
+  updateWaveEngineState,
+  withWave,
+} = await import("./waveStore");
+const { retryWaveDigest } = await import("./waveRetry");
 const { stopWaveByOperator } = await import("./waveStop");
 const { WAVE_VERDICT_SILENCE_SAMPLE_MS, goalTurnMarker } = await import(
   "./waveLifecycle"
@@ -754,6 +762,151 @@ describe("wave closed loop", () => {
       } finally {
         clock.restore();
       }
+    });
+
+    /** Queues every digest the way a failed send leaves it: first, parked. */
+    function parkEveryDigest(): void {
+      deliverEnvelope.mockImplementation(
+        async (sessionId: string, text: string) => {
+          useChatStore.getState().enqueueTransportReadyMessage(
+            sessionId,
+            admitSystemInheritedQueuedMessage({
+              text,
+              sendOptions: {
+                userMessageMetadata: { origin: "distillctl_cross_session" },
+              },
+            }),
+          );
+          const record = queuedForConductor().at(-1);
+          if (!record) throw new Error("The digest was not queued");
+          parkWithdrawnQueuedMessage(
+            sessionId,
+            record,
+            new Error("The agent stopped"),
+          );
+          return { status: "queued" as const };
+        },
+      );
+    }
+
+    function queuedForConductor() {
+      return useChatStore.getState().queuedMessageBySession[CONDUCTOR_ID] ?? [];
+    }
+
+    it("waits while a digest whose send failed is parked in the queue, until the operator removes it", async () => {
+      parkEveryDigest();
+      const clock = pinClock();
+      try {
+        await runWaveToDigest();
+        expect(queuedForConductor()).toMatchObject([{ kind: "deferred" }]);
+        clock.advance(WAVE_VERDICT_SILENCE_SAMPLE_MS * 5);
+        await settle();
+        clock.advance(WAVE_VERDICT_SILENCE_SAMPLE_MS * 5);
+        await settle();
+        // The operator can still send it, and its answer must then count.
+        expect(getWaveEngineState().waves[0].phase).toBe("awaitingVerdict");
+        expect(noticeActions()).toEqual([]);
+
+        useChatStore.getState().dismissQueuedMessage(CONDUCTOR_ID);
+        await settle();
+        clock.advance(WAVE_VERDICT_SILENCE_SAMPLE_MS + 1);
+        await settle();
+        expect(getWaveEngineState().waves[0]).toMatchObject({
+          phase: "needsOperator",
+          closure: { reason: "digest-lost" },
+        });
+        expect(deliverEnvelope).toHaveBeenCalledTimes(1);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it("counts the answer to a parked digest the operator sends later", async () => {
+      parkEveryDigest();
+      const clock = pinClock();
+      try {
+        await runWaveToDigest();
+        clock.advance(WAVE_VERDICT_SILENCE_SAMPLE_MS * 5);
+        await settle();
+        clock.advance(WAVE_VERDICT_SILENCE_SAMPLE_MS * 5);
+        await settle();
+
+        const [record] = queuedForConductor();
+        const chat = useChatStore.getState();
+        expect(chat.releaseDeferredMessage(CONDUCTOR_ID, record.recordId)).toBe(
+          true,
+        );
+        chat.dismissQueuedMessage(CONDUCTOR_ID, record.recordId);
+        appendConductorMessage({
+          id: "digest-sent",
+          role: "user",
+          created: nextCreated(),
+          content: [{ type: "text", text: record.payload.text }],
+          metadata: { origin: "distillctl_cross_session" },
+        });
+        appendConductorMessage(
+          assistant(
+            "verdict-1",
+            '```distill-verdict\n{"verdict":"accept"}\n```',
+          ),
+        );
+        await settle();
+        expect(getWaveTelemetry().records).toMatchObject([
+          { outcome: "accepted" },
+        ]);
+        expect(deliverEnvelope).toHaveBeenCalledTimes(1);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it("does not send a second digest after a restart while the failed one is parked", async () => {
+      parkEveryDigest();
+      await runWaveToDigest();
+      const wave = getWaveEngineState().waves[0];
+      const { tombstones } = getWaveEngineState();
+      resetWaveRunnerForTests();
+      window.localStorage.setItem(
+        "flock:conductor-waves",
+        JSON.stringify({
+          version: 2,
+          waves: [{ ...wave, phase: "dispatchingDigest" }],
+          tombstones,
+        }),
+      );
+      resetWaveEngineStateCache();
+      await settle();
+      expect(deliverEnvelope).toHaveBeenCalledTimes(1);
+      expect(queuedForConductor()).toHaveLength(1);
+    });
+
+    it("replaces the parked digest when the operator asks again, and keeps the rest of the queue", async () => {
+      parkEveryDigest();
+      await runWaveToDigest();
+      const wave = getWaveEngineState().waves[0];
+      useChatStore
+        .getState()
+        .enqueueTransportReadyMessage(
+          CONDUCTOR_ID,
+          admitSystemInheritedQueuedMessage({ text: "And the docs?" }),
+        );
+      // A wave an earlier version closed as lost while its digest was parked.
+      updateWaveEngineState((state) =>
+        withWave(state, {
+          ...wave,
+          phase: "needsOperator",
+          closure: { reason: "digest-lost" },
+        }),
+      );
+
+      retryWaveDigest(CONDUCTOR_ID, wave.waveId);
+      await settle();
+
+      const texts = queuedForConductor().map((record) => record.payload.text);
+      expect(texts).toHaveLength(2);
+      expect(texts[0]).toBe("And the docs?");
+      expect(texts[1]).toContain(waveDigestMarker(wave.waveId, 1));
+      expect(deliverEnvelope).toHaveBeenCalledTimes(2);
     });
 
     it("parks the wave when the conductor's turn on the digest ended without an answer", async () => {

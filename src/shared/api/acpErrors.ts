@@ -1,3 +1,5 @@
+import { i18n } from "@/shared/i18n";
+
 function getErrorMessage(error: unknown): string {
   if (typeof error === "string") {
     return error.trim();
@@ -19,10 +21,24 @@ function getErrorMessage(error: unknown): string {
   return "";
 }
 
+/**
+ * What a Rust agent prints as it aborts because an allocation was refused. Its
+ * exit code (0xC0000409) is any abort, so only this line proves the cause.
+ */
+const OUT_OF_MEMORY_PATTERN = /\bmemory allocation of \d+ bytes failed\b/;
+
+/** The text of an ACP error the operator reads. */
 export function formatAcpErrorMessage(
   error: unknown,
   fallback = "Unknown error",
 ): string {
+  const text = readAcpErrorMessage(error, fallback);
+  return OUT_OF_MEMORY_PATTERN.test(text)
+    ? i18n.t("common:errors.agentOutOfMemory")
+    : text;
+}
+
+function readAcpErrorMessage(error: unknown, fallback: string): string {
   const message = getErrorMessage(error);
   if (typeof error === "object" && error !== null && "data" in error) {
     const data = error.data;

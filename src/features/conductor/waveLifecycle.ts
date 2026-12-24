@@ -47,6 +47,7 @@ import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
   onChatSessionReleased,
+  type QueuedMessageRecord,
   registerRetainedTranscriptPredicate,
   useChatStore,
 } from "@/features/chat/stores/chatStore";
@@ -436,23 +437,33 @@ function clearVerdictSilence(wave: WaveState): void {
 }
 
 /**
- * True while the conductor's queue still holds the message that carries this
- * marker: a wave's digest, or a continue turn.
+ * The message in the conductor's queue that carries this marker: a wave's
+ * digest, or a continue turn.
+ *
+ * One whose send failed counts too: it stays first in the queue, parked as
+ * `deferred`, until the operator sends or removes it.
  *
  * Only one the app queued itself. A `flockctl session send` that carries the
  * marker waits in the same queue, and counting it held the real digest back
  * for as long as it waited; every message a flockctl command delivers names
  * its sender, and the app's own never do.
  */
-function isMarkerQueued(conductorSessionId: string, marker: string): boolean {
+export function findQueuedMarker(
+  conductorSessionId: string,
+  marker: string,
+): QueuedMessageRecord | undefined {
   const queued =
     useChatStore.getState().queuedMessageBySession[conductorSessionId] ?? [];
-  return queued.some(
+  return queued.find(
     (record) =>
-      record.kind === "transport-ready" &&
       !hasNamedSender(record.payload.sendOptions?.userMessageMetadata) &&
       record.payload.text.includes(marker),
   );
+}
+
+/** True while the conductor's queue still holds the message with this marker. */
+function isMarkerQueued(conductorSessionId: string, marker: string): boolean {
+  return findQueuedMarker(conductorSessionId, marker) !== undefined;
 }
 
 /**
