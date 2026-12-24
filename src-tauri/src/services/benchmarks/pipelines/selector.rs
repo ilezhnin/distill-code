@@ -7,14 +7,14 @@
 //! all measured, and weighs reliability, speed and cost as the role asks.
 //! Short of the coverage threshold it takes the persona's prior instead, and
 //! says so. The harness replays the selector on every held-out case of a
-//! class against each single configuration, the best of them, the per-case
-//! oracle and the persona; the selector gain is the selector's mean reward
-//! over the best fixed configuration's. Until it is above zero the selector
-//! is not the deciding factor anywhere.
+//! class against each single model, the best of them, the per-case oracle and
+//! the persona; the selector gain is the selector's mean reward over the best
+//! fixed model's. Until it is above zero the selector is not the deciding
+//! factor anywhere.
 
 use crate::services::benchmarks::{
-    analysis,
-    routing::{self, candidate_key},
+    analysis, fits,
+    routing::{self, candidate_key, CandidateAttempts},
     store::{now, Store},
     types::*,
 };
@@ -28,6 +28,8 @@ pub const COVERAGE_THRESHOLD: u32 = 8;
 const MAX_EVIDENCE_AGE_MS: u64 = 365 * 24 * 3600 * 1000;
 /// The role context every pool case is written in.
 const CLEAN_CONTEXT: &str = "clean-v1";
+/// Most candidates a selection compares, and most models the harness does.
+const MAX_COMPARED: usize = 200;
 
 /// What a role weighs, as the class boards do by default: reliability first,
 /// then speed, then cost.
@@ -110,17 +112,24 @@ pub struct Selection {
     pub standings: Vec<CandidateStanding>,
 }
 
+/// The attempts on a class's cases, by candidate.
+fn class_attempts<'a>(data: &'a QueryData, work_class_id: &str) -> CandidateAttempts<'a> {
+    routing::candidate_attempts(data, |v| v.manifest.work_class_id == work_class_id)
+}
+
 /// Read the same complete cells and evaluator semantics as the boards.
 fn measures(
     data: &QueryData,
-    attempt_ids: &[String],
+    attempts: &CandidateAttempts<'_>,
+    row: &RoutingEvidenceRow,
     cutoff: i64,
 ) -> BTreeMap<String, analysis::CaseCell> {
-    let by_id: BTreeMap<&str, &Attempt> =
-        data.attempts.iter().map(|a| (a.id.as_str(), a)).collect();
+    let own = attempts.get(&row.candidate_key).into_iter().flatten();
+    let by_id: BTreeMap<&str, &Attempt> = own.map(|a| (a.id.as_str(), *a)).collect();
     let versions: BTreeMap<&str, &BenchmarkVersion> =
         data.versions.iter().map(|v| (v.id.as_str(), v)).collect();
-    let attempts: Vec<&Attempt> = attempt_ids
+    let attempts: Vec<&Attempt> = row
+        .attempt_ids
         .iter()
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -150,22 +159,31 @@ fn share(record: Option<f64>, own: Option<f64>) -> Option<f64> {
     }
 }
 
-fn validate_candidates(candidates: &[RoutingCandidate]) -> Result<()> {
+fn validate_candidates(candidates: &[RoutingCandidate], compared: usize) -> Result<()> {
     let keys: BTreeSet<_> = candidates
         .iter()
         .map(|c| candidate_key(&c.configuration))
         .collect();
-    if candidates.len() > 200 || keys.len() != candidates.len() {
+    if compared > MAX_COMPARED || keys.len() != candidates.len() {
         return Err(BenchmarkError::new(
             "validation",
-            "A selector requires at most 200 distinct candidate identities",
+            format!("A selector requires at most {MAX_COMPARED} distinct candidate identities"),
         ));
     }
     Ok(())
 }
 
 pub fn select(data: &QueryData, query: &SelectionQuery) -> Result<Selection> {
-    validate_candidates(&query.candidates)?;
+    select_among(data, &class_attempts(data, &query.work_class_id), query)
+}
+
+/// Selects from the class's `attempts`.
+fn select_among(
+    data: &QueryData,
+    attempts: &CandidateAttempts<'_>,
+    query: &SelectionQuery,
+) -> Result<Selection> {
+    validate_candidates(&query.candidates, query.candidates.len())?;
     let splits = query
         .permitted_splits
         .clone()
@@ -190,8 +208,9 @@ pub fn select(data: &QueryData, query: &SelectionQuery) -> Result<Selection> {
     }
     let min_cases = query.min_cases.unwrap_or(COVERAGE_THRESHOLD).max(1);
     let cutoff = query.cutoff_at.unwrap_or_else(now);
-    let evidence = routing::get_evidence(
+    let evidence = routing::evidence_among(
         data,
+        attempts,
         &RoutingEvidenceQuery {
             schema_version: 1,
             mode: "class".into(),
@@ -224,7 +243,7 @@ pub fn select(data: &QueryData, query: &SelectionQuery) -> Result<Selection> {
         .candidates
         .iter()
         .filter(|row| row.available && !matches!(row.status.as_str(), "unavailable" | "excluded"))
-        .map(|row| (row, measures(data, &row.attempt_ids, cutoff)))
+        .map(|row| (row, measures(data, attempts, row, cutoff)))
         .collect();
     let shared: BTreeSet<&str> = match usable.split_first() {
         None => BTreeSet::new(),
@@ -418,7 +437,8 @@ pub struct HarnessQuery {
 pub struct PolicyResult {
     /// `fixed`, `best_fixed`, `oracle`, `persona` or `selector`.
     pub policy: String,
-    pub candidate_key: Option<String>,
+    /// The model of a `fixed`, `best_fixed` or `persona` policy.
+    pub model_key: Option<String>,
     pub mean_reward: f64,
 }
 
@@ -426,45 +446,50 @@ pub struct PolicyResult {
 #[serde(rename_all = "camelCase")]
 pub struct HarnessReport {
     pub work_class_id: String,
-    /// Held-out cases every candidate has a complete cell on.
+    /// Held-out cases every model has a complete cell on.
     pub cases: u32,
     pub policies: Vec<PolicyResult>,
-    /// The selector's mean reward over the best fixed configuration's.
+    /// The selector's mean reward over the best fixed model's.
     pub selector_gain: Option<f64>,
     pub reason: String,
 }
 
+/// The configuration a model ran a case on, and its reward.
+type ModelReward = (Configuration, f64);
+
 /// Replays the selector on the class's held-out cases against the fixed
-/// policies (see the module).
+/// policies (see the module). It compares models, as the leaderboard does:
+/// the candidates of one model are its configurations, and each case runs on
+/// the one of its execution profile.
 pub fn harness(data: &QueryData, query: &HarnessQuery) -> Result<HarnessReport> {
-    validate_candidates(&query.candidates)?;
+    let candidates: Vec<&RoutingCandidate> =
+        query.candidates.iter().filter(|c| c.available).collect();
+    let mut models: Vec<String> = Vec::new();
+    for candidate in &candidates {
+        let key = analysis::model_key(&candidate.configuration);
+        if !models.contains(&key) {
+            models.push(key);
+        }
+    }
+    validate_candidates(&query.candidates, models.len())?;
     let cutoff = now();
-    let candidates: Vec<RoutingCandidate> = query
-        .candidates
-        .iter()
-        .filter(|c| c.available)
-        .cloned()
-        .collect();
+    let attempts = class_attempts(data, &query.work_class_id);
     let mut selection_query = SelectionQuery {
         work_class_id: query.work_class_id.clone(),
         facets: TaskFacets::default(),
-        candidates: candidates.clone(),
+        candidates: Vec::new(),
         weights: query.weights,
-        prior: query.prior.clone(),
+        prior: Vec::new(),
         min_cases: query.min_cases,
         cutoff_at: Some(cutoff),
         permitted_splits: None,
         target_family: None,
     };
     // Validate the contract even when the held-out pool is empty.
-    select(data, &selection_query)?;
+    select_among(data, &attempts, &selection_query)?;
     let pool = analysis::pool(data, &ResultQuery::default());
-    let keys: Vec<String> = candidates
-        .iter()
-        .map(|c| candidate_key(&c.configuration))
-        .collect();
-    // Each held-out case of the class with a complete cell for every candidate.
-    let mut rewards: Vec<(&BenchmarkVersion, Vec<f64>)> = Vec::new();
+    // Each held-out case of the class with a complete cell for every model.
+    let mut rewards: Vec<(&BenchmarkVersion, Vec<ModelReward>)> = Vec::new();
     for version in pool.iter().filter(|v| {
         v.manifest.split == "held_out"
             && v.manifest.work_class_id == query.work_class_id
@@ -474,8 +499,9 @@ pub fn harness(data: &QueryData, query: &HarnessQuery) -> Result<HarnessReport> 
         // Evaluation and inference use the same eligibility, inventory,
         // time-budget and newest-cell rules. Held-out labels are read only
         // here, never by select.
-        let evidence = routing::get_evidence(
+        let evidence = routing::evidence_among(
             data,
+            &attempts,
             &RoutingEvidenceQuery {
                 schema_version: 1,
                 mode: "exact".into(),
@@ -486,7 +512,11 @@ pub fn harness(data: &QueryData, query: &HarnessQuery) -> Result<HarnessReport> 
                 facets: TaskFacets::default(),
                 role_context_hash: CLEAN_CONTEXT.into(),
                 entry_state_hash: None,
-                candidates: candidates.clone(),
+                candidates: candidates
+                    .iter()
+                    .filter(|c| fits(&version.manifest, &c.configuration))
+                    .map(|c| (*c).clone())
+                    .collect(),
                 cutoff_at: cutoff,
                 permitted_splits: vec!["held_out".into()],
                 objective: RoutingObjective {
@@ -498,63 +528,77 @@ pub fn harness(data: &QueryData, query: &HarnessQuery) -> Result<HarnessReport> 
                 timeout_seconds: None,
             },
         )?;
-        let mut row = Vec::new();
-        for candidate in &evidence.candidates {
-            let cells = measures(data, &candidate.attempt_ids, cutoff);
-            let Some(cell) = cells.get(&version.id) else {
-                break;
+        // A model measured under two billing modes stands on its newest cell.
+        let mut cells: BTreeMap<String, (&RoutingEvidenceRow, f64)> = BTreeMap::new();
+        for row in &evidence.candidates {
+            let Some(cell) = measures(data, &attempts, row, cutoff).remove(&version.id) else {
+                continue;
             };
-            row.push(cell.reward);
+            let newest = cells
+                .entry(analysis::model_key(&row.configuration))
+                .or_insert((row, cell.reward));
+            if row.latest_evidence_at > newest.0.latest_evidence_at {
+                *newest = (row, cell.reward);
+            }
         }
-        if row.len() == keys.len() {
+        let row: Option<Vec<_>> = models
+            .iter()
+            .map(|model| {
+                let (row, reward) = cells.get(model)?;
+                Some((row.configuration.clone(), *reward))
+            })
+            .collect();
+        if let Some(row) = row {
             rewards.push((version, row));
         }
     }
     let cases = rewards.len();
-    if cases == 0 || keys.is_empty() {
+    if cases == 0 || models.is_empty() {
         return Ok(HarnessReport {
             work_class_id: query.work_class_id.clone(),
             cases: 0,
             policies: Vec::new(),
             selector_gain: None,
-            reason: "No held-out case of the class has a complete cell for every candidate".into(),
+            reason: "No held-out case of the class has a complete cell for every model".into(),
         });
     }
-    let mean = |pick: &dyn Fn(&[f64]) -> f64| {
+    let mean = |pick: &dyn Fn(&[ModelReward]) -> f64| {
         rewards.iter().map(|(_, row)| pick(row)).sum::<f64>() / cases as f64
     };
-    let mut policies: Vec<PolicyResult> = keys
+    let mut policies: Vec<PolicyResult> = models
         .iter()
         .enumerate()
         .map(|(index, key)| PolicyResult {
             policy: "fixed".into(),
-            candidate_key: Some(key.clone()),
-            mean_reward: mean(&|row| row[index]),
+            model_key: Some(key.clone()),
+            mean_reward: mean(&|row| row[index].1),
         })
         .collect();
     let best_fixed = policies
         .iter()
         .max_by(|a, b| a.mean_reward.total_cmp(&b.mean_reward))
         .cloned()
-        .expect("at least one candidate");
+        .expect("at least one model");
     policies.push(PolicyResult {
         policy: "best_fixed".into(),
         ..best_fixed.clone()
     });
     policies.push(PolicyResult {
         policy: "oracle".into(),
-        candidate_key: None,
-        mean_reward: mean(&|row| row.iter().copied().fold(0.0, f64::max)),
+        model_key: None,
+        mean_reward: mean(&|row| row.iter().map(|(_, reward)| *reward).fold(0.0, f64::max)),
     });
-    if let Some(index) = query
+    let prior: Vec<usize> = query
         .prior
         .iter()
-        .find_map(|prior| keys.iter().position(|k| *k == candidate_key(prior)))
-    {
+        .map(analysis::model_key)
+        .filter_map(|key| models.iter().position(|model| *model == key))
+        .collect();
+    if let Some(&index) = prior.first() {
         policies.push(PolicyResult {
             policy: "persona".into(),
-            candidate_key: Some(keys[index].clone()),
-            mean_reward: mean(&|row| row[index]),
+            model_key: Some(models[index].clone()),
+            mean_reward: mean(&|row| row[index].1),
         });
     }
     // The selector chooses per case, from train evidence and the case's facets;
@@ -564,19 +608,29 @@ pub fn harness(data: &QueryData, query: &HarnessQuery) -> Result<HarnessReport> 
     for (version, row) in &rewards {
         selection_query.facets = version.manifest.facets.clone();
         selection_query.target_family = Some(version.manifest.task_family.clone());
-        let selection = select(data, &selection_query)?;
-        match selection
-            .chosen_key
-            .and_then(|key| keys.iter().position(|k| *k == key))
-        {
-            Some(index) => selected += row[index],
+        // It chooses among the models as they run this case.
+        selection_query.candidates = row
+            .iter()
+            .map(|(configuration, _)| RoutingCandidate {
+                configuration: configuration.clone(),
+                available: true,
+                reason: None,
+            })
+            .collect();
+        selection_query.prior = prior.iter().map(|&index| row[index].0.clone()).collect();
+        let selection = select_among(data, &attempts, &selection_query)?;
+        match selection.chosen_key.and_then(|key| {
+            row.iter()
+                .find(|(configuration, _)| candidate_key(configuration) == key)
+        }) {
+            Some((_, reward)) => selected += reward,
             None => abstained += 1,
         }
     }
     let selector = selected / cases as f64;
     policies.push(PolicyResult {
         policy: "selector".into(),
-        candidate_key: None,
+        model_key: None,
         mean_reward: selector,
     });
     Ok(HarnessReport {
@@ -585,10 +639,10 @@ pub fn harness(data: &QueryData, query: &HarnessQuery) -> Result<HarnessReport> 
         policies,
         selector_gain: Some(selector - best_fixed.mean_reward),
         reason: if abstained == 0 {
-            format!("{cases} held-out cases with a complete cell for every candidate")
+            format!("{cases} held-out cases with a complete cell for every model")
         } else {
             format!(
-                "{cases} held-out cases with a complete cell for every candidate; the selector chose nothing on {abstained}, scored 0"
+                "{cases} held-out cases with a complete cell for every model; the selector chose nothing on {abstained}, scored 0"
             )
         },
     })
@@ -920,8 +974,105 @@ mod tests {
             .unwrap()
             .policies
             .iter()
-            .filter_map(|p| p.candidate_key.as_ref())
-            .all(|key| key == &candidate_key(&configuration("strong"))));
+            .filter_map(|p| p.model_key.as_ref())
+            .all(|key| key == &analysis::model_key(&configuration("strong"))));
+    }
+
+    /// A policy's mean reward.
+    fn mean(report: &HarnessReport, policy: &str) -> f64 {
+        report
+            .policies
+            .iter()
+            .find(|p| p.policy == policy)
+            .unwrap()
+            .mean_reward
+    }
+
+    #[test]
+    fn the_harness_runs_a_model_on_the_profile_of_each_case() {
+        let mut data = data();
+        let repository = |configuration: &mut Configuration| {
+            configuration.execution_profile = "protected_repository".into();
+        };
+        for version in &mut data.versions[12..] {
+            version.manifest.evaluator.kind = "repository".into();
+        }
+        for attempt in &mut data.attempts {
+            if ["case-12", "case-13"].contains(&attempt.version_id.as_str()) {
+                repository(&mut attempt.configuration);
+                repository(attempt.observed.as_mut().unwrap());
+            }
+        }
+        let mut query = harness_query();
+        query
+            .candidates
+            .extend(candidates().into_iter().map(|mut c| {
+                repository(&mut c.configuration);
+                c
+            }));
+        let report = harness(&data, &query).unwrap();
+        // Its text and its repository configuration are one model, so every
+        // case has a cell of every model.
+        assert_eq!(report.cases, 4);
+        let fixed = report.policies.iter().filter(|p| p.policy == "fixed");
+        assert_eq!(fixed.count(), 2);
+        assert_eq!(mean(&report, "best_fixed"), 0.5);
+        assert_eq!(mean(&report, "oracle"), 1.0);
+        assert_eq!(mean(&report, "persona"), 0.5);
+        // No training case ran in a repository, so there the persona's model
+        // is the choice, on its repository configuration: it solves the hard
+        // case.
+        assert_eq!(mean(&report, "selector"), 0.25);
+    }
+
+    #[test]
+    fn a_model_billed_two_ways_stands_on_its_newest_cell() {
+        let mut data = data();
+        let first = data.attempts.iter().find(|a| a.id == "strong-case-10");
+        let mut again = first.unwrap().clone();
+        again.id = "strong-case-10-again".into();
+        again.configuration.billing_mode = "api".into();
+        again.observed = Some(again.configuration.clone());
+        again.finished_at = again.finished_at.map(|at| at + 1_000);
+        again.outcome = Some("fail".into());
+        let mut query = harness_query();
+        query.candidates.push(RoutingCandidate {
+            configuration: again.configuration.clone(),
+            available: true,
+            reason: None,
+        });
+        data.attempts.push(again);
+        let report = harness(&data, &query).unwrap();
+        assert_eq!(report.cases, 4);
+        let fixed: Vec<f64> = report
+            .policies
+            .iter()
+            .filter(|p| p.policy == "fixed")
+            .map(|p| p.mean_reward)
+            .collect();
+        assert_eq!(fixed, [0.25, 0.5]);
+    }
+
+    #[test]
+    fn the_harness_bounds_the_models_it_compares() {
+        let query = |models: usize| HarnessQuery {
+            candidates: (0..models)
+                .flat_map(|index| {
+                    ["subscription", "api"].map(|billing_mode| RoutingCandidate {
+                        configuration: Configuration {
+                            billing_mode: billing_mode.into(),
+                            ..configuration(&format!("model-{index}"))
+                        },
+                        available: true,
+                        reason: None,
+                    })
+                })
+                .collect(),
+            ..harness_query()
+        };
+        let data = data();
+        assert_eq!(harness(&data, &query(200)).unwrap().cases, 0);
+        assert!(harness(&data, &query(201)).is_err());
     }
 
     #[test]

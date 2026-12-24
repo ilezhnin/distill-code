@@ -19,6 +19,11 @@ fn leaderboard_name(hidden: &[String]) -> String {
     parts.insert(0, "leaderboard");
     parts.join("\u{1f}")
 }
+/// The selector against fixed models, by everything the `queries` ask.
+fn harness_name(queries: &[selector::HarnessQuery]) -> Result<String> {
+    let asked = fixtures::hash(&serde_json::to_vec(queries)?);
+    Ok(format!("selector-harness\u{1f}{asked}"))
+}
 /// The leaderboard as a view lists it: no evidence behind any row.
 fn listed(mut report: LeaderboardReport) -> LeaderboardReport {
     for model in &mut report.models {
@@ -59,7 +64,7 @@ impl BenchmarkService {
                 for row in &mut report.rows {
                     row.leave_out_evidence();
                 }
-                report
+                Ok(report)
             })
             .await?;
         Ok(listed(report))
@@ -88,7 +93,32 @@ impl BenchmarkService {
 
     /// The tests' statistics over the ledger as it stands.
     pub async fn case_stats(&self) -> Result<Vec<CaseStats>> {
-        self.report(CASE_STATS, analysis::case_tracker).await
+        self.report(CASE_STATS, |data| Ok(analysis::case_tracker(data)))
+            .await
+    }
+
+    /// The selector against fixed models as it was last counted for these
+    /// `queries`, whatever was saved since. None until it was counted once.
+    pub async fn stored_selector_harness(
+        &self,
+        queries: &[selector::HarnessQuery],
+    ) -> Result<Option<Vec<selector::HarnessReport>>> {
+        self.store.last_report(&harness_name(queries)?).await
+    }
+
+    /// The selector against fixed models on the class of each query, over the
+    /// ledger as it stands.
+    pub async fn selector_harness(
+        &self,
+        queries: Vec<selector::HarnessQuery>,
+    ) -> Result<Vec<selector::HarnessReport>> {
+        self.report(&harness_name(&queries)?, move |data| {
+            queries
+                .iter()
+                .map(|query| selector::harness(data, query))
+                .collect()
+        })
+        .await
     }
 
     /// The report `name` of the ledger as it stands: the kept one while
@@ -96,7 +126,7 @@ impl BenchmarkService {
     async fn report<T>(
         &self,
         name: &str,
-        compute: impl FnOnce(&QueryData) -> T + Send + 'static,
+        compute: impl FnOnce(&QueryData) -> Result<T> + Send + 'static,
     ) -> Result<T>
     where
         T: Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
@@ -113,7 +143,7 @@ impl BenchmarkService {
                 let data = self.query_data().await?;
                 let (store, name) = (self.store.clone(), name.to_owned());
                 tokio::task::spawn_blocking(move || {
-                    let report = compute(&data);
+                    let report = compute(&data)?;
                     store.keep_report(&name, seen, &report)?;
                     Ok(report)
                 })

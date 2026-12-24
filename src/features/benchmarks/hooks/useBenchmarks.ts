@@ -227,7 +227,7 @@ export const useBenchmarkDefinitions = () =>
  * seconds, so it shows at once as it was last counted, and as it stands now
  * once that is counted.
  */
-function useCountedReport<T>(
+export function useCountedReport<T>(
   report: { queryKey: readonly unknown[]; queryFn: () => Promise<T> },
   readStored: () => Promise<T | null>,
   enabled: boolean,
@@ -257,7 +257,7 @@ function useCountedReport<T>(
  * The leaderboard as it stands, without the scores of judge panels that
  * carry one of the `hidden` marks.
  */
-export const leaderboardQuery = (hidden: readonly string[] = []) => ({
+const leaderboardQuery = (hidden: readonly string[]) => ({
   queryKey: [...benchmarkKeys, "leaderboard", [...hidden].sort()],
   queryFn: () => benchmarkApi.getLeaderboard([...hidden].sort()),
 });
@@ -270,9 +270,9 @@ export const useLeaderboard = (hidden: readonly string[], enabled: boolean) =>
   );
 
 /**
- * One model of `leaderboard` with the attempts and cases behind its row, and
- * whether that leaderboard is the current count. While a newer one's row
- * loads, the row before it stays.
+ * One model of `leaderboard` with the attempts and cases behind its row, when
+ * that leaderboard was read and whether it is the current count. While a
+ * newer one's row loads, the row before it stays.
  */
 export const useLeaderboardRow = (
   key: string | undefined,
@@ -286,6 +286,7 @@ export const useLeaderboardRow = (
     queryKey: [...model, current, leaderboard.readAt],
     queryFn: async () => ({
       row: await benchmarkApi.getLeaderboardRow(marks, key as string),
+      readAt: leaderboard.readAt,
       current,
     }),
     enabled: key !== undefined,

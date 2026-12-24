@@ -1,12 +1,12 @@
 //! Reports over the whole ledger, kept from one opening of Benchmarks to the
 //! next.
 //!
-//! The leaderboard and the tests' statistics are read from every attempt. On
-//! the 9 GB store of 2026-12-23 (86,000 attempts, 460 MB of JSON) that took
-//! seven to ten seconds, and every opening waited for it to show one page of
-//! rows. A report is a function of the ledger alone, so its last value is
-//! kept: Benchmarks shows that one at once and replaces it with the current
-//! one.
+//! The leaderboard, the tests' statistics and the selector's comparison are
+//! read from every attempt. On the 9 GB store of 2026-12-23 (86,000 attempts,
+//! 460 MB of JSON) that took seven to ten seconds, and every opening waited
+//! for it to show one page of rows. A report is a function of its name and
+//! the ledger alone, so its last value is kept: Benchmarks shows that one at
+//! once and replaces it with the current one.
 //!
 //! Every write a report reads commits a `benchmark_events` row in the same
 //! transaction (see `store::event`), so a report is current while no event

@@ -798,13 +798,14 @@ export interface LeaderboardReport<Row extends BoardRow = LeaderboardRow> {
 export interface SelectorPolicyResult {
   /** `fixed`, `best_fixed`, `oracle`, `persona` or `selector`. */
   policy: string;
-  candidateKey: string | null;
+  /** The model of a `fixed`, `best_fixed` or `persona` policy. */
+  modelKey: string | null;
   meanReward: number;
 }
 /**
- * The held-out harness of one class: the selector against each single
- * configuration, the best of them, the persona's ranking and the per-case
- * oracle. Until the gain is above zero the selector decides nothing.
+ * The held-out harness of one class: the selector against each single model,
+ * the best of them, the persona's ranking and the per-case oracle. Until the
+ * gain is above zero the selector decides nothing.
  */
 export interface SelectorHarnessReport {
   workClassId: string;

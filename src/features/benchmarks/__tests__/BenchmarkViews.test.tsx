@@ -109,6 +109,7 @@ vi.mock("../api/benchmarks", () => ({
     getCaseStats: vi.fn().mockResolvedValue([]),
     getStoredCaseStats: vi.fn().mockResolvedValue(null),
     selectorHarness: vi.fn(),
+    getStoredSelectorHarness: vi.fn(),
     getRoutingEvidence: vi.fn(),
     listSchedules: vi.fn(),
     saveSchedule: vi.fn(),
@@ -1583,6 +1584,129 @@ describe("benchmark authoring and saved evidence", () => {
       }),
     );
     await waitFor(() => expect(start).toBeEnabled());
+  });
+  it("counts a test as measured in a model's run while the judge filter hides its score", async () => {
+    // The service keeps each leaderboard as it was last counted. The test is
+    // measured once the filter is on, so only a later count has it, and only
+    // the one of every score.
+    let measured = false;
+    const kept = new Map<string, LeaderboardReport>();
+    const count = (marks: readonly string[]) => {
+      const completeVersionIds =
+        measured && marks.length === 0 ? ["version-1"] : [];
+      const report: LeaderboardReport = {
+        cohort,
+        rows: [leaderboardRow({ completeVersionIds })],
+      };
+      kept.set(marks.join(), report);
+      return listedReport(report);
+    };
+    vi.mocked(benchmarkApi.getLeaderboard).mockImplementation(async (marks) =>
+      count(marks),
+    );
+    vi.mocked(benchmarkApi.getLeaderboardRow).mockImplementation(
+      async (marks) => kept.get(marks.join())?.rows[0] ?? null,
+    );
+    vi.mocked(benchmarkApi.listRuns).mockResolvedValue([]);
+    vi.mocked(benchmarkApi.getCapabilities).mockResolvedValue([]);
+    vi.mocked(benchmarkApi.getInventory).mockResolvedValue([]);
+    vi.mocked(invoke).mockResolvedValue({
+      accounts: [],
+      defaults: {},
+      automaticSwitching: {},
+    });
+    const page = (configurationId?: string) => (
+      <BenchmarksView
+        location={{ section: "leaderboard", configurationId }}
+        onNavigate={vi.fn()}
+        onSelectSession={vi.fn()}
+      />
+    );
+    const { rerender } = wrap(page());
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Judges" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitemcheckbox", {
+        name: "A judge from the model's own lab",
+      }),
+    );
+    await userEvent.keyboard("{Escape}");
+    rerender(page(modelKey(configuration)));
+    const open = await screen.findByRole("button", { name: "Run" });
+    // The page leaves the score out; a run would pay for its test again.
+    expect(benchmarkApi.getLeaderboardRow).toHaveBeenLastCalledWith(
+      ["sameVendor"],
+      modelKey(configuration),
+    );
+    measured = true;
+    let finish = () => {};
+    vi.mocked(benchmarkApi.getLeaderboard).mockImplementationOnce(
+      (marks) =>
+        new Promise((resolve) => {
+          finish = () => resolve(count(marks));
+        }),
+    );
+    await userEvent.click(open);
+    const dialog = await screen.findByRole("dialog");
+    // Nothing kept the count of every score up to date behind the filter.
+    await waitFor(() =>
+      expect(benchmarkApi.getLeaderboard).toHaveBeenLastCalledWith([]),
+    );
+    expect(
+      await within(dialog).findByText("Loading saved results…"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/of 1 tests/)).not.toBeInTheDocument();
+    finish();
+    expect(
+      await within(dialog).findByText("0 of 1 tests, 0 attempts"),
+    ).toBeInTheDocument();
+  });
+  it("says that every score is counted again once a judge filter kept for long is off", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const report = { cohort, rows: [leaderboardRow()] };
+      serveLeaderboard(report);
+      wrap(
+        <BenchmarksView
+          location={{ section: "leaderboard" }}
+          onNavigate={vi.fn()}
+          onSelectSession={vi.fn()}
+        />,
+      );
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const toggle = async () => {
+        await user.click(await screen.findByRole("button", { name: "Judges" }));
+        await user.click(
+          await screen.findByRole("menuitemcheckbox", {
+            name: "A judge from the model's own lab",
+          }),
+        );
+        await user.keyboard("{Escape}");
+      };
+      await toggle();
+      await waitFor(() =>
+        expect(benchmarkApi.getLeaderboard).toHaveBeenLastCalledWith([
+          "sameVendor",
+        ]),
+      );
+      const reading = "Checking for newer results, a few seconds";
+      await waitFor(() =>
+        expect(screen.queryByText(reading)).not.toBeInTheDocument(),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      // Nobody refreshed the count of every score meanwhile.
+      vi.mocked(benchmarkApi.getStoredLeaderboard).mockResolvedValueOnce(
+        listedReport(report),
+      );
+      vi.mocked(benchmarkApi.getLeaderboard).mockReturnValueOnce(
+        new Promise(() => {}),
+      );
+      await toggle();
+      expect(await screen.findByText(reading)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("offers a model's run once the runs are read, so it follows an unfinished one", async () => {
     let list = (_: RunSummary[]) => {};

@@ -1606,8 +1606,11 @@ what was counted to `benchmarks.db` for the next start. The rows of both answers
 leave out the attempts and cases behind them;
 `benchmark_get_leaderboard_row({ excludeJudgeFlags, key })` returns one model's
 row with them. The tests' statistics work the same way through
-`benchmark_get_case_stats` and `benchmark_get_stored_case_stats`, but are
-counted only when asked for.
+`benchmark_get_case_stats` and `benchmark_get_stored_case_stats`, and so does
+the comparison of the selector with fixed models through
+`benchmark_selector_harness({ queries })` and
+`benchmark_get_stored_selector_harness({ queries })`, but both are counted only
+when asked for.
 
 For example, application code reads the artifact after fitting rather than
 treating the summary as a model:

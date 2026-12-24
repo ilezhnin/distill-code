@@ -115,10 +115,12 @@ export function BenchmarksView({
     workClassId: string | null;
   } | null>(null);
   const [developmentClass, setDevelopmentClass] = useState<string | null>(null);
-  // A model page's run: its leaderboard row, and the run measuring it now.
+  // A model page's run: its leaderboard row, the run measuring it now, and
+  // the time from which a count is recent enough to start from.
   const [modelRun, setModelRun] = useState<{
     row: LeaderboardRow;
     runId: string | null;
+    countedFrom: number;
   } | null>(null);
   const [page, setPage] = useState(0);
   // Every section opens on its first page, whoever switched to it.
@@ -178,12 +180,22 @@ export function BenchmarksView({
     leaderboard,
   );
   const openedRow = opened.data?.row ?? null;
-  // The dialog follows its own model, whatever page is open behind it.
+  // The dialog follows its own model, whatever page is open behind it, and
+  // counts the scores the board leaves out too: a run would pay for their
+  // tests again. Until it opens this reads what the board does, so the count
+  // of every score is not kept in memory while nothing refreshes it.
+  const measured = useLeaderboard(
+    modelRun ? [] : hiddenJudgeFlags,
+    Boolean(modelRun),
+  );
   const running = useLeaderboardRow(
     modelRun ? modelKey(modelRun.row.configuration) : undefined,
-    hiddenJudgeFlags,
-    leaderboard,
+    [],
+    measured,
   );
+  const counted =
+    running.data?.current &&
+    running.data.readAt >= (modelRun?.countedFrom ?? 0);
   // Opening evidence changes the route, not the cards behind the dialog.
   // Keep their handler stable while reading the latest committed navigation.
   const evidenceNavigation = useRef({ location, onNavigate });
@@ -360,6 +372,9 @@ export function BenchmarksView({
                     setModelRun({
                       row: openedRow,
                       runId,
+                      // With scores hidden, nothing keeps the count of
+                      // every score up to date until the dialog opens.
+                      countedFrom: hiddenJudgeFlags.length > 0 ? Date.now() : 0,
                     }),
                   )
                 }
@@ -443,10 +458,10 @@ export function BenchmarksView({
       {modelRun ? (
         <BenchmarkModelRunDialog
           // The model's own row, refreshed: its cells span every
-          // configuration of the model, so the dialog owes what the board
-          // owes, never what one configuration alone lacks.
+          // configuration of the model, so the dialog owes what the whole
+          // model lacks, never what one configuration alone does.
           row={running.data?.row ?? modelRun.row}
-          awaiting={running.data?.current ? [] : [leaderboard.current, running]}
+          awaiting={counted ? [] : [measured.current, running]}
           definitions={definitions.data ?? []}
           runId={modelRun.runId}
           onClose={() => setModelRun(null)}

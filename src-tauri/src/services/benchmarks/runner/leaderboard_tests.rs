@@ -1,7 +1,9 @@
-//! The leaderboard and the tests' statistics Benchmarks opens with: read at
-//! once as they were last counted, and counted again only after a change.
+//! The leaderboard, the tests' statistics and the comparison of the selector
+//! with fixed models Benchmarks opens with: read at once as they were last
+//! counted, and counted again only after a change.
 use super::tests::{drain, request, setup};
 use super::*;
+use crate::services::benchmarks::{seeds, selector};
 use tokio::sync::Notify;
 
 /// One test with every repetition it requires, passed.
@@ -63,6 +65,82 @@ async fn the_leaderboard_is_counted_again_only_after_a_change() {
     let stored = s.stored_leaderboard(&[]).await.unwrap().unwrap();
     assert_eq!(passed(&stored), 0);
     assert_eq!(s.stored_case_stats().await.unwrap().unwrap()[0].passed, 0);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_comparison_is_kept_for_the_models_it_asked_about() {
+    let (dir, s, _) = setup().await;
+    let mut req = request(&s).await;
+    let mut draft = seeds::definitions().remove(0);
+    draft.split = "held_out".into();
+    draft.task_family = "invented-held-out-family".into();
+    req.timeout_seconds = draft.limits.timeout_seconds;
+    let held_out = s.store.save_draft(None, None, draft).await.unwrap();
+    req.version_ids = vec![s.store.publish(&held_out.id, 1).await.unwrap().id];
+    req.repetitions = 3;
+    req.max_executions = 3;
+    let run = s.start_run(req).await.unwrap();
+    let run = drain(&s, &run.id).await;
+    let ask = |effort: Option<&str>| {
+        let configuration = Configuration {
+            effort: effort.map(Into::into),
+            inventory_revision: None,
+            ..run.request.configurations[0].clone()
+        };
+        vec![selector::HarnessQuery {
+            work_class_id: held_out.draft.work_class_id.clone(),
+            candidates: vec![RoutingCandidate {
+                configuration,
+                available: true,
+                reason: None,
+            }],
+            weights: None,
+            prior: vec![],
+            min_cases: None,
+        }]
+    };
+    let best = |reports: &[selector::HarnessReport]| {
+        let best = reports[0]
+            .policies
+            .iter()
+            .find(|p| p.policy == "best_fixed");
+        best.map(|policy| policy.mean_reward)
+    };
+    assert!(s
+        .stored_selector_harness(&ask(None))
+        .await
+        .unwrap()
+        .is_none());
+    let counted = s.selector_harness(ask(None)).await.unwrap();
+    assert_eq!(best(&counted), Some(1.0));
+
+    // Nothing was committed, so the ledger is read again only for another
+    // question, which never shows this one's answer.
+    fail_unannounced(&s, &run).await;
+    assert_eq!(s.selector_harness(ask(None)).await.unwrap(), counted);
+    assert!(s
+        .stored_selector_harness(&ask(Some("high")))
+        .await
+        .unwrap()
+        .is_none());
+    let other = s.selector_harness(ask(Some("high"))).await.unwrap();
+    assert_eq!(best(&other), None);
+
+    s.store
+        .save_catalog_entry(&price("invented"))
+        .await
+        .unwrap();
+    let stored = s.stored_selector_harness(&ask(None)).await.unwrap();
+    assert_eq!(stored, Some(counted));
+    let current = s.selector_harness(ask(None)).await.unwrap();
+    assert_eq!(best(&current), Some(0.0));
+
+    // A question the service refuses is an error each time, never a report.
+    let mut refused = ask(None);
+    refused[0].work_class_id = "no-such-class".into();
+    assert!(s.selector_harness(refused.clone()).await.is_err());
+    assert!(s.stored_selector_harness(&refused).await.unwrap().is_none());
     dir.close().await;
 }
 

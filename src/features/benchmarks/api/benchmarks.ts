@@ -329,9 +329,15 @@ export const benchmarkApi = {
       excludeJudgeFlags,
       key,
     }),
-  /** The held-out harness of one class: the selector against fixed policies. */
-  selectorHarness: (query: SelectorHarnessQuery) =>
-    invoke<SelectorHarnessReport>("benchmark_selector_harness", { query }),
+  /** The held-out harness of every query's class: the selector against fixed policies. */
+  selectorHarness: (queries: readonly SelectorHarnessQuery[]) =>
+    invoke<SelectorHarnessReport[]>("benchmark_selector_harness", { queries }),
+  /** The same comparison as it was last counted; null before the first. */
+  getStoredSelectorHarness: (queries: readonly SelectorHarnessQuery[]) =>
+    invoke<SelectorHarnessReport[] | null>(
+      "benchmark_get_stored_selector_harness",
+      { queries },
+    ),
   /** Discrimination and flakiness of every pool case over the standing cells. */
   getCaseStats: () => invoke<CaseStats[]>("benchmark_get_case_stats"),
   /** The same statistics as they were last counted; null before the first. */

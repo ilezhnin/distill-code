@@ -61,7 +61,7 @@ pub(in crate::services::benchmarks) fn leaderboard_key(configuration: &Configura
 /// A model row's identity: provider, model, effort and fast mode, the settings
 /// a selection chooses. Account, billing, execution profile and runtime never
 /// split it.
-pub(super) fn model_key(configuration: &Configuration) -> String {
+pub(in crate::services::benchmarks) fn model_key(configuration: &Configuration) -> String {
     let mut identity = vec![
         serde_json::json!(configuration.provider_id),
         serde_json::json!(configuration.model_id),

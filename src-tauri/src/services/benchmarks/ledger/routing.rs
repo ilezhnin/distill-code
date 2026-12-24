@@ -375,14 +375,63 @@ fn average(values: impl Iterator<Item = f64>) -> Option<f64> {
     let values: Vec<f64> = values.collect();
     (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
 }
+/// The attempts of every candidate, by its key and in the ledger's order.
+pub(in crate::services::benchmarks) type CandidateAttempts<'a> = BTreeMap<String, Vec<&'a Attempt>>;
+
+/// Gathers them on the `asked` cases in one pass over the ledger, however
+/// many candidates and questions read them.
+pub(in crate::services::benchmarks) fn candidate_attempts<'a>(
+    data: &'a QueryData,
+    asked: impl Fn(&BenchmarkVersion) -> bool,
+) -> CandidateAttempts<'a> {
+    let asked: BTreeSet<&str> = data
+        .versions
+        .iter()
+        .filter(|v| asked(v))
+        .map(|v| v.id.as_str())
+        .collect();
+    let mut attempts = CandidateAttempts::new();
+    for a in &data.attempts {
+        if asked.contains(a.version_id.as_str()) {
+            let configuration = crate::services::benchmarks::analysis::execution_configuration(a);
+            attempts
+                .entry(candidate_key(&configuration))
+                .or_default()
+                .push(a);
+        }
+    }
+    attempts
+}
+
 pub fn get_evidence(data: &QueryData, q: &RoutingEvidenceQuery) -> Result<RoutingEvidence> {
+    if q.candidates.len() > 200 {
+        return Err(BenchmarkError::new(
+            "validation",
+            "Routing evidence covers at most 200 candidates",
+        ));
+    }
+    let attempts = candidate_attempts(data, |v| {
+        if q.mode == "exact" {
+            q.target_version_id.as_deref() == Some(v.id.as_str())
+        } else {
+            v.manifest.work_class_id == q.work_class_id
+        }
+    });
+    evidence_among(data, &attempts, q)
+}
+
+/// The evidence among `attempts`, which hold every one on the cases asked about.
+pub(in crate::services::benchmarks) fn evidence_among(
+    data: &QueryData,
+    attempts: &CandidateAttempts<'_>,
+    q: &RoutingEvidenceQuery,
+) -> Result<RoutingEvidence> {
     if q.schema_version != 1
         || !["exact", "class"].contains(&q.mode.as_str())
         || !["analysis", "selector"].contains(&q.purpose.as_str())
         || !["quality", "latency", "cost"].contains(&q.objective.kind.as_str())
         || !q.objective.min_quality.is_finite()
         || !(0.0..=1.0).contains(&q.objective.min_quality)
-        || q.candidates.len() > 200
         || q.max_age_ms > 10 * 365 * 24 * 3600 * 1000u64
         || q.cutoff_at > now()
         || q.timeout_seconds
@@ -478,10 +527,11 @@ pub fn get_evidence(data: &QueryData, q: &RoutingEvidenceQuery) -> Result<Routin
     let mut rows = Vec::new();
     for candidate in &q.candidates {
         let key = candidate_key(&candidate.configuration);
+        let own = attempts.get(&key).map(Vec::as_slice).unwrap_or_default();
         // Runs outside the protocol are left out before the newest cell is
         // chosen, so a shorter smoke run never hides an older compliant cell.
         let mut by_case: BTreeMap<&str, Vec<&Attempt>> = BTreeMap::new();
-        for a in data.attempts.iter().filter(|a| {
+        for a in own.iter().copied().filter(|a| {
             expected_cases.contains(a.version_id.as_str())
                 && runs.get(a.run_id.as_str()).is_some_and(|r| {
                     !r.request.preview
@@ -490,8 +540,6 @@ pub fn get_evidence(data: &QueryData, q: &RoutingEvidenceQuery) -> Result<Routin
                             .get(a.version_id.as_str())
                             .is_some_and(|v| within_protocol(r, v))
                 })
-                && candidate_key(&crate::services::benchmarks::analysis::execution_configuration(a))
-                    == key
         }) {
             by_case.entry(&a.version_id).or_default().push(a);
         }
@@ -508,7 +556,7 @@ pub fn get_evidence(data: &QueryData, q: &RoutingEvidenceQuery) -> Result<Routin
             .collect();
         let mut samples = Vec::new();
         let mut stale_seen = false;
-        for a in data.attempts.iter().filter(|a| selected.contains(&a.id)) {
+        for a in own.iter().copied().filter(|a| selected.contains(&a.id)) {
             let Some(run) = runs.get(a.run_id.as_str()) else {
                 continue;
             };
@@ -539,9 +587,6 @@ pub fn get_evidence(data: &QueryData, q: &RoutingEvidenceQuery) -> Result<Routin
                 continue;
             }
             let config = crate::services::benchmarks::analysis::execution_configuration(a);
-            if candidate_key(&config) != key {
-                continue;
-            }
             if candidate
                 .configuration
                 .inventory_revision

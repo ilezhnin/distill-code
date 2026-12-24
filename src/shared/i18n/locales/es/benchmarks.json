@@ -302,8 +302,9 @@
   "selector": {
     "title": "Selector frente a modelos fijos",
     "empty": "Todavía ningún caso reservado tiene una celda completa para cada modelo.",
+    "emptyHint": "Solo se comparan los modelos que han cubierto el conjunto entero.",
     "cases": "Casos reservados",
-    "casesHint": "Casos reservados de la clase en los que cada modelo tiene una celda completa.",
+    "casesHint": "Casos reservados de la clase en los que cada modelo comparado tiene una celda completa. Los modelos comparados han cubierto el conjunto entero al menos una vez.",
     "policies": {
       "selector": "Selector",
       "best_fixed": "Mejor fijo",

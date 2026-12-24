@@ -1140,19 +1140,22 @@ pub async fn benchmark_observe_executor(
         .await
 }
 
-/// The held-out harness of one class: the selector against fixed policies.
+/// The held-out harness of the class of each query: the selector against fixed
+/// policies.
 #[tauri::command]
 pub async fn benchmark_selector_harness(
     app: AppHandle,
-    query: benchmarks::selector::HarnessQuery,
-) -> Result<benchmarks::selector::HarnessReport> {
-    let s = service(&app).await?;
-    shared(
-        &s,
-        format!("selector-harness\u{1f}{query:?}"),
-        move |data| benchmarks::selector::harness(data, &query),
-    )
-    .await?
+    queries: Vec<benchmarks::selector::HarnessQuery>,
+) -> Result<Vec<benchmarks::selector::HarnessReport>> {
+    service(&app).await?.selector_harness(queries).await
+}
+/// The same comparison as it was last counted, read at once.
+#[tauri::command]
+pub async fn benchmark_get_stored_selector_harness(
+    app: AppHandle,
+    queries: Vec<benchmarks::selector::HarnessQuery>,
+) -> Result<Option<Vec<benchmarks::selector::HarnessReport>>> {
+    service(&app).await?.stored_selector_harness(&queries).await
 }
 #[tauri::command]
 pub async fn benchmark_get_history(

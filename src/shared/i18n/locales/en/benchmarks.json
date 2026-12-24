@@ -302,8 +302,9 @@
   "selector": {
     "title": "Selector against fixed models",
     "empty": "No held-out case has a complete cell for every model yet.",
+    "emptyHint": "Only models that have covered the whole suite are compared.",
     "cases": "Held-out cases",
-    "casesHint": "Held-out cases of the class on which every model has a complete cell.",
+    "casesHint": "Held-out cases of the class on which every model compared has a complete cell. The models compared have covered the whole suite at least once.",
     "policies": {
       "selector": "Selector",
       "best_fixed": "Best fixed",

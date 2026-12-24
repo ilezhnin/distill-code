@@ -506,6 +506,7 @@ pub fn run() {
             commands::benchmarks::benchmark_sync_executor_outcome,
             commands::benchmarks::benchmark_observe_executor,
             commands::benchmarks::benchmark_selector_harness,
+            commands::benchmarks::benchmark_get_stored_selector_harness,
             commands::benchmarks::benchmark_get_usage_ledger,
             commands::benchmarks::benchmark_get_routing_evidence,
             commands::benchmarks::benchmark_get_candidate_observations,

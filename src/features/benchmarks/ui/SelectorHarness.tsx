@@ -1,5 +1,4 @@
 import { Fragment, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -12,52 +11,77 @@ import {
 } from "@/shared/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { TOOLTIP_DELAY } from "@/shared/ui/tooltip-delay";
-import { benchmarkApi } from "../api/benchmarks";
-import { benchmarkKeys, leaderboardQuery } from "../hooks/useBenchmarks";
+import { benchmarkApi, benchmarkErrorMessage } from "../api/benchmarks";
+import {
+  benchmarkKeys,
+  useCountedReport,
+  useLeaderboard,
+} from "../hooks/useBenchmarks";
+import { rowKey } from "../lib/benchmarkBoards";
 import { workClassLabel } from "../lib/benchmarkLabels";
+import { reportModels } from "../lib/benchmarkModels";
 import { personaPrior, rewardPoints } from "../lib/benchmarkSelector";
 import type { SelectorHarnessReport } from "../types";
-import { BenchmarkEmpty, SectionHeading } from "./BenchmarkPrimitives";
+import {
+  BenchmarkAlert,
+  BenchmarkEmpty,
+  SectionHeading,
+  UpdatingNotice,
+} from "./BenchmarkPrimitives";
 
 const POLICIES = ["selector", "best_fixed", "persona", "oracle"] as const;
 
 /**
  * The held-out harness of every class with a measured case: the selector's
- * mean reward against the best single configuration, the persona's ranking
- * and the per-case oracle, and the selector gain that decides whether the
- * selector may choose models anywhere.
+ * mean reward against the best single model, the persona's ranking and the
+ * per-case oracle, and the selector gain that decides whether the selector
+ * may choose models anywhere.
  */
 export function SelectorHarness() {
   const { t } = useTranslation(["benchmarks", "settings"]);
-  const leaderboard = useQuery(leaderboardQuery());
+  const leaderboard = useLeaderboard([], true);
+  // A case counts once every model compared has completed it, so a model
+  // measured on a few tests would leave no case to compare on. Each model
+  // brings a configuration per execution profile, and its results count
+  // whatever account and runtime they were measured on. The comparison is
+  // kept by what it asks, so the same models have to ask the same whatever
+  // their ranks, accounts and runtimes.
   const configurations = useMemo(
     () =>
-      (leaderboard.data?.rows ?? [])
-        .filter((row) => row.status !== "excluded")
-        .map((row) => row.configuration),
+      reportModels(leaderboard.data)
+        .filter((model) => model.row.fullyTestedAt != null)
+        .flatMap((model) => model.configurations)
+        .sort((a, b) => (rowKey(a) < rowKey(b) ? -1 : 1))
+        .map(({ configuration }) => ({
+          ...configuration,
+          id: "",
+          accountId: null,
+          fastMode: configuration.fastMode ?? false,
+          inventoryRevision: null,
+        })),
     [leaderboard.data],
   );
   const classes = leaderboard.data?.cohort?.workClasses ?? [];
-  const reports = useQuery({
-    queryKey: [...benchmarkKeys, "selector-harness", classes, configurations],
-    enabled: classes.length > 0 && configurations.length > 0,
-    queryFn: async () =>
-      (
-        await Promise.all(
-          classes.map((workClassId) =>
-            benchmarkApi.selectorHarness({
-              workClassId,
-              candidates: configurations.map((configuration) => ({
-                configuration,
-                available: true,
-                reason: null,
-              })),
-              prior: personaPrior(workClassId, configurations),
-            }),
-          ),
-        )
-      ).filter((report) => report.cases > 0),
-  });
+  const comparing = classes.length > 0 && configurations.length > 0;
+  const queries = () =>
+    classes.map((workClassId) => ({
+      workClassId,
+      candidates: configurations.map((configuration) => ({
+        configuration,
+        available: true,
+        reason: null,
+      })),
+      prior: personaPrior(workClassId, configurations),
+    }));
+  const reports = useCountedReport(
+    {
+      queryKey: [...benchmarkKeys, "selector-harness", classes, configurations],
+      queryFn: () => benchmarkApi.selectorHarness(queries()),
+    },
+    () => benchmarkApi.getStoredSelectorHarness(queries()),
+    comparing,
+  );
+  const measured = (reports.data ?? []).filter((report) => report.cases > 0);
   const head = (label: string, hint: string) => (
     <TableHead className="text-right">
       <Tooltip delayDuration={TOOLTIP_DELAY.held}>
@@ -74,13 +98,29 @@ export function SelectorHarness() {
     const result = report.policies.find((entry) => entry.policy === policy);
     return result ? String(rewardPoints(result.meanReward)) : "-";
   };
+  const error = reports.error ?? leaderboard.error;
+  const loading = leaderboard.loading || (comparing && reports.loading);
   return (
     <section className="space-y-3">
-      <SectionHeading title={t("benchmarks:selector.title")} />
-      {reports.isPending && classes.length > 0 && configurations.length > 0 ? (
+      <div className="relative">
+        <SectionHeading title={t("benchmarks:selector.title")} />
+        {!loading && (leaderboard.updating || reports.updating) ? (
+          <UpdatingNotice className="bottom-0" />
+        ) : null}
+      </div>
+      {error ? (
+        <BenchmarkAlert>{benchmarkErrorMessage(error)}</BenchmarkAlert>
+      ) : null}
+      {loading ? (
         <BenchmarkEmpty title={t("benchmarks:loading")} compact />
-      ) : (reports.data ?? []).length === 0 ? (
-        <BenchmarkEmpty title={t("benchmarks:selector.empty")} compact />
+      ) : measured.length === 0 ? (
+        error ? null : (
+          <BenchmarkEmpty
+            title={t("benchmarks:selector.empty")}
+            description={t("benchmarks:selector.emptyHint")}
+            compact
+          />
+        )
       ) : (
         <Table>
           <TableHeader>
@@ -105,7 +145,7 @@ export function SelectorHarness() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {(reports.data ?? []).map((report) => {
+            {measured.map((report) => {
               const gain =
                 report.selectorGain == null
                   ? null
