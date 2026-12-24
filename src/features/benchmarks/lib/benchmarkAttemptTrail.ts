@@ -100,21 +100,34 @@ const IN_WORK = new Set([
 /** How the runner words an answer whose own code broke the check of it. */
 const BROKE_CHECK = /^The candidate's (?:code|page) drove its /;
 
+/** A reason with the host error in it, if any, cut down to its message. */
+function withoutPayload(reason: string): string {
+  const start = reason.indexOf("{");
+  if (start < 0) return reason;
+  // The runner may go on after the error: it ends where the JSON is whole.
+  for (
+    let end = reason.lastIndexOf("}");
+    end > start;
+    end = reason.lastIndexOf("}", end - 1)
+  ) {
+    try {
+      const error = JSON.parse(reason.slice(start, end + 1));
+      if (typeof error?.message !== "string") return reason;
+      const said = error.message.replace(/^Internal error:\s*/i, "");
+      return reason.slice(0, start) + said + reason.slice(end + 1);
+    } catch {
+      // Not whole up to here, or no host error at all.
+    }
+  }
+  return reason;
+}
+
 /**
  * A recorded reason as words to read: a host error's own message without its
  * payload (which carries account ids), a queue wait without its prefix.
  */
 export function reasonWords(reason: string): string {
-  let words = reason.trim();
-  if (words.startsWith("{")) {
-    try {
-      const error = JSON.parse(words);
-      if (typeof error?.message === "string") words = error.message;
-    } catch {
-      // Not a host error: the words stand as recorded.
-    }
-  }
-  words = words
+  const words = withoutPayload(reason.trim())
     .replace(/^Internal error:\s*/i, "")
     .replace(/^Waiting for local resources(?: to \w+)?:\s*/i, "")
     .replace(/^resource_busy:\s*/i, "")

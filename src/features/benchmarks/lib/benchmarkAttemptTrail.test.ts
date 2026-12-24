@@ -464,5 +464,14 @@ describe("a recorded reason as words", () => {
       reasonWords("Waiting for local resources: resource_busy: no room"),
     ).toBe("No room");
     expect(reasonWords("{not json")).toBe("{not json");
+    // An error the runner quotes inside its own words loses its payload too.
+    expect(
+      reasonWords(
+        'The command passed the memory ceiling; the session then ended with {"code":-32603,"data":{"accountId":"private-account"},"message":"Internal error: The {bridge} exited"}; Repository artifact: no room',
+      ),
+    ).toBe(
+      "The command passed the memory ceiling; the session then ended with The {bridge} exited; Repository artifact: no room",
+    );
+    expect(reasonWords("Set {a} or {b}")).toBe("Set {a} or {b}");
   });
 });
