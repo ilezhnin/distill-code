@@ -14,7 +14,7 @@ screens:
 | Claude Code, Codex | browser sign-in of the CLI, or an API key | any number, stored by Flock | yes | yes |
 | Z.ai | an API key (Coding Plan or Standard) | any number, stored by Flock | yes | yes |
 | Grok, Kimi Code | the CLI's own sign-in | one, named by Flock | yes | yes |
-| Google Antigravity | personal Google browser sign-in through Antigravity CLI | one Flock-scoped CLI profile | five-hour and weekly limits of the Gemini models, when Google reports them | yes |
+| Google Antigravity | personal Google browser sign-in through Antigravity CLI | one Flock-scoped CLI profile | five-hour and weekly limits when Google reports them, for Gemini and for the Claude models apart | yes |
 | Copilot, Amp | the CLI's own sign-in | one, named by Flock | not reported | no sign-out flow |
 
 Claude Code, Codex and Z.ai accounts are stored by Flock. Add each
@@ -28,12 +28,6 @@ Sign in. The CLI opens Google's personal-account authorization and keeps
 that sign-in under the Flock root. Chats and conductor roles use the models
 and options the CLI advertises for the subscription. A model that Google
 removes from the account is no longer available for new selections.
-
-A Google plan also includes partner models (Claude, GPT) on an allowance of
-their own. Flock does not offer them or show that allowance: Antigravity
-serves Google's models only, and Claude and GPT run through their own
-providers. A chat started earlier on a partner model keeps its history and its
-model until another one is chosen.
 
 The CLI asks Google for its model list for every session, and Google's service
 can go silent for minutes. During such an outage:
@@ -58,8 +52,8 @@ can go silent for minutes. During such an outage:
   waits and until when. A message refused for any other reason waits until the
   operator sends it again.
 - A spent limit waits for its reset like any other provider's. The refusal
-  marks the window of the refused model's family alone, so an older chat that
-  spends the partner models' limit leaves Gemini chats running.
+  marks the window of the refused model's family alone, so a spent Claude limit
+  leaves Gemini chats running, and the other way round.
 - A sign-in check that Google does not answer keeps the sign-in the CLI
   verified earlier in this run of the app. Only a refused sign-in reads as
   signed out.
