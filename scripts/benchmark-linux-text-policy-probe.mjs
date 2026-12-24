@@ -19,6 +19,7 @@ const routerModules = [
   "bridges",
   "events",
   "frontend",
+  "harness_agents",
   "inventory",
   "kimi_follow",
   "moves",

@@ -288,6 +288,46 @@ describe("loadSessionMessages", () => {
     });
   });
 
+  // The host names the run while the history is read or right after it. Until
+  // the reply counted as the one being written, the chat of a working agent
+  // said under it that the agent had stopped before it finished.
+  it.each([
+    "during",
+    "after",
+  ])("goes on with the open reply of a run named %s the load", async (when) => {
+    const sessionId = `opened-at-work-${when}`;
+    seedSession({ id: sessionId, activeRunId: "run-1" }, { replay: false });
+    const nameRun = (activeRunId: string | null) =>
+      handleSessionInfoUpdate(sessionId, {
+        sessionUpdate: "session_info_update",
+        _meta: { activeRunId },
+      } as never);
+    ensureReplayAssistantMessage(sessionId, "assistant-1").content.push({
+      type: "text",
+      text: "Looking at the parser",
+    });
+    acpLoadSession.mockImplementation(async () => {
+      if (when === "during") nameRun("run-1");
+      return undefined;
+    });
+
+    await expect(loadSessionMessages(sessionId)).resolves.toBe(true);
+    if (when === "after") nameRun("run-1");
+    expect(useChatStore.getState().getSessionRuntime(sessionId)).toMatchObject({
+      chatState: "streaming",
+      streamingMessageId: "assistant-1",
+    });
+
+    nameRun(null);
+    expect(useChatStore.getState().getSessionRuntime(sessionId)).toMatchObject({
+      chatState: "idle",
+      streamingMessageId: null,
+    });
+    expect(messagesFor(sessionId)[0].metadata?.completionStatus).toBe(
+      "completed",
+    );
+  });
+
   // The wave lifecycle reads conductor and worker transcripts in the
   // background, and a chat pushed out of the message cache by opening others
   // is read again that way. Reading history is not new work: a chat whose

@@ -26,6 +26,7 @@
 
 import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { isBenchmarkSession } from "@/features/chat/lib/executionOwnership";
+import { isHarnessAgentChat } from "@/features/chat/lib/harnessAgentChat";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import type { SessionNode } from "@/features/conductor/types";
 
@@ -37,7 +38,10 @@ export type MemoryWriteDenial =
   | "benchmark"
   /** A wave-engine child, whatever role it was spawned with. */
   | "wave-child"
-  /** A worker-layer node outside the wave engine (legacy trees, agent-cli). */
+  /**
+   * A worker-layer node outside the wave engine (legacy trees, agent-cli), or
+   * an agent that a harness runs inside another chat.
+   */
   | "worker"
   /** An orchestrator whose persona does not carry `memory_write: true`. */
   | "orchestrator-without-grant";
@@ -138,6 +142,8 @@ export function sessionMemoryWriteAccess(
   if (!sessionId) return ALLOWED;
   if (isBenchmarkSession(sessionId))
     return { allowed: false, denial: "benchmark" };
+  if (isHarnessAgentChat(sessionId))
+    return { allowed: false, denial: "worker" };
   return decideMemoryWrite(
     useConductorGraphStore.getState().nodesById[sessionId],
     personaGrantsMemoryWrite,

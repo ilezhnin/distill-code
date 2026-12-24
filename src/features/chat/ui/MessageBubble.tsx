@@ -1385,7 +1385,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* A reply that failed after it started says why it stops where it
             does — the host's reason, kept with the transcript. A reply that
             merely stopped short says that it did. */}
-        {!isUser && canHostMessageActions && message.metadata?.failureReason ? (
+        {!isUser && hostsAgentFooter && message.metadata?.failureReason ? (
           <div className="pt-1" data-role="turn-failure">
             <SystemNoticeLine
               kind="error"

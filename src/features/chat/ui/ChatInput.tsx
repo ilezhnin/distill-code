@@ -748,8 +748,11 @@ export function ChatInput({
   }, []);
 
   useEffect(() => {
-    if (scopedControls.autoFocus) {
-      textareaRef.current?.focus();
+    const textarea = textareaRef.current;
+    if (scopedControls.autoFocus && textarea) {
+      textarea.focus();
+      // A draft the chat opens with goes on where it ends.
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
     }
   }, [scopedControls.autoFocus]);
 

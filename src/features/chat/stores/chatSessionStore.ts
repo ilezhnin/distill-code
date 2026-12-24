@@ -10,6 +10,7 @@ import type {
   AcpFastModeConfigSnapshot,
   AcpSessionConfigSelectOption,
 } from "@/shared/api/acpSessionConfigSnapshots";
+import type { HarnessAgent } from "@/shared/api/harnessAgents";
 import type {
   WorkspaceAttachment,
   WorkspaceAttachmentLifecycle,
@@ -79,6 +80,11 @@ export class SessionNotFoundError extends Error {
 
 export interface ChatSession {
   executionOwner?: ExecutionOwner | null;
+  /**
+   * The agent whose own chat this is, for one that works inside the session
+   * of another chat. Nothing is sent to it from here; the host keeps the chat.
+   */
+  harnessAgent?: HarnessAgent;
   id: string;
   title: string;
   projectId?: string | null;
@@ -438,6 +444,27 @@ function findSessionById(
     indexedSessions = sessions;
   }
   return sessionIndex.get(id);
+}
+
+/**
+ * A chat's id with those of the agents that run inside it, at every depth:
+ * the host deletes their chats with it.
+ */
+function withAgentChatsUnder(
+  sessions: readonly ChatSession[],
+  id: string,
+): ReadonlySet<string> {
+  const ids = new Set([id]);
+  let reached = 0;
+  while (reached < ids.size) {
+    reached = ids.size;
+    for (const { id: chatId, harnessAgent } of sessions) {
+      if (harnessAgent && ids.has(harnessAgent.parentSessionId)) {
+        ids.add(chatId);
+      }
+    }
+  }
+  return ids;
 }
 
 function patchIncludesReasoningEffort(patch: Partial<ChatSession>): boolean {
@@ -1188,8 +1215,9 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
   removeSession: (id) => {
     noteSessionWorkState(id, "idle");
     set((state) => {
+      const removed = withAgentChatsUnder(state.sessions, id);
       const nextSessions = state.sessions.filter(
-        (session) => session.id !== id,
+        (session) => !removed.has(session.id),
       );
       const hasMutation = id in state.archiveMutationBySessionId;
       if (nextSessions.length === state.sessions.length && !hasMutation) {
@@ -1204,7 +1232,9 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
       return {
         sessions: nextSessions,
         activeSessionId:
-          state.activeSessionId === id ? null : state.activeSessionId,
+          state.activeSessionId && removed.has(state.activeSessionId)
+            ? null
+            : state.activeSessionId,
         activeWorkspaceBySession,
         archiveMutationBySessionId,
       };

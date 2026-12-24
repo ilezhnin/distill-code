@@ -13,9 +13,9 @@
  *   that switch turns off. The law's premise goes with it — a session that
  *   receives no memories, and was never taught the fence, has nothing this
  *   answer would complete.
- * - A wave child gets no answer. It never received the block or the protocol
- *   in the first place, and everything it learns goes up through its report
- *   to the conductor's loop.
+ * - An executor gets no answer, whether the wave engine or a harness runs it.
+ *   It never received the block or the protocol in the first place, and
+ *   everything it learns goes up through its report to the chat that runs it.
  * - Reach is the session's own: global memories plus this session's project,
  *   live and archived. Another project's memories never travel, which is the
  *   law this whole path most easily breaks.
@@ -28,6 +28,7 @@
 import { useEffect } from "react";
 import { isBenchmarkSession } from "@/features/chat/lib/executionOwnership";
 
+import { isHarnessAgentChat } from "@/features/chat/lib/harnessAgentChat";
 import { announceUnreadProtocolBlock } from "@/features/chat/lib/unreadProtocolBlockNotice";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
@@ -56,6 +57,11 @@ import {
 } from "./stores/memoryStore";
 
 let draining = false;
+
+/** Whether another chat runs this one, and answers it in place of the memory. */
+function isExecutor(sessionId: string): boolean {
+  return isWaveExecutorSession(sessionId) || isHarnessAgentChat(sessionId);
+}
 
 function projectNameOf(projectId: string | null): string {
   const project = useProjectStore
@@ -110,7 +116,7 @@ function drainRecallFences(): void {
       onUnread: (sessionId, message, reason) => {
         if (isBenchmarkSession(sessionId)) return;
         if (!getMemoryPreferences().read) return;
-        if (isWaveExecutorSession(sessionId)) return;
+        if (isExecutor(sessionId)) return;
         announceUnreadProtocolBlock({
           sessionId,
           messageId: message.id,
@@ -150,11 +156,11 @@ function drainRecallFences(): void {
       // Or managed it before the graph hit its bound and dropped the node: an
       // executor's transcript does not become the operator's chat by being
       // forgotten (LAWS/MEMORY.md, Writing).
-      if (isWaveExecutorSession(candidate.sessionId)) {
+      if (isExecutor(candidate.sessionId)) {
         // Said out loud, like a refused write fence: a request the app
         // silently swallows looks to the operator like one it honoured.
         console.warn(
-          `[memory] distill-recall fence in session ${candidate.sessionId} was not answered: the wave engine manages this session`,
+          `[memory] distill-recall fence in session ${candidate.sessionId} was not answered: another chat runs this session`,
         );
         continue;
       }

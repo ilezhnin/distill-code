@@ -23,6 +23,7 @@ import {
 } from "@/features/conductor/sessionVisibility";
 import type { SessionNode } from "@/features/conductor/types";
 import { filterSessionsByScope } from "@/features/sessions/lib/sessionListFilters";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 
 const mocks = vi.hoisted(() => ({
   acpCreateSession: vi.fn(),
@@ -311,6 +312,46 @@ describe("chatSessionStore", () => {
           .filter((session) => !isNestedExecutorSession(session, nested))
           .map((session) => session.id),
       ).toEqual(["fictional-standalone-task", "fictional-conductor"]);
+    });
+  });
+
+  describe("removeSession", () => {
+    it("takes the chats of the agents under it along, at every depth", () => {
+      const row = (id: string, parentSessionId?: string): ChatSession => ({
+        id,
+        title: id,
+        createdAt: "2026-12-24T20:00:00.000Z",
+        updatedAt: "2026-12-24T20:00:00.000Z",
+        messageCount: 1,
+        harnessAgent:
+          parentSessionId === undefined
+            ? undefined
+            : parseHarnessAgent({
+                rootSessionId: "chat",
+                parentSessionId,
+                agentId: `${id}-agent`,
+                state: "running",
+              }),
+      });
+      useChatSessionStore.setState({
+        sessions: [
+          row("helper", "lead"),
+          row("chat"),
+          row("lead", "chat"),
+          row("other-lead", "chat"),
+          row("another-chat"),
+        ],
+        activeSessionId: "helper",
+      });
+      const ids = () =>
+        useChatSessionStore.getState().sessions.map((session) => session.id);
+
+      useChatSessionStore.getState().removeSession("lead");
+      expect(ids()).toEqual(["chat", "other-lead", "another-chat"]);
+      expect(useChatSessionStore.getState().activeSessionId).toBeNull();
+
+      useChatSessionStore.getState().removeSession("chat");
+      expect(ids()).toEqual(["another-chat"]);
     });
   });
 

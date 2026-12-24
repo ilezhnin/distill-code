@@ -13,6 +13,15 @@ export function isWorkingStatus(status: RunStatus): boolean {
   return status === "starting" || status === "running" || status === "waiting";
 }
 
+/**
+ * Whether an agent can be stopped on its own. One that a harness runs works
+ * inside another chat's session and stops with what runs it; its own chat
+ * says how (`HarnessAgentFooter`).
+ */
+export function hasOwnStop(node: SessionNode): boolean {
+  return node.managedBy !== "harness";
+}
+
 const NO_JOB_OWNERS: ReadonlySet<string> = new Set();
 
 /**
@@ -137,9 +146,9 @@ function childCandidates(nodesById: Record<string, SessionNode>) {
  * selection is `isAgentChildOfRoot` — the same rule `footerAgentNodes` uses —
  * so the sidebar and the composer indicator can never disagree.
  *
- * Returns 0 when the session has no node or no working children. Any role can
- * have children — a worker that started agents of its own is exactly the case
- * the sidebar must not hide. Says nothing about the session's *own* run state;
+ * Any chat can have children: a worker that started agents of its own is
+ * exactly the case the sidebar must not hide, and so is an ordinary chat,
+ * which has no node. Says nothing about the session's *own* run state;
  * callers decide that (the sidebar row lets its own running state win).
  */
 export function workingChildCountForSession(
@@ -158,9 +167,9 @@ export function workingChildCountForSession(
       }
     }
   }
-  if (!root) return 0;
 
   const rootIds = rootSessionIdSet(root, [sessionId, ...aliases]);
+  const rootRole = root?.role ?? "plain-chat";
   const index = childCandidates(nodesById);
   // A promoted conductor may be linked by both its client and host ids.
   const candidates = new Set<SessionNode>();
@@ -172,7 +181,7 @@ export function workingChildCountForSession(
     if (!isWorkingStatus(node.status) && !liveJobOwnerIds.has(node.sessionId)) {
       continue;
     }
-    if (isAgentChildOfRoot(node, root.role, rootIds)) working += 1;
+    if (isAgentChildOfRoot(node, rootRole, rootIds)) working += 1;
   }
   return working;
 }

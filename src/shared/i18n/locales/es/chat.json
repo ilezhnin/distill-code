@@ -657,7 +657,6 @@
     "pickAgentCancel": "Cancelar",
     "pickAgentEmpty": "No hay agentes aptos para orquestar. Flock empezará con Producer.",
     "openTranscript": "Abrir transcripción",
-    "backToConductor": "Volver a {{name}}",
     "openChild": "{{name}}, {{status}}",
     "openChildStep": "Paso {{step}}: {{name}}, {{status}}",
     "openChildStepAccess": "Paso {{step}} ({{access}}): {{name}}, {{status}}",
@@ -875,7 +874,8 @@
         "earlierAgents_one": "{{count}} agente anterior",
         "earlierAgents_other": "{{count}} agentes anteriores",
         "workingBelow_one": "{{count}} más en curso, en la lista sobre el cuadro de mensaje",
-        "workingBelow_other": "{{count}} más en curso, en la lista sobre el cuadro de mensaje"
+        "workingBelow_other": "{{count}} más en curso, en la lista sobre el cuadro de mensaje",
+        "allBelow": "En la lista sobre el cuadro de mensaje"
       },
       "budgetStop": {
         "body": "{{name}} se detuvo: alcanzó el presupuesto asignado a su paso ({{spent}}). No falló nada: se llegó al límite. Súbelo en el plan y vuelve a pedirlo si el trabajo valía más.",
@@ -994,7 +994,9 @@
       "rateLimitWait": "Esperando al proveedor (429), próximo intento a las {{time}}",
       "quotaWait": "Esperando la cuota del proveedor, próximo intento a las {{time}}",
       "waitingOnJob": "Esperando su tarea {{label}} · {{duration}}",
-      "quiet": "Nada del modelo desde hace {{duration}}"
+      "quiet": "Nada del modelo desde hace {{duration}}",
+      "harnessStopped": "Detenido desde el chat en el que trabajaba",
+      "harnessInterrupted": "La sesión en la que trabajaba terminó antes"
     },
     "report": {
       "title": "Informe · {{status}}",
@@ -1013,6 +1015,30 @@
   "harnessBrigade": {
     "label": "Subagentes de este turno",
     "fallbackName": "Subagente"
+  },
+  "harnessAgent": {
+    "label": "Cómo contactar con este agente",
+    "agent": {
+      "works": "Este agente trabaja dentro de {{chat}}. Escribe en ese chat para dirigirlo o detenerlo.",
+      "worked": "Este agente trabajó dentro de {{chat}}. Escribe en ese chat si quieres algo más de él."
+    },
+    "workflow": {
+      "works": "Este agente forma parte del flujo de trabajo {{workflow}} en {{chat}}. No recibe mensajes y solo se detiene junto con todo el flujo.",
+      "worked": "Este agente formó parte del flujo de trabajo {{workflow}} en {{chat}}."
+    },
+    "ended": {
+      "stopped": "Se detuvo desde ese chat.",
+      "interrupted": "La sesión de ese chat terminó antes que él."
+    },
+    "quoted": "«{{name}}»",
+    "itsChat": "el chat que lo inició",
+    "unnamedWorkflow": "sin nombre",
+    "write": "Escribir en ese chat",
+    "address": "Para el agente «{{name}}» ({{id}}): ",
+    "stopWorkflow": "Detener todo el flujo de trabajo",
+    "stopAsked": "Se pidió al flujo de trabajo que se detenga.",
+    "stopFailed": "No se pudo detener el flujo de trabajo. Abre ese chat para detenerlo allí.",
+    "fork": "Continuar en un chat nuevo"
   },
   "skeleton": {
     "loadingConversation": "Cargando conversación"

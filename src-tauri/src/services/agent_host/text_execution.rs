@@ -66,6 +66,7 @@ const ROUTER_SOURCE: &str = concat!(
     include_str!("router/bridges.rs"),
     include_str!("router/events.rs"),
     include_str!("router/frontend.rs"),
+    include_str!("router/harness_agents.rs"),
     include_str!("router/inventory.rs"),
     include_str!("router/kimi_follow.rs"),
     include_str!("router/moves.rs"),

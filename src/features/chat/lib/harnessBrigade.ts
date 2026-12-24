@@ -4,8 +4,10 @@
  * Claude Code (`Task`/`Agent`), Ultracode workflows, Goose (`delegate` +
  * `load <task-id>`) and Codex (`spawn_agent`/`wait_agent`/…) all run their
  * subagents *inside* the host turn: there is no session, no graph node and
- * nothing to stop. All that exists is a sequence of tool calls, already
- * classified by `subagentToolCalls.ts`.
+ * nothing to stop. What the turn shows of them is a sequence of tool calls,
+ * already classified by `subagentToolCalls.ts`. The host finds Claude Code's
+ * and keeps a chat for each (`ChatSession.harnessAgent`); the chips made here
+ * stand in for the rest.
  *
  * This module turns one assistant turn's content into ephemeral entries that
  * the reusable brigade chip can render. It is pure: no stores, no graph

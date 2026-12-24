@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clearReplayBuffer } from "@/features/chat/hooks/replayBuffer";
+import {
+  clearReplayBuffer,
+  getReplayBuffer,
+} from "@/features/chat/hooks/replayBuffer";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { buildPersonaHandoffPreamble } from "@/shared/api/acpPersonaHandoff";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { clearReplayAssistantTracking } from "../acpReplayAssistant";
-import { handleSessionNotification } from "../acpNotificationHandler";
+import {
+  acceptHistorySnapshot,
+  beginHistorySnapshot,
+  handleSessionNotification,
+} from "../acpNotificationHandler";
 
 const reconcile = vi.hoisted(() => vi.fn(async (_sessionId: string) => false));
 vi.mock("@/features/chat/lib/ownedTaskDispatch", () => ({
@@ -216,5 +224,114 @@ describe("ACP session info updates", () => {
       error: "The agent's bridge exited before this turn finished",
       activeRunId: null,
     });
+  });
+
+  it("keeps that reason on the same reply when the chat is read again", async () => {
+    const id = "turn-failed-history";
+    const said = (kind: string, messageId: string, text: string) => ({
+      sessionId: id,
+      update: {
+        sessionUpdate: kind,
+        content: { type: "text", text },
+        _meta: { distill: { messageId, assistantMessageId: messageId } },
+      },
+    });
+    beginHistorySnapshot(id);
+    await acceptHistorySnapshot(id, {
+      events: [
+        said("user_message_chunk", "ask", "Read the fixture"),
+        said("agent_message_chunk", "cut-reply", "Reading the fixture…"),
+        {
+          sessionId: id,
+          update: {
+            sessionUpdate: "session_info_update",
+            _meta: {
+              activeRunId: null,
+              turnFailed: { reason: "API Error: 529 Overloaded" },
+            },
+          },
+        },
+        said("user_message_chunk", "again", "Once more"),
+        said("agent_message_chunk", "whole-reply", "Done"),
+      ],
+      highWaterEventId: 5,
+    } as never);
+    const replies = (getReplayBuffer(id) ?? []).filter(
+      (message) => message.role === "assistant",
+    );
+    expect(replies.map(({ id, metadata }) => [id, metadata])).toEqual([
+      [
+        "cut-reply",
+        expect.objectContaining({
+          completionStatus: "error",
+          failureReason: "API Error: 529 Overloaded",
+        }),
+      ],
+      [
+        "whole-reply",
+        expect.not.objectContaining({ failureReason: expect.anything() }),
+      ],
+    ]);
+  });
+
+  it("gives the reason a line of its own when an agent failed before it said anything", async () => {
+    const id = "agent-refused";
+    const harnessAgent = parseHarnessAgent({
+      rootSessionId: "chat",
+      parentSessionId: "chat",
+      agentId: "a1",
+      state: "failed",
+    });
+    useChatSessionStore.getState().addSession({
+      id,
+      title: "Easter",
+      createdAt: "2026-12-24T20:00:00.000Z",
+      updatedAt: "2026-12-24T20:00:00.000Z",
+      messageCount: 1,
+      harnessAgent,
+    });
+    const refused = {
+      sessionId: id,
+      update: {
+        sessionUpdate: "session_info_update",
+        _meta: {
+          activeRunId: null,
+          turnFailed: { reason: "API Error: 529 Overloaded" },
+        },
+      },
+    };
+    const line = expect.objectContaining({
+      role: "system",
+      content: [
+        {
+          type: "systemNotification",
+          notificationType: "error",
+          text: "API Error: 529 Overloaded",
+        },
+      ],
+    });
+
+    await handleSessionNotification(refused as never);
+    expect(useChatStore.getState().messagesBySession[id]).toEqual([line]);
+
+    beginHistorySnapshot(id);
+    await acceptHistorySnapshot(id, {
+      events: [
+        {
+          sessionId: id,
+          update: {
+            sessionUpdate: "user_message_chunk",
+            content: { type: "text", text: "Design one concept" },
+            _meta: { distill: { messageId: "brief" } },
+          },
+        },
+        refused,
+      ],
+      highWaterEventId: 2,
+    } as never);
+    expect(getReplayBuffer(id)).toEqual([
+      expect.objectContaining({ id: "brief", role: "user" }),
+      line,
+    ]);
   });
 });

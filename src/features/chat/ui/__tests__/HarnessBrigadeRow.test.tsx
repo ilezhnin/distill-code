@@ -5,6 +5,8 @@ import {
   selectHarnessBrigade,
   subagentUsageFromResult,
 } from "@/features/chat/lib/harnessBrigade";
+import { ConductorTranscriptProvider } from "@/features/conductor/ConductorTranscriptContext";
+import type { SessionNode } from "@/features/conductor/types";
 import type { MessageContent } from "@/shared/types/messages";
 
 import { HarnessBrigadeRow, harnessChipWords } from "../HarnessBrigadeRow";
@@ -177,5 +179,36 @@ describe("in-harness subagent chips", () => {
     );
     // The tooltip keeps both, whatever the chip had room for.
     expect(chip).toHaveAttribute("title", "Fix sandbox tests\nfork");
+  });
+
+  it("leaves an agent that has a chat of its own to the chip that opens it", () => {
+    const entries = selectHarnessBrigade({
+      content: [
+        ...agentCall("kept", { description: "Fix sandbox tests" }),
+        ...agentCall("not-kept", { description: "Map the router" }),
+      ],
+      turnFinished: false,
+    });
+    const agent = {
+      sessionId: "agent-chat",
+      managedBy: "harness",
+      anchorToolCallIds: ["kept", "not-kept-by-its-own-call"],
+    } as unknown as SessionNode;
+    render(
+      <ConductorTranscriptProvider
+        value={{
+          enabled: true,
+          children: [agent],
+          reportsByRunId: {},
+          brigadeNodesByMessageId: new Map(),
+          wavePlanStepsByMessageId: new Map(),
+        }}
+      >
+        <HarnessBrigadeRow entries={entries} />
+      </ConductorTranscriptProvider>,
+    );
+    expect(screen.getByTestId("conductor-agent-chip")).toHaveTextContent(
+      "Map the router",
+    );
   });
 });

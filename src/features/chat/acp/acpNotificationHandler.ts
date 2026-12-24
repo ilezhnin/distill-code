@@ -66,6 +66,7 @@ import type {
   AcpNotificationHandler,
   AcpPermissionAnswerReport,
 } from "@/shared/api/acpConnection";
+import { acpSessionInfos } from "@/shared/api/acpApi";
 import type { HostMessageUsageNotification } from "@/shared/api/hostMessageUsage";
 import {
   clearSkillReplayChips,
@@ -119,6 +120,8 @@ import {
 import { recordTurnElapsedMs } from "@/features/stats/lib/usageLedger";
 import { recordAcpSessionUsage } from "@/features/stats/lib/usageRecorder";
 import { finishGoalReply } from "@/features/chat-automation/goalRuntime";
+import { mergeAcpSessions } from "@/features/chat/lib/acpSessionMapping";
+import { isHarnessAgentChat } from "@/features/chat/lib/harnessAgentChat";
 import { deliverQueueIntoSelfStartedTurn } from "@/features/chat/lib/selfStartedTurnQueue";
 import { isRecord } from "@/shared/lib/isRecord";
 import { completeAssistantMessage } from "@/features/chat/lib/messageCompletion";
@@ -1335,6 +1338,8 @@ async function handleLive(
         flushBufferedStreamingUpdatesForSession(sessionId);
         markSteerDelivered(sessionId, update);
         store.startAssistantStreamAfterIntervention(sessionId);
+      } else if (isHarnessAgentChat(sessionId)) {
+        addAgentPrompt(sessionId, update);
       }
       break;
     }
@@ -1796,6 +1801,46 @@ function handleShared(
   }
 }
 
+/**
+ * What an agent inside another chat's session was told. Any other prompt is in
+ * the transcript before it is sent; this one was not sent from here.
+ */
+function addAgentPrompt(
+  sessionId: string,
+  {
+    content,
+    ...update
+  }: Extract<SessionUpdate, { sessionUpdate: "user_message_chunk" }>,
+): void {
+  const messageId = getReplayMessageId(update);
+  if (!messageId || (content.type !== "text" && content.type !== "image")) {
+    return;
+  }
+  flushBufferedStreamingUpdatesForSession(sessionId);
+  const store = useChatStore.getState();
+  const answeredId = findStreamingMessageId(sessionId);
+  if (answeredId) {
+    store.updateMessage(sessionId, answeredId, completeAssistantMessage);
+    store.setStreamingMessageId(sessionId, null);
+    clearActiveMessageId(sessionId);
+  }
+  const messages = store.messagesBySession[sessionId] ?? [];
+  if (messages.some((message) => message.id === messageId)) {
+    store.updateMessage(sessionId, messageId, (message) => ({
+      ...message,
+      content: [...message.content, content],
+    }));
+    return;
+  }
+  store.addMessage(sessionId, {
+    id: messageId,
+    role: "user",
+    created: getReplayCreated(update) ?? Date.now(),
+    content: [content],
+    metadata: { userVisible: true, agentVisible: true },
+  });
+}
+
 function findStreamingMessageId(sessionId: string): string | null {
   return useChatStore.getState().getSessionRuntime(sessionId)
     .streamingMessageId;
@@ -2037,9 +2082,16 @@ export function reportPermissionAnswer(
   );
 }
 
+function handleHarnessAgentRows(rows: readonly unknown[]): void {
+  useChatSessionStore.setState((state) =>
+    mergeAcpSessions(state, acpSessionInfos(rows)),
+  );
+}
+
 const handler: AcpNotificationHandler = {
   handleSessionNotification,
   handleMessageUsageNotification,
+  handleHarnessAgentRows,
   reportPermissionAnswer,
 };
 

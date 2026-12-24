@@ -149,17 +149,20 @@ export function ArchivedChatsSection() {
           descriptionClassName="truncate"
           action={
             <>
-              {scratchAvailable() && !session.executionOwner && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => requestCleanup(session.id)}
-                >
-                  {t("chats.clearScratch")}
-                </Button>
-              )}
+              {/* An agent in a chat's session has no such folder of its own. */}
+              {scratchAvailable() &&
+                !session.executionOwner &&
+                !session.harnessAgent && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => requestCleanup(session.id)}
+                  >
+                    {t("chats.clearScratch")}
+                  </Button>
+                )}
               <Button
                 type="button"
                 variant="outline"

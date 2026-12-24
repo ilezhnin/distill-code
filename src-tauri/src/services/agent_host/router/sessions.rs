@@ -597,6 +597,7 @@ impl Inner {
                 "dispatch_uncertain: owned session runtime is unavailable; no automatic reopen",
             ));
         }
+        self.refuse_harness_agent(&record.id).await?;
         // The caller's copy may predate a move to another harness made while
         // it waited for the lock (an explicit preparation, say); attach
         // what the store holds now.
@@ -942,6 +943,11 @@ impl Inner {
                 }
             }
         }
+        if !owned {
+            self.open_harness_agents(&record)
+                .await
+                .map_err(protocol::internal)?;
+        }
         // The transcript is ours: replay it from the local log and answer
         // right away. Waking the agent behind the session (spawning its
         // bridge, resuming its own context) is only needed for the next
@@ -1050,6 +1056,13 @@ impl Inner {
         if let Some(history) = history {
             response["_meta"]["distillHistory"] = json!(history);
         }
+        let agents = self
+            .harness_agent_rows(&session_id)
+            .await
+            .map_err(protocol::internal)?;
+        if !agents.is_empty() {
+            response["_meta"]["harnessAgents"] = json!(agents);
+        }
         // A chat loaded while its turn runs (the renderer reloaded, or another
         // frontend opened it): name the run, so the renderer shows the work
         // and offers Stop instead of an idle chat that queues its sends. The
@@ -1128,18 +1141,30 @@ impl Inner {
     }
 
     /// The run a chat is busy with as the renderer is to see it: a prompt's or
-    /// a background reply's ([`Self::active_run_id`]), or the turn a Kimi
-    /// agent began by itself and the chat is shown (`kimi_relay`). Sends are
-    /// never refused for the last: Kimi queues them itself.
+    /// a background reply's ([`Self::active_run_id`]), the turn a Kimi agent
+    /// began by itself and the chat is shown (`kimi_relay`), or the work of the
+    /// agent whose own chat it is (`harness_agents`). Sends are never refused
+    /// for Kimi's: it queues them itself.
     pub(super) async fn reported_run_id(&self, session_id: &str) -> Option<String> {
         if let Some(run_id) = self.active_run_id(session_id).await {
             return Some(run_id);
         }
-        self.kimi_follows
+        let kimi = self
+            .kimi_follows
             .lock()
             .await
             .get(session_id)
-            .and_then(|follow| follow.running_reply().map(str::to_string))
+            .and_then(|follow| follow.running_reply().map(str::to_string));
+        if kimi.is_some() {
+            return kimi;
+        }
+        match self.store.harness_agent(session_id).await {
+            Ok(agent) => agent.and_then(|agent| agent.active_run_id()),
+            Err(error) => {
+                log::warn!("[agent-host] {error}");
+                None
+            }
+        }
     }
 
     pub(super) async fn list_sessions(&self, params: Value) -> Result<Value, Value> {
@@ -1175,13 +1200,16 @@ impl Inner {
                 }
             }
         }
-        let sessions: Vec<Value> = page
+        let mut sessions: Vec<Value> = page
             .sessions
             .iter()
             .map(|record| {
                 Self::session_info(record, active_runs.get(&record.id).map(String::as_str))
             })
             .collect();
+        self.describe_harness_agents(&mut sessions)
+            .await
+            .map_err(protocol::internal)?;
         // `activeComplete`: every chat that is not archived is on this page or
         // an earlier one. The sidebar reads pages until it is true, and leaves
         // the archive to whoever opens it.
@@ -1403,6 +1431,7 @@ impl Inner {
                 .await
                 .map_err(protocol::internal)?;
         }
+        self.archive_harness_agents_under(session_id).await;
         if let Some((harness, bridge_id, generation)) = self.runtime_route(session_id).await {
             let bridge = self.live_bridge(&harness).await;
             if Self::resumable_after_release(

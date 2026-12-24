@@ -3,6 +3,7 @@ import {
   getBufferedMessage,
 } from "@/features/chat/hooks/replayBuffer";
 import { completeAssistantMessage } from "@/features/chat/lib/messageCompletion";
+import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import type { Message } from "@/shared/types/messages";
 import {
@@ -151,6 +152,30 @@ export function completeReplayAssistantMessage(
   );
   replayAssistantMessageIds.delete(sessionId);
   return completedStoredMessage;
+}
+
+/**
+ * Takes the reply a replay left open for the one being written, once its chat
+ * is known to run: the run goes on with it. Until then the transcript draws it
+ * as a reply that was cut short.
+ */
+export function resumeReplayAssistantMessage(sessionId: string): void {
+  const messageId = getTrackedReplayAssistantMessageId(sessionId);
+  const store = useChatStore.getState();
+  const { chatState, streamingMessageId } = store.getSessionRuntime(sessionId);
+  if (
+    !messageId ||
+    streamingMessageId !== null ||
+    !isSessionRunning(chatState)
+  ) {
+    return;
+  }
+  const reply = store.messagesBySession[sessionId]?.find(
+    (message) => message.id === messageId,
+  );
+  if (reply?.metadata?.completionStatus === "inProgress") {
+    store.setStreamingMessageId(sessionId, messageId);
+  }
 }
 
 /**

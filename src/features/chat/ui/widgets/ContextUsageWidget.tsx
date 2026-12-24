@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { BrigadeStatusGlyph } from "@/features/conductor/ui/BrigadeChip";
 import { providerDisplayName } from "@/features/providers/providerCatalog";
 import { modelNameFromExecutionTarget } from "@/features/stats/lib/usageProvider";
@@ -159,7 +159,7 @@ export function ContextUsageWidget({
 }: ContextUsageWidgetProps) {
   const { t } = useTranslation("chat");
   const sessions = useChatSessionStore((state) => state.sessions);
-  const nodesById = useConductorGraphStore((state) => state.nodesById);
+  const nodesById = useAgentNodeStore((state) => state.nodesById);
 
   const sessionsByAnyId = useMemo(() => {
     const byId = new Map<string, ChatSession>();

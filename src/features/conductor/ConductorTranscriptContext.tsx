@@ -7,6 +7,7 @@ import type { Message } from "@/shared/types/messages";
 import type { BrigadeNodesByMessageId } from "./brigadeAnchors";
 import type { WaveStep } from "./flockWave";
 import type { SessionNode, StructuredReport } from "./types";
+import type { ParentChat } from "./useParentChat";
 
 /**
  * How a child chip wants its session surfaced. Callers omit it and get
@@ -66,8 +67,8 @@ export interface WorkerBrief {
   messageId: string;
   /** This chat's own node in the graph. */
   node: SessionNode;
-  /** The chat that started this one, when the graph still has it. */
-  parent?: SessionNode;
+  /** The chat that started this one, when the app can name it. */
+  parent?: ParentChat;
   /** Opens the parent chat; absent where the parent is already on screen. */
   onOpenParent?: () => void;
 }

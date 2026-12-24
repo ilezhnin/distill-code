@@ -99,6 +99,19 @@ describe("formatFlockctlPreamble", () => {
     );
   });
 
+  it("tells a session that may start others to hand work to them, not to subagents nobody can reach", () => {
+    const sessionsFirst =
+      "Give a substantial part of the work to such a session or to a wave step";
+    for (const token of [undefined, "s.tok"]) {
+      expect(formatFlockctlPreamble(SESSION_ID, true, token)).toContain(
+        sessionsFirst,
+      );
+      expect(formatFlockctlPreamble(SESSION_ID, false, token)).not.toContain(
+        sessionsFirst,
+      );
+    }
+  });
+
   it("tells a session that starts nobody so, while giving it its own token for cron/loop/goal/configure", () => {
     const worker = formatFlockctlPreamble(SESSION_ID, false, "s.tok");
     // Its own id is still the one thing nothing else tells it.

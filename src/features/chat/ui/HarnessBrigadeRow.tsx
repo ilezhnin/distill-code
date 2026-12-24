@@ -9,6 +9,7 @@ import {
   formatRunDuration,
   formatTokenCount,
 } from "@/features/conductor/brigadeChipSummary";
+import { useConductorTranscript } from "@/features/conductor/ConductorTranscriptContext";
 import { BrigadeChip } from "@/features/conductor/ui/BrigadeChip";
 import { cn } from "@/shared/lib/cn";
 
@@ -61,21 +62,42 @@ export function harnessChipWords(
 }
 
 /**
- * The chip row for in-harness subagents — live under the steps while the turn
- * streams, and permanently under the finished answer.
+ * The entries whose agents have no chat. An agent whose chat the host keeps
+ * (`ChatSession.harnessAgent`) hangs under the same message with a chip that
+ * opens it (`TurnAgentFooter`), and is not drawn a second time.
+ */
+function useEntriesWithoutChats(
+  entries: readonly HarnessBrigadeEntry[],
+): readonly HarnessBrigadeEntry[] {
+  const { children } = useConductorTranscript();
+  return useMemo(() => {
+    const calls = new Set(
+      children.map((node) => node.anchorToolCallIds?.[0]).filter(Boolean),
+    );
+    return calls.size === 0
+      ? entries
+      : entries.filter((entry) => !calls.has(entry.key));
+  }, [children, entries]);
+}
+
+/**
+ * The chip row for in-harness subagents that only the transcript knows of —
+ * live under the steps while the turn streams, and permanently under the
+ * finished answer.
  *
  * These agents have no session: the chips carry no stop button, and opening
  * one reveals its tool call instead of navigating to a chat that does not
  * exist.
  */
 export function HarnessBrigadeRow({
-  entries,
+  entries: allEntries,
   className,
 }: {
   entries: readonly HarnessBrigadeEntry[];
   className?: string;
 }) {
   const { t } = useTranslation("chat");
+  const entries = useEntriesWithoutChats(allEntries);
   const toolCallIdByKey = useMemo(
     () => new Map(entries.map((entry) => [entry.key, entry.latestToolCallId])),
     [entries],

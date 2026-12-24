@@ -8,9 +8,13 @@ import {
   hasConversationMessages,
   replaceMessagesFromSessionReplay,
 } from "@/features/chat/lib/sessionReplayReplacement";
-import { completeReplayAssistantMessage } from "@/features/chat/acp/acpReplayAssistant";
+import {
+  completeReplayAssistantMessage,
+  resumeReplayAssistantMessage,
+} from "@/features/chat/acp/acpReplayAssistant";
 import { reconcileOwnedTaskSession } from "./ownedTaskDispatch";
 import { taskBindingId } from "./executionOwnership";
+import { isHarnessAgentChat } from "./harnessAgentChat";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import {
   type ChatSessionPatch,
@@ -610,6 +614,7 @@ async function performSessionMessagesLoad(
     chatStore.setSessionLoading(sessionId, false);
     chatStore.setError(sessionId, null);
     clearIdleStreamingMessageAfterReplay(sessionId);
+    resumeReplayAssistantMessage(sessionId);
     const runtimeAfterReplay =
       useChatStore.getState().sessionStateById[sessionId];
     reportInterruptedTurn(sessionId, replayMessages, {
@@ -624,7 +629,8 @@ async function performSessionMessagesLoad(
       hasQueuedSend:
         (useChatStore.getState().queuedMessageBySession[sessionId]?.length ??
           0) > 0,
-      isAgentManaged: isWaveManagedSession(sessionId),
+      isAgentManaged:
+        isWaveManagedSession(sessionId) || isHarnessAgentChat(sessionId),
     });
     const t2 = performance.now();
     perfLog(

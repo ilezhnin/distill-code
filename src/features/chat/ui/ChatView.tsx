@@ -29,6 +29,7 @@ import { ChatInput } from "./ChatInput";
 import { BackgroundTasksPanel } from "./BackgroundTasksPanel";
 import { OwnedTaskLauncher } from "./OwnedTaskLauncher";
 import { Button } from "@/shared/ui/button";
+import { HarnessAgentFooter } from "./HarnessAgentFooter";
 import { LoadingFlock } from "./LoadingFlock";
 import { toolCallLabel } from "./ToolCallAdapter";
 import { ChatLoadingSkeleton } from "./ChatLoadingSkeleton";
@@ -117,6 +118,7 @@ import {
   EMPTY_BRIGADE_NODES_BY_MESSAGE_ID,
   groupBrigadeNodesByHostMessage,
 } from "@/features/conductor/brigadeAnchors";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import {
   collectWavePlanSteps,
@@ -128,6 +130,7 @@ import type { WorkerBrief } from "@/features/conductor/ConductorTranscriptContex
 import { stopOrchestratorSession } from "@/features/conductor/orchestratorControls";
 import { OPERATOR_STOP_REASON } from "@/features/conductor/waveStop";
 import { footerAgentNodes } from "@/features/conductor/sessionVisibility";
+import { useParentChat } from "@/features/conductor/useParentChat";
 import {
   brigadeWaitIndicator,
   withLiveJobStatus,
@@ -136,7 +139,6 @@ import { monitorJobsFor } from "@/features/conductor/monitorJobs";
 import { useMonitorJobStore } from "@/features/conductor/monitorJobStore";
 import { cronJobsForSessions, useCronStore } from "@/features/cron/cronStore";
 import { BrigadeWaitIndicator } from "@/features/conductor/ui/BrigadeWaitIndicator";
-import { ConductorBackBanner } from "@/features/conductor/ui/ConductorBackBanner";
 
 /**
  * Whether two chip groupings say the same thing. Node arrays come straight from
@@ -316,7 +318,7 @@ export function ChatView({
   ]);
   const workspaceRepository = useWorkspaceRepository();
   const effectiveSession = controller.session ?? activeSession ?? null;
-  const conductorNode = useConductorGraphStore(
+  const conductorNode = useAgentNodeStore(
     (state) =>
       state.nodesById[sessionId] ??
       (effectiveSession?.id
@@ -326,7 +328,7 @@ export function ChatView({
         ? state.nodesById[effectiveSession.clientSessionId]
         : undefined),
   );
-  const graphChildren = useConductorGraphStore(
+  const graphChildren = useAgentNodeStore(
     useShallow((state) =>
       footerAgentNodes(state.nodesById, conductorNode, [
         sessionId,
@@ -374,14 +376,9 @@ export function ChatView({
   const conductorReportsByRunId = useConductorGraphStore(
     (state) => state.reportsByRunId,
   );
-  // The chat that started this one, when this chat is an agent of another.
-  // Read for the way back (the banner over the transcript) and for the header
-  // over the brief, which names it.
-  const parentConductor = useConductorGraphStore((state) =>
-    conductorNode?.parentSessionId
-      ? state.nodesById[conductorNode.parentSessionId]
-      : undefined,
-  );
+  // The chat that started this one, when this chat is an agent of another: the
+  // header over the brief names it and leads back to it.
+  const parentConductor = useParentChat(conductorNode?.parentSessionId);
   const isConductorChat = conductorNode?.role === "conductor";
   // Any session that has agents under it shows them, not only the two roles
   // that were expected to. A worker that spawned its own subagents is the
@@ -899,10 +896,14 @@ export function ChatView({
         : undefined,
     [briefMessageId, conductorNode, handleOpenParent, parentConductor],
   );
+  // Nobody types into an owned task's chat, or into the one of an agent that
+  // works inside another chat: a footer of its own says what can be done.
+  const harnessAgent = effectiveSession?.harnessAgent;
+  const hasComposer = !effectiveSession?.executionOwner && !harnessAgent;
   // The same answer `BrigadeWaitIndicator` reaches above the composer, which
   // only a chat with a composer draws.
   const workingListedBelow =
-    !effectiveSession?.executionOwner &&
+    hasComposer &&
     brigadeWaitIndicator({
       chatState: controller.chatState,
       children: conductorChildren,
@@ -1210,6 +1211,16 @@ export function ChatView({
         t("benchmarks:readOnlyTranscript")
       )}
     </div>
+  ) : effectiveSession && harnessAgent ? (
+    <HarnessAgentFooter
+      key={effectiveSession.id}
+      name={effectiveSession.title}
+      agent={harnessAgent}
+      onOpenChat={onSelectSession}
+      onFork={
+        onForkChat ? () => void onForkChat(effectiveSession.id) : undefined
+      }
+    />
   ) : (
     <div className="px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-inline)]">
       <div
@@ -1457,21 +1468,13 @@ export function ChatView({
       onChangeFolder={onTimelineChangeFolder}
       onOpenContextPanel={handleOpenContextPanel}
       onForkFromMessage={onForkChat ? handleForkFromMessage : undefined}
-      onEditMessage={
-        effectiveSession?.executionOwner ? undefined : handleEditMessage
-      }
-      onEditMessagePart={
-        effectiveSession?.executionOwner ? undefined : handleEditMessagePart
-      }
+      onEditMessage={hasComposer ? handleEditMessage : undefined}
+      onEditMessagePart={hasComposer ? handleEditMessagePart : undefined}
       onRemoveMessage={
-        effectiveSession?.executionOwner || showIndicator
-          ? undefined
-          : handleRemoveMessage
+        hasComposer && !showIndicator ? handleRemoveMessage : undefined
       }
       onRemoveMessagePart={
-        effectiveSession?.executionOwner || showIndicator
-          ? undefined
-          : handleRemoveMessagePart
+        hasComposer && !showIndicator ? handleRemoveMessagePart : undefined
       }
       showPlaceholder={showTimelineLoading}
       placeholder={conversationPlaceholder}
@@ -1633,12 +1636,6 @@ export function ChatView({
                     {t("attachments.dropToAttach")}
                   </Badge>
                 </div>
-              ) : null}
-              {parentConductor ? (
-                <ConductorBackBanner
-                  conductorName={parentConductor.displayName}
-                  onBack={() => onSelectSession?.(parentConductor.sessionId)}
-                />
               ) : null}
               {search.isOpen ? (
                 <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4 sm:justify-end sm:px-[var(--chat-transcript-inline-padding)]">

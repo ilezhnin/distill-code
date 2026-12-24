@@ -207,7 +207,8 @@ export function brigadeChipFacts(
  *
  * A failure quotes the host — the reply's own reason survives a reload, the
  * runtime's error does not — and falls back to the report's summary, which
- * for a run that failed without a fence is the worker's last words. A
+ * for a run that failed without a fence is the worker's last words, and then
+ * to what the node recorded, for an agent whose chat is not loaded. A
  * blocked step quotes the worker's reason. A stop or a cancel says nothing
  * beyond its status word: the operator asked for it, and the chip has no
  * better account of why than they do.
@@ -223,7 +224,8 @@ function terminalReason(
     return (
       lastFailureReason(messages) ??
       runtime?.error?.trim() ??
-      (report?.status === "failed" ? report.summary : undefined)
+      (report?.status === "failed" ? report.summary : undefined) ??
+      node.stopReason
     );
   }
   if (status === "blocked") {

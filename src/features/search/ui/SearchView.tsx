@@ -33,7 +33,7 @@ import {
   getVisibleSessions,
   useChatSessionStore,
 } from "@/features/chat/stores/chatSessionStore";
-import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { isNestedExecutorSession } from "@/features/conductor/sessionVisibility";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
@@ -127,7 +127,7 @@ export function SearchView({
   const trimmedDebouncedQuery = debouncedQuery.trim();
 
   const sessions = useChatSessionStore((state) => state.sessions);
-  const nestedExecutorIdList = useConductorGraphStore(
+  const nestedExecutorIdList = useAgentNodeStore(
     useShallow((state) =>
       Object.values(state.nodesById)
         .filter(

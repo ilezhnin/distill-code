@@ -15,6 +15,7 @@ pub(crate) mod execution_fixture;
 pub mod executor_receipts;
 mod ext;
 pub mod harness;
+mod harness_agents;
 pub(crate) mod harness_env;
 pub(crate) mod kimi;
 mod kimi_relay;

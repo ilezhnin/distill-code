@@ -1,11 +1,20 @@
 import { normalizeAcpTitle } from "../lib/sessionTitle";
 import { useBackgroundTasksStore } from "../stores/backgroundTasksStore";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import { getReplayBuffer } from "@/features/chat/hooks/replayBuffer";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { syncConductorDisplayNameFromTitle } from "@/features/conductor/syncConductorDisplayName";
 import { isPersonaHandoffText } from "@/shared/api/acpPersonaHandoff";
-import { completeReplayAssistantMessage } from "./acpReplayAssistant";
+import {
+  createSystemNotificationMessage,
+  type Message,
+} from "@/shared/types/messages";
+import {
+  completeReplayAssistantMessage,
+  getTrackedReplayAssistantMessageId,
+  resumeReplayAssistantMessage,
+} from "./acpReplayAssistant";
 import { flushBufferedStreamingUpdatesForSession } from "./liveStreamingUpdates";
 import { isRecord } from "@/shared/lib/isRecord";
 import { finishGoalReply } from "@/features/chat-automation/goalRuntime";
@@ -15,6 +24,7 @@ import {
 } from "../lib/executionOwnership";
 import { reconcileOwnedTaskSession } from "../lib/ownedTaskDispatch";
 import { completeAssistantMessage } from "@/features/chat/lib/messageCompletion";
+import { isHarnessAgentChat } from "../lib/harnessAgentChat";
 import { isSessionRunning } from "../lib/sessionActivity";
 import { noteSessionRunSignal } from "../lib/hostRunAdoption";
 import {
@@ -73,16 +83,31 @@ export function handleSessionInfoUpdate(
     // parks in error the way the live failure parks it.
     flushBufferedStreamingUpdatesForSession(sessionId, { flushSubtitle: true });
     const store = useChatStore.getState();
-    const messageId = store.getSessionRuntime(sessionId).streamingMessageId;
-    if (messageId)
-      store.updateMessage(sessionId, messageId, (message) => ({
-        ...message,
-        metadata: {
-          ...message.metadata,
-          completionStatus: "error",
-          failureReason: turnFailure,
-        },
-      }));
+    const fail = (message: Message): Message => ({
+      ...message,
+      metadata: {
+        ...message.metadata,
+        completionStatus: "error",
+        failureReason: turnFailure,
+      },
+    });
+    // A replay is still putting its messages together, outside the store.
+    const replay = getReplayBuffer(sessionId);
+    const replyId = replay
+      ? getTrackedReplayAssistantMessageId(sessionId)
+      : store.getSessionRuntime(sessionId).streamingMessageId;
+    if (replyId && replay) {
+      const reply = replay.find((message) => message.id === replyId);
+      if (reply) Object.assign(reply, fail(reply));
+    } else if (replyId) {
+      store.updateMessage(sessionId, replyId, fail);
+    } else if (isHarnessAgentChat(sessionId)) {
+      // An agent its provider refused before it said a word has no reply to
+      // carry the reason, and no prompt was sent from here to say it either.
+      const notice = createSystemNotificationMessage(turnFailure, "error");
+      if (replay) replay.push(notice);
+      else store.addMessage(sessionId, notice);
+    }
     store.setError(sessionId, turnFailure);
   }
   if ("activeRunId" in meta) {
@@ -130,6 +155,7 @@ export function handleSessionInfoUpdate(
         // The host names a run of this chat that no prompt here owns (the
         // chat was loaded while it ran): running, with Stop, until settled.
         chatStore.setChatState(sessionId, "streaming");
+        resumeReplayAssistantMessage(sessionId);
       }
     }
   }

@@ -17,6 +17,7 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import type { SessionManagedBy } from "@/features/conductor/types";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 
 import type { MemoryEntry } from "./lib/memoryEntry";
 import { setMemoryReadEnabled } from "./lib/memoryPreferences";
@@ -224,6 +225,30 @@ describe("useMemoryRecallSync", () => {
     const text = delivered()[0].text;
     expect(text).toContain("Deploys from release branch");
     expect(text).not.toContain("Other release branch is main");
+  });
+
+  it("leaves an agent that works inside another chat unanswered", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    putSession("agent-chat", "p-1");
+    useChatSessionStore.getState().patchSession("agent-chat", {
+      harnessAgent: parseHarnessAgent({
+        rootSessionId: "s-1",
+        parentSessionId: "s-1",
+        agentId: "a1b2",
+        state: "running",
+      }),
+    });
+    useMemoryStore.setState({
+      entries: [entry({ id: "g", text: "Secretish" })],
+    });
+    renderHook(() => useMemoryRecallSync());
+
+    putMessages("agent-chat", [assistant("m-1", '{"query":"Secretish"}')]);
+
+    expect(mocks.deliverEnvelope).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("was not answered"),
+    );
   });
 
   it("leaves a wave child unanswered after the graph has evicted its node", () => {

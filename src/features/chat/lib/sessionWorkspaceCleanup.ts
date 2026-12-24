@@ -71,7 +71,11 @@ export function hasSessionWorkspaceCleanupTargets(
   );
 }
 
-/** Loads the complete session list so a paged-out chat cannot lose a shared workspace. */
+/**
+ * Loads the complete session list so a paged-out chat cannot lose a shared
+ * workspace. An agent that works inside another chat's session is left out:
+ * its folder is that chat's, and its own chat goes with that one.
+ */
 export async function loadAllSessionsForWorkspaceCleanup(): Promise<
   ChatSession[]
 > {
@@ -81,7 +85,11 @@ export async function loadAllSessionsForWorkspaceCleanup(): Promise<
 
   do {
     const page = await acpListSessionsPage({ cursor });
-    sessions.push(...page.sessions.map(acpSessionToChatSession));
+    sessions.push(
+      ...page.sessions
+        .filter((session) => !session.harnessAgent)
+        .map(acpSessionToChatSession),
+    );
     if (sessions.length > SESSION_PAGE_SAFETY_LIMIT) {
       throw new Error(
         "Session pagination exceeded the workspace cleanup limit",

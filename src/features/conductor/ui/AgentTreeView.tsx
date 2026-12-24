@@ -10,7 +10,7 @@ import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 
 import type { AgentTreeNode } from "../agentTree";
-import { isWorkingStatus } from "../brigadeActivity";
+import { hasOwnStop, isWorkingStatus } from "../brigadeActivity";
 import type { SessionNode } from "../types";
 import { BrigadeStatusGlyph } from "./BrigadeChip";
 
@@ -233,7 +233,7 @@ function AgentTreeBranch({
           ) : null}
           <BrigadeStatusGlyph status={node.status} />
         </button>
-        {onStop && isWorkingStatus(node.status) ? (
+        {onStop && hasOwnStop(node) && isWorkingStatus(node.status) ? (
           <Button
             type="button"
             variant="ghost"

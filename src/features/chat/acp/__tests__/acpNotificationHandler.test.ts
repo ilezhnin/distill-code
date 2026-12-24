@@ -8,7 +8,7 @@ import { selectHarnessBrigade } from "@/features/chat/lib/harnessBrigade";
 import { replaceMessagesFromSessionReplay } from "@/features/chat/lib/sessionReplayReplacement";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
-import {
+import handler, {
   clearMessageTracking,
   beginHistorySnapshot,
   acceptHistorySnapshot,
@@ -62,6 +62,107 @@ function markSessionReplayLoading(sessionId = "acp-session") {
     loadingSessionIds: new Set([sessionId]),
   });
 }
+
+describe("agents that work inside another chat's session", () => {
+  const row = (state: string, title = "Snow ideas") => ({
+    sessionId: "agent-chat",
+    cwd: "C:/work",
+    title,
+    updatedAt: "2026-12-24T20:32:00.000Z",
+    _meta: {
+      createdAt: "2026-12-24T20:32:00.000Z",
+      messageCount: 1,
+      harnessAgent: {
+        rootSessionId: "chat",
+        parentSessionId: "chat",
+        agentId: "a1b2",
+        kind: null,
+        state,
+      },
+    },
+  });
+  const agentChat = () =>
+    useChatSessionStore.getState().getSession("agent-chat");
+
+  beforeEach(() => {
+    useChatSessionStore.setState({ sessions: [] });
+    useChatStore.getState().cleanupSession("agent-chat");
+  });
+
+  it("become chats as the host tells of them, and change with its word", () => {
+    handler.handleHarnessAgentRows([row("running")]);
+    expect(agentChat()).toMatchObject({
+      title: "Snow ideas",
+      harnessAgent: { rootSessionId: "chat", state: "running" },
+    });
+
+    handler.handleHarnessAgentRows([row("completed")]);
+    expect(agentChat()?.harnessAgent?.state).toBe("completed");
+    expect(useChatSessionStore.getState().sessions).toHaveLength(1);
+  });
+
+  it("are not lost with one row that cannot be read", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    handler.handleHarnessAgentRows([
+      { ...row("dreaming"), sessionId: "unreadable" },
+      row("running"),
+    ]);
+    expect(agentChat()?.harnessAgent?.state).toBe("running");
+  });
+
+  it("show what each was told next, after what it had answered", async () => {
+    handler.handleHarnessAgentRows([row("running")]);
+    const send = (
+      messageId: string,
+      update: Record<string, unknown>,
+    ): Promise<void> =>
+      handleSessionNotification({
+        sessionId: "agent-chat",
+        update: {
+          ...update,
+          _meta: {
+            distill: {
+              messageId,
+              runId: `agent-run:${messageId}`,
+              assistantMessageId: `agent-reply:${messageId}`,
+              created: 1_766_608_320,
+            },
+          },
+        } as never,
+      });
+    const told = (messageId: string, content: Record<string, unknown>) =>
+      send(messageId, { sessionUpdate: "user_message_chunk", content });
+    const answered = (messageId: string, text: string) =>
+      send(messageId, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text },
+      });
+
+    await told("m1", { type: "text", text: "Draw snow." });
+    await told("m1", { type: "image", data: "AA==", mimeType: "image/png" });
+    await answered("m1", "Drawn.");
+    await told("m2", { type: "text", text: "Now rain." });
+    await answered("m2", "Raining.");
+    flushBufferedStreamingUpdatesForSession("agent-chat");
+
+    const messages =
+      useChatStore.getState().messagesBySession["agent-chat"] ?? [];
+    expect(
+      messages.map(({ role, content }) => [
+        role,
+        ...content.map((block) =>
+          block.type === "text" ? block.text : block.type,
+        ),
+      ]),
+    ).toEqual([
+      ["user", "Draw snow.", "image"],
+      ["assistant", "Drawn."],
+      ["user", "Now rain."],
+      ["assistant", "Raining."],
+    ]);
+    expect(messages[1]?.metadata?.completionStatus).toBe("completed");
+  });
+});
 
 describe("acpNotificationHandler", () => {
   it("keeps a local prompt live while an earlier request for history is still waiting", async () => {

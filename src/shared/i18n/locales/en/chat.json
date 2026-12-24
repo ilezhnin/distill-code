@@ -657,7 +657,6 @@
     "pickAgentCancel": "Cancel",
     "pickAgentEmpty": "No orchestration-ready agents available. Flock will start with Producer.",
     "openTranscript": "Open transcript",
-    "backToConductor": "Back to {{name}}",
     "openChild": "{{name}}, {{status}}",
     "openChildStep": "Step {{step}}: {{name}}, {{status}}",
     "openChildStepAccess": "Step {{step}} ({{access}}): {{name}}, {{status}}",
@@ -875,7 +874,8 @@
         "earlierAgents_one": "{{count}} earlier agent",
         "earlierAgents_other": "{{count}} earlier agents",
         "workingBelow_one": "{{count}} more working, listed above the message box",
-        "workingBelow_other": "{{count}} more working, listed above the message box"
+        "workingBelow_other": "{{count}} more working, listed above the message box",
+        "allBelow": "Listed above the message box"
       },
       "budgetStop": {
         "body": "{{name}} was stopped: it reached the budget its step was given ({{spent}}). Nothing failed — the limit was reached. Raise it in the plan and ask again if the work was worth more.",
@@ -994,7 +994,9 @@
       "rateLimitWait": "Waiting for the provider (429), next try at {{time}}",
       "quotaWait": "Waiting for the provider's quota, next try at {{time}}",
       "waitingOnJob": "Waiting on its job {{label}} · {{duration}}",
-      "quiet": "Nothing from the model for {{duration}}"
+      "quiet": "Nothing from the model for {{duration}}",
+      "harnessStopped": "Stopped from the chat it worked in",
+      "harnessInterrupted": "The session it worked in ended first"
     },
     "report": {
       "title": "Report · {{status}}",
@@ -1013,6 +1015,30 @@
   "harnessBrigade": {
     "label": "Subagents in this turn",
     "fallbackName": "Subagent"
+  },
+  "harnessAgent": {
+    "label": "How to reach this agent",
+    "agent": {
+      "works": "This agent works inside {{chat}}. Write to that chat to steer or stop it.",
+      "worked": "This agent worked inside {{chat}}. Write to that chat if you want more from it."
+    },
+    "workflow": {
+      "works": "This agent is part of the workflow {{workflow}} in {{chat}}. It takes no messages and stops only together with the whole workflow.",
+      "worked": "This agent was part of the workflow {{workflow}} in {{chat}}."
+    },
+    "ended": {
+      "stopped": "It was stopped from that chat.",
+      "interrupted": "That chat's session ended before it finished."
+    },
+    "quoted": "“{{name}}”",
+    "itsChat": "the chat that started it",
+    "unnamedWorkflow": "without a name",
+    "write": "Write to that chat",
+    "address": "For the agent “{{name}}” ({{id}}): ",
+    "stopWorkflow": "Stop the whole workflow",
+    "stopAsked": "The workflow was asked to stop.",
+    "stopFailed": "The workflow could not be stopped. Open that chat to stop it there.",
+    "fork": "Continue in a new chat"
   },
   "skeleton": {
     "loadingConversation": "Loading conversation"

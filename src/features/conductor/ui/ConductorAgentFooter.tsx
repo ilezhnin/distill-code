@@ -10,7 +10,11 @@ import type { SessionChatRuntime } from "@/shared/types/chat";
 import { DisclosureLine } from "@/shared/ui/ai-elements/disclosure-line";
 
 import type { ConductorOpenChildIntent } from "../ConductorTranscriptContext";
-import { isWorkingStatus, summarizeBrigadeActivity } from "../brigadeActivity";
+import {
+  hasOwnStop,
+  isWorkingStatus,
+  summarizeBrigadeActivity,
+} from "../brigadeActivity";
 import { formatTokenCount } from "../brigadeChipSummary";
 import { pendingStepName, waveFooterRow } from "../waveFooterChips";
 import { waveStepAccessKey } from "../flockConductorTranscript";
@@ -181,7 +185,7 @@ export function ConductorAgentFooter({
         // child tab and in the spawn notices.
         modelLabel: waveStepChipModelLabel(step, t("conductor.chipFast")),
         onOpen: openInTab,
-        onStop,
+        onStop: hasOwnStop(node) ? onStop : undefined,
       };
     };
 
@@ -359,7 +363,9 @@ export function ConductorAgentFooter({
               className="text-xs text-muted-foreground"
               data-testid="conductor-working-listed-below"
             >
-              {t("conductor.wave.group.workingBelow", { count: listedBelow })}
+              {chips.length > 0
+                ? t("conductor.wave.group.workingBelow", { count: listedBelow })
+                : t("conductor.wave.group.allBelow")}
             </span>
           ) : null}
         </div>
