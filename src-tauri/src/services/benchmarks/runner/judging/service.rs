@@ -212,6 +212,10 @@ impl BenchmarkService {
         if judged.phase == "terminal" {
             judged.wait_until = None;
         }
+        // The queue's watchdog marks a waiting answer from its own read of it,
+        // under this lock: a verdict saved between the two would be lost.
+        let lock = crate::services::benchmarks::evaluation_lock(id);
+        let _guard = lock.lock().await;
         // A panel still waiting on busy judges records nothing new.
         if serde_json::to_value(&judged)? != serde_json::to_value(&waiting)? {
             self.store.save_attempt(&judged).await?;

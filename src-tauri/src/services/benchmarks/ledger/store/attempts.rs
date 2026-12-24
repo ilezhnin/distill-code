@@ -236,6 +236,22 @@ impl Store {
         Ok(())
     }
 
+    /// The mean native time, in milliseconds, of the measured turns of each
+    /// of `versions` in every run that timed one: `(version, run, mean)`. A
+    /// turn that was cancelled or broke off says nothing of how long its case
+    /// lasts.
+    pub async fn turn_times(&self, versions: &[String]) -> Result<Vec<(String, String, f64)>> {
+        Ok(sqlx::query_as(
+            "SELECT version_id,run_id,AVG(json_extract(data_json,'$.nativeExecutionMs')) AS mean FROM attempts WHERE version_id IN (SELECT value FROM json_each(?)) AND phase='terminal' AND json_extract(data_json,'$.outcome') IN (SELECT value FROM json_each(?)) GROUP BY version_id,run_id HAVING mean>0",
+        )
+        .bind(serde_json::to_string(versions)?)
+        .bind(serde_json::to_string(
+            &crate::services::benchmarks::analysis::QUALITY_OUTCOMES,
+        )?)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn save_attempt(&self, attempt: &Attempt) -> Result<()> {
         // Timing belongs to the stored attempt, not a possibly stale flight copy.
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;

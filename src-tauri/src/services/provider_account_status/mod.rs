@@ -434,6 +434,31 @@ pub(crate) async fn usage_headroom(
     windows_headroom(&limits, model_id).map(|share| Headroom { share, read_at })
 }
 
+/// [`usage_headroom`] while the last word on the account is a usage read
+/// that shows it ready. A turn the provider refused since then marks the
+/// account limited and keeps the windows read before, which say nothing of
+/// what is left now, so there is none until the next read. Reads the cache
+/// only.
+pub(crate) async fn uncontradicted_headroom(
+    app: &AppHandle,
+    account_id: &str,
+    model_id: Option<&str>,
+) -> Option<Headroom> {
+    let state = app.state::<ProviderAccountStatusState>();
+    let cache = state.native.cache.lock().await;
+    ready_headroom(cache.get(account_id)?, model_id)
+}
+
+fn ready_headroom(status: &ProviderAccountStatus, model_id: Option<&str>) -> Option<Headroom> {
+    if status.state != AccountState::Ready {
+        return None;
+    }
+    headroom(status, model_id).map(|share| Headroom {
+        share,
+        read_at: status.last_updated_at,
+    })
+}
+
 /// How long a last good usage read may stand in for a status without usage
 /// windows: past it the account's headroom is unknown.
 const GOOD_READ_MAX_AGE_MS: i64 = 6 * 60 * 60 * 1000;

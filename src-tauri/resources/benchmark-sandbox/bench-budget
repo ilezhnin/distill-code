@@ -91,7 +91,11 @@ POLICY = 'measured-load-v1'
 # bookkeeping; supervisors also keep their own CPU and 128 processes.
 ADMISSION_MEMORY = 23 * GIB
 AGGREGATE_CPU = 14
-AGGREGATE_PIDS = 4096
+# A stop for a runaway, not a limit on how many jobs run: every job has its
+# own ceiling (CLASSES), its tasks' memory counts in its memory, and Linux
+# allows half a million. Two runs of many sessions met the earlier 4096 and
+# had jobs turned away 1,400 times.
+AGGREGATE_PIDS = 16384
 AGGREGATE_IO = (1024 * MIB, 256 * MIB)
 # An attempt leaves room for one check: its CPUs (a check's or a pair's two)
 # and its memory plus one preparation's. A check or preparation refused for
@@ -158,12 +162,16 @@ SESSION_BURST_FLOOR = 0.25
 # CPU-heavy jobs start by the host's measured load, not by summed
 # reservations (owner, 10-18: cautious past 70 %, not around 40): while the
 # Windows host's CPU busy share, smoothed over LOAD_WINDOW seconds of gate
-# samples, stays below LOAD_LINE, the CPU pressure and check stalls are clean,
-# and fewer than RAMP_MAX heavy jobs started in the last LOAD_SETTLE seconds,
-# so a burst of starts cannot overshoot before the samples show their load.
-# Every job keeps its own CPU ceiling, and a timing-sensitive check still
-# starts only with its whole ceiling free. Without a gate sample in the
-# window the summed-ceilings rule below decides, as before.
+# samples, stays below LOAD_LINE and the CPU pressure and check stalls are
+# clean. The samples come with the jobs that ask, many at a wave's start and
+# few after, so a job started less than LOAD_SETTLE seconds ago may hardly
+# show in their mean: RAMP_MAX jobs may start on the mean alone, and each one
+# past them only while its own ceiling and those of the fresh jobs fit below
+# the line as well. A burst of starts cannot overshoot it, and a quiet host is
+# not filled three jobs at a time. Every job keeps its own CPU ceiling, and a
+# timing-sensitive check still starts only with its whole ceiling free.
+# Without a gate sample in the window the summed-ceilings rule below decides,
+# as before.
 LOAD_LINE = 0.70
 LOAD_WINDOW = 30
 LOAD_SETTLE = 30
@@ -1206,9 +1214,13 @@ def priority_state():
     return state if isinstance(state, dict) else {}
 
 
-def kept_until(state, resource):
-    until = state.get(resource)
-    return isinstance(until, (int, float)) and until > time.time()
+def waiting_needs(state, resource):
+    """What the jobs refused `resource` moments ago need of it, by job, as
+    [until, need], while that lasts."""
+    held = state.get(resource)
+    if not isinstance(held, dict):
+        return {}
+    return {job: entry for job, entry in held.items() if entry[0] > time.time()}
 
 
 def repository_active(active):
@@ -1216,7 +1228,7 @@ def repository_active(active):
     REPOSITORY_ACTIVE seconds."""
     if any(row['kind'] == 'repository' for row in active):
         return True
-    return kept_until(priority_state(), 'repository-active')
+    return bool(waiting_needs(priority_state(), 'repository-active'))
 
 
 def kept_room(kind, recorded):
@@ -1231,10 +1243,7 @@ def kept_room(kind, recorded):
     state = priority_state()
 
     def need(resource, default):
-        if not kept_until(state, resource):
-            return 0
-        value = state.get(resource + '-need')
-        return value if isinstance(value, (int, float)) and value > 0 else default
+        return max((amount or default for _, amount in waiting_needs(state, resource).values()), default=0)
     memory = need('memory', expected_memory('check', recorded))
     cpus = need('cpu', CHECK_CPUS) if kind in CPU_HEAVY else 0
     repository = need('repository', expected_memory('repository', recorded)) if kind == 'text' else 0
@@ -1252,22 +1261,27 @@ def priority_waiting(kind):
     return None
 
 
-def hold(resource, until=None, need=None):
-    """Keep `need` of `resource` from new attempts until `until` for a job it
-    was refused to, a later refusal within that time keeping the larger
-    need; until None releases it. Callers hold the broker lock."""
+def hold(resource, until, need=0, holder=''):
+    """Keep `need` of `resource` from new attempts until `until` for the job
+    `holder` it was refused to. Every waiting job keeps its own, so one that
+    gets in takes nothing from another; refused again within that time it
+    keeps its larger need. Callers hold the broker lock."""
     state = priority_state()
-    if until is None:
-        if resource not in state:
-            return
-        state.pop(resource)
-        state.pop(resource + '-need', None)
-    else:
-        if need is not None:
-            current = state.get(resource + '-need') if kept_until(state, resource) else None
-            state[resource + '-need'] = max(need, current) if isinstance(current, (int, float)) else need
-        state[resource] = until
+    waiting = waiting_needs(state, resource)
+    _, earlier = waiting.get(holder, (until, 0))
+    waiting[holder] = [until, max(need, earlier)]
+    state[resource] = waiting
     replace_private(STATE / 'priority.json', json.dumps(state))
+
+
+def release_holds(holder, resources=('cpu', 'memory')):
+    """The job `holder` got in: the room kept for it waits for nobody."""
+    state = priority_state()
+    kept = [resource for resource in resources if holder in waiting_needs(state, resource)]
+    for resource in kept:
+        del state[resource][holder]
+    if kept:
+        replace_private(STATE / 'priority.json', json.dumps(state))
 
 
 def refused(reason, resource=None, need=0):
@@ -1283,11 +1297,12 @@ def decide(active, kind, gate, host_buffers=0, continuing=False, probe=False, ti
     """Admit `kind` beside `active` or raise BlockingIOError naming the line
     that holds it. Returns the measurements it decided on. A check or
     preparation it refuses for room keeps that room from new attempts for
-    PRIORITY_HOLD (see kept_room); so does a later workflow step, whose
-    earlier steps are paid for. A refusal by the light-job line keeps
-    nothing: that line protects no other job's room. A `probe` reserves
-    nothing, so an admitted repository attempt keeps its room from text
-    sessions until its reservation."""
+    PRIORITY_HOLD (see kept_room), or until the caller has let it in (see
+    release_holds); so does a later workflow step, whose earlier steps are
+    paid for. A refusal by the light-job line keeps nothing: that line
+    protects no other job's room. A `probe` reserves nothing, so an admitted
+    repository attempt keeps its room from text sessions until its
+    reservation."""
     TRACE.clear()
     try:
         observed = admit_measured(active, kind, gate, host_buffers, continuing, timing)
@@ -1295,7 +1310,7 @@ def decide(active, kind, gate, host_buffers=0, continuing=False, probe=False, ti
         log_decision(kind, identifier, 'refused', str(busy))
         resource = getattr(busy, 'resource', None)
         if (kind not in ATTEMPTS or continuing) and resource:
-            hold(resource, time.time() + PRIORITY_HOLD, busy.need)
+            hold(resource, time.time() + PRIORITY_HOLD, busy.need, identifier or '')
         elif getattr(busy, 'text_would_free', False):
             # Text sessions need less room and refill every few minutes, so
             # a repository attempt's larger claim would never fit beside them.
@@ -1305,7 +1320,7 @@ def decide(active, kind, gate, host_buffers=0, continuing=False, probe=False, ti
         if kind == 'repository':
             hold('repository-active', time.time() + REPOSITORY_ACTIVE)
     if kind == 'repository' and not probe:
-        hold('repository')
+        release_holds('', ('repository',))
     log_decision(kind, identifier, 'admitted', observed.get('admittedBy'))
     return observed
 
@@ -1380,9 +1395,11 @@ def admit_by_load(kind, cpu, heavy, smoothed, kept_cpus, pressure, stalled, cont
         if free < cpu:
             raise refused(f'a timing-sensitive check keeps its {reserved} CPUs, and the measured host load '
                           f'leaves {free:.1f} free CPUs beside them, not the {cpu} this job needs', 'cpu', cpu)
-    if len(fresh) >= RAMP_MAX:
-        raise refused(f'{len(fresh)} CPU-heavy jobs started in the last {LOAD_SETTLE} s and do not show '
-                      'in the measured load yet', 'cpu', cpu)
+    # Past the first starts of a burst, the fresh jobs count in whole.
+    if len(fresh) >= RAMP_MAX and smoothed * logical + fresh_cpus + cpu > LOAD_LINE * logical:
+        raise refused(f'{len(fresh)} CPU-heavy jobs started in the last {LOAD_SETTLE} s and may not show '
+                      f'in the measured load yet: their {fresh_cpus} CPUs leave this one no room below the '
+                      f'{LOAD_LINE:.0%} line', 'cpu', cpu)
     if kind == 'repository' and not continuing and (
             (pressure is not None and pressure > SESSION_PRESSURE) or (stalled is not None and stalled > STALL_LINE)):
         raise refused('CPU pressure in the sandbox holds new repository sessions')
@@ -1739,6 +1756,7 @@ def reserve(kind, identifier, deadline_ms, gate, host_buffers=0, continuing=Fals
         if probe:
             print(json.dumps({'id': identifier, 'class': kind, 'deadlineMs': deadline_ms, 'admits': True}))
             return
+        release_holds(identifier)
         record = admission(active, kind, observed)
         groups = make_groups(kind, identifier)
         token = secrets.token_hex(16)
@@ -2182,6 +2200,7 @@ def run(kind, identifier, command):
                             raise
                 if admitted:
                     scratch_headroom(active, kind, os.environ.get('DISTILL_BENCH_HOST_GATE'))
+                    release_holds(identifier)
                     memory, cpu, pids, lane = CLASSES[kind]
                     groups = make_groups(kind, identifier)
                     row = dict(pid=os.getpid(), start=proc_identity(os.getpid()), deadline=deadline, kind=kind,

@@ -168,7 +168,7 @@ export function runSelftest(resources) {
           "budget admission measured-load-v1",
           "budget memory 25769803776",
           "budget cpu 1500000/100000",
-          "budget pids 4224",
+          "budget pids 16512",
           "budget io 1073741824/268435456",
           "budget swap 0",
           "budget disk dynamic 8589934592",

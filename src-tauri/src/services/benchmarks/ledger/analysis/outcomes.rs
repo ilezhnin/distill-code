@@ -283,22 +283,22 @@ pub(super) fn is_budget_failure(outcome: Option<&str>) -> bool {
     matches!(outcome, Some("budget_reached" | "budget_timeout"))
 }
 
+/// The outcomes of an attempt that holds a measurement.
+pub(in crate::services::benchmarks) const QUALITY_OUTCOMES: [&str; 8] = [
+    "pass",
+    "fail",
+    // A repository turn that left the snapshot unchanged: the candidate's
+    // result, scored 0, kept apart for diagnosis.
+    "no_answer",
+    "judged",
+    "pending_review",
+    "completed",
+    "budget_reached",
+    "budget_timeout",
+];
+
 pub(super) fn has_quality_outcome(outcome: Option<&str>) -> bool {
-    matches!(
-        outcome,
-        Some(
-            "pass"
-                | "fail"
-                // A repository turn that left the snapshot unchanged: the
-                // candidate's result, scored 0, kept apart for diagnosis.
-                | "no_answer"
-                | "judged"
-                | "pending_review"
-                | "completed"
-                | "budget_reached"
-                | "budget_timeout"
-        )
-    )
+    outcome.is_some_and(|outcome| QUALITY_OUTCOMES.contains(&outcome))
 }
 
 pub(in crate::services::benchmarks) fn score_as_of(

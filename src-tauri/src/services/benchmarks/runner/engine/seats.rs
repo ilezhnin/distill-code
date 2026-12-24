@@ -207,7 +207,14 @@ pub(in super::super) fn pending_waiting(attempt: &Attempt, scope: &str, at: i64)
             .reason
             .as_deref()
             .is_some_and(|reason| reason.starts_with("Waiting for local resources:"))
-            || !admission_window::remaining(scope).is_zero())
+            || lane_parked(scope, attempt))
+}
+
+/// Whether the lane `attempt`'s turn prepares in waits after a refusal, so
+/// no turn of its kind asks the sandbox now (see [`admission_window`]).
+pub(in super::super) fn lane_parked(scope: &str, attempt: &Attempt) -> bool {
+    let lane = admission_window::turn_scope(scope, &attempt.configuration);
+    !admission_window::remaining(&lane).is_zero()
 }
 
 /// How many attempts of `run_id` fly at once on `account` (its provider and
@@ -312,40 +319,6 @@ pub(in super::super) fn room(
         })
 }
 
-/// The ready attempts in dispatch order: a case's repetitions go out
-/// together, at the place of its first one in the plan, and a case already
-/// begun goes first, so a run stopped early leaves whole cases rather than
-/// one or two repetitions of many. The order of cases stays the plan's.
-pub(in super::super) fn grouped_by_cell<V>(
-    run: &BenchmarkRun,
-    ready: Vec<(Attempt, V)>,
-) -> Vec<(Attempt, V)> {
-    let cell = |a: &Attempt| {
-        (
-            a.version_id.clone(),
-            crate::services::benchmarks::analysis::leaderboard_key(&a.configuration),
-        )
-    };
-    let begun: std::collections::HashSet<_> = run
-        .attempts
-        .iter()
-        .filter(|a| {
-            a.started_at.is_some() && !crate::services::benchmarks::analysis::is_superseded(a)
-        })
-        .map(cell)
-        .collect();
-    let mut first: std::collections::HashMap<_, usize> = std::collections::HashMap::new();
-    for (index, (a, _)) in ready.iter().enumerate() {
-        first.entry(cell(a)).or_insert(index);
-    }
-    let mut ready = ready;
-    ready.sort_by_key(|(a, _)| {
-        let key = cell(a);
-        (!begun.contains(&key), first[&key], a.repetition)
-    });
-    ready
-}
-
 impl BenchmarkService {
     /// Whether [`Self::claim_workers`] would take `seat` now, without taking it.
     pub(in super::super) async fn has_room(
@@ -423,11 +396,9 @@ impl BenchmarkService {
 
     pub(in super::super) async fn release(&self, id: &str) {
         self.active.lock().await.remove(id);
-        let scope = self.store.root.display().to_string();
-        if admission_window::finished(&scope, id) {
+        if admission_window::flight_ended(&self.store.root.display().to_string(), id) {
             self.wake.notify_one();
         }
-        admission_window::ended(&scope, id);
     }
 
     /// Every worker exit releases its seat. Unexpected failures preserve the

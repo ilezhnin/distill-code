@@ -4,7 +4,8 @@
 //! run stops only for a cause that is its own, or once nothing of it can go
 //! on; every such stop is a [`Stop`] and goes through
 //! [`BenchmarkService::stop_for_operator`]. Two stops are not a failure's and
-//! stay with their owners: a restart of the app (`Store::recover`) and a
+//! stay with their owners: a restart of the app (`Store::recover`), after
+//! which the run goes on by itself where it may (`service::take_up`), and a
 //! judge queue that stalled once nothing else of the run can go on
 //! (`judge_watchdog::check_queue`, a pause).
 use super::*;

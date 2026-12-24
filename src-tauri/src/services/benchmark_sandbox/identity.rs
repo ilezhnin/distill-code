@@ -55,7 +55,7 @@ pub(super) fn resource_hash(bytes: &[u8]) -> String {
 }
 
 pub(crate) const RESOURCE_POLICY: &str =
-    "measured-load-v1-linux-memory23-cpu14-pids4096-io1024-256-job-read128-write32-light-read32-write8-disk8grow-inodes131072grow-weights10000-300-100-control1";
+    "measured-load-v1-linux-memory23-cpu14-pids16384-io1024-256-job-read128-write32-light-read32-write8-disk8grow-inodes131072grow-weights10000-300-100-control1";
 
 pub(super) const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -68,7 +68,7 @@ pub(super) const FIXED_BUDGET: [&str; 9] = [
     "budget admission measured-load-v1",
     "budget memory 25769803776",
     "budget cpu 1500000/100000",
-    "budget pids 4224",
+    "budget pids 16512",
     "budget io 1073741824/268435456",
     "budget swap 0",
     "budget disk dynamic 8589934592",

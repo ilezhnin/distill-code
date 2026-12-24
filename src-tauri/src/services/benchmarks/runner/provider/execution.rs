@@ -758,6 +758,19 @@ impl ExecutionBackend for NativeBackend {
             Some(model_id),
         ))
     }
+    fn usage_left<'a>(
+        &'a self,
+        account: &'a str,
+        model_id: &'a str,
+    ) -> BoxFuture<'a, Option<crate::services::provider_account_status::Headroom>> {
+        Box::pin(
+            crate::services::provider_account_status::uncontradicted_headroom(
+                &self.app,
+                account,
+                Some(model_id),
+            ),
+        )
+    }
     fn resource_admission<'a>(&'a self, _: &'a Configuration) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             sandbox::host_admission()
@@ -859,6 +872,12 @@ impl ExecutionBackend for NativeBackend {
                 .admit(store, &mut attempt, version, timeout, &cancel)
                 .await?;
             let timeout_seconds = effective_timeout_seconds(timeout, &version.manifest);
+            // The sandbox's answers pace the turns of this kind prepared
+            // after this one.
+            let lane = admission_window::turn_scope(
+                &store.root.display().to_string(),
+                &attempt.configuration,
+            );
             // Until sign-in, runtime and account readiness succeed, nothing
             // of this try exists in Linux. Arming cleanup earlier starts an
             // independent bench-clean for every renewal refusal, so a queue
@@ -898,7 +917,7 @@ impl ExecutionBackend for NativeBackend {
                     cleanup.0 = None;
                     let error = sandbox_setup_error(error, deadline);
                     if error.code == "resource_busy" {
-                        admission_window::refused(&store.root.display().to_string(), &attempt.id);
+                        admission_window::refused(&lane, &attempt.id);
                     }
                     return Err(error);
                 }
@@ -936,12 +955,9 @@ impl ExecutionBackend for NativeBackend {
                 )
                 .await
                 .map_err(host_error);
-            // The sandbox's answer paces the attempts prepared after this one
-            // (admission_window).
-            let scope = store.root.display().to_string();
             let session = match session {
                 Ok(mut session) => {
-                    admission_window::admitted(&scope, &attempt.id);
+                    admission_window::admitted(&lane, &attempt.id);
                     acknowledge_lane(
                         &attempt.configuration.provider_id,
                         &attempt.configuration.model_id,
@@ -951,7 +967,7 @@ impl ExecutionBackend for NativeBackend {
                 }
                 Err(error) => {
                     if error.code == "resource_busy" {
-                        admission_window::refused(&scope, &attempt.id);
+                        admission_window::refused(&lane, &attempt.id);
                         // A refused text session left nothing: the router
                         // cleaned before it asked, or after the refusal.
                         if !repository {
@@ -1071,6 +1087,12 @@ impl ExecutionBackend for NativeBackend {
             attempt.phase = "running".into();
             store.save_attempt(&attempt).await?;
             let mut capture = TurnCapture::new(version.manifest.limits.max_artifact_bytes);
+            let pace = account_pace::Streaming::new(
+                pace_key(store, &quota_scope(&attempt.configuration)),
+                &attempt.configuration.model_id,
+                &attempt.id,
+                now(),
+            );
             let terminal = wait_for_owned_turn(
                 host.as_ref(),
                 &mut attempt,
@@ -1085,6 +1107,7 @@ impl ExecutionBackend for NativeBackend {
                     repository,
                     cancellation_grace: Duration::from_secs(15),
                     terminal_drain_grace: Duration::from_secs(15),
+                    pace: Some(pace),
                 },
             )
             .await?;

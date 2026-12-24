@@ -2,7 +2,11 @@
 //! history starts at [`ACCOUNT_SLOTS`](super::ACCOUNT_SLOTS) in slow start:
 //! the level doubles after each clean round, as many clean turns as the
 //! level that were admitted with every slot taken (an account its demand
-//! keeps below its level never grows). The first sign the provider limits
+//! keeps below its level never grows). Turns can last an hour, so an account
+//! climbs back sooner to a level it has borne before: once as many turns as
+//! the level have streamed side by side for a while, before any of them ends,
+//! up to its stable level or, where the provider never pushed back, to
+//! [`STREAMED_MOST`]. The first sign the provider limits
 //! the account ends slow start: a rate-limit answer to a sent prompt halves
 //! the level, and a level whose turns together stream clearly less than a
 //! lower level's do sends it below that level. From then on it grows by one
@@ -50,6 +54,19 @@ const COMPARABLE: usize = 5;
 /// A level whose turns together stream less than this share of what a lower
 /// level's turns together stream gains nothing from flying more at once.
 const SLOWER: f64 = 0.75;
+/// How long a turn flies before its stream says its provider bears the turns
+/// beside it, how recent that stream must be, and how often a turn notes it.
+/// A CLI that retries refusals by itself goes quiet, so a turn it holds back
+/// drops out of the count.
+const SIDE_BY_SIDE_MS: i64 = 2 * 60 * 1000;
+const STREAMED_MS: i64 = 60 * 1000;
+const NOTE_EVERY_MS: i64 = 10 * 1000;
+/// The level streams alone may take an account to that no provider has pushed
+/// back yet. Above it, and above the stable level of one that was, only a
+/// round of finished turns doubles the level: a provider may slow down without
+/// a refusal (12-23: Grok at 37 turns, settling at 14 to 20), which shows only
+/// in the speeds finished turns leave at the level below.
+const STREAMED_MOST: usize = 16;
 /// Below these a turn's speed says more about its task than its provider.
 const MIN_TOKENS: u64 = 200;
 const MIN_SECONDS: f64 = 5.0;
@@ -75,13 +92,17 @@ pub(in super::super) struct Pace {
     /// resumed pace dates `active` without any flight, which judge seating
     /// must not read as the account flying (see [`last_flight`]).
     flown: bool,
-    /// When the provider last pushed back (a refusal or a slowdown), if ever.
-    pushed_back: Option<i64>,
+    /// The level the provider last pushed the account back from (by a
+    /// refusal or a slowdown) and when, if ever.
+    pushed_back: Option<(usize, i64)>,
     /// By model, the level the provider last refused its turns at and since
     /// when: for CEILING_MS that model's turns fly no more at once.
     ceilings: BTreeMap<String, (usize, i64)>,
     /// Tokens per second of finished turns, by turns in flight at admission.
     speeds: BTreeMap<u32, Vec<f64>>,
+    /// Turns in flight for [`SIDE_BY_SIDE_MS`] or longer, by when each last
+    /// streamed (see [`Streaming`]).
+    streams: HashMap<String, i64>,
 }
 
 /// What a restart resumes an account's pace from (see [`Pace::resume`]).
@@ -123,6 +144,7 @@ impl Pace {
             pushed_back: None,
             ceilings: BTreeMap::new(),
             speeds: BTreeMap::new(),
+            streams: HashMap::new(),
         }
     }
 
@@ -180,7 +202,7 @@ impl Pace {
         pace.flown = fresh;
         // A push-back inferred from an old file is kept, so the next save
         // carries it although the ceilings it came from are dropped.
-        pace.pushed_back = Self::pushed_back_at(saved);
+        pace.pushed_back = Self::pushed_back_at(saved).map(|at| (level, at));
         // Only a file that keeps push-backs keeps ceilings from refusals
         // alone (see `Saved::pushed_back_at`).
         pace.ceilings = saved
@@ -201,7 +223,7 @@ impl Pace {
             ceilings: self.ceilings.clone(),
             current: Some(self.limit),
             active_at: Some(self.active),
-            pushed_back_at: self.pushed_back,
+            pushed_back_at: self.pushed_back.map(|(_, at)| at),
         }
     }
 
@@ -226,13 +248,13 @@ impl Pace {
     /// one, and a restart soon after resumes at half (see
     /// [`Self::resumes_where_it_was`]).
     fn limited(&mut self, limit: usize, now: i64) {
+        self.pushed_back = Some((self.limit, now));
         self.limit = limit;
         self.clean = 0;
         self.full = 0;
         self.slow_start = false;
         self.hold_until = now + HOLD_MS;
         self.stable = (limit, now);
-        self.pushed_back = Some(now);
     }
 
     /// The provider refused `model`'s turns at `level`: for CEILING_MS they
@@ -268,26 +290,31 @@ impl Pace {
         self.limit
     }
 
-    /// The provider refused or cut a sent prompt for its rate. A turn sent
-    /// under a higher limit than the pace holds now belongs to a burst the
-    /// pace already answered, so concurrent refusals halve it once; one sent
-    /// under the current limit (or not known) halves it again.
+    /// The provider refused or cut a sent prompt for its rate. A turn that
+    /// started before the pace last went down belongs to a burst the pace
+    /// already answered, so concurrent refusals halve it once, whatever the
+    /// level was when each turn started; one that started since (or no one
+    /// knows when) halves it again. `alone` says it was the only turn the
+    /// account was let fly.
     pub(in super::super) fn throttled(
         &mut self,
         model: &str,
-        admitted_limit: Option<usize>,
+        started_at: Option<i64>,
+        alone: bool,
         now: i64,
     ) {
         self.flew(now);
-        if let Some(admitted) = admitted_limit.filter(|limit| *limit > self.limit) {
-            // The level already went down (a refusal of the same burst, or a
-            // slowdown, which sets no ceiling): it is not halved again, but
-            // the provider did refuse the model at that level.
-            self.observed(model, admitted, now);
-            return;
+        let answered = self
+            .pushed_back
+            .filter(|(_, at)| started_at.is_some_and(|started| started <= *at));
+        // Where the level already went down (for a refusal of the same burst,
+        // or a slowdown, which sets no ceiling), the provider did refuse the
+        // model at the level it had.
+        let level = answered.map_or(self.limit, |(level, _)| level);
+        self.observed(model, if alone { 1 } else { level }, now);
+        if answered.is_none() {
+            self.limited((self.limit / 2).max(1), now);
         }
-        self.observed(model, admitted_limit.unwrap_or(self.limit), now);
-        self.limited((self.limit / 2).max(1), now);
     }
 
     /// A turn admitted beside `turns - 1` others on its account finished
@@ -323,9 +350,7 @@ impl Pace {
             }
             if self.full >= self.limit {
                 self.confirm(self.limit, now);
-                self.limit = self.limit.saturating_mul(2);
-                self.clean = 0;
-                self.full = 0;
+                self.climb(self.limit.saturating_mul(2));
             }
             return;
         }
@@ -336,6 +361,38 @@ impl Pace {
             self.limit += 1;
             self.clean = 0;
             self.hold_until = now + HOLD_MS;
+        }
+    }
+
+    /// Slow start takes the account to `limit` turns at once.
+    fn climb(&mut self, limit: usize) {
+        self.limit = limit;
+        self.clean = 0;
+        self.full = 0;
+    }
+
+    /// The level streams alone may take the account to: one it has borne
+    /// before, or a modest one while no provider has pushed it back.
+    fn known_to_bear(&self) -> usize {
+        match self.pushed_back {
+            Some(_) => self.stable.0,
+            None => self.stable.0.max(STREAMED_MOST),
+        }
+    }
+
+    /// The turn `id`, in flight for [`SIDE_BY_SIDE_MS`] or longer, streams.
+    /// In slow start, as many such turns as the level streaming at the same
+    /// time double it, up to [`Self::known_to_bear`].
+    fn streamed(&mut self, id: &str, now: i64) {
+        self.streams.insert(id.to_owned(), now);
+        let together = self
+            .streams
+            .values()
+            .filter(|at| now - **at < STREAMED_MS)
+            .count();
+        let most = self.known_to_bear();
+        if self.slow_start && self.limit < most && together >= self.limit {
+            self.climb(self.limit.saturating_mul(2).min(most));
         }
     }
 
@@ -491,12 +548,13 @@ pub(in super::super) fn limit_for(account: &str, model: &str) -> usize {
 pub(in super::super) fn record_throttle(
     account: &str,
     model: &str,
-    admitted_limit: Option<usize>,
+    started_at: Option<i64>,
+    alone: bool,
     now: i64,
 ) {
     with_pace(account, |pace| {
         let before = (pace.limit(), pace.ceiling(model, now));
-        pace.throttled(model, admitted_limit, now);
+        pace.throttled(model, started_at, alone, now);
         log_move(
             account,
             model,
@@ -525,6 +583,58 @@ pub(in super::super) fn record_turn(
             (pace.limit(), pace.ceiling(model, now)),
         );
     });
+}
+
+/// A turn in flight as its account's pace sees it: once it has flown for
+/// [`SIDE_BY_SIDE_MS`] its stream counts (see [`Pace::streamed`]), until the
+/// turn ends and drops this.
+pub(in super::super) struct Streaming {
+    account: String,
+    model: String,
+    id: String,
+    since: i64,
+    noted: Option<i64>,
+}
+
+impl Streaming {
+    pub(in super::super) fn new(account: String, model: &str, id: &str, now: i64) -> Self {
+        Self {
+            account,
+            model: model.to_owned(),
+            id: id.to_owned(),
+            since: now,
+            noted: None,
+        }
+    }
+
+    /// The provider sent something more at `now`.
+    pub(in super::super) fn streams(&mut self, now: i64) {
+        if now - self.since < SIDE_BY_SIDE_MS
+            || self.noted.is_some_and(|noted| now - noted < NOTE_EVERY_MS)
+        {
+            return;
+        }
+        self.noted = Some(now);
+        with_pace(&self.account, |pace| {
+            let before = (pace.limit(), pace.ceiling(&self.model, now));
+            pace.streamed(&self.id, now);
+            log_move(
+                &self.account,
+                &self.model,
+                "turns stream side by side",
+                before,
+                (pace.limit(), pace.ceiling(&self.model, now)),
+            );
+        });
+    }
+}
+
+impl Drop for Streaming {
+    fn drop(&mut self) {
+        if self.noted.is_some() {
+            with_pace(&self.account, |pace| pace.streams.remove(&self.id));
+        }
+    }
 }
 
 /// Logs a move of an account's pace or of a model's ceiling on it, so a
@@ -646,7 +756,7 @@ mod tests {
         // The first throttle halves it and ends slow start for good: full
         // rounds no longer double it, and after a hold a stretch of clean
         // turns adds one.
-        pace.throttled("m", Some(16), 3 * HOLD_MS);
+        pace.throttled("m", Some(HOLD_MS), false, 3 * HOLD_MS);
         assert_eq!(pace.limit(), 8);
         assert_eq!(
             pace.saved(),
@@ -692,6 +802,143 @@ mod tests {
             pace.finished(4, None, 0);
         }
         assert_eq!(pace.limit(), 8);
+    }
+
+    #[test]
+    fn turns_that_stream_side_by_side_double_slow_start_before_any_ends() {
+        let mut pace = Pace::new(4, 0);
+        for id in ["a", "b", "c"] {
+            pace.streamed(id, 0);
+        }
+        // One turn noted again is no fourth turn.
+        pace.streamed("a", 1);
+        assert_eq!(pace.limit(), 4);
+        // A turn that went quiet meanwhile, as one whose CLI waits out a
+        // refusal does, streams beside nobody.
+        pace.streamed("d", STREAMED_MS);
+        assert_eq!(pace.limit(), 4);
+        for id in ["b", "c"] {
+            pace.streamed(id, STREAMED_MS);
+        }
+        assert_eq!(pace.limit(), 8);
+        assert_eq!(pace.saved().level, 4);
+        // The same four say nothing about eight, however long they stream.
+        for clock in 1..100 {
+            for id in ["a", "b", "c", "d"] {
+                pace.streamed(id, STREAMED_MS + clock * NOTE_EVERY_MS);
+            }
+        }
+        assert_eq!(pace.limit(), 8);
+        // The provider's first refusal ends slow start for them too.
+        pace.throttled("m", Some(0), false, HOLD_MS);
+        assert_eq!(pace.limit(), 4);
+        for id in ["a", "b", "c", "d"] {
+            pace.streamed(id, HOLD_MS);
+        }
+        assert_eq!(pace.limit(), 4);
+    }
+
+    /// `count` turns that all stream at `clock`.
+    fn stream(pace: &mut Pace, count: usize, clock: i64) {
+        for id in 0..count {
+            pace.streamed(&id.to_string(), clock);
+        }
+    }
+
+    #[test]
+    fn streams_alone_take_an_account_no_further_than_it_is_known_to_bear() {
+        // Never pushed back: up to a modest level, and past it only by a
+        // round of finished turns.
+        let mut new = Pace::new(4, 0);
+        stream(&mut new, 40, 0);
+        assert_eq!(new.limit(), STREAMED_MOST);
+        stream(&mut new, 40, 1);
+        assert_eq!(new.limit(), STREAMED_MOST);
+        round(&mut new, 2);
+        assert_eq!(new.limit(), 2 * STREAMED_MOST);
+        // Resumed below a level it bore: back to that level, not twice it.
+        let saved = |level, pushed_back_at| Saved {
+            level,
+            at: 0,
+            slow_start: true,
+            ceilings: BTreeMap::new(),
+            current: None,
+            active_at: None,
+            pushed_back_at,
+        };
+        let mut back = Pace::resume(&saved(37, None), RESUME_MS, 4);
+        assert_eq!(back.limit(), 18);
+        stream(&mut back, 18, RESUME_MS);
+        assert_eq!(back.limit(), 36);
+        stream(&mut back, 80, RESUME_MS);
+        assert_eq!(back.limit(), 37);
+        // A provider that pushed back at a low level is known by it.
+        let mut limited = Pace::resume(&saved(6, Some(0)), RESUME_MS, 4);
+        assert_eq!(limited.limit(), 4);
+        stream(&mut limited, 80, RESUME_MS);
+        assert_eq!(limited.limit(), 6);
+    }
+
+    #[test]
+    fn a_burst_of_refusals_halves_the_level_once_whatever_its_turns_started_at() {
+        // Hour-long turns in flight since the level was four, eight and
+        // sixteen; it is thirty-two when the provider refuses them.
+        let mut pace = Pace::new(4, 0);
+        let mut started = Vec::new();
+        for clock in 1..4 {
+            started.push(clock);
+            round(&mut pace, clock);
+        }
+        assert_eq!(pace.limit(), 32);
+        for (after, at) in started.iter().cycle().take(9).enumerate() {
+            pace.throttled("m", Some(*at), false, 10 + after as i64);
+        }
+        assert_eq!(pace.limit(), 16);
+        // Refused at thirty-two, not at the four its oldest turn started at.
+        assert_eq!(pace.ceiling("m", 20), Some(32));
+        // Another model's turn of the same burst was refused there as well.
+        pace.throttled("n", Some(1), false, 20);
+        assert_eq!((pace.limit(), pace.ceiling("n", 20)), (16, Some(32)));
+        // One that started since is refused at the new level.
+        pace.throttled("m", Some(11), false, 21);
+        assert_eq!((pace.limit(), pace.ceiling("m", 21)), (8, Some(16)));
+    }
+
+    #[test]
+    fn a_turn_counts_as_streaming_only_once_it_has_flown_and_until_it_ends() {
+        let account = "invented-provider\u{1f}invented-streaming-account";
+        let streaming = |account: &str| {
+            with_pace(account, |pace| {
+                let mut ids: Vec<_> = pace.streams.keys().cloned().collect();
+                ids.sort();
+                ids
+            })
+        };
+        let start = super::super::now();
+        let mut turns: Vec<_> = ["a", "b", "c", "d"]
+            .map(|id| Streaming::new(account.to_owned(), "m", id, start))
+            .into();
+        for turn in &mut turns {
+            turn.streams(start + SIDE_BY_SIDE_MS - 1);
+        }
+        assert!(streaming(account).is_empty());
+        assert_eq!(limit(account), 4);
+        for turn in &mut turns[..3] {
+            turn.streams(start + SIDE_BY_SIDE_MS);
+        }
+        assert_eq!(limit(account), 4);
+        // A turn that ends takes its stream with it, whatever ended it.
+        drop(turns.remove(0));
+        assert_eq!(streaming(account), ["b", "c"]);
+        for turn in &mut turns {
+            turn.streams(start + SIDE_BY_SIDE_MS + 1);
+        }
+        assert_eq!(limit(account), 4);
+        let mut fourth = Streaming::new(account.to_owned(), "m", "e", start);
+        fourth.streams(start + SIDE_BY_SIDE_MS + 2);
+        assert_eq!(limit(account), 8);
+        drop((turns, fourth));
+        assert!(streaming(account).is_empty());
     }
 
     #[test]
@@ -752,7 +999,7 @@ mod tests {
         // A refusal of a lone turn (the pace at one during quota recovery)
         // sets no ceiling, yet a restart within six hours of it resumes at
         // half, in slow start again (a start of one shows the half).
-        pace.throttled("m", Some(1), HOLD_MS);
+        pace.throttled("m", Some(HOLD_MS), true, HOLD_MS);
         assert_eq!(pace.limit(), 4);
         assert!(pace.ceilings.is_empty());
         let refused = pace.saved();
@@ -859,7 +1106,7 @@ mod tests {
         assert!(idle.slow_start);
         // Over the hour right after a refusal, it resumes at half as well.
         let mut refused = pace.clone();
-        refused.throttled("m", Some(16), last);
+        refused.throttled("m", Some(0), false, last);
         let saved = refused.saved();
         assert_eq!(Pace::resume(&saved, last + CEILING_MS - 1, 4).limit(), 8);
         assert_eq!(Pace::resume(&saved, last + CEILING_MS, 4).limit(), 4);
@@ -892,7 +1139,7 @@ mod tests {
             limit(&saved),
             4 * crate::services::benchmarks::runner::ACCOUNT_SLOTS
         );
-        record_throttle(&saved, "m", None, now);
+        record_throttle(&saved, "m", None, false, now);
         assert_eq!(
             limit(&saved),
             2 * crate::services::benchmarks::runner::ACCOUNT_SLOTS
@@ -935,7 +1182,7 @@ mod tests {
         .unwrap();
         // Another account's move rewrites the file over what it holds, so a
         // saved account this process has not used yet keeps its level.
-        record_throttle(&fresh, "m", None, now);
+        record_throttle(&fresh, "m", None, false, now);
         assert!(read_saved(dir.path()).contains_key("invented-acp\u{1f}pace-stale"));
         assert_eq!(limit(&stale), 6);
         assert!(with_pace(&stale, |pace| pace.slow_start));
@@ -952,16 +1199,16 @@ mod tests {
             pace.finished(1, None, clock * HOLD_MS);
         }
         assert_eq!(pace.limit(), 4);
-        pace.throttled("m", Some(4), 0);
+        pace.throttled("m", Some(0), false, 0);
         assert_eq!(pace.limit(), 2);
         // The rest of the burst sent at four answers nothing new.
-        pace.throttled("m", Some(4), 1);
-        pace.throttled("m", Some(4), 1);
+        pace.throttled("m", Some(0), false, 1);
+        pace.throttled("m", Some(0), false, 1);
         assert_eq!(pace.limit(), 2);
         // A turn sent at two that is refused too halves it again.
-        pace.throttled("m", Some(2), 2);
+        pace.throttled("m", Some(1), false, 2);
         assert_eq!(pace.limit(), 1);
-        pace.throttled("m", None, 2);
+        pace.throttled("m", None, false, 2);
         assert_eq!(pace.limit(), 1);
         // Clean turns inside the hold do not grow it.
         for _ in 0..10 {
@@ -1003,7 +1250,7 @@ mod tests {
         assert_eq!(pace.limit(), 8);
         // The provider refuses one model at eight: the account halves, and
         // that model's turns fly no more than eight at once for an hour.
-        pace.throttled("slow", Some(8), clock);
+        pace.throttled("slow", Some(0), false, clock);
         assert_eq!(pace.limit(), 4);
         assert_eq!(pace.limit_for("slow", clock), 4);
         for _ in 0..5 {
@@ -1018,9 +1265,9 @@ mod tests {
         assert_eq!(pace.limit_for("slow", clock), 8);
         assert_eq!(pace.limit_for("fast", clock), pace.limit());
         // A second refusal below the standing ceiling lowers it.
-        pace.throttled("slow", Some(pace.limit()), clock);
+        pace.throttled("slow", Some(clock), false, clock);
         assert_eq!(pace.limit_for("slow", clock), 8.min(pace.limit()));
-        pace.throttled("slow", Some(pace.limit()), clock + 1);
+        pace.throttled("slow", Some(clock + 1), false, clock + 1);
         assert!(pace.limit_for("slow", clock + 1) <= pace.limit());
         // An hour after the last refusal the ceiling lapses.
         let later = clock + 1 + CEILING_MS;
@@ -1051,11 +1298,12 @@ mod tests {
         // A slowdown sets no model ceiling: only a refusal does.
         assert!(pace.ceilings.is_empty());
         assert_eq!(pace.limit_for("m", 0), 3);
-        // A refusal of a turn admitted at four, the level the slowdown left,
-        // sets the ceiling the slowdown did not, and halves nothing more.
-        pace.throttled("m", Some(4), 0);
+        // A refusal of a turn that flew before the slowdown sets the ceiling
+        // the slowdown did not, at the eight it sent the pace down from, and
+        // halves nothing more.
+        pace.throttled("m", Some(0), false, 0);
         assert_eq!(pace.limit(), 3);
-        assert_eq!(pace.ceiling("m", 0), Some(4));
+        assert_eq!(pace.ceiling("m", 0), Some(8));
         // A slowdown ends slow start as a refusal does: full rounds no longer
         // double the level.
         assert!(!pace.slow_start);
@@ -1144,7 +1392,7 @@ mod tests {
             limit(first),
             crate::services::benchmarks::runner::ACCOUNT_SLOTS
         );
-        record_throttle(first, "m", None, 0);
+        record_throttle(first, "m", None, false, 0);
         assert_eq!(
             limit(first),
             crate::services::benchmarks::runner::ACCOUNT_SLOTS / 2

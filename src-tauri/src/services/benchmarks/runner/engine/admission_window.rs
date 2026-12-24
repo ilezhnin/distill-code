@@ -2,14 +2,19 @@
 //! admitted yet. No number bounds the attempts in flight: an admitted attempt
 //! holds what the sandbox gave it, and the next one is prepared. The window is
 //! one plus the admissions since the sandbox last refused one, counted over
-//! the last minute. Candidate/judge and evaluator preparation use two fixed
-//! lanes, both subject to the same native CPU, memory and timing broker.
+//! the last minute. Preparation uses three fixed lanes, all subject to the
+//! same native CPU, memory and timing broker: repository turns, evaluators,
+//! and text turns with judge panels. A repository turn waits for two CPUs
+//! and its memory, often for minutes, while a text turn or a panel needs
+//! next to nothing on this host: in one lane each refused repository turn
+//! kept the light work waiting too, one to three hours of a large run.
 //! A refusal parks its lane for fifteen seconds; a
 //! completed job releases that wait early. Then one job probes admission,
 //! and successes widen the window until the available capacity is filled.
 //! An attempt preparing for
 //! longer than STALE no longer counts, so one that hangs before it asks the
 //! sandbox cannot hold the window shut.
+use super::Configuration;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -152,11 +157,40 @@ impl Window {
 static WINDOWS: LazyLock<Mutex<HashMap<String, Window>>> = LazyLock::new(Default::default);
 
 const EVALUATION_LANE: &str = "\u{1e}evaluation";
+const REPOSITORY_LANE: &str = "\u{1e}repository";
 
-/// Two fixed preparation lanes share the actual native resource broker.
-/// Waiting CPU-heavy checks cannot occupy the candidate/judge preparation lane.
+/// Fixed preparation lanes share the actual native resource broker.
+/// Waiting CPU-heavy checks cannot occupy the lanes turns and panels
+/// prepare in.
 pub(in super::super) fn evaluation_scope(scope: &str) -> String {
     format!("{scope}{EVALUATION_LANE}")
+}
+
+pub(in super::super) fn repository_scope(scope: &str) -> String {
+    format!("{scope}{REPOSITORY_LANE}")
+}
+
+/// The lane a turn of `configuration` prepares in: repository turns have
+/// their own, every other turn shares the store's lane with the panels.
+pub(in super::super) fn turn_scope(scope: &str, configuration: &Configuration) -> String {
+    if configuration.execution_profile == "protected_repository" {
+        repository_scope(scope)
+    } else {
+        scope.to_owned()
+    }
+}
+
+/// Every lane of the store that `scope`, one of them, belongs to.
+fn lanes(scope: &str) -> [String; 3] {
+    let store = scope
+        .strip_suffix(EVALUATION_LANE)
+        .or_else(|| scope.strip_suffix(REPOSITORY_LANE))
+        .unwrap_or(scope);
+    [
+        store.to_owned(),
+        repository_scope(store),
+        evaluation_scope(store),
+    ]
 }
 
 fn with<T>(scope: &str, apply: impl FnOnce(&mut Window) -> T) -> T {
@@ -210,17 +244,27 @@ fn finish_generation(scope: &str, id: &str, generation: Option<u64>) -> bool {
     {
         return false;
     }
-    let woke = window.finished(id);
-    // Either kind of completed native job can free resources for the other
-    // lane. Only sandbox cooldowns are cleared; account quota waits live elsewhere.
-    let other = scope
-        .strip_suffix(EVALUATION_LANE)
-        .map(str::to_owned)
-        .unwrap_or_else(|| evaluation_scope(scope));
-    let other_woke = windows
-        .get_mut(&other)
-        .is_some_and(|window| window.retry_at.take().is_some());
-    woke || other_woke
+    let mut woke = window.finished(id);
+    // Any kind of completed native job can free resources for the other
+    // lanes. Only sandbox cooldowns are cleared; account quota waits live elsewhere.
+    for lane in lanes(scope) {
+        woke |= windows
+            .get_mut(&lane)
+            .is_some_and(|window| window.retry_at.take().is_some());
+    }
+    woke
+}
+
+/// The flight of `id` is over, in whichever lane of `scope`'s store it
+/// prepared: its admitted job no longer runs, and a preparation the sandbox
+/// never answered ends. Whether a parked lane may ask again for that.
+pub(in super::super) fn flight_ended(scope: &str, id: &str) -> bool {
+    let mut woke = false;
+    for lane in lanes(scope) {
+        woke |= finished(&lane, id);
+        ended(&lane, id);
+    }
+    woke
 }
 
 #[cfg(test)]
@@ -507,6 +551,50 @@ mod tests {
             has_room(scope),
             "persisted evaluator pressure stays in its lane"
         );
+    }
+
+    #[test]
+    fn a_refused_repository_turn_parks_its_own_lane_until_any_job_ends() {
+        let scope = "invented-store-for-repository-lane";
+        let repository = repository_scope(scope);
+        let mut configuration = Configuration {
+            id: "invented".into(),
+            provider_id: "invented".into(),
+            account_id: None,
+            model_id: "invented".into(),
+            effort: None,
+            fast_mode: None,
+            billing_mode: "simulated".into(),
+            execution_profile: "protected_repository".into(),
+            inventory_revision: None,
+            model_name: None,
+        };
+        assert_eq!(turn_scope(scope, &configuration), repository);
+        for profile in ["native_text", "workflow_policy"] {
+            configuration.execution_profile = profile.into();
+            assert_eq!(turn_scope(scope, &configuration), scope);
+        }
+        let text = begin(scope, "text").unwrap();
+        admitted(scope, "text");
+        let turn = begin(&repository, "repository").unwrap();
+        refused(&repository, "repository");
+        assert!(!has_room(&repository));
+        assert!(has_room(scope), "text turns and panels go on");
+        assert!(has_room(&evaluation_scope(scope)), "and so do checks");
+        // The end of a flight finds its lane by itself and wakes the others;
+        // one the sandbox never admitted wakes nobody.
+        let unanswered = begin(scope, "unanswered").unwrap();
+        assert!(!flight_ended(scope, "unanswered"));
+        assert!(!has_room(&repository));
+        assert!(flight_ended(scope, "text"));
+        assert!(has_room(&repository));
+        let again = begin(&repository, "repository").unwrap();
+        admitted(&repository, "repository");
+        refused(scope, "text");
+        assert!(!has_room(scope));
+        assert!(flight_ended(scope, "repository"));
+        assert!(has_room(scope), "a repository turn's room is for all");
+        drop((text, turn, unanswered, again));
     }
 
     #[test]

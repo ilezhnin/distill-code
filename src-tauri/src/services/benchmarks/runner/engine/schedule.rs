@@ -32,6 +32,8 @@ impl BenchmarkService {
         // Chats of attempts that settled while Flock was closed, and those
         // earlier builds kept, go once the judges above are reconciled.
         self.sweep_settled_sessions(true);
+        // Beside the loop: checking a run's runtime can take minutes.
+        tauri::async_runtime::spawn(self.clone().take_up_app_stopped_runs());
         loop {
             if let Err(error) = self.tick().await {
                 log::warn!("[benchmarks] runner paused: {}", error.message);
@@ -186,6 +188,7 @@ impl BenchmarkService {
                 "running" => {}
                 _ => continue,
             }
+            let run = self.take_up_refilled_accounts(run).await?;
             if judge_watchdog::check_queue(self, &run, now()).await? {
                 continue;
             }
@@ -194,18 +197,17 @@ impl BenchmarkService {
             if let Some(id) = ready_judge(&run, &scope, tried) {
                 self.start_waiting_judge(&run, id, flights, tried).await;
             }
-            if !admission_window::remaining(&scope).is_zero()
-                && run.attempts.iter().any(|a| a.phase == "pending")
-            {
+            if queue_parked(&run, &scope) {
                 continue;
             }
             let ready_at = now();
-            let ready = self.dispatchable(&run, ready_at).await?;
+            let mut ready = self.dispatchable(&run, ready_at).await?;
             if ready.is_empty() {
                 self.close_if_nothing_is_left(&run, flying == 0, ready_at)
                     .await?;
                 continue;
             }
+            self.hand_to_accounts_with_room(&run, &mut ready).await;
             queues.push((run, ready.into_iter()));
         }
         // An older workflow waiting for several accounts keeps its place
@@ -215,16 +217,17 @@ impl BenchmarkService {
             let mut started = false;
             for (run, ready) in &mut queues {
                 for (a, version) in ready.by_ref() {
-                    if !admission_window::remaining(&scope).is_zero() {
-                        return Ok(());
+                    // The sandbox refused a turn of this kind a moment ago:
+                    // the cells of the other kind go on meanwhile.
+                    if lane_parked(&scope, &a) {
+                        continue;
                     }
                     // A tick lasts while anything of any run flies. A cell put
-                    // back with a wait starts again once it has waited it out;
-                    // one put straight back waits for the next tick.
-                    let resources_released =
-                        resource_waiting(&a) && admission_window::remaining(&scope).is_zero();
+                    // back with a wait starts again once it has waited it out,
+                    // one that waited for local resources once its lane may
+                    // ask again; one put straight back waits for the next tick.
                     if tried.contains(&a.id)
-                        && !resources_released
+                        && !resource_waiting(&a)
                         && a.wait_until.is_none_or(|until| until > now())
                     {
                         continue;
@@ -323,7 +326,6 @@ impl BenchmarkService {
         if self.refuses_replay(run, &mut a).await? {
             return Ok(false);
         }
-        self.hand_to_an_account_with_room(run, &mut a).await;
         // A configuration flies as many attempts as its run was admitted
         // with, within its account's and the app's slots.
         let concurrency = if a.configuration.execution_profile == "workflow_policy" {
@@ -399,7 +401,8 @@ impl BenchmarkService {
         let prepares = self.backend.paces_preparation()
             && version.manifest.workflow.is_none()
             && a.configuration.execution_profile != "workflow_policy";
-        let scope = self.store.root.display().to_string();
+        let scope =
+            admission_window::turn_scope(&self.store.root.display().to_string(), &a.configuration);
         if !self.has_room(&seat, &workers).await || !admission_window::has_room(&scope) {
             waiting_accounts.extend(accounts);
             return Ok(false);
@@ -479,18 +482,32 @@ impl BenchmarkService {
         Ok(true)
     }
 
-    /// An account whose limit ran out under this run hands its tests to
-    /// another account of the provider that has room.
-    async fn hand_to_an_account_with_room(&self, run: &BenchmarkRun, a: &mut Attempt) {
+    /// An account whose limit ran out under this run hands its ready tests to
+    /// another account of the provider that has room. Which one is asked once
+    /// for all of them, since the answer reads the accounts' files and a
+    /// large run has hundreds of tests ready every second.
+    async fn hand_to_accounts_with_room(
+        &self,
+        run: &BenchmarkRun,
+        ready: &mut [(Attempt, Arc<BenchmarkVersion>)],
+    ) {
         if !run.request.automatic_retry() {
             return;
         }
-        let Some(account) = a.configuration.account_id.clone() else {
-            return;
-        };
-        if exhausted(&run.id, &account) {
-            if let Some(other) = self.room_elsewhere(&run.id, &a.configuration).await {
-                a.configuration.account_id = Some(other);
+        let mut elsewhere = std::collections::HashMap::new();
+        for (a, _) in ready {
+            let Some(account) = a.configuration.account_id.clone() else {
+                continue;
+            };
+            if !exhausted(&run.id, &account) {
+                continue;
+            }
+            if !elsewhere.contains_key(&account) {
+                let other = self.room_elsewhere(&run.id, &a.configuration).await;
+                elsewhere.insert(account.clone(), other);
+            }
+            if let Some(other) = &elsewhere[&account] {
+                a.configuration.account_id = Some(other.clone());
             }
         }
     }
@@ -541,9 +558,9 @@ impl BenchmarkService {
     }
 
     /// Asks the host whether `a` may start now. A refusal for room parks the
-    /// queue and leaves its reason and the next ask on the stored cell,
-    /// without an account handoff that only its start makes; every other
-    /// cell stays quietly queued.
+    /// lane at `scope` and leaves its reason and the next ask on the stored
+    /// cell, without an account handoff that only its start makes; every
+    /// other cell of the lane stays quietly queued.
     async fn host_admits(&self, a: &Attempt, scope: &str) -> Result<bool> {
         let Err(error) = self.backend.resource_admission(&a.configuration).await else {
             return Ok(true);
@@ -679,49 +696,57 @@ impl BenchmarkService {
             self.store.save_attempt(&excluded).await?;
             self.changed().await;
         }
-        Ok(grouped_by_cell(run, ready))
+        if ready.is_empty() {
+            return Ok(ready);
+        }
+        let lengths = self.case_lengths(run).await?;
+        Ok(grouped_by_cell(run, ready, &lengths))
     }
 }
 
+/// Whether `run` has pending cells and each of them prepares in a lane that
+/// waits after a refusal, so none could start now.
+fn queue_parked(run: &BenchmarkRun, scope: &str) -> bool {
+    let mut pending = run
+        .attempts
+        .iter()
+        .filter(|a| a.phase == "pending")
+        .peekable();
+    pending.peek().is_some() && pending.all(|a| lane_parked(scope, a))
+}
+
 /// Restores, once per store after a restart, the waits the cells saved: the
-/// longest wait for local resources parks the preparation lane again, the
-/// longest wait of a check its own lane.
+/// longest wait of a lane's cells for local resources parks that lane again.
 fn restore_saved_waits(runs: &[BenchmarkRun], scope: &str) {
-    let saved_wait = runs
-        .iter()
-        .flat_map(|run| &run.attempts)
-        .filter(|a| {
-            matches!(a.phase.as_str(), "pending" | AWAITING_JUDGES)
-                && a.reason.as_deref().is_some_and(|reason| {
-                    reason.starts_with("Waiting for local resources")
-                        && !reason.starts_with(EVALUATION_WAIT)
-                })
-        })
-        .filter_map(|a| a.wait_until)
-        .max()
-        .unwrap_or_default()
-        .saturating_sub(now())
-        .max(0) as u64;
-    admission_window::restore(scope, Duration::from_millis(saved_wait));
-    let evaluation_wait = runs
-        .iter()
-        .flat_map(|run| &run.attempts)
-        .filter(|attempt| {
-            matches!(attempt.phase.as_str(), "collecting" | "interrupted")
-                && attempt
-                    .reason
-                    .as_deref()
-                    .is_some_and(|reason| reason.starts_with(EVALUATION_WAIT))
-        })
-        .filter_map(|attempt| attempt.wait_until)
-        .max()
-        .unwrap_or_default()
-        .saturating_sub(now())
-        .max(0) as u64;
-    admission_window::restore(
-        &admission_window::evaluation_scope(scope),
-        Duration::from_millis(evaluation_wait),
-    );
+    let evaluations = admission_window::evaluation_scope(scope);
+    let mut lanes = std::collections::BTreeMap::from([
+        (scope.to_owned(), 0),
+        (admission_window::repository_scope(scope), 0),
+        (evaluations.clone(), 0),
+    ]);
+    for a in runs.iter().flat_map(|run| &run.attempts) {
+        let (Some(until), Some(reason)) = (a.wait_until, a.reason.as_deref()) else {
+            continue;
+        };
+        let lane = if reason.starts_with(EVALUATION_WAIT) {
+            matches!(a.phase.as_str(), "collecting" | "interrupted").then(|| evaluations.clone())
+        } else if reason.starts_with("Waiting for local resources") {
+            match a.phase.as_str() {
+                "pending" => Some(admission_window::turn_scope(scope, &a.configuration)),
+                AWAITING_JUDGES => Some(scope.to_owned()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(longest) = lane.and_then(|lane| lanes.get_mut(&lane)) {
+            *longest = until.max(*longest);
+        }
+    }
+    for (lane, until) in lanes {
+        let left = until.saturating_sub(now()).max(0) as u64;
+        admission_window::restore(&lane, Duration::from_millis(left));
+    }
 }
 
 /// The answer of `run` whose panel may be asked now, the one that waited

@@ -18,6 +18,8 @@ pub struct Store {
     run_list: Arc<tokio::sync::Mutex<run_list::Kept>>,
     /// The reports computed last (see `reports`).
     reports: Arc<reports::Kept>,
+    /// The app has begun to close (see `app_stops`).
+    closing: Arc<std::sync::atomic::AtomicBool>,
 }
 /// Parsed copies of what is read most and changes least: published versions
 /// by id and drafts by definition. A version's columns and a draft's revision
@@ -88,6 +90,15 @@ impl Store {
                 name TEXT PRIMARY KEY,
                 data_json TEXT NOT NULL
              )",
+            "CREATE TABLE IF NOT EXISTS app_stopped_runs (
+                run_id TEXT PRIMARY KEY,
+                taken_up_at INTEGER
+             )",
+            // A build from before this table that resumes such a run leaves
+            // its row, and a later pause there would read as the app's.
+            "CREATE TRIGGER IF NOT EXISTS app_stopped_run_goes_on
+             AFTER UPDATE OF state ON run_plans WHEN NEW.state='running'
+             BEGIN DELETE FROM app_stopped_runs WHERE run_id=NEW.id AND taken_up_at IS NULL; END",
         ] {
             sqlx::query(index).execute(&pool).await?;
         }
@@ -97,6 +108,7 @@ impl Store {
             parsed: Arc::default(),
             run_list: Arc::default(),
             reports: Arc::default(),
+            closing: Arc::default(),
         };
         store.reclassify_legacy_work_classes().await?;
         Ok(store)
@@ -208,6 +220,7 @@ pub async fn event(
 #[cfg(test)]
 mod workflow_activity_tests;
 
+mod app_stops;
 mod attempts;
 mod definitions;
 mod designs;

@@ -337,10 +337,14 @@ naming the line that holds it, while it does not:
   runs) start by the host's measured load, not by summed reservations (owner,
   10-18: cautious past 70 %, not around 40): while the Windows host's CPU busy
   share, the mean of the gate samples of the last thirty seconds, stays below
-  70 %, the jobs' CPU pressure and recent check stalls stay at or under a
-  tenth (for new repository sessions), and fewer than three heavy jobs started
-  in the last thirty seconds, so a burst of starts cannot overshoot before the
-  samples show their load. One busy second among quiet ones does not hold a
+  70 %, and the jobs' CPU pressure and recent check stalls stay at or under a
+  tenth (for new repository sessions). The samples come with the jobs that ask,
+  many at a wave's start and few after, so a job started less than thirty
+  seconds ago may hardly show in that mean. Three may start on the mean alone;
+  one past them starts only while the mean, the fresh jobs' ceilings and its
+  own together stay below the line, so a burst of starts cannot overshoot it
+  and a quiet host still takes more than three at once. One busy second among
+  quiet ones does not hold a
   start. Every job keeps its own CPU ceiling (two CPUs a session), and with
   its CPU weight a timed job takes a CPU before any session beside it. A
   timing-sensitive check starts only when the measured load, with the jobs
@@ -373,13 +377,13 @@ naming the line that holds it, while it does not:
   latest.
 - Priority. A check or a preparation refused memory, and a timed job refused
   CPUs, keeps what it needs from new attempts for ten seconds after each
-  refusal: an attempt starts only if it fits beside that room as well as its
-  own check's, so neither starves behind attempts, and an attempt that leaves
-  the room starts instead of waiting for the queue to empty. Under the
-  measured-load rule there is no CPU room to fit beside: a timed job refused
-  CPUs holds every new attempt until it starts, checks first, which at a
-  wave's start can pause session starts for up to the thirty seconds the ramp
-  holds the check. A refusal by the light-job line keeps nothing, since that
+  refusal, or until it is admitted itself: an attempt starts only if it fits
+  beside that room as well as its own check's, so neither starves behind
+  attempts, and an attempt that leaves the room starts instead of waiting for
+  the queue to empty. Under the measured-load rule there is no CPU room to fit
+  beside: a timed job refused CPUs holds every new attempt until it starts,
+  checks first.
+  A refusal by the light-job line keeps nothing, since that
   line protects no other job's room. A check the operator's cap refuses takes
   the next place a session frees the same way. While a repository attempt
   waits for memory that the running text sessions claim, a new text attempt
@@ -459,7 +463,7 @@ available-RAM and commit floors on Windows, the 2 GiB guest-memory floor
 and the 30 GiB sandbox-volume floor; each job's own ceilings by class (a
 repository session two CPUs and 6 GiB, a text session one CPU and 2 GiB, a
 check two CPUs), which keep measurements fair; the benchmark root's own
-ceilings, `AGGREGATE_CPU` (14 CPUs) and its process budget (4096); the 3.5 GiB
+ceilings, `AGGREGATE_CPU` (14 CPUs) and its process budget (16384); the 3.5 GiB
 each host preparation reserves against the Windows headroom; one check's two
 CPUs that an attempt leaves free; an account's starting pace of four turns;
 and a judge panel's size of three. `heavy-cap` is an emergency knob, off by
@@ -478,7 +482,7 @@ until it is resynchronised. Each admission records the evidence's age
 (`hostGateAgeMs`), and `status` reports `budget clock-offset` (the sandbox
 clock minus the evidence's time, the call's transport included).
 
-All jobs share an aggregate of 24 GiB, 15 CPUs, 4224 processes and
+All jobs share an aggregate of 24 GiB, 15 CPUs, 16,512 processes and
 1024/256 MiB/s of scratch I/O, of which trusted supervisors keep their own
 CPU, 128 processes and one GiB. The host disk, Windows and other WSL
 distributions are outside these limits; each attempt records the measurements
@@ -845,6 +849,15 @@ read spent makes it a reset the run cannot wait for, so that account's tests
 are left for the operator while the run goes on with its other accounts), or
 asks again every five minutes where the read shows none. A judge whose turn a
 limit refused or cut off leaves the run's panels until that reset.
+A limit can end before the reset its refusal named: the operator claims a
+reset, or the provider refills the window. A running run takes such an account
+up again as soon as a usage read newer than the refusal shows at least a tenth
+of the plan's usage left: its waits end, tests and panels start on it again at
+the account's pace, also where another account had taken its tests over or its
+tests were left for the operator for that limit. If the account refuses again
+before a turn lands there, the run asks after five, ten and twenty minutes and
+then no more until the reset or a resume. The app reads usage every five
+minutes, and at once after a reset claimed in Flock.
 A persisted queue wait survives ticks and application restarts without
 claiming an account seat or preparation slot; eligible candidates and judge
 panels can continue while another account waits. Explicitly resuming a stopped
@@ -938,10 +951,25 @@ waits for the operator: <why>`:
 
 Everything else is one test's or one account's: it waits, settles, or is left
 for the operator while the run measures the rest. Two stops are not a
-failure's: a restart of the app stops the runs it found running, and a judge
-queue with no completed call for ten minutes pauses its run once nothing else
+failure's: the app's own close or end (below), and a judge
+queue with no completed call for ten minutes, which pauses its run once nothing else
 of the run goes on (while the run still measures, its answers wait for their
-judges beside it). Resume lets everything that was left ask again. A model write the provider refuses in words
+judges beside it). Resume lets everything that was left ask again.
+
+Closing Flock parks the runs under way, and a process that ended leaves them
+where they were. The next start takes such a run up by itself, once the tests
+its stop cut off have settled: they are measured again as new attempts, an
+account that waits for its usage limit keeps waiting, and the time the app was
+away does not count toward the run's 24 hours. To keep a run stopped across a
+restart, **Pause** it. A start leaves a run to the operator's **Resume** when
+the operator paused it or it had stopped for the operator, when the benchmark
+runtime was updated (only a Resume adopts an updated one), when its 24 hours
+are over, when it forbids retries or belongs to a workflow comparison, and when
+the app had ended within ten minutes of taking that run up by itself. A start
+that cannot check the runtime yet (the sandbox, a CLI or the network does not
+answer) tries again for about half an hour; the app log says why a run waits.
+
+A model write the provider refuses in words
 that ask for another try (Claude Code: "Couldn't confirm model ... with the
 API. Try again, ...") is first sent again in the same session, after two and
 then five seconds, and counts as a refusal only when the third answer is the
@@ -1019,9 +1047,16 @@ the pace follows, bound them together.
 An account with no history starts at four turns at once, in slow start:
 the level doubles after each clean round, as many clean turns as the level that
 were admitted with every slot taken, so an account its demand keeps below its
-level never grows. The first sign the provider limits the account ends slow
-start: a rate-limit answer to a sent prompt (HTTP 429, "rate limit", "too many
-requests", "overloaded") halves the level. A level of concurrency whose turns
+level never grows. Turns can last an hour, so the level also doubles once as
+many turns as the level, each in flight for two minutes or longer, streamed
+within the same minute: a turn whose CLI waits out a refusal by itself goes
+quiet and does not count. Streams alone take the account no further than it is
+known to bear, its last stable level, or sixteen turns where that is less and
+the provider never pushed back; beyond that only clean rounds do. The first sign
+the provider limits the account ends slow start: a rate-limit answer to a sent
+prompt (HTTP 429, "rate limit", "too many requests", "overloaded") halves the
+level, once for all the turns that were in flight when it did. A level of
+concurrency whose turns
 together stream clearly less (below three quarters of the tokens per second in
 all) than a lower level's turns together sends the pace below it, counting only
 turns admitted while the host's CPU, averaged over the same 30 seconds and held
@@ -1057,9 +1092,31 @@ was kept dates the stable level instead, and one written before push-backs were
 kept loses its model ceilings on restart, since slowdowns set some then. While the app
 keeps running, the pace stays as it is however long the account was idle.
 
+Tests go out in an order that ends the run sooner. The repetitions of a test go
+out together and a test already begun goes first, so a run stopped early leaves
+whole tests. Then come repository tests, longest first, and text tests last:
+repository turns need a share of the machine and can last an hour, so one
+started late would keep the run open by itself, while text turns fill the room
+left beside them. How long a repository test lasts comes from its measured turns
+in earlier runs, each run's times taken against that run's own mean, since
+models differ in speed; a test no run has timed may be the longest and goes out
+before the timed ones. Tests alike in this keep the plan's seeded order. The run
+card's time left weighs the open tests the same way, text tests included: the
+work settled in the last 45 minutes (up to three hours where fewer than three
+tests settled) against the work left, for all tests together and for the
+repository ones by themselves, and the longer of the two decides. Where no
+earlier run says how long the text tests last beside the repository ones, each
+kind is estimated at its own pace. A run that settled nothing for 45 minutes,
+as while it waits for a usage limit, shows no time left. Past runs say less
+about a model at an effort that spends as long on short tests as on long ones:
+its time left reads too short.
+
 The app prepares only as many ordinary attempts at once as the sandbox's recent
 answers allow: one plus the attempts the sandbox admitted in the last minute
-since it last refused one. A wave start ramps up as fast as the sandbox admits
+since it last refused one. Repository turns, evaluations, and text turns with
+judge panels each have such a window of their own, so a repository turn waiting
+for two CPUs does not keep text turns and panels waiting; a refusal pauses its
+own window for fifteen seconds, or until any job ends. A wave start ramps up as fast as the sandbox admits
 (the window doubles each round), and a full sandbox is asked by one attempt at
 a time. Admitted attempts are not counted, nor is one that has prepared for
 five minutes without the sandbox's answer (the log says so), so an attempt

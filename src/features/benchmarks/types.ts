@@ -350,6 +350,11 @@ export interface OpenRunCell {
   versionId: string;
   /** An attempt of the cell is in flight or awaits its judges. */
   running?: boolean;
+  /**
+   * How long a turn of its case lasts beside the run's repository turns, in
+   * thousandths of their mean; absent where no earlier run says so.
+   */
+  length?: number;
 }
 /** The effort and fast mode a requested configuration ran with in one run. */
 export interface ObservedRunSelection {

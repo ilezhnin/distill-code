@@ -156,6 +156,7 @@ async fn observe(
                 repository: true,
                 cancellation_grace: grace,
                 terminal_drain_grace: Duration::from_secs(1),
+                pace: None,
             },
         ),
     )
@@ -238,6 +239,7 @@ async fn owned_turn_a_usage_limit_mid_answer_waits_for_quota() {
                 repository: false,
                 cancellation_grace: Duration::from_secs(1),
                 terminal_drain_grace: Duration::from_secs(1),
+                pace: None,
             },
         ),
     )
@@ -501,6 +503,7 @@ async fn settle_clean_turn(provider: &str, stop: &str, usage: Value, repository:
                 repository,
                 cancellation_grace: Duration::from_secs(1),
                 terminal_drain_grace: Duration::from_secs(1),
+                pace: None,
             },
         ),
     )
@@ -579,6 +582,7 @@ async fn owned_turn_a_task_zai_refuses_before_streaming_is_the_candidates_failed
                 repository: true,
                 cancellation_grace: Duration::from_secs(1),
                 terminal_drain_grace: Duration::from_secs(1),
+                pace: None,
             },
         ),
     )

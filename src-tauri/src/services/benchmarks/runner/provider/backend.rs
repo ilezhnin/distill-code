@@ -171,6 +171,16 @@ pub trait ExecutionBackend: Send + Sync {
     ) -> BoxFuture<'a, Option<i64>> {
         Box::pin(async { None })
     }
+    /// The plan usage `account` has left for `model_id`, by a usage read no
+    /// refusal has contradicted since; none where nothing is known. Fixture
+    /// backends know nothing.
+    fn usage_left<'a>(
+        &'a self,
+        _account: &'a str,
+        _model_id: &'a str,
+    ) -> BoxFuture<'a, Option<crate::services::provider_account_status::Headroom>> {
+        Box::pin(async { None })
+    }
     fn readiness_for_budget<'a>(
         &'a self,
         configuration: &'a Configuration,

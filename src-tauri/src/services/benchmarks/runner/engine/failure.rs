@@ -464,12 +464,13 @@ impl BenchmarkService {
             ));
         } else {
             // Refused for room at whatever stage (the host's preparation
-            // queue, a copy, the Windows floors, the broker): the attempts
-            // prepared next are paced as after any sandbox refusal.
-            admission_window::refused(
+            // queue, a copy, the Windows floors, the broker): the turns of
+            // its kind prepared next are paced as after any sandbox refusal.
+            let lane = admission_window::turn_scope(
                 &self.store.root.display().to_string(),
-                &failure.dispatched.id,
+                &failure.dispatched.configuration,
             );
+            admission_window::refused(&lane, &failure.dispatched.id);
             requeue(
                 &mut failed,
                 format!("Waiting for local resources: {}", error.message),
@@ -561,6 +562,7 @@ impl BenchmarkService {
         } else {
             error.message.clone()
         };
+        refused_on_usage(&run.id, asked, &message);
         if may_move {
             if let Some(account) = asked.account_id.as_deref() {
                 // A refusal no reset lifts holds the account for as long as

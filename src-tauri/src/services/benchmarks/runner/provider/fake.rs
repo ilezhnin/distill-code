@@ -158,17 +158,33 @@ pub struct FakeBackend {
     pub gate_in_flight: std::sync::atomic::AtomicU64,
     /// The accounts the fake provider lists, and those whose limit ran out.
     pub accounts_of: std::sync::Mutex<Vec<String>>,
+    /// How often they were listed.
+    #[cfg(test)]
+    pub(in super::super) account_asks: std::sync::atomic::AtomicU64,
     pub spent_accounts: std::sync::Mutex<Vec<String>>,
+    /// The execution profile whose turns alone find the host too busy.
+    #[cfg(test)]
+    pub(in super::super) busy_profile: std::sync::Mutex<Option<String>>,
+    /// The last usage read of every account, as the share left and when.
+    #[cfg(test)]
+    pub(in super::super) usage_read: std::sync::Mutex<Option<(f64, i64)>>,
 }
 
 impl ExecutionBackend for FakeBackend {
-    fn resource_admission<'a>(&'a self, _: &'a Configuration) -> BoxFuture<'a, Result<()>> {
+    #[cfg_attr(not(test), allow(unused_variables))]
+    fn resource_admission<'a>(
+        &'a self,
+        configuration: &'a Configuration,
+    ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             #[cfg(test)]
             self.resource_probes
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             #[cfg(test)]
-            if self.resource_busy.load(std::sync::atomic::Ordering::SeqCst) {
+            if self.resource_busy.load(std::sync::atomic::Ordering::SeqCst)
+                || self.busy_profile.lock().unwrap().as_ref()
+                    == Some(&configuration.execution_profile)
+            {
                 return Err(BenchmarkError::new(
                     "resource_busy",
                     "Invented host pressure",
@@ -243,8 +259,23 @@ impl ExecutionBackend for FakeBackend {
             fake_evaluate(draft, output).await
         })
     }
+    #[cfg(test)]
+    fn usage_left<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Option<crate::services::provider_account_status::Headroom>> {
+        Box::pin(async move {
+            self.usage_read.lock().unwrap().map(|(share, read_at)| {
+                crate::services::provider_account_status::Headroom { share, read_at }
+            })
+        })
+    }
     fn accounts<'a>(&'a self, _: &'a str, _: bool) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(async move {
+            #[cfg(test)]
+            self.account_asks
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(self
                 .accounts_of
                 .lock()

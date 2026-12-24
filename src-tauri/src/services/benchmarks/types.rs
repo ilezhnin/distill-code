@@ -613,6 +613,10 @@ pub struct OpenRunCell {
     /// An attempt of the cell is in flight or awaits its judges.
     #[serde(default)]
     pub running: bool,
+    /// How long a turn of its case lasts beside the run's repository turns,
+    /// in thousandths of their mean, where earlier runs say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<u64>,
 }
 /// The effort and fast mode a requested configuration ran with in one run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

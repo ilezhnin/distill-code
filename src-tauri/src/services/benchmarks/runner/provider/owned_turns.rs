@@ -318,6 +318,8 @@ pub(in super::super) struct OwnedTurnWait<'a> {
     pub(in super::super) repository: bool,
     pub(in super::super) cancellation_grace: Duration,
     pub(in super::super) terminal_drain_grace: Duration,
+    /// Tells its account's pace while the turn streams.
+    pub(in super::super) pace: Option<account_pace::Streaming>,
 }
 
 fn reconcile_owned_cancel_request(result: std::result::Result<(), String>) -> Result<()> {
@@ -350,6 +352,7 @@ pub(in super::super) async fn wait_for_owned_turn(
         repository,
         cancellation_grace,
         terminal_drain_grace,
+        mut pace,
     } = wait;
     let mut cancelled = false;
     let mut timed_out = false;
@@ -373,6 +376,9 @@ pub(in super::super) async fn wait_for_owned_turn(
             .read_owned_events(session_id, attempt.event_cursor, 200)
             .await
             .map_err(host_error)?;
+        if let Some(turn) = pace.as_mut().filter(|_| !page.events.is_empty()) {
+            turn.streams(now());
+        }
         for event in page.events {
             capture.read(event.payload, attempt)?;
         }

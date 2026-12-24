@@ -902,6 +902,7 @@ async fn catalog_seed_sets_insert_new_vendors_once() {
             parsed: Arc::default(),
             run_list: Arc::default(),
             reports: Arc::default(),
+            closing: Arc::default(),
         };
         let (_, anthropic) = crate::services::benchmarks::model_catalog::seed_sets().remove(0);
         for entry in anthropic.iter().skip(1) {
@@ -1637,6 +1638,7 @@ async fn a_run_summary_lists_only_the_cells_its_run_has_yet_to_settle() {
     }
     let summary = store.runs().await.unwrap().remove(0);
     let cell = |configuration: &str, version: &str, running: bool| OpenRunCell {
+        length: None,
         configuration_id: configuration.into(),
         version_id: version.into(),
         running,

@@ -7,6 +7,7 @@ mod planning;
 mod queries;
 mod releases;
 mod review;
+pub(super) mod take_up;
 
 pub(super) use self::carry::*;
 pub(in crate::services) use self::planning::*;

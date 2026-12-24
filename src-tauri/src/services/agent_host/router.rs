@@ -1056,7 +1056,7 @@ impl AgentHost {
                 }
                 if tests > 0 {
                     return Err(format!(
-                        "Benchmark runs are pausing: {tests} benchmark or task turn(s) still finish. Close Flock again once they settle."
+                        "Benchmark runs are pausing until Flock opens again: {tests} benchmark or task turn(s) still finish. Close Flock again once they settle."
                     ));
                 }
             }

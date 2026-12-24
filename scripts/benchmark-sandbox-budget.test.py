@@ -146,6 +146,13 @@ class BudgetTests(unittest.TestCase):
                 row['admitted'] = time.time() - 300
                 path.write_text(json.dumps(row))
 
+    def lapse(self, resource):
+        # The room kept of `resource` for refused jobs is ten seconds old.
+        state = budget.priority_state()
+        for entry in state[resource].values():
+            entry[0] = time.time() - 1
+        (budget.STATE / 'priority.json').write_text(json.dumps(state))
+
     def admit(self, kind, identifier, gate=None, continuing=False):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
@@ -161,7 +168,7 @@ class BudgetTests(unittest.TestCase):
             budget.status()
         lines = output.getvalue().splitlines()
         for line in ('budget admission measured-load-v1', 'budget heavy-cap off', 'budget memory 25769803776',
-                     'budget cpu 1500000/100000', 'budget swap 0', 'budget pids 4224',
+                     'budget cpu 1500000/100000', 'budget swap 0', 'budget pids 16512',
                      'budget disk dynamic 8589934592', 'budget inodes dynamic 131072',
                      'budget io 1073741824/268435456',
                      'budget job-io heavy 134217728/33554432 prep 134217728/33554432 light 33554432/8388608'):
@@ -282,6 +289,18 @@ class BudgetTests(unittest.TestCase):
             [[at - budget.LOAD_WINDOW - 1, value] for at, value in ring]))
         self.assertIsNone(budget.host_busy_smoothed({}))
 
+    def test_the_tasks_of_many_sessions_hold_no_job_back(self):
+        # The process budget stops a runaway: what many sessions hold leaves
+        # room for the next job, whose own ceiling still has to fit.
+        self.roomy()
+        self.learn(repository=budget.GIB)
+        (budget.ROOT / 'pids.current').write_text('6000')
+        self.reserve('repository', 'fictional-among-many')
+        ceiling = budget.CLASSES['repository'][2]
+        (budget.ROOT / 'pids.current').write_text(str(budget.AGGREGATE_PIDS - ceiling + 1))
+        with self.assertRaisesRegex(BlockingIOError, 'process budget'):
+            self.reserve('repository', 'fictional-beside-a-runaway')
+
     def test_every_admission_decision_is_logged_with_what_it_measured(self):
         self.roomy()
         self.learn(repository=budget.GIB)
@@ -329,9 +348,10 @@ class BudgetTests(unittest.TestCase):
         self.assertIsNone(budget.timed_out_wait(['probe-fictional-gone'], 0, started))
         self.assertIsNone(budget.timed_out_wait(['check-fictional-pair'], None, started))
 
-    def test_a_burst_of_starts_ramps_three_at_a_time_until_the_samples_show_them(self):
-        # A wave start admits three heavy jobs, then waits until the samples
-        # can show what they take; jobs the samples show cost nothing more.
+    def test_a_burst_of_starts_waits_for_the_samples_where_they_leave_no_room(self):
+        # On a busy host a wave start admits three heavy jobs, then waits
+        # until the samples can show what they take; jobs the samples show
+        # cost nothing more.
         self.roomy()
         self.learn(repository=budget.GIB, check=budget.GIB, prep=256 * MIB)
         self.measure(1.0)
@@ -341,7 +361,7 @@ class BudgetTests(unittest.TestCase):
             try:
                 self.reserve('repository', f'fictional-new-{admitted}')
             except BlockingIOError as busy:
-                self.assertIn('do not show in the measured load yet', str(busy))
+                self.assertIn('may not show in the measured load yet', str(busy))
                 break
             admitted += 1
         self.assertEqual(admitted, budget.RAMP_MAX)
@@ -349,6 +369,118 @@ class BudgetTests(unittest.TestCase):
         for n in range(8):
             self.reserve('repository', f'fictional-settled-{n}')
             self.settle()
+
+    def test_a_quiet_host_takes_a_longer_burst_but_never_past_the_line(self):
+        # 16 CPUs, a line at 11.2. At 10 % load 1.6 are busy: four new jobs at
+        # their two-CPU ceilings fit below the line (1.6 + 8 = 9.6), a fifth
+        # would not (11.6).
+        self.roomy()
+        self.learn(repository=budget.GIB, check=budget.GIB, prep=256 * MIB)
+        self.measure(1.0)
+        self.load(0.10)
+
+        def burst(name):
+            for n in range(20):
+                try:
+                    self.reserve('repository', f'{name}-{n}')
+                except BlockingIOError as busy:
+                    self.assertIn('may not show in the measured load yet', str(busy))
+                    self.assertIn('no room below the 70% line', str(busy))
+                    return n
+            self.fail('nothing held the burst')
+        self.assertEqual(burst('fictional-first'), 4)
+        # Sixteen seconds on the four use what they may: 60 % of the host is
+        # busy. The five samples their own asks left outweigh the one that
+        # shows it, so the mean says 18 % and the ceilings keep a fifth out.
+        for path in budget.STATE.glob('lease-*.json'):
+            row = json.loads(path.read_text())
+            row['admitted'] -= 16
+            path.write_text(json.dumps(row))
+        ring = json.loads((budget.STATE / budget.HOST_CPU).read_text())
+        self.assertEqual(len(ring), 5)
+        (budget.STATE / budget.HOST_CPU).write_text(json.dumps([[at - 16, value] for at, value in ring]))
+        self.busy = 600
+        self.assertEqual(burst('fictional-second'), 0)
+        self.assertLess(budget.host_busy_smoothed({}), 0.20)
+        # Once they have run a while the samples show them, and what those
+        # say counts, whatever the ceilings.
+        self.settle()
+        self.load(0.60)
+        self.assertEqual(burst('fictional-third'), budget.RAMP_MAX)
+
+    def test_the_room_kept_for_a_waiting_check_ends_when_it_gets_in(self):
+        # A check refused CPUs holds new repository attempts back. Until now
+        # they waited out the whole hold, although the check had started a
+        # second after it was refused.
+        self.roomy()
+        self.learn(repository=budget.GIB, check=budget.GIB)
+        self.measure(1.0)
+        self.load(0.75)
+        for name in ('fictional-check', 'fictional-check-later'):
+            with self.assertRaisesRegex(BlockingIOError, 'at or above the 70% line'):
+                self.reserve('check', name)
+        self.load(0.30)
+        # The first check gets in; the one refused after it still waits, and
+        # its room is kept.
+        self.reserve('check', 'fictional-check')
+        with self.assertRaisesRegex(BlockingIOError, 'a check waits for CPUs first'):
+            self.reserve('repository', 'fictional-attempt')
+        self.reserve('check', 'fictional-check-later')
+        self.assertFalse(budget.priority_waiting('repository'))
+        self.reserve('repository', 'fictional-attempt')
+
+    def test_only_the_waiting_job_itself_ends_the_room_kept_for_it(self):
+        self.roomy()
+        self.learn(repository=budget.GIB, check=budget.GIB, text=512 * MIB)
+        self.measure(1.0)
+        self.headroom = (3, 60)
+        with self.assertRaisesRegex(BlockingIOError, 'available RAM'):
+            self.reserve('pair', 'fictional-pair')
+        self.headroom = (60, 60)
+        # Another preparation, or a question that reserves nothing, takes
+        # nothing from the pair that waits for memory.
+        self.reserve('prep', 'fictional-prep')
+        with contextlib.redirect_stdout(io.StringIO()):
+            budget.reserve('pair', 'fictional-pair', int(time.time() * 1000) + 60000, self.gate(), 0, False, True)
+        self.assertTrue(budget.priority_waiting('text'))
+        self.reserve('pair', 'fictional-pair')
+        self.assertFalse(budget.priority_waiting('text'))
+
+    def test_a_job_that_gets_in_leaves_the_room_of_another_that_still_waits(self):
+        # A pair and then a preparation are refused memory. The preparation
+        # gets in first: the pair's larger need stays kept, also from what
+        # asks before the pair asks again.
+        self.roomy()
+        self.learn(repository=budget.GIB, check=budget.GIB, text=512 * MIB, pair=4 * budget.GIB)
+        self.measure(1.0)
+        self.headroom = (3, 60)
+        for kind in ('pair', 'prep'):
+            with self.assertRaisesRegex(BlockingIOError, 'available RAM'):
+                self.reserve(kind, f'fictional-{kind}')
+        self.headroom = (60, 60)
+        kept = budget.kept_room('text', budget.peaks())[0]
+        self.reserve('prep', 'fictional-prep')
+        self.assertEqual(budget.kept_room('text', budget.peaks())[0], kept)
+        self.assertGreater(kept, budget.expected_memory('prep', budget.peaks()))
+        self.reserve('pair', 'fictional-pair')
+        self.assertEqual(budget.kept_room('text', budget.peaks())[0], 0)
+
+    def test_a_check_scratch_refuses_still_keeps_its_room(self):
+        self.roomy()
+        self.learn(repository=budget.GIB, check=budget.GIB)
+        self.measure(1.0)
+        self.load(0.75)
+        with self.assertRaisesRegex(BlockingIOError, 'at or above the 70% line'):
+            self.reserve('check', 'fictional-check')
+        self.load(0.30)
+        roomy, self.pool = self.pool, types.SimpleNamespace(**{**vars(self.pool), 'f_bavail': 0})
+        with self.assertRaisesRegex(BlockingIOError, 'scratch has insufficient'):
+            self.reserve('check', 'fictional-check')
+        self.pool = roomy
+        with self.assertRaisesRegex(BlockingIOError, 'a check waits for CPUs first'):
+            self.reserve('repository', 'fictional-attempt')
+        self.reserve('check', 'fictional-check')
+        self.reserve('repository', 'fictional-attempt')
 
     def test_cpu_pressure_and_check_stalls_hold_new_sessions(self):
         self.roomy()
@@ -445,7 +577,7 @@ class BudgetTests(unittest.TestCase):
             self.reserve('text', 'fictional-new-text')
         record = self.admit('text', 'fictional-step-text', continuing=True)['admission']
         self.assertTrue(record['continuing'])
-        budget.hold('memory')
+        budget.release_holds('')
         # A queued job keeps only the room it was refused: an attempt starts
         # beside a queue whose head asked for nothing it would take.
         ticket = budget.STATE / ('wait-' + 'b' * 32 + '.json')
@@ -923,9 +1055,7 @@ class BudgetTests(unittest.TestCase):
         # check, a preparation and one more repository claim.
         self.assertEqual(fill('fictional-text'), 13)
         budget.release(repository)
-        held = json.loads((budget.STATE / 'priority.json').read_text())
-        held['repository-active'] = time.time() - 1
-        (budget.STATE / 'priority.json').write_text(json.dumps(held))
+        self.lapse('repository-active')
         self.assertEqual(fill('fictional-later'), 4)
 
     def test_a_check_waiting_for_room_holds_back_the_attempts_that_would_take_it(self):
@@ -940,9 +1070,11 @@ class BudgetTests(unittest.TestCase):
             self.reserve('check', f'fictional-check-{n}')
             if n < 5 - budget.RAMP_MAX:
                 self.settle()
-        # The next check waits for CPUs (three heavy jobs just started):
-        # repository attempts wait behind it, text attempts do not.
-        with self.assertRaisesRegex(BlockingIOError, 'do not show in the measured load yet'):
+        # The next check waits for CPUs (three heavy jobs just started on a
+        # host that is not quiet): repository attempts wait behind it, text
+        # attempts do not.
+        self.load(0.375)
+        with self.assertRaisesRegex(BlockingIOError, 'may not show in the measured load yet'):
             self.reserve('check', 'fictional-check-next')
         self.reserve('text', 'fictional-text')
         self.assertTrue(budget.priority_waiting('repository'))
@@ -955,8 +1087,7 @@ class BudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(BlockingIOError, 'waits for room first'):
             self.reserve('text', 'fictional-text-held')
         # The hold lapses on its own once nothing asks again.
-        held = json.loads((budget.STATE / 'priority.json').read_text())
-        (budget.STATE / 'priority.json').write_text(json.dumps({key: time.time() - 1 for key in held}))
+        self.lapse('memory')
         self.reserve('text', 'fictional-text-later')
 
     def assert_waiting_browser_keeps_floor_room(self, floor):
@@ -995,9 +1126,7 @@ class BudgetTests(unittest.TestCase):
         budget.release(continuing)
 
         # Holds expire if their owner stops asking: no durable capacity loss.
-        held = json.loads((budget.STATE / 'priority.json').read_text())
-        held['memory'] = time.time() - 1
-        (budget.STATE / 'priority.json').write_text(json.dumps(held))
+        self.lapse('memory')
         expired = self.reserve('repository', 'fictional-after-hold')
         budget.release(expired)
         with self.assertRaisesRegex(BlockingIOError, reason):
@@ -1137,7 +1266,7 @@ class BudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(BlockingIOError, 'a check waits for CPUs first'):
             self.reserve('repository', 'fictional-sixth')
         self.reserve('check', 'fictional-check-waiting')
-        budget.hold('cpu')
+        budget.release_holds('')
         # Past 70 % of the host's CPUs nothing heavy starts.
         self.settle()
         self.load(0.75)

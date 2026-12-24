@@ -122,12 +122,14 @@ impl BenchmarkState {
             .await
             .cloned()
     }
+    /// Pauses what runs, for the app's close. Its next start goes on with it.
     pub async fn park(&self) -> Result<()> {
         if let Some(service) = self.service.get() {
+            service.store.begin_closing();
             service.store.park_workflow_campaigns().await?;
             for run in service.store.active_runs().await? {
                 if run.state == "running" {
-                    service.store.set_run_state(&run.id, "pausing").await?;
+                    service.store.park_run(&run.id).await?;
                 }
             }
             service.wake.notify_one();

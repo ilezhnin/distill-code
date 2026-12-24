@@ -15,7 +15,11 @@ impl BenchmarkService {
             .await?;
         let next = match (action, run.state.as_str()) {
             ("pause", "running") => "pausing",
-            ("pause", "pausing" | "paused") => return Ok(run),
+            ("pause", "pausing" | "paused") => {
+                // Parked for the app's close, it now stays paused.
+                self.store.leave_to_operator(id).await?;
+                return Ok(run);
+            }
             ("resume", "running") => return Ok(run),
             ("resume", "paused" | "needs_attention" | "completed" | "cancelled") => {
                 if run.baked_at.is_some() || now() >= analysis::window_closes(&run) {
@@ -25,7 +29,7 @@ impl BenchmarkService {
                     ));
                 }
                 self.refresh_run_runtime_renewing(&run).await?;
-                let unfinished = self.restart_unfinished_cells(&run).await?;
+                let unfinished = self.restart_cells(id).await?;
                 if !unfinished && !run.request.automatic_retry() {
                     return Err(BenchmarkError::new(
                         "retry_forbidden",
@@ -67,17 +71,40 @@ impl BenchmarkService {
         self.store.run(id).await
     }
 
-    /// [`Self::refresh_run_runtime`], renewing first the sandbox check of a
-    /// model that only lacks a current one, as each update of the app leaves
-    /// it, so a Resume needs no separate Update sandbox check. A renewal that
-    /// fails keeps the refusal, with why, for the operator.
+    /// [`Self::restart_unfinished_cells`] of the run as it stands, one caller
+    /// at a time: a Resume and the app taking the run up by itself (see
+    /// `take_up`) must not both put a lost test in the queue.
+    pub(super) async fn restart_cells(&self, id: &str) -> Result<bool> {
+        let cells = cells_lock(id);
+        let _one_at_a_time = cells.lock().await;
+        let run = self.store.run(id).await?;
+        self.restart_unfinished_cells(&run).await
+    }
+
+    /// [`Self::refresh_run_runtime`], renewing stale sandbox checks first, so
+    /// a Resume needs no separate Update sandbox check.
     pub(in super::super) async fn refresh_run_runtime_renewing(
         &self,
         run: &BenchmarkRun,
     ) -> Result<()> {
-        let error = match self.refresh_run_runtime(run).await {
+        self.renewing_stale_checks(run, || self.refresh_run_runtime(run))
+            .await
+    }
+
+    /// `look`, renewing first the sandbox check of a model that only lacks a
+    /// current one, as each update of the app leaves it. A renewal that fails
+    /// keeps the refusal, with why, for the operator.
+    pub(super) async fn renewing_stale_checks<T, F>(
+        &self,
+        run: &BenchmarkRun,
+        look: impl Fn() -> F,
+    ) -> Result<T>
+    where
+        F: std::future::Future<Output = Result<T>>,
+    {
+        let error = match look().await {
             Err(error) if runner::stale_policy_check(&error) => error,
-            refreshed => return refreshed,
+            looked => return looked,
         };
         for provider in renewable_policy_providers(&run.request.configurations) {
             if let Err(renewal) = self.backend.renew_stale_policy_check(provider).await {
@@ -90,7 +117,7 @@ impl BenchmarkService {
                 ));
             }
         }
-        self.refresh_run_runtime(run).await
+        look().await
     }
 
     /// Explicit resume may adopt an installed runtime for work not yet done.
@@ -99,11 +126,46 @@ impl BenchmarkService {
         if run.request.workflow_policy.is_some() || !run.request.automatic_retry() {
             return Ok(());
         }
+        let updated = self.updated_runtimes(run, true).await?;
+        if updated.is_empty() {
+            return Ok(());
+        }
         let mut request = run.request.clone();
-        let mut changed = false;
+        for (index, model) in &updated {
+            let configuration = &mut request.configurations[*index];
+            if model.configuration.inventory_revision.is_none()
+                || configuration.fast_mode == Some(true) && !model.supports_fast_mode
+                || configuration
+                    .effort
+                    .as_ref()
+                    .is_some_and(|effort| !model.efforts.contains(effort))
+                || effort::left_to_the_cli(configuration, model)
+            {
+                return Err(BenchmarkError::new(
+                    "selection_changed",
+                    "The installed runtime no longer supports the selected model options",
+                ));
+            }
+            configuration.inventory_revision = model.configuration.inventory_revision.clone();
+            self.backend.readiness(configuration).await?;
+        }
+        self.store.refresh_pending_runtime(&run.id, &request).await
+    }
+
+    /// The configurations of `run`, by index, whose work not yet done was
+    /// planned on a runtime other than the installed one, each with its model
+    /// as installed; an error where that model cannot run now. `attended`
+    /// when the operator waits for the answer (see
+    /// [`runner::ExecutionBackend::unattended_inventory`]).
+    pub(super) async fn updated_runtimes(
+        &self,
+        run: &BenchmarkRun,
+        attended: bool,
+    ) -> Result<Vec<(usize, InventoryModel)>> {
+        let mut updated = Vec::new();
         let mut inventories: HashMap<(String, Option<String>), Vec<InventoryModel>> =
             HashMap::new();
-        for configuration in &mut request.configurations {
+        for (index, configuration) in run.request.configurations.iter().enumerate() {
             let unmeasured = run.attempts.iter().any(|attempt| {
                 if attempt.configuration.id != configuration.id {
                     return false;
@@ -122,12 +184,15 @@ impl BenchmarkService {
                 configuration.account_id.clone(),
             );
             if !inventories.contains_key(&key) {
-                inventories.insert(
-                    key.clone(),
+                let (provider, account) = (&key.0, key.1.as_deref());
+                let listed = if attended {
+                    self.backend.inventory(provider, account, false).await?
+                } else {
                     self.backend
-                        .inventory(&key.0, key.1.as_deref(), false)
-                        .await?,
-                );
+                        .unattended_inventory(provider, account, false)
+                        .await?
+                };
+                inventories.insert(key.clone(), listed);
             }
             let model = inventories[&key].iter().find(|model| {
                 let current = &model.configuration;
@@ -149,30 +214,16 @@ impl BenchmarkService {
                         .unwrap_or_else(|| "The selected model is unavailable".into()),
                 ));
             }
-            if model.configuration.inventory_revision.is_none()
-                || configuration.fast_mode == Some(true) && !model.supports_fast_mode
-                || configuration
-                    .effort
-                    .as_ref()
-                    .is_some_and(|effort| !model.efforts.contains(effort))
-                || effort::left_to_the_cli(configuration, model)
-            {
-                return Err(BenchmarkError::new(
-                    "selection_changed",
-                    "The installed runtime no longer supports the selected model options",
-                ));
-            }
-            configuration.inventory_revision = model.configuration.inventory_revision.clone();
-            self.backend.readiness(configuration).await?;
-            changed = true;
+            updated.push((index, model.clone()));
         }
-        if changed {
-            self.store
-                .refresh_pending_runtime(&run.id, &request)
-                .await?;
-        }
-        Ok(())
+        Ok(updated)
     }
+}
+
+/// One caller at a time for the cells of run `id`: see
+/// [`BenchmarkService::restart_cells`].
+pub(super) fn cells_lock(id: &str) -> Arc<Mutex<()>> {
+    evaluation_lock(&format!("cells:{id}"))
 }
 
 /// Providers in `configurations` whose inventory requires a Linux text policy

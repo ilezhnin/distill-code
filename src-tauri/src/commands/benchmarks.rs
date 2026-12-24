@@ -479,7 +479,7 @@ pub async fn benchmark_start_run(
 }
 #[tauri::command]
 pub async fn benchmark_list_runs(app: AppHandle) -> Result<Vec<RunSummary>> {
-    service(&app).await?.store.runs().await
+    service(&app).await?.listed_runs().await
 }
 #[tauri::command]
 pub async fn benchmark_list_attempts(

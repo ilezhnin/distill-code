@@ -69,11 +69,19 @@ pub(in super::super) fn pace(
                     .is_some_and(account_pace::throttle_signal)
         });
     if throttled {
-        let admitted = attempt
+        // An account waiting out its usage limit flies one turn (see
+        // `account_slots_within`).
+        let alone = attempt
             .account_load
             .as_ref()
-            .map(|load| load.limit as usize);
-        account_pace::record_throttle(account, &attempt.configuration.model_id, admitted, now());
+            .is_some_and(|load| load.limit < 2);
+        account_pace::record_throttle(
+            account,
+            &attempt.configuration.model_id,
+            attempt.started_at,
+            alone,
+            now(),
+        );
     } else if error.is_none() && attempt.outcome.as_deref() == Some("completed") {
         let turns = attempt.account_load.as_ref().map_or(1, |load| load.turns);
         // Only a text turn's native time is the provider streaming; a

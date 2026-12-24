@@ -414,3 +414,38 @@ async fn a_stalled_queue_does_not_pause_a_run_that_still_measures() {
     assert_eq!(service.store.run_state(&run.id).await.unwrap(), "pausing");
     dir.close().await;
 }
+
+/// The queue marks a waiting answer from its own read of it: a panel that
+/// lands between that read and the write keeps its verdict.
+#[tokio::test]
+async fn a_panel_that_lands_while_its_answer_is_marked_keeps_its_verdict() {
+    let (dir, service, backend) = crate::services::benchmarks::runner::tests::setup().await;
+    let request = crate::services::benchmarks::runner::tests::creative_request(&service).await;
+    let run = service.start_run(request).await.unwrap();
+    let id = run.attempts[0].id.clone();
+    let mut answer = service.store.attempt(&id).await.unwrap();
+    answer.phase = AWAITING_JUDGES.into();
+    answer.outcome = Some("pending_review".into());
+    answer.output = Some("Invented paid answer".into());
+    service.store.save_attempt(&answer).await.unwrap();
+    backend.hold_judges.store(true, Ordering::SeqCst);
+    let ticking = tokio::spawn({
+        let service = service.clone();
+        async move { service.tick().await }
+    });
+    backend.judge_entered.notified().await;
+    let read = service.store.attempt(&id).await.unwrap();
+    assert_eq!(read.phase, AWAITING_JUDGES);
+    backend.judge_release.notify_one();
+    let lock = crate::services::benchmarks::evaluation_lock(&id);
+    let marking = lock.lock().await;
+    // Long enough for a save that would not wait for the mark.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    service.store.save_attempt(&read).await.unwrap();
+    drop(marking);
+    ticking.await.unwrap().unwrap();
+    let judged = service.store.attempt(&id).await.unwrap();
+    assert_eq!(judged.phase, "terminal");
+    assert_eq!(backend.judges.load(Ordering::SeqCst), 1);
+    dir.close().await;
+}

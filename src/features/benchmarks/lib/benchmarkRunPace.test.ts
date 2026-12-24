@@ -98,6 +98,142 @@ describe("runPace", () => {
   });
 });
 
+describe("runPace by kind of test", () => {
+  const base = runSummary.request.configurations[0];
+  const request = {
+    ...runSummary.request,
+    configurations: [
+      { ...base, id: "text", executionProfile: "native_text" },
+      { ...base, id: "repository", executionProfile: "protected_repository" },
+    ],
+  };
+  const texts = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      configurationId: "text",
+      versionId: `text-${index}`,
+    }));
+  const repositories = (lengths: (number | undefined)[]) =>
+    lengths.map((length, index) => ({
+      configurationId: "repository",
+      versionId: `repository-${index}`,
+      length,
+    }));
+  const standing = (openCells: RunSummary["openCells"]) =>
+    run({
+      request,
+      openCells,
+      cellCount: 100,
+      settledCellCount: 100 - (openCells?.length ?? 0),
+    });
+  const watchCells = (minutesAgo: number, cells: RunSummary["openCells"]) =>
+    observeRunPace(standing(cells), NOW - minutesAgo * MINUTE);
+
+  it("lets the kind that takes longest decide", () => {
+    // In half an hour twenty of the forty text tests settled and five of the
+    // twenty repository ones: half an hour against an hour and a half.
+    watchCells(30, [...texts(40), ...repositories(Array(20).fill(1000))]);
+    const now = standing([...texts(20), ...repositories(Array(15).fill(1000))]);
+    expect(runPace(now, NOW)?.remainingMs).toBe(90 * MINUTE);
+  });
+
+  it("weighs repository tests by how long they last, not by their number", () => {
+    // The longest went out first: four tests of three units took half an
+    // hour, so the eight short ones left take ten minutes, not an hour.
+    const short = Array(8).fill(500);
+    watchCells(30, repositories([...short, 3000, 3000, 3000, 3000]));
+    expect(runPace(standing(repositories(short)), NOW)?.remainingMs).toBe(
+      10 * MINUTE,
+    );
+  });
+
+  it("estimates nothing from text tests while repository ones have yet to settle", () => {
+    watchCells(30, [...texts(40), ...repositories([3000, 1000])]);
+    const now = standing([...texts(10), ...repositories([3000, 1000])]);
+    expect(runPace(now, NOW)).toBeNull();
+    // Without repository tests the text ones decide.
+    observeRunPace(run({ state: "paused" }), NOW);
+    watchCells(30, texts(40));
+    expect(runPace(standing(texts(10)), NOW)?.remainingMs).toBe(10 * MINUTE);
+  });
+
+  it("lets a few text tests that wait hide nothing", () => {
+    watchCells(30, [...texts(2), ...repositories(Array(10).fill(1000))]);
+    const now = standing([...texts(2), ...repositories(Array(5).fill(1000))]);
+    expect(runPace(now, NOW)?.remainingMs).toBe(30 * MINUTE);
+  });
+
+  // Repository tests of 36 minutes and text tests of five on four seats.
+  const lasting = (count: number) =>
+    texts(count).map((cell) => ({ ...cell, length: 140 }));
+
+  it("counts text tests that wait for the seats of repository ones", () => {
+    // In 45 minutes four seats finish five repository tests and no text one.
+    watchCells(45, [...lasting(300), ...repositories(Array(19).fill(1000))]);
+    const cells = repositories(Array(14).fill(1000));
+    const pace = runPace(standing([...lasting(300), ...cells]), NOW);
+    expect(pace?.remainingMs).toBe((45 * MINUTE * (14_000 + 42_000)) / 5000);
+    // A run that does not say how long they last says nothing, not "2h".
+    observeRunPace(run({ state: "paused" }), NOW);
+    watchCells(45, [...texts(300), ...repositories(Array(19).fill(1000))]);
+    expect(runPace(standing([...texts(300), ...cells]), NOW)).toBeNull();
+    // Three of them settled meanwhile: their own pace alone would say "3d".
+    observeRunPace(run({ state: "paused" }), NOW);
+    watchCells(45, [...lasting(303), ...repositories(Array(19).fill(1000))]);
+    expect(
+      runPace(standing([...lasting(300), ...cells]), NOW)?.remainingMs,
+    ).toBe((45 * MINUTE * 56_000) / 5420);
+  });
+
+  it("lets repository tests outlast the rest where the machine holds them back", () => {
+    // Text tests fly through the seats two repository tests at a time leave.
+    watchCells(30, [...lasting(300), ...repositories(Array(10).fill(1000))]);
+    const cells = repositories(Array(6).fill(1000));
+    const pace = runPace(standing([...lasting(20), ...cells]), NOW);
+    expect(pace?.remainingMs).toBe((30 * MINUTE * 6000) / 4000);
+  });
+
+  it("goes on saying what is left while the last repository tests run", () => {
+    watchCells(45, [...lasting(300), ...repositories([1000, 1000])]);
+    const now = standing([...lasting(100), ...repositories([1000])]);
+    expect(runPace(now, NOW)?.remainingMs).toBeCloseTo(
+      (45 * MINUTE * (14_000 + 1000)) / (28_000 + 1000),
+      3,
+    );
+  });
+
+  it("reads tests that settle slower than the window from a longer stretch", () => {
+    // One every forty minutes: a single one within the window, three in two
+    // hours.
+    for (const [minutesAgo, tests] of [
+      [120, 9],
+      [80, 8],
+      [40, 7],
+    ])
+      watchCells(minutesAgo, repositories(Array(tests).fill(1000)));
+    const pace = runPace(standing(repositories(Array(6).fill(1000))), NOW);
+    expect(pace?.watchedMs).toBe(120 * MINUTE);
+    expect(pace?.remainingMs).toBe(240 * MINUTE);
+  });
+
+  it("says nothing while the run stands for a usage limit", () => {
+    watchCells(80, repositories(Array(30).fill(1000)));
+    watchCells(50, repositories(Array(20).fill(1000)));
+    const stands = standing(repositories(Array(20).fill(1000)));
+    expect(runPace(stands, NOW - 20 * MINUTE)?.remainingMs).toBe(
+      (60 * MINUTE * 20) / 10,
+    );
+    expect(runPace(stands, NOW)).toBeNull();
+  });
+
+  it("starts over once the run says how long its tests last", () => {
+    watchCells(30, repositories(Array(10).fill(undefined)));
+    watchCells(20, repositories(Array(10).fill(200)));
+    const pace = runPace(standing(repositories(Array(5).fill(200))), NOW);
+    expect(pace?.watchedMs).toBe(20 * MINUTE);
+    expect(pace?.remainingMs).toBe(20 * MINUTE);
+  });
+});
+
 describe("roughSpan", () => {
   it("rounds a span the way an estimate is said", () => {
     expect(roughSpan(40_000)).toBe("5m");

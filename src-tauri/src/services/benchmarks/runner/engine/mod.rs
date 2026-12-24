@@ -16,6 +16,7 @@ pub(in crate::services::benchmarks) mod diagnostics;
 mod failure;
 mod learned;
 mod measure_again;
+mod order;
 mod pace;
 pub(super) mod preparation_watchdog;
 mod recovery;
@@ -27,9 +28,11 @@ mod stop;
 mod waits;
 
 pub(in crate::services::benchmarks) use self::{attempt::*, failure::*, waits::*};
-pub(super) use self::{measure_again::*, pace::*, stop::*};
+pub(super) use self::{measure_again::*, order::*, pace::*, stop::*};
 pub use self::{seats::*, settle::*};
 
+#[cfg(test)]
+mod app_stop_tests;
 #[cfg(test)]
 mod carried_evaluation_tests;
 #[cfg(test)]
@@ -48,6 +51,10 @@ mod infrastructure_retry_tests;
 mod quota_resource_tests;
 #[cfg(test)]
 mod recovery_evaluation_tests;
+#[cfg(test)]
+mod refilled_account_tests;
+#[cfg(test)]
+mod repository_lane_tests;
 #[cfg(test)]
 mod sign_in_renewal_tests;
 #[cfg(test)]

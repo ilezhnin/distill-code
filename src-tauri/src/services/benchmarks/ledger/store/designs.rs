@@ -311,6 +311,7 @@ pub(super) fn open_cells(rows: Option<&str>) -> Vec<OpenRunCell> {
             configuration_id,
             version_id,
             running: running != 0,
+            length: None,
         })
         .collect()
 }

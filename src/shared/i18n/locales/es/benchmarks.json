@@ -513,7 +513,7 @@
     "preview": "Vista previa de desarrollo"
   },
   "attention": {
-    "restarted": "La aplicación se reinició con una prueba en curso. Reanuda: la ejecución sigue con las demás pruebas y la perdida empieza de nuevo.",
+    "restarted": "La aplicación se reinició con una prueba en curso; la prueba perdida empieza de nuevo. Si la ejecución no sigue sola en unos minutos, reanúdala.",
     "quota": "Se agotó el límite de uso. Reanuda cuando se restablezca, o cancela.",
     "quotaWait": "Esperando a que se restablezca el límite de uso. La cola se reanudará automáticamente.",
     "credits": "Se agotó el uso del plan y las pruebas no pueden gastar más créditos. Sube el límite de créditos en Ajustes > Benchmarks, reanuda cuando se restablezca el uso del plan, o cancela.",

@@ -95,27 +95,228 @@ pub(in crate::services::benchmarks) async fn reset_account_waits(
         }
         let reason = attempt.reason.as_deref().unwrap_or_default();
         let account_wait = reason == SIGN_IN_WAIT_REASON
-            || judge_quota_waiting(attempt)
+            || waits_on_usage(attempt)
             || (attempt.phase == AWAITING_JUDGES
                 && (attempt.reason.is_none()
                     || judge_policy_waiting(attempt)
                     || reason == JUDGING_STOPPED
                     || judge_watchdog::queue_stalled(attempt)))
-            || reason == crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY
-            || serde_json::from_str::<Value>(reason).is_ok_and(|error| {
+            || reason == crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY;
+        if account_wait {
+            end_wait(store, attempt).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether what `attempt` waits for is a usage limit: its own account's, or
+/// its judges'.
+fn waits_on_usage(attempt: &Attempt) -> bool {
+    judge_quota_waiting(attempt)
+        || attempt
+            .reason
+            .as_deref()
+            .and_then(|reason| serde_json::from_str::<Value>(reason).ok())
+            .is_some_and(|error| {
                 let data = error.get("data").unwrap_or(&error);
                 data["kind"] == QUOTA_WAIT
                     || data["type"] == QUOTA_WAIT
                     || crate::services::provider_account_status::is_quota_error(&error)
-            });
-        if account_wait {
-            // Run summaries omit output: keep the complete saved receipt.
-            let mut waiting = store.attempt(&attempt.id).await?;
-            waiting.wait_until = None;
-            store.save_attempt(&waiting).await?;
+            })
+}
+
+/// Lets a waiting cell go again at once.
+async fn end_wait(store: &Store, attempt: &Attempt) -> Result<()> {
+    // A panel at work owns its answer, which waits for nothing then.
+    let lock = crate::services::benchmarks::evaluation_lock(&attempt.id);
+    let Ok(_guard) = lock.try_lock() else {
+        return Ok(());
+    };
+    // Run summaries omit output: keep the complete saved receipt.
+    let mut waiting = store.attempt(&attempt.id).await?;
+    if waiting.phase != attempt.phase || waiting.wait_until != attempt.wait_until {
+        return Ok(());
+    }
+    waiting.wait_until = None;
+    store.save_attempt(&waiting).await
+}
+
+/// Holds, for a `run` the restarted app takes up, the accounts its tests wait
+/// for: what the ended app had learned went with it, so the tests without a
+/// wait of their own would ask a spent account again, and no usage read could
+/// end the waits early (see [`BenchmarkService::take_up_refilled_accounts`]). A
+/// panel does not say whose limit it waits for, so it asks for its seats again.
+pub(in crate::services::benchmarks) async fn keep_usage_waits(
+    store: &Store,
+    run: &BenchmarkRun,
+) -> Result<()> {
+    for attempt in run.attempts.iter().filter(|a| waits_on_usage(a)) {
+        let Some(until) = attempt.wait_until.filter(|until| *until > now()) else {
+            continue;
+        };
+        match (
+            attempt.phase.as_str(),
+            &attempt.configuration.account_id,
+            &attempt.reason,
+        ) {
+            ("pending", Some(account), Some(refusal)) => {
+                let scope = quota_scope(&attempt.configuration);
+                exhaust(&run.id, account, until);
+                hold_provider_until(&run.id, &scope, until);
+                learned::of(&run.id, |run| {
+                    run.quota_since.entry(scope).or_insert_with(now);
+                });
+                refused_on_usage(&run.id, &attempt.configuration, refusal);
+            }
+            (AWAITING_JUDGES, ..) => end_wait(store, attempt).await?,
+            _ => {}
         }
     }
     Ok(())
+}
+
+/// The share of plan usage, in percent, a usage read must show left before a
+/// run takes up an account again whose limit refused it. Reads lag behind the
+/// provider: right after a refusal they can still show a few percent left.
+pub(super) const REFILLED_SHARE: f64 = 10.0;
+
+/// How often a run takes an account up again on the word of usage reads
+/// before a turn lands there. Past it the reads do not describe the limit
+/// that refuses, and its reset or the operator's resume ends the wait.
+pub(super) const REFILL_TRIES: u32 = 4;
+
+/// Notes that `configuration`'s account refused `run_id` with `error` for its
+/// usage limit, so a later usage read can end the wait before the reset the
+/// refusal named (see [`BenchmarkService::take_up_refilled_accounts`]). A
+/// refusal no reset lifts, or an account already left for another reason than
+/// its usage, is none that usage could end.
+pub(in super::super) fn refused_on_usage(run_id: &str, configuration: &Configuration, error: &str) {
+    let Some(account) = configuration.account_id.clone() else {
+        return;
+    };
+    let scope = quota_scope(configuration);
+    learned::of(run_id, |run| {
+        let earlier = run.refusals.remove(&scope);
+        if refused_for_good(error) || (earlier.is_none() && run.left.contains(&scope)) {
+            return;
+        }
+        run.refusals.insert(
+            scope,
+            learned::Refusal {
+                account,
+                model: configuration.model_id.clone(),
+                at: now(),
+                taken_up: earlier.map_or(0, |earlier| earlier.taken_up),
+            },
+        );
+    });
+}
+
+/// A turn of `configuration` landed: usage reads describe its account's limit.
+pub(in super::super) fn served_on_usage(run_id: &str, configuration: &Configuration) {
+    learned::of(run_id, |run| {
+        if let Some(refusal) = run
+            .refusals
+            .get_mut(&quota_scope(configuration))
+            .filter(|refusal| refusal.model == configuration.model_id)
+        {
+            refusal.taken_up = 0;
+        }
+    });
+}
+
+/// Whether `read` shows the account of `refusal` refilled at `at`: it was
+/// taken after the refusal and shows usage to spend. The first such read
+/// counts at once; an account that then refused again is asked after a pause
+/// that doubles, up to [`REFILL_TRIES`] times.
+pub(super) fn refilled(
+    refusal: &learned::Refusal,
+    read: crate::services::provider_account_status::Headroom,
+    at: i64,
+) -> bool {
+    let pause = match refusal.taken_up {
+        0 => 0,
+        tries => QUOTA_RETRY_MS << (tries - 1).min(REFILL_TRIES),
+    };
+    refusal.taken_up < REFILL_TRIES
+        && read.read_at > refusal.at
+        && read.share >= REFILLED_SHARE
+        && at - refusal.at >= pause
+}
+
+/// The accounts a usage limit still holds `run_id` off, by scope.
+fn held_by_usage(run_id: &str, at: i64) -> Vec<(String, learned::Refusal)> {
+    learned::of(run_id, |run| {
+        run.refusals
+            .iter()
+            .filter(|(scope, refusal)| {
+                let ahead = |until: Option<&i64>| until.is_some_and(|until| *until > at);
+                ahead(run.exhausted.get(&refusal.account))
+                    || ahead(run.holds.get(*scope))
+                    || run.quota_since.contains_key(*scope)
+                    || run.left.contains(*scope)
+            })
+            .map(|(scope, refusal)| (scope.clone(), refusal.clone()))
+            .collect()
+    })
+}
+
+impl BenchmarkService {
+    /// Gives `run` back the accounts whose usage limit refused it and which a
+    /// newer usage read shows refilled: the operator claimed a reset, or the
+    /// provider refilled the window before the date it named. Without this the
+    /// run would keep off the account until that date (2026-12-23: a claimed
+    /// reset went unnoticed for the rest of a run). Returns the run as it is
+    /// after that.
+    pub(in super::super) async fn take_up_refilled_accounts(
+        &self,
+        run: BenchmarkRun,
+    ) -> Result<BenchmarkRun> {
+        let mut taken_up = Vec::new();
+        for (scope, refusal) in held_by_usage(&run.id, now()) {
+            let Some(read) = self
+                .backend
+                .usage_left(&refusal.account, &refusal.model)
+                .await
+                .filter(|read| refilled(&refusal, *read, now()))
+            else {
+                continue;
+            };
+            log::info!(
+                "[benchmarks] run {} takes account {} up again: a usage read after its refusal shows {:.0} % left",
+                run.id,
+                refusal.account,
+                read.share
+            );
+            learned::of(&run.id, |learned| {
+                learned.exhausted.remove(&refusal.account);
+                learned.holds.remove(&scope);
+                learned.quota_since.remove(&scope);
+                learned.left.remove(&scope);
+                if let Some(refusal) = learned.refusals.get_mut(&scope) {
+                    refusal.taken_up += 1;
+                }
+            });
+            taken_up.push(scope);
+        }
+        if taken_up.is_empty() {
+            return Ok(run);
+        }
+        for attempt in run.attempts.iter().filter(|a| a.wait_until.is_some()) {
+            // A panel that lacked a judge asks for its seats again, whichever
+            // account came back.
+            let freed = match attempt.phase.as_str() {
+                "pending" => taken_up.contains(&quota_scope(&attempt.configuration)),
+                AWAITING_JUDGES => true,
+                _ => false,
+            };
+            if freed && waits_on_usage(attempt) {
+                end_wait(&self.store, attempt).await?;
+            }
+        }
+        self.changed().await;
+        self.store.run(&run.id).await
+    }
 }
 
 /// Why a test is left for the operator instead of waiting on its account's
@@ -390,11 +591,16 @@ pub(in super::super) fn provider_held(run_id: &str, provider_id: &str) -> bool {
 /// while the run goes on with the rest: an account whose usage limit no wait
 /// of the run reaches or whose runtime the host would not start (by its
 /// [`quota_scope`]), or one cell (by its id) that used up its tries. The run
-/// stops once nothing else of it can go on (see [`stop`](super::stop)). A
-/// restart stops the run for the operator anyway, and their resume lets
-/// everything ask again ([`forget_quota_waits`]).
+/// stops once nothing else of it can go on (see [`stop`](super::stop)). Their
+/// resume lets everything ask again ([`forget_quota_waits`]), and so does a
+/// restart of the app, which forgets what the run learned.
 pub(in super::super) fn leave_for_operator(run_id: &str, key: &str) {
-    learned::of(run_id, |run| run.left.insert(key.to_owned()));
+    learned::of(run_id, |run| {
+        run.left.insert(key.to_owned());
+        // Whatever leaves an account from here on, usage to spend is no
+        // answer to it.
+        run.refusals.remove(key);
+    });
 }
 
 /// Whether `attempt`, or the account it is sent on, waits for the operator.
@@ -492,9 +698,10 @@ mod tests {
         assert_eq!(account_pace::limit(account), ACCOUNT_SLOTS);
         let mut limited = timed.clone();
         limited.outcome = Some("provider_error".into());
+        limited.started_at = Some(now());
         pace_turn(account, &limited, None);
         assert_eq!(account_pace::limit(account), ACCOUNT_SLOTS / 2);
-        // The other turns of that burst, sent under the old limit, halve
+        // The other turns of that burst, sent before the first refusal, halve
         // nothing more.
         pace_turn(account, &limited, None);
         pace_turn(account, &limited, None);

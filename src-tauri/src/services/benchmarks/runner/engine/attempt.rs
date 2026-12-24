@@ -119,7 +119,9 @@ impl BenchmarkService {
         };
         // The generation released its sandbox. A refused queue can now check
         // again, while this sealed answer proceeds to evaluation and judging.
-        if admission_window::finished(&self.store.root.display().to_string(), &a.id) {
+        let lane =
+            admission_window::turn_scope(&self.store.root.display().to_string(), &a.configuration);
+        if admission_window::finished(&lane, &a.id) {
             self.wake.notify_one();
         }
         // The cancel signal stays live through judging.
@@ -139,6 +141,7 @@ impl BenchmarkService {
         match result {
             Ok(mut completed) => {
                 quota_recovered(&run.id, &quota_scope(&a.configuration));
+                served_on_usage(&run.id, &a.configuration);
                 sign_in_admitted(&a);
                 completed.phase = self.settled_phase(run, &completed).await?.into();
                 self.store.save_attempt(&completed).await?;

@@ -1366,6 +1366,38 @@ async fn a_provider_refusal_outranks_the_credits_it_last_reported() {
     ));
 }
 
+/// A refusal keeps the windows read before it, which still show room: they
+/// say nothing of what is left now, until a read after it does.
+#[tokio::test]
+async fn a_refusal_leaves_no_headroom_until_the_next_good_read() {
+    let state = AccountStatusCache::default();
+    let target = account("a");
+    let read = status("a", 30.0, now_ms() + 60_000);
+    let shown = Headroom {
+        share: 70.0,
+        read_at: read.last_updated_at,
+    };
+    assert_eq!(ready_headroom(&read, Some("opus")), Some(shown));
+    state.cache.lock().await.insert("a".into(), read.clone());
+    state.record_limited(&target).await;
+    let refused = state.cache.lock().await.get("a").cloned().unwrap();
+    assert_eq!(headroom(&refused, Some("opus")), Some(70.0));
+    assert_eq!(ready_headroom(&refused, Some("opus")), None);
+    // A refresh that failed keeps the old windows too.
+    let mut failed = ProviderAccountStatus::empty("a", "codex-acp", now_ms());
+    failed.state = AccountState::Error;
+    let failed = merge_refresh(Some(&refused), failed);
+    assert_eq!(ready_headroom(&failed, Some("opus")), None);
+    let mut next = read;
+    next.last_attempt_at = now_ms();
+    next.last_updated_at = now_ms();
+    let next = merge_refresh(Some(&failed), next);
+    assert_eq!(
+        ready_headroom(&next, Some("opus")).map(|left| left.share),
+        Some(70.0)
+    );
+}
+
 #[test]
 fn a_failed_refresh_keeps_the_credits_state_it_had() {
     let old = on_credits("a", 5000);

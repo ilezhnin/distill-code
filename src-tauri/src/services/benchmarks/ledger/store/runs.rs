@@ -1,4 +1,5 @@
 //! Run plans: their state, their summaries for the app, and what a restart recovers.
+use super::app_stops::AppStop;
 use super::*;
 
 pub(super) const ACTIVE_RUN_IDS: &str = "SELECT id FROM run_plans
@@ -226,7 +227,23 @@ impl Store {
     /// Moves a run to `state` as of `at`: how a run baked after its window
     /// closed is completed at the time its last cell settled.
     pub async fn set_run_state_at(&self, id: &str, state: &str, at: i64) -> Result<()> {
+        self.move_run(id, state, at, AppStop::Over).await?;
+        Ok(())
+    }
+
+    /// Moves a run as [`Self::set_run_state_at`] does, with what the move
+    /// means for the app's own stop of it; false when that keeps it put.
+    pub(super) async fn move_run(
+        &self,
+        id: &str,
+        state: &str,
+        at: i64,
+        stop: AppStop,
+    ) -> Result<bool> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if !stop.record(&mut tx, id, state, at).await? {
+            return Ok(false);
+        }
         // A turn that fails while the owner stops the run never takes the
         // stop back: needs_attention leaves a cancelling or cancelled run be.
         // Nor does a tick that read the run before the stop and then found
@@ -287,7 +304,7 @@ impl Store {
         }
         event(&mut tx, id, "run_changed").await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     pub async fn recover(&self) -> Result<()> {
@@ -349,6 +366,7 @@ impl Store {
             a.reason=Some("Application restarted; reconcile committed host evidence before any further dispatch.".into());
             self.save_attempt(&a).await?;
         }
+        self.list_runs_left_running(alive).await?;
         // A stop the restart cut short stays a stop: the runner closes it
         // once nothing of the run flies, as it would have before.
         sqlx::query("UPDATE run_plans SET state='needs_attention',revision=revision+1 WHERE state IN ('running','pausing')").execute(&self.pool).await?;

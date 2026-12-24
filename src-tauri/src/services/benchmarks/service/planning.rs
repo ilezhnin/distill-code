@@ -821,7 +821,7 @@ impl BenchmarkService {
         }
         let run = self.store.run(id).await?;
         self.refresh_run_runtime_renewing(&run).await?;
-        let unfinished = self.restart_unfinished_cells(&run).await?;
+        let unfinished = self.restart_cells(id).await?;
         if !unfinished && matches!(run.state.as_str(), "completed" | "cancelled") {
             return Err(BenchmarkError::new(
                 "validation",

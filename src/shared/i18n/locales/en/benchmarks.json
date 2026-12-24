@@ -513,7 +513,7 @@
     "preview": "Development preview"
   },
   "attention": {
-    "restarted": "The app restarted while a test was in flight. Resume: the run goes on with its other tests, and the lost one starts over.",
+    "restarted": "The app restarted while a test was in flight; the lost test starts over. If the run does not go on by itself in a few minutes, resume it.",
     "quota": "The usage limit ran out. Resume when it resets, or cancel.",
     "quotaWait": "Waiting for the usage limit to reset. The queue will resume automatically.",
     "credits": "Plan usage ran out and tests may not spend more credits. Raise the credit limit in Settings > Benchmarks, resume when plan usage resets, or cancel.",

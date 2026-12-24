@@ -339,12 +339,13 @@ seats the judge when a refresh is refused, as the sandbox refuses a listing
 under load. If no recent listing is available and local resource admission
 refuses discovery, an otherwise incomplete panel waits with the resource queue.
 A local resource refusal parks its preparation lane for fifteen seconds. Native
-repository and browser checks use one lane; candidates, judges and local answer
-comparisons use the other. A queued or running checker cannot occupy the other
-lane, and a check stops counting as preparation once its native workload has
-actually been admitted. Both lanes obey the same native CPU, memory and timing
-limits. Already admitted jobs continue; a completed job can wake either lane
-early. One job probes admission after either event, and successes widen
+repository and browser checks use one lane, repository candidates another; text
+candidates, judges and local answer comparisons use the third. A queued or
+running checker cannot occupy the other lanes, a repository candidate waiting
+for CPUs keeps no judge waiting, and a check stops counting as preparation once
+its native workload has actually been admitted. All lanes obey the same native
+CPU, memory and timing limits. Already admitted jobs continue; a completed job
+can wake any lane early. One job probes admission after either event, and successes widen
 preparation until the available capacity is filled. Another refusal parks its
 lane again, without cycling through its cells. The saved answer is kept,
 including in no-replay runs;

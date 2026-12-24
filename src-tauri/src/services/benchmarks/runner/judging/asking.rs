@@ -594,7 +594,9 @@ impl NativeBackend {
                         } else {
                             None
                         };
-                        exhaust_judge_on_quota(run_id, account, error, known);
+                        if exhaust_judge_on_quota(run_id, account, error, known) {
+                            refused_on_usage(run_id, judge, &error.to_string());
+                        }
                     }
                     if frozen
                         && status.result.as_ref().and_then(|result| {
