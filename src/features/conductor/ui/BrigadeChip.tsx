@@ -49,7 +49,10 @@ export interface BrigadeChipViewModel {
    * colour rather than the run's green.
    */
   status: BrigadeGlyphStatus;
-  /** Hover tooltip; falls back to the localized status label. */
+  /**
+   * What the hover tooltip says under the name; falls back to the localized
+   * status label.
+   */
   title?: string;
   /**
    * What kind of agent this is, when the name says what it does instead:
@@ -162,7 +165,15 @@ export function BrigadeChip({
     !pending &&
     status !== "blocked" &&
     isWorkingStatus(status);
-  const tooltip = [title || statusLabel, reasonLabel]
+  // Every word a narrow chat may cut, each once: a task can equal its name.
+  const tooltip = [
+    ...new Set([
+      name,
+      [accessLabel, modelLabel].filter(Boolean).join(" · "),
+      title || statusLabel,
+      reasonLabel,
+    ]),
+  ]
     .filter(Boolean)
     .join("\n");
   // Step number and access mode are diagnostic affordances, not decoration:
@@ -198,7 +209,7 @@ export function BrigadeChip({
         // The site's agent chip: a pill with a hairline, the status dot, the
         // name, and what kind of work it is in mono. Hover takes the ink.
         className={cn(
-          "inline-flex max-w-full items-center gap-1.5 rounded-full border border-input bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors",
+          "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-input bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors",
           pending
             ? "cursor-default border-dashed"
             : "hover:border-foreground hover:text-foreground",
@@ -224,62 +235,67 @@ export function BrigadeChip({
         )}
         <span
           className={cn(
-            "shrink-0 whitespace-nowrap font-medium",
+            "truncate font-medium",
             pending ? "text-muted-foreground" : "text-foreground",
           )}
         >
           {name}
         </span>
-        {kindLabel ? (
-          <span
-            data-testid="brigade-chip-kind"
-            className="shrink-0 whitespace-nowrap rounded-full bg-muted px-1.5 font-mono text-[11px] text-muted-foreground"
-          >
-            {kindLabel}
-          </span>
-        ) : null}
-        {accessLabel ? (
-          <span
-            aria-hidden="true"
-            data-testid="brigade-chip-access"
-            className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground"
-          >
-            {accessLabel}
-          </span>
-        ) : null}
-        {modelLabel ? (
-          <span
-            aria-hidden="true"
-            data-testid="brigade-chip-model"
-            className="shrink-0 whitespace-nowrap font-mono text-[11px] italic text-muted-foreground"
-          >
-            {modelLabel}
-          </span>
-        ) : null}
-        {summaryLabel ? (
-          <span
-            aria-hidden="true"
-            data-testid="brigade-chip-summary"
-            className="max-w-[40ch] truncate font-mono text-[11px] tabular-nums text-muted-foreground"
-          >
-            · {summaryLabel}
-          </span>
-        ) : null}
-        {reasonLabel ? (
-          <span
-            data-testid="brigade-chip-reason"
-            className={cn(
-              "max-w-[40ch] truncate text-[11px]",
-              status === "failed"
-                ? "text-destructive"
-                : status === "blocked"
-                  ? "text-warning"
-                  : "text-muted-foreground",
-            )}
-          >
-            · {reasonLabel}
-          </span>
-        ) : null}
+        {/* In a chat too narrow for all of it these words give way before the
+            name does, the longest first. Their least share is fixed, so the
+            name holds still while the live words change. */}
+        <span className="grid max-w-max shrink-0 grow basis-[min(16ch,45%)] auto-cols-[minmax(0,max-content)] grid-flow-col items-center gap-1.5 empty:hidden">
+          {kindLabel ? (
+            <span
+              data-testid="brigade-chip-kind"
+              className="truncate rounded-full bg-muted px-1.5 font-mono text-[11px] text-muted-foreground"
+            >
+              {kindLabel}
+            </span>
+          ) : null}
+          {accessLabel ? (
+            <span
+              aria-hidden="true"
+              data-testid="brigade-chip-access"
+              className="truncate text-[11px] text-muted-foreground"
+            >
+              {accessLabel}
+            </span>
+          ) : null}
+          {modelLabel ? (
+            <span
+              aria-hidden="true"
+              data-testid="brigade-chip-model"
+              className="truncate font-mono text-[11px] italic text-muted-foreground"
+            >
+              {modelLabel}
+            </span>
+          ) : null}
+          {summaryLabel ? (
+            <span
+              aria-hidden="true"
+              data-testid="brigade-chip-summary"
+              className="max-w-[40ch] truncate font-mono text-[11px] tabular-nums text-muted-foreground"
+            >
+              · {summaryLabel}
+            </span>
+          ) : null}
+          {reasonLabel ? (
+            <span
+              data-testid="brigade-chip-reason"
+              className={cn(
+                "max-w-[40ch] truncate text-[11px]",
+                status === "failed"
+                  ? "text-destructive"
+                  : status === "blocked"
+                    ? "text-warning"
+                    : "text-muted-foreground",
+              )}
+            >
+              · {reasonLabel}
+            </span>
+          ) : null}
+        </span>
       </button>
       {showStop && onStop ? (
         <button
@@ -287,7 +303,7 @@ export function BrigadeChip({
           data-testid="conductor-agent-stop"
           aria-label={t("conductor.stopChild", { name })}
           onClick={() => onStop(id)}
-          className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <IconPlayerStop className="size-3" />
         </button>

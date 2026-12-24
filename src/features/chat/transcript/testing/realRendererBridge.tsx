@@ -25,6 +25,11 @@ import {
   VirtualMessageTimeline,
   type VirtualMessageTimelineDiagnostics,
 } from "@/features/chat/ui/VirtualMessageTimeline";
+import {
+  ConductorTranscriptProvider,
+  type ConductorTranscriptContextValue,
+} from "@/features/conductor/ConductorTranscriptContext";
+import type { BrigadeNodesByMessageId } from "@/features/conductor/brigadeAnchors";
 import type { Message } from "@/shared/types/messages";
 import {
   createTranscriptProjectionCache,
@@ -78,6 +83,7 @@ interface RealRendererBridgeSession {
   title: string;
   messages: Message[];
   streamingMessageId?: string | null;
+  brigadeNodesByMessageId: BrigadeNodesByMessageId;
 }
 
 interface RealRendererBridgeState {
@@ -213,6 +219,9 @@ function buildSessionMap(
         title: session.title,
         messages: clone([...session.messages]),
         streamingMessageId: session.streamingMessageId ?? null,
+        brigadeNodesByMessageId: new Map(
+          Object.entries(session.brigadeNodesByMessageId ?? {}),
+        ),
       },
     ]),
   );
@@ -1355,6 +1364,17 @@ function RealRendererBridgeApp() {
 
   const currentSession = activeSession(state);
   const messages = useMemo(() => messagesForActiveSession(state), [state]);
+  const brigadeNodesByMessageId = currentSession?.brigadeNodesByMessageId;
+  const conductorTranscript = useMemo<ConductorTranscriptContextValue>(
+    () => ({
+      enabled: true,
+      children: [],
+      reportsByRunId: {},
+      brigadeNodesByMessageId: brigadeNodesByMessageId ?? new Map(),
+      wavePlanStepsByMessageId: new Map(),
+    }),
+    [brigadeNodesByMessageId],
+  );
   const footer = createFooter(state);
   const timelineClassName = "h-full";
   const timeline =
@@ -1399,7 +1419,11 @@ function RealRendererBridgeApp() {
               real renderer bridge · {state.rendererMode} ·{" "}
               {state.fixture?.name ?? "no fixture"}
             </div>
-            <div className="min-h-0 flex-1">{timeline}</div>
+            <div className="min-h-0 flex-1">
+              <ConductorTranscriptProvider value={conductorTranscript}>
+                {timeline}
+              </ConductorTranscriptProvider>
+            </div>
             {state.surfaces.terminal ? (
               <div className="h-24 border-t border-border bg-popover-inverse px-3 py-2 font-mono text-xs text-popover-inverse-foreground">
                 terminal validation surface

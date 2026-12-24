@@ -27,6 +27,7 @@ const SPECS = {
     "transcript-streaming-scrollback.spec.ts",
     "transcript-streaming-smoothness.spec.ts",
     "transcript-visual-spacing.spec.ts",
+    "transcript-horizontal-overflow.spec.ts",
     "copy-action-streaming-parity.spec.ts",
     "transcript-memory.spec.ts",
   ],

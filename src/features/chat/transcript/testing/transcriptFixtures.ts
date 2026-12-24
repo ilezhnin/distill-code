@@ -1,3 +1,4 @@
+import type { SessionNode } from "@/features/conductor/types";
 import type {
   ChatAttachmentDraft,
   Message,
@@ -224,6 +225,8 @@ export interface TranscriptFixtureSession {
   title: string;
   messages: readonly Message[];
   streamingMessageId?: string | null;
+  /** The agents a message started, drawn as chips under it, by message id. */
+  brigadeNodesByMessageId?: Readonly<Record<string, readonly SessionNode[]>>;
 }
 
 export interface TranscriptFixtureExpectations {

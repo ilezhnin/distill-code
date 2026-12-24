@@ -20,7 +20,7 @@ export function ClickableImage({ src, alt }: { src: string; alt: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="cursor-pointer rounded-lg"
+        className="max-w-xs cursor-pointer rounded-lg"
         aria-label={t("image.view", { label: alt })}
         {...createVirtualLayoutStabilityAttributes({
           isPending: isImagePending,
@@ -33,7 +33,7 @@ export function ClickableImage({ src, alt }: { src: string; alt: string }) {
           alt={alt}
           onError={() => setSettledSrc(src)}
           onLoad={() => setSettledSrc(src)}
-          className="max-h-48 max-w-xs rounded-lg object-contain"
+          className="max-h-48 max-w-full rounded-lg object-contain in-data-[streamdown=table]:max-w-xs"
         />
       </button>
       <ImageLightbox src={src} alt={alt} open={open} onOpenChange={setOpen} />

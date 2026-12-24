@@ -10,7 +10,7 @@ function LocalImageLinkPreview({ target }: { target: ImageLinkTarget }) {
   const { assetSrc } = useLocalImageAssetSrc(target.href);
   if (!assetSrc) return null;
   return (
-    <figure className="flex max-w-xs flex-col gap-1">
+    <figure className="flex min-w-0 max-w-xs flex-col gap-1">
       <ClickableImage src={assetSrc} alt={target.label} />
       {target.label ? (
         <figcaption className="truncate text-xs text-muted-foreground">

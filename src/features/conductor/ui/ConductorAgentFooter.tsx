@@ -352,7 +352,7 @@ export function ConductorAgentFooter({
             </div>
           </DisclosureLine>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
           {shownChips.map(renderChip)}
           {listedBelow > 0 ? (
             <span

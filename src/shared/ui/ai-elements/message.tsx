@@ -640,7 +640,7 @@ const MessageResponseContent = ({
       >
         <Streamdown
           className={cn(
-            "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+            "size-full wrap-break-word [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
             className,
           )}
           components={streamdownComponents}

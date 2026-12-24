@@ -2433,6 +2433,14 @@ body,
   overflow-wrap: anywhere;
 }
 
+/* A formula wider than the chat scrolls by itself, as code and tables do. The
+ * padding keeps the marks KaTeX draws past its line from being cut. */
+.katex-display {
+  padding-block: 0.25em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 /* Streamdown paints its table scroll container with bg-background. Keep the
  * table chrome transparent so rows match whatever container hosts them
  * (doc viewer card, chat card); the muted header band and row borders carry

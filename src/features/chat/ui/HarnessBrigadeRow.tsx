@@ -20,7 +20,7 @@ export interface HarnessChipWords {
   kindLabel?: string;
   /** Its running time while it works; what it spent once it is done. */
   summaryLabel?: string;
-  /** The tooltip: the task and the agent, each on its own line. */
+  /** The tooltip's line under the name: the agent, when it is not the name. */
   title?: string;
 }
 
@@ -53,14 +53,10 @@ export function harnessChipWords(
     if (toolUses) parts.push(t("conductor.chip.tools", { count: toolUses }));
     if (durationMs) parts.push(formatRunDuration(durationMs));
   }
-  const title = [task, agent && agent !== name ? agent : undefined]
-    .filter(Boolean)
-    .join("\n");
   return {
     name,
-    ...(task && agent && agent !== task ? { kindLabel: agent } : {}),
+    ...(agent && agent !== name ? { kindLabel: agent, title: agent } : {}),
     ...(parts.length > 0 ? { summaryLabel: parts.join(" · ") } : {}),
-    ...(title ? { title } : {}),
   };
 }
 

@@ -274,7 +274,7 @@ export function CompactionNotice({
       <span className="sr-only" role="status">
         {spoken}
       </span>
-      <div className="flex h-5 min-w-0 items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
         <span
           aria-hidden="true"
           className="flex w-4 shrink-0 items-center justify-center"
@@ -293,7 +293,8 @@ export function CompactionNotice({
           aria-hidden="true"
           title={completed ? t("notifications.compactionComplete") : undefined}
           className={cn(
-            "min-w-0 shrink truncate",
+            // Beside the glyph, however narrow the chat.
+            "max-w-[calc(100%-1.5rem)] truncate",
             status === "failed" && "text-destructive",
             settling && "animate-in fade-in-0 duration-500",
           )}
@@ -307,7 +308,7 @@ export function CompactionNotice({
         {details.length > 0 ? (
           <span
             aria-hidden="true"
-            className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
+            className="flex flex-wrap items-center gap-x-1.5 text-xs tabular-nums"
           >
             {details.map((part) => (
               <span key={part.key} className="flex items-center gap-1.5">
@@ -324,7 +325,7 @@ export function CompactionNotice({
               variant="ghost"
               flush
               size="xxs"
-              className="shrink-0"
+              className="-my-0.5 shrink-0"
               aria-controls={summaryId}
               rightIcon={
                 <ChevronDown

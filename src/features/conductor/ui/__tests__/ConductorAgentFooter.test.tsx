@@ -97,6 +97,37 @@ describe("ConductorAgentFooter chips", () => {
     expect(screen.queryByTestId("brigade-chip-reason")).not.toBeInTheDocument();
   });
 
+  it("repeats every word a narrow chip may cut in its tooltip, each once", () => {
+    const step = {
+      role: "scout",
+      subtask: "Read the wave engine and report.",
+      access: "all",
+      model: "claude-opus-5-6",
+      effort: "high",
+    } as const;
+    const { rerender } = render(
+      <ConductorAgentFooter
+        nodes={[node({ stepIndex: 0, task: step.subtask })]}
+        reportsByRunId={NO_REPORTS}
+        planSteps={[step]}
+      />,
+    );
+    const chip = screen.getByTestId("conductor-agent-chip");
+    expect(chip.title.split("\n")).toEqual([
+      "Scout · waveEngine",
+      "sees earlier reports · claude-opus-5-6 · high",
+      "Read the wave engine and report.",
+    ]);
+
+    rerender(
+      <ConductorAgentFooter
+        nodes={[node({ task: "Scout · waveEngine" })]}
+        reportsByRunId={NO_REPORTS}
+      />,
+    );
+    expect(chip.title).toBe("Scout · waveEngine");
+  });
+
   it("holds the live words still between updates, and never the status", () => {
     vi.useFakeTimers();
     seedWorker("worker-1", [reading("src/a.ts", "in_progress")], {
