@@ -752,6 +752,11 @@
       "cooldown": "Inténtalo de nuevo en un minuto",
       "not_started": "Aún no está activo"
     },
+    "resetExpiry": {
+      "title": "Hay reinicios sin usar que caducan pronto",
+      "item": "{{name}}: caduca {{date}}",
+      "view": "Ver"
+    },
     "browserPending": "Completa el inicio de sesión en el navegador.",
     "cancel": "Cancelar",
     "resetTitle": "¿Usar un token de reinicio?",

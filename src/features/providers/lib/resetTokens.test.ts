@@ -5,6 +5,7 @@ import type {
 } from "../api/providerAccounts";
 import {
   canUseAccountReset,
+  expiringResets,
   holdResetOperation,
   resetOperation,
   resetTokenRows,
@@ -286,5 +287,79 @@ describe("reset tokens", () => {
     holdResetOperation("account", "grant", first.key, now);
     settleResetOperation("account", "grant");
     expect(resetOperation("account", "grant", now).retried).toBe(false);
+  });
+});
+
+describe("expiring resets", () => {
+  const day = 86_400_000;
+
+  it("lists a reset from seven days before its expiry until it expires", () => {
+    const at = (expiresAt: number | null) =>
+      expiringResets(withCredits([credit("one", { expiresAt })]), now).length;
+    expect(at(now + 7 * day + 1)).toBe(0);
+    expect(at(now + 7 * day)).toBe(1);
+    expect(at(now + 1)).toBe(1);
+    expect(at(now)).toBe(0);
+    expect(at(null)).toBe(0);
+  });
+
+  it("names one reset per kind with its soonest expiry, whichever goes first", () => {
+    expect(
+      expiringResets(
+        withCredits([
+          credit("next", { resetType: "weekly", expiresAt: now + 30 * day }),
+          credit("later", {
+            resetType: "weekly",
+            status: "queued",
+            expiresAt: now + 5 * day,
+          }),
+          credit("sooner", {
+            resetType: "weekly",
+            status: "queued",
+            expiresAt: now + 2 * day,
+          }),
+          credit("held", {
+            resetType: "fable",
+            status: "unavailable",
+            blocked: "nothing_to_return",
+            expiresAt: now + 3 * day,
+          }),
+        ]),
+        now,
+      ),
+    ).toEqual([
+      { kind: "weekly", title: null, expiresAt: now + 2 * day },
+      { kind: "fable", title: null, expiresAt: now + 3 * day },
+    ]);
+  });
+
+  it("skips spent resets and accounts that cannot use one", () => {
+    expect(
+      expiringResets(
+        withCredits([
+          credit("used", { status: "used", usesLeft: 0 }),
+          credit("empty", { usesLeft: 0 }),
+        ]),
+        now,
+      ),
+    ).toEqual([]);
+    expect(
+      expiringResets(
+        withCredits([credit("one")], { state: "needs_auth" }),
+        now,
+      ),
+    ).toEqual([]);
+    expect(expiringResets(undefined, now)).toEqual([]);
+  });
+
+  it("reads the shared expiry of a count without credits", () => {
+    const counted = (available: number) => ({
+      ...status,
+      resetTokens: { available, supported: true, expiresAt: now + day },
+    });
+    expect(expiringResets(counted(2), now)).toEqual([
+      { kind: "usage", title: null, expiresAt: now + day },
+    ]);
+    expect(expiringResets(counted(0), now)).toEqual([]);
   });
 });

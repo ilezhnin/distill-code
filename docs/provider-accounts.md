@@ -262,6 +262,15 @@ limit it refills, held at a limit it does not refill, no Fable usage to give
 back, another reset used a moment ago, or not active yet. While a redemption
 is under way, the other resets of its kind are not offered.
 
+**Flock reminds the operator of a reset that is about to expire.** From seven
+days before its expiry, a reset that is still unused raises an in-app reminder
+once per local calendar day, naming the account, the reset and its expiry. One
+reminder lists every such reset. It has no timer: it stays until the operator
+closes it or opens the accounts from it, or until none of its resets is left.
+The day's reminders are kept in `state/reset-expiry-reminder.json` in the Flock
+folder, so a restart does not repeat them. Turning notifications off in
+Settings > Notifications turns the reminder off.
+
 **Reset credits are operator-only.** Polling, routing and queued retries never
 consume them. The operator selects Use on a reset and confirms the specific
 account. Both providers' operations carry an idempotency UUID. An operation

@@ -10,7 +10,7 @@ import type { ResetTokenRow } from "../lib/resetTokens";
  */
 export function resetTokenText(
   t: TFunction<"settings">,
-  row: ResetTokenRow,
+  row: Pick<ResetTokenRow, "kind" | "title">,
 ): { name: string; hint: string | null } {
   return {
     // A provider's own name stands where Flock has none for the kind.

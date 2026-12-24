@@ -752,6 +752,11 @@
       "cooldown": "Try again in a minute",
       "not_started": "Not active yet"
     },
+    "resetExpiry": {
+      "title": "Unused resets expire soon",
+      "item": "{{name}}: expires {{date}}",
+      "view": "View"
+    },
     "browserPending": "Complete sign-in in your browser.",
     "cancel": "Cancel",
     "resetTitle": "Use one reset token?",

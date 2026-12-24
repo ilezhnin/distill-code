@@ -140,6 +140,50 @@ export function resetTokenRows(
   });
 }
 
+/** How long before it expires an unused reset is worth a reminder. */
+export const RESET_EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60_000;
+
+export interface ExpiringReset extends Pick<ResetTokenRow, "kind" | "title"> {
+  expiresAt: number;
+}
+
+/**
+ * The resets of a connected account that expire within the notice period, one
+ * per kind with its soonest expiry. A reset that cannot be used right now is
+ * among them: it is lost at the same time.
+ */
+export function expiringResets(
+  status: ProviderAccountStatus | undefined,
+  now = Date.now(),
+): ExpiringReset[] {
+  const inventory = status?.resetTokens;
+  if (!inventory || !accountIsConnected(status)) return [];
+  const expiring = (
+    kind: ProviderAccountResetKind,
+    title: string | null,
+    expiresAt: number | null,
+  ): ExpiringReset[] =>
+    expiresAt !== null &&
+    expiresAt > now &&
+    expiresAt - now <= RESET_EXPIRY_NOTICE_MS
+      ? [{ kind, title, expiresAt }]
+      : [];
+  if (!inventory.credits?.length) {
+    return inventory.available > 0
+      ? expiring("usage", null, inventory.expiresAt)
+      : [];
+  }
+  const resets = inventory.credits
+    .filter((credit) => resetCreditIsLive(credit, now))
+    .flatMap((credit) =>
+      expiring(credit.resetType, credit.title, credit.expiresAt),
+    )
+    .sort((left, right) => left.expiresAt - right.expiresAt);
+  return KIND_ORDER.flatMap(
+    (kind) => resets.find((reset) => reset.kind === kind) ?? [],
+  );
+}
+
 export function canUseAccountReset(
   status: ProviderAccountStatus | undefined,
   now = Date.now(),
