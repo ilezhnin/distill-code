@@ -20,6 +20,7 @@ import { deferForAccountQuota } from "@/features/chat/lib/accountQuotaWait";
 import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
 import { composeBuilderSendOptions } from "@/features/chat/hooks/useBuilderSendInterceptor";
 import { getAgentBuilderQueuePreparedTargetPath } from "@/features/chat/lib/agentBuilderQueueReadiness";
+import { queuedMessageRequestKey } from "@/features/chat/lib/queuedMessageAttemptOwnership";
 import { QueuedSessionNotReadyError } from "@/features/chat/lib/queuedMessageReadiness";
 import { loadSessionMessages } from "@/features/chat/lib/sessionActivation";
 import {
@@ -495,6 +496,9 @@ export async function sendQueuedPromptToExistingSessionInBackground(
         sendOptions.systemPrompt ?? workspaceContextPrompt,
       );
     assertSessionExecutionTarget(sessionId, preparedExecutionTarget);
+    // Loading and preparing the session takes a while. A message stopped or
+    // removed meanwhile must not start its prompt at all.
+    beforeUserMessageCommitted?.();
     await sendPromptInBackground(
       sessionId,
       payload.text,
@@ -503,9 +507,7 @@ export async function sendQueuedPromptToExistingSessionInBackground(
       {
         ...sendOptions,
         executionSystemPrompt,
-        executorRequestKey:
-          payload.executorRequestKey ??
-          `chat:${sessionId}:queue:${queuedMessage.recordId}`,
+        executorRequestKey: queuedMessageRequestKey(sessionId, queuedMessage),
         onPromptWithdrawn,
       },
       payload.attachments,

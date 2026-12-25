@@ -1,7 +1,8 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { pauseStoppedAutomationTurn } from "@/features/chat-automation/pauseStoppedAutomationTurn";
-import { useChatStore } from "../stores/chatStore";
+import { isSessionRuntimeSettled, useChatStore } from "../stores/chatStore";
 import { useChatSessionStore } from "../stores/chatSessionStore";
+import { useQueuedAttemptStore } from "../stores/queuedAttemptStore";
 import { clearReplayBuffer } from "./replayBuffer";
 import {
   type ChatAttachmentDraft,
@@ -30,6 +31,7 @@ import type { ChatSendOptions } from "../types";
 import { formatAcpErrorMessage } from "@/shared/api/acpErrors";
 import { steerPromptInSession } from "../lib/steerCore";
 import { getSessionPromptOwner } from "../lib/sessionPromptOwnership";
+import { stopPreparingMessage } from "../lib/stopPreparingMessage";
 import {
   clearBufferedStreamingUpdatesForSession,
   flushBufferedStreamingUpdatesForSession,
@@ -42,6 +44,9 @@ import { logRendererEvent } from "@/shared/api/rendererLog";
 
 // Compaction is requested by sending this text as a prompt.
 const MANUAL_COMPACT_TRIGGER = "/compact";
+// A press this soon after a turn or a preparation ended was meant for what
+// ended: a second press, or one already on its way when the turn finished.
+const LATE_STOP_PRESS_MS = 500;
 const EMPTY_MESSAGES: Message[] = [];
 const cancellationOwnerBySession = new Map<string, symbol>();
 const cancellationPromiseBySession = new Map<string, Promise<boolean>>();
@@ -314,12 +319,39 @@ export function useChat(
     [sessionId],
   );
 
+  // When what Stop was last offered for ended: a turn this view showed, or a
+  // preparation it stopped. The next message may be in preparation right after.
+  const stopTargetEndedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const isTurnShown = chatState !== "idle";
+  useLayoutEffect(() => {
+    if (!isTurnShown) return;
+    return () => {
+      stopTargetEndedAtRef.current = Date.now();
+    };
+  }, [isTurnShown]);
+
   const stopGeneration = useCallback(() => {
     const chatStore = useChatStore.getState();
     const runtime = chatStore.getSessionRuntime(sessionId);
     const pendingCancellation = cancellationPromiseBySession.get(sessionId);
     if (runtime.isRunCancellationPending && pendingCancellation) {
       return pendingCancellation;
+    }
+
+    // No turn runs and a queued message is being prepared: that message is what
+    // Stop ends. Nothing of it was written, so the host has nothing to cancel.
+    if (
+      isSessionRuntimeSettled(runtime) &&
+      useQueuedAttemptStore.getState().attemptBySession[sessionId]
+    ) {
+      if (
+        Date.now() - stopTargetEndedAtRef.current < LATE_STOP_PRESS_MS ||
+        !stopPreparingMessage(sessionId)
+      ) {
+        return Promise.resolve(false);
+      }
+      stopTargetEndedAtRef.current = Date.now();
+      return Promise.resolve(true);
     }
 
     pauseStoppedAutomationTurn(sessionId);

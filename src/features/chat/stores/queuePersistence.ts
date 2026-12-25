@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useChatSessionStore, type ChatSession } from "./chatSessionStore";
-import type { QueuedMessagePayload, QueuedMessageRecord } from "./chatStore";
+import type {
+  QueuedMessagePayload,
+  QueuedMessageRecord,
+  StoppedMessage,
+} from "./chatStore";
 import {
   isAdmittedQueuedMessagePayload,
   personaIntentFromComposer,
@@ -18,6 +22,12 @@ let nativeWriteChain = Promise.resolve();
 const pendingNativeUpdates = new Map<string, QueuedMessageRecord[] | null>();
 
 type PersistedQueues = Record<string, QueuedMessageRecord[]>;
+
+// Marks a stopped message among the records of its chat's queue on disk.
+type StoppedQueueRecord = QueuedMessageRecord & {
+  kind: "deferred";
+  stopped: true;
+};
 
 function isQueuedRecord(value: unknown): value is QueuedMessageRecord {
   if (!value || typeof value !== "object") return false;
@@ -355,6 +365,58 @@ export function loadCachedMessageQueues(): PersistedQueues {
   } catch {
     return {};
   }
+}
+
+/**
+ * A chat's unsent messages as they are kept on disk: its queue, then what the
+ * operator stopped. A stopped message is written in the queue's parked state,
+ * so an app version that does not know stopped messages shows it with its
+ * queue and never sends it by itself.
+ */
+export function withStoppedMessages(
+  queue: QueuedMessageRecord[] = [],
+  stopped: StoppedMessage[] = [],
+): QueuedMessageRecord[] {
+  return [
+    ...queue,
+    ...stopped.map(
+      ({ recordId, payload }): StoppedQueueRecord => ({
+        kind: "deferred",
+        recordId,
+        payload,
+        state: {
+          type: "workspace-first-send",
+          status: "failed",
+          projectId: "",
+          desired: [],
+        } satisfies DeferredWorkspaceSend,
+        stopped: true,
+      }),
+    ),
+  ];
+}
+
+/** Undoes {@link withStoppedMessages} for every chat read from disk. */
+export function splitStoppedMessages(stored: PersistedQueues): {
+  queues: PersistedQueues;
+  stopped: Record<string, StoppedMessage[]>;
+} {
+  const queues: PersistedQueues = {};
+  const stopped: Record<string, StoppedMessage[]> = {};
+  for (const [sessionId, records] of Object.entries(stored)) {
+    const isStopped = (record: QueuedMessageRecord) =>
+      (record as Partial<StoppedQueueRecord>).stopped === true;
+    if (!records.some(isStopped)) {
+      queues[sessionId] = records;
+      continue;
+    }
+    const queue = records.filter((record) => !isStopped(record));
+    if (queue.length > 0) queues[sessionId] = queue;
+    stopped[sessionId] = records
+      .filter(isStopped)
+      .map(({ recordId, payload }) => ({ recordId, payload }));
+  }
+  return { queues, stopped };
 }
 
 // A draft needs its local session metadata alongside its queue. It is restored

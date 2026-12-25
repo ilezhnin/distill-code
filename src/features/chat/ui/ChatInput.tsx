@@ -64,6 +64,10 @@ import {
   QueuedAccountQuotaWait,
   useAccountQuotaWaitUntil,
 } from "./QueuedAccountQuotaWait";
+import { StoppedMessageRows } from "./StoppedMessageRows";
+import { useIsMessageBeingPrepared } from "../stores/queuedAttemptStore";
+import type { StoppedMessages } from "../hooks/useMessageQueue";
+import type { StoppedMessage } from "../stores/chatStore";
 
 const DOCKED_TEXTAREA_MIN_HEIGHT_PX = 140;
 const DOCKED_TEXTAREA_MAX_HEIGHT_PX = 300;
@@ -233,7 +237,11 @@ export function ChatInput({
   onAttachmentDragOverChange,
   innerBareSurface = false,
   surface = "pill",
-}: ChatInputProps) {
+  stoppedMessages,
+}: ChatInputProps & {
+  /** What the operator stopped here before it was sent. */
+  stoppedMessages?: StoppedMessages;
+}) {
   const {
     onSend,
     onLoadChat,
@@ -514,6 +522,14 @@ export function ChatInput({
     observer.observe(queuedMessageContent);
     return () => observer.disconnect();
   }, [queuedMessageContent]);
+  // The first queued message is on its way to the agent and nothing of it is
+  // written yet. Stop ends it there, so the composer offers Stop as in a turn.
+  // Open in an edit it is not on its way, and what is typed is its new text.
+  const [queueHead, nextQueued] = allQueuedMessages;
+  const isPreparing =
+    useIsMessageBeingPrepared(queueHead?.recordId) &&
+    !isStreaming &&
+    queueHead?.recordId !== editingQueuedRecordId;
   const hasDraftContext =
     (scopedControls.attachments && attachments.length > 0) ||
     visibleSelectedSkills.length > 0;
@@ -576,6 +592,18 @@ export function ChatInput({
     editingQueuedRecordId === null &&
     queuedHeadIsVisible &&
     Boolean(onSteerQueuedMessage);
+  // The message Stop makes room for: the one after the message being prepared,
+  // or, behind a turn that takes no steering, the first in the queue.
+  const stopAndSendRecordId = !onStop
+    ? undefined
+    : isPreparing
+      ? nextQueued?.recordId
+      : isStreaming &&
+          !canSteerMessage &&
+          !canSteerQueuedMessage &&
+          queuedHeadIsVisible
+        ? queueHead?.recordId
+        : undefined;
 
   const effectivePersonaId = editingQueuedPersona
     ? editingQueuedPersona.kind === "persona"
@@ -1075,6 +1103,26 @@ export function ChatInput({
     [setText],
   );
 
+  const putMessageInComposer = useCallback(
+    (message: NonNullable<typeof queuedMessage>) => {
+      setTextWithCursorAtEnd(message.sendOptions?.displayText ?? message.text);
+      setRestoredQueuedSendOptions(
+        getManualEditQueuedSendOptions(message.sendOptions),
+      );
+      setEditingQueuedPersona(message.persona);
+      replaceAttachments(
+        scopedControls.attachments ? (message.attachments ?? []) : [],
+      );
+      setSelectedSkills([]);
+    },
+    [
+      replaceAttachments,
+      scopedControls.attachments,
+      setSelectedSkills,
+      setTextWithCursorAtEnd,
+    ],
+  );
+
   const restoreQueuedMessage = useCallback(
     (recordId: string, message: NonNullable<typeof queuedMessage>) => {
       const isLegacyMessage = recordId === "legacy";
@@ -1086,17 +1134,8 @@ export function ChatInput({
           onCancelQueueEdit?.(previousRecordId);
         }
       }
-      const nextText = message.sendOptions?.displayText ?? message.text;
-      setTextWithCursorAtEnd(nextText);
-      setRestoredQueuedSendOptions(
-        getManualEditQueuedSendOptions(message.sendOptions),
-      );
+      putMessageInComposer(message);
       setEditingQueuedRecord(isLegacyMessage ? null : recordId);
-      setEditingQueuedPersona(message.persona);
-      replaceAttachments(
-        scopedControls.attachments ? (message.attachments ?? []) : [],
-      );
-      setSelectedSkills([]);
       if (isLegacyMessage) onDismissQueue?.();
       return true;
     },
@@ -1105,11 +1144,8 @@ export function ChatInput({
       onEditQueue,
       onCancelQueueEdit,
       onUpdateQueue,
-      replaceAttachments,
-      scopedControls.attachments,
+      putMessageInComposer,
       setEditingQueuedRecord,
-      setSelectedSkills,
-      setTextWithCursorAtEnd,
     ],
   );
 
@@ -1119,6 +1155,29 @@ export function ChatInput({
     },
     [restoreQueuedMessage],
   );
+
+  // A stopped message goes back to the composer as a draft, never over one.
+  const canEditStoppedMessage =
+    stoppedMessages !== undefined &&
+    !hasDraftContent &&
+    !attachmentWorkPending &&
+    editingQueuedRecordId === null &&
+    editingMessage === null;
+  const handleEditStoppedMessage = useCallback(
+    ({ recordId, payload }: StoppedMessage) => {
+      putMessageInComposer(payload);
+      stoppedMessages?.remove(recordId);
+      textareaRef.current?.focus();
+    },
+    [putMessageInComposer, stoppedMessages],
+  );
+  // What that message carried besides its text (skills, the agent it was for)
+  // belongs to it alone: typed into an emptied composer is another message.
+  useEffect(() => {
+    if (!canEditStoppedMessage) return;
+    setRestoredQueuedSendOptions(null);
+    setEditingQueuedPersona(null);
+  }, [canEditStoppedMessage]);
 
   // A transcript message being edited takes the composer over: its text
   // replaces the draft, and the draft — text, attachments, skills — is kept
@@ -1270,7 +1329,7 @@ export function ChatInput({
       handleCancelMessageEdit();
       return;
     }
-    if (event.key === "Escape" && isStreaming && onStop) {
+    if (event.key === "Escape" && (isStreaming || isPreparing) && onStop) {
       event.preventDefault();
       event.stopPropagation();
       onStop();
@@ -1609,6 +1668,14 @@ export function ChatInput({
                 </div>
               ) : null}
 
+              {stoppedMessages && stoppedMessages.messages.length > 0 ? (
+                <StoppedMessageRows
+                  stopped={stoppedMessages}
+                  canEdit={canEditStoppedMessage}
+                  onEdit={handleEditStoppedMessage}
+                />
+              ) : null}
+
               {queuedMessagePills.length > 0 && (
                 <div className="-mx-1 mb-2 max-h-36 overflow-y-auto">
                   <motion.div
@@ -1688,25 +1755,25 @@ export function ChatInput({
                                   {t("toolbar.steer")}
                                 </button>
                               ) : null}
-                              {index === 0 &&
-                              isStreaming &&
-                              !canSteerMessage &&
-                              !canSteerQueuedMessage &&
-                              onStop &&
-                              queuedHeadIsVisible ? (
+                              {recordId === stopAndSendRecordId ? (
                                 // Where the agent cannot be steered the way
                                 // to send now is to stop its turn: the queue
                                 // then sends by itself. A button says so
                                 // where the message waits, beside the hint
-                                // that names the same Esc.
+                                // that names the same Esc. A message being
+                                // prepared can be stopped for any agent.
                                 <button
                                   type="button"
                                   onClick={onStop}
                                   data-slot="queued-message-stop-and-send"
                                   className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-current opacity-75 hover:bg-surface-chat-responding-pill-fg/15 hover:opacity-100"
-                                  title={t("queue.stopAndSendHint", {
-                                    agent: agentDisplayName,
-                                  })}
+                                  title={
+                                    isPreparing
+                                      ? t("queue.stopPreparingAndSendHint")
+                                      : t("queue.stopAndSendHint", {
+                                          agent: agentDisplayName,
+                                        })
+                                  }
                                 >
                                   <IconPlayerStopFilled
                                     className="size-3"
@@ -1806,6 +1873,13 @@ export function ChatInput({
                             agent: agentDisplayName,
                           })}
                         </p>
+                      ) : isPreparing ? (
+                        <p
+                          className="px-2 pb-0.5 text-[11px] opacity-80"
+                          data-slot="queued-message-preparing"
+                        >
+                          {t("queue.preparing", { agent: agentDisplayName })}
+                        </p>
                       ) : null}
                     </div>
                   </motion.div>
@@ -1896,6 +1970,7 @@ export function ChatInput({
                 composerActions={{
                   canSend,
                   isStreaming,
+                  isPreparing,
                   attachmentsEnabled: scopedControls.attachments,
                   onAttachFiles: handleAttachFiles,
                   onAttachFolders: handleAttachFolders,

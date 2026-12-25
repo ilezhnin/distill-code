@@ -2,6 +2,7 @@ import { useEffect, useCallback, useMemo, useRef } from "react";
 import type { ChatState } from "@/shared/types/chat";
 import { isPromiseLike } from "@/shared/lib/isPromiseLike";
 import { isAccountQuotaWaiting } from "../lib/accountQuotaWait";
+import { isAgentBuilderQueuePreparationReady } from "../lib/agentBuilderQueueReadiness";
 import {
   letGoOfAcceptedQueuedMessage,
   parkWithdrawnQueuedMessage,
@@ -16,16 +17,23 @@ import type { ChatAttachmentDraft } from "@/shared/types/messages";
 import {
   assertQueuedMessageAttemptOwned,
   becameQueuedMessageTargetAttemptable,
+  isQueuedMessageAttemptable,
   isQueuedMessageTargetAttemptable,
 } from "../lib/queuedMessageAttemptOwnership";
 import {
   assertQueuedSessionReady,
   isQueuedSessionReady,
 } from "../lib/queuedMessageReadiness";
-import { useChatStore } from "../stores/chatStore";
+import { type StoppedMessage, useChatStore } from "../stores/chatStore";
 import { useChatSessionStore } from "../stores/chatSessionStore";
 import {
+  beginQueuedAttempt,
+  endQueuedAttempt,
+  holdQueuedAttempt,
+} from "../stores/queuedAttemptStore";
+import {
   acquireSessionDispatchTarget,
+  getSessionDispatchTarget,
   type SessionDispatchTargetLease,
 } from "../lib/sessionTargetCoordinator";
 import { registerForegroundQueueOwner } from "../lib/foregroundQueueOwnership";
@@ -39,6 +47,15 @@ import {
 } from "../lib/admittedSend";
 
 const EMPTY_QUEUED_RECORDS: QueuedMessageRecord[] = [];
+const NO_STOPPED_MESSAGES: StoppedMessage[] = [];
+
+/** The messages of a chat the operator stopped before they were sent. */
+export interface StoppedMessages {
+  messages: StoppedMessage[];
+  /** Queue the message again, as one sent now. */
+  resend: (recordId: string) => boolean;
+  remove: (recordId: string) => void;
+}
 
 interface QueueAttemptLease {
   recordId: string;
@@ -73,6 +90,17 @@ function getQueuedMessageKey(
   return queuedMessage?.kind === "transport-ready"
     ? queuedMessage.recordId
     : null;
+}
+
+/** The operator's message that goes out by itself once its chat is ready. */
+function isSentWhenReady(
+  record: QueuedMessageRecord | null | undefined,
+): record is QueuedMessageRecord & { kind: "transport-ready" } {
+  return (
+    isQueuedMessageAttemptable(record) &&
+    !record.restored &&
+    !isFlockctlCrossSessionQueuedMessage(record)
+  );
 }
 
 /**
@@ -181,13 +209,12 @@ export function useMessageQueue(
     (queuedMsg: QueuedMessageRecord | null | undefined) => {
       if (
         readOnlyRef.current ||
+        !isSentWhenReady(queuedMsg) ||
+        queuedMsg.releasedFromDeferred ||
         !isQueuedMessageTargetAttemptable(
           queuedMsg,
           useChatSessionStore.getState().getSession(sessionId),
-        ) ||
-        queuedMsg.restored ||
-        queuedMsg.releasedFromDeferred ||
-        isFlockctlCrossSessionQueuedMessage(queuedMsg)
+        )
       ) {
         return false;
       }
@@ -228,7 +255,12 @@ export function useMessageQueue(
       if (dispatchReleaseUnsubscribeRef.current) {
         return false;
       }
-      if (needsInitialChatExecutor(sessionId, queuedMsg)) {
+      if (
+        needsInitialChatExecutor(sessionId, queuedMsg) &&
+        // A stopped message may still be letting go of the session. The choice
+        // for this one waits for that, below, like any other dispatch.
+        !getSessionDispatchTarget(sessionId)
+      ) {
         const owner = ownerRef.current;
         const stillOwnsQueue = () => ownerRef.current === owner && owner.active;
         lastAttemptRef.current = {
@@ -237,10 +269,19 @@ export function useMessageQueue(
           idleCycle: idleCycleRef.current,
         };
         inFlightAttemptKeyRef.current = key;
+        const attempt = beginQueuedAttempt(sessionId, queuedMsg);
+        const settleAttempt = () => {
+          endQueuedAttempt(sessionId, attempt);
+          // The next message may be in flight already when a stopped one ends,
+          // so an attempt clears its own marker only.
+          if (inFlightAttemptKeyRef.current === key) {
+            inFlightAttemptKeyRef.current = null;
+          }
+        };
         void prepareQueuedInitialChatExecutor(sessionId, queuedMsg)
           .then(() => {
             if (!stillOwnsQueue()) return;
-            inFlightAttemptKeyRef.current = null;
+            settleAttempt();
             lastAttemptRef.current = null;
             tryDrainQueuedMessage(
               useChatStore.getState().queuedMessageBySession[sessionId]?.[0],
@@ -248,7 +289,7 @@ export function useMessageQueue(
           })
           .catch((error) => {
             if (!stillOwnsQueue()) return;
-            inFlightAttemptKeyRef.current = null;
+            settleAttempt();
             const state = useChatStore.getState();
             const head = state.queuedMessageBySession[sessionId]?.[0];
             if (head?.payload !== payload) {
@@ -269,6 +310,8 @@ export function useMessageQueue(
       }
       const acquisition = acquireSessionDispatchTarget(sessionId);
       if (acquisition.status === "contended") {
+        // It goes out by itself once the session is let go: Stop reaches it.
+        holdQueuedAttempt(sessionId, queuedMsg);
         dispatchReleasePayloadRef.current = payload;
         dispatchReleaseUnsubscribeRef.current = acquisition.waiter.wait(() => {
           dispatchReleaseUnsubscribeRef.current = null;
@@ -302,6 +345,7 @@ export function useMessageQueue(
         payload,
         targetLease,
       });
+      const attempt = beginQueuedAttempt(sessionId, queuedMsg);
 
       const { text, persona, attachments, sendOptions } = payload;
       const queuedPersona = personaIntentToOverride(persona);
@@ -309,9 +353,7 @@ export function useMessageQueue(
       let promptNotAccepted = false;
       const queuedSendOptions = {
         ...sendOptions,
-        executorRequestKey:
-          payload.executorRequestKey ??
-          `chat:${sessionId}:queue:${queuedMsg.recordId}`,
+        executorRequestKey: attempt.requestKey,
         beforeUserMessageCommitted: () => {
           const state = useChatStore.getState();
           const latestQueuedMessage =
@@ -348,6 +390,7 @@ export function useMessageQueue(
         if (userMessageCommitted) {
           accepted = true;
         }
+        endQueuedAttempt(sessionId, attempt);
         if (inFlightAttemptKeyRef.current === key) {
           inFlightAttemptKeyRef.current = null;
         }
@@ -500,6 +543,11 @@ export function useMessageQueue(
             }, delayMs);
           };
           scheduleAutoRetry();
+          // The next try is seconds away, and Stop has to reach it as well.
+          holdQueuedAttempt(sessionId, {
+            recordId: key,
+            payload: retryPayload,
+          });
           return;
         }
 
@@ -702,6 +750,31 @@ export function useMessageQueue(
     tryDrainQueuedMessage(queuedRecord);
   }, [chatState, isSendBlocked, queuedRecord, readOnly, tryDrainQueuedMessage]);
 
+  // A chat that is still being created or set up sends its first message by
+  // itself as soon as it is ready, so Stop has to reach that message already.
+  // Agent Builder is left out: the draft it makes for a message can fail, and
+  // the message then waits for the operator.
+  const isHeadWaitingForChat = useChatSessionStore((state) => {
+    const session = state.getSession(sessionId);
+    return (
+      !readOnly &&
+      !isSendBlocked &&
+      isSentWhenReady(queuedRecord) &&
+      session !== undefined &&
+      session.creationState !== "failed" &&
+      (session.creationState === "pending" || !isPreparationReady) &&
+      session.intent !== "build-agent" &&
+      isAgentBuilderQueuePreparationReady(queuedRecord, session)
+    );
+  });
+  useEffect(() => {
+    if (!queuedRecord || !isHeadWaitingForChat) return;
+    const attempt = holdQueuedAttempt(sessionId, queuedRecord);
+    return () => {
+      if (!attempt.underWay) endQueuedAttempt(sessionId, attempt);
+    };
+  }, [isHeadWaitingForChat, queuedRecord, sessionId]);
+
   const enqueue = useCallback(
     (
       text: string,
@@ -761,10 +834,25 @@ export function useMessageQueue(
     [sessionId],
   );
 
+  const stoppedMessages = useChatStore(
+    (s) => s.stoppedMessagesBySession[sessionId] ?? NO_STOPPED_MESSAGES,
+  );
+  const stopped = useMemo(
+    (): StoppedMessages => ({
+      messages: stoppedMessages,
+      resend: (recordId) =>
+        useChatStore.getState().resendStoppedMessage(sessionId, recordId),
+      remove: (recordId) =>
+        useChatStore.getState().removeStoppedMessage(sessionId, recordId),
+    }),
+    [sessionId, stoppedMessages],
+  );
+
   return {
     queuedMessage,
     queuedRecord,
     queuedRecords,
+    stopped,
     enqueue,
     dismiss,
     update,

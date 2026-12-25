@@ -1331,6 +1331,7 @@ export function ChatView({
               controller.chatState === "streaming" ||
               controller.chatState === "thinking",
           }}
+          stoppedMessages={controller.queue.stopped}
           onRecallLastUserMessage={handleRecallLastUserMessage}
           attachmentDropTargetRef={conversationDropTargetRef}
           onAttachmentDragOverChange={setConversationAttachmentDragOver}

@@ -5,7 +5,10 @@ import {
   clearAccountQuotaWait,
   isAccountQuotaWaiting,
 } from "@/features/chat/lib/accountQuotaWait";
-import { PreCommitSendRejectedError } from "@/features/chat/lib/preCommitSendRejection";
+import {
+  PreCommitSendRejectedError,
+  QueuedMessageOwnershipLostError,
+} from "@/features/chat/lib/preCommitSendRejection";
 import {
   acquireExistingSessionForBackgroundSend,
   sendQueuedPromptToExistingSessionInBackground,
@@ -378,6 +381,20 @@ describe("sendQueuedPromptToExistingSessionInBackground", () => {
     // Without the wait the queue would ask the same provider again at once.
     expect(isAccountQuotaWaiting(SESSION_ID)).toBe(true);
     clearAccountQuotaWait(SESSION_ID);
+  });
+
+  it("does not start the prompt of a message that left the queue while its chat was loaded", async () => {
+    seedSession();
+    await expect(
+      sendQueuedPromptToExistingSessionInBackground(
+        SESSION_ID,
+        queuedRecord(),
+        () => {
+          throw new QueuedMessageOwnershipLostError();
+        },
+      ),
+    ).rejects.toBeInstanceOf(QueuedMessageOwnershipLostError);
+    expect(mocks.sendPromptInBackground).not.toHaveBeenCalled();
   });
 
   const PROJECT = {

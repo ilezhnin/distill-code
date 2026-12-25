@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatSession } from "../../stores/chatSessionStore";
+import { useChatStore } from "../../stores/chatStore";
 import { findExistingDraft } from "../newChat";
 import { DEFAULT_CHAT_TITLE } from "../sessionTitle";
 
@@ -53,6 +54,23 @@ describe("findExistingDraft", () => {
     });
 
     expect(find(session, { effort: "max" })).toBeUndefined();
+    expect(find(session)).toBe(session);
+  });
+
+  it("does not take a chat that keeps a stopped message for an empty one", () => {
+    const session = draft();
+    useChatStore.setState({
+      stoppedMessagesBySession: {
+        [session.id]: [
+          {
+            recordId: "stopped",
+            payload: { text: "not sent", persona: { kind: "inherit" } },
+          },
+        ],
+      },
+    });
+    expect(find(session)).toBeUndefined();
+    useChatStore.setState({ stoppedMessagesBySession: {} });
     expect(find(session)).toBe(session);
   });
 });

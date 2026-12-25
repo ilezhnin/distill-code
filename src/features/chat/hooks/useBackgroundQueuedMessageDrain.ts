@@ -25,6 +25,10 @@ import {
   type QueuedMessageRecord,
   useChatStore,
 } from "@/features/chat/stores/chatStore";
+import {
+  beginQueuedAttempt,
+  endQueuedAttempt,
+} from "@/features/chat/stores/queuedAttemptStore";
 import { SessionDispatchContentionError } from "@/features/chat/lib/sessionDispatchAcquisition";
 import { sendQueuedPromptToExistingSessionInBackground } from "@/features/chat/lib/queuedSessionSend";
 import {
@@ -244,6 +248,7 @@ function drainQueuedMessage(sessionId: string, ownerId: string): void {
   }
 
   drainingSessionIds.add(sessionId);
+  const attempt = beginQueuedAttempt(sessionId, queuedMessage);
   let waitingForContention = false;
   let withdrawnPromptParked = false;
   const parkWithdrawnPrompt = (error: unknown) => {
@@ -273,6 +278,7 @@ function drainQueuedMessage(sessionId: string, ownerId: string): void {
       }
     },
     () => {
+      endQueuedAttempt(sessionId, attempt);
       useChatStore
         .getState()
         .dismissQueuedMessage(sessionId, queuedMessage.recordId);
@@ -290,6 +296,9 @@ function drainQueuedMessage(sessionId: string, ownerId: string): void {
       }
     })
     .catch((error) => {
+      // Stopped by the operator: the queue no longer holds it, and however its
+      // preparation ended, nothing may put it back.
+      if (attempt.stop.signal.aborted) return;
       const quotaWait = accountQuotaWaitData(error);
       if (quotaWait?.promptNotAccepted === true) {
         // A switch can clear the wait before this outer catch runs. Rollback
@@ -336,6 +345,8 @@ function drainQueuedMessage(sessionId: string, ownerId: string): void {
     })
     .finally(() => {
       drainingSessionIds.delete(sessionId);
+      // While it waits for the session it still goes out by itself.
+      if (!waitingForContention) endQueuedAttempt(sessionId, attempt);
       if (waitingForContention) {
         const waiter = contentionWaiters.get(sessionId);
         if (waiter?.record === queuedMessage) {

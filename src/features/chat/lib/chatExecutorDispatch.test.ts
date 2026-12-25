@@ -394,6 +394,36 @@ it("keeps the edited queue head and the current model when an older selection re
   expect(mocks.send).not.toHaveBeenCalled();
 });
 
+it("chooses an agent for the next message although the choice for a stopped one failed", async () => {
+  const first = seedAutomaticFirstTask();
+  useChatStore.getState().enqueueTransportReadyMessage("example-chat", {
+    ...first.payload,
+    executorRequestKey: undefined,
+  });
+  let answer!: () => void;
+  vi.mocked(executorSelection.select)
+    .mockImplementation(async (request) => ({
+      ...decision(request),
+      source: "prior",
+    }))
+    .mockImplementationOnce(
+      (request) =>
+        new Promise((done) => {
+          answer = () => done({ ...decision(request), source: "prior" });
+        }),
+    );
+  const stopped = prepareQueuedInitialChatExecutor("example-chat", first);
+  await Promise.resolve();
+  useChatStore.getState().stopQueuedMessage("example-chat", first.recordId);
+  const [next] = useChatStore.getState().queuedMessageBySession["example-chat"];
+  const following = prepareQueuedInitialChatExecutor("example-chat", next);
+  answer();
+
+  await expect(stopped).rejects.toThrow();
+  await expect(following).resolves.toBeUndefined();
+  expect(needsInitialChatExecutor("example-chat", next)).toBe(false);
+});
+
 it.each([
   false,
   true,

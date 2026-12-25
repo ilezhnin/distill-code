@@ -10,6 +10,8 @@ import {
 } from "@/features/chat/lib/foregroundQueueOwnership";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
+import { stopPreparingMessage } from "@/features/chat/lib/stopPreparingMessage";
+import { useQueuedAttemptStore } from "@/features/chat/stores/queuedAttemptStore";
 import * as queuePersistence from "@/features/chat/stores/queuePersistence";
 import type { QueuedMessageRecord } from "@/features/chat/stores/chatStore";
 import {
@@ -146,10 +148,12 @@ describe("useBackgroundQueuedMessageDrain", () => {
       messagesBySession: {},
       sessionStateById: {},
       queuedMessageBySession: {},
+      stoppedMessagesBySession: {},
       draftsBySession: {},
       activeSessionId: null,
       isConnected: false,
     });
+    useQueuedAttemptStore.setState({ attemptBySession: {} });
     useChatSessionStore.setState({
       sessions: [
         {
@@ -507,6 +511,37 @@ describe("useBackgroundQueuedMessageDrain", () => {
     expect(waiter.wait).toHaveBeenCalledOnce();
   });
 
+  it("keeps a head stopped while it waits for another send of its chat", async () => {
+    let release: (() => void) | undefined;
+    mocks.sendQueuedPromptToExistingSessionInBackground.mockRejectedValueOnce(
+      new SessionDispatchContentionError({
+        wait: (resume) => {
+          release = resume;
+          return () => undefined;
+        },
+        cancel: () => undefined,
+      }),
+    );
+    useChatStore.setState({
+      queuedMessageBySession: { "session-1": [releasedRecord()] },
+    });
+    render(<DrainHarness />);
+    await waitFor(() => expect(release).toBeDefined());
+    await act(async () => {});
+
+    expect(stopPreparingMessage("session-1")).toBe(true);
+    await act(async () => release?.());
+    expect(
+      mocks.sendQueuedPromptToExistingSessionInBackground,
+    ).toHaveBeenCalledOnce();
+    const { queuedMessageBySession, stoppedMessagesBySession } =
+      useChatStore.getState();
+    expect(queuedMessageBySession["session-1"]).toBeUndefined();
+    expect(stoppedMessagesBySession["session-1"]).toEqual([
+      { recordId: "record-1", payload: releasedRecord().payload },
+    ]);
+  });
+
   it("parks a failed released payload in a visible terminal state", async () => {
     const released = releasedRecord();
     mocks.sendQueuedPromptToExistingSessionInBackground.mockRejectedValueOnce(
@@ -550,6 +585,49 @@ describe("useBackgroundQueuedMessageDrain", () => {
         description: expect.stringContaining("preparation rejected"),
       }),
     );
+  });
+
+  it.each([
+    ["fails", new Error("preparation rejected")],
+    [
+      "is refused for a spent quota",
+      { data: { kind: "account_quota_wait", promptNotAccepted: true } },
+    ],
+  ])("keeps a head stopped while it is prepared, also when its preparation %s later", async (_outcome, error) => {
+    let fail!: (error: unknown) => void;
+    mocks.sendQueuedPromptToExistingSessionInBackground.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const next = ordinaryRecord();
+    useChatStore.setState({
+      queuedMessageBySession: { "session-1": [releasedRecord(), next] },
+    });
+    render(<DrainHarness />);
+    await waitFor(() =>
+      expect(
+        mocks.sendQueuedPromptToExistingSessionInBackground,
+      ).toHaveBeenCalledOnce(),
+    );
+
+    expect(stopPreparingMessage("session-1")).toBe(true);
+    await act(async () => fail(error));
+    await waitFor(() =>
+      expect(
+        mocks.sendQueuedPromptToExistingSessionInBackground,
+      ).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      mocks.sendQueuedPromptToExistingSessionInBackground.mock.calls[1][1],
+    ).toBe(next);
+    const { queuedMessageBySession, stoppedMessagesBySession } =
+      useChatStore.getState();
+    expect(stoppedMessagesBySession["session-1"]).toEqual([
+      { recordId: "record-1", payload: releasedRecord().payload },
+    ]);
+    expect(queuedMessageBySession["session-1"]).toBeUndefined();
+    expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
   it("lets go of a head its session already accepted and sends the next one", async () => {

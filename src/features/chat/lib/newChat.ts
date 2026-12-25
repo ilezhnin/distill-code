@@ -1,6 +1,7 @@
 import { isConductorSession } from "@/features/conductor/conductorGraphStore";
 import type { Message } from "@/shared/types/messages";
 import type { ChatSession } from "../stores/chatSessionStore";
+import { useChatStore } from "../stores/chatStore";
 import { isDefaultChatTitle } from "./sessionTitle";
 import {
   sameSessionExecutionTarget,
@@ -75,7 +76,10 @@ function isReusableDraft(
     !isConductorSession(session.id) &&
     !(session.clientSessionId && isConductorSession(session.clientSessionId)) &&
     session.messageCount === 0 &&
-    (localMessages?.length ?? 0) === 0
+    (localMessages?.length ?? 0) === 0 &&
+    // The operator stopped a message here before it was sent: the chat is kept
+    // for that message, not empty.
+    !useChatStore.getState().stoppedMessagesBySession[session.id]
   );
 }
 

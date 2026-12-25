@@ -2,6 +2,17 @@ import type { ChatSession } from "../stores/chatSessionStore";
 import type { QueuedMessageRecord } from "../stores/chatStore";
 import { QueuedMessageOwnershipLostError } from "./preCommitSendRejection";
 
+/** The identity a queued message is dispatched under; an edit changes it. */
+export function queuedMessageRequestKey(
+  sessionId: string,
+  record: Pick<QueuedMessageRecord, "recordId" | "payload">,
+): string {
+  return (
+    record.payload.executorRequestKey ??
+    `chat:${sessionId}:queue:${record.recordId}`
+  );
+}
+
 export function isQueuedMessageAttemptable(
   record: QueuedMessageRecord | null | undefined,
 ): record is QueuedMessageRecord & { kind: "transport-ready" } {

@@ -120,6 +120,7 @@ export function HomeComposer({
           </p>
         ) : undefined
       }
+      stoppedMessages={controller.queue.stopped}
       initialValue={controller.draftValue}
       initialAttachments={controller.draftAttachments}
       onDraftChange={controller.handleDraftChange}

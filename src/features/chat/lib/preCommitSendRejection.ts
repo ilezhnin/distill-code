@@ -24,3 +24,15 @@ export class QueuedMessageOwnershipLostError extends PreCommitSendRejectedError 
     this.name = "QueuedMessageOwnershipLostError";
   }
 }
+
+/**
+ * The operator stopped this queued message while it was being prepared. It
+ * left the queue before the attempt heard of it, so the attempt has nothing to
+ * restore, retry or report.
+ */
+export class QueuedMessageStoppedError extends PreCommitSendRejectedError {
+  constructor() {
+    super("The queued prompt was stopped before it was sent.");
+    this.name = "QueuedMessageStoppedError";
+  }
+}

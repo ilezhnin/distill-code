@@ -25,7 +25,10 @@ import {
   settleLoopTurn,
 } from "@/features/chat-automation/loopRuntime";
 import { getChatLoop } from "@/features/chat-automation/loopStore";
-import { PreCommitSendRejectedError } from "@/features/chat/lib/preCommitSendRejection";
+import {
+  PreCommitSendRejectedError,
+  QueuedMessageStoppedError,
+} from "@/features/chat/lib/preCommitSendRejection";
 import {
   holdForRefusingHostRun,
   isHostRunActiveRefusal,
@@ -53,6 +56,7 @@ import {
 } from "@/features/chat/lib/effectiveReasoningEffort";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
+import { queuedAttemptStopSignal } from "@/features/chat/stores/queuedAttemptStore";
 import {
   clearBufferedStreamingUpdatesForSession,
   clearLiveSubtitleUpdate,
@@ -166,6 +170,25 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 
   throw new DOMException("The operation was aborted.", "AbortError");
+}
+
+/**
+ * Wait for `work` until the message it prepares is stopped, then let go of it
+ * and drop its answer. Only for work that leaves nothing to undo or to wait
+ * out: the next message of the chat starts its own.
+ */
+function untilStopped<T>(
+  work: Promise<T>,
+  stopped: AbortSignal | undefined,
+): Promise<T> {
+  if (!stopped) return work;
+  return new Promise<T>((resolve, reject) => {
+    const letGo = () => reject(new QueuedMessageStoppedError());
+    stopped.addEventListener("abort", letGo, { once: true });
+    void work
+      .then(resolve, reject)
+      .finally(() => stopped.removeEventListener("abort", letGo));
+  });
 }
 
 type AssistantPromptOutcome = "completed" | "error";
@@ -355,12 +378,20 @@ export async function dispatchPrompt(
   let stopReason: string | undefined;
   const images = buildAcpImages(attachments);
 
+  // Aborts when this prompt is a queued message and the operator stops it
+  // while it is being prepared; from its commit on, a stop is a cancellation.
+  const stopped = queuedAttemptStopSignal(sessionId, opts.executorRequestKey);
+  const throwIfNotWanted = () => {
+    throwIfAborted(signal);
+    if (stopped?.aborted) throw new QueuedMessageStoppedError();
+  };
   const promptOwner = claimSessionPrompt(sessionId);
   const isCurrent = () => ownsSessionPrompt(sessionId, promptOwner);
   // What the renderer had heard of this chat's run when the dispatch began;
   // see `holdForRefusingHostRun`.
   const runSignalMark = sessionRunSignalMark();
   let hostRunRefused = false;
+  let stoppedUnsent = false;
   let userMessageCommitted = false;
   let preCommitRejected = false;
   let messageCountBeforePrompt: number | undefined;
@@ -383,16 +414,16 @@ export async function dispatchPrompt(
     // Preparation can be superseded or aborted. Complete it before committing
     // local transcript state so a retained queued record can retry without
     // duplicating the user turn.
-    throwIfAborted(signal);
+    throwIfNotWanted();
     await prepare?.();
-    throwIfAborted(signal);
+    throwIfNotWanted();
 
     // The message's id is chosen here and sent with the prompt, so the host
     // records the prompt's chunks under the id the transcript already shows:
     // an edit of this message can then name it to the host without waiting
     // for a reload to replay the host's ids over the renderer's.
     const commitUserMessage = () => {
-      throwIfAborted(signal);
+      throwIfNotWanted();
       beforeUserMessageCommitted?.();
       if (typeof loopId === "string")
         assertLoopDispatch(
@@ -521,8 +552,11 @@ export async function dispatchPrompt(
       // allowance left to one that has. Let it move first, so the decision
       // names the account the turn runs on: a move made at dispatch would
       // read as a superseded preparation and park the message.
-      const accountId = await acpPrepareSessionAccount(sessionId);
-      throwIfAborted(signal);
+      const accountId = await untilStopped(
+        acpPrepareSessionAccount(sessionId),
+        stopped,
+      );
+      throwIfNotWanted();
       if (
         accountId !== undefined &&
         accountId !==
@@ -547,7 +581,7 @@ export async function dispatchPrompt(
         ),
         attachments,
       });
-      throwIfAborted(signal);
+      throwIfNotWanted();
     }
     // Re-read the session after executor preparation so native-command tagging
     // and Ultracode opt-in match the harness the turn actually runs on.
@@ -669,12 +703,20 @@ export async function dispatchPrompt(
       else settleGoalTurn(sessionId, userMessageId, failure);
     }
   } catch (caught) {
+    // However the preparation of a stopped message ended (a refusal, a spent
+    // quota, a dead connection), it concerns a message nobody sends any more.
+    stoppedUnsent = !userMessageCommitted && stopped?.aborted === true;
     // The host still runs a turn of this chat and took nothing: the session
     // is not ready, which is no failure (LAWS/CHAT.md). Every owner of the
     // send keeps the message first, and it goes out when the host settles
     // that turn; nothing in the chat says the send failed.
-    hostRunRefused = !userMessageCommitted && isHostRunActiveRefusal(caught);
-    const err = hostRunRefused ? new SessionRunActiveError() : caught;
+    hostRunRefused =
+      !stoppedUnsent && !userMessageCommitted && isHostRunActiveRefusal(caught);
+    const err = stoppedUnsent
+      ? new QueuedMessageStoppedError()
+      : hostRunRefused
+        ? new SessionRunActiveError()
+        : caught;
     preCommitRejected = err instanceof PreCommitSendRejectedError;
     const quotaWait = accountQuotaWaitData(err);
     const quotaDeferred =
@@ -890,9 +932,9 @@ export async function dispatchPrompt(
       // background turn remains handled separately.
       useChatStore.getState().settleActiveRun(sessionId);
     }
-    if (hostRunRefused) {
-      if (stillOwnedSession) setPendingAssistantProvider(sessionId, null);
-      holdForRefusingHostRun(sessionId, runSignalMark);
+    if (stillOwnedSession && (hostRunRefused || stoppedUnsent)) {
+      setPendingAssistantProvider(sessionId, null);
     }
+    if (hostRunRefused) holdForRefusingHostRun(sessionId, runSignalMark);
   }
 }

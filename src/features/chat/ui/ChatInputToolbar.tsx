@@ -46,6 +46,8 @@ import { useChatSessionStore } from "../stores/chatSessionStore";
 interface ChatInputToolbarComposerActions {
   canSend: boolean;
   isStreaming: boolean;
+  /** A queued message is being prepared: Stop ends it before it is sent. */
+  isPreparing?: boolean;
   onSend: () => void;
   onStop?: () => void;
   /** Drops the composed message into the turn that is already running. */
@@ -181,6 +183,7 @@ export function ChatInputToolbar({
   const {
     canSend,
     isStreaming,
+    isPreparing = false,
     onSend,
     onStop,
     onSteer,
@@ -196,6 +199,10 @@ export function ChatInputToolbar({
   const sendButtonTooltip = canSend
     ? t("toolbar.sendMessage")
     : sendDisabledReason;
+  const showStop = (isStreaming || isPreparing) && Boolean(onStop);
+  // The next message can be queued while one is being prepared, and a click
+  // meant for Send must not land on Stop.
+  const showSend = !showStop || (isPreparing && canSend);
 
   const agentProviders = useMemo((): AgentPickerOption[] => {
     return listVisibleAgentPickerOptions({
@@ -590,7 +597,7 @@ export function ChatInputToolbar({
               <IconCornerDownLeft className="size-3.5" aria-hidden="true" />
             </ComposerActionButton>
           ) : null}
-          {isStreaming && onStop ? (
+          {showStop ? (
             <ComposerActionButton
               type="button"
               onClick={onStop}
@@ -600,7 +607,8 @@ export function ChatInputToolbar({
             >
               <IconPlayerStopFilled className="size-3.5" aria-hidden="true" />
             </ComposerActionButton>
-          ) : !sendButtonTooltip ? (
+          ) : null}
+          {!showSend ? null : !sendButtonTooltip ? (
             <ComposerActionButton
               type="button"
               onClick={onSend}

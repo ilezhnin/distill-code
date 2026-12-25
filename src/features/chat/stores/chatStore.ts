@@ -36,7 +36,9 @@ import { loadCachedDrafts, persistDrafts } from "./draftPersistence";
 import {
   loadCachedMessageQueues,
   persistMessageQueues,
+  splitStoppedMessages,
   withQueuedRunSettings,
+  withStoppedMessages,
 } from "./queuePersistence";
 import {
   loadCachedUnreadSessionIds,
@@ -546,6 +548,16 @@ export type QueuedMessageRecord =
       editing?: boolean;
     };
 
+/**
+ * A queued message the operator stopped before it was sent. It stays with its
+ * chat until they send it again, edit it or remove it; nothing sends it by
+ * itself.
+ */
+export interface StoppedMessage {
+  recordId: string;
+  payload: QueuedMessagePayload;
+}
+
 export interface ScrollTargetMessage {
   messageId: string;
   query?: string;
@@ -591,6 +603,7 @@ interface ChatStoreState {
   messagesBySession: Record<string, Message[]>;
   sessionStateById: Record<string, SessionChatRuntime>;
   queuedMessageBySession: Record<string, QueuedMessageRecord[]>;
+  stoppedMessagesBySession: Record<string, StoppedMessage[]>;
   hasHydratedMessageQueues: boolean;
   draftsBySession: Record<string, string>;
   nonEmptyDraftSessionIds: Set<string>;
@@ -719,6 +732,15 @@ interface ChatStoreActions {
   ) => void;
   markQueuedMessagesReady: (sessionId: string) => void;
   dismissQueuedMessage: (sessionId: string, expectedRecordId?: string) => void;
+  /**
+   * Take a message out of the queue and keep it, as last edited, among the
+   * chat's stopped messages. False when it is not there to be stopped: gone
+   * already, parked, or open in an edit.
+   */
+  stopQueuedMessage: (sessionId: string, recordId: string) => boolean;
+  /** Queue a stopped message again, as a message sent now. */
+  resendStoppedMessage: (sessionId: string, recordId: string) => boolean;
+  removeStoppedMessage: (sessionId: string, recordId: string) => void;
   /** Restore only after the host proves the optimistic dispatch was not accepted. */
   restoreUnacceptedQueuedMessage: (
     sessionId: string,
@@ -755,10 +777,44 @@ interface ChatStoreActions {
 export type ChatStore = ChatStoreState & ChatStoreActions;
 
 const cachedDrafts = loadCachedDrafts();
-const cachedMessageQueues =
+const cachedMessageQueues = splitStoppedMessages(
   typeof window !== "undefined" && window.__TAURI_INTERNALS__
     ? {}
-    : loadCachedMessageQueues();
+    : loadCachedMessageQueues(),
+);
+
+/** Write the chats' unsent messages, queued and stopped. */
+function persistUnsentMessages(
+  {
+    queuedMessageBySession: queues,
+    stoppedMessagesBySession: stopped,
+  }: Pick<
+    ChatStoreState,
+    "queuedMessageBySession" | "stoppedMessagesBySession"
+  >,
+  sessionIds: string[],
+): void {
+  persistMessageQueues(
+    Object.fromEntries(
+      sessionIds.map((id) => [
+        id,
+        withStoppedMessages(queues[id], stopped[id]),
+      ]),
+    ),
+    sessionIds,
+  );
+}
+
+/** The chat's entry with `items`, or without the chat when none are left. */
+function withSessionItems<T>(
+  bySession: Record<string, T[]>,
+  sessionId: string,
+  items: T[],
+): Record<string, T[]> {
+  if (items.length > 0) return { ...bySession, [sessionId]: items };
+  const { [sessionId]: _emptied, ...rest } = bySession;
+  return rest;
+}
 
 /**
  * The session's messages with every call its finished run left open closed,
@@ -792,7 +848,8 @@ const createChatStore: StateCreator<
   // State
   messagesBySession: {},
   sessionStateById: buildInitialSessionStateById(),
-  queuedMessageBySession: cachedMessageQueues,
+  queuedMessageBySession: cachedMessageQueues.queues,
+  stoppedMessagesBySession: cachedMessageQueues.stopped,
   hasHydratedMessageQueues: false,
   draftsBySession: cachedDrafts,
   nonEmptyDraftSessionIds: buildNonEmptyDraftSessionIds(cachedDrafts),
@@ -1720,7 +1777,7 @@ const createChatStore: StateCreator<
         [sessionId]: steeringReview ? [record, ...queue] : [...queue, record],
       },
     }));
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return record;
   },
 
@@ -1741,7 +1798,7 @@ const createChatStore: StateCreator<
         [sessionId]: next,
       },
     }));
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return true;
   },
 
@@ -1774,7 +1831,7 @@ const createChatStore: StateCreator<
         [sessionId]: next,
       },
     }));
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return true;
   },
 
@@ -1799,7 +1856,7 @@ const createChatStore: StateCreator<
         [sessionId]: next,
       },
     }));
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return true;
   },
 
@@ -1832,7 +1889,7 @@ const createChatStore: StateCreator<
         },
       };
     });
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return true;
   },
 
@@ -1918,7 +1975,7 @@ const createChatStore: StateCreator<
         [sessionId]: next,
       },
     }));
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return true;
   },
 
@@ -1940,12 +1997,17 @@ const createChatStore: StateCreator<
         [sessionId]: next,
       },
     }));
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     return true;
   },
 
-  replaceQueuedMessages: (queues) => {
-    set({ queuedMessageBySession: queues, hasHydratedMessageQueues: true });
+  replaceQueuedMessages: (stored) => {
+    const { queues, stopped } = splitStoppedMessages(stored);
+    set({
+      queuedMessageBySession: queues,
+      stoppedMessagesBySession: stopped,
+      hasHydratedMessageQueues: true,
+    });
   },
 
   markQueuedMessagesReady: (sessionId) => {
@@ -1977,7 +2039,7 @@ const createChatStore: StateCreator<
         },
       };
     });
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
   },
 
   setAccountQuotaWaitUntil: (sessionId, until) =>
@@ -2011,7 +2073,65 @@ const createChatStore: StateCreator<
       const { [sessionId]: _, ...rest } = state.queuedMessageBySession;
       return { queuedMessageBySession: rest };
     });
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
+  },
+
+  stopQueuedMessage: (sessionId, recordId) => {
+    const queue = get().queuedMessageBySession[sessionId] ?? [];
+    const record = queue.find((entry) => entry.recordId === recordId);
+    if (record?.kind !== "transport-ready" || record.editing) return false;
+    // One change: a queue owner that reacts to the new first message already
+    // finds the stopped one kept.
+    set((state) => ({
+      queuedMessageBySession: withSessionItems(
+        state.queuedMessageBySession,
+        sessionId,
+        queue.filter((entry) => entry !== record),
+      ),
+      stoppedMessagesBySession: {
+        ...state.stoppedMessagesBySession,
+        [sessionId]: [
+          ...(state.stoppedMessagesBySession[sessionId] ?? []),
+          { recordId, payload: record.payload },
+        ],
+      },
+    }));
+    persistUnsentMessages(get(), [sessionId]);
+    return true;
+  },
+
+  resendStoppedMessage: (sessionId, recordId) => {
+    const message = get().stoppedMessagesBySession[sessionId]?.find(
+      (entry) => entry.recordId === recordId,
+    );
+    if (!message) return false;
+    get().removeStoppedMessage(sessionId, recordId);
+    // Sent now: behind what is queued already, under an identity of its own
+    // (the stopped attempt may have left a decision record under the old one),
+    // at the chat's current run settings, and shown while it waits.
+    const {
+      executorRequestKey: _stoppedAttempt,
+      runSettings: _runSettings,
+      showInComposer: _showInComposer,
+      ...payload
+    } = message.payload;
+    return get().enqueueTransportReadyMessage(sessionId, payload);
+  },
+
+  removeStoppedMessage: (sessionId, recordId) => {
+    set((state) => {
+      const stopped = state.stoppedMessagesBySession[sessionId] ?? [];
+      const next = stopped.filter((entry) => entry.recordId !== recordId);
+      if (next.length === stopped.length) return state;
+      return {
+        stoppedMessagesBySession: withSessionItems(
+          state.stoppedMessagesBySession,
+          sessionId,
+          next,
+        ),
+      };
+    });
+    persistUnsentMessages(get(), [sessionId]);
   },
 
   moveQueuedMessage: (sourceSessionId, destinationSessionId, recordId) => {
@@ -2036,10 +2156,7 @@ const createChatStore: StateCreator<
       next[destinationSessionId] = [...destination, ...moved];
       return { queuedMessageBySession: next };
     });
-    persistMessageQueues(get().queuedMessageBySession, [
-      sourceSessionId,
-      destinationSessionId,
-    ]);
+    persistUnsentMessages(get(), [sourceSessionId, destinationSessionId]);
     return true;
   },
 
@@ -2183,6 +2300,8 @@ const createChatStore: StateCreator<
       const { [draftSessionId]: queuedMessage, ...remainingQueued } =
         state.queuedMessageBySession;
       const destinationQueue = remainingQueued[backendSessionId] ?? [];
+      const { [draftSessionId]: stopped, ...remainingStopped } =
+        state.stoppedMessagesBySession;
       const { [draftSessionId]: draft, ...remainingDrafts } =
         state.draftsBySession;
       const nonEmptyDraftSessionIds = new Set(state.nonEmptyDraftSessionIds);
@@ -2216,6 +2335,15 @@ const createChatStore: StateCreator<
               [backendSessionId]: [...destinationQueue, ...queuedMessage],
             }
           : remainingQueued,
+        stoppedMessagesBySession: stopped
+          ? {
+              ...remainingStopped,
+              [backendSessionId]: [
+                ...(remainingStopped[backendSessionId] ?? []),
+                ...stopped,
+              ],
+            }
+          : remainingStopped,
         draftsBySession:
           draft !== undefined
             ? { ...remainingDrafts, [backendSessionId]: draft }
@@ -2245,10 +2373,7 @@ const createChatStore: StateCreator<
         ),
       };
     });
-    persistMessageQueues(get().queuedMessageBySession, [
-      draftSessionId,
-      backendSessionId,
-    ]);
+    persistUnsentMessages(get(), [draftSessionId, backendSessionId]);
     persistDrafts(get().draftsBySession);
     persistUnreadStateIfChanged(
       previousSessionStateById,
@@ -2268,6 +2393,8 @@ const createChatStore: StateCreator<
         state.sessionStateById;
       const { [sessionId]: ___, ...remainingQueued } =
         state.queuedMessageBySession;
+      const { [sessionId]: _stopped, ...remainingStopped } =
+        state.stoppedMessagesBySession;
       const { [sessionId]: ____, ...remainingDrafts } = state.draftsBySession;
       // Home may release an already-empty pending session on every mount.
       // Keep sidebar subscribers stable unless a visible draft was removed.
@@ -2293,6 +2420,9 @@ const createChatStore: StateCreator<
         queuedMessageBySession: preserveUnsent
           ? state.queuedMessageBySession
           : remainingQueued,
+        stoppedMessagesBySession: preserveUnsent
+          ? state.stoppedMessagesBySession
+          : remainingStopped,
         draftsBySession: preserveUnsent
           ? state.draftsBySession
           : remainingDrafts,
@@ -2318,7 +2448,7 @@ const createChatStore: StateCreator<
             : state.isViewingActiveSession,
       };
     });
-    persistMessageQueues(get().queuedMessageBySession, [sessionId]);
+    persistUnsentMessages(get(), [sessionId]);
     persistDrafts(get().draftsBySession);
     persistUnreadStateIfChanged(
       previousSessionStateById,

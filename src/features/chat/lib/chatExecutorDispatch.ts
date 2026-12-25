@@ -22,7 +22,10 @@ import {
   isCachedModelInventoryAuthoritativeForRouting,
   useProviderModelCacheStore,
 } from "@/features/providers/stores/providerModelCacheStore";
-import { assertQueuedMessageAttemptOwned } from "./queuedMessageAttemptOwnership";
+import {
+  assertQueuedMessageAttemptOwned,
+  queuedMessageRequestKey,
+} from "./queuedMessageAttemptOwnership";
 import { getSessionDispatchTarget } from "./sessionTargetCoordinator";
 import {
   PreCommitSendRejectedError,
@@ -89,13 +92,6 @@ function initialTask(record: QueuedMessageRecord) {
   return task;
 }
 
-function initialRequestKey(sessionId: string, record: QueuedMessageRecord) {
-  return (
-    record.payload.executorRequestKey ??
-    `chat:${sessionId}:queue:${record.recordId}`
-  );
-}
-
 function canonicalInitialTask(
   task: ReturnType<typeof applicationExecutorTask>,
 ) {
@@ -154,11 +150,14 @@ export function needsInitialChatExecutor(
   return (
     isUnboundAutomaticTask(sessionId, record) &&
     useChatSessionStore.getState().getSession(sessionId)
-      ?.initialExecutorRequestKey !== initialRequestKey(sessionId, record)
+      ?.initialExecutorRequestKey !== queuedMessageRequestKey(sessionId, record)
   );
 }
 
-const initialPreparations = new Map<string, Promise<void>>();
+const initialPreparations = new Map<
+  string,
+  { recordId: string; done: Promise<void> }
+>();
 
 /** Both queue owners prepare before taking the immutable dispatch target lease. */
 export async function prepareQueuedInitialChatExecutor(
@@ -168,7 +167,11 @@ export async function prepareQueuedInitialChatExecutor(
   if (record.kind !== "transport-ready") return;
   const inFlight = initialPreparations.get(sessionId);
   if (inFlight) {
-    await inFlight;
+    await inFlight.done.catch((error) => {
+      // The message before this one was taken out of the queue while it was
+      // prepared. How that ended says nothing about this message.
+      if (inFlight.recordId === record.recordId) throw error;
+    });
     return prepareQueuedInitialChatExecutor(sessionId, record);
   }
   if (!needsInitialChatExecutor(sessionId, record)) return;
@@ -193,7 +196,7 @@ export async function prepareQueuedInitialChatExecutor(
       throw new PreCommitSendRejectedError(
         "Initial executor intent is missing",
       );
-    const requestKey = initialRequestKey(sessionId, record);
+    const requestKey = queuedMessageRequestKey(sessionId, record);
     const original = useChatSessionStore.getState().getSession(sessionId);
     const originalTarget = original?.executionTarget;
     const originalSettings = original?.desiredRunSettings;
@@ -313,11 +316,14 @@ export async function prepareQueuedInitialChatExecutor(
       initialExecutorRequestKey: requestKey,
     });
   })();
-  initialPreparations.set(sessionId, preparation);
+  initialPreparations.set(sessionId, {
+    recordId: record.recordId,
+    done: preparation,
+  });
   try {
     await preparation;
   } finally {
-    if (initialPreparations.get(sessionId) === preparation)
+    if (initialPreparations.get(sessionId)?.done === preparation)
       initialPreparations.delete(sessionId);
   }
 }
@@ -468,7 +474,7 @@ export async function prepareChatExecutorDispatch(input: {
     const keyInitial = Boolean(
       target === 0 &&
         head &&
-        initialRequestKey(input.sessionId, head) === input.requestKey &&
+        queuedMessageRequestKey(input.sessionId, head) === input.requestKey &&
         isUnboundAutomaticTask(input.sessionId, head) &&
         record.decision.request.prediction.hardCandidateKey === null,
     );
