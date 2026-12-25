@@ -35,6 +35,10 @@ describe("the package", () => {
     assert.equal(path, join(TEMPORARY, "companions-0.2.0.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
+    assert.equal(
+      verify(zip).contributes["sidebar.view"][0].id,
+      "companions-directory",
+    );
     assert.deepEqual(
       readZip(zip).map(([name]) => name),
       [
@@ -98,6 +102,12 @@ describe("the package", () => {
       "permissions",
       "contributes",
       "activation",
+    ]);
+    assert.deepEqual(Object.keys(old.contributes), [
+      "chat.toggle",
+      "chat.status",
+      "settings.schema",
+      "command",
     ]);
     const commands = old.contributes.command;
     assert.equal(commands.length, manifest.contributes.command.length - 1);

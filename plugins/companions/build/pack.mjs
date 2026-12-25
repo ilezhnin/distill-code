@@ -56,6 +56,7 @@ const SINCE_0_2 = {
   // A host of API 1.0 refuses a manifest with these members or permissions.
   members: ["name", "description"],
   permissions: ["chat.history:read", "chat.send", "notify"],
+  contributions: ["sidebar.view"],
   commands: ["history-import"],
   fields: ["deliver"],
 };
@@ -164,8 +165,12 @@ export function build(files) {
 }
 
 function asBefore(manifest, version) {
-  const { members, permissions, commands, fields } = SINCE_0_2;
-  const { contributes } = manifest;
+  const { members, permissions, contributions, commands, fields } = SINCE_0_2;
+  const contributes = Object.fromEntries(
+    Object.entries(manifest.contributes).filter(
+      ([type]) => !contributions.includes(type),
+    ),
+  );
   const older = {
     ...manifest,
     version,

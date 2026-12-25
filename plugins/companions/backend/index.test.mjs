@@ -558,6 +558,124 @@ describe("refusals", () => {
   });
 });
 
+describe("a command without an open chat", () => {
+  // The app leaves the chat out. An older one can send an empty one.
+  for (const [title, place] of [
+    ["left out", {}],
+    ["empty", { chat: "" }],
+  ]) {
+    const invoke = (host, command, args) =>
+      host.call("command.invoke", { command, args, ...place });
+    const refused = (host, command, args) =>
+      host.request("command.invoke", { command, args, ...place });
+
+    it(`works on all companions and on a named one: ${title}`, async () => {
+      const host = await start();
+      assert.deepEqual(await invoke(host, "companion-list"), {
+        items: [],
+        companions: [],
+      });
+      const { companion } = await invoke(host, "companion-create", {
+        name: "Mira",
+      });
+      const profile = await invoke(host, "companion-profile", {
+        companion: "Mira",
+        role: "A patient guide",
+      });
+      assert.equal(profile.companion, companion);
+      assert.equal(profile.role, "A patient guide");
+      const { memory } = await invoke(host, "memory-remember", {
+        companion,
+        text: "Likes tea.",
+      });
+      const { memories } = await invoke(host, "memory-inspect", { companion });
+      assert.deepEqual(
+        memories.map(({ id, text }) => [id, text]),
+        [[memory, "Likes tea."]],
+      );
+      await invoke(host, "account-allow", { companion, ...ACCOUNT });
+      const { items } = await invoke(host, "companion-list");
+      assert.equal(items.length, 1);
+      assert.equal(items[0].subtitle, "A patient guide");
+      assert.equal(items[0].memoryCount, 1);
+      assert.equal(items[0].allowedAccountsCount, 1);
+      assert.equal(items[0].chatId, null);
+      await host.settled();
+      assert.deepEqual(host.calls, []);
+    });
+
+    it(`is refused in words when it needs the chat: ${title}`, async () => {
+      const host = await start();
+      const { companion } = await invoke(host, "companion-create", {
+        name: "Mira",
+      });
+      for (const args of [{ companion }, { companion, bindChat: true }]) {
+        const { error } = await refused(host, "companion-bind", args);
+        assert.equal(error.data.code, "invalid_params");
+        assert.equal(error.data.argument, "bindChat");
+        assert.match(error.message, /No chat is open/);
+      }
+      const codeOf = async (...asked) =>
+        (await refused(host, ...asked)).error.data.code;
+      assert.equal(await codeOf("companion-profile"), "companion_required");
+      assert.equal(
+        await codeOf("companion-unbind", { release: "chat" }),
+        "chat_unbound",
+      );
+      const { error } = await host.request("command.invoke", {
+        command: "enabled",
+        on: true,
+        ...place,
+      });
+      assert.equal(error.data.code, "invalid_params");
+      assert.equal(error.data.field, "chat");
+      const { items } = await invoke(host, "companion-list");
+      assert.equal(items[0].chatId, null);
+    });
+  }
+
+  it("still refuses a chat that is no text", async () => {
+    const host = await start();
+    for (const chat of [null, 1, {}]) {
+      assert.equal(
+        await host.refusal("command.invoke", {
+          command: "companion-list",
+          chat,
+        }),
+        "invalid_params",
+      );
+    }
+  });
+
+  it("leads to a chat of the companion once one is started", async () => {
+    const host = await start();
+    const { companion } = await host.command("companion-create", {
+      name: "Mira",
+    });
+    await host.call("command.invoke", {
+      command: "enabled",
+      chat: CHAT,
+      on: true,
+    });
+    // The operator can press the button twice.
+    for (const _ of [1, 2]) {
+      assert.deepEqual(
+        await host.command(
+          "companion-bind",
+          { companion, bindChat: true },
+          CHAT,
+        ),
+        { companion, persona: null, inThisChat: true },
+      );
+    }
+    await host.settled();
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    const { items } = await host.command("companion-list");
+    assert.equal(items[0].chatId, CHAT);
+    assert.equal(items[0].messageCount, 2);
+  });
+});
+
 describe("the host's own protocol", () => {
   const statuses = (host) =>
     host.calls

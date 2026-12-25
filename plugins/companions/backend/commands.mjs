@@ -20,6 +20,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  quietUntil,
   reportBudget,
   reserve,
   setLimits,
@@ -486,6 +487,33 @@ function steer({ store, now }, council, { action, text, to, members }) {
   }
 }
 
+/** How a view of the app shows a companion in a list. */
+function toItem({ store, now }, { id, name, role, style }, place) {
+  const history = store.history(id);
+  const said = history.toJSON().ledger.exchanges.flatMap((one) => one.messages);
+  const { disclosures } = store.index.companions.find((one) => one.id === id);
+  const bound = store.index.chats.find(({ companion }) => companion === id);
+  // A removed message stays in the ledger without its text.
+  const messageCount = said.filter(({ text }) => text !== null).length;
+  const quietMode = quietUntil(store.autonomy(id).budget, now) !== null;
+  return {
+    id,
+    name,
+    subtitle: role || style,
+    role,
+    style,
+    messageCount,
+    // The app's sidebar reads `count` and `quiet`.
+    count: messageCount,
+    memoryCount: usedMemories(history).size,
+    quietMode,
+    quiet: quietMode,
+    primary: place === 0,
+    chatId: bound?.chat ?? null,
+    allowedAccountsCount: disclosures.length,
+  };
+}
+
 const COMMANDS = {
   "companion-create"({ store }, args) {
     const name = readName(readArgs(args, ["name"]).name);
@@ -497,18 +525,23 @@ const COMMANDS = {
     return { companion: id, name };
   },
 
-  "companion-list"({ store }, args) {
+  /** `items` is for a view of the app, and `companions` adds the details. */
+  "companion-list"(context, args) {
     readArgs(args, []);
+    const { store } = context;
     const { companions, profiles, chats } = store.index;
+    const items = profiles.map((one, place) => toItem(context, one, place));
     return {
-      companions: profiles.map(({ id, name }) => {
+      items,
+      companions: items.map((item) => {
+        const { id } = item;
         const { persona, disclosures } = companions.find(
           (companion) => companion.id === id,
         );
         const { ledger, memories } = store.history(id).toJSON();
         return {
+          ...item,
           companion: id,
-          name,
           persona: persona?.locator ?? null,
           accounts: disclosures,
           chats: chats
@@ -533,9 +566,7 @@ const COMMANDS = {
     if (typeof bindChat !== "boolean") throw invalid("bindChat");
     const id = pick(store, args, chat);
     let { companions, chats } = store.index;
-    if (locator === undefined && !(bindChat && chat !== undefined)) {
-      throw invalid("persona");
-    }
+    if (locator === undefined && !bindChat) throw invalid("persona");
     if (bindChat && chat === undefined) {
       throw new CommandError(
         "invalid_params",

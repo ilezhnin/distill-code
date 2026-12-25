@@ -198,6 +198,186 @@ describe("a form", () => {
   });
 });
 
+describe("the list of companions", () => {
+  const list = () => submit("companion-list");
+  const exchange = (ordinal, texts, revision = 1) => ({
+    lineage: CHAT,
+    turn: `turn-${ordinal}`,
+    ordinal,
+    startedAt: NOW + ordinal,
+    outcome: "completed",
+    messages: texts.map((text, place) => ({
+      id: `m${ordinal}-${place}`,
+      author: place === 0 ? "operator" : "companion",
+      revision,
+      text,
+    })),
+  });
+
+  it("has what a view shows, beside all that it had before", () => {
+    add("Mira", "provider-a");
+    submit("companion-create", { name: "Otto" });
+    submit("companion-profile", { companion: "Mira", style: "Short." });
+    submit("companion-bind", { companion: "Mira" });
+    submit("companion-bind", { companion: "Mira" }, "chat-2");
+    const { items, companions } = list();
+    const [mira, otto] = store.index.profiles;
+    assert.deepEqual(items, [
+      {
+        id: mira.id,
+        name: "Mira",
+        subtitle: "Short.",
+        role: "",
+        style: "Short.",
+        messageCount: 0,
+        count: 0,
+        memoryCount: 0,
+        quietMode: false,
+        quiet: false,
+        primary: true,
+        chatId: CHAT,
+        allowedAccountsCount: 1,
+      },
+      {
+        id: otto.id,
+        name: "Otto",
+        subtitle: "",
+        role: "",
+        style: "",
+        messageCount: 0,
+        count: 0,
+        memoryCount: 0,
+        quietMode: false,
+        quiet: false,
+        primary: false,
+        chatId: null,
+        allowedAccountsCount: 0,
+      },
+    ]);
+    assert.deepEqual(companions[0], {
+      ...items[0],
+      companion: mira.id,
+      persona: "Mira",
+      accounts: [{ provider: "provider-a", account: "main" }],
+      chats: [CHAT, "chat-2"],
+      turns: 0,
+      memories: 0,
+    });
+    submit("companion-profile", { companion: "Mira", role: "A guide" });
+    assert.equal(list().items[0].subtitle, "A guide");
+  });
+
+  it("counts the messages that are there and the memories in use", () => {
+    add("Mira", "provider-a");
+    const [{ id }] = store.index.profiles;
+    const record = (...turns) =>
+      store.saveHistory(id, store.history(id).record(turns));
+    record(exchange(1, ["Hello", "Hi", "Yes?"]), exchange(2, ["Bye", "Bye"]));
+    const remember = (text) =>
+      submit("memory-remember", { companion: "Mira", text }).memory;
+    const tea = remember("Likes tea.");
+    const cat = remember("Has a cat.");
+    remember("Lives by the sea.");
+    let [item] = list().items;
+    assert.equal(item.messageCount, 5);
+    assert.equal(item.memoryCount, 3);
+
+    record(exchange(2, ["Bye", null], 2));
+    submit("memory-forget", { companion: "Mira", memory: tea });
+    const text = "Has two cats.";
+    submit("memory-correct", { companion: "Mira", memory: cat, text });
+    [item] = list().items;
+    assert.equal(item.messageCount, 4);
+    assert.equal(item.memoryCount, 2);
+    const { turns, memories } = list().companions[0];
+    assert.deepEqual([turns, memories], [2, 4]);
+  });
+
+  it("tells who has quiet hours at this moment", () => {
+    add("Mira", "provider-a");
+    // It is noon.
+    for (const [quietTimes, isQuiet] of [
+      ["11:00-13:00", true],
+      ["22:00-07:00", false],
+      ["22:00-12:01", true],
+      ["11:00-12:00", false],
+      ["off", false],
+    ]) {
+      submit("budget-set", { companion: "Mira", quietTimes });
+      assert.equal(list().items[0].quietMode, isQuiet, quietTimes);
+    }
+  });
+
+  it("names the fields as the app's sidebar reads them", () => {
+    add("Mira", "provider-a");
+    submit("companion-profile", { companion: "Mira", role: "A guide" });
+    submit("companion-bind", { companion: "Mira" });
+    submit("budget-set", { companion: "Mira", quietTimes: "11:00-13:00" });
+    const [{ id }] = store.index.profiles;
+    const said = exchange(1, ["Hello", "Hi", "Yes?"]);
+    store.saveHistory(id, store.history(id).record([said]));
+    // `readSidebarItems` of the app takes these and passes over the others.
+    const read = ({ id, name, subtitle, primary, count, quiet, chatId }) => ({
+      id,
+      name,
+      subtitle,
+      primary,
+      count,
+      quiet,
+      chatId,
+    });
+    const { items, companions } = list();
+    const wanted = {
+      id,
+      name: "Mira",
+      subtitle: "A guide",
+      primary: true,
+      count: 3,
+      quiet: true,
+      chatId: CHAT,
+    };
+    assert.deepEqual(items.map(read), [wanted]);
+    assert.deepEqual(companions.map(read), [wanted]);
+    assert.equal(items[0].messageCount, 3);
+    assert.equal(items[0].quietMode, true);
+  });
+});
+
+describe("the view of the manifest", () => {
+  const [view, ...others] = manifest.contributes["sidebar.view"];
+
+  it("is one that an app without such views passes over", () => {
+    assert.deepEqual(others, []);
+    assert.equal(view.id, "companions-directory");
+    assert.equal(view.optional, true);
+    assert.equal(view.previewInSidebar, true);
+  });
+
+  it("names only commands that are there and can be filled in", () => {
+    const { listCommand, createCommand, startChatCommand, itemArg } = view;
+    const fieldsOf = (wanted) => {
+      const command = COMMANDS.find(({ id }) => id === wanted);
+      assert.ok(command, wanted);
+      return (command.fields ?? []).map(({ key }) => key);
+    };
+    assert.deepEqual(fieldsOf(listCommand), []);
+    assert.deepEqual(fieldsOf(createCommand), ["name"]);
+    const start = fieldsOf(startChatCommand);
+    assert.ok(start.includes(itemArg) && start.includes("bindChat"));
+    assert.deepEqual(
+      view.configureSections.map(({ title }) => title),
+      ["Profile", "Memories", "Traits and limits", "Accounts", "Councils"],
+    );
+    const configured = view.configureSections.flatMap((one) => one.commands);
+    assert.equal(new Set(configured).size, configured.length);
+    // A council has members of its own, so its commands take no one companion.
+    assert.deepEqual(
+      configured.filter((command) => !fieldsOf(command).includes(itemArg)),
+      ["council-status", "council-create", "council-steer"],
+    );
+  });
+});
+
 describe("the forms of the manifest", () => {
   it("fit what the host reads and shows", () => {
     assert.ok(manifest.name.length <= 64);

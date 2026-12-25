@@ -50,6 +50,62 @@
         ]
       }
     ],
+    "sidebar.view": [
+      {
+        "id": "companions-directory",
+        "optional": true,
+        "label": "Companions",
+        "description": "Long-lived AI companions with sourced memory, traits, quiet hours, and councils.",
+        "icon": "sparkles",
+        "previewInSidebar": true,
+        "emptyTitle": "No companions yet",
+        "emptyDescription": "Create a companion with its own personality, sourced memory, and quiet hours.",
+        "createLabel": "New companion",
+        "primarySectionTitle": "Primary companion",
+        "primarySectionDescription": "Your main companion for everyday chats and long-term memory.",
+        "secondarySectionTitle": "More companions",
+        "secondarySectionDescription": "Add companions with unique personalities or bring them together in a council.",
+        "listCommand": "companion-list",
+        "createCommand": "companion-create",
+        "startChatCommand": "companion-bind",
+        "itemArg": "companion",
+        "configureSections": [
+          {
+            "title": "Profile",
+            "commands": ["companion-profile"]
+          },
+          {
+            "title": "Memories",
+            "commands": [
+              "memory-inspect",
+              "memory-remember",
+              "memory-correct",
+              "memory-forget"
+            ]
+          },
+          {
+            "title": "Traits and limits",
+            "commands": [
+              "trait-show",
+              "trait-set",
+              "trait-reset",
+              "budget-show",
+              "budget-set",
+              "initiative-show",
+              "initiative-set"
+            ]
+          },
+          {
+            "title": "Accounts",
+            "commands": ["account-allow", "account-withdraw"]
+          },
+          {
+            "title": "Councils",
+            "commands": ["council-status", "council-create", "council-steer"]
+          }
+        ]
+      }
+    ],
     "command": [
       {
         "id": "companion-create",

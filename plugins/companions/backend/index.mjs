@@ -4,7 +4,8 @@
 //   host -> plugin   initialize { hostApi, dataDir, cacheDir, settings }, of
 //                    which the last two can be missing, activate {}, ping,
 //                    deactivate, command.invoke { command, chat, args } and,
-//                    for the switch of a chat, { command, chat, on }
+//                    for the switch of a chat, { command, chat, on }. A
+//                    command that no chat is open for has no chat, or ""
 //   host's notices   chat.event { chat, kind, ... }, chat.revoked { chat },
 //                    settings.changed { key, value }. None is answered.
 //   plugin -> host   chat.subscribe { chat }, chat.unsubscribe { chat },
@@ -631,17 +632,19 @@ const METHODS = {
   },
 
   "command.invoke"(params) {
-    const { command, args = {}, chat } = params;
+    const { command, args = {} } = params;
     active();
     readText(params, "command");
     if (!isObject(args))
       throw new RpcError("invalid_params", { field: "args" });
-    if (chat !== undefined) readText(params, "chat");
     if (command === SWITCH) {
       const result = switchChat(params);
-      setImmediate(() => store && follow(chat));
+      setImmediate(() => store && follow(params.chat));
       return result;
     }
+    // The app's own views run commands while no chat is open.
+    const hasChat = params.chat !== undefined && params.chat !== "";
+    const chat = hasChat ? readText(params, "chat") : undefined;
     const context = { store, settings, limits: contextBytes, now: Date.now() };
     const run = (given) => runCommand(context, command, given, chat);
     const outreach = { store, run, offers, call, codeOf: refusalOf };
