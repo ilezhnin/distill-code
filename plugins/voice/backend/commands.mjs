@@ -26,7 +26,10 @@ const MAX_ANSWER_BYTES = 240 * 1024;
 
 const invalid = (message) => new VoiceError("invalid_params", message);
 
-/** An unknown argument is refused: a misspelt one would be ignored in silence. */
+/**
+ * An unknown argument is refused: a misspelt one would be ignored in silence.
+ * An optional one that is empty is a form field nobody filled in.
+ */
 function readArgs(args, required, optional = []) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) {
     throw invalid("args must be an object");
@@ -40,7 +43,11 @@ function readArgs(args, required, optional = []) {
   for (const name of required) {
     if (!Object.hasOwn(args, name)) throw invalid(`${name} is missing`);
   }
-  return args;
+  return Object.fromEntries(
+    Object.entries(args).filter(
+      ([name, value]) => value !== "" || required.includes(name),
+    ),
+  );
 }
 
 /** The speaker of a chat, or else the default one, or null. */

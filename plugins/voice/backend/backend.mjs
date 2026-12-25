@@ -50,6 +50,15 @@ const PATH = /[\s:("']*(?:(?<![a-z])[a-z]:[\\/]|\\\\|(?<![\w.:/])\/\w).*$/is;
  */
 const withoutPath = (message) => message.replace(PATH, "") || "Speech failed";
 
+/**
+ * Whether the host speaks at least API 1.`minor`. It names the version both
+ * sides agreed on in `initialize`, and one that names none has only 1.0.
+ */
+function servesApi(version, minor) {
+  const [, major, served] = /^(\d+)\.(\d+)$/.exec(version ?? "1.0") ?? [];
+  return major === "1" && Number(served) >= minor;
+}
+
 const isId = (value) => typeof value === "string" && value !== "";
 
 function check(valid, message) {
@@ -122,7 +131,7 @@ export function runBackend({
   /** What exists between `activate` and `deactivate`. */
   let active = null;
   let ending = null;
-  /** What `initialize` named, for whatever `activate` leaves out. */
+  /** What `initialize` named: the API, and what `activate` may leave out. */
   let named = {};
 
   /** Whether the message of an error is made for the operator. */
@@ -465,7 +474,7 @@ export function runBackend({
     check(Object.keys(rest).length === 0, "args hold an unknown name");
     check(typeof send === "boolean", "send must be true or false");
     // Without it the host refuses the text, after the operator has spoken.
-    if (!manifest.permissions.includes("chat.input")) {
+    if (!servesApi(named.hostApi, 1)) {
       const text = "Dictation needs a newer version of Flock";
       throw new VoiceError("host_too_old", text);
     }
@@ -576,10 +585,10 @@ export function runBackend({
 
   // --- lifecycle --------------------------------------------------------------
 
-  function initialize({ dataDir, cacheDir, settings }) {
-    named = { dataDir, cacheDir, settings };
-    const { id, version, hostApi } = manifest;
-    return { id, version, hostApi };
+  function initialize({ hostApi, dataDir, cacheDir, settings }) {
+    named = { hostApi, dataDir, cacheDir, settings };
+    const { id, version, hostApi: range } = manifest;
+    return { id, version, hostApi: range };
   }
 
   /** A refusal of the library is one of Voice. */

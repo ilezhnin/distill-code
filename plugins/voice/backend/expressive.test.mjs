@@ -26,11 +26,6 @@ import { wav } from "./testing/wav.mjs";
 const manifest = JSON.parse(
   readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
 );
-/** What it will be with host API 1.1. */
-const withInput = {
-  ...manifest,
-  permissions: [...manifest.permissions, "chat.input"],
-};
 const root = mkdtempSync(join(tmpdir(), "voice-expressive-"));
 after(() => rmSync(root, { recursive: true }));
 const refusal = (code) => (error) => {
@@ -60,7 +55,7 @@ function createInput(test) {
 }
 
 /** A backend with the real cloning adapter, whose model is a stub. */
-async function start({ settings, hold = false, parts } = {}) {
+async function start({ settings, hold = false, parts, hostApi } = {}) {
   const input = new PassThrough();
   const output = new PassThrough();
   const host = new TestHost((line) => input.write(line));
@@ -127,7 +122,7 @@ async function start({ settings, hold = false, parts } = {}) {
     exit() {},
     ...parts,
   });
-  await host.request("initialize", { dataDir });
+  await host.request("initialize", { hostApi, dataDir });
   await host.request("activate", {
     settings: { engine: "voxcpm2", ...settings },
   });
@@ -432,6 +427,21 @@ describe("the commands of the library", () => {
     assert.ok(!existsSync(join(test.dataDir, "library")));
   });
 
+  it("take an optional field that was left empty for one left out", async () => {
+    const test = await start();
+    const { speaker } = await test.run("speaker-add", { name: "Мира" });
+    await test.run("speaker-bind", { speaker, to: "chat" });
+    const { speakers } = await test.run("speaker-list", { speaker: "" });
+    assert.equal(speakers.length, 1);
+    const unbound = await test.run("speaker-bind", { speaker: "", to: "chat" });
+    assert.deepEqual(unbound, { to: "chat:c1", speaker: null });
+    // A field that has to be filled in is still refused by its own rule.
+    await assert.rejects(
+      test.run("speaker-add", { name: "" }),
+      refusal("invalid_speaker"),
+    );
+  });
+
   it("do not exist in an older version", async () => {
     const test = await start({ parts: { expressive: undefined } }).catch(
       (error) => error,
@@ -468,11 +478,7 @@ describe("another engine in the settings", () => {
 describe("dictation", () => {
   const listening = { engine: "nano", dictation: true };
   const dictate = (options = {}) =>
-    start({
-      settings: listening,
-      ...options,
-      parts: { manifest: withInput, ...options.parts },
-    });
+    start({ settings: listening, hostApi: "1.2", ...options });
   /** The host keeps the draft like the real one is meant to. */
   function serveDraft(test) {
     let revision = 0;
@@ -489,14 +495,43 @@ describe("dictation", () => {
       .map(([method, { chat, text }]) => [method, chat, text]);
 
   it("says that this host cannot take it, before it listens", async () => {
-    // Host API 1.0 has no `chat.input`, and refuses a package that asks for it.
-    assert.ok(!manifest.permissions.includes("chat.input"));
-    const test = await start({ settings: listening });
-    await assert.rejects(
-      test.run("dictation-start", {}),
-      refusal("host_too_old"),
-    );
-    assert.equal(test.recording, undefined);
+    for (const hostApi of [undefined, "1.0", "2.0", "1"]) {
+      const test = await dictate({ hostApi });
+      await assert.rejects(
+        test.run("dictation-start", {}),
+        refusal("host_too_old"),
+        hostApi,
+      );
+      assert.equal(test.recording, undefined);
+    }
+  });
+
+  it("works with every host that has the two calls", async () => {
+    for (const hostApi of ["1.1", "1.2", "1.10"]) {
+      const test = await dictate({ hostApi });
+      await test.run("dictation-start", {});
+      assert.ok(test.recording, hostApi);
+    }
+  });
+
+  it("names chat, capture, revision and text in each call, and no more", async () => {
+    const test = await dictate();
+    serveDraft(test);
+    await test.run("dictation-start", { mode: "hands-free", send: true });
+    test.recording.events.write({ type: "partial", text: "Раз" });
+    await until(() => told(test).length === 1, "the draft");
+    test.recording.events.write({ type: "final", text: "Раз." });
+    await until(() => told(test).length === 2, "the message");
+    const calls = test.host.calls.filter(([method]) => /^chat\.s/.test(method));
+    const { capture } = calls[0][1];
+    assert.match(capture, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(calls, [
+      ["chat.setDraft", { chat: "c1", capture, revision: null, text: "Раз" }],
+      [
+        "chat.submitAsOperator",
+        { chat: "c1", capture, revision: 1, text: "Раз." },
+      ],
+    ]);
   });
 
   it("is off until the operator switches it on", async () => {
@@ -587,6 +622,9 @@ describe("dictation", () => {
       sent: 0,
       text: "Раз. Два.",
     });
+    // It is given back once, and nothing was tried again meanwhile.
+    await assert.rejects(test.run("dictation-stop"), refusal("not_listening"));
+    assert.equal(told(test).length, 1);
     assert.doesNotMatch(test.logs.join(), /Раз/);
   });
 

@@ -20,6 +20,8 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { startBackend } from "../backend/testing/host.mjs";
+import { MODES } from "../src/capture/capture.mjs";
+import { EMOTIONS } from "../src/emotion/emotion.mjs";
 import { ManifestError, readManifest } from "./manifest.mjs";
 import { FILES, PackError, pack, RELEASES, verifyPackage } from "./pack.mjs";
 import { readZip, writeZip } from "./zip.mjs";
@@ -181,7 +183,10 @@ describe("the package of 0.2.0", () => {
     const dataDir = join(temp, "schema-2");
     mkdirSync(dataDir);
     const { host, exited } = startBackend(join(root, "backend", "index.mjs"));
-    const { version } = await host.request("initialize", { dataDir });
+    const { version } = await host.request("initialize", {
+      hostApi: "1.0",
+      dataDir,
+    });
     assert.equal(version, "0.2.0");
     const settings = { engine: "voxcpm2" };
     const { engine } = await host.request("activate", { settings });
@@ -375,18 +380,87 @@ describe("the manifest", () => {
     );
   });
 
-  it("of 0.2.0 asks for no more rights", () => {
+  it("of an older version has no part of 0.2.0", () => {
+    for (const version of ["0.1.0", "0.1.1"]) {
+      const { files } = pack({ outDir: join(temp, "older"), version });
+      const older = readManifest(files.get("plugin.json"));
+      // A host of API 1.0 would refuse each of these.
+      assert.ok(!older.permissions.includes("chat.input"), version);
+      assert.ok(!Object.hasOwn(older, "name"), version);
+      assert.ok(!Object.hasOwn(older, "description"), version);
+      assert.ok(!Object.hasOwn(older.contributes, "command"), version);
+    }
+  });
+
+  it("of 0.2.0 asks for one more right, to write into the chat", () => {
     const { contributes, version, dataSchema, permissions } = read(manifest);
     assert.deepEqual([version, dataSchema], ["0.2.0", 2]);
     const { files } = pack({ outDir: join(temp, "first") });
     const first = readManifest(files.get("plugin.json"));
-    assert.deepEqual(permissions, first.permissions);
+    assert.deepEqual(
+      permissions.filter((name) => !first.permissions.includes(name)),
+      ["chat.input"],
+    );
+    assert.ok(first.permissions.every((name) => permissions.includes(name)));
+    assert.equal(manifest.hostApi, "^1.0");
+    assert.equal(manifest.name, "Voice");
     // An app without commands still takes the plugin.
     assert.ok(contributes.command.every(({ optional }) => optional));
   });
 
+  it("of 0.2.0 describes a form for every command", () => {
+    const forms = manifest.contributes.command.map(
+      ({ id, group, advanced, fields }) => [
+        id,
+        group,
+        advanced,
+        fields.map(({ key, required }) => (required ? `${key}!` : key)),
+      ],
+    );
+    assert.deepEqual(forms, [
+      ["speaker-add", "Speakers", false, ["name!"]],
+      ["speaker-list", "Speakers", false, ["speaker"]],
+      ["speaker-bind", "Speakers", false, ["speaker", "to"]],
+      [
+        "clip-import",
+        "Recordings",
+        false,
+        ["speaker!", "emotion!", "transcript!", "path!"],
+      ],
+      ["clip-purge", "Recordings", true, ["clip!"]],
+      ["emotion-resolve", "Recordings", true, ["emotion!", "speaker"]],
+      ["dictation-start", "Dictation", false, ["mode", "send"]],
+      ["dictation-stop", "Dictation", false, []],
+    ]);
+  });
+
+  it("of 0.2.0 offers the emotions and modes the backend knows", () => {
+    const options = (command, key) =>
+      manifest.contributes.command
+        .find(({ id }) => id === command)
+        .fields.find((field) => field.key === key)
+        .options.map(({ value }) => value);
+    for (const command of ["clip-import", "emotion-resolve"])
+      assert.deepEqual(options(command, "emotion"), [...EMOTIONS]);
+    assert.deepEqual(options("dictation-start", "mode"), [...MODES]);
+  });
+
   for (const [name, change] of Object.entries({
-    "an unknown member": { name: "Voice" },
+    "an unknown member": { title: "Voice" },
+    "a name of two lines": { name: "Voice\nof Flock" },
+    "an empty description": { description: " " },
+    "a command without a label": { contributes: { command: [{ id: "a" }] } },
+    "a field of an unknown type": {
+      contributes: {
+        command: [
+          {
+            id: "a",
+            label: "A",
+            fields: [{ key: "b", label: "B", type: "json" }],
+          },
+        ],
+      },
+    },
     "an id with capitals": { id: "Voice" },
     "a Windows device as id": { id: "con" },
     "an id that is too long": { id: "a".repeat(33) },

@@ -1,14 +1,20 @@
 {
   "id": "voice",
   "version": "0.2.0",
+  "name": "Voice",
+  "description": "Reads replies aloud and turns what you say into messages.",
   "hostApi": "^1.0",
   "minApp": "0.6.2",
   "dataSchema": 2,
-  "backend": { "kind": "node", "entry": "backend/index.mjs" },
+  "backend": {
+    "kind": "node",
+    "entry": "backend/index.mjs"
+  },
   "permissions": [
     "ui",
     "chat.events:text",
     "chat.message:read",
+    "chat.input",
     "device.audio",
     "process.spawn"
   ],
@@ -51,26 +57,243 @@
       }
     ],
     "command": [
-      { "id": "speaker-add", "label": "Add speaker", "optional": true },
-      { "id": "speaker-list", "label": "Show speakers", "optional": true },
+      {
+        "id": "speaker-add",
+        "label": "Add speaker",
+        "description": "Create a speaker whose recordings a cloned voice can follow.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "name",
+            "label": "Name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "speaker-list",
+        "label": "Show speakers",
+        "description": "List the speakers, their recordings and where they speak.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for all. One speaker is shown with full transcripts.",
+            "type": "string"
+          }
+        ]
+      },
       {
         "id": "speaker-bind",
-        "label": "Choose who speaks in this chat",
-        "optional": true
+        "label": "Choose who speaks",
+        "description": "Pick the speaker for this chat or for all other chats.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs. Leave empty to remove the choice.",
+            "type": "string"
+          },
+          {
+            "key": "to",
+            "label": "Speaks in",
+            "type": "select",
+            "default": "chat",
+            "options": [
+              {
+                "value": "chat",
+                "label": "This chat"
+              },
+              {
+                "value": "default",
+                "label": "Chats without their own speaker"
+              }
+            ]
+          }
+        ]
       },
-      { "id": "clip-import", "label": "Add recording", "optional": true },
+      {
+        "id": "clip-import",
+        "label": "Add recording",
+        "description": "Give a speaker a WAV recording for one emotion.",
+        "group": "Recordings",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "transcript",
+            "label": "What is said",
+            "description": "The exact words of the recording.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "path",
+            "label": "WAV file",
+            "description": "The full path of a file on this computer.",
+            "type": "string",
+            "placeholder": "D:\\Recordings\\hello.wav",
+            "required": true
+          }
+        ]
+      },
       {
         "id": "clip-purge",
         "label": "Delete recording for good",
-        "optional": true
+        "description": "Remove a recording and its transcript. This cannot be undone.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "clip",
+            "label": "Recording ID",
+            "description": "The sha256 of the recording in Show speakers.",
+            "type": "string",
+            "required": true
+          }
+        ]
       },
       {
         "id": "emotion-resolve",
         "label": "Check the recording for an emotion",
-        "optional": true
+        "description": "Show which recording would be used, without speaking.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for the speaker of this chat.",
+            "type": "string"
+          }
+        ]
       },
-      { "id": "dictation-start", "label": "Start dictation", "optional": true },
-      { "id": "dictation-stop", "label": "Finish dictation", "optional": true }
+      {
+        "id": "dictation-start",
+        "label": "Start dictation",
+        "description": "Listen to the microphone and write down what you say.",
+        "group": "Dictation",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "mode",
+            "label": "Listening",
+            "type": "select",
+            "default": "push-to-talk",
+            "options": [
+              {
+                "value": "push-to-talk",
+                "label": "Until I finish dictation"
+              },
+              {
+                "value": "hands-free",
+                "label": "Hands-free, sentence by sentence"
+              }
+            ]
+          },
+          {
+            "key": "send",
+            "label": "Send right away",
+            "description": "Send each utterance instead of writing it into the draft.",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "dictation-stop",
+        "label": "Finish dictation",
+        "description": "Stop listening. Text that did not reach the chat is shown.",
+        "group": "Dictation",
+        "advanced": false,
+        "optional": true,
+        "fields": []
+      }
     ],
     "settings.schema": [
       {
@@ -83,10 +306,22 @@
             "type": "select",
             "default": "olga",
             "options": [
-              { "value": "olga", "label": "Olga" },
-              { "value": "tatiana", "label": "Tatiana" },
-              { "value": "sergei", "label": "Sergei" },
-              { "value": "alexei", "label": "Alexei" }
+              {
+                "value": "olga",
+                "label": "Olga"
+              },
+              {
+                "value": "tatiana",
+                "label": "Tatiana"
+              },
+              {
+                "value": "sergei",
+                "label": "Sergei"
+              },
+              {
+                "value": "alexei",
+                "label": "Alexei"
+              }
             ]
           },
           {
@@ -105,8 +340,14 @@
             "type": "select",
             "default": "live",
             "options": [
-              { "value": "live", "label": "Everything, live" },
-              { "value": "answer", "label": "The final answer only" }
+              {
+                "value": "live",
+                "label": "Everything, live"
+              },
+              {
+                "value": "answer",
+                "label": "The final answer only"
+              }
             ]
           },
           {
@@ -116,9 +357,18 @@
             "type": "select",
             "default": "nano",
             "options": [
-              { "value": "nano", "label": "Built-in voices" },
-              { "value": "voxcpm2", "label": "Cloned voice, VoxCPM2" },
-              { "value": "chatterbox", "label": "Cloned voice, Chatterbox" }
+              {
+                "value": "nano",
+                "label": "Built-in voices"
+              },
+              {
+                "value": "voxcpm2",
+                "label": "Cloned voice, VoxCPM2"
+              },
+              {
+                "value": "chatterbox",
+                "label": "Cloned voice, Chatterbox"
+              }
             ]
           },
           {
@@ -127,8 +377,14 @@
             "type": "select",
             "default": "cuda",
             "options": [
-              { "value": "cuda", "label": "NVIDIA graphics card" },
-              { "value": "cpu", "label": "Processor, slow" }
+              {
+                "value": "cuda",
+                "label": "NVIDIA graphics card"
+              },
+              {
+                "value": "cpu",
+                "label": "Processor, slow"
+              }
             ]
           },
           {
@@ -144,8 +400,14 @@
             "type": "select",
             "default": "gigaam",
             "options": [
-              { "value": "gigaam", "label": "GigaAM-v4" },
-              { "value": "whisper", "label": "Whisper" }
+              {
+                "value": "gigaam",
+                "label": "GigaAM-v4"
+              },
+              {
+                "value": "whisper",
+                "label": "Whisper"
+              }
             ]
           }
         ]

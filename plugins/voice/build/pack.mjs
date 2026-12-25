@@ -72,6 +72,9 @@ const EXPRESSIVE_FILES = [
 
 /** What plugin.json says since 0.2.0, and an older release does not have. */
 const EXPRESSIVE_PARTS = {
+  // A host of API 1.0 refuses a manifest with these members.
+  members: ["name", "description"],
+  permissions: ["chat.input"],
   contributions: ["command"],
   ids: ["dictation"],
   settings: ["engine", "device", "dictation", "recognizer"],
@@ -243,9 +246,19 @@ function describeRelease(data, version) {
           : entry,
       );
   }
-  return Buffer.from(
-    `${JSON.stringify({ ...manifest, version, dataSchema, contributes }, null, 2)}\n`,
+  const permissions = manifest.permissions.filter(
+    (name) => !without.permissions.includes(name),
   );
+  const older = Object.fromEntries(
+    Object.entries({
+      ...manifest,
+      version,
+      dataSchema,
+      permissions,
+      contributes,
+    }).filter(([name]) => !without.members.includes(name)),
+  );
+  return Buffer.from(`${JSON.stringify(older, null, 2)}\n`);
 }
 
 /**

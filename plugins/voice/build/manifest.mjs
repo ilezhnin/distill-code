@@ -7,11 +7,12 @@ const SLUG = /^[a-z0-9-]{1,32}$/;
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*))*)?(\+[\da-zA-Z-]+(\.[\da-zA-Z-]+)*)?$/;
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
-/** The permissions of host API 1.0. */
+/** The permissions of host API 1.0, and those of 1.1 that Voice asks for. */
 const PERMISSIONS = new Set([
   "ui",
   "chat.events:text",
   "chat.message:read",
+  "chat.input",
   "device.audio",
   "network",
   "process.spawn",
@@ -22,6 +23,13 @@ const ENTRY = { exe: /\.exe$/, node: /\.(js|cjs|mjs)$/ };
 const isText = (value) => typeof value === "string";
 const isSize = (value) =>
   Number.isSafeInteger(value) && value >= 0 && value < 2 ** 32;
+/** What is shown on one line. */
+const isLine = (value, max) =>
+  isText(value) &&
+  value !== "" &&
+  value === value.trim() &&
+  value.length <= max &&
+  !/\p{Cc}/u.test(value);
 const isTexts = (value) => Array.isArray(value) && value.every(isText);
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -30,6 +38,8 @@ const isObject = (value) =>
 const MEMBERS = {
   id: [true, (id) => isText(id) && SLUG.test(id) && !WINDOWS_DEVICE.test(id)],
   version: [true, (version) => isText(version) && SEMVER.test(version)],
+  name: [false, (name) => isLine(name, 64)],
+  description: [false, (description) => isLine(description, 200)],
   hostApi: [true, (range) => /^\^1\.0$/.test(range)],
   minApp: [true, (version) => isText(version) && SEMVER.test(version)],
   dataSchema: [true, isSize],
@@ -67,6 +77,35 @@ function checkBackend({ kind, entry, ...rest }) {
   check(ENTRY[kind].test(entry), `backend.entry is not a file for ${kind}`);
 }
 
+const FIELD_TYPES = ["boolean", "number", "string", "select"];
+
+/** What the form of a command is built from. */
+function checkCommand({ id, label, group, advanced = false, fields = [] }) {
+  check(isLine(label, 80), `command ${id} has no label`);
+  check(
+    group === undefined || isLine(group, 40),
+    `group of ${id} must be a line`,
+  );
+  check(typeof advanced === "boolean", `advanced of ${id} must be a boolean`);
+  check(
+    Array.isArray(fields) && fields.every(isObject),
+    `fields of ${id} must be a list of objects`,
+  );
+  const keys = new Set();
+  for (const { key, label, type, required = false, options } of fields) {
+    const name = `field ${key} of ${id}`;
+    check(isText(key) && key !== "" && !keys.has(key), `${name} has a bad key`);
+    keys.add(key);
+    check(isLine(label, 80), `${name} has no label`);
+    check(FIELD_TYPES.includes(type), `${name} has an unknown type`);
+    check(typeof required === "boolean", `${name} has a bad required`);
+    check(
+      type !== "select" || (Array.isArray(options) && options.length > 0),
+      `${name} has no options`,
+    );
+  }
+}
+
 /** Reads the bytes of a manifest, or throws a `ManifestError` with the reason. */
 export function readManifest(bytes) {
   check(bytes.length <= MAX_BYTES, `more than ${MAX_BYTES} bytes`);
@@ -88,7 +127,10 @@ export function readManifest(bytes) {
   }
   checkBackend(manifest.backend);
   for (const name of manifest.permissions ?? []) {
-    check(PERMISSIONS.has(name), `host API 1.0 has no permission ${name}`);
+    check(
+      PERMISSIONS.has(name),
+      `Voice may not ask for the permission ${name}`,
+    );
   }
   const ids = new Set();
   for (const [kind, entries] of Object.entries(manifest.contributes ?? {})) {
@@ -103,6 +145,7 @@ export function readManifest(bytes) {
         `optional of ${id} must be a boolean`,
       );
       ids.add(id);
+      if (kind === "command") checkCommand(entry);
     }
   }
   return manifest;

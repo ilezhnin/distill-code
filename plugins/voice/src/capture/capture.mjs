@@ -16,8 +16,7 @@
 // gets the capture and the draft revision that Voice knows with every call, and
 // refuses when the operator has changed the draft meanwhile. Voice then stops
 // and never tries again: the text stays with it until `stop` asks for it.
-//
-// Provisional: host API 1.1, which brings the two calls, is not fixed yet.
+// The two calls exist since host API 1.1.
 
 import { randomUUID } from "node:crypto";
 
