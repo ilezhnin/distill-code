@@ -111,17 +111,28 @@ struct State {
     segments: u64,
 }
 
+/// Told of a chat whose turn the operator stopped (`true`) and of a chat in
+/// which a turn starts (`false`), whoever hears that chat.
+pub type Watcher = Box<dyn Fn(&str, bool) + Send + Sync>;
+
 #[derive(Default)]
 pub struct ChatFeed {
     /// How many subscriptions there are.
     subscriptions: AtomicUsize,
     state: Mutex<State>,
+    watcher: OnceLock<Watcher>,
 }
 
 impl ChatFeed {
     fn state(&self) -> MutexGuard<'_, State> {
         // Every statement that holds the lock leaves the maps whole.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `watcher` learns of every Stop and of every turn that starts. The
+    /// first one stays.
+    pub fn watch(&self, watcher: Watcher) {
+        let _ = self.watcher.set(watcher);
     }
 
     /// `plugin` hears `chat` from now on, through the queue of its backend.
@@ -311,6 +322,9 @@ impl ChatFeed {
 
     /// The turn `turn` of `chat` began.
     pub fn turn_started(&self, chat: &str, turn: &str) {
+        if let Some(watcher) = self.watcher.get() {
+            watcher(chat, false);
+        }
         if self.unheard() {
             return;
         }
@@ -324,6 +338,9 @@ impl ChatFeed {
     /// The Stop itself and the agent's cancelled answer both say so: it is
     /// told once, and not for a turn that is over.
     pub fn turn_stopping(&self, chat: &str, turn: &str) {
+        if let Some(watcher) = self.watcher.get() {
+            watcher(chat, true);
+        }
         if self.unheard() {
             return;
         }
@@ -559,6 +576,63 @@ pub fn read_turn(
             })
             .collect::<Vec<_>>(),
     }))
+}
+
+/// The most turns one `chat.turns` answers.
+pub const MAX_TURNS: usize = 50;
+/// The most UTF-8 bytes of message text one `chat.turns` answers.
+const MAX_TURNS_BYTES: usize = 256 * 1024;
+
+/// The stored turns of `chat`, oldest first: at most `limit` of them, the
+/// newest ones, or the newest before the turn `before`. Each is what
+/// [`read_turn`] answers. `more` says that older turns were left out, by the
+/// count or because the text of those answered would pass the size limit.
+/// `None` when the chat has no turn `before`.
+pub fn read_turns(
+    feed: &ChatFeed,
+    chat: &str,
+    events: &[Value],
+    limit: usize,
+    before: Option<&str>,
+) -> Option<Value> {
+    let mut ids: Vec<&str> = Vec::new();
+    for event in events {
+        if let Some(turn) = event["update"]["_meta"]["distill"]["runId"].as_str() {
+            if !ids.contains(&turn) {
+                ids.push(turn);
+            }
+        }
+    }
+    if let Some(before) = before {
+        let end = ids.iter().position(|known| *known == before)?;
+        ids.truncate(end);
+    }
+    let mut turns = Vec::new();
+    let mut bytes = 0;
+    let mut more = false;
+    for id in ids.iter().rev() {
+        // A turn without a message, such as one of tool calls only, is none.
+        let Some(turn) = read_turn(feed, chat, events, Some(id)) else {
+            continue;
+        };
+        let size: usize = turn["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|message| message["text"].as_str().map_or(0, str::len))
+            .sum();
+        // The newest turn is answered whatever its size.
+        if turns.len() >= limit.clamp(1, MAX_TURNS)
+            || (!turns.is_empty() && bytes + size > MAX_TURNS_BYTES)
+        {
+            more = true;
+            break;
+        }
+        bytes += size;
+        turns.push(turn);
+    }
+    turns.reverse();
+    Some(json!({ "turns": turns, "more": more }))
 }
 
 /// The message `message` out of a chat's stored `events`, with its turn.

@@ -83,11 +83,20 @@ export type PluginSettingField =
       options: { value: string; label: string }[];
     });
 
+/** One field of a command's form. A required one must be filled in. */
+export type PluginCommandField = PluginSettingField & { required?: boolean };
+
 /** A command the plugin runs on request, as its manifest declares it. */
 export interface PluginCommandDescriptor {
   id: string;
   label: string;
   description?: string;
+  /** What the operator fills in before the command runs. Absent means nothing. */
+  fields?: PluginCommandField[];
+  /** The heading the command is listed under. */
+  group?: string;
+  /** Rarely needed: listed under "More actions". */
+  advanced?: boolean;
 }
 
 export interface PluginContributions {
@@ -103,6 +112,8 @@ export interface PluginInfo {
   id: string;
   /** The name the manifest gives for people. The id is shown when absent. */
   name?: string;
+  /** What the plugin is for, in its manifest's words. */
+  description?: string;
   version: string;
   status: PluginStatus;
   /** Why the plugin is in a failed status, in the host's words. */
@@ -147,7 +158,36 @@ export interface PluginActionInvocation {
   args?: Record<string, unknown>;
 }
 
+/** Text a plugin wrote for one chat's message box. */
+export interface PluginDraftText {
+  sessionId: string;
+  /** The capture the text was said in. Text of one capture replaces itself. */
+  capture: string;
+  text: string;
+  revision: number;
+}
+
+/** A notice a plugin shows. Its text is one plain line the host bounded. */
+export interface PluginNotification {
+  pluginId: string;
+  name?: string | null;
+  title?: string | null;
+  text: string;
+  tone: "neutral" | "error";
+  sessionId?: string | null;
+}
+
+/** A turn a plugin starts in a chat on its own account. */
+export interface PluginChatSend {
+  sessionId: string;
+  text: string;
+}
+
 export const PLUGIN_STATE_EVENT = "plugin-state-changed";
+export const PLUGIN_DRAFT_SET_EVENT = "plugin-draft-set";
+export const PLUGIN_OPERATOR_SUBMIT_EVENT = "plugin-operator-submit";
+export const PLUGIN_NOTIFICATION_EVENT = "plugin-notification";
+export const PLUGIN_CHAT_SEND_EVENT = "plugin-chat-send";
 
 export function listPlugins() {
   return invoke<PluginHostSnapshot>("plugin_list");
@@ -208,6 +248,43 @@ export function onPluginStateChanged(
   callback: (snapshot: PluginHostSnapshot) => void,
 ) {
   return listen<PluginHostSnapshot>(PLUGIN_STATE_EVENT, (event) =>
+    callback(event.payload),
+  );
+}
+
+/**
+ * Tells the host that the operator changed the text of a chat's message box,
+ * or that the box came on screen (`open`) or left it. Text a plugin took
+ * down before is refused from then on.
+ */
+export function syncPluginDraft(sessionId: string, open: boolean) {
+  return invoke<number | null>("plugin_sync_draft", { sessionId, open });
+}
+
+export function onPluginDraftSet(callback: (written: PluginDraftText) => void) {
+  return listen<PluginDraftText>(PLUGIN_DRAFT_SET_EVENT, (event) =>
+    callback(event.payload),
+  );
+}
+
+export function onPluginOperatorSubmit(
+  callback: (written: PluginDraftText) => void,
+) {
+  return listen<PluginDraftText>(PLUGIN_OPERATOR_SUBMIT_EVENT, (event) =>
+    callback(event.payload),
+  );
+}
+
+export function onPluginNotification(
+  callback: (notification: PluginNotification) => void,
+) {
+  return listen<PluginNotification>(PLUGIN_NOTIFICATION_EVENT, (event) =>
+    callback(event.payload),
+  );
+}
+
+export function onPluginChatSend(callback: (sent: PluginChatSend) => void) {
+  return listen<PluginChatSend>(PLUGIN_CHAT_SEND_EVENT, (event) =>
     callback(event.payload),
   );
 }

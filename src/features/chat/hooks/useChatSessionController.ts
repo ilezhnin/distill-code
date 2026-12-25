@@ -56,6 +56,10 @@ import {
   historyKeeperOf,
   usePluginStore,
 } from "@/features/plugins/stores/pluginStore";
+import {
+  onPluginOperatorSubmit,
+  type PluginDraftText,
+} from "@/features/plugins/api/plugins";
 import { useMemoryStore } from "@/features/memory/stores/memoryStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { formatSessionSpawnPolicyPrompt } from "@/features/conductor/spawnAcl";
@@ -202,6 +206,17 @@ function nextPromptState(
 
 function isAgentBuilderMentionOnlyDraft(text: string): boolean {
   return AGENT_BUILDER_MENTION_INVOCATION.test(text.trim());
+}
+
+/** The dictated messages already sent, so two views of a chat send one. */
+const claimedPluginSubmissions = new Set<string>();
+
+function claimPluginSubmission(dictated: PluginDraftText): boolean {
+  const key = `${dictated.sessionId}:${dictated.capture}:${dictated.revision}`;
+  if (claimedPluginSubmissions.has(key)) return false;
+  if (claimedPluginSubmissions.size >= 256) claimedPluginSubmissions.clear();
+  claimedPluginSubmissions.add(key);
+  return true;
 }
 
 function movePendingHomeQueuedMessages(sessionId: string): string[] {
@@ -3166,6 +3181,27 @@ export function useChatSessionController({
       workspaceContextReady,
     ],
   );
+
+  // Plugins: what a plugin took down as the operator's dictation is sent as
+  // their own message, through the send the composer uses.
+  const pluginSubmitRef = useRef({ handleSend, selectedPersonaId });
+  pluginSubmitRef.current = { handleSend, selectedPersonaId };
+  useEffect(() => {
+    if (!sessionId) return;
+    const listening = onPluginOperatorSubmit((dictated) => {
+      if (dictated.sessionId !== sessionId) return;
+      if (!claimPluginSubmission(dictated)) return;
+      const { handleSend: send, selectedPersonaId: personaId } =
+        pluginSubmitRef.current;
+      send(dictated.text, personaId);
+    }).catch((error) => {
+      console.error("Failed to listen for dictated messages:", error);
+      return null;
+    });
+    return () => {
+      void listening.then((stop) => stop?.());
+    };
+  }, [sessionId]);
 
   const steerQueuedInFlightRef = useRef(false);
   const [isSteeringQueued, setIsSteeringQueued] = useState(false);

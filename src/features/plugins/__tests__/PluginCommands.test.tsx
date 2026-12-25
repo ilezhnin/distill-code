@@ -5,8 +5,8 @@ import * as api from "../api/plugins";
 import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
 import {
   PluginCommands,
+  commandArgs,
   formatCommandResult,
-  parseCommandArgs,
 } from "../ui/PluginCommands";
 import { loadPluginStrings, samplePlugin } from "./pluginFixtures";
 
@@ -14,6 +14,22 @@ vi.mock("../api/plugins", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   invokePluginAction: vi.fn(),
 }));
+
+const WORDS = { yes: "Yes", no: "No", nothing: "Nothing" };
+
+const NAME_FIELD: api.PluginCommandField = {
+  key: "name",
+  label: "Name",
+  type: "string",
+  required: true,
+};
+const COUNT_FIELD: api.PluginCommandField = {
+  key: "count",
+  label: "Count",
+  type: "number",
+  min: 1,
+  max: 5,
+};
 
 const plugin = (id = "sample-plugin") =>
   samplePlugin({
@@ -24,14 +40,23 @@ const plugin = (id = "sample-plugin") =>
       statusPills: [],
       settings: [],
       commands: [
-        { id: "count", label: "Count things", description: "Counts them." },
-        { id: "reset", label: "Reset" },
+        { id: "list", label: "List things", description: "Lists them." },
+        {
+          id: "create",
+          label: "Create thing",
+          group: "Things",
+          fields: [NAME_FIELD, COUNT_FIELD],
+        },
+        { id: "reset", label: "Reset", group: "Things", advanced: true },
       ],
     },
   });
 
 function row(label: string) {
-  const item = screen.getByText(label).closest("li");
+  const item = screen
+    .getAllByText(label)
+    .map((found) => found.closest("li"))
+    .find(Boolean);
   if (!item) throw new Error(`no command row for ${label}`);
   return within(item);
 }
@@ -50,87 +75,143 @@ describe("PluginCommands", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("runs a declared command with its arguments and shows the answer", async () => {
-    vi.mocked(api.invokePluginAction).mockResolvedValue({ count: 3 });
+  it("runs a command without fields from its button alone", async () => {
+    vi.mocked(api.invokePluginAction).mockResolvedValue({
+      things: [{ name: "Mira" }, { name: "Sol" }],
+      bound: true,
+    });
     renderWithProviders(
       <PluginCommands plugin={plugin("other-plugin")} sessionId="chat-1" />,
     );
     expect(
-      screen.getByText(/A command runs in the chat that is open\./),
+      screen.getByText(/An action runs in the chat that is open\./),
     ).toBeInTheDocument();
-    expect(screen.getByText("Counts them.")).toBeInTheDocument();
+    expect(screen.getByText("Lists them.")).toBeInTheDocument();
+    // No box to type raw arguments into anywhere.
+    const list = row("List things");
+    expect(list.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("{}")).not.toBeInTheDocument();
 
-    const count = row("Count things");
-    fireEvent.change(
-      count.getByLabelText("Arguments for Count things, as a JSON object"),
-      { target: { value: '{"of": "things"}' } },
-    );
-    fireEvent.click(count.getByRole("button", { name: "Run" }));
-
-    const answer = await count.findByLabelText("Answer of Count things");
-    expect(answer).toHaveTextContent('{ "count": 3 }');
+    fireEvent.click(list.getByRole("button", { name: "List things" }));
+    const answer = await list.findByLabelText("Answer of List things");
+    expect(answer.textContent).toBe("Things:\n  • Mira\n  • Sol\nBound: Yes");
     expect(api.invokePluginAction).toHaveBeenCalledWith({
       pluginId: "other-plugin",
-      actionId: "count",
+      actionId: "list",
       sessionId: "chat-1",
-      args: { of: "things" },
     });
     expect(usePluginStore.getState().pending).toEqual({});
   });
 
-  it("refuses arguments that are no object before the host is asked", () => {
-    renderWithProviders(<PluginCommands plugin={plugin()} sessionId={null} />);
-    expect(
-      screen.getByText(/No chat is open, so a command runs without one\./),
-    ).toBeInTheDocument();
-    const reset = row("Reset");
-    fireEvent.change(reset.getByRole("textbox"), {
-      target: { value: "[1, 2]" },
-    });
-    fireEvent.click(reset.getByRole("button", { name: "Run" }));
-    expect(reset.getByRole("alert")).toHaveTextContent(
-      "The arguments are not a JSON object.",
+  it("builds a command's arguments from its labeled form", async () => {
+    vi.mocked(api.invokePluginAction).mockResolvedValue(null);
+    renderWithProviders(
+      <PluginCommands plugin={plugin()} sessionId="chat-1" />,
     );
-    expect(api.invokePluginAction).not.toHaveBeenCalled();
-  });
+    expect(screen.getByText("Things")).toBeInTheDocument();
+    const create = row("Create thing");
+    const run = create.getByRole("button", { name: "Run Create thing" });
 
-  it("shows the host's refusal in place, and an empty answer as done", async () => {
-    vi.mocked(api.invokePluginAction).mockRejectedValueOnce(
-      "sample-plugin is not running",
-    );
-    renderWithProviders(<PluginCommands plugin={plugin()} sessionId={null} />);
-    const reset = row("Reset");
-    fireEvent.click(reset.getByRole("button", { name: "Run" }));
-    await waitFor(() =>
-      expect(reset.getByRole("alert")).toHaveTextContent(
-        "The command did not run. sample-plugin is not running",
-      ),
-    );
+    // A required field left empty stops the run, in place.
+    fireEvent.click(run);
+    expect(create.getByRole("alert")).toHaveTextContent("Fill in Name.");
+    expect(api.invokePluginAction).not.toHaveBeenCalled();
+
+    fireEvent.change(create.getByLabelText("Name (required)"), {
+      target: { value: "Mira" },
+    });
+    fireEvent.change(create.getByLabelText("Count"), {
+      target: { value: "9" },
+    });
+    fireEvent.click(run);
+    expect(create.getByRole("alert")).toHaveTextContent("Enter 5 or less.");
+    fireEvent.change(create.getByLabelText("Count"), {
+      target: { value: "3" },
+    });
+    fireEvent.click(run);
+    expect(await create.findByText("Done.")).toBeInTheDocument();
     expect(api.invokePluginAction).toHaveBeenCalledWith({
       pluginId: "sample-plugin",
-      actionId: "reset",
-      sessionId: "",
+      actionId: "create",
+      sessionId: "chat-1",
+      args: { name: "Mira", count: 3 },
     });
-    // The refusal is this row's: the card keeps no failure of its own for it.
-    expect(usePluginStore.getState().failures).toEqual({});
-
-    vi.mocked(api.invokePluginAction).mockResolvedValueOnce(null);
-    fireEvent.click(reset.getByRole("button", { name: "Run" }));
-    expect(
-      await reset.findByText("The command ran and answered nothing."),
-    ).toBeInTheDocument();
-    expect(reset.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("reads arguments and writes answers as JSON", () => {
-    expect(parseCommandArgs("  ")).toEqual({ ok: true });
-    expect(parseCommandArgs('{"a": 1}')).toEqual({ ok: true, args: { a: 1 } });
-    for (const text of ["{", "null", "5", '"text"', "[]"]) {
-      expect(parseCommandArgs(text), text).toEqual({ ok: false });
+  it.each([
+    null,
+    "",
+  ])("asks for an open chat and runs nothing without one (%j)", (sessionId) => {
+    renderWithProviders(
+      <PluginCommands plugin={plugin()} sessionId={sessionId} />,
+    );
+    expect(
+      screen.getByText(/Open a chat to run these actions\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/An action runs in the chat that is open\./),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    for (const name of ["List things", "Run Create thing", "Reset"]) {
+      const run = screen.getByRole("button", { name });
+      expect(run).toBeDisabled();
+      fireEvent.click(run);
     }
-    expect(formatCommandResult(null)).toBeNull();
-    expect(formatCommandResult(undefined)).toBeNull();
-    expect(formatCommandResult("plain")).toBe("plain");
-    expect(formatCommandResult({ a: [1] })).toBe('{\n  "a": [\n    1\n  ]\n}');
+    expect(api.invokePluginAction).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps advanced commands under More actions and shows a refusal in place", async () => {
+    vi.mocked(api.invokePluginAction).mockRejectedValueOnce(
+      "No companion is bound to this chat",
+    );
+    renderWithProviders(
+      <PluginCommands plugin={plugin()} sessionId="chat-1" />,
+    );
+    expect(screen.queryByText("Reset")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const reset = row("Reset");
+    fireEvent.click(reset.getByRole("button", { name: "Reset" }));
+    await waitFor(() =>
+      expect(reset.getByRole("alert")).toHaveTextContent(
+        "No companion is bound to this chat",
+      ),
+    );
+    // The refusal is this row's: the card keeps no failure of its own for it.
+    expect(usePluginStore.getState().failures).toEqual({});
+  });
+
+  it("reads a form into arguments and writes an answer in plain words", () => {
+    expect(commandArgs([], {})).toEqual({ ok: true });
+    expect(commandArgs([COUNT_FIELD], { count: "" })).toEqual({ ok: true });
+    expect(commandArgs([NAME_FIELD], { name: " " })).toEqual({
+      ok: false,
+      field: NAME_FIELD,
+      reason: "required",
+    });
+    expect(commandArgs([COUNT_FIELD], { count: "x" })).toMatchObject({
+      ok: false,
+      reason: "number",
+    });
+    expect(
+      commandArgs([NAME_FIELD, COUNT_FIELD], { name: "Mira", count: "2" }),
+    ).toEqual({ ok: true, args: { name: "Mira", count: 2 } });
+
+    expect(formatCommandResult(null, WORDS)).toBeNull();
+    expect(formatCommandResult(undefined, WORDS)).toBeNull();
+    expect(formatCommandResult({}, WORDS)).toBeNull();
+    expect(formatCommandResult("plain", WORDS)).toBe("plain");
+    expect(formatCommandResult([], WORDS)).toBe("Nothing");
+    expect(formatCommandResult([{ id: "a", size: 2 }, "b"], WORDS)).toBe(
+      "• Id: a, Size: 2\n• b",
+    );
+    expect(
+      formatCommandResult(
+        { companionId: "c-1", is_bound: false, memories: [], owner: null },
+        WORDS,
+      ),
+    ).toBe(
+      "Companion id: c-1\nIs bound: No\nMemories: Nothing\nOwner: Nothing",
+    );
   });
 });

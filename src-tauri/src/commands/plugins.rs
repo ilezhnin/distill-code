@@ -6,7 +6,7 @@
 //! the app window can answer. Everything else here is the operator's own
 //! click in Settings or in a chat.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,12 +18,22 @@ use crate::services::agent_host::AgentHost;
 use crate::services::managed_node::managed_node_bin_dir;
 use crate::services::plugin_host::chat_feed::{self, ChatFeed};
 use crate::services::plugin_host::context::{self, ContextPacks};
+use crate::services::plugin_host::drafts::Drafts;
 use crate::services::plugin_host::manager::{
-    Chats, Config, Confirm, InstallQuestion, PluginHostSnapshot, PluginInfo, PluginManager, Wait,
+    Chats, Config, Confirm, InstallQuestion, PluginHostSnapshot, PluginInfo, PluginManager,
+    SentTurn, Shown, Wait,
 };
 
 /// Carries a [`PluginHostSnapshot`] to the renderer after every change.
 pub const PLUGIN_STATE_EVENT: &str = "plugin-state-changed";
+/// Dictated text for a chat's message box.
+const DRAFT_SET_EVENT: &str = "plugin-draft-set";
+/// Dictated text to send as the operator's own message.
+const OPERATOR_SUBMIT_EVENT: &str = "plugin-operator-submit";
+/// A notice a plugin shows.
+const NOTIFICATION_EVENT: &str = "plugin-notification";
+/// A turn a plugin starts in a chat on its own account.
+const CHAT_SEND_EVENT: &str = "plugin-chat-send";
 /// The time limit of each of a backend's start steps.
 const START_STEP: Duration = Duration::from_secs(20);
 /// How long a backend gets to leave when it is stopped.
@@ -38,6 +48,7 @@ pub struct PluginHost {
     root: PathBuf,
     feed: Arc<ChatFeed>,
     context: Arc<ContextPacks>,
+    drafts: Arc<Drafts>,
     manager: OnceCell<Result<PluginManager, String>>,
 }
 
@@ -53,6 +64,7 @@ impl PluginHost {
             root: root.to_path_buf(),
             feed,
             context,
+            drafts: Arc::new(Drafts::default()),
             manager: OnceCell::new(),
         })
     }
@@ -77,6 +89,7 @@ impl PluginHost {
                 });
                 let feed = self.feed.clone();
                 let context = self.context.clone();
+                let drafts = self.drafts.clone();
                 let app = self.app.clone();
                 let changed = Box::new(move |snapshot: PluginHostSnapshot| {
                     if let Err(error) = app.emit(PLUGIN_STATE_EVENT, snapshot) {
@@ -86,7 +99,7 @@ impl PluginHost {
                 // Checking each installed package against its hashes reads
                 // every file of it.
                 tokio::task::spawn_blocking(move || {
-                    PluginManager::open(config, chats, feed, context, changed)
+                    PluginManager::open(config, chats, feed, context, drafts, changed)
                 })
                 .await
                 .map_err(|error| format!("The plugin host did not open: {error}"))?
@@ -151,6 +164,65 @@ impl Chats for AppChats {
             // are left in the database.
             host.store.list_carryover_events(&chat).await
         })
+    }
+
+    fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String> {
+        // The window sends it the way it sends any message that is not typed
+        // there, so the chat shows it. It has no turn yet that the operator
+        // cannot write beside, and none that leaves no history.
+        if turn.sealed || turn.ephemeral {
+            return Err("This app cannot run a sealed or an unrecorded turn yet".into());
+        }
+        self.app
+            .emit(
+                CHAT_SEND_EVENT,
+                json!({ "sessionId": chat, "text": turn.text }),
+            )
+            .map_err(|error| format!("The turn did not reach the app's window: {error}"))
+    }
+
+    fn show(&self, shown: Shown) {
+        let (event, payload) = match shown {
+            Shown::Draft {
+                chat,
+                capture,
+                text,
+                revision,
+            } => (
+                DRAFT_SET_EVENT,
+                json!({ "sessionId": chat, "capture": capture, "text": text, "revision": revision }),
+            ),
+            Shown::Submit {
+                chat,
+                capture,
+                text,
+                revision,
+            } => (
+                OPERATOR_SUBMIT_EVENT,
+                json!({ "sessionId": chat, "capture": capture, "text": text, "revision": revision }),
+            ),
+            Shown::Notice {
+                plugin,
+                name,
+                title,
+                text,
+                tone,
+                chat,
+            } => (
+                NOTIFICATION_EVENT,
+                json!({
+                    "pluginId": plugin,
+                    "name": name,
+                    "title": title,
+                    "text": text,
+                    "tone": tone,
+                    "sessionId": chat,
+                }),
+            ),
+        };
+        if let Err(error) = self.app.emit(event, payload) {
+            log::error!("[plugin-host] {event} was not sent: {error}");
+        }
     }
 }
 
@@ -354,6 +426,23 @@ pub async fn plugin_set_setting(
         .set_setting(&plugin_id, &key, value)
         .await
         .map_err(|error| error.to_string())
+}
+
+/// The operator changed the text of a chat's message box, or the box came on
+/// screen (`open`) or left it. A capture that wrote there is over: what it
+/// heard before is refused. Answers the text's new revision.
+#[tauri::command]
+pub fn plugin_sync_draft(
+    host: State<'_, PluginHost>,
+    session_id: String,
+    open: bool,
+) -> Option<u64> {
+    if open {
+        Some(host.drafts.operator_changed(&session_id))
+    } else {
+        host.drafts.closed(&session_id);
+        None
+    }
 }
 
 #[cfg(test)]

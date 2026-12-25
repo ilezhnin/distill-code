@@ -390,3 +390,10 @@ export async function startPluginStateSync(): Promise<() => void> {
   await usePluginStore.getState().load();
   return unlisten;
 }
+
+/** The name people know a plugin by: its manifest's, or else its id. */
+export function pluginDisplayName(
+  plugin: Pick<PluginInfo, "id" | "name">,
+): string {
+  return plugin.name?.trim() || plugin.id;
+}

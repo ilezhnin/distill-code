@@ -7,7 +7,11 @@ import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { SettingsRow } from "@/shared/ui/settings-row";
 import { Switch } from "@/shared/ui/switch";
 import type { PluginInfo, PluginStatus } from "../api/plugins";
-import { usePluginStore, type PluginOperation } from "../stores/pluginStore";
+import {
+  pluginDisplayName,
+  usePluginStore,
+  type PluginOperation,
+} from "../stores/pluginStore";
 import { PluginCommands } from "./PluginCommands";
 import { PluginSettingsForm } from "./PluginSettingsForm";
 
@@ -80,7 +84,7 @@ export function PluginCard({
   const uninstall = usePluginStore((state) => state.uninstall);
   const dismissFailure = usePluginStore((state) => state.dismissFailure);
 
-  const name = plugin.name ?? plugin.id;
+  const name = pluginDisplayName(plugin);
   const busy = Boolean(operation);
   // A crashed plugin is still switched on: it only stopped running.
   const switchedOn = plugin.status === "enabled" || plugin.status === "crashed";
@@ -99,10 +103,16 @@ export function PluginCard({
           </Badge>
         </span>
       }
-      description={t("card.identity", {
-        id: plugin.id,
-        version: plugin.version,
-      })}
+      description={
+        <>
+          {plugin.description ? (
+            <span className="block">{plugin.description}</span>
+          ) : null}
+          <span className="block">
+            {t("card.identity", { id: plugin.id, version: plugin.version })}
+          </span>
+        </>
+      }
       action={
         <Switch
           aria-label={t(switchedOn ? "card.disable" : "card.enable", { name })}

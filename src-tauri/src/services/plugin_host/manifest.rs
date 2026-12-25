@@ -16,6 +16,10 @@ use crate::services::flock_root::reject_document_links;
 use crate::services::windows_names::reject_unusable_windows_name;
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+/// The most characters of the name a plugin shows to people.
+const MAX_NAME_CHARS: usize = 64;
+/// The most characters of the line that says what a plugin is for.
+const MAX_DESCRIPTION_CHARS: usize = 200;
 
 /// What the running app offers. An empty list offers nothing.
 #[derive(Clone, Copy)]
@@ -54,6 +58,10 @@ impl fmt::Display for ManifestError {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Manifest {
     pub id: PluginId,
+    /// The name it shows to people. Without one the id is shown.
+    pub name: Option<String>,
+    /// One line on what it is for.
+    pub description: Option<String>,
     pub version: Version,
     /// The host API version both sides will speak.
     pub api: ApiVersion,
@@ -117,6 +125,10 @@ struct Body {
     _host_api: IgnoredAny,
     #[serde(rename = "minApp")]
     _min_app: IgnoredAny,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
     backend: Object<Backend>,
     #[serde(default)]
     permissions: Vec<String>,
@@ -212,6 +224,35 @@ fn by_type<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ByType, D::Erro
     deserializer.deserialize_map(Types)
 }
 
+/// A text the manifest shows to people: one line of at most `limit`
+/// characters, with something to read in it and no control character.
+fn shown(
+    member: &str,
+    text: Option<String>,
+    limit: usize,
+) -> Result<Option<String>, ManifestError> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    let count = text.chars().count();
+    if text.trim().is_empty() || text != text.trim() {
+        return Err(ManifestError::Invalid(format!(
+            "{member} is empty or starts or ends with a blank"
+        )));
+    }
+    if count > limit {
+        return Err(ManifestError::Invalid(format!(
+            "{member} has {count} characters, more than {limit}"
+        )));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(ManifestError::Invalid(format!(
+            "{member} is not one line of plain text"
+        )));
+    }
+    Ok(Some(text))
+}
+
 fn parse<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, ManifestError> {
     serde_json::from_slice(bytes)
         .map(|Object(value)| value)
@@ -277,6 +318,8 @@ impl Manifest {
         }
 
         let body: Body = parse(bytes)?;
+        let name = shown("name", body.name, MAX_NAME_CHARS)?;
+        let description = shown("description", body.description, MAX_DESCRIPTION_CHARS)?;
         let Object(backend) = body.backend;
         backend
             .check()
@@ -325,6 +368,8 @@ impl Manifest {
 
         Ok(Self {
             id,
+            name,
+            description,
             version,
             api,
             backend,
@@ -505,6 +550,45 @@ mod tests {
             matches!(&error, ManifestError::Invalid(text) if text.contains("icon")),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn a_name_and_a_description_are_one_bounded_line_each() {
+        let manifest = read(&echo()).unwrap();
+        assert_eq!((manifest.name, manifest.description), (None, None));
+        let mut named = with("name", json!("Echo Chamber"));
+        named["description"] = json!("Says it again.");
+        let manifest = read(&named).unwrap();
+        assert_eq!(manifest.name.as_deref(), Some("Echo Chamber"));
+        assert_eq!(manifest.description.as_deref(), Some("Says it again."));
+        read(&with("name", json!("é".repeat(64)))).unwrap();
+        read(&with("description", json!("d".repeat(200)))).unwrap();
+        for name in [
+            json!(""),
+            json!("  "),
+            json!(" Echo"),
+            json!("Echo\nChamber"),
+            json!("Echo\u{7}"),
+            json!("n".repeat(65)),
+        ] {
+            let error = refusal(&with("name", name), HOST, ManifestError::Invalid);
+            assert!(error.contains("name"), "{error}");
+        }
+        // Anything but a text is no manifest at all.
+        refusal(&with("name", json!(7)), HOST, ManifestError::Invalid);
+        refusal(
+            &with("description", json!(["a"])),
+            HOST,
+            ManifestError::Invalid,
+        );
+        for description in [json!("line\nline"), json!("d".repeat(201))] {
+            let error = refusal(
+                &with("description", description),
+                HOST,
+                ManifestError::Invalid,
+            );
+            assert!(error.contains("description"), "{error}");
+        }
     }
 
     #[test]

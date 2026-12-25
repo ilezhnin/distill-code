@@ -441,6 +441,7 @@ pub fn run() {
             commands::plugins::plugin_set_chat_enabled,
             commands::plugins::plugin_invoke_action,
             commands::plugins::plugin_set_setting,
+            commands::plugins::plugin_sync_draft,
             commands::benchmarks::benchmark_list_definitions,
             commands::benchmarks::benchmark_get_definition,
             commands::benchmarks::benchmark_get_version,

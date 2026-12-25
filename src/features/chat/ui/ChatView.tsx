@@ -1351,6 +1351,7 @@ export function ChatView({
           initialValue={controller.draftValue}
           initialAttachments={controller.draftAttachments}
           onDraftChange={controller.handleDraftChange}
+          pluginDraftSessionId={sessionId}
           onDraftAttachmentsChange={controller.handleDraftAttachmentsChange}
           selectedSkills={controller.selectedSkills}
           onSkillsChange={controller.handleSkillsChange}

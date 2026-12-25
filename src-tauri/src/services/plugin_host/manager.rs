@@ -21,18 +21,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::chat_feed::{self, ChatFeed};
 use super::context::ContextPacks;
+use super::drafts::Drafts;
 use super::manifest::{Host, Manifest};
 use super::package::MANIFEST;
 use super::permissions::Authority;
 use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
 use super::supervisor::{Backoff, Ended, Failure, Launch, Order, Running, Service};
-use super::types::{unique, ApiVersion, PluginId};
+use super::types::{safe_line, unique, ApiVersion, PluginId};
 use crate::services::agent_host::protocol;
 
 /// The host API this app serves.
@@ -67,6 +68,11 @@ const READY: &[&str] = &[
     "context.bind",
     "context.release",
     "context.set",
+    "chat.setDraft",
+    "chat.submitAsOperator",
+    "chat.turns",
+    "notify.show",
+    "chat.send",
 ];
 const SETTINGS_FILE: &str = "flock-settings.json";
 /// How long a plugin may take to read the message the operator pointed at.
@@ -76,6 +82,15 @@ const MIGRATE_LIMIT: Duration = Duration::from_secs(60);
 /// How long the operator may take to answer an install question.
 const QUESTION_LIMIT: Duration = Duration::from_secs(600);
 const MAX_PILL_TEXT_CHARS: usize = 120;
+/// The most characters a plugin writes into a message box or sends as a turn.
+const MAX_MESSAGE_CHARS: usize = 32_000;
+const MAX_NOTICE_TITLE_CHARS: usize = 80;
+const MAX_NOTICE_TEXT_CHARS: usize = 300;
+/// The turns `chat.turns` answers when the call names no number.
+const DEFAULT_TURNS: usize = 20;
+/// The most fields a command's form has, and characters of its group's name.
+const MAX_COMMAND_FIELDS: usize = 12;
+const MAX_GROUP_CHARS: usize = 40;
 
 pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -86,6 +101,52 @@ pub trait Chats: Send + Sync + 'static {
     fn eligible(&self, chat: &str) -> Wait<Result<(), String>>;
     /// The stored updates of `chat`, oldest first.
     fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>>;
+    /// Hands the app a turn to start in `chat` that is not the operator's
+    /// own. It does not wait for the turn: it answers whether the app took
+    /// it, or why not.
+    fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String>;
+    /// Shows `shown` in the app's window. It does not wait.
+    fn show(&self, shown: Shown);
+}
+
+/// A turn that something other than the operator starts in a chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentTurn {
+    pub text: String,
+    /// The operator cannot write in the chat while the turn runs.
+    pub sealed: bool,
+    /// The turn is not kept in the chat's history.
+    pub ephemeral: bool,
+}
+
+/// What the app's window is asked to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shown {
+    /// Dictated text for the message box of `chat`, which now has `revision`.
+    Draft {
+        chat: String,
+        capture: String,
+        text: String,
+        revision: u64,
+    },
+    /// Dictated text to send in `chat` as the operator's own message.
+    Submit {
+        chat: String,
+        capture: String,
+        text: String,
+        revision: u64,
+    },
+    /// A notice of the plugin `plugin`, whose name for people is `name`.
+    Notice {
+        plugin: String,
+        name: Option<String>,
+        title: Option<String>,
+        text: String,
+        /// `neutral` or `error`.
+        tone: &'static str,
+        /// The chat it is about, when it named one.
+        chat: Option<String>,
+    },
 }
 
 pub struct Config {
@@ -177,6 +238,12 @@ pub struct PluginContributions {
 #[serde(rename_all = "camelCase")]
 pub struct PluginInfo {
     pub id: String,
+    /// The name its manifest gives for people.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What it is for, in its manifest's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub version: String,
     pub status: PluginStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -274,6 +341,72 @@ impl Plugin {
         })
     }
 
+    /// Its commands as the app shows them: `id`, `label`, `description`, the
+    /// `group` it is listed under, whether it is `advanced`, and the `fields`
+    /// of its form. Whatever else a descriptor holds, and a field this app
+    /// cannot show, is left out.
+    fn commands(&self) -> Vec<Value> {
+        self.contributed(COMMAND)
+            .into_iter()
+            .map(|written| {
+                let mut command = Map::new();
+                for member in ["id", "label", "description"] {
+                    if let Some(text) = written[member].as_str() {
+                        command.insert(member.into(), text.into());
+                    }
+                }
+                let group = written["group"].as_str();
+                if let Some(group) =
+                    group.and_then(|group| safe_line(group, MAX_GROUP_CHARS, false))
+                {
+                    command.insert("group".into(), group.into());
+                }
+                if written["advanced"] == true {
+                    command.insert("advanced".into(), true.into());
+                }
+                let fields: Vec<Value> = written["fields"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|field| field["key"].is_string() && shown_field(field))
+                    .take(MAX_COMMAND_FIELDS)
+                    .map(|field| {
+                        let mut field = field.clone();
+                        if field.get("label").is_none() {
+                            field["label"] = field["key"].clone();
+                        }
+                        field
+                    })
+                    .collect();
+                if !fields.is_empty() {
+                    command.insert("fields".into(), fields.into());
+                }
+                Value::Object(command)
+            })
+            .collect()
+    }
+
+    /// Whether `args` fit the form of its command `id`: each field it names
+    /// takes its value, and no required one is missing.
+    fn check_args(&self, id: &str, args: Option<&Map<String, Value>>) -> Result<(), String> {
+        let commands = self.commands();
+        let Some(command) = commands.iter().find(|command| command["id"] == id) else {
+            return Ok(());
+        };
+        for field in command["fields"].as_array().into_iter().flatten() {
+            let key = field["key"].as_str().unwrap_or_default();
+            match args.and_then(|args| args.get(key)) {
+                Some(value) => check_setting(field, value)?,
+                None if field["required"] == true => {
+                    let label = field["label"].as_str().unwrap_or(key);
+                    return Err(format!("{label} is required"));
+                }
+                None => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The id of the switch it shows in a chat's toolbar: its first one.
     fn toggle(&self) -> Option<String> {
         let toggles = self.contributed(TOGGLE);
@@ -315,6 +448,11 @@ impl Plugin {
         let active = self.record.active.as_ref();
         PluginInfo {
             id: self.id.to_string(),
+            name: self.manifest.as_ref().and_then(|known| known.name.clone()),
+            description: self
+                .manifest
+                .as_ref()
+                .and_then(|known| known.description.clone()),
             version: active
                 .map(|active| active.version.clone())
                 .unwrap_or_default(),
@@ -333,7 +471,7 @@ impl Plugin {
                 message_actions: self.contributed(MESSAGE_ACTION),
                 status_pills: self.contributed(STATUS_PILL),
                 settings: self.fields(),
-                commands: self.contributed(COMMAND),
+                commands: self.commands(),
             },
             settings_values: self.settings_values(),
         }
@@ -347,6 +485,10 @@ struct Inner {
     plugins: StateLock<BTreeMap<String, Plugin>>,
     feed: Arc<ChatFeed>,
     context: Arc<ContextPacks>,
+    drafts: Arc<Drafts>,
+    /// The chats in which the operator stopped a turn and has not gone on.
+    /// Each plugin's authority is held to it, also one that is loaded anew.
+    stopped: StateLock<BTreeSet<String>>,
     chats: Arc<dyn Chats>,
     changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
 }
@@ -367,7 +509,7 @@ fn describe(failure: &Failure) -> String {
         Failure::Job(reason) => format!("The backend could not be contained: {reason}"),
         Failure::Refused(refusal) => refusal.text().1.to_string(),
         Failure::Timeout(method) => format!("The backend did not answer {method} in time"),
-        Failure::Plugin(method) => format!("The backend answered {method} with an error"),
+        Failure::Plugin(method, _) => format!("The backend answered {method} with an error"),
         Failure::Exited => "The backend exited".to_string(),
         Failure::Broken => "The backend sent a line over the limit or stopped reading".to_string(),
         Failure::TooLong => "The message is too long for the backend".to_string(),
@@ -380,6 +522,33 @@ fn failed(message: impl Into<String>) -> Value {
 
 fn invalid(message: impl Into<String>) -> Value {
     protocol::error(protocol::INVALID_PARAMS, message)
+}
+
+/// A refusal of this module's own: `code` for a program, `message` for the
+/// plugin's author.
+fn refused((code, message): (&str, &str)) -> Value {
+    protocol::error_with_data(-32000, message, json!({ "code": code }))
+}
+
+/// The member `name` of a call's params: a text of 1 to `limit` characters.
+fn text_of<'a>(params: &'a Map<String, Value>, name: &str, limit: usize) -> Result<&'a str, Value> {
+    match params.get(name).and_then(Value::as_str) {
+        Some(text) if !text.is_empty() && text.chars().count() <= limit => Ok(text),
+        _ => Err(invalid(format!(
+            "{name} is a text of 1 to {limit} characters"
+        ))),
+    }
+}
+
+/// Whether a command's form can show `field`.
+fn shown_field(field: &Value) -> bool {
+    match field["type"].as_str() {
+        Some("boolean" | "string" | "number") => true,
+        Some("select") => field["options"].as_array().is_some_and(|options| {
+            !options.is_empty() && options.iter().all(|option| option["value"].is_string())
+        }),
+        _ => false,
+    }
 }
 
 /// The operator's settings in the data folder `data`. A file that is not
@@ -454,6 +623,7 @@ impl PluginManager {
         chats: Arc<dyn Chats>,
         feed: Arc<ChatFeed>,
         context: Arc<ContextPacks>,
+        drafts: Arc<Drafts>,
         changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
     ) -> Result<Self, PluginError> {
         let registry = Registry::new(&config.root);
@@ -477,9 +647,18 @@ impl PluginManager {
             plugins: StateLock::new(BTreeMap::new()),
             feed,
             context,
+            drafts,
+            stopped: StateLock::new(BTreeSet::new()),
             chats,
             changed,
         });
+        // The feed outlives nothing here: it is told through a weak hold.
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        inner.feed.watch(Box::new(move |chat, stopped| {
+            if let Some(inner) = watching.upgrade() {
+                inner.operator_turn(chat, stopped);
+            }
+        }));
         {
             let mut registry = inner.registry.try_lock().map_err(|_| {
                 PluginError::Failed("The plugin registry is in use before it was opened".into())
@@ -769,6 +948,9 @@ impl PluginManager {
                     .get_mut(&key)
                     .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
                 authority.enable_chat(chat);
+                if inner.is_stopped(chat) {
+                    authority.operator_stopped(chat);
+                }
                 plugin.chats.insert(chat.to_string());
             }
             let told = match &toggle {
@@ -859,6 +1041,13 @@ impl PluginManager {
                     .grant_message(chat, message, MESSAGE_GRANT)
                     .map_err(|refusal| PluginError::Refused(refusal.text().1.to_string()))?;
             }
+        }
+        if kind == COMMAND {
+            let plugins = self.inner.plugins();
+            let checked = plugins
+                .get(&key)
+                .map_or(Ok(()), |plugin| plugin.check_args(action, args.as_ref()));
+            checked.map_err(PluginError::Refused)?;
         }
         if let Some(args) = args {
             params.insert("args".into(), Value::Object(args));
@@ -988,6 +1177,180 @@ impl Inner {
         Ok(answer)
     }
 
+    /// The operator stopped a turn in `chat` (`stopped`), or a turn starts
+    /// there: every plugin that is on for the chat is held to it. Called from
+    /// the agent host's taps, which do not wait.
+    fn operator_turn(self: &Arc<Self>, chat: &str, stopped: bool) {
+        {
+            let mut known = self.stopped.lock().unwrap_or_else(PoisonError::into_inner);
+            let changed = if stopped {
+                known.insert(chat.to_string())
+            } else {
+                known.remove(chat)
+            };
+            if !changed {
+                return;
+            }
+        }
+        let authorities: Vec<Arc<Mutex<Authority>>> = self
+            .plugins()
+            .values()
+            .filter(|plugin| plugin.chats.contains(chat))
+            .filter_map(|plugin| plugin.authority.clone())
+            .collect();
+        let set = move |authority: &mut Authority, chat: &str| {
+            if stopped {
+                authority.operator_stopped(chat);
+            } else {
+                authority.operator_resumed(chat);
+            }
+        };
+        for authority in authorities {
+            if let Ok(mut held) = authority.try_lock() {
+                set(&mut held, chat);
+                continue;
+            }
+            // A call of the plugin is being decided this moment. This one
+            // follows it, and `chat.send` asks `stopped` itself meanwhile.
+            let (inner, chat) = (self.clone(), chat.to_string());
+            let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+                log::error!("[plugin-host] a Stop could not be told to a plugin's rights");
+                continue;
+            };
+            runtime.spawn(async move {
+                let mut held = authority.lock().await;
+                // What is true by now counts, not what was when this waited.
+                let stopped = inner.is_stopped(&chat);
+                if stopped {
+                    held.operator_stopped(&chat);
+                } else {
+                    held.operator_resumed(&chat);
+                }
+            });
+        }
+    }
+
+    fn is_stopped(&self, chat: &str) -> bool {
+        self.stopped
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(chat)
+    }
+
+    /// Carries out `chat.setDraft` and `chat.submitAsOperator` of `capture`
+    /// in `chat`: the text goes to the message box only with the revision the
+    /// plugin was last told.
+    fn dictate(
+        &self,
+        method: &str,
+        chat: &str,
+        params: &Map<String, Value>,
+    ) -> Result<Value, Value> {
+        let capture = text_of(params, "capture", 64)?;
+        let revision = match params.get("revision") {
+            None | Some(Value::Null) => None,
+            Some(Value::Number(revision)) if revision.is_u64() => revision.as_u64(),
+            Some(_) => return Err(invalid("revision is the one the host answered, or null")),
+        };
+        let submit = method == "chat.submitAsOperator";
+        let text = match params.get("text").and_then(Value::as_str) {
+            // An empty draft clears what the capture wrote. Nothing empty is sent.
+            Some(text)
+                if text.chars().count() <= MAX_MESSAGE_CHARS
+                    && !(submit && text.trim().is_empty()) =>
+            {
+                text
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "text is a text of at most {MAX_MESSAGE_CHARS} characters"
+                )))
+            }
+        };
+        let revision = self
+            .drafts
+            .write(chat, capture, revision)
+            .map_err(|refusal| refused(refusal.text()))?;
+        let (chat, capture, text) = (chat.to_string(), capture.to_string(), text.to_string());
+        self.chats.show(if submit {
+            Shown::Submit {
+                chat,
+                capture,
+                text,
+                revision,
+            }
+        } else {
+            Shown::Draft {
+                chat,
+                capture,
+                text,
+                revision,
+            }
+        });
+        Ok(json!({ "revision": revision }))
+    }
+
+    /// Carries out `notify.show` of `plugin`: one bounded line, and a title.
+    fn notify(&self, plugin: &PluginId, params: &Map<String, Value>) -> Result<Value, Value> {
+        let text = text_of(params, "text", MAX_NOTICE_TEXT_CHARS)?;
+        let text = safe_line(text, MAX_NOTICE_TEXT_CHARS, false)
+            .ok_or_else(|| invalid("text has nothing to read in it"))?;
+        let title = match params.get("title") {
+            None | Some(Value::Null) => None,
+            Some(_) => safe_line(
+                text_of(params, "title", MAX_NOTICE_TITLE_CHARS)?,
+                MAX_NOTICE_TITLE_CHARS,
+                false,
+            ),
+        };
+        let tone = match params.get("tone").and_then(Value::as_str) {
+            None if params.get("tone").is_none() => "neutral",
+            Some("neutral") => "neutral",
+            Some("error") => "error",
+            _ => return Err(invalid("tone is neutral or error")),
+        };
+        let name = self
+            .plugins()
+            .get(&plugin.to_string())
+            .and_then(|known| known.manifest.as_ref()?.name.clone());
+        self.chats.show(Shown::Notice {
+            plugin: plugin.to_string(),
+            name,
+            title,
+            text,
+            tone,
+            chat: params
+                .get("chat")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        });
+        Ok(json!({ "shown": true }))
+    }
+
+    /// Carries out `chat.send`: hands the app a turn of the plugin's own to
+    /// start in `chat`. Not after the operator's Stop.
+    fn send_turn(&self, chat: &str, params: &Map<String, Value>) -> Result<Value, Value> {
+        if self.is_stopped(chat) {
+            return Err(refused(super::types::Refusal::Stopped.text()));
+        }
+        let text = text_of(params, "text", MAX_MESSAGE_CHARS)?;
+        if text.trim().is_empty() {
+            return Err(invalid("text has nothing to read in it"));
+        }
+        let flag = |name: &str| match params.get(name) {
+            None => Ok(false),
+            Some(Value::Bool(flag)) => Ok(*flag),
+            Some(_) => Err(invalid(format!("{name} is true or false"))),
+        };
+        let turn = SentTurn {
+            text: text.to_string(),
+            sealed: flag("sealed")?,
+            ephemeral: flag("ephemeral")?,
+        };
+        self.chats.send(chat, turn).map_err(failed)?;
+        Ok(json!({ "accepted": true }))
+    }
+
     fn info(&self, id: &PluginId) -> Result<PluginInfo, PluginError> {
         self.plugins()
             .get(&id.to_string())
@@ -1091,6 +1454,9 @@ impl Inner {
                 let mut authority = Authority::new(manifest, &active.approved()?);
                 for chat in &chats {
                     authority.enable_chat(chat);
+                    if self.is_stopped(chat) {
+                        authority.operator_stopped(chat);
+                    }
                 }
                 Some(Arc::new(Mutex::new(authority)))
             }
@@ -1378,6 +1744,8 @@ impl Inner {
             Ok(Err(Failure::Refused(refusal))) => {
                 Err(PluginError::Refused(refusal.text().1.to_string()))
             }
+            // The plugin's own refusal, which the operator reads in place.
+            Ok(Err(Failure::Plugin(_, Some(said)))) => Err(PluginError::Refused(said)),
             Ok(Err(failure)) => Err(PluginError::Failed(describe(&failure))),
             Err(_) => Err(gone()),
         }
@@ -1449,7 +1817,7 @@ impl Service for Served {
         method: &'static str,
         params: &Map<String, Value>,
     ) -> Wait<Result<Value, Value>> {
-        if !matches!(method, "chat.readTurn" | "chat.readMessage") {
+        if !matches!(method, "chat.readTurn" | "chat.readMessage" | "chat.turns") {
             return Box::pin(std::future::ready(Ok(Value::Null)));
         }
         let inner = self.inner.clone();
@@ -1460,6 +1828,26 @@ impl Service for Served {
                 .get("chat")
                 .and_then(Value::as_str)
                 .ok_or_else(|| invalid("The call names no chat"))?;
+            if method == "chat.turns" {
+                let limit = match params.get("limit") {
+                    None => DEFAULT_TURNS,
+                    Some(limit) => limit
+                        .as_u64()
+                        .and_then(|limit| usize::try_from(limit).ok())
+                        .filter(|limit| (1..=chat_feed::MAX_TURNS).contains(limit))
+                        .ok_or_else(|| {
+                            invalid(format!("limit is 1 to {}", chat_feed::MAX_TURNS))
+                        })?,
+                };
+                let before = match params.get("before") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(turn)) => Some(turn.as_str()),
+                    Some(_) => return Err(invalid("before is the id of a turn")),
+                };
+                let events = inner.chats.events(chat).await.map_err(failed)?;
+                return chat_feed::read_turns(&inner.feed, chat, &events, limit, before)
+                    .ok_or_else(|| failed("The chat has no such turn"));
+            }
             let events = inner.chats.events(chat).await.map_err(failed)?;
             if method == "chat.readMessage" {
                 let message = params
@@ -1503,7 +1891,12 @@ impl Service for Served {
                 self.inner.feed.unsubscribe(&plugin, chat()?);
                 Ok(json!({ "subscribed": false }))
             }
-            "chat.readTurn" | "chat.readMessage" => Ok(prepared),
+            "chat.readTurn" | "chat.readMessage" | "chat.turns" => Ok(prepared),
+            "chat.setDraft" | "chat.submitAsOperator" => {
+                self.inner.dictate(method, chat()?, &params)
+            }
+            "notify.show" => self.inner.notify(&self.plugin, &params),
+            "chat.send" => self.inner.send_turn(chat()?, &params),
             "ui.setState" => self.inner.set_pill(&self.plugin, &params),
             "context.bind" | "context.release" | "context.set" => {
                 self.inner.keep_history(method, &plugin, chat()?, &params)
@@ -1582,6 +1975,11 @@ lines.on('line', async (line) => {
       return answer(id, await call('chat.readMessage', { chat: params.chat, message: params.message }));
     case 'args':
       return answer(id, params.args);
+    case 'call':
+      return answer(id, await call(params.args.method, { chat: params.chat, ...params.args.params }));
+    case 'refuse':
+      return send({ jsonrpc: '2.0', id, error: { code: -32000,
+        message: 'No companion\nis bound. See C:\\Users\\mira\\plugin\\state.json' } });
     case 'pill':
       return answer(id, await call('ui.setState',
         { contribution: 'speaking', chat: params.chat, visible: true, text: 'Speaking', tone: 'neutral' }));
@@ -1608,11 +2006,14 @@ lines.on('line', async (line) => {
         let manifest = json!({
             "id": "echo",
             "version": version,
-            "hostApi": "^1.0",
+            "name": "Echo Chamber",
+            "description": "Says it again.",
+            "hostApi": "^1.2",
             "minApp": "1.0.0",
             "dataSchema": schema,
             "backend": { "kind": "node", "entry": "backend/main.js" },
-            "permissions": ["ui", "chat.events:text", "chat.message:read"],
+            "permissions": ["ui", "chat.events:text", "chat.message:read", "chat.input",
+                "chat.history:read", "chat.send", "notify"],
             "contributes": {
                 "chat.toggle": [{ "id": "switch", "label": "Echo" }],
                 "message.action": [
@@ -1620,7 +2021,14 @@ lines.on('line', async (line) => {
                     { "id": "peek", "label": "Peek", "roles": ["assistant"] }],
                 "chat.status": [{ "id": "speaking", "label": "Speaking", "optional": true }],
                 "command": [{ "id": "seen", "label": "Seen", "optional": true }, { "id": "pill", "label": "Pill" },
-                    { "id": "args", "label": "Args" }, { "id": "crash", "label": "Crash" }],
+                    { "id": "args", "label": "Args" }, { "id": "crash", "label": "Crash" },
+                    { "id": "call", "label": "Call" }, { "id": "refuse", "label": "Refuse" },
+                    { "id": "form", "label": "Form", "group": "Setup\n now", "advanced": true, "secret": 1,
+                      "fields": [
+                        { "key": "name", "type": "string", "required": true, "label": "Name" },
+                        { "key": "mood", "type": "select",
+                          "options": [{ "value": "calm", "label": "Calm" }] },
+                        { "key": "odd", "type": "colour" }] }],
                 "settings.schema": [{ "id": "settings", "optional": true, "fields": [
                     { "key": "speed", "type": "number", "default": 1, "min": 0.5, "max": 2 },
                     { "key": "voice", "type": "select", "default": "aria",
@@ -1642,9 +2050,26 @@ lines.on('line', async (line) => {
         .0
     }
 
-    struct TestChats;
+    /// What the app's window was asked to show and to send.
+    #[derive(Default)]
+    struct TestChats {
+        shown: StateLock<Vec<Shown>>,
+        sent: StateLock<Vec<(String, SentTurn)>>,
+    }
 
     impl Chats for TestChats {
+        fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String> {
+            if turn.sealed {
+                return Err("No sealed turn here".into());
+            }
+            self.sent.lock().unwrap().push((chat.to_string(), turn));
+            Ok(())
+        }
+
+        fn show(&self, shown: Shown) {
+            self.shown.lock().unwrap().push(shown);
+        }
+
         fn eligible(&self, chat: &str) -> Wait<Result<(), String>> {
             let refused = (chat == "benchmark").then(|| "A benchmark's chat has no plugins".into());
             Box::pin(std::future::ready(refused.map_or(Ok(()), Err)))
@@ -1666,6 +2091,8 @@ lines.on('line', async (line) => {
         root: tempfile::TempDir,
         manager: PluginManager,
         feed: Arc<ChatFeed>,
+        chats: Arc<TestChats>,
+        drafts: Arc<Drafts>,
         changes: Arc<AtomicUsize>,
     }
 
@@ -1682,11 +2109,14 @@ lines.on('line', async (line) => {
             step: STEP,
             grace: STEP,
         };
+        let chats = Arc::new(TestChats::default());
+        let drafts = Arc::new(Drafts::default());
         let manager = PluginManager::open(
             config,
-            Arc::new(TestChats),
+            chats.clone(),
             feed.clone(),
             Arc::new(ContextPacks::default()),
+            drafts.clone(),
             Box::new(move |_| {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),
@@ -1696,6 +2126,8 @@ lines.on('line', async (line) => {
             root,
             manager,
             feed,
+            chats,
+            drafts,
             changes,
         }
     }
@@ -1738,7 +2170,15 @@ lines.on('line', async (line) => {
         assert_eq!(question.sha256.len(), 64);
         assert_eq!(
             question.permissions,
-            ["ui", "chat.events:text", "chat.message:read"]
+            [
+                "ui",
+                "chat.events:text",
+                "chat.message:read",
+                "chat.input",
+                "chat.history:read",
+                "chat.send",
+                "notify"
+            ]
         );
         assert_eq!(manager.snapshot(), PluginHostSnapshot::default());
         assert!(!host.root.path().join("plugins/echo").exists());
@@ -2124,9 +2564,10 @@ lines.on('line', async (line) => {
         };
         let reopened = PluginManager::open(
             config,
-            Arc::new(TestChats),
+            Arc::new(TestChats::default()),
             Arc::new(ChatFeed::default()),
             Arc::new(ContextPacks::default()),
+            Arc::new(Drafts::default()),
             Box::new(|_| {}),
         )
         .unwrap();
@@ -2136,6 +2577,220 @@ lines.on('line', async (line) => {
         let info = reopened.get("echo").unwrap();
         assert_eq!(info.status, PluginStatus::Crashed);
         assert!(info.status_detail.unwrap().contains("Node"));
+    }
+
+    /// What the host answers the backend's call of `method` in the chat `c1`.
+    async fn called(host: &Host, method: &str, params: Value) -> Value {
+        let args = json!({ "method": method, "params": params });
+        host.manager
+            .invoke_with("echo", "call", "c1", None, args.as_object().cloned())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugin_dictates_reads_turns_notifies_and_sends_until_a_stop() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+        let info = manager.install(&file, answer(true)).await.unwrap();
+
+        // The manifest's own words for people, and a command's form.
+        assert_eq!(info.name.as_deref(), Some("Echo Chamber"));
+        assert_eq!(info.description.as_deref(), Some("Says it again."));
+        let wire = serde_json::to_value(&info).unwrap();
+        assert_eq!(wire["name"], "Echo Chamber");
+        let form = info
+            .contributions
+            .commands
+            .iter()
+            .find(|command| command["id"] == "form")
+            .unwrap();
+        assert_eq!(
+            form,
+            &json!({
+                "id": "form", "label": "Form", "group": "Setup now", "advanced": true,
+                "fields": [
+                    { "key": "name", "type": "string", "required": true, "label": "Name" },
+                    { "key": "mood", "type": "select", "label": "mood",
+                      "options": [{ "value": "calm", "label": "Calm" }] }],
+            })
+        );
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+
+        // A form's args are checked before the backend is asked.
+        for args in [
+            json!({}),
+            json!({ "name": 7 }),
+            json!({ "name": "Mira", "mood": "wild" }),
+        ] {
+            let refused = manager
+                .invoke_with("echo", "form", "c1", None, args.as_object().cloned())
+                .await;
+            assert!(
+                matches!(refused, Err(PluginError::Refused(_))),
+                "{refused:?}"
+            );
+        }
+        let args = json!({ "name": "Mira", "mood": "calm" });
+        manager
+            .invoke_with("echo", "form", "c1", None, args.as_object().cloned())
+            .await
+            .unwrap();
+
+        // The backend's own refusal reaches the operator as one safe line.
+        let refused = manager.invoke_action("echo", "refuse", "c1", None).await;
+        assert_eq!(
+            refused,
+            Err(PluginError::Refused(
+                "No companion is bound. See [path]".into()
+            ))
+        );
+
+        // Dictation: nothing is written while the box is not on screen.
+        let dictated = json!({ "capture": "k1", "revision": null, "text": "Hello" });
+        let closed = called(&host, "chat.setDraft", dictated.clone()).await;
+        assert_eq!(closed["error"]["code"], "draft_not_open");
+        host.drafts.operator_changed("c1");
+        let first = called(&host, "chat.setDraft", dictated).await;
+        let revision = first["revision"].as_u64().unwrap();
+        let second = called(
+            &host,
+            "chat.setDraft",
+            json!({ "capture": "k1", "revision": revision, "text": "Hello there" }),
+        )
+        .await;
+        let revision = second["revision"].as_u64().unwrap();
+        // The operator typed: what was heard before is late.
+        host.drafts.operator_changed("c1");
+        let late = called(
+            &host,
+            "chat.submitAsOperator",
+            json!({ "capture": "k1", "revision": revision, "text": "Hello there" }),
+        )
+        .await;
+        assert_eq!(late["error"]["code"], "stale_draft");
+        let bad = called(
+            &host,
+            "chat.setDraft",
+            json!({ "capture": "k1", "revision": "7", "text": "x" }),
+        )
+        .await;
+        assert_eq!(bad["error"]["code"], protocol::INVALID_PARAMS, "{bad}");
+
+        // Stored turns, bounded, newest last.
+        let turns = called(&host, "chat.turns", json!({ "limit": 1 })).await;
+        assert_eq!(turns["more"], true);
+        assert_eq!(turns["turns"][0]["turn"], "r2");
+        let turns = called(&host, "chat.turns", json!({ "before": "r2" })).await;
+        assert_eq!(
+            (&turns["turns"][0]["turn"], &turns["more"]),
+            (&json!("r1"), &json!(false))
+        );
+        assert!(!turns.to_string().contains("secret reasoning"));
+        let all = called(&host, "chat.turns", json!({})).await;
+        assert_eq!(all["turns"].as_array().unwrap().len(), 2);
+        let over = called(&host, "chat.turns", json!({ "limit": 51 })).await;
+        assert_eq!(over["error"]["code"], protocol::INVALID_PARAMS, "{over}");
+
+        // A notice is one bounded line.
+        let shown = called(
+            &host,
+            "notify.show",
+            json!({ "title": "Done", "text": "All\u{7} set\nnow", "tone": "error" }),
+        )
+        .await;
+        assert_eq!(shown, json!({ "shown": true }));
+        let long = called(&host, "notify.show", json!({ "text": "a".repeat(301) })).await;
+        assert_eq!(long["error"]["code"], protocol::INVALID_PARAMS, "{long}");
+
+        // A turn of the plugin's own, and none the app cannot run.
+        let sent = called(&host, "chat.send", json!({ "text": "Good morning" })).await;
+        assert_eq!(sent, json!({ "accepted": true }));
+        let sealed = called(&host, "chat.send", json!({ "text": "x", "sealed": true })).await;
+        assert!(
+            sealed["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("sealed"),
+            "{sealed}"
+        );
+
+        // After the operator's Stop the plugin starts nothing, in a process
+        // started later as well. Dictation is the operator's and goes on.
+        host.feed.turn_stopping("c1", "r2");
+        let stopped = called(&host, "chat.send", json!({ "text": "And again" })).await;
+        assert_eq!(stopped["error"]["code"], "stopped", "{stopped}");
+        manager.restart("echo").await.unwrap();
+        let stopped = called(&host, "chat.send", json!({ "text": "And again" })).await;
+        assert_eq!(stopped["error"]["code"], "stopped", "{stopped}");
+        let submitted = called(
+            &host,
+            "chat.submitAsOperator",
+            json!({ "capture": "k2", "revision": null, "text": "Go on" }),
+        )
+        .await;
+        assert!(submitted["revision"].is_u64(), "{submitted}");
+        // The operator's next turn starts: the plugin may send again.
+        host.feed.turn_started("c1", "r3");
+        let sent = called(&host, "chat.send", json!({ "text": "Welcome back" })).await;
+        assert_eq!(sent, json!({ "accepted": true }));
+
+        let sent: Vec<String> = host
+            .chats
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(chat, turn)| format!("{chat}:{}", turn.text))
+            .collect();
+        assert_eq!(sent, ["c1:Good morning", "c1:Welcome back"]);
+        let shown = host.chats.shown.lock().unwrap().clone();
+        assert_eq!(shown.len(), 4, "{shown:?}");
+        assert!(matches!(&shown[0], Shown::Draft { chat, capture, text, .. }
+            if chat == "c1" && capture == "k1" && text == "Hello"));
+        assert!(matches!(&shown[1], Shown::Draft { text, .. } if text == "Hello there"));
+        assert_eq!(
+            shown[2],
+            Shown::Notice {
+                plugin: "echo".into(),
+                name: Some("Echo Chamber".into()),
+                title: Some("Done".into()),
+                text: "All set now".into(),
+                tone: "error",
+                chat: Some("c1".into()),
+            }
+        );
+        assert!(matches!(&shown[3], Shown::Submit { capture, text, .. }
+            if capture == "k2" && text == "Go on"));
+        manager.shutdown().await;
+    }
+
+    #[test]
+    fn every_minor_of_host_api_1_agrees_on_the_newest_this_app_serves() {
+        let app = Version::new(1, 0, 0);
+        let host = super::super::manifest::Host {
+            app: &app,
+            api: &API,
+            contributions: &CONTRIBUTIONS,
+        };
+        for wanted in ["^1.0", "^1.1", "^1.2"] {
+            let manifest = json!({
+                "id": "echo", "version": "1.0.0", "hostApi": wanted, "minApp": "1.0.0",
+                "dataSchema": 1, "backend": { "kind": "node", "entry": "backend/main.js" },
+            });
+            let read = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
+            assert_eq!(read.api, ApiVersion(1, 2), "{wanted}");
+        }
+        for method in [
+            "chat.setDraft",
+            "chat.submitAsOperator",
+            "chat.turns",
+            "notify.show",
+            "chat.send",
+        ] {
+            assert!(READY.contains(&method), "{method}");
+        }
     }
 
     /// The ids, or keys, of what a plugin shows.

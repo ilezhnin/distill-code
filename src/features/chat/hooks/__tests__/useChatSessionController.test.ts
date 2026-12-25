@@ -24,6 +24,7 @@ import {
 import { resetSessionTargetCoordinatorsForTests } from "../../lib/sessionTargetCoordinator";
 import { workspaceAttachmentIdForPath } from "../../lib/workspaceAttachments";
 import type { ChatSendOptions, ModelOption } from "../../types";
+import type { PluginDraftText } from "@/features/plugins/api/plugins";
 import { ModelFailedAfterProviderMoveError } from "@/shared/api/acpSessionRegistry";
 import type {
   ApplicationExecutorRequest,
@@ -309,6 +310,19 @@ vi.mock("../useAgentModelPickerState", () => ({
   }),
 }));
 
+const dictationListeners = vi.hoisted(
+  () => new Set<(dictated: PluginDraftText) => void>(),
+);
+vi.mock("@/features/plugins/api/plugins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/plugins/api/plugins")>()),
+  onPluginOperatorSubmit: async (
+    callback: (dictated: PluginDraftText) => void,
+  ) => {
+    dictationListeners.add(callback);
+    return () => dictationListeners.delete(callback);
+  },
+}));
+
 import { useChatSessionController } from "../useChatSessionController";
 
 function latestMessageQueueArgs() {
@@ -579,6 +593,51 @@ describe("useChatSessionController", () => {
       hasHydratedSessions: true,
       isRightRailOpen: false,
       activeWorkspaceBySession: {},
+    });
+  });
+
+  describe("dictated messages", () => {
+    const openChat = async () => {
+      const view = renderHook(() =>
+        useChatSessionController({ sessionId: "session-1" }),
+      );
+      await waitFor(() => expect(dictationListeners.size).toBeGreaterThan(0));
+      return view;
+    };
+    const submit = (capture: string, revision: number, text: string) =>
+      act(async () => {
+        for (const listener of [...dictationListeners]) {
+          listener({ sessionId: "session-1", capture, revision, text });
+        }
+      });
+    const sentTexts = () =>
+      mockUseChatSendMessage.mock.calls.map((call) => call[1]);
+
+    it("sends what was dictated after the chat was left and opened again", async () => {
+      const firstVisit = await openChat();
+      await submit("visit-1", 2, "Said on the first visit.");
+      firstVisit.unmount();
+      await waitFor(() => expect(dictationListeners.size).toBe(0));
+
+      await openChat();
+      // The same revision as on the first visit, in another capture.
+      await submit("visit-2", 2, "Said on the second visit.");
+      expect(sentTexts()).toEqual([
+        "Said on the first visit.",
+        "Said on the second visit.",
+      ]);
+    });
+
+    it("sends one message when two views of the chat hear the same submission", async () => {
+      await openChat();
+      await openChat();
+      await waitFor(() => expect(dictationListeners.size).toBe(2));
+      await submit("shared", 12, "Said once.");
+      await submit("shared", 12, "Said once.");
+      expect(sentTexts()).toEqual(["Said once."]);
+
+      await submit("shared", 13, "Said next.");
+      expect(sentTexts()).toEqual(["Said once.", "Said next."]);
     });
   });
 

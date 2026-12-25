@@ -27,6 +27,61 @@ pub fn is_slug(text: &str) -> bool {
             .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
 }
 
+/// `text` as one line of at most `limit` characters, for a place that shows
+/// what a plugin wrote: control characters and runs of blanks become one
+/// space, and with `paths` whatever reads as a file path becomes `[path]`.
+/// `None` when nothing is left to show.
+pub fn safe_line(text: &str, limit: usize, paths: bool) -> Option<String> {
+    let plain: String = text
+        .chars()
+        .map(|char| if char.is_control() { ' ' } else { char })
+        .collect();
+    let words: Vec<&str> = plain
+        .split_whitespace()
+        .map(|word| {
+            if paths && is_path(word) {
+                "[path]"
+            } else {
+                word
+            }
+        })
+        .collect();
+    let mut line = String::new();
+    for word in words {
+        // A path with blanks in it is one mark, not one for each part.
+        if word == "[path]" && line.ends_with("[path]") {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    let line: String = line.chars().take(limit).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_string())
+}
+
+/// Whether `word` reads as a file path: a backslash anywhere, a drive, a home
+/// folder, a `file:` address, or a rooted path of two parts or more.
+fn is_path(word: &str) -> bool {
+    let word =
+        word.trim_start_matches(|char: char| !char.is_alphanumeric() && !"/\\~.".contains(char));
+    let bytes = word.as_bytes();
+    let drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    let rooted = word.starts_with('/') && word[1..].contains('/');
+    word.contains('\\')
+        || drive
+        || rooted
+        || word.starts_with("~/")
+        || word.starts_with("./")
+        || word.starts_with("../")
+        || word.to_ascii_lowercase().starts_with("file:")
+}
+
 /// A plugin's id: a slug that Windows can also store as a file name, because
 /// the plugin's folders and files are named after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,6 +316,38 @@ mod tests {
         ]
         .map(|refusal| refusal.text().0);
         assert_eq!(BTreeSet::from(codes).len(), codes.len());
+    }
+
+    #[test]
+    fn a_plugin_s_text_is_shown_as_one_bounded_line_without_paths() {
+        assert_eq!(
+            safe_line("No companion\r\nis bound\u{7}\tyet.  ", 200, true).as_deref(),
+            Some("No companion is bound yet.")
+        );
+        for path in [
+            r"C:\Users\mira\secret.txt",
+            "D:/data/x.db",
+            r"\\server\share\x",
+            "/home/mira/.ssh/id",
+            "~/notes.md",
+            "file:///c:/x",
+            r"(C:\Program Files\Echo\echo.exe)",
+        ] {
+            let line = safe_line(&format!("Could not open {path} today"), 200, true).unwrap();
+            assert!(line.starts_with("Could not open [path]"), "{line}");
+            assert!(!line.contains("mira") && !line.contains("Echo"), "{line}");
+        }
+        // A slash command and a fraction are not paths.
+        assert_eq!(
+            safe_line("Use /bind first, 1/2 done", 200, true).as_deref(),
+            Some("Use /bind first, 1/2 done")
+        );
+        assert_eq!(
+            safe_line(r"kept C:\x\y", 200, false).as_deref(),
+            Some(r"kept C:\x\y")
+        );
+        assert_eq!(safe_line(&"a".repeat(300), 200, true).unwrap().len(), 200);
+        assert_eq!(safe_line(" \n\t ", 200, true), None);
     }
 
     #[test]

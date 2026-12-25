@@ -25,6 +25,11 @@ import {
   getChatInputPlaceholder,
 } from "../lib/chatInputPlaceholder";
 import { eventMatchesShortcutCommand } from "@/features/shortcuts/lib/shortcutRegistry";
+import {
+  onPluginDraftSet,
+  onPluginOperatorSubmit,
+  syncPluginDraft,
+} from "@/features/plugins/api/plugins";
 import { cn } from "@/shared/lib/cn";
 import { Badge } from "@/shared/ui/badge";
 import { Popover, PopoverAnchor } from "@/shared/ui/popover";
@@ -215,6 +220,7 @@ export function ChatInput({
   initialAttachments,
   placeholder,
   onDraftChange,
+  pluginDraftSessionId = null,
   onDraftAttachmentsChange,
   selectedSkills: selectedSkillsProp,
   onSkillsChange,
@@ -347,14 +353,85 @@ export function ChatInput({
     setTextRaw(initialValue);
     textRef.current = initialValue;
   }, [initialValue]);
+  // Plugins: a capture's dictation stands after what the operator wrote, and
+  // only until they change the text themselves. The host learns of every
+  // such change, so text that was heard before it is refused there.
+  const pluginCaptureRef = useRef<{ capture: string; base: string } | null>(
+    null,
+  );
+  const operatorDraftRevisionRef = useRef(0);
+  const noteOperatorDraftChange = useCallback(() => {
+    pluginCaptureRef.current = null;
+    if (!pluginDraftSessionId) return;
+    void syncPluginDraft(pluginDraftSessionId, true)
+      .then((revision) => {
+        if (typeof revision === "number") {
+          operatorDraftRevisionRef.current = Math.max(
+            operatorDraftRevisionRef.current,
+            revision,
+          );
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to tell plugins of a changed draft:", error);
+      });
+  }, [pluginDraftSessionId]);
   const setText = useCallback(
     (value: string) => {
       textRef.current = value;
       setTextRaw(value);
       onDraftChange?.(value);
+      noteOperatorDraftChange();
     },
-    [onDraftChange],
+    [noteOperatorDraftChange, onDraftChange],
   );
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    if (!pluginDraftSessionId) return;
+    // The box is on screen: a capture may write here from now on.
+    noteOperatorDraftChange();
+    const show = (shown: string) => {
+      textRef.current = shown;
+      setTextRaw(shown);
+      onDraftChangeRef.current?.(shown);
+    };
+    const listening = Promise.all([
+      onPluginDraftSet((dictated) => {
+        if (
+          dictated.sessionId !== pluginDraftSessionId ||
+          dictated.revision <= operatorDraftRevisionRef.current
+        ) {
+          return;
+        }
+        const held =
+          pluginCaptureRef.current?.capture === dictated.capture
+            ? pluginCaptureRef.current
+            : { capture: dictated.capture, base: textRef.current };
+        pluginCaptureRef.current = held;
+        const joined =
+          held.base === "" || dictated.text === "" || /\s$/.test(held.base)
+            ? ""
+            : " ";
+        show(`${held.base}${joined}${dictated.text}`);
+      }),
+      onPluginOperatorSubmit((dictated) => {
+        if (dictated.sessionId !== pluginDraftSessionId) return;
+        // What was sent leaves the box. What the operator wrote stays.
+        const held = pluginCaptureRef.current;
+        if (held?.capture === dictated.capture) show(held.base);
+      }),
+    ]).catch((error) => {
+      console.error("Failed to listen for dictation:", error);
+      return [];
+    });
+    return () => {
+      void listening.then((stops) => {
+        for (const stop of stops) stop();
+      });
+      void syncPluginDraft(pluginDraftSessionId, false).catch(() => undefined);
+    };
+  }, [noteOperatorDraftChange, pluginDraftSessionId]);
   const [isCompact, setIsCompact] = useState(false);
   const [attachmentWorkCount, setAttachmentWorkCount] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);

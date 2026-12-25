@@ -295,6 +295,11 @@ export interface ChatInputProps {
   initialAttachments?: ChatAttachmentDraft[];
   placeholder?: string;
   onDraftChange?: (text: string) => void;
+  /**
+   * The chat whose message box this is, for plugins that take dictation.
+   * Absent means no plugin writes here.
+   */
+  pluginDraftSessionId?: string | null;
   /** Mirrors the live composer attachments so a remounted chat can restore them. */
   onDraftAttachmentsChange?: (attachments: ChatAttachmentDraft[]) => void;
   selectedSkills?: ChatSkillDraft[];

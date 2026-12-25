@@ -25,7 +25,8 @@
 //!    [`chat_feed`] hands a chat's text to the plugins that subscribed to it,
 //!    without the annotation [`markers`] reads at the start of a reply.
 //!    [`context`] holds which plugin keeps a chat's history and the context
-//!    it supplies for the chat's turns.
+//!    it supplies for the chat's turns. [`drafts`] holds which capture may
+//!    write into a chat's message box.
 //!
 //! Everything is refused unless a rule allows it. A method that no table row
 //! names, or that the owner of the broker did not declare ready, stays closed
@@ -35,6 +36,7 @@ mod broker;
 pub mod chat_feed;
 pub mod context;
 mod data;
+pub mod drafts;
 pub mod manager;
 mod manifest;
 mod markers;

@@ -75,19 +75,26 @@
     "aboveMax": "Enter {{max}} or less."
   },
   "commands": {
-    "title": "Commands",
-    "inChat": "A command runs in the chat that is open.",
-    "noChat": "No chat is open, so a command runs without one.",
-    "args": "Arguments for {{label}}, as a JSON object",
-    "run": "Run",
+    "title": "Actions",
+    "inChat": "An action runs in the chat that is open.",
+    "noChat": "Open a chat to run these actions.",
     "running": "Running…",
-    "invalidArgs": "The arguments are not a JSON object. Write one like {\"name\": \"value\"}, or leave the field empty.",
-    "failed": "The command did not run.",
+    "run": "Run {{label}}",
+    "more": "More actions",
+    "required": "Fill in {{field}}.",
+    "requiredLabel": "{{label}} (required)",
+    "failed": "The action did not run.",
     "result": "Answer of {{label}}",
-    "emptyResult": "The command ran and answered nothing."
+    "emptyResult": "Done.",
+    "yes": "Yes",
+    "no": "No",
+    "nothing": "Nothing"
   },
   "contributions": {
     "toggleFailed": "Not switched",
     "actionFailed": "Did not run"
+  },
+  "notifications": {
+    "sendFailed": "A plugin could not send its message."
   }
 }

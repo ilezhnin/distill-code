@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 use super::broker::{Broker, Call, Event, MAX_LINE_BYTES};
 use super::manifest::{Backend, BackendKind};
 use super::permissions::Authority;
-use super::types::{ApiVersion, Refusal};
+use super::types::{safe_line, ApiVersion, Refusal};
 use crate::services::process::{apply_no_window_async, StrictJob};
 
 /// How long the backend may take to accept one line. One that stopped reading
@@ -121,8 +121,10 @@ pub enum Failure {
     Refused(Refusal),
     /// No answer to this method within its time limit.
     Timeout(&'static str),
-    /// The backend answered this method with an error.
-    Plugin(&'static str),
+    /// The backend answered this method with an error. With it comes what
+    /// the error says, as one bounded line without a path, when the method
+    /// is one whose refusal the operator reads.
+    Plugin(&'static str, Option<String>),
     /// The process is gone, or closed its side of the pipe.
     Exited,
     /// It sent a line over the limit or stopped reading, and was ended.
@@ -161,6 +163,14 @@ pub trait Service: Send + Sync + 'static {
         params: Map<String, Value>,
         prepared: Value,
     ) -> Result<Value, Value>;
+}
+
+/// The most characters of a backend's error the operator is shown.
+const MAX_SAID_CHARS: usize = 200;
+
+/// What a backend's error says, as one line the operator may read.
+fn said(error: &Value) -> Option<String> {
+    safe_line(error.get("message")?.as_str()?, MAX_SAID_CHARS, true)
 }
 
 /// What the owner asks of a backend that is served.
@@ -397,7 +407,7 @@ impl Running {
                 None => {}
                 Some(Err(refusal)) => return Err(Failure::Refused(refusal)),
                 Some(Ok(Ok(result))) => return Ok(result),
-                Some(Ok(Err(_))) => return Err(Failure::Plugin(method)),
+                Some(Ok(Err(_))) => return Err(Failure::Plugin(method, None)),
             }
         }
     }
@@ -588,7 +598,7 @@ impl Running {
                     let _ = call.answer.send(match applied {
                         Err(refusal) => Err(Failure::Refused(refusal)),
                         Ok(Ok(result)) => Ok(result),
-                        Ok(Err(_)) => Err(Failure::Plugin(call.method)),
+                        Ok(Err(error)) => Err(Failure::Plugin(call.method, said(&error))),
                     });
                 }
                 Event::Cancelled { reply, .. } => self.send(reply).await?,

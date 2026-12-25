@@ -120,6 +120,12 @@ import { resolveSupportedSessionModelPreference } from "@/features/providers/lib
 import { listenSessionDeepLinkErrors } from "./lib/sessionDeepLinkErrors";
 import { startPluginStateSync } from "@/features/plugins/stores/pluginStore";
 import {
+  onPluginChatSend,
+  onPluginNotification,
+} from "@/features/plugins/api/plugins";
+import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
+import { i18n } from "@/shared/i18n";
+import {
   clearSettingsSectionUrl,
   getInitialSettingsSection,
   setDesignSystemUrl,
@@ -810,9 +816,49 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         console.error("Failed to follow plugin state:", error);
       });
 
+    // What a plugin tells the operator is a toast under the plugin's name,
+    // and a turn a plugin starts is sent the way any background message is.
+    const listening = Promise.all([
+      onPluginNotification((notification) => {
+        const name = notification.name?.trim() || notification.pluginId;
+        const show =
+          notification.tone === "error" ? toast.error : toast.message;
+        show(notification.title?.trim() || name, {
+          description: notification.title?.trim()
+            ? `${name}: ${notification.text}`
+            : notification.text,
+        });
+      }),
+      onPluginChatSend((sent) => {
+        const session = useChatSessionStore
+          .getState()
+          .getSession(sent.sessionId);
+        const providerId = session?.executionTarget?.harnessId;
+        const failed = (error: unknown) => {
+          console.error("A plugin's message was not sent:", error);
+          toast.error(i18n.t("plugins:notifications.sendFailed"));
+        };
+        if (!providerId) {
+          failed(new Error(`No open chat ${sent.sessionId}`));
+          return;
+        }
+        void sendPromptInBackground(
+          sent.sessionId,
+          sent.text,
+          providerId,
+        ).catch(failed);
+      }),
+    ]).catch((error) => {
+      console.error("Failed to listen for plugin notices:", error);
+      return [];
+    });
+
     return () => {
       didCancel = true;
       stopSync?.();
+      void listening.then((stops) => {
+        for (const stop of stops) stop();
+      });
     };
   }, []);
   const setRightRailOpen = useChatSessionStore((s) => s.setRightRailOpen);
