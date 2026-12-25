@@ -4,15 +4,23 @@
 // Run: node --test backend.test.mjs
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 
 import { runBackend } from "./backend.mjs";
 import { VoiceError } from "./errors.mjs";
+import * as library from "./library.mjs";
 import { TestHost, until } from "./testing/host.mjs";
+import { NanoEngine } from "./tts-nano-adapter.mjs";
 
 const manifest = JSON.parse(
   readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
@@ -22,7 +30,7 @@ const refusal = (code) => (error) => error.data.code === code;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** A device that plays until the test lets it go on, or that needs no time. */
-function open({ hold = false, engine: engineParts = {} } = {}) {
+function open({ hold = false, engine: engineParts = {}, ...parts } = {}) {
   const input = new PassThrough();
   const output = new PassThrough();
   const host = new TestHost((line) => input.write(line));
@@ -71,6 +79,7 @@ function open({ hold = false, engine: engineParts = {} } = {}) {
     createSink: () => sink,
     log: (code) => test.logs.push(code),
     exit: (code) => test.exits.push(code),
+    ...parts,
   });
   return test;
 }
@@ -614,5 +623,174 @@ describe("a failing engine", () => {
     await until(() => test.host.states("c1").length > 0, "the status");
     assert.deepEqual(test.host.states("c1"), ["Speech failed"]);
     assert.doesNotMatch(test.logs.join(), /canary/);
+  });
+
+  for (const [code, message, shown] of [
+    [
+      "runtime_missing",
+      "The speech runtime is not installed: C:\\Users\\canary\\runtime\\Scripts\\python.exe",
+      "The speech runtime is not installed",
+    ],
+    [
+      "model_missing",
+      "The speech model is not installed (D:/canary/vocab.json)",
+      "The speech model is not installed",
+    ],
+    ["runtime_missing", "\\\\canary\\share\\python.exe", "Speech failed"],
+    ["engine_failed", "Failed in /home/canary/runtime", "Failed in"],
+    ["engine_failed", "A read/write error", "A read/write error"],
+  ])
+    it(`shows no path for ${JSON.stringify(message)}`, async () => {
+      const test = await start({
+        engine: {
+          // biome-ignore lint/correctness/useYield: it fails before the first sound.
+          async *synthesize() {
+            throw new VoiceError(code, message);
+          },
+        },
+      });
+      await test.say("Раз.");
+      await until(() => test.host.states("c1").length > 0, "the status");
+      assert.deepEqual(test.host.states("c1"), [shown]);
+      assert.deepEqual(test.logs, [`speech ${code}`]);
+    });
+
+  it("names no path when the real engine is not installed", async () => {
+    const baseDir = mkdtempSync(join(tmpdir(), "voice-canary-"));
+    after(() => rmSync(baseDir, { recursive: true }));
+    const test = open({ createEngine: () => new NanoEngine({ baseDir }) });
+    const { host } = test;
+    const { engine } = await host.request("activate", { dataDir: baseDir });
+    assert.equal(engine.code, "runtime_missing");
+    const at = { chat: "c1", turn: "t", message: "m", segment: 0 };
+    await host.event("segment.open", { ...at, replay: false });
+    await host.event("text.delta", { ...at, offset: 0, text: "Раз. " });
+    await host.event("segment.closed", at);
+    await until(() => host.states("c1").length > 0, "the status");
+    assert.deepEqual(host.states("c1"), [
+      "The speech runtime is not installed",
+    ]);
+    const command = { command: "speak", chat: "c1", message: "m" };
+    await assert.rejects(host.request("command.invoke", command), (error) => {
+      assert.equal(error.message, "The speech runtime is not installed");
+      return true;
+    });
+    assert.doesNotMatch(JSON.stringify(host.calls), /canary|python/);
+  });
+});
+
+describe("the data of schema 2", () => {
+  const temp = mkdtempSync(join(tmpdir(), "voice-schema-"));
+  after(() => rmSync(temp, { recursive: true }));
+  const schema2 = {
+    library,
+    manifest: { ...manifest, version: "0.1.1", dataSchema: 2 },
+  };
+  /** A data folder with this text as its state. */
+  const folder = (state) => {
+    const dataDir = mkdtempSync(join(temp, "data-"));
+    if (state !== undefined) writeFileSync(join(dataDir, "state.json"), state);
+    return dataDir;
+  };
+  const stateOf = (dataDir) =>
+    readFileSync(join(dataDir, "state.json"), "utf8");
+  const old = JSON.stringify({
+    schemaVersion: 1,
+    settings: { voice: "sergei", speed: 1.5 },
+  });
+
+  it("comes from schema 1 and keeps its settings", async () => {
+    const { host, voices } = open(schema2);
+    const dataDir = folder(old);
+    await host.request("initialize", { dataDir });
+    assert.deepEqual(await host.request("migrate", { from: 1, to: 2 }), {
+      dataSchema: 2,
+    });
+    assert.deepEqual(JSON.parse(stateOf(dataDir)).settings, {
+      voice: "sergei",
+      speed: 1.5,
+    });
+    await host.request("activate");
+    host.serve["chat.readMessage"] = () => ({ text: "Привет." });
+    await host.request("command.invoke", {
+      command: "speak",
+      chat: "c1",
+      message: "m1",
+    });
+    await until(() => voices.length === 1, "the sentence");
+    assert.deepEqual(voices, [{ name: "sergei", speed: 1.5 }]);
+  });
+
+  it("gives way to the settings the host names", async () => {
+    const { host, voices } = open(schema2);
+    const dataDir = folder(old);
+    await host.request("migrate", { from: 1, to: 2, dataDir });
+    await host.request("activate", { dataDir, settings: { voice: "tatiana" } });
+    host.serve["chat.readMessage"] = () => ({ text: "Привет." });
+    await host.request("command.invoke", {
+      command: "speak",
+      chat: "c1",
+      message: "m1",
+    });
+    await until(() => voices.length === 1, "the sentence");
+    assert.deepEqual(voices, [{ name: "tatiana", speed: 1 }]);
+  });
+
+  it("is not made by a version, or from a schema, it is not for", async () => {
+    const dataDir = folder(old);
+    const refused = async (options, params) => {
+      const { host } = open(options);
+      await assert.rejects(
+        host.request("migrate", { dataDir, ...params }),
+        refusal("unsupported_migration"),
+        JSON.stringify(params),
+      );
+    };
+    await refused({}, { from: 1, to: 2 });
+    for (const params of [
+      {},
+      { from: 2, to: 1 },
+      { from: 2, to: 2 },
+      { from: 1, to: 3 },
+      { from: "1", to: "2" },
+    ])
+      await refused(schema2, params);
+    assert.equal(stateOf(dataDir), old);
+  });
+
+  it("leaves what it cannot read, and says so without a path", async () => {
+    for (const [state, code] of [
+      ["{", "state_damaged"],
+      ['{"schemaVersion":3}', "state_version"],
+    ]) {
+      const { host } = open(schema2);
+      const dataDir = folder(state);
+      await assert.rejects(
+        host.request("migrate", { from: 1, to: 2, dataDir }),
+        (error) => {
+          assert.equal(error.data.code, code);
+          assert.doesNotMatch(error.message, /[\\/]/);
+          return true;
+        },
+      );
+      assert.deepEqual(readdirSync(dataDir), ["state.json"]);
+      assert.equal(stateOf(dataDir), state);
+    }
+  });
+
+  it("is needed to start, and is not migrated while Voice runs", async () => {
+    const { host } = open(schema2);
+    const dataDir = folder(old);
+    await assert.rejects(
+      host.request("activate", { dataDir }),
+      refusal("state_version"),
+    );
+    assert.equal(stateOf(dataDir), old);
+    await host.request("activate", { dataDir: folder() });
+    await assert.rejects(
+      host.request("migrate", { from: 1, to: 2, dataDir }),
+      refusal("active"),
+    );
+    assert.equal(stateOf(dataDir), old);
   });
 });

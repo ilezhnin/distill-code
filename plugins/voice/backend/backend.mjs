@@ -27,6 +27,15 @@ const BUSY = {
   tone: "neutral",
 };
 
+/** From the first absolute path to the end, with what leads up to it. */
+const PATH = /[\s:("']*(?:(?<![a-z])[a-z]:[\\/]|\\\\|(?<![\w.:/])\/\w).*$/is;
+
+/**
+ * What the operator reads. The answer to `activate` tells the host where a part
+ * is missing. On the screen the path would show the name of their account.
+ */
+const withoutPath = (message) => message.replace(PATH, "") || "Speech failed";
+
 const isId = (value) => typeof value === "string" && value !== "";
 
 function check(valid, message) {
@@ -57,6 +66,8 @@ function readFolder(path, name) {
  * @param {(options: { baseDir: string }) => { check(): void, close(): Promise<void> } & import("../src/playback/playback.mjs").Engine} options.createEngine
  *   `check` throws a `VoiceError` when the engine cannot work.
  * @param {(options: { baseDir: string }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} options.createSink
+ * @param {typeof import("./library.mjs")} [options.library] Keeps the data
+ *   since dataSchema 2. Voice of schema 1 saves nothing and has none.
  * @param {(code: string) => void} options.log
  * @param {(code: number) => void} options.exit Called when all is released.
  */
@@ -66,6 +77,7 @@ export function runBackend({
   manifest,
   createEngine,
   createSink,
+  library,
   log,
   exit,
 }) {
@@ -111,7 +123,7 @@ export function runBackend({
   function showError(chat, error) {
     const known = error instanceof VoiceError;
     log(`speech ${known ? error.code : (error?.name ?? "failed")}`);
-    const text = known ? error.message : "Speech failed";
+    const text = known ? withoutPath(error.message) : "Speech failed";
     show(chat, { visible: true, text, tone: "error" });
   }
 
@@ -298,7 +310,12 @@ export function runBackend({
   async function speakMessage(params, signal) {
     readIds(params, "chat", "message");
     const { chat, message } = params;
-    active.engine.check();
+    try {
+      active.engine.check();
+    } catch (error) {
+      if (!(error instanceof VoiceError)) throw error;
+      throw new VoiceError(error.code, withoutPath(error.message));
+    }
     // A stop, a newer Speak or switching the chat off takes this away.
     const reading = { chat };
     active.reading = reading;
@@ -367,6 +384,31 @@ export function runBackend({
     return { id, version, hostApi };
   }
 
+  /** A refusal of the library is one of Voice. */
+  function fromLibrary(use) {
+    try {
+      return use();
+    } catch (error) {
+      if (!(error instanceof library.LibraryError)) throw error;
+      throw new VoiceError(error.code, error.message);
+    }
+  }
+
+  /**
+   * The host starts this version on a copy of the older data for this one call.
+   * It keeps the original, so there is no way back from here.
+   */
+  function migrate({ from, to, dataDir = named.dataDir }) {
+    if (active) throw new VoiceError("active", "Voice is active already");
+    if (!library || from !== 1 || to !== manifest.dataSchema) {
+      const text = "Voice cannot take its data from this schema to that one";
+      throw new VoiceError("unsupported_migration", text);
+    }
+    const data = readFolder(dataDir, "dataDir");
+    fromLibrary(() => library.migrate1to2(data));
+    return { dataSchema: to };
+  }
+
   function activate({
     dataDir = named.dataDir,
     cacheDir = named.cacheDir,
@@ -378,7 +420,10 @@ export function runBackend({
     // one. Nothing of it is written here.
     const baseDir =
       cacheDir === undefined ? data : readFolder(cacheDir, "cacheDir");
-    const read = readSettings(manifest, settings);
+    // Data that cannot be read stops the start, before anything writes to it.
+    const speakers =
+      library && fromLibrary(() => library.SpeakerLibrary.open(data));
+    const read = readSettings(manifest, settings ?? speakers?.settings);
     const engine = createEngine({ baseDir });
     const sink = createSink({ baseDir });
     active = {
@@ -422,6 +467,7 @@ export function runBackend({
   const LIFECYCLE = {
     initialize,
     ping: () => null,
+    migrate,
     activate,
     deactivate: async () => {
       await end();

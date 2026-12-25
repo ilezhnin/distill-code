@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 import { startBackend } from "../backend/testing/host.mjs";
 import { ManifestError, readManifest } from "./manifest.mjs";
-import { FILES, PackError, pack, verifyPackage } from "./pack.mjs";
+import { FILES, PackError, pack, RELEASES, verifyPackage } from "./pack.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
 const VOICE = fileURLToPath(new URL("..", import.meta.url));
@@ -79,6 +79,69 @@ describe("the package", () => {
   });
 });
 
+describe("the package of 0.1.1", () => {
+  const outDir = join(temp, "out");
+  const { path, files, sha256 } = pack({ outDir, version: "0.1.1" });
+  const names = RELEASES["0.1.1"].files.map(([name]) => name);
+
+  it("holds the library and the migration, which 0.1.0 does not", () => {
+    assert.match(path, /voice-0\.1\.1\.flockplugin$/);
+    assert.deepEqual([...files.keys()].sort(), ["SHA256SUMS", ...names].sort());
+    const first = pack({ outDir });
+    assert.deepEqual(
+      names.filter((name) => !first.files.has(name)),
+      [
+        "backend/library.mjs",
+        "backend/migrations/migrate-1-to-2.mjs",
+        "backend/src/emotion/emotion.mjs",
+        "backend/src/library/library.mjs",
+        "backend/src/library/state.mjs",
+        "backend/src/library/wav.mjs",
+      ],
+    );
+    assert.notEqual(first.path, path);
+  });
+
+  it("differs in its manifest by version and data schema only", () => {
+    const manifest = JSON.parse(files.get("plugin.json"));
+    const source = JSON.parse(readFileSync(join(VOICE, "plugin.json"), "utf8"));
+    assert.deepEqual(manifest, { ...source, version: "0.1.1", dataSchema: 2 });
+  });
+
+  it("has the same bytes each time", () => {
+    const again = pack({ outDir: join(temp, "again"), version: "0.1.1" });
+    assert.equal(again.sha256, sha256);
+  });
+
+  it("migrates and runs from where it is unpacked", async () => {
+    const root = join(temp, "unpacked-2");
+    for (const [name, data] of files) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), data);
+    }
+    const dataDir = join(temp, "schema-1");
+    mkdirSync(dataDir);
+    const settings = { voice: "sergei" };
+    writeFileSync(
+      join(dataDir, "state.json"),
+      JSON.stringify({ schemaVersion: 1, settings }),
+    );
+    const { host, exited } = startBackend(join(root, "backend", "index.mjs"));
+    const { version } = await host.request("initialize", { dataDir });
+    assert.equal(version, "0.1.1");
+    await host.request("migrate", { from: 1, to: 2 });
+    const state = JSON.parse(readFileSync(join(dataDir, "state.json"), "utf8"));
+    assert.equal(state.schemaVersion, 2);
+    assert.deepEqual(state.settings, settings);
+    const { engine } = await host.request("activate");
+    assert.equal(engine.code, "runtime_missing");
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
+    const left = readdirSync(root, { recursive: true, withFileTypes: true });
+    assert.equal(left.filter((entry) => entry.isFile()).length, files.size);
+  });
+});
+
 describe("the builder refuses", () => {
   const outDir = join(temp, "refused");
   after(() => assert.ok(!existsSync(outDir), "a refused package was written"));
@@ -106,6 +169,11 @@ describe("the builder refuses", () => {
   for (const name of [
     "data/state.json",
     "backend/data/state.json",
+    "logs/voice.txt",
+    "backend/logs/voice.txt",
+    "backend/library/clips/a.txt",
+    "backend/src/library/state.json",
+    "backend/src/library/library/clip.mjs",
     "backend/src/filter/verification.log",
     "backend/voice.wav",
     "backend/model.onnx",
@@ -139,6 +207,22 @@ describe("the builder refuses", () => {
         index,
       );
     }
+  });
+
+  it("a version that is not planned", () => {
+    for (const version of ["0.1.2", "", "toString"])
+      assert.throws(
+        () => pack({ outDir, version }),
+        refused(/There is no version/),
+      );
+  });
+
+  it("a manifest that is not the one of 0.1.0", () => {
+    const root = copy("other-manifest");
+    const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
+    const other = text.replace('"dataSchema": 1', '"dataSchema": 2');
+    writeFileSync(join(root, "plugin.json"), other);
+    assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
   });
 
   it("a manifest the host would refuse", () => {

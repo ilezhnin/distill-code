@@ -81,7 +81,8 @@ it("names what is missing when no engine is installed", async () => {
   await host.event("text.delta", { ...at, offset: 0, text: "Тайна. " });
   await host.event("segment.closed", at);
   await until(() => host.states("c1").length > 0, "the status");
-  assert.deepEqual(host.states("c1"), [engine.message]);
+  // The host is told the place. The screen does not show it.
+  assert.deepEqual(host.states("c1"), ["The speech runtime is not installed"]);
   await host.request("deactivate");
   assert.equal(await exited, 0);
   assert.doesNotMatch(errors(), /Тайна/);

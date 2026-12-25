@@ -7,12 +7,16 @@ import { WaveSink } from "./audio-sink.mjs";
 import { runBackend } from "./backend.mjs";
 import { NanoEngine } from "./tts-nano-adapter.mjs";
 
+const manifest = JSON.parse(
+  readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
+);
+
 runBackend({
   input: process.stdin,
   output: process.stdout,
-  manifest: JSON.parse(
-    readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
-  ),
+  manifest,
+  // A package of schema 1 does not hold this file.
+  library: manifest.dataSchema >= 2 ? await import("./library.mjs") : undefined,
   createEngine: (options) => new NanoEngine(options),
   createSink: (options) => new WaveSink(options),
   log: (code) => process.stderr.write(`voice: ${code}\n`),

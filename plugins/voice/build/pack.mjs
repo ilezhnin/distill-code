@@ -1,10 +1,10 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR
+//   node build/pack.mjs OUT_DIR [--version 0.1.1]
 //
-// A package holds plugin.json, backend/ and SHA256SUMS over both. FILES names
-// everything that goes in: a new file is packed only when it is added here, and
-// a backend file that was forgotten stops the build.
+// A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
+// names everything that goes into each version: a new file is packed only when
+// it is added here, and a backend file that was forgotten stops the build.
 
 import { createHash } from "node:crypto";
 import {
@@ -17,6 +17,7 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { readManifest } from "./manifest.mjs";
 import { readZip, writeZip } from "./zip.mjs";
@@ -24,7 +25,10 @@ import { readZip, writeZip } from "./zip.mjs";
 const VOICE = fileURLToPath(new URL("..", import.meta.url));
 const SUMS = "SHA256SUMS";
 
-/** Path in the package and, where it differs, in this folder. */
+/**
+ * What Voice 0.1.0 consists of. Each entry is a path in the package and, where
+ * it differs, in this folder.
+ */
 export const FILES = [
   ["plugin.json"],
   ["backend/audio-sink.mjs"],
@@ -45,11 +49,37 @@ export const FILES = [
   ["backend/src/turn/turn.mjs", "src/turn/turn.mjs"],
 ];
 
-/** The one file whose imports lead out of backend/ while in the repository. */
-const MOVED = "backend/speech.mjs";
+/** The speaker library and what brings older data to it. */
+const LIBRARY_FILES = [
+  ["backend/library.mjs"],
+  ["backend/migrations/migrate-1-to-2.mjs", "migrations/migrate-1-to-2.mjs"],
+  ["backend/src/emotion/emotion.mjs", "src/emotion/emotion.mjs"],
+  ["backend/src/library/library.mjs", "src/library/library.mjs"],
+  ["backend/src/library/state.mjs", "src/library/state.mjs"],
+  ["backend/src/library/wav.mjs", "src/library/wav.mjs"],
+];
+
+/** plugin.json describes the first one. The others differ from it as told. */
+export const RELEASES = {
+  "0.1.0": { dataSchema: 1, files: FILES },
+  "0.1.1": { dataSchema: 2, files: [...FILES, ...LIBRARY_FILES] },
+};
+const FIRST = "0.1.0";
+
+/**
+ * The files whose imports lead out of backend/ while in the repository, and how
+ * many of them do.
+ */
+const MOVED = new Map([
+  ["backend/speech.mjs", 2],
+  ["backend/library.mjs", 2],
+]);
 
 const PRIVATE = [
-  [/(^|\/)(data|work|state|library|cache|results)\//i, "private data"],
+  [/(^|\/)(data|work|state|cache|results|logs?)\//i, "private data"],
+  // The code of the speaker library has the name of the folder with its clips.
+  [/(^|\/)(?<!^backend\/src\/)library\//i, "private data"],
+  [/^backend\/src\/library\/.*(?<!\.mjs)$/i, "private data"],
   [
     /\.(log|wav|mp3|ogg|flac|onnx|npz|db|sqlite|env|pem|key|bak|tmp)$/i,
     "a private or generated file",
@@ -146,25 +176,55 @@ function read(root, path, source) {
   }
 }
 
-/** In the package src/ lies inside backend/. */
-function moveImports(data) {
-  const text = data.toString("utf8");
+/** In the package src/ and migrations/ lie inside backend/. */
+function moveImports(path, data) {
+  let count = 0;
+  const text = data
+    .toString("utf8")
+    .replace(/(?<=from ")\.\.(?=\/(src|migrations)\/)/g, () => {
+      count += 1;
+      return ".";
+    });
+  check(count === MOVED.get(path), `${path} has other imports.`);
+  return Buffer.from(text);
+}
+
+/** plugin.json of a release. That of the first one is taken as it is. */
+function describeRelease(data, version) {
+  const manifest = readManifest(data);
+  const { dataSchema } = RELEASES[version];
   check(
-    text.split('from "../src/').length === 3,
-    `${MOVED} has other imports.`,
+    manifest.version === FIRST &&
+      manifest.dataSchema === RELEASES[FIRST].dataSchema,
+    `plugin.json does not describe ${FIRST}.`,
   );
-  return Buffer.from(text.replaceAll('from "../src/', 'from "./src/'));
+  if (version === FIRST) return data;
+  return Buffer.from(
+    `${JSON.stringify({ ...manifest, version, dataSchema }, null, 2)}\n`,
+  );
 }
 
 /**
  * @param {object} options
  * @param {string} options.outDir
+ * @param {keyof typeof RELEASES} [options.version]
  * @param {string} [options.root] The plugin's folder.
  * @param {string[][]} [options.files]
  * @returns {{ path: string, sha256: string, files: Map<string, Buffer> }}
  */
-export function pack({ outDir, root = VOICE, files = FILES }) {
-  const names = new Set(files.map(([path]) => path));
+export function pack({
+  outDir,
+  version = FIRST,
+  root = VOICE,
+  files = RELEASES[version]?.files,
+}) {
+  check(Object.hasOwn(RELEASES, version), `There is no version ${version}.`);
+  // A file of a later release is not forgotten, only not in this one.
+  const names = new Set(
+    [...files, ...Object.values(RELEASES).flatMap(({ files }) => files)].map(
+      ([path]) => path,
+    ),
+  );
   for (const [path, source = path] of files) {
     checkName(path);
     check(existsSync(join(root, source)), `${source} is missing.`);
@@ -180,13 +240,14 @@ export function pack({ outDir, root = VOICE, files = FILES }) {
   const contents = files
     .map(([path, source = path]) => {
       const data = read(root, path, source);
-      return [path, path === MOVED ? moveImports(data) : data];
+      if (path === "plugin.json") return [path, describeRelease(data, version)];
+      return [path, MOVED.has(path) ? moveImports(path, data) : data];
     })
     .sort(([a], [b]) => (a < b ? -1 : 1));
   const sums = contents.map(([path, data]) => `${sha256(data)}  ${path}\n`);
   const bytes = writeZip([...contents, [SUMS, Buffer.from(sums.join(""))]]);
   const packed = verifyPackage(bytes);
-  const { id, version } = readManifest(packed.get("plugin.json"));
+  const { id } = readManifest(packed.get("plugin.json"));
   mkdirSync(outDir, { recursive: true });
   const path = join(resolve(outDir), `${id}-${version}.flockplugin`);
   writeFileSync(path, bytes);
@@ -197,11 +258,21 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const [outDir, ...rest] = process.argv.slice(2);
-  if (!outDir || rest.length > 0) {
-    console.error("Usage: node build/pack.mjs OUT_DIR");
+  const usage = () => {
+    const versions = Object.keys(RELEASES).join(" | ");
+    console.error(`Usage: node build/pack.mjs OUT_DIR [--version ${versions}]`);
     process.exit(2);
+  };
+  const options = { version: { type: "string", default: FIRST } };
+  let args;
+  try {
+    args = parseArgs({ options, allowPositionals: true });
+  } catch {
+    usage();
   }
-  const { path, sha256: digest, files } = pack({ outDir });
+  const [outDir, ...rest] = args.positionals;
+  const { version } = args.values;
+  if (!outDir || rest.length > 0 || !Object.hasOwn(RELEASES, version)) usage();
+  const { path, sha256: digest, files } = pack({ outDir, version });
   console.log(`${digest}  ${path} (${files.size} files)`);
 }
