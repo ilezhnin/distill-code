@@ -1,0 +1,37 @@
+{
+  "name": "placeholder-a",
+  "note": "Invented for this fixture. Not the contract grammar.",
+  "marker": {
+    "open": "[[",
+    "close": "]]",
+    "position": "anywhere",
+    "bodies": ["emotion:warm", "emotion:serious"]
+  },
+  "controlElements": ["think", "system-reminder"],
+  "toolPayloads": [{ "open": "<tool_call>", "close": "</tool_call>" }],
+  "engineTags": ["[laugh]", "<|pause|>"],
+  "credentials": [
+    {
+      "name": "repository token",
+      "prefix": "ghp_",
+      "alphabet": "A-Za-z0-9",
+      "length": 36,
+      "min": 20
+    },
+    {
+      "name": "model provider key",
+      "prefix": "sk-ant-api03-",
+      "alphabet": "A-Za-z0-9_-",
+      "length": 48,
+      "min": 20
+    },
+    {
+      "name": "cloud access key",
+      "prefix": "AKIA",
+      "alphabet": "A-Z0-9",
+      "length": 16,
+      "min": 16
+    },
+    { "name": "private key block", "label": "PRIVATE KEY", "lines": 2 }
+  ]
+}

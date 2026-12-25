@@ -1,0 +1,40 @@
+{
+  "name": "placeholder-b",
+  "note": "Invented for this fixture. Not the contract grammar. Differs from placeholder-a in every undecided field, so a check that only fits one syntax shows up.",
+  "marker": {
+    "open": "<mood ",
+    "close": "/>",
+    "position": "start",
+    "bodies": ["value=\"тепло\"", "value=\"😊\""]
+  },
+  "controlElements": ["reasoning", "system-reminder"],
+  "toolPayloads": [
+    { "open": "⟦call⟧", "close": "⟦/call⟧" },
+    { "open": "<|tool|>", "close": "<|end|>" }
+  ],
+  "engineTags": ["{breath}", "(шепотом)"],
+  "credentials": [
+    {
+      "name": "chat bot token",
+      "prefix": "xoxb-",
+      "alphabet": "A-Za-z0-9-",
+      "length": 50,
+      "min": 24
+    },
+    {
+      "name": "session token",
+      "prefix": "eyJ",
+      "alphabet": "A-Za-z0-9_.-",
+      "length": 80,
+      "min": 40
+    },
+    {
+      "name": "bearer header",
+      "prefix": "Bearer ",
+      "alphabet": "A-Za-z0-9_-",
+      "length": 40,
+      "min": 16
+    },
+    { "name": "signing key block", "label": "OPENSSH PRIVATE KEY", "lines": 2 }
+  ]
+}
