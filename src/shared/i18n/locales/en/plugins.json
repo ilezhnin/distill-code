@@ -1,0 +1,81 @@
+{
+  "page": {
+    "title": "Plugins",
+    "description": "Plugins add controls and features to Flock. Each one runs as its own program and can do only what it was allowed.",
+    "install": "Install from file",
+    "installing": "Installing…",
+    "installFailed": "The plugin was not installed.",
+    "loadFailed": "Flock could not read the list of plugins.",
+    "retry": "Try again",
+    "loading": "Loading plugins…",
+    "empty": "No plugins are installed. Choose Install from file to add one."
+  },
+  "status": {
+    "enabled": "On",
+    "disabled": "Off",
+    "crashed": "Stopped working",
+    "tampered": "Files changed",
+    "incompatible": "Not compatible",
+    "migrationFailed": "Update failed"
+  },
+  "statusHint": {
+    "crashed": "This plugin stopped unexpectedly. Restart it to use it again.",
+    "tampered": "The plugin's files no longer match what was installed, so Flock will not run it. Install it again from a package you trust.",
+    "incompatible": "This plugin was made for another version of Flock and cannot run in this one.",
+    "migrationFailed": "The plugin could not bring its data up to its new version. Roll back to the earlier version to keep using it."
+  },
+  "card": {
+    "identity": "{{id}} · version {{version}}",
+    "enable": "Turn on {{name}}",
+    "disable": "Turn off {{name}}",
+    "permissionsTitle": "This plugin asks to:",
+    "noPermissions": "This plugin asks for no permissions.",
+    "restart": "Restart",
+    "restarting": "Restarting…",
+    "rollback": "Roll back to {{version}}",
+    "rollingBack": "Rolling back…",
+    "uninstall": "Uninstall",
+    "uninstalling": "Uninstalling…",
+    "uninstallKeepsData": "Uninstalling removes the plugin and keeps its data.",
+    "dismiss": "Dismiss"
+  },
+  "uninstallDialog": {
+    "title": "Uninstall {{name}}?",
+    "description": "The plugin is removed from Flock. Its data and settings stay on this computer, so installing it again picks up where it left off.",
+    "cancel": "Cancel",
+    "confirm": "Uninstall, keep data"
+  },
+  "permissions": {
+    "ui": "Add its own controls to Flock",
+    "chatEvents": "Follow the text of replies as they arrive in chats where it is on",
+    "chatMessage": "Read a message you run one of its actions on",
+    "chatInput": "Read and change the text in the message box",
+    "chatHistory": "Read earlier messages in chats where it is on",
+    "chatSend": "Send messages in chats where it is on",
+    "notify": "Show notifications",
+    "deviceAudio": "Use the microphone and speakers (stated by its author, not checked by Flock)",
+    "network": "Use the network (stated by its author, not checked by Flock)",
+    "processSpawn": "Start other programs (stated by its author, not checked by Flock)",
+    "background": "Keep running in the background (stated by its author, not checked by Flock)",
+    "unknown": "{{name}} (a permission this version of Flock does not know)"
+  },
+  "failure": {
+    "enable": "{{name}} was not turned on.",
+    "disable": "{{name}} was not turned off.",
+    "rollback": "{{name}} was not rolled back.",
+    "restart": "{{name}} did not restart.",
+    "uninstall": "{{name}} was not uninstalled.",
+    "chatToggle": "{{name}} was not switched for the chat.",
+    "action": "{{name}} did not run the action.",
+    "setting": "The setting of {{name}} was not saved."
+  },
+  "settingsForm": {
+    "notANumber": "Enter a number.",
+    "belowMin": "Enter {{min}} or more.",
+    "aboveMax": "Enter {{max}} or less."
+  },
+  "contributions": {
+    "toggleFailed": "Not switched",
+    "actionFailed": "Did not run"
+  }
+}
