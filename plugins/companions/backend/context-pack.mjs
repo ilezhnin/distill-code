@@ -6,9 +6,10 @@
 // that is left. A length in JavaScript is never less than the characters that
 // the host counts, and neither are the bytes.
 //
-// The host does not say which provider account a chat uses. So a pack holds
-// memories and history only once the operator has allowed an account to receive
-// them. Until then it holds the character alone.
+// A chat can go to another provider account at any time. So every block with
+// memories or history names the accounts that may receive it, and the host leaves
+// it out of a prompt for any other. The character names none and goes to all.
+// While no account is allowed, the pack holds the character alone.
 
 import { CompanionHistory } from "../src/history/companion-history.mjs";
 import { personaFingerprint } from "../src/identity/identity.mjs";
@@ -23,6 +24,8 @@ import {
 export const MAX_BLOCKS = 8;
 export const MAX_BLOCK_CHARS = 8000;
 export const MAX_PACK_CHARS = 24_000;
+/** The host's bound on the accounts that a block names. */
+export const MAX_ACCOUNTS = 32;
 
 /** A block ends at a line when it is this full, or else inside of one. */
 const FULL_ENOUGH = 6000;
@@ -38,9 +41,21 @@ export function profileOf(store, id) {
   return store.index.profiles.find((profile) => profile.id === id);
 }
 
+/**
+ * The accounts that the operator allowed to receive the memories and the
+ * history, as the host compares them. One over the bound is not told of, so it
+ * receives the character alone.
+ */
+export function allowedAccountsOf(store, id) {
+  const { disclosures } = store.index.companions.find((one) => one.id === id);
+  const accounts = disclosures.map(({ provider, account }) =>
+    provider ? `${provider}:${account}` : account,
+  );
+  return [...new Set(accounts)].sort().slice(0, MAX_ACCOUNTS);
+}
+
 /** Whether the operator has allowed any account to receive the context. */
-export const isShared = (store, id) =>
-  store.index.companions.find((one) => one.id === id).disclosures.length > 0;
+export const isShared = (store, id) => allowedAccountsOf(store, id).length > 0;
 
 /** @param {CompanionHistory} history */
 function read(history, limit) {
@@ -176,7 +191,8 @@ export function buildPack(store, id, { contextBytes }) {
     { label: "Who you are", text: describeCharacter(name, character) },
     { label: "How to begin your reply", text: character.directive },
   ];
-  if (!isShared(store, id)) {
+  const allowedAccounts = allowedAccountsOf(store, id);
+  if (allowedAccounts.length === 0) {
     return { blocks, shared: false, withheld: [], omitted: null };
   }
   const taken = blocks.reduce((sum, { text }) => sum + text.length, 0);
@@ -186,11 +202,14 @@ export function buildPack(store, id, { contextBytes }) {
   const [memories, messages] = [true, false].map((wanted) =>
     told.filter(({ item }) => "memory" in item === wanted),
   );
+  const personal = [
+    ...toBlocks("What you remember, one record in a line", linesOf(memories)),
+    ...toBlocks("Recent conversation, oldest first", linesOf(messages)),
+  ];
   return {
     blocks: [
       ...blocks,
-      ...toBlocks("What you remember, one record in a line", linesOf(memories)),
-      ...toBlocks("Recent conversation, oldest first", linesOf(messages)),
+      ...personal.map((block) => ({ ...block, allowedAccounts })),
     ],
     shared: true,
     withheld,

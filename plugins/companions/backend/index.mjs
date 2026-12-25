@@ -11,7 +11,14 @@
 //                    chat.readTurn { chat, turn },
 //                    ui.setState { contribution, chat, visible, text, tone }
 //   since API 1.2    context.bind { chat }, context.release { chat },
-//                    context.set { chat, blocks: [{ label, text }] },
+//                    context.set { chat, blocks: [{ label, text,
+//                    allowedAccounts }], allowedAccounts }. A block names
+//                    accounts only when not every one may receive it. The pack
+//                    names all that the operator allowed, if any, also while no
+//                    block does: so the host can tell of a mismatch before
+//                    there is anything to withhold. The answer to bind can
+//                    have { provider, account }, and the one to set
+//                    { matchedCurrentAccount, currentProvider, currentAccount },
 //                    chat.turns { chat, limit, before }, chat.send { chat, text },
 //                    notify.show { text }
 //
@@ -38,6 +45,7 @@ import { readFileSync } from "node:fs";
 import { stopInitiative } from "../src/initiative/initiative.mjs";
 import { runCommand } from "./commands.mjs";
 import {
+  allowedAccountsOf,
   buildPack,
   companionOf,
   isShared,
@@ -80,6 +88,8 @@ const [contextBytes] = manifest.contributes["settings.schema"][0].fields;
 const [{ id: STATUS }] = manifest.contributes["chat.status"];
 const [{ id: SWITCH }] = manifest.contributes["chat.toggle"];
 
+/** The host refuses a status that is longer. */
+const MAX_STATUS_CHARS = 120;
 const HIDDEN = { visible: false, text: "", tone: "neutral" };
 
 /** The whole set of settings. What `value` leaves out has its default. */
@@ -204,7 +214,9 @@ let api = [1, 0];
 const open = new Set();
 /** The chats this plugin keeps, each with the pack that the host has. */
 const kept = new Map();
-/** The chats whose pack is being brought up to date, and whether to go on. */
+/** What the host last said of the account of a chat that is kept, by chat. */
+const accounts = new Map();
+/** The chats whose pack is being brought up to date: when done, and if again. */
 const updating = new Map();
 /** The chats whose history the host did not let the plugin keep. */
 const contextFailed = new Set();
@@ -238,6 +250,46 @@ function showStatus(chat, state) {
   });
 }
 
+/** Text on one line, cut to so many characters. */
+function clip(text, room) {
+  const chars = [...text.replace(/\p{Cc}+/gu, " ").trim()];
+  if (chars.length <= room) return chars.join("");
+  return `${chars.slice(0, room - 1).join("")}…`;
+}
+
+/** The account in words, or "" when the host did not name it. */
+const describeAccount = ({ provider, account }, room) =>
+  [
+    provider && clip(provider, room.provider),
+    account && `account "${clip(account, room.account)}"`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** What the status says when the account of the chat was not allowed. */
+function describeWithheld(name, current) {
+  const who = describeAccount(current, { provider: 16, account: 32 });
+  const rest = `: memories withheld, allow ${who ? `${who} for` : "the account of"} this chat`;
+  return `${clip(name, MAX_STATUS_CHARS - [...rest].length)}${rest}`;
+}
+
+/**
+ * Keeps what the host says of the account of a chat. An older host says nothing,
+ * and then nothing is withheld as far as anybody knows.
+ */
+function noteAccount(chat, { provider, account, matched }) {
+  const known = accounts.get(chat);
+  const isNamed = [provider, account].some((one) => typeof one === "string");
+  const from = isNamed ? { provider, account } : (known ?? {});
+  const next = {
+    provider: typeof from.provider === "string" ? from.provider : "",
+    account: typeof from.account === "string" ? from.account : "",
+    isWithheld: matched === false,
+  };
+  accounts.set(chat, next);
+  if (next.isWithheld || known?.isWithheld) showCompanion(chat);
+}
+
 function showCompanion(chat) {
   // The host's answer can come after deactivate.
   if (!store) return;
@@ -251,10 +303,12 @@ function showCompanion(chat) {
       tone: "error",
     });
   }
-  const text =
-    offers(KEEP) && !isShared(store, id)
-      ? `${name}: allow an account to share memories`
-      : name;
+  let text = name;
+  if (offers(KEEP) && !isShared(store, id)) {
+    text = `${name}: allow an account to share memories`;
+  } else if (accounts.get(chat)?.isWithheld) {
+    text = describeWithheld(name, accounts.get(chat));
+  }
   showStatus(chat, { visible: true, text, tone: "neutral" });
 }
 
@@ -269,40 +323,67 @@ const wantsContext = (chat) =>
 async function stepContext(chat) {
   if (!wantsContext(chat)) {
     contextFailed.delete(chat);
+    accounts.delete(chat);
     if (!kept.delete(chat)) return false;
     // The host lets go by itself of a chat that was switched off, and says so.
     await call("context.release", { chat }).catch(() => {});
     return true;
   }
   if (!kept.has(chat)) {
-    await call("context.bind", { chat });
+    const bound = await call("context.bind", { chat });
     kept.set(chat, null);
+    noteAccount(chat, { provider: bound?.provider, account: bound?.account });
     return true;
   }
-  const { blocks } = buildPack(store, companionOf(store, chat), settings);
-  const pack = JSON.stringify(blocks);
+  const companion = companionOf(store, chat);
+  const { blocks } = buildPack(store, companion, settings);
+  const allowedAccounts = allowedAccountsOf(store, companion);
+  const params = {
+    chat,
+    blocks,
+    ...(allowedAccounts.length > 0 && { allowedAccounts }),
+  };
+  const pack = JSON.stringify(params);
   if (kept.get(chat) === pack) return false;
-  await call("context.set", { chat, blocks });
+  const taken = await call("context.set", params);
   // It can have been let go of while the host answered.
-  if (kept.has(chat)) kept.set(chat, pack);
+  if (!kept.has(chat)) return true;
+  kept.set(chat, pack);
+  noteAccount(chat, {
+    provider: taken?.currentProvider,
+    account: taken?.currentAccount,
+    matched: taken?.matchedCurrentAccount,
+  });
   return true;
 }
 
-/** Brings what the host has for a chat in line, one call after the other. */
-async function updateContext(chat) {
-  if (!offers(KEEP)) return;
-  if (updating.has(chat)) {
-    updating.set(chat, true);
-    return;
+/**
+ * Brings what the host has for a chat in line, one call after the other. The
+ * promise is kept when the host has the newest pack, or has refused it.
+ */
+function updateContext(chat) {
+  if (!offers(KEEP)) return Promise.resolve();
+  const running = updating.get(chat);
+  if (running) {
+    running.again = true;
+    return running.done;
   }
+  const update = { again: false, done: Promise.resolve() };
+  updating.set(chat, update);
+  update.done = runUpdate(chat, update);
+  return update.done;
+}
+
+async function runUpdate(chat, update) {
   do {
-    updating.set(chat, false);
+    update.again = false;
     try {
       while (await stepContext(chat));
       if (contextFailed.delete(chat)) showCompanion(chat);
     } catch (error) {
       note("the context was not taken:", refusalOf(error));
       // The host still has the old pack, which can hold what was forgotten.
+      accounts.delete(chat);
       if (kept.delete(chat)) {
         await call("context.release", { chat }).catch(() => {});
       }
@@ -312,13 +393,43 @@ async function updateContext(chat) {
         showCompanion(chat);
       }
     }
-  } while (updating.get(chat));
+  } while (update.again);
   updating.delete(chat);
 }
 
 /** A companion can be in several chats, and only a changed pack is sent. */
 function updateContexts() {
   for (const chat of new Set([...open, ...kept.keys()])) updateContext(chat);
+}
+
+/**
+ * The answer to `account-allow`. It waits for the host, which alone knows the
+ * account that a chat uses, and warns when the memories still do not go there.
+ * The open chat counts if the companion is in it, or else all of its chats do.
+ */
+async function warnIfWithheld(result, chat) {
+  const { companion } = result;
+  const { name } = profileOf(store, companion);
+  const isIn = (one) => companionOf(store, one) === companion;
+  const asked = isIn(chat)
+    ? [chat]
+    : store.index.chats.map((bound) => bound.chat).filter(isIn);
+  for (const one of asked) {
+    // The chat can use another account since the host took the same pack.
+    if (kept.has(one)) kept.set(one, null);
+  }
+  await Promise.all(asked.map(updateContext));
+  const found = asked.find((one) => accounts.get(one)?.isWithheld);
+  if (found === undefined) return result;
+  const who = describeAccount(accounts.get(found), {
+    provider: 128,
+    account: 128,
+  });
+  const place = found === chat ? "this chat" : `another chat with ${name}`;
+  return {
+    ...result,
+    warning: `The account was allowed, but ${place} uses ${who || "another account"}. ${name}'s memories stay withheld there until you allow that account too.`,
+  };
 }
 
 /** The switch decides. A chat whose switch was not told counts when bound. */
@@ -534,7 +645,9 @@ const METHODS = {
     const context = { store, settings, limits: contextBytes, now: Date.now() };
     const run = (given) => runCommand(context, command, given, chat);
     const outreach = { store, run, offers, call, codeOf: refusalOf };
-    const result = reachOut(outreach, command, args, chat) ?? run(args);
+    const done = reachOut(outreach, command, args, chat) ?? run(args);
+    const result =
+      command === "account-allow" ? warnIfWithheld(done, chat) : done;
     // After the answer: the host may take no call while it waits for that.
     const goOn = () => setImmediate(() => store && follow(chat));
     if (result instanceof Promise) return result.finally(goOn);

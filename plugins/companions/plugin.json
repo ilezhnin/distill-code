@@ -156,14 +156,14 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "For example claude or codex.",
+            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
             "type": "string",
             "required": true
           },
           {
             "key": "account",
             "label": "Account",
-            "description": "The account as the provider names it.",
+            "description": "Account label, email or ID. Write default for the sign-in of the harness CLI.",
             "type": "string",
             "required": true
           },
@@ -186,14 +186,14 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "For example claude or codex.",
+            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
             "type": "string",
             "required": true
           },
           {
             "key": "account",
             "label": "Account",
-            "description": "The account as the provider names it.",
+            "description": "Account label, email or ID. Write default for the sign-in of the harness CLI.",
             "type": "string",
             "required": true
           },

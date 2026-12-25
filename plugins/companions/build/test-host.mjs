@@ -30,13 +30,25 @@ const NOTICES = ["chat.event", "settings.changed", "chat.revoked"];
 const STATE = ["contribution", "chat", "visible", "text", "tone"];
 const CLAIMS = ["pluginId", "plugin", "principal", "origin", "epoch"];
 
+/** Accounts as this plugin names them, within the host's bounds. */
+function checkAccounts(accounts) {
+  assert.ok(Array.isArray(accounts));
+  assert.ok(accounts.length > 0 && accounts.length <= 32);
+  assert.ok(accounts.every((one) => typeof one === "string" && one.trim()));
+  assert.deepEqual(accounts, [...new Set(accounts)].sort());
+}
+
 /** The host's own check of a pack, in `plugin_host/context.rs`. */
 function checkBlocks(blocks) {
   const lengthOf = (text) => [...text].length;
   assert.ok(Array.isArray(blocks) && blocks.length <= 8);
   let spent = 0;
   for (const { label, text, ...rest } of blocks) {
-    assert.deepEqual(rest, {});
+    if ("allowedAccounts" in rest) {
+      const { allowedAccounts: accounts, ...others } = rest;
+      assert.deepEqual(others, {});
+      checkAccounts(accounts);
+    } else assert.deepEqual(rest, {});
     assert.ok(text.trim() !== "" && lengthOf(text) <= 8000);
     assert.ok(label.trim() !== "" && lengthOf(label) <= 80);
     assert.doesNotMatch(label, /\p{Cc}/u);
@@ -52,6 +64,13 @@ export class TestHost {
   packs = new Map();
   /** The chats that another plugin keeps. */
   taken = new Set();
+  /**
+   * The provider account of a chat, by chat: `{ provider, account }` as the host
+   * shows them, and `names`, every way to write it that the host takes. A host
+   * from before that check names no account, and neither does one for a chat that
+   * is not in here.
+   */
+  accounts = new Map();
   /** Refuses every new pack, as a host does with one over a bound. */
   refusesPacks = false;
   /** The chats in which the operator pressed Stop. */
@@ -197,6 +216,31 @@ export class TestHost {
     return code;
   }
 
+  /**
+   * What the host adds to the answers to context.bind and context.set. A pack
+   * matches when the account may have every block and, if the pack names accounts
+   * as a whole, is one of those. A pack that names none is every account's.
+   */
+  #accountOf({ chat, blocks, allowedAccounts }) {
+    const current = this.accounts.get(chat);
+    if (!current) return {};
+    const { provider, account, names } = current;
+    if (!blocks) return { provider, account };
+    const matchedCurrentAccount = [
+      allowedAccounts,
+      ...blocks.map((block) => block.allowedAccounts),
+    ].every(
+      (allowed) =>
+        allowed === undefined ||
+        allowed.some((one) => names.includes(one.toLowerCase())),
+    );
+    return {
+      matchedCurrentAccount,
+      currentProvider: provider,
+      currentAccount: account,
+    };
+  }
+
   async #receive(line) {
     assert.ok(Buffer.byteLength(line) <= MAX_LINE_BYTES);
     const message = JSON.parse(line);
@@ -254,7 +298,13 @@ export class TestHost {
     }
     if (method === "context.release") this.packs.delete(params.chat);
     if (method === "context.set") {
-      checkBlocks(params.blocks);
+      const { chat: _, blocks, ...rest } = params;
+      checkBlocks(blocks);
+      if ("allowedAccounts" in rest) {
+        const { allowedAccounts, ...others } = rest;
+        assert.deepEqual(others, {});
+        checkAccounts(allowedAccounts);
+      } else assert.deepEqual(rest, {});
       if (this.refusesPacks) return fail("The pack is not taken");
       if (!this.packs.has(params.chat)) {
         return fail("The plugin does not keep this chat's history");
@@ -271,6 +321,10 @@ export class TestHost {
         : all.length;
       const start = Math.max(0, end - params.limit);
       const result = { turns: all.slice(start, end), more: start > 0 };
+      return this.write({ jsonrpc: "2.0", id, result });
+    }
+    if (method === "context.bind" || method === "context.set") {
+      const result = this.#accountOf(params);
       return this.write({ jsonrpc: "2.0", id, result });
     }
     if (method !== "chat.readTurn") {

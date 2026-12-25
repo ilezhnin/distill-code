@@ -29,6 +29,7 @@ after(() => rmSync(TEMPORARY, { recursive: true, force: true }));
 const CHAT = "chat-1";
 const OTHER = "chat-2";
 const ACCOUNT = { provider: "provider-a", account: "account-1" };
+const SECOND = { provider: "provider-a", account: "account-2" };
 const SECRET = "password: hunter2-synthetic";
 const DAY = 86_400_000;
 
@@ -81,6 +82,13 @@ const packOf = (host, chat = CHAT) =>
     .get(chat)
     ?.map(({ label, text }) => `[${label}]\n${text}`)
     .join("\n");
+/** Which accounts may have each block of the pack, by the block's label. */
+const accountsOf = (host, chat = CHAT) =>
+  Object.fromEntries(
+    host.packs
+      .get(chat)
+      .map(({ label, allowedAccounts }) => [label, allowedAccounts]),
+  );
 const pill = (host) =>
   host.calls.findLast(({ method }) => method === "ui.setState").params;
 /** Runs a command and waits until the host has what follows from it. */
@@ -214,6 +222,95 @@ describe("the context pack of a chat", () => {
     assert.equal(pill(host).text, "Mira");
   });
 
+  it("names the accounts that may have the memories and the history", async () => {
+    const host = await start();
+    host.chats.add(OTHER);
+    const companion = await bind(host, { isAllowed: false });
+    await change(host, "companion-bind", { companion }, OTHER);
+    await host.endTurn(CHAT, turn(1, "I live in Oslo.", "Noted."));
+    await change(host, "memory-remember", { text: "Likes tea." });
+    const anyone = {
+      "Who you are": undefined,
+      "How to begin your reply": undefined,
+    };
+    const only = (...accounts) => ({
+      ...anyone,
+      "What you remember, one record in a line": accounts,
+      "Recent conversation, oldest first": accounts,
+    });
+    const first = "provider-a:account-1";
+    const second = "provider-a:account-2";
+    assert.deepEqual(accountsOf(host), anyone);
+
+    // The later one first: the list is in order whoever was allowed when.
+    await change(host, "account-allow", SECOND);
+    assert.deepEqual(accountsOf(host), only(second));
+    await change(host, "account-allow", ACCOUNT);
+    assert.deepEqual(accountsOf(host), only(first, second));
+
+    // The texts stay as they are, and still the host has to hear of it.
+    const before = count(host, "context.set");
+    const text = packOf(host);
+    await change(host, "account-withdraw", ACCOUNT);
+    assert.equal(count(host, "context.set"), before + 2);
+    assert.equal(packOf(host), text);
+    for (const chat of [CHAT, OTHER]) {
+      assert.deepEqual(accountsOf(host, chat), only(second));
+    }
+    const { blocks } = host.calls.findLast(
+      ({ method }) => method === "context.set",
+    ).params;
+    assert.doesNotMatch(JSON.stringify(blocks), /account-1/);
+    // Left out, and not there without a value.
+    assert.deepEqual(
+      blocks.map((block) => "allowedAccounts" in block),
+      [false, false, true, true],
+    );
+
+    await change(host, "account-withdraw", SECOND);
+    assert.deepEqual(accountsOf(host), anyone);
+    assert.doesNotMatch(packOf(host), /Oslo|tea/);
+  });
+
+  it("sends the new accounts after a withdrawal while the host still answers", async () => {
+    const host = await start();
+    await bind(host);
+    await change(host, "account-allow", SECOND);
+    const { promise, resolve } = Promise.withResolvers();
+    host.gate = promise;
+    const sent = count(host, "context.set");
+    await host.command("memory-remember", { text: "Likes tea." }, CHAT);
+    await host.until(() => count(host, "context.set") > sent);
+    await host.command("account-withdraw", ACCOUNT, CHAT);
+    host.gate = null;
+    resolve();
+    await host.settled();
+    assert.deepEqual(
+      accountsOf(host)["What you remember, one record in a line"],
+      ["provider-a:account-2"],
+    );
+  });
+
+  it("names the accounts on every part of a long history, 32 at the most", async () => {
+    const host = await start({ settings: { contextBytes: 64000 } });
+    await bind(host, { isAllowed: false });
+    for (let n = 40; n > 0; n -= 1) {
+      const account = `account-${String(n).padStart(2, "0")}`;
+      await host.command("account-allow", { ...ACCOUNT, account }, CHAT);
+    }
+    for (let n = 1; n <= 4; n += 1) {
+      await host.endTurn(CHAT, turn(n, "ab ".repeat(1500), "Yes"));
+    }
+    const [, , ...shared] = host.packs.get(CHAT);
+    assert.ok(shared.length > 1);
+    for (const { allowedAccounts } of shared) {
+      assert.equal(allowedAccounts.length, 32);
+      assert.equal(allowedAccounts[0], "provider-a:account-01");
+      assert.equal(allowedAccounts[31], "provider-a:account-32");
+    }
+    assert.equal(pill(host).tone, "neutral");
+  });
+
   it("leaves out a line with a secret", async () => {
     const host = await start();
     await bind(host);
@@ -253,6 +350,243 @@ describe("the context pack of a chat", () => {
     }
     assert.match(packOf(host), /tea tea/);
     assert.equal(host.stderr, "");
+  });
+});
+
+describe("the account that a chat uses", () => {
+  const GROK = {
+    provider: "grok",
+    account: "default",
+    names: ["grok:default", "grok-acp:default"],
+  };
+  const CLAUDE = {
+    provider: "claude",
+    account: "Work Claude",
+    names: ["claude:work claude", "claude-acp:work claude"],
+  };
+  const WITHHELD =
+    'Mira: memories withheld, allow grok account "default" for this chat';
+  const allow = (host, { provider, account }, chat = CHAT, more = {}) =>
+    change(host, "account-allow", { provider, account, ...more }, chat);
+
+  /** A companion that remembers something, in a chat with this account. */
+  async function begin(current, chat = CHAT) {
+    const host = await start();
+    host.accounts.set(chat, current);
+    await bind(host, { isAllowed: false });
+    await change(host, "memory-remember", { text: "Likes tea." });
+    return host;
+  }
+
+  for (const [title, current, allowed] of [
+    ["the sign-in of a CLI", GROK, "grok:default"],
+    ["an account by its label", CLAUDE, "claude:Work Claude"],
+  ]) {
+    it(`can be allowed as the form says: ${title}`, async () => {
+      const host = await begin(current);
+      const answer = await allow(host, current);
+      assert.deepEqual(Object.keys(answer), ["companion"]);
+      assert.deepEqual(
+        accountsOf(host)["What you remember, one record in a line"],
+        [allowed],
+      );
+      assert.equal(pill(host).text, "Mira");
+      const { provider, account } = current;
+      await change(host, "account-withdraw", { provider, account });
+      assert.doesNotMatch(packOf(host), /tea/);
+      assert.equal(pill(host).text, "Mira: allow an account to share memories");
+    });
+  }
+
+  it("is asked for in both forms as the host takes it", () => {
+    const { contributes } = JSON.parse(
+      readFileSync(join(PLUGIN, "plugin.json"), "utf8"),
+    );
+    for (const wanted of ["account-allow", "account-withdraw"]) {
+      const { fields } = contributes.command.find(({ id }) => id === wanted);
+      const [provider, account] = fields.map(({ description }) => description);
+      assert.match(
+        provider,
+        /claude, codex, grok, antigravity, kimi or zai.*full harness ID/,
+      );
+      assert.match(account, /label, email or ID.*default.*sign-in/);
+      assert.ok(Math.max(provider.length, account.length) <= 200);
+    }
+  });
+
+  it("is named in the answer and the status when another one is allowed", async () => {
+    const host = await begin(GROK);
+    const { warning } = await allow(host, CLAUDE);
+    assert.equal(
+      warning,
+      'The account was allowed, but this chat uses grok account "default". ' +
+        "Mira's memories stay withheld there until you allow that account too.",
+    );
+    assert.equal(pill(host).text, WITHHELD);
+    assert.equal(pill(host).tone, "neutral");
+    assert.doesNotMatch(warning + pill(host).text, /tea/);
+
+    // Allowed as well, the chat has the memories and nothing is left to say.
+    assert.equal("warning" in (await allow(host, GROK)), false);
+    assert.equal(pill(host).text, "Mira");
+    await change(host, "account-withdraw", {
+      provider: "grok",
+      account: "default",
+    });
+    assert.equal(pill(host).text, WITHHELD);
+  });
+
+  describe("with a new companion, which has no memories and no history", () => {
+    const lastSet = (host) =>
+      host.calls.findLast(({ method }) => method === "context.set").params;
+
+    async function beginNew(current) {
+      const host = await start();
+      host.accounts.set(CHAT, current);
+      await bind(host, { isAllowed: false });
+      return host;
+    }
+
+    it("is warned of at once when another one is allowed", async () => {
+      const host = await beginNew(GROK);
+      // Nobody is allowed yet: the pack names no account and is everybody's.
+      assert.deepEqual(Object.keys(lastSet(host)), ["chat", "blocks"]);
+      assert.equal(pill(host).text, "Mira: allow an account to share memories");
+
+      const { warning } = await allow(host, CLAUDE);
+      const { blocks, allowedAccounts } = lastSet(host);
+      assert.deepEqual(allowedAccounts, ["claude:Work Claude"]);
+      assert.deepEqual(
+        blocks.map((block) => Object.keys(block)),
+        blocks.map(() => ["label", "text"]),
+      );
+      assert.equal(
+        warning,
+        'The account was allowed, but this chat uses grok account "default". ' +
+          "Mira's memories stay withheld there until you allow that account too.",
+      );
+      assert.equal(pill(host).text, WITHHELD);
+      assert.equal(pill(host).tone, "neutral");
+
+      // The chat's own account clears both, and nothing was said meanwhile.
+      const answer = await allow(host, GROK);
+      assert.deepEqual(Object.keys(answer), ["companion"]);
+      assert.deepEqual(lastSet(host).allowedAccounts, [
+        "claude:Work Claude",
+        "grok:default",
+      ]);
+      assert.equal(pill(host).text, "Mira");
+    });
+
+    it("is followed when it is withdrawn, though the texts stay", async () => {
+      const host = await beginNew(GROK);
+      const { provider, account } = GROK;
+      assert.equal((await allow(host, GROK)).warning, undefined);
+      assert.equal(pill(host).text, "Mira");
+      await allow(host, CLAUDE);
+      await change(host, "account-withdraw", { provider, account });
+      assert.deepEqual(lastSet(host).allowedAccounts, ["claude:Work Claude"]);
+      assert.equal(pill(host).text, WITHHELD);
+      await change(host, "account-withdraw", {
+        provider: CLAUDE.provider,
+        account: CLAUDE.account,
+      });
+      assert.equal("allowedAccounts" in lastSet(host), false);
+      assert.equal(pill(host).text, "Mira: allow an account to share memories");
+    });
+
+    it("is told of 32 accounts at the most, in order and each once", async () => {
+      const host = await beginNew(GROK);
+      for (let n = 33; n > 0; n -= 1) {
+        const name = `account-${String(n).padStart(2, "0")}`;
+        await host.command(
+          "account-allow",
+          { ...ACCOUNT, account: name },
+          CHAT,
+        );
+      }
+      await allow(host, { ...ACCOUNT, account: "account-01" });
+      const { allowedAccounts } = lastSet(host);
+      assert.equal(allowedAccounts.length, 32);
+      assert.equal(allowedAccounts[0], "provider-a:account-01");
+      assert.equal(allowedAccounts[31], "provider-a:account-32");
+    });
+  });
+
+  it("is looked up again when the same account is allowed once more", async () => {
+    const host = await begin(CLAUDE);
+    assert.equal((await allow(host, CLAUDE)).warning, undefined);
+    host.accounts.set(CHAT, GROK);
+    assert.match((await allow(host, CLAUDE)).warning, /grok account "default"/);
+    assert.equal(pill(host).text, WITHHELD);
+    host.accounts.set(CHAT, CLAUDE);
+    assert.equal((await allow(host, CLAUDE)).warning, undefined);
+    assert.equal(pill(host).text, "Mira");
+  });
+
+  it("is found out after a turn when the chat went to another account", async () => {
+    const host = await begin(CLAUDE);
+    await allow(host, CLAUDE);
+    host.accounts.set(CHAT, GROK);
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    assert.equal(pill(host).text, WITHHELD);
+    host.accounts.set(CHAT, CLAUDE);
+    await host.endTurn(CHAT, turn(2, "Hello", "Hi"));
+    assert.equal(pill(host).text, "Mira");
+  });
+
+  it("counts for the open chat, or else for any chat of the companion", async () => {
+    const host = await begin(CLAUDE);
+    host.chats.add(OTHER);
+    host.accounts.set(OTHER, GROK);
+    await change(host, "companion-bind", { companion: "Mira" }, OTHER);
+    // The other chat shows it, and here there is nothing to warn of.
+    assert.equal((await allow(host, CLAUDE)).warning, undefined);
+    assert.deepEqual([pill(host).chat, pill(host).text], [OTHER, WITHHELD]);
+    const elsewhere = await allow(host, CLAUDE, "chat-3", {
+      companion: "Mira",
+    });
+    assert.match(
+      elsewhere.warning,
+      /but another chat with Mira uses grok account "default"/,
+    );
+    assert.equal(
+      (await allow(host, GROK, "chat-3", { companion: "Mira" })).warning,
+      undefined,
+    );
+    assert.deepEqual([pill(host).chat, pill(host).text], [OTHER, "Mira"]);
+  });
+
+  it("fits in the status, however long the names are", async () => {
+    const account = `${"long.name.".repeat(12)}\n@example.invalid`;
+    const host = await begin({ provider: "p".repeat(60), account, names: [] });
+    await change(host, "companion-profile", { name: "M".repeat(80) });
+    const { warning } = await allow(host, CLAUDE);
+    // The test host holds the status to its bound.
+    assert.match(
+      pill(host).text,
+      /^M+…: memories withheld, allow p+… account "long\.name\..*…" for this chat$/,
+    );
+    assert.doesNotMatch(warning + pill(host).text, /\p{Cc}/u);
+  });
+
+  it("is still warned of when the host cannot name it", async () => {
+    const host = await begin({ names: [] });
+    assert.match((await allow(host, CLAUDE)).warning, /uses another account\./);
+    assert.equal(
+      pill(host).text,
+      "Mira: memories withheld, allow the account of this chat",
+    );
+  });
+
+  it("is not guessed when an older host does not tell", async () => {
+    const host = await start();
+    await bind(host, { isAllowed: false });
+    await change(host, "memory-remember", { text: "Likes tea." });
+    const answer = await allow(host, GROK);
+    assert.deepEqual(Object.keys(answer), ["companion"]);
+    assert.equal(pill(host).text, "Mira");
+    assert.match(packOf(host), /tea/);
   });
 });
 
