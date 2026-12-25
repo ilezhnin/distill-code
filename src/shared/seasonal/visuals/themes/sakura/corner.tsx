@@ -2,8 +2,8 @@
 // groves at its foot, and the tea house with its light on the near hill.
 import { Cast, hill, Paper, polygon, Sheet, SidebarCorner } from "../../kit";
 import { crown, curved, mist } from "./cuts";
-import { Weeper } from "./flowers";
-import { TeaHouse } from "./house";
+import { WeepingTwigs, Weeper } from "./flowers";
+import { TeaHouse, TeaHouseLight } from "./house";
 
 const [WIDTH, HEIGHT] = [430, 150];
 
@@ -98,6 +98,16 @@ const NEAR = hill(
   ],
   HEIGHT,
 );
+const CHERRY = {
+  x: 62,
+  base: 136,
+  width: 58,
+  height: 48,
+  r: 2.4,
+  hang: 0.9,
+  seed: "corner",
+} as const;
+const HOUSE = { x: 118, base: 135, height: 25 } as const;
 const STEPS = [
   [146, 142, 9],
   [158, 145, 11],
@@ -135,16 +145,8 @@ export const Corner = () => (
       <Cast step={2}>
         <Sheet tone="bank" d={NEAR} />
       </Cast>
-      <Weeper
-        x={62}
-        base={136}
-        width={58}
-        height={48}
-        r={2.4}
-        hang={0.9}
-        seed="corner"
-      />
-      <TeaHouse x={118} base={135} height={25} step={2} />
+      <Weeper {...CHERRY} />
+      <TeaHouse {...HOUSE} step={2} />
       <Cast step={1}>
         {STEPS.map(([x, y, width]) => (
           <Sheet
@@ -164,5 +166,7 @@ export const Corner = () => (
         ))}
       </Cast>
     </Paper>
+    <WeepingTwigs {...CHERRY} together={4} swing={4} sway={3.6} />
+    <TeaHouseLight {...HOUSE} />
   </SidebarCorner>
 );

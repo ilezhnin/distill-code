@@ -237,6 +237,13 @@ export function floret(x: number, y: number, r: number, turn: number): string {
  * those that catch it. */
 type Shower = readonly [away: string, most: string, bright: string];
 
+/** One twig that hangs from a weeping cherry, and where it begins. */
+interface Strand {
+  readonly from: Point;
+  readonly twig: string;
+  readonly florets: Shower;
+}
+
 interface Tree {
   readonly x: number;
   readonly base: number;
@@ -309,8 +316,9 @@ export function weeper({
 }: Tree & { readonly r?: number; readonly hang?: number }): {
   readonly limbs: string;
   readonly under: string;
-  readonly twigs: string;
   readonly florets: Shower;
+  /** Its hanging twigs from left to right. The wind has them. */
+  readonly strands: readonly Strand[];
 } {
   const random = seededRandom(seed);
   const p = (dx: number, up: number): Point => [
@@ -344,9 +352,15 @@ export function weeper({
   ];
   const florets: [string, string, string] = ["", "", ""];
   /** Where a floret lies on the crown tells how much light it gets. */
-  const put = (px: number, py: number, size: number, tilt: number) => {
+  const put = (
+    shower: [string, string, string],
+    px: number,
+    py: number,
+    size: number,
+    tilt: number,
+  ) => {
     const light = tilt + (random() - 0.5) * 0.7;
-    florets[light < -0.22 ? 0 : light < 0.34 ? 1 : 2] += floret(
+    shower[light < -0.22 ? 0 : light < 0.34 ? 1 : 2] += floret(
       px,
       py,
       size,
@@ -366,10 +380,10 @@ export function weeper({
       const far = Math.sqrt(random());
       const [ox, oy] = [Math.cos(angle) * far, Math.sin(angle) * far];
       const [px, py] = p(dx + ox * rx, up - oy * ry);
-      put(px, py, r * (0.8 + random() * 0.4), -ox * 0.5 - oy * 0.95);
+      put(florets, px, py, r * (0.8 + random() * 0.4), -ox * 0.5 - oy * 0.95);
     }
   }
-  let twigs = "";
+  const strands: Strand[] = [];
   for (const [dx, up, long] of [
     [-0.47, 0.66, 0.42],
     [-0.38, 0.62, 0.3],
@@ -387,23 +401,25 @@ export function weeper({
       p(dx - 0.015, up - far * 0.4),
       p(dx + sway, up - far),
     ];
-    twigs += curve(line);
+    const own: [string, string, string] = ["", "", ""];
     trace(line, r * 1.24).forEach(({ x: px, y: py }, index, { length }) => {
       const share = index / length;
       if (random() < share * 0.45) return;
       put(
+        own,
         px + (random() - 0.5) * r * 1.5,
         py,
         r * (0.86 - share * 0.38) * (0.85 + random() * 0.3),
         0.5 - share * 0.9,
       );
     });
+    strands.push({ from: line[0], twig: curve(line), florets: own });
   }
   return {
     limbs: grown.map(({ d }) => d).join(""),
     under: grown.map(({ under }) => under).join(""),
-    twigs,
     florets,
+    strands,
   };
 }
 

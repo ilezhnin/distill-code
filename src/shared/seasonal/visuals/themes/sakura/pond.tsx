@@ -7,9 +7,12 @@ import {
   clockwise,
   curve,
   disc,
+  Firelight,
+  Flame,
   Fold,
   Glow,
   grass,
+  Hanging,
   hill,
   Line,
   MarginPiece,
@@ -22,7 +25,8 @@ import {
 } from "../../kit";
 import { bridge, mirrored } from "./bridge";
 import { crown, lying, mist } from "./cuts";
-import { Bloom, Weeper } from "./flowers";
+import { Bloom, WeepingTwigs, Weeper } from "./flowers";
+import { Warmth } from "./light";
 
 const [WIDTH, HEIGHT] = [310, 224];
 const SHEET = `0 0 ${WIDTH} ${HEIGHT}`;
@@ -115,7 +119,10 @@ const MIST = mist([
 const lens = (x: number, y: number, half: number, thick: number) =>
   `M${at(x - half, y)}Q${at(x, y - thick)} ${at(x + half, y)}Q${at(x, y + thick)} ${at(x - half, y)}Z`;
 
-/** The moon in the water: `[down, across, half width, half height]`. */
+/** Where the moon in the water begins. The nearer to us, the wider it runs. */
+const MOON = { x: 134, y: 158 };
+/** `[down, across, half width, half height]`, every second one in the other drawing:
+ * the water moves them against each other. */
 const GLIMMER = (
   [
     [163, 1, 9, 1.1],
@@ -134,10 +141,16 @@ const GLIMMER = (
     [202, -3, 22, 2.2],
     [207.4, 4, 16, 1.8],
   ] as const
-)
-  .map(([y, dx, half, thick]) => lens(134 + dx, y, half, thick))
-  .join("");
+).reduce(
+  (sheets, [y, dx, half, thick], index) => {
+    sheets[index % 2] += lens(dx, y - MOON.y, half, thick);
+    return sheets;
+  },
+  ["", ""],
+);
 
+/** The middle of the open water. */
+const WATERS = { x: 160, y: 176 };
 const RIPPLES = (
   [
     [98, 168, 17],
@@ -150,7 +163,7 @@ const RIPPLES = (
     [284, 159, 14],
   ] as const
 )
-  .map(([x, y, half]) => lens(x, y, half, 0.8))
+  .map(([x, y, half]) => lens(x - WATERS.x, y - WATERS.y, half, 0.8))
   .join("");
 
 const bankAt = (x: number) =>
@@ -177,7 +190,46 @@ const AFLOAT = [
   petal: lying(`afloat${place.x}`, 1, [6, 6], () => [0, 0]),
 }));
 
-/** A garden lantern of stone. Its foot stands at (x, base). */
+/** Reeds that stand on their own foot: the wind bends them over the water. */
+const REEDS = [
+  {
+    x: 17,
+    y: 194,
+    swing: -6.4,
+    box: "-14 -27 28 29",
+    d: grass({
+      x: 0,
+      base: 0,
+      width: 20,
+      height: 25,
+      blades: 5,
+      thick: 1.8,
+      lean: 0.3,
+      seed: "left",
+    }),
+  },
+  {
+    x: 222,
+    y: 203,
+    swing: -4.4,
+    box: "-22 -37 42 39",
+    d: grass({
+      x: 0,
+      base: 0,
+      width: 30,
+      height: 35,
+      blades: 7,
+      thick: 2,
+      lean: -0.3,
+      seed: "r1",
+    }),
+  },
+] as const;
+
+const LANTERN = { x: 283, base: 192, size: 58 } as const;
+
+/** A garden lantern of stone. Its foot stands at (x, base). Its window is the dark
+ * paper behind the flame. */
 function StoneLantern({
   x,
   base,
@@ -209,7 +261,7 @@ function StoneLantern({
         }
       />
       <Sheet
-        tone="window"
+        tone="amber"
         edge={0}
         d={cutOut(
           0.8,
@@ -285,12 +337,20 @@ export function Pond() {
             d={mirrored(BRIDGE.whole, LEVEL + 4, 0.84)}
           />
         </g>
-        <Sheet tone="ripple" edge={0} d={RIPPLES} />
-        <Sheet tone="glimmer" edge={0} d={GLIMMER} />
-        <Cast step={1}>
-          <Fold tone="petal" edge={0.2} {...LOOSE} />
-        </Cast>
       </Paper>
+      <Pivot {...WATERS} className="sakura-lap">
+        <Paper viewBox="-108 -19 250 42">
+          <Sheet tone="ripple" edge={0} d={RIPPLES} />
+        </Paper>
+      </Pivot>
+      {GLIMMER.map((d) => (
+        <Pivot key={d} {...MOON} className="sakura-shimmer">
+          <Paper viewBox="-30 3 62 50">
+            <Sheet tone="glimmer" edge={0} d={d} />
+          </Paper>
+        </Pivot>
+      ))}
+      <WeepingTwigs {...TREE} swing={4} sway={3} />
       {AFLOAT.map(({ x, y, petal }) => (
         <Pivot key={x} x={x} y={y} className="sakura-afloat">
           <Paper viewBox="-6 -5 12 10">
@@ -306,9 +366,11 @@ export function Pond() {
         y={71}
         size={150}
         strength={1}
-        pulse="breath"
       />
       <Paper grain viewBox={SHEET}>
+        <Cast step={1}>
+          <Fold tone="petal" edge={0.2} {...LOOSE} />
+        </Cast>
         <Cast step={3} glow={[-1, 0]}>
           <Sheet tone="bridge-far" edge={0} d={BRIDGE.piers} />
           <Sheet tone="bridge-far" edge={0.3} d={BRIDGE.far} />
@@ -329,20 +391,6 @@ export function Pond() {
             tone="stone"
             {...stone({ x: 47, base: 184, width: 14, height: 7, seed: "l2" })}
           />
-          <Sheet
-            tone="reed"
-            edge={0.3}
-            d={grass({
-              x: 17,
-              base: 194,
-              width: 20,
-              height: 25,
-              blades: 5,
-              thick: 1.8,
-              lean: 0.3,
-              seed: "left",
-            })}
-          />
         </Cast>
         <Cast step={1}>
           <Fold tone="petal" edge={0.2} {...RAFT} />
@@ -356,40 +404,46 @@ export function Pond() {
           <Sheet
             tone="reed"
             edge={0.3}
-            d={
-              grass({
-                x: 222,
-                base: 203,
-                width: 30,
-                height: 35,
-                blades: 7,
-                thick: 2,
-                lean: -0.3,
-                seed: "r1",
-              }) +
-              grass({
-                x: 304,
-                base: 186,
-                width: 20,
-                height: 30,
-                blades: 6,
-                thick: 2,
-                lean: -0.4,
-                seed: "r2",
-              })
-            }
+            d={grass({
+              x: 304,
+              base: 186,
+              width: 20,
+              height: 30,
+              blades: 6,
+              thick: 2,
+              lean: -0.4,
+              seed: "r2",
+            })}
           />
         </Cast>
       </Paper>
+      {REEDS.map(({ x, y, swing, box, d }) => (
+        <Hanging key={x} x={x} y={y} thread={0} swing={swing}>
+          <Paper viewBox={box}>
+            <Cast step={2}>
+              <Sheet tone="reed" edge={0.3} d={d} />
+            </Cast>
+          </Paper>
+        </Hanging>
+      ))}
       <Glow
         color="var(--sakura-lantern)"
         x={90}
         y={89}
         size={[170, 50]}
-        strength={0.9}
+        strength={0.45}
       />
+      <Firelight flame="stone lantern">
+        <Glow
+          color="var(--sakura-lantern)"
+          x={90}
+          y={89}
+          size={[170, 50]}
+          strength={0.6}
+        />
+      </Firelight>
       <Paper grain viewBox={SHEET}>
-        <StoneLantern x={283} base={192} size={58} />
+        <StoneLantern {...LANTERN} />
         <Cast step={3} glow={[1, 0]}>
           <Fold
             tone="stone"
@@ -408,6 +462,14 @@ export function Pond() {
           <Fold tone="petal" edge={0.2} {...FALLEN} />
         </Cast>
       </Paper>
+      <Flame
+        x={LANTERN.x}
+        y={LANTERN.base - 0.5 * LANTERN.size}
+        height={7.4}
+        name="stone lantern"
+      >
+        <Warmth y={-4} size={[14, 14]} strength={0.75} />
+      </Flame>
     </MarginPiece>
   );
 }

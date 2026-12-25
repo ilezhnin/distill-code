@@ -4,12 +4,23 @@ import {
   type Folded,
   Fold,
   frame,
+  Hanging,
   join,
   Line,
+  Paper,
+  type Point,
   Sheet,
   seededRandom,
 } from "../../kit";
-import { bud, cherry, type Flower, heart, stamens, weeper } from "./cuts";
+import {
+  bud,
+  cherry,
+  type Flower,
+  heart,
+  moved,
+  stamens,
+  weeper,
+} from "./cuts";
 
 interface BloomProps extends Flower {
   readonly tone?: string;
@@ -113,13 +124,28 @@ export function Bunch({
   );
 }
 
-/** The garden's cherry, from 18 px high. */
-export function Weeper({
-  step = 2,
-  ...tree
-}: Parameters<typeof weeper>[0] & { step?: 1 | 2 }) {
-  const { limbs, under, twigs, florets } = weeper(tree);
-  const edge = Math.min(0.35, tree.height * 0.012);
+type WeeperProps = Parameters<typeof weeper>[0] & { readonly step?: 1 | 2 };
+
+const cutEdge = (height: number) => Math.min(0.35, height * 0.012);
+
+const Florets = ({
+  edge,
+  of: [away, most, bright],
+}: {
+  edge: number;
+  of: readonly [away: string, most: string, bright: string];
+}) => (
+  <>
+    {away && <Sheet tone="bloom-far" edge={edge} d={away} />}
+    {most && <Sheet tone="bloom-mid" edge={edge} d={most} />}
+    {bright && <Sheet tone="bloom" edge={edge} d={bright} />}
+  </>
+);
+
+/** The garden's cherry, from 18 px high. Its hanging twigs are WeepingTwigs. */
+export function Weeper({ step = 2, ...tree }: WeeperProps) {
+  const { limbs, under, florets } = weeper(tree);
+  const edge = cutEdge(tree.height);
   return (
     <>
       <Cast step={step}>
@@ -127,11 +153,61 @@ export function Weeper({
         <Sheet tone="bark-under" edge={0} d={under} />
       </Cast>
       <Cast step={step}>
-        <Line tone="bark" width={Math.min(0.7, tree.width * 0.012)} d={twigs} />
-        <Sheet tone="bloom-far" edge={edge} d={florets[0]} />
-        <Sheet tone="bloom-mid" edge={edge} d={florets[1]} />
-        <Sheet tone="bloom" edge={edge} d={florets[2]} />
+        <Florets edge={edge} of={florets} />
       </Cast>
     </>
   );
+}
+
+/** What of that tree the wind has, over it in the same box: its eight twigs from left
+ * to right, `together` in one group. More than two only in a tree of 16 px. */
+export function WeepingTwigs({
+  step = 2,
+  together = 2,
+  swing,
+  sway,
+  ...tree
+}: WeeperProps & {
+  readonly together?: 2 | 4;
+  readonly swing: number;
+  readonly sway: number;
+}) {
+  const { strands } = weeper(tree);
+  const edge = cutEdge(tree.height);
+  const r = (tree.r ?? 2.9) * 1.6;
+  return Array.from({ length: strands.length / together }, (_, group) => {
+    const own = strands.slice(group * together, (group + 1) * together);
+    const [first, last] = [own[0].from, own[own.length - 1].from];
+    const x = (first[0] + last[0]) / 2;
+    const y = Math.min(...own.map(({ from }) => from[1]));
+    const here = (d: string) => moved(d, (px, py): Point => [px - x, py - y]);
+    const half = (last[0] - first[0]) / 2 + r;
+    const all = (light: 0 | 1 | 2) =>
+      here(own.map(({ florets }) => florets[light]).join(""));
+    return (
+      <Hanging
+        key={first[0]}
+        x={Number(x.toFixed(2))}
+        y={Number(y.toFixed(2))}
+        thread={0}
+        swing={swing}
+        sway={sway}
+      >
+        <Paper
+          viewBox={[-half, -r, half * 2, tree.height * 0.46 + r * 2]
+            .map((value) => value.toFixed(1))
+            .join(" ")}
+        >
+          <Cast step={step}>
+            <Line
+              tone="bark"
+              width={Math.min(0.7, tree.width * 0.012)}
+              d={here(own.map(({ twig }) => twig).join(""))}
+            />
+            <Florets edge={edge} of={[all(0), all(1), all(2)]} />
+          </Cast>
+        </Paper>
+      </Hanging>
+    );
+  });
 }

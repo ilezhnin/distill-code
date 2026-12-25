@@ -140,6 +140,13 @@
   --tone-reed-edge: oklch(0.88 0.08 130);
   --tone-window-lit: oklch(0.96 0.08 92);
   --tone-window-shade: oklch(0.88 0.13 78);
+  /* A pane without its light, the paper around a flame, and the flame. */
+  --tone-unlit-lit: oklch(0.34 0.05 45);
+  --tone-unlit-shade: oklch(0.28 0.045 40);
+  --tone-amber-lit: oklch(0.82 0.135 70);
+  --tone-amber-shade: oklch(0.7 0.15 55);
+  --tone-flame-lit: oklch(1 0.02 95);
+  --tone-flame-shade: oklch(0.97 0.1 95);
 
   /* The garden */
   --tone-peak-lit: oklch(0.87 0.045 285);
@@ -333,6 +340,12 @@
   --tone-reed-edge: oklch(0.76 0.07 160);
   --tone-window-lit: oklch(0.96 0.09 90);
   --tone-window-shade: oklch(0.86 0.14 72);
+  --tone-unlit-lit: oklch(0.4 0.05 50);
+  --tone-unlit-shade: oklch(0.3 0.04 45);
+  --tone-amber-lit: oklch(0.77 0.145 68);
+  --tone-amber-shade: oklch(0.64 0.15 54);
+  --tone-flame-lit: oklch(1 0.02 95);
+  --tone-flame-shade: oklch(0.96 0.11 92);
 
   /* The garden */
   --tone-peak-lit: oklch(0.34 0.055 280);
@@ -415,35 +428,187 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .sakura-afloat {
-    animation: sakura-afloat 74s linear -21s infinite;
+    animation: sakura-afloat 72s linear -24s infinite;
   }
   .sakura-afloat + .sakura-afloat {
     animation-duration: 88s;
-    animation-delay: -57s;
+    animation-delay: -56s;
   }
 }
+/* One transform holds the whole way: it jumps back to its start. */
 @keyframes sakura-afloat {
   0% {
     opacity: 0;
-    translate: 0;
-    rotate: 0deg;
+    transform: translate(0, 0) rotate(0deg);
   }
   6% {
     opacity: 1;
+    transform: translate(calc(var(--sakura-drift) * 0.06), 0.4px) rotate(3deg);
   }
   30% {
-    rotate: 14deg;
+    transform: translate(calc(var(--sakura-drift) * 0.3), 1.8px) rotate(14deg);
   }
   62% {
-    rotate: -9deg;
+    transform: translate(calc(var(--sakura-drift) * 0.62), 3.7px) rotate(-9deg);
   }
   94% {
     opacity: 1;
+    transform: translate(calc(var(--sakura-drift) * 0.94), 5.6px) rotate(3deg);
   }
   100% {
     opacity: 0;
-    translate: var(--sakura-drift) 6px;
-    rotate: 5deg;
+    transform: translate(var(--sakura-drift), 6px) rotate(5deg);
+  }
+}
+
+/* The moon lies in the water in strokes, and small waves lean it to both sides, the
+   further from its beginning the more. Its two drawings never lean together. No wave
+   is like another, so the loop holds twelve. */
+@media (prefers-reduced-motion: no-preference) {
+  .sakura-shimmer {
+    animation: sakura-shimmer 64s ease-in-out -8s infinite;
+  }
+  .sakura-shimmer + .sakura-shimmer {
+    animation-duration: 72s;
+    animation-delay: -40s;
+  }
+  .sakura-lap {
+    animation: sakura-lap 80s ease-in-out -32s infinite;
+  }
+}
+@keyframes sakura-shimmer {
+  0%,
+  100% {
+    transform: skewX(-2.4deg) scaleX(0.96);
+  }
+  4.3% {
+    transform: skewX(2.9deg) scaleX(1.05);
+  }
+  8.1% {
+    transform: skewX(-2deg) scaleX(0.98);
+  }
+  12.6% {
+    transform: skewX(3.2deg) scaleX(1.07);
+  }
+  17.2% {
+    transform: skewX(-3deg) scaleX(0.95);
+  }
+  21.1% {
+    transform: skewX(1.8deg) scaleX(1.03);
+  }
+  25.4% {
+    transform: skewX(-2.6deg) scaleX(0.94);
+  }
+  30.2% {
+    transform: skewX(3deg) scaleX(1.06);
+  }
+  34.1% {
+    transform: skewX(-1.9deg) scaleX(0.99);
+  }
+  38.7% {
+    transform: skewX(2.5deg) scaleX(1.04);
+  }
+  43.2% {
+    transform: skewX(-3.1deg) scaleX(0.95);
+  }
+  47% {
+    transform: skewX(2.2deg) scaleX(1.02);
+  }
+  51.5% {
+    transform: skewX(-2.3deg) scaleX(0.96);
+  }
+  56.3% {
+    transform: skewX(3.1deg) scaleX(1.07);
+  }
+  60.1% {
+    transform: skewX(-1.8deg) scaleX(0.97);
+  }
+  64.8% {
+    transform: skewX(2.7deg) scaleX(1.05);
+  }
+  69% {
+    transform: skewX(-2.8deg) scaleX(0.94);
+  }
+  73.6% {
+    transform: skewX(2deg) scaleX(1.03);
+  }
+  77.9% {
+    transform: skewX(-2.1deg) scaleX(0.98);
+  }
+  82.2% {
+    transform: skewX(3deg) scaleX(1.06);
+  }
+  86.9% {
+    transform: skewX(-2.9deg) scaleX(0.95);
+  }
+  91% {
+    transform: skewX(2.4deg) scaleX(1.04);
+  }
+  95.4% {
+    transform: skewX(-1.9deg) scaleX(0.97);
+  }
+  97.8% {
+    transform: skewX(0.6deg) scaleX(1.01);
+  }
+}
+/* The ripples around it run out to the banks and thin out there. */
+@keyframes sakura-lap {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scaleX(0.985);
+  }
+  7% {
+    opacity: 0.6;
+    transform: translate(1px, 1.2px) scaleX(1.025);
+  }
+  14% {
+    opacity: 0.95;
+    transform: translate(-1px, 0.2px) scaleX(0.99);
+  }
+  22% {
+    opacity: 0.55;
+    transform: translate(1.4px, 1.4px) scaleX(1.03);
+  }
+  29% {
+    opacity: 1;
+    transform: translate(-0.6px, 0) scaleX(0.98);
+  }
+  36% {
+    opacity: 0.65;
+    transform: translate(1px, 1px) scaleX(1.02);
+  }
+  44% {
+    opacity: 0.9;
+    transform: translate(-1.2px, 0.3px) scaleX(0.985);
+  }
+  51% {
+    opacity: 0.55;
+    transform: translate(0.8px, 1.4px) scaleX(1.03);
+  }
+  58% {
+    opacity: 1;
+    transform: translate(-0.8px, 0.1px) scaleX(0.985);
+  }
+  66% {
+    opacity: 0.6;
+    transform: translate(1.2px, 1.2px) scaleX(1.025);
+  }
+  73% {
+    opacity: 0.95;
+    transform: translate(-1px, 0) scaleX(0.98);
+  }
+  80% {
+    opacity: 0.6;
+    transform: translate(1px, 1.3px) scaleX(1.03);
+  }
+  87% {
+    opacity: 1;
+    transform: translate(-0.6px, 0.2px) scaleX(0.99);
+  }
+  94% {
+    opacity: 0.65;
+    transform: translate(1.2px, 1.1px) scaleX(1.02);
   }
 }
 

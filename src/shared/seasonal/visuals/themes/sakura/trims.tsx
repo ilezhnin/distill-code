@@ -5,6 +5,8 @@ import {
   Cast,
   disc,
   Emblem,
+  Firelight,
+  Flame,
   Fold,
   Glow,
   Hang,
@@ -37,8 +39,9 @@ import {
   stamens,
   wood,
 } from "./cuts";
-import { Weeper } from "./flowers";
-import { TeaHouse } from "./house";
+import { WeepingTwigs, Weeper } from "./flowers";
+import { TeaHouse, TeaHouseLight } from "./house";
+import { Warmth } from "./light";
 
 const PAPER = "sakura-paper";
 
@@ -146,15 +149,17 @@ function Twig({
           edge={0.2}
           d={disc(foot.x, foot.y, limb.thick * 0.24, limb.thick * 0.56)}
         />
-        <Fold
-          tone="sprout"
-          edge={0.3}
-          {...join(
-            ...leaves.map(([share, turn, length]) =>
-              leaf({ ...main.at(share), turn, length, width: length * 0.44 }),
-            ),
-          )}
-        />
+        {leaves.length > 0 && (
+          <Fold
+            tone="sprout"
+            edge={0.3}
+            {...join(
+              ...leaves.map(([share, turn, length]) =>
+                leaf({ ...main.at(share), turn, length, width: length * 0.44 }),
+              ),
+            )}
+          />
+        )}
         <Fold
           tone="bud"
           edge={0.3}
@@ -184,19 +189,61 @@ const PATH = [
 const Halo = ({
   size,
   color = "var(--sakura-lantern)",
+  strength = 0.9,
+  pulse,
 }: {
   size: readonly [number, number];
   color?: string;
+  strength?: number;
+  /** Without it the light rests, or follows the flame that it belongs to. */
+  pulse?: "breath";
 }) => (
-  <Glow color={color} x={0} y={0} size={size} strength={0.9} pulse="breath" />
+  <Glow
+    color={color}
+    x={0}
+    y={0}
+    size={size}
+    strength={strength}
+    pulse={pulse}
+  />
 );
+
+const GATE = {
+  x: 30,
+  base: 0,
+  width: 34,
+  height: 16,
+  r: 1.75,
+  hang: 0.8,
+  seed: "gate",
+  step: 1,
+} as const;
+const FAR_GATE = {
+  x: 72,
+  base: 0,
+  width: 28,
+  height: 16,
+  r: 1.7,
+  hang: 0.7,
+  seed: "far gate",
+  step: 1,
+} as const;
+const HOUSE = { x: 69, base: 0 } as const;
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
     <Pivot x={69} y={3}>
       <Halo size={[96, 26]} />
     </Pivot>
-    <Stand width={230}>
+    <Stand
+      width={230}
+      life={
+        <>
+          <WeepingTwigs {...GATE} together={4} swing={6} sway={13.5} />
+          <TeaHouseLight {...HOUSE} />
+        </>
+      }
+    >
       <Moss
         tone="bank-far"
         crest={[
@@ -208,17 +255,8 @@ export const SidebarRim = () => (
           [180, 1],
         ]}
       />
-      <Weeper
-        x={30}
-        base={0}
-        width={34}
-        height={16}
-        r={1.75}
-        hang={0.8}
-        seed="gate"
-        step={1}
-      />
-      <TeaHouse x={69} base={0} />
+      <Weeper {...GATE} />
+      <TeaHouse {...HOUSE} />
       <Moss
         crest={[
           [6, 1],
@@ -252,7 +290,11 @@ export const SidebarRim = () => (
         ]}
       />
     </Stand>
-    <Stand side="right" width={120}>
+    <Stand
+      side="right"
+      width={120}
+      life={<WeepingTwigs {...FAR_GATE} together={4} swing={6} sway={13.5} />}
+    >
       <Moss
         crest={[
           [6, 1],
@@ -262,16 +304,7 @@ export const SidebarRim = () => (
           [118, 1],
         ]}
       />
-      <Weeper
-        x={72}
-        base={0}
-        width={28}
-        height={16}
-        r={1.7}
-        hang={0.7}
-        seed="far gate"
-        step={1}
-      />
+      <Weeper {...FAR_GATE} />
       <Fallen
         seed="gate petals"
         places={[
@@ -292,7 +325,7 @@ const FALLEN = "sakura-fallen";
  * where the panel has no room for the large one. */
 const LowMoon = () => (
   <Pivot x={102} y={8} className="sakura-low-moon">
-    <Halo size={[176, 38]} color="var(--sakura-halo)" />
+    <Halo size={[176, 38]} color="var(--sakura-halo)" pulse="breath" />
     <Paper viewBox="-24 -17 48 18">
       <Cast step={1}>
         <Sheet tone="moon" d={disc(0, -3, 13.6)} lamp={[-4, -8, 20]} />
@@ -316,16 +349,46 @@ const LowMoon = () => (
   </Pivot>
 );
 
+/** The thin end of that twig. It sticks up from the edge, so it nods. */
+const TIP: Parameters<typeof Twig>[0] = {
+  limb: {
+    thick: 1.45,
+    thin: 0.9,
+    line: [
+      [-2, 0.2],
+      [0, 0],
+      [16, -1.6],
+      [34, -3.6],
+    ],
+  },
+  buds: [
+    [0.15, 24, 5],
+    [1, 72, 5],
+  ],
+  flowers: [[0.52, 1.4, 4.8, 16]],
+};
+
 export const ChatRim = () => (
   <Rim className={PAPER}>
     <LowMoon />
-    <Stand width={640}>
+    <Stand
+      width={640}
+      life={
+        <span className={FALLEN}>
+          <Hanging x={184} y={-6} thread={0} swing={-2.2} sway={2.4}>
+            <Paper viewBox="-3 -12 42 16">
+              <Twig {...TIP} />
+            </Paper>
+          </Hanging>
+        </span>
+      }
+    >
       <g className={FALLEN}>
         <Twig
           limb={{
             thick: 4.4,
-            thin: 0.9,
-            knots: [0.3, 0.55],
+            thin: 1.45,
+            knots: [0.356, 0.652],
             line: [
               [2, -1.2],
               [40, -3.2],
@@ -333,7 +396,6 @@ export const ChatRim = () => (
               [112, -4.8],
               [150, -3.4],
               [184, -6],
-              [218, -9.6],
             ],
           }}
           side={[
@@ -349,23 +411,20 @@ export const ChatRim = () => (
             },
           ]}
           leaves={[
-            [0.1, -50, 9],
-            [0.33, -42, 8.4],
-            [0.78, -30, 8],
+            [0.118, -50, 9],
+            [0.39, -42, 8.4],
+            [0.925, -30, 8],
           ]}
           buds={[
-            [0.2, 30, 5.6],
-            [0.7, 20, 5.4],
-            [0.86, 24, 5],
-            [1, 72, 5],
+            [0.237, 30, 5.6],
+            [0.83, 20, 5.4],
           ]}
           flowers={[
-            [0.13, 3, 6.2, 10, "bloom-mid"],
-            [0.18, 2.4, 7, 40],
-            [0.42, 4, 5.4, 20, "bloom-mid"],
-            [0.62, 2.8, 7.2, 4],
-            [0.67, 4.4, 5, 30, "bloom-mid"],
-            [0.92, 1.4, 4.8, 16],
+            [0.154, 3, 6.2, 10, "bloom-mid"],
+            [0.213, 2.4, 7, 40],
+            [0.498, 4, 5.4, 20, "bloom-mid"],
+            [0.735, 2.8, 7.2, 4],
+            [0.794, 4.4, 5, 30, "bloom-mid"],
           ]}
         />
         <Small x={122} y={-12.8} r={4.6} turn={24} />
@@ -414,7 +473,9 @@ export const ChatRim = () => (
   </Rim>
 );
 
-/** Weeping twigs over the edge, `[x, length, seed]`. The first two move. */
+/** Weeping twigs over the edge, `[x, length, seed]`. The first three have the wind, and
+ * how far each of them sways. */
+const SWAYS = [5.4, 6.8, 8.6] as const;
 const HUNG = [
   [47, 15.4, "h1"],
   [141, 12, "h2"],
@@ -457,32 +518,37 @@ function HungTwig({ length, seed }: { length: number; seed: string }) {
 /** The glass chime for a panel in which it hangs nowhere else. */
 const LittleChime = () => (
   <span className="sakura-little-chime">
-    <Hanging x={15} thread={1} swing={6}>
-      <Paper viewBox="-7 -1 14 17">
-        <Cast step={1}>
-          <Sheet
-            tone="bloom-mid"
-            edge={0.3}
-            d={polygon([
-              [-1.7, 8.6],
-              [1.7, 8.6],
-              [1.7, 14.6],
-              [0, 13.6],
-              [-1.7, 14.6],
-            ])}
-          />
-          <Sheet
-            tone="bead"
-            edge={0}
-            d={polygon([
-              [-1.7, 12],
-              [1.7, 11],
-              [1.7, 14.6],
-              [0, 13.6],
-              [-1.7, 14.6],
-            ])}
-          />
-        </Cast>
+    <Hanging x={15} thread={1} swing={6} sway={8.4}>
+      {/* The paper strip catches more of the wind than the glass. */}
+      <Hanging x={0} y={8.6} thread={0} swing={7} sway={6}>
+        <Paper viewBox="-3 0 6 7">
+          <Cast step={1}>
+            <Sheet
+              tone="bloom-mid"
+              edge={0.3}
+              d={polygon([
+                [-1.7, 0],
+                [1.7, 0],
+                [1.7, 6],
+                [0, 5],
+                [-1.7, 6],
+              ])}
+            />
+            <Sheet
+              tone="bead"
+              edge={0}
+              d={polygon([
+                [-1.7, 3.4],
+                [1.7, 2.4],
+                [1.7, 6],
+                [0, 5],
+                [-1.7, 6],
+              ])}
+            />
+          </Cast>
+        </Paper>
+      </Hanging>
+      <Paper viewBox="-7 -1 14 12">
         <GlobeArt size={9} />
       </Paper>
     </Hanging>
@@ -494,7 +560,7 @@ export const ChatHang = () => (
     <LittleChime />
     <Paper viewBox="0 0 600 16">
       <g className={FALLEN}>
-        {HUNG.slice(2).map(([x, length, seed]) => (
+        {HUNG.slice(SWAYS.length).map(([x, length, seed]) => (
           <g key={seed} transform={`translate(${x} 0)`}>
             <HungTwig length={length} seed={seed} />
           </g>
@@ -502,8 +568,8 @@ export const ChatHang = () => (
       </g>
     </Paper>
     <span className={FALLEN}>
-      {HUNG.slice(0, 2).map(([x, length, seed]) => (
-        <Hanging key={seed} x={x} thread={0} swing={5}>
+      {HUNG.slice(0, SWAYS.length).map(([x, length, seed], index) => (
+        <Hanging key={seed} x={x} thread={0} swing={5} sway={SWAYS[index]}>
           <Paper viewBox="-6 0 12 16">
             <HungTwig length={length} seed={seed} />
           </Paper>
@@ -513,11 +579,22 @@ export const ChatHang = () => (
   </Hang>
 );
 
+const WING = {
+  x: 24,
+  base: -1,
+  width: 42,
+  height: 22.4,
+  r: 2.1,
+  hang: 0.8,
+  seed: "wing",
+  step: 1,
+} as const;
+
 /** The left wing of the composer. The scenes draw it once more in front of their
  * puppets, so it brings its own colours. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={300}>
+    <Stand width={300} life={<WeepingTwigs {...WING} swing={6} sway={11.5} />}>
       <Moss
         crest={[
           [0, 1],
@@ -528,16 +605,7 @@ export const ComposerWing = () => (
           [176, 1],
         ]}
       />
-      <Weeper
-        x={24}
-        base={-1}
-        width={42}
-        height={22.4}
-        r={2.1}
-        hang={0.8}
-        seed="wing"
-        step={1}
-      />
+      <Weeper {...WING} />
       <Fallen
         seed="wing petals"
         places={[
@@ -556,8 +624,10 @@ export const ComposerWing = () => (
   </Rim>
 );
 
+const LANTERN = { x: 150, base: 1.4 } as const;
+
 /** A paper lantern on its post, as they stand along the paths while the cherries
- * bloom. */
+ * bloom. Its paper is dark enough for the flame in it to show. */
 function PathLantern({ x, base }: { x: number; base: number }) {
   const p = (dx: number, up: number): Point => [x + dx, base - up];
   const plate = (half: number, foot: number, top: number, slope = 0) =>
@@ -575,7 +645,7 @@ function PathLantern({ x, base }: { x: number; base: number }) {
         d={plate(0.75, -1, 10.6) + plate(2.8, 0, 1.1, 0.8)}
       />
       <Fold
-        tone="window"
+        tone="amber"
         edge={0}
         lit={polygon([
           p(-2.9, 10.4),
@@ -589,11 +659,6 @@ function PathLantern({ x, base }: { x: number; base: number }) {
           p(4.5, 17.6),
           p(2.9, 10.4),
         ])}
-      />
-      <Fold
-        tone="paint"
-        edge={0}
-        {...cherry({ x: x - 1.5, y: base - 14, r: 1.9, turn: 12 })}
       />
       <Sheet
         tone="roof"
@@ -609,14 +674,31 @@ function PathLantern({ x, base }: { x: number; base: number }) {
   );
 }
 
+/** The flame in it, and before the flame the cherry that is painted on the paper. */
+const PathFlame = ({ x, base }: { x: number; base: number }) => (
+  <>
+    <Flame x={x} y={base - 10.9} height={5.6} name="path lantern">
+      <Warmth y={-2.8} size={[8, 7]} strength={0.8} />
+    </Flame>
+    <Pivot x={x - 1.5} y={base - 14}>
+      <Paper viewBox="-2 -2 4 4">
+        <Fold tone="paint" edge={0} {...cherry({ r: 1.9, turn: 12 })} />
+      </Paper>
+    </Pivot>
+  </>
+);
+
 export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
       <span className="sakura-path-light">
-        <Halo size={[70, 24]} />
+        <Halo size={[70, 24]} strength={0.5} />
+        <Firelight flame="path lantern">
+          <Halo size={[70, 24]} strength={0.55} />
+        </Firelight>
       </span>
-      <Stand side="right" width={190}>
+      <Stand side="right" width={190} life={<PathFlame {...LANTERN} />}>
         <Moss
           crest={[
             [36, 1],
@@ -636,7 +718,7 @@ export const Composer = () => (
             )}
           />
         </Cast>
-        <PathLantern x={150} base={1.4} />
+        <PathLantern {...LANTERN} />
         <Small x={136} y={-2.4} r={4.6} turn={12} flat={0.62} />
         <Fallen
           seed="stone petals"
