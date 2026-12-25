@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { parseFlockVerdict } from "./flockVerdict";
-import { MAX_WAVE_REVISIONS, decideWaveVerdict } from "./waveVerdict";
-import { createWaveState, type WaveState } from "./waveEngine";
-import type { StructuredReport } from "./types";
+import {
+  MAX_WAVE_REVISIONS,
+  decideWaveVerdict,
+  isWorkerReleased,
+} from "./waveVerdict";
+import { createWaveState, type WaveState, withWavePhase } from "./waveEngine";
+import type { RunStatus, StructuredReport } from "./types";
 
 function parse(text: string) {
   return parseFlockVerdict(text);
@@ -285,5 +289,38 @@ describe("the E2 evidence gate on accept", () => {
     });
     expect(decision.phase).toBe("needsOperator");
     expect(decision.closure?.detail).toContain("no artifacts");
+  });
+});
+
+describe("isWorkerReleased", () => {
+  const live = withWavePhase(uncheckableWave(), "running");
+  const closed = withWavePhase(live, "needsOperator");
+  const worker = (status: RunStatus) => ({ status, waveId: live.waveId });
+  const sent = (over: Partial<StructuredReport> = {}) =>
+    stepReport({ fromReportBlock: true, ...over });
+
+  it("releases a worker of a live wave on the report block it sent", () => {
+    expect(isWorkerReleased(worker("completed"), [live], sent())).toBe(true);
+    // Whatever came of its work, and however its run ended after the report.
+    expect(
+      isWorkerReleased(worker("completed"), [live], sent({ status: "failed" })),
+    ).toBe(true);
+    expect(isWorkerReleased(worker("stopped"), [live], sent())).toBe(true);
+    expect(isWorkerReleased(worker("running"), [live], sent())).toBe(false);
+  });
+
+  it.each<[string, StructuredReport | undefined]>([
+    ["no report", undefined],
+    ["its last words, or a report stored by an older version", stepReport()],
+    ["the app's stand-in", stepReport({ synthesized: true })],
+    ["a stand-in that quotes a report block", sent({ synthesized: true })],
+    ["a blocked report", sent({ status: "blocked", needsOperator: true })],
+    ["a report that asks for the operator", sent({ needsOperator: true })],
+  ])("keeps a worker with %s until its wave closes", (_, report) => {
+    expect(isWorkerReleased(worker("completed"), [live], report)).toBe(false);
+    expect(isWorkerReleased(worker("completed"), [closed], report)).toBe(true);
+    // An accepted or revised wave has left the store.
+    expect(isWorkerReleased(worker("completed"), [], report)).toBe(true);
+    expect(isWorkerReleased(worker("running"), [], report)).toBe(false);
   });
 });

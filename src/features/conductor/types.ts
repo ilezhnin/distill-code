@@ -175,6 +175,13 @@ export interface StructuredReport {
    * engine's "did anyone report at all?" must not count it.
    */
   synthesized?: boolean;
+  /**
+   * True when this report was read from the report block the executor sent,
+   * not from the last words of a run that ended without one. Absent
+   * otherwise, and on every report stored before the app recorded it. Only
+   * such a report lets a worker's chat be archived while its wave is live.
+   */
+  fromReportBlock?: boolean;
 }
 
 export const DEFAULT_ORCHESTRATOR_NAME = "Atlas";

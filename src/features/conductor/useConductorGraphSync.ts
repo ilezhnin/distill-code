@@ -683,6 +683,8 @@ function runSyncPass(unrelatedMessages = false): void {
     // pass, until the stack gave out. Status, summary and the intervention
     // flag are the whole derivation: they all come from the same run and the
     // same message text, so equal values mean an identical report.
+    // `fromReportBlock` is left out: a report stored before the app recorded
+    // it stays as it was, and its worker waits for the wave to close.
     if (
       existing &&
       existing.status === next.status &&

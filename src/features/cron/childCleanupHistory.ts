@@ -108,9 +108,9 @@ function candidate(node: SessionNode): node is SessionNode & {
     useChatSessionStore.getState().getSession(node.sessionId)?.archivedAt
   )
     return false;
-  if (node.managedBy === "wave")
-    return isWorkerReleased(node, getWaveEngineState().waves);
   const report = useConductorGraphStore.getState().getReport(node.runId);
+  if (node.managedBy === "wave")
+    return isWorkerReleased(node, getWaveEngineState().waves, report);
   return (
     node.status === "completed" &&
     report?.status === "completed" &&

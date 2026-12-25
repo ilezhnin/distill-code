@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONDUCTOR_GRAPH_STORAGE_KEY } from "./conductorGraphStore";
-import type { SessionNode } from "./types";
+import type { SessionNode, StructuredReport } from "./types";
 
 /**
  * The graph hydrates from localStorage at module evaluation time, so every
@@ -149,6 +149,36 @@ describe("conductorGraphStore persistence", () => {
     expect(report?.reason).toBe(
       "the migration the subtask names was never merged",
     );
+  });
+
+  it("round-trips that a report came from a report block, and adds it to no older one", async () => {
+    // A reload that dropped it would keep a reported worker's chat open until
+    // its wave closes; one that made it up would archive a worker that has
+    // only said it still works.
+    const stored: Omit<StructuredReport, "runId"> = {
+      status: "completed",
+      summary: "Done",
+      decisions: [],
+      artifacts: [],
+      risks: [],
+      needsOperator: false,
+      nextSuggestedTask: null,
+    };
+    const store = await loadGraph();
+    store
+      .getState()
+      .attachReport({ ...stored, runId: "run-block", fromReportBlock: true });
+    // As an older version stored every report.
+    store.getState().attachReport({ ...stored, runId: "run-older" });
+
+    // The second load reads what the first one saved again.
+    for (let load = 0; load < 2; load += 1) {
+      const { getReport, attachReport } = (await loadGraph()).getState();
+      expect(getReport("run-block")?.fromReportBlock).toBe(true);
+      expect(getReport("run-older")).toMatchObject(stored);
+      expect(getReport("run-older")).not.toHaveProperty("fromReportBlock");
+      attachReport({ ...stored, runId: `run-later-${load}` });
+    }
   });
 });
 

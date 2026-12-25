@@ -68,7 +68,8 @@ export function enrollChildCleanup(
 }
 
 /** Publication is marked before sending for idempotency. Only actual delivery
- * releases a standalone child for archiving. A wave's end releases its own. */
+ * releases a standalone child for archiving. A wave worker is released by the
+ * report block it sent, or by its wave's end (`isWorkerReleased`). */
 export function recordChildHandoff(
   ownerSessionId: string,
   runs: readonly { runId?: string | null }[],

@@ -438,17 +438,36 @@ export function isWaveRetired(wave: WaveState): boolean {
 }
 
 /**
- * True once a worker has ended and its wave has closed, so its chat may be
- * archived. Neither the verdict nor what came of the worker matters: the
- * conductor has the report by then, or has given up on it, and a revision
- * starts sessions of its own. A wave missing from `waves` was retired.
+ * True once a worker's chat may be archived. While its wave is live, that is
+ * only a worker whose run has ended and whose stored report came from the
+ * report block it sent, unless that report is blocked or asks for the
+ * operator. A worker that sent no report stays until its wave closes, even
+ * when its last words are stored as one: it may have said that its work still
+ * runs, and archiving the chat would end the session it is to be woken in.
+ *
+ * Once the wave has closed every ended worker is released, whatever the
+ * verdict or what came of it: the conductor has the report by then, or has
+ * given up on it, and a revision starts sessions of its own. A wave missing
+ * from `waves` was retired.
  */
 export function isWorkerReleased(
   node: Pick<SessionNode, "status" | "waveId">,
   waves: readonly WaveState[],
+  report:
+    | Pick<
+        StructuredReport,
+        "status" | "fromReportBlock" | "synthesized" | "needsOperator"
+      >
+    | undefined,
 ): boolean {
+  if (!isTerminalRunStatus(node.status)) return false;
+  if (!waves.some((wave) => wave.waveId === node.waveId && isWaveLive(wave)))
+    return true;
   return (
-    isTerminalRunStatus(node.status) &&
-    !waves.some((wave) => wave.waveId === node.waveId && isWaveLive(wave))
+    report?.fromReportBlock === true &&
+    // The app's stand-in may quote a block the worker never sent.
+    !report.synthesized &&
+    report.status !== "blocked" &&
+    !report.needsOperator
   );
 }

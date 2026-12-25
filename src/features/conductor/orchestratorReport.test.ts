@@ -69,6 +69,21 @@ describe("orchestratorReport", () => {
     expect(report.summary).toBe("Mine");
     expect(report.artifacts).toEqual([]);
   });
+
+  it("records that a report came from a block, and nothing of the kind for last words", () => {
+    const block = blockedFence('{"status":"completed","summary":"Mine"}');
+    const parse = (text: string) =>
+      parseStructuredReport("run-1", "completed", text);
+    expect(parse(`Done.\n\n${block}`).fromReportBlock).toBe(true);
+    for (const text of [
+      "The deploy still runs, so I do not report yet.",
+      // A block quoted from a file, one never closed, and one nobody can read.
+      `The log I read ends with:\n\n\`\`\`\`\n${block}\n\`\`\`\``,
+      block.slice(0, -3),
+      blockedFence("not JSON"),
+    ])
+      expect(parse(text)).not.toHaveProperty("fromReportBlock");
+  });
 });
 
 describe("a report's size", () => {

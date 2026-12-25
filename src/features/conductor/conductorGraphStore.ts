@@ -225,6 +225,7 @@ function parseReport(value: unknown): StructuredReport | null {
     publishedToParent: raw.publishedToParent === true,
     operatorIntervened: raw.operatorIntervened === true,
     ...(raw.synthesized === true ? { synthesized: true } : {}),
+    ...(raw.fromReportBlock === true ? { fromReportBlock: true } : {}),
   };
 }
 
