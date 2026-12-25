@@ -50,6 +50,27 @@ pub fn resolve_project_document_path(
     project_root: &Path,
     relative: &str,
 ) -> Result<PathBuf, String> {
+    resolve_outside_plugin_storage(
+        project_root,
+        relative,
+        crate::services::flock_root::current(),
+    )
+}
+
+/// [`resolve_project_document_path`] with the Flock root named. A project
+/// whose folder holds the Flock root (the home folder, for the default root)
+/// has its store in that root, and so could name the plugin host's folders.
+fn resolve_outside_plugin_storage(
+    project_root: &Path,
+    relative: &str,
+    flock_root: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let resolved = resolve_in_project_store(project_root, relative)?;
+    crate::services::flock_root::reject_plugin_storage(flock_root, &resolved)?;
+    Ok(resolved)
+}
+
+fn resolve_in_project_store(project_root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !project_root.is_absolute() {
         return Err("Project path must be absolute".into());
     }
@@ -348,6 +369,40 @@ mod tests {
 
     fn temp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn a_project_that_holds_the_flock_root_does_not_reach_the_plugins() {
+        let home = temp();
+        let home = fs::canonicalize(home.path()).unwrap();
+        // The default root is the project's own store folder.
+        let flock_root = home.join(PROJECT_STORE_DIR);
+        fs::create_dir_all(flock_root.join("plugins").join("echo")).unwrap();
+        for path in [
+            "plugins/echo/registry.json",
+            "Plugins/echo/data/1/state.json",
+            "plugins./echo/notes.md",
+            "cache/plugins/echo/model.json",
+            "plugins/.staging/1.json",
+        ] {
+            let refused = resolve_outside_plugin_storage(&home, path, Some(&flock_root));
+            assert!(refused.is_err(), "{path} was resolved");
+        }
+        for path in [
+            "planner.json",
+            "cache/notes.md",
+            "plugins.json",
+            "my-plugins/a.md",
+        ] {
+            let resolved = resolve_outside_plugin_storage(&home, path, Some(&flock_root));
+            assert!(resolved.is_ok(), "{path}: {resolved:?}");
+        }
+        // Another project's store is its own, whatever its folders are called.
+        let project = temp();
+        let project = fs::canonicalize(project.path()).unwrap();
+        let resolved =
+            resolve_outside_plugin_storage(&project, "plugins/echo.json", Some(&flock_root));
+        assert!(resolved.is_ok(), "{resolved:?}");
     }
 
     #[test]

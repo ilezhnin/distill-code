@@ -1,5 +1,5 @@
-//! The core of the plugin host, on its own: nothing in the app starts a plugin
-//! yet, and no name, number or shape in here is a frozen contract.
+//! The plugin host. No name, number or shape in here is a frozen contract
+//! yet.
 //!
 //! A backend is a separate process that speaks JSON-RPC 2.0 over its stdio,
 //! one message per line. What it may do is decided in this order:
@@ -20,12 +20,18 @@
 //! 6. [`supervisor`] starts the backend in a job it cannot leave, with a short
 //!    environment of its own, and ends it.
 //!
+//! 7. [`manager`] owns every installed plugin for the app: it starts, serves,
+//!    restarts and ends the backends and carries out what they call.
+//!    [`chat_feed`] hands a chat's text to the plugins that subscribed to it.
+//!
 //! Everything is refused unless a rule allows it. A method that no table row
 //! names, or that the owner of the broker did not declare ready, stays closed
 //! whatever the plugin was granted.
 
 mod broker;
+pub mod chat_feed;
 mod data;
+pub mod manager;
 mod manifest;
 mod package;
 mod permissions;

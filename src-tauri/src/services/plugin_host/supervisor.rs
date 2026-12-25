@@ -7,16 +7,20 @@
 //! `deactivate`, given time to close, and then ended with everything it
 //! started. What a backend prints never reaches an error or a log from here.
 
-use serde_json::{json, Map, Value};
-use std::collections::VecDeque;
+use serde_json::{Map, Value};
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::{mpsc, oneshot, Mutex};
 
-use super::broker::{Broker, Event, MAX_LINE_BYTES};
+use super::broker::{Broker, Call, Event, MAX_LINE_BYTES};
 use super::manifest::{Backend, BackendKind};
 use super::permissions::Authority;
 use super::types::{ApiVersion, Refusal};
@@ -139,6 +143,61 @@ pub struct Running {
     events: VecDeque<Event>,
 }
 
+/// What the app does for the calls of a backend that is served.
+pub trait Service: Send + Sync + 'static {
+    /// The slow part of a call, which changes nothing: what it reads. It runs
+    /// beside the pipe, so other calls are served meanwhile.
+    fn prepare(
+        &self,
+        method: &'static str,
+        params: &Map<String, Value>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, Value>> + Send>>;
+
+    /// The effect of a call and its answer. It runs only while the rights the
+    /// call was admitted under still hold, and must not wait for anything.
+    fn apply(
+        &self,
+        method: &'static str,
+        params: Map<String, Value>,
+        prepared: Value,
+    ) -> Result<Value, Value>;
+}
+
+/// What the owner asks of a backend that is served.
+pub enum Order {
+    /// Call it and hand its answer to `answer`, `limit` at the longest.
+    Call {
+        method: &'static str,
+        params: Map<String, Value>,
+        limit: Duration,
+        answer: oneshot::Sender<Result<Value, Failure>>,
+    },
+    /// Tell it something it does not answer. One it may not hear is dropped.
+    Notify {
+        method: &'static str,
+        params: Map<String, Value>,
+    },
+    Stop {
+        grace: Duration,
+    },
+}
+
+/// How serving a backend ended.
+#[derive(Debug)]
+pub enum Ended {
+    /// The owner stopped it.
+    Stopped(Stopped),
+    /// It left, broke its pipe or stopped reading. Nothing is left of it.
+    Crashed(Failure),
+}
+
+/// A call of the host the backend has not answered.
+struct Waiting {
+    method: &'static str,
+    deadline: tokio::time::Instant,
+    answer: oneshot::Sender<Result<Value, Failure>>,
+}
+
 /// How a backend ended.
 #[derive(Debug)]
 pub struct Stopped {
@@ -152,6 +211,41 @@ impl Running {
     /// Starts the backend and takes it through `initialize` and `activate`.
     /// It is served only after both. A start that fails leaves no process.
     pub async fn start(launch: &Launch<'_>, authority: &mut Authority) -> Result<Self, Failure> {
+        let mut running = Self::spawn(launch, authority)?;
+        if let Err(failure) = running.handshake(launch, authority).await {
+            running.crashed(authority).await;
+            return Err(failure);
+        }
+        Ok(running)
+    }
+
+    /// Has the package of `launch` bring the data folder it names from schema
+    /// `from` to `to`: the backend is started, gets `initialize` and `migrate`
+    /// and is ended. It is never activated and never served.
+    pub async fn migrate(
+        launch: &Launch<'_>,
+        authority: &mut Authority,
+        from: u32,
+        to: u32,
+        limit: Duration,
+    ) -> Result<(), Failure> {
+        let mut running = Self::spawn(launch, authority)?;
+        let mut params = Map::new();
+        params.insert("from".into(), from.into());
+        params.insert("to".into(), to.into());
+        let migrated = match running
+            .request(authority, "initialize", hello(launch), launch.step)
+            .await
+        {
+            Ok(_) => running.request(authority, "migrate", params, limit).await,
+            Err(failure) => Err(failure),
+        };
+        running.stop(authority, launch.step).await;
+        migrated.map(|_| ())
+    }
+
+    /// Starts the process in its job and joins its stdio to a broker.
+    fn spawn(launch: &Launch<'_>, authority: &mut Authority) -> Result<Self, Failure> {
         let entry = launch
             .backend
             .locate(launch.package)
@@ -186,7 +280,7 @@ impl Running {
             job.kill();
             return Err(Failure::Spawn("The backend has no stdio".into()));
         };
-        let mut running = Self {
+        Ok(Self {
             child,
             job,
             stdin: Some(stdin),
@@ -194,12 +288,7 @@ impl Running {
             broker: Broker::new(authority.attach(), launch.ready),
             buffer: vec![0; READ_CHUNK_BYTES],
             events: VecDeque::new(),
-        };
-        if let Err(failure) = running.handshake(launch, authority).await {
-            running.crashed(authority).await;
-            return Err(failure);
-        }
-        Ok(running)
+        })
     }
 
     async fn handshake(
@@ -207,20 +296,7 @@ impl Running {
         launch: &Launch<'_>,
         authority: &mut Authority,
     ) -> Result<(), Failure> {
-        let hello = json!({
-            "hostApi": launch.api.to_string(),
-            "dataDir": launch.data.to_string_lossy(),
-        });
-        let Value::Object(mut hello) = hello else {
-            unreachable!("an object literal")
-        };
-        if let Some(cache) = launch.cache {
-            hello.insert("cacheDir".into(), cache.to_string_lossy().into());
-        }
-        if let Some(settings) = launch.settings {
-            hello.insert("settings".into(), Value::Object(settings.clone()));
-        }
-        self.request(authority, "initialize", hello, launch.step)
+        self.request(authority, "initialize", hello(launch), launch.step)
             .await?;
         self.request(authority, "activate", Map::new(), launch.step)
             .await?;
@@ -355,6 +431,181 @@ impl Running {
         &mut self.broker
     }
 
+    /// Serves the backend until the owner stops it or it is gone. The pipe is
+    /// read the whole time, so a call of the backend is carried out and
+    /// answered while calls of the host are still open, and the other way
+    /// round. The authority is held only between two waits, never across one.
+    pub async fn serve(
+        mut self,
+        authority: Arc<Mutex<Authority>>,
+        mut orders: mpsc::UnboundedReceiver<Order>,
+        service: Arc<dyn Service>,
+    ) -> Ended {
+        let (prepared, mut finished) = mpsc::unbounded_channel::<(Call, Result<Value, Value>)>();
+        let mut waiting: HashMap<u64, Waiting> = HashMap::new();
+        let failure = loop {
+            let next = waiting.values().map(|call| call.deadline).min();
+            let timeout = async {
+                match next {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                read = self.stdout.read(&mut self.buffer) => {
+                    let length = match read {
+                        Ok(0) | Err(_) => break Failure::Exited,
+                        Ok(length) => length,
+                    };
+                    let events = {
+                        let authority = authority.lock().await;
+                        self.broker.receive(&self.buffer[..length], &authority)
+                    };
+                    if let Err(failure) = self
+                        .dispatch(events, &authority, &service, &prepared, &mut waiting)
+                        .await
+                    {
+                        break failure;
+                    }
+                }
+                order = orders.recv() => match order {
+                    None => {
+                        let mut authority = authority.lock().await;
+                        return Ended::Stopped(self.stop(&mut authority, Duration::ZERO).await);
+                    }
+                    Some(Order::Stop { grace }) => {
+                        let mut authority = authority.lock().await;
+                        return Ended::Stopped(self.stop(&mut authority, grace).await);
+                    }
+                    Some(Order::Call { method, params, limit, answer }) => {
+                        let called = {
+                            let authority = authority.lock().await;
+                            self.broker.call(method, params, &authority)
+                        };
+                        match called {
+                            Err(refusal) => {
+                                let _ = answer.send(Err(Failure::Refused(refusal)));
+                            }
+                            Ok((call, line)) => {
+                                let deadline = tokio::time::Instant::now() + limit;
+                                waiting.insert(call, Waiting { method, deadline, answer });
+                                if let Err(failure) = self.send(line).await {
+                                    break failure;
+                                }
+                            }
+                        }
+                    }
+                    Some(Order::Notify { method, params }) => {
+                        let line = {
+                            let authority = authority.lock().await;
+                            self.broker.notify(method, params, &authority)
+                        };
+                        // A refusal means the plugin may not hear this any
+                        // more: it was switched off for the chat meanwhile.
+                        if let Ok(line) = line {
+                            if let Err(failure) = self.send(line).await {
+                                break failure;
+                            }
+                        }
+                    }
+                },
+                Some((call, result)) = finished.recv() => {
+                    let reply = {
+                        let authority = authority.lock().await;
+                        let method = call.method();
+                        self.broker.finish(call, &authority, |params| {
+                            result.and_then(|read| service.apply(method, params, read))
+                        })
+                    };
+                    if let Some(reply) = reply {
+                        if let Err(failure) = self.send(reply).await {
+                            break failure;
+                        }
+                    }
+                }
+                () = timeout => {
+                    let now = tokio::time::Instant::now();
+                    let late: Vec<u64> = waiting
+                        .iter()
+                        .filter(|(_, call)| call.deadline <= now)
+                        .map(|(number, _)| *number)
+                        .collect();
+                    let mut broken = None;
+                    for number in late {
+                        if let Some(call) = waiting.remove(&number) {
+                            let _ = call.answer.send(Err(Failure::Timeout(call.method)));
+                        }
+                        if let Some(line) = self.broker.cancel(number) {
+                            if let Err(failure) = self.send(line).await {
+                                broken = Some(failure);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(failure) = broken {
+                        break failure;
+                    }
+                }
+            }
+        };
+        // Whoever still waits learns from the closed channel that it is gone.
+        drop(waiting);
+        let mut authority = authority.lock().await;
+        self.crashed(&mut authority).await;
+        Ended::Crashed(failure)
+    }
+
+    /// Acts on what one read brought: answers go to whoever waits for them, a
+    /// call is prepared beside the pipe, a refusal is written back.
+    async fn dispatch(
+        &mut self,
+        events: Vec<Event>,
+        authority: &Mutex<Authority>,
+        service: &Arc<dyn Service>,
+        prepared: &mpsc::UnboundedSender<(Call, Result<Value, Value>)>,
+        waiting: &mut HashMap<u64, Waiting>,
+    ) -> Result<(), Failure> {
+        for event in events {
+            match event {
+                Event::Call(call) => {
+                    let service = service.clone();
+                    let prepared = prepared.clone();
+                    tokio::spawn(async move {
+                        let result = service.prepare(call.method(), &call.params).await;
+                        // The loop is gone when the backend is: nobody is
+                        // left to answer.
+                        let _ = prepared.send((call, result));
+                    });
+                }
+                Event::Answer(answer) => {
+                    let Some(call) = waiting.remove(&answer.call()) else {
+                        continue;
+                    };
+                    let applied = {
+                        let authority = authority.lock().await;
+                        answer.apply(&authority, |result| result)
+                    };
+                    let _ = call.answer.send(match applied {
+                        Err(refusal) => Err(Failure::Refused(refusal)),
+                        Ok(Ok(result)) => Ok(result),
+                        Ok(Err(_)) => Err(Failure::Plugin(call.method)),
+                    });
+                }
+                Event::Cancelled { reply, .. } => self.send(reply).await?,
+                Event::Refused { reply, .. } => {
+                    if let Some(reply) = reply {
+                        self.send(reply).await?;
+                    }
+                }
+                Event::Broken => {
+                    self.job.kill();
+                    return Err(Failure::Broken);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Switches the backend off: its rights end at once, it is told to
     /// `deactivate` and gets `grace` to answer and as long again to leave.
     /// Then every process it started is ended, whatever it answered.
@@ -397,6 +648,20 @@ impl Running {
     fn processes(&self) -> u32 {
         self.job.active_processes().unwrap()
     }
+}
+
+/// What `initialize` tells the backend.
+fn hello(launch: &Launch<'_>) -> Map<String, Value> {
+    let mut hello = Map::new();
+    hello.insert("hostApi".into(), launch.api.to_string().into());
+    hello.insert("dataDir".into(), launch.data.to_string_lossy().into());
+    if let Some(cache) = launch.cache {
+        hello.insert("cacheDir".into(), cache.to_string_lossy().into());
+    }
+    if let Some(settings) = launch.settings {
+        hello.insert("settings".into(), Value::Object(settings.clone()));
+    }
+    hello
 }
 
 /// When a backend that crashed may be started again. Each crash in a row
@@ -512,6 +777,7 @@ mod process_tests {
     use super::super::types::Permission;
     use super::*;
     use crate::services::process::{process_is_alive, ProcessId};
+    use serde_json::json;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 

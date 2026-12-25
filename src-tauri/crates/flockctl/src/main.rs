@@ -505,6 +505,8 @@ mod tests {
             }
             ("skill", "list") => vec![],
             ("skill", "get") => vec!["--skill-id", "k"],
+            ("plugin", "list") => vec![],
+            ("plugin", "get") => vec!["--plugin-id", "p"],
             ("info", "harnesses") => vec![],
             ("info", "models") => vec![],
             ("info", "context") => vec![],

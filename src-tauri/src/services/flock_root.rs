@@ -286,6 +286,11 @@ pub fn resolve_document_path(root: &Path, relative: &str) -> Result<PathBuf, Str
 /// the native layer; before this, any script in the window could read them
 /// by naming the file.
 ///
+/// `plugins/` and `cache/plugins/` are the plugin host's in the same way: a
+/// plugin's program, the record that says which package was approved, its
+/// data and what it caches. A document written there could replace an
+/// approval or a program's file.
+///
 /// Names are compared without case: the Windows file system does the same.
 fn document_path_holds_credentials(relative: &Path) -> bool {
     let mut parts = relative
@@ -294,12 +299,92 @@ fn document_path_holds_credentials(relative: &Path) -> bool {
             std::path::Component::Normal(part) => Some(part.to_string_lossy().to_ascii_lowercase()),
             _ => None,
         });
+    // Windows opens `plugins.` and `plugins ` as `plugins`.
+    let plain = |name: &str| name.trim_end_matches([' ', '.']).to_string();
     match parts.next().as_deref() {
         Some("provider-accounts" | "flockctl") => true,
         Some(name) if name.trim_end_matches([' ', '.']) == "scratch" => true,
+        Some(name) if plain(name) == "plugins" => true,
+        Some(name) if plain(name) == "cache" => {
+            parts.next().is_some_and(|next| plain(&next) == "plugins")
+        }
         Some("benchmarks") => parts.next().as_deref() == Some("runtime"),
         _ => false,
     }
+}
+
+/// The folders of `root` that belong to the plugin host: the installed
+/// packages with each plugin's record and data, and what plugins cache.
+pub fn plugin_storage(root: &Path) -> [PathBuf; 2] {
+    [root.join("plugins"), root.join("cache").join("plugins")]
+}
+
+/// The root this process resolved at startup, once one is registered.
+pub fn current() -> Option<&'static Path> {
+    CURRENT.get().map(PathBuf::as_path)
+}
+
+/// Refuses a `target` inside the plugin host's folders of `root`. A command
+/// that takes a path from the renderer asks this for a path that does not go
+/// through [`resolve_document_path`]: a project's store whose project is the
+/// folder the root lies in, or a file named by its absolute path. With no
+/// root there are no such folders.
+pub fn reject_plugin_storage(root: Option<&Path>, target: &Path) -> Result<(), String> {
+    let Some(root) = root else {
+        return Ok(());
+    };
+    let target = comparable(target);
+    let inside = plugin_storage(root).iter().any(|folder| {
+        let folder = comparable(folder);
+        target.len() >= folder.len() && target[..folder.len()] == folder[..]
+    });
+    if inside {
+        return Err("This folder belongs to the plugin host".into());
+    }
+    Ok(())
+}
+
+/// The components of `path` as the file system tells two paths apart: links
+/// are followed as far as the path exists, and on Windows case, trailing
+/// dots and trailing spaces do not count.
+fn comparable(path: &Path) -> Vec<String> {
+    // `..` goes first, the way Windows takes it out before it opens a path.
+    let mut existing = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                existing.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => existing.push(other.as_os_str()),
+        }
+    }
+    let mut rest = Vec::new();
+    let resolved = loop {
+        if let Ok(resolved) = fs::canonicalize(&existing) {
+            break resolved;
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                existing = parent.to_path_buf();
+            }
+            _ => break existing,
+        }
+    };
+    resolved
+        .components()
+        .map(|component| component.as_os_str().to_os_string())
+        .chain(rest.into_iter().rev())
+        .map(|part| {
+            let part = part.to_string_lossy();
+            if cfg!(windows) {
+                part.trim_end_matches([' ', '.']).to_lowercase()
+            } else {
+                part.into_owned()
+            }
+        })
+        .collect()
 }
 
 /// Check existing components too: lexical containment alone follows a junction
@@ -740,5 +825,70 @@ mod tests {
         ] {
             assert!(resolve_document_path(root, document).is_ok(), "{document}");
         }
+    }
+
+    #[test]
+    fn the_document_store_does_not_reach_the_plugin_host() {
+        let dir = temp();
+        let root = dir.path();
+        for refused in [
+            "plugins/echo/registry.json",
+            "Plugins/echo/data/1/flock-settings.json",
+            "./plugins/echo/packages/abc/plugin.json",
+            "plugins./echo/registry.json",
+            "plugins/.staging/1/plugin.json",
+            "cache/plugins/echo/model.json",
+            "Cache/Plugins/echo/model.json",
+            "cache./plugins /echo/model.json",
+        ] {
+            assert!(resolve_document_path(root, refused).is_err(), "{refused}");
+        }
+        for document in [
+            "plugins.json",
+            "cache/packages/index.json",
+            "projects/plugins/planner.json",
+            "state/plugins.json",
+        ] {
+            assert!(resolve_document_path(root, document).is_ok(), "{document}");
+        }
+    }
+
+    #[test]
+    fn a_path_into_the_plugin_hosts_folders_is_refused_however_it_is_spelled() {
+        let dir = temp();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(root.join("plugins").join("echo")).unwrap();
+        for refused in [
+            root.join("plugins"),
+            root.join("plugins").join("echo").join("registry.json"),
+            root.join("PLUGINS")
+                .join("echo")
+                .join("missing")
+                .join("file.json"),
+            root.join("state").join("..").join("plugins").join("echo"),
+            root.join("cache")
+                .join("plugins")
+                .join("echo")
+                .join("model.bin"),
+        ] {
+            assert!(
+                reject_plugin_storage(Some(&root), &refused).is_err(),
+                "{}",
+                refused.display()
+            );
+        }
+        for allowed in [
+            root.join("plugins.json"),
+            root.join("cache").join("packages"),
+            root.join("projects").join("plugins").join("a.json"),
+            root.clone(),
+        ] {
+            assert!(
+                reject_plugin_storage(Some(&root), &allowed).is_ok(),
+                "{}",
+                allowed.display()
+            );
+        }
+        assert!(reject_plugin_storage(None, &root.join("plugins")).is_ok());
     }
 }

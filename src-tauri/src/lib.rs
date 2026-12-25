@@ -257,6 +257,11 @@ pub fn run() {
             let flock_root = root_state.root.clone();
             app.asset_protocol_scope()
                 .allow_directory(&flock_root, true)?;
+            // A plugin's program, its data and what it caches are not the
+            // window's to load.
+            for folder in services::flock_root::plugin_storage(&flock_root) {
+                app.asset_protocol_scope().forbid_directory(folder, true)?;
+            }
             log::info!("Flock root: {}", flock_root.display());
             match &app_log_dir {
                 Some(dir) => log::info!(
@@ -306,6 +311,10 @@ pub fn run() {
             app.manage(commands::terminal::TerminalState::default());
             app.manage(services::cron_runner::CronRunnerState::default());
             app.manage(services::agent_host::AgentHost::new());
+            app.manage(
+                commands::plugins::PluginHost::new(app.handle(), &flock_root)
+                    .map_err(std::io::Error::other)?,
+            );
             app.manage(services::benchmarks::BenchmarkState::default());
             app.manage(commands::agent_setup::AgentSetupRegistry::default());
             app.manage(services::provider_account_status::ProviderAccountStatusState::default());
@@ -391,6 +400,14 @@ pub fn run() {
             // previously installed version keeps working.
             services::acp_tools_reconciler::spawn_startup_reconcile(app.handle());
 
+            let plugin_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                plugin_app
+                    .state::<commands::plugins::PluginHost>()
+                    .start()
+                    .await;
+            });
+
             let benchmark_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = benchmark_app
@@ -414,6 +431,16 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::plugins::plugin_list,
+            commands::plugins::plugin_get,
+            commands::plugins::plugin_install_package,
+            commands::plugins::plugin_set_enabled,
+            commands::plugins::plugin_rollback,
+            commands::plugins::plugin_uninstall,
+            commands::plugins::plugin_restart,
+            commands::plugins::plugin_set_chat_enabled,
+            commands::plugins::plugin_invoke_action,
+            commands::plugins::plugin_set_setting,
             commands::benchmarks::benchmark_list_definitions,
             commands::benchmarks::benchmark_get_definition,
             commands::benchmarks::benchmark_get_version,
@@ -631,6 +658,9 @@ pub fn run() {
                 app.state::<commands::terminal::TerminalState>().stop_all();
                 app.state::<services::cron_runner::CronRunnerState>().stop_all();
                 app.state::<services::agent_host::AgentHost>().shutdown();
+                tauri::async_runtime::block_on(
+                    app.state::<commands::plugins::PluginHost>().shutdown(),
+                );
             }
             RunEvent::Ready => {
                 apply_app_window_icons(app);

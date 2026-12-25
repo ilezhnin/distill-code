@@ -229,6 +229,8 @@ impl Inner {
         pending: &mut Vec<(String, Value)>,
     ) -> Result<(), String> {
         Self::persist_pending_events(&self.store, pending, |payload, id| {
+            // Stored, so a plugin may hear it. The tap queues and returns.
+            crate::services::plugin_host::chat_feed::tap_session_update(&payload);
             if let Some(payload) = Self::frontend_event(payload, id) {
                 self.notify_frontend("session/update", payload);
             }

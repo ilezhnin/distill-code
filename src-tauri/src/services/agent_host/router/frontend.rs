@@ -468,6 +468,11 @@ impl Inner {
                         (dropped, run, kimi)
                     }
                 };
+                // A plugin that hears the chat learns of the Stop now, not when
+                // the agent has answered it: speech ends at once.
+                if let Some(run_id) = &cancelled_run {
+                    crate::services::plugin_host::chat_feed::tap_turn_stopping(&session_id, run_id);
+                }
                 // No turn to stop yet: a prompt sent before this Stop and
                 // still on its way to its claim is stopped when it gets there.
                 if cancelled_run.is_none() {

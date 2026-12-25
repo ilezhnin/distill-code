@@ -1,6 +1,7 @@
 //! Starting a turn and running a prompt through it.
 use super::*;
 use crate::services::agent_host::bridge::{prompt_withheld, OpenTurn};
+use crate::services::plugin_host::chat_feed;
 
 impl Inner {
     /// Run one user turn and then every message steered into it, in order.
@@ -291,6 +292,10 @@ impl Inner {
             owed.push(block);
         }
         let sent = Self::envelope(&current.harness, prompt, owed, native_command);
+        // The run a subscribed plugin is told about. A steered message that
+        // is sent after this one is a run of its own.
+        let mut plugin_turn = ids.run_id.clone();
+        chat_feed::tap_turn_started(&session_id, &plugin_turn);
         let mut result = self
             .run_prompt_with_admission(
                 &bridge,
@@ -333,6 +338,12 @@ impl Inner {
                 .await;
             }
             Self::explain_refusal(error, &record.harness);
+        }
+        if result
+            .as_ref()
+            .is_ok_and(|result| result["stopReason"] == "cancelled")
+        {
+            chat_feed::tap_turn_stopping(&session_id, &plugin_turn);
         }
         // A served turn ends a refusal the account's status still shows.
         if result
@@ -511,6 +522,11 @@ impl Inner {
                 queued
             };
             let mut queued = queued;
+            chat_feed::tap_turn_ended(
+                &session_id,
+                &plugin_turn,
+                chat_feed::Outcome::of_prompt(&result),
+            );
             let queued_native = Self::take_native_command(&mut queued.meta).is_some()
                 && Self::is_native_slash_prompt(&current.harness, &queued.prompt);
             let recorded = match self
@@ -526,6 +542,8 @@ impl Inner {
                     return Err(error);
                 }
             };
+            plugin_turn = queued.ids.run_id.clone();
+            chat_feed::tap_turn_started(&session_id, &plugin_turn);
             let queued = {
                 let mut owed = Vec::new();
                 #[cfg(windows)]
@@ -566,6 +584,11 @@ impl Inner {
                 log::warn!("[agent-host] turn of {session_id} keeps its raw event rows: {error}");
             }
         }
+        chat_feed::tap_turn_ended(
+            &session_id,
+            &plugin_turn,
+            chat_feed::Outcome::of_prompt(&result),
+        );
         if result.is_ok() {
             if let Some(account_id) = &record.account_id {
                 crate::services::provider_account_status::turn_ended(

@@ -17,6 +17,7 @@ pub mod mcp_manager;
 pub mod message_queues;
 pub mod notifications;
 pub mod path_resolver;
+pub mod plugins;
 pub mod project_icons;
 pub mod project_store;
 pub mod provider_account_status;

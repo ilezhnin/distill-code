@@ -879,7 +879,17 @@ pub async fn read_text_file(path: String) -> Result<TextFilePayload, String> {
 }
 
 fn read_text_file_blocking(path: &str) -> Result<TextFilePayload, String> {
+    read_text_file_outside_plugin_storage(path, crate::services::flock_root::current())
+}
+
+/// Reads a text file unless it lies in the plugin host's folders of
+/// `flock_root`: a plugin's program, record and data are not the window's.
+fn read_text_file_outside_plugin_storage(
+    path: &str,
+    flock_root: Option<&Path>,
+) -> Result<TextFilePayload, String> {
     let target = Path::new(path);
+    crate::services::flock_root::reject_plugin_storage(flock_root, target)?;
     if !target.exists() {
         return Err(format!("File does not exist: {}", target.display()));
     }
@@ -2025,8 +2035,8 @@ mod tests {
         build_file_mention_index, get_or_build_file_mention_index_from_cache,
         is_local_absolute_directory, normalize_attachment_paths, normalize_roots,
         plain_export_filename, read_image_attachment_blocking, read_text_file_blocking,
-        search_file_mentions_blocking, FileMentionIndexCache, MAX_IMAGE_ATTACHMENT_BYTES,
-        MAX_TEXT_FILE_BYTES,
+        read_text_file_outside_plugin_storage, search_file_mentions_blocking,
+        FileMentionIndexCache, MAX_IMAGE_ATTACHMENT_BYTES, MAX_TEXT_FILE_BYTES,
     };
     use std::fs;
     use std::panic::{self, AssertUnwindSafe};
@@ -2197,6 +2207,50 @@ mod tests {
             .entries
             .iter()
             .any(|entry| entry.entry.filename == "main.ts"));
+    }
+
+    #[test]
+    fn read_text_file_refuses_the_plugin_hosts_folders() {
+        let dir = tempdir().expect("tempdir");
+        let root = dir.path();
+        let package = root.join("plugins").join("echo").join("packages");
+        let cache = root.join("cache").join("plugins").join("echo");
+        fs::create_dir_all(&package).expect("package");
+        fs::create_dir_all(&cache).expect("cache");
+        fs::write(package.join("main.js"), "// program").expect("write");
+        fs::write(
+            root.join("plugins").join("echo").join("registry.json"),
+            "{}",
+        )
+        .expect("write");
+        fs::write(cache.join("notes.md"), "cached").expect("write");
+        fs::write(root.join("notes.md"), "plain").expect("write");
+
+        for refused in [
+            package.join("main.js"),
+            root.join("plugins").join("echo").join("registry.json"),
+            root.join("PLUGINS").join("echo").join("registry.json"),
+            root.join("plugins")
+                .join("..")
+                .join("plugins")
+                .join("echo")
+                .join("registry.json"),
+            cache.join("notes.md"),
+        ] {
+            let error =
+                read_text_file_outside_plugin_storage(&refused.to_string_lossy(), Some(root))
+                    .expect_err("a plugin host file was read");
+            assert!(error.contains("plugin host"), "unexpected error: {error}");
+        }
+        let plain = read_text_file_outside_plugin_storage(
+            &root.join("notes.md").to_string_lossy(),
+            Some(root),
+        )
+        .expect("a plain file is read");
+        assert_eq!(plain.contents, "plain");
+        // Without a root there is nothing to keep apart.
+        read_text_file_outside_plugin_storage(&cache.join("notes.md").to_string_lossy(), None)
+            .expect("no root, no refusal");
     }
 
     #[test]

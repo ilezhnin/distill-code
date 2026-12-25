@@ -1,0 +1,2300 @@
+//! Owns every installed plugin for the app.
+//!
+//! The packages are below `<root>/plugins/`, what a plugin can make again
+//! below `<root>/cache/plugins/<id>/`, and the settings the operator chose in
+//! `flock-settings.json` in the plugin's current data generation, so an
+//! upgrade copies them and a rollback finds the old ones.
+//!
+//! One change to what is installed runs at a time: it holds the registry.
+//! Each running backend has a task of its own that reads its pipe the whole
+//! time ([`Running::serve`]), so what the backend calls is carried out while
+//! a call to it is still open. A backend that crashes is started again after
+//! the wait [`Backoff`] names, until it has crashed too often.
+//!
+//! Which chats a plugin is switched on for is kept for this run of the app
+//! only: after a restart of the app the operator switches it on again.
+
+use semver::Version;
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, oneshot, Mutex};
+
+use super::chat_feed::{self, ChatFeed};
+use super::manifest::{Host, Manifest};
+use super::package::MANIFEST;
+use super::permissions::Authority;
+use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
+use super::supervisor::{Backoff, Ended, Failure, Launch, Order, Running, Service};
+use super::types::{unique, ApiVersion, PluginId};
+use crate::services::agent_host::protocol;
+
+/// The host API this app serves.
+const API: [ApiVersion; 1] = [ApiVersion(1, 0)];
+/// The switch of a plugin in a chat's toolbar.
+const TOGGLE: &str = "chat.toggle";
+const MESSAGE_ACTION: &str = "message.action";
+const STATUS_PILL: &str = "chat.status";
+/// The fields of a plugin's settings.
+const SETTINGS: &str = "settings.schema";
+/// A command the plugin runs on request.
+const COMMAND: &str = "command";
+/// The contribution types this app has.
+const CONTRIBUTIONS: [&str; 5] = [TOGGLE, MESSAGE_ACTION, STATUS_PILL, SETTINGS, COMMAND];
+/// The contribution types whose id `command.invoke` can name.
+const INVOKED: [&str; 3] = [TOGGLE, MESSAGE_ACTION, COMMAND];
+/// The methods this app carries out.
+const READY: &[&str] = &[
+    "initialize",
+    "activate",
+    "migrate",
+    "deactivate",
+    "command.invoke",
+    "settings.changed",
+    "chat.revoked",
+    "chat.event",
+    "ui.setState",
+    "chat.subscribe",
+    "chat.unsubscribe",
+    "chat.readTurn",
+    "chat.readMessage",
+];
+const SETTINGS_FILE: &str = "flock-settings.json";
+/// How long a plugin may take to read the message the operator pointed at.
+const MESSAGE_GRANT: Duration = Duration::from_secs(30);
+const INVOKE_LIMIT: Duration = Duration::from_secs(60);
+const MIGRATE_LIMIT: Duration = Duration::from_secs(60);
+/// How long the operator may take to answer an install question.
+const QUESTION_LIMIT: Duration = Duration::from_secs(600);
+const MAX_PILL_TEXT_CHARS: usize = 120;
+
+pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// What the manager needs to know about chats.
+pub trait Chats: Send + Sync + 'static {
+    /// Whether a plugin may be switched on for `chat`, or why not: a chat that
+    /// does not exist, a hidden one, a benchmark's and a task's are refused.
+    fn eligible(&self, chat: &str) -> Wait<Result<(), String>>;
+    /// The stored updates of `chat`, oldest first.
+    fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>>;
+}
+
+pub struct Config {
+    /// The Flock root.
+    pub root: PathBuf,
+    pub app: Version,
+    /// The managed Node that runs a `node` backend, when it is installed.
+    pub node: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
+    /// The time limit of each step of a start.
+    pub step: Duration,
+    /// How long a backend gets to leave when it is stopped.
+    pub grace: Duration,
+}
+
+/// What the operator is asked before a package is installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallQuestion {
+    pub id: String,
+    pub version: String,
+    /// SHA-256 of the package file.
+    pub sha256: String,
+    pub permissions: Vec<String>,
+    /// The permissions among them the installed version was not approved for.
+    pub added: Vec<String>,
+    /// The installed version this one replaces.
+    pub replaces: Option<String>,
+    /// This version is installed, from another package than this one.
+    pub not_the_approved_package: bool,
+    /// The version whose set-aside data the install discards.
+    pub discards_data_of: Option<String>,
+}
+
+/// Asks the operator. Only `true` installs.
+pub type Confirm = Box<dyn FnOnce(InstallQuestion) -> Wait<bool> + Send>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PluginError {
+    /// The operator did not say yes. Nothing was changed.
+    Cancelled,
+    NotInstalled(String),
+    /// The plugin's state, or the request, does not allow this.
+    Refused(String),
+    Failed(String),
+}
+
+impl std::fmt::Display for PluginError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => f.write_str("The install was cancelled. Nothing was changed"),
+            Self::NotInstalled(id) => write!(f, "The plugin {id} is not installed"),
+            Self::Refused(reason) | Self::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl From<RegistryError> for PluginError {
+    fn from(error: RegistryError) -> Self {
+        match error {
+            RegistryError::ConfirmationRequired => Self::Cancelled,
+            RegistryError::Refused(reason) => Self::Refused(reason),
+            other => Self::Failed(other.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginStatus {
+    Enabled,
+    Disabled,
+    Crashed,
+    Tampered,
+    Incompatible,
+    MigrationFailed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginContributions {
+    pub chat_toolbar_toggles: Vec<Value>,
+    pub message_actions: Vec<Value>,
+    pub status_pills: Vec<Value>,
+    pub settings: Vec<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInfo {
+    pub id: String,
+    pub version: String,
+    pub status: PluginStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status_detail: Option<String>,
+    pub permissions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<String>,
+    pub contributions: PluginContributions,
+    pub settings_values: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginActiveStatusPill {
+    pub plugin_id: String,
+    pub pill_id: String,
+    pub session_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginHostSnapshot {
+    pub plugins: Vec<PluginInfo>,
+    /// Session id to the ids of the plugins switched on for that chat.
+    pub chat_enabled: BTreeMap<String, Vec<String>>,
+    pub status_pills: Vec<PluginActiveStatusPill>,
+}
+
+/// A backend that is served.
+struct Backend {
+    orders: mpsc::UnboundedSender<Order>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+struct Plugin {
+    id: PluginId,
+    record: Record,
+    /// `None` when this app cannot read the installed manifest.
+    manifest: Option<Arc<Manifest>>,
+    status: PluginStatus,
+    detail: Option<String>,
+    authority: Option<Arc<Mutex<Authority>>>,
+    backend: Option<Backend>,
+    /// The number of the last start or stop. A task that ended learns from
+    /// it whether the plugin is still its own to restart.
+    turn: u64,
+    backoff: Backoff,
+    /// What the operator chose, without the defaults.
+    settings: Map<String, Value>,
+    /// The chats it is switched on for, as its authority has them.
+    chats: BTreeSet<String>,
+    pills: Vec<PluginActiveStatusPill>,
+}
+
+impl Plugin {
+    /// The descriptors of its contributions of `kind` this app shows.
+    fn contributed(&self, kind: &str) -> Vec<Value> {
+        let Some(manifest) = &self.manifest else {
+            return Vec::new();
+        };
+        manifest
+            .contributions
+            .iter()
+            .filter(|contribution| contribution.available && contribution.kind == kind)
+            .map(|contribution| {
+                let mut descriptor = contribution.descriptor.clone();
+                if let Some(members) = descriptor.as_object_mut() {
+                    members.remove("optional");
+                }
+                descriptor
+            })
+            .collect()
+    }
+
+    fn contributes(&self, kinds: &[&str], id: &str) -> bool {
+        kinds
+            .iter()
+            .any(|kind| self.contributed(kind).iter().any(|known| known["id"] == id))
+    }
+
+    /// The type of its contribution `id` that `command.invoke` can name, and
+    /// whether that one reads the message it is used on.
+    fn invoked(&self, id: &str) -> Option<(&'static str, bool)> {
+        INVOKED.into_iter().find_map(|kind| {
+            let known = self.contributed(kind);
+            let found = known.iter().find(|known| known["id"] == id)?;
+            Some((kind, found["readsMessage"] == true))
+        })
+    }
+
+    /// The id of the switch it shows in a chat's toolbar: its first one.
+    fn toggle(&self) -> Option<String> {
+        let toggles = self.contributed(TOGGLE);
+        Some(toggles.first()?["id"].as_str()?.to_string())
+    }
+
+    /// The fields of its settings.
+    fn fields(&self) -> Vec<Value> {
+        self.contributed(SETTINGS)
+            .into_iter()
+            .filter_map(|page| page.get("fields").and_then(Value::as_array).cloned())
+            .flatten()
+            .filter(|field| field["key"].is_string())
+            .map(|mut field| {
+                if field.get("label").is_none() {
+                    field["label"] = field["key"].clone();
+                }
+                field
+            })
+            .collect()
+    }
+
+    /// Every setting with its value: the operator's, or else the default.
+    fn settings_values(&self) -> Map<String, Value> {
+        let mut values = Map::new();
+        for field in self.fields() {
+            let Some(key) = field["key"].as_str() else {
+                continue;
+            };
+            let value = self.settings.get(key).or_else(|| field.get("default"));
+            if let Some(value) = value {
+                values.insert(key.to_string(), value.clone());
+            }
+        }
+        values
+    }
+
+    fn info(&self) -> PluginInfo {
+        let active = self.record.active.as_ref();
+        PluginInfo {
+            id: self.id.to_string(),
+            version: active
+                .map(|active| active.version.clone())
+                .unwrap_or_default(),
+            status: self.status,
+            status_detail: self.detail.clone(),
+            permissions: active
+                .map(|active| active.permissions.clone())
+                .unwrap_or_default(),
+            previous_version: self
+                .record
+                .retained
+                .as_ref()
+                .map(|retained| retained.version.clone()),
+            contributions: PluginContributions {
+                chat_toolbar_toggles: self.contributed(TOGGLE),
+                message_actions: self.contributed(MESSAGE_ACTION),
+                status_pills: self.contributed(STATUS_PILL),
+                settings: self.fields(),
+            },
+            settings_values: self.settings_values(),
+        }
+    }
+}
+
+struct Inner {
+    config: Config,
+    /// Held by whatever changes what is installed or running.
+    registry: Mutex<Registry>,
+    plugins: StateLock<BTreeMap<String, Plugin>>,
+    feed: Arc<ChatFeed>,
+    chats: Arc<dyn Chats>,
+    changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
+}
+
+#[derive(Clone)]
+pub struct PluginManager {
+    inner: Arc<Inner>,
+}
+
+fn parse(id: &str) -> Result<PluginId, PluginError> {
+    PluginId::parse(id).ok_or_else(|| PluginError::Refused(format!("{id:?} is no plugin id")))
+}
+
+/// What went wrong with a backend, without anything it sent.
+fn describe(failure: &Failure) -> String {
+    match failure {
+        Failure::Spawn(reason) => format!("The backend could not be started: {reason}"),
+        Failure::Job(reason) => format!("The backend could not be contained: {reason}"),
+        Failure::Refused(refusal) => refusal.text().1.to_string(),
+        Failure::Timeout(method) => format!("The backend did not answer {method} in time"),
+        Failure::Plugin(method) => format!("The backend answered {method} with an error"),
+        Failure::Exited => "The backend exited".to_string(),
+        Failure::Broken => "The backend sent a line over the limit or stopped reading".to_string(),
+        Failure::TooLong => "The message is too long for the backend".to_string(),
+    }
+}
+
+fn failed(message: impl Into<String>) -> Value {
+    protocol::error(-32000, message)
+}
+
+fn invalid(message: impl Into<String>) -> Value {
+    protocol::error(protocol::INVALID_PARAMS, message)
+}
+
+/// The operator's settings in the data folder `data`. A file that is not
+/// there holds none; one that cannot be read is an error.
+fn read_settings(data: &Path) -> Result<Map<String, Value>, String> {
+    let path = data.join(SETTINGS_FILE);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Replaces the settings file: written beside it, then renamed over it.
+fn write_settings(data: &Path, settings: &Map<String, Value>) -> Result<(), String> {
+    let path = data.join(SETTINGS_FILE);
+    let temporary = data.join(format!("{SETTINGS_FILE}.{}.tmp", unique()));
+    let bytes = serde_json::to_vec_pretty(settings).map_err(|error| error.to_string())?;
+    let written =
+        std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, &path));
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("{}: {error}", path.display())
+    })
+}
+
+/// The params of `command.invoke` for `command` in `chat`.
+fn invocation(command: &str, chat: &str, mut members: Map<String, Value>) -> Map<String, Value> {
+    members.insert("command".into(), command.into());
+    members.insert("chat".into(), chat.into());
+    members
+}
+
+/// What the plugin's switch is told beside its id and the chat.
+fn switched(on: bool) -> Map<String, Value> {
+    let mut members = Map::new();
+    members.insert("on".into(), on.into());
+    members
+}
+
+/// Whether `value` is one the settings field `field` takes.
+fn check_setting(field: &Value, value: &Value) -> Result<(), String> {
+    let fits = match field["type"].as_str() {
+        Some("boolean") => value.is_boolean(),
+        Some("string") => value.is_string(),
+        Some("number") => value.as_f64().is_some_and(|number| {
+            field["min"].as_f64().is_none_or(|min| number >= min)
+                && field["max"].as_f64().is_none_or(|max| number <= max)
+        }),
+        Some("select") => field["options"]
+            .as_array()
+            .is_some_and(|options| options.iter().any(|option| option["value"] == *value)),
+        _ => false,
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(format!(
+            "This value does not fit the setting {}",
+            field["key"]
+        ))
+    }
+}
+
+impl PluginManager {
+    /// Reads what is installed below `config.root`. Nothing is started yet:
+    /// [`PluginManager::start_all`] does that. `changed` gets the whole state
+    /// after every change.
+    pub fn open(
+        config: Config,
+        chats: Arc<dyn Chats>,
+        feed: Arc<ChatFeed>,
+        changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
+    ) -> Result<Self, PluginError> {
+        let registry = Registry::new(&config.root);
+        registry.clear_staging()?;
+        let folder = config.root.join("plugins");
+        let mut ids = Vec::new();
+        if folder.is_dir() {
+            let entries = std::fs::read_dir(&folder)
+                .map_err(|error| PluginError::Failed(format!("{}: {error}", folder.display())))?;
+            for entry in entries {
+                let entry = entry.map_err(|error| PluginError::Failed(error.to_string()))?;
+                // Whatever else lies there is not a plugin's folder.
+                if let Some(id) = PluginId::parse(&entry.file_name().to_string_lossy()) {
+                    ids.push(id);
+                }
+            }
+        }
+        let inner = Arc::new(Inner {
+            config,
+            registry: Mutex::new(registry),
+            plugins: StateLock::new(BTreeMap::new()),
+            feed,
+            chats,
+            changed,
+        });
+        {
+            let mut registry = inner.registry.try_lock().map_err(|_| {
+                PluginError::Failed("The plugin registry is in use before it was opened".into())
+            })?;
+            for id in ids {
+                inner.load(&mut registry, &id)?;
+            }
+        }
+        Ok(Self { inner })
+    }
+
+    /// Starts every plugin that is switched on, at app start.
+    pub async fn start_all(&self) {
+        let registry = self.inner.registry.lock().await;
+        let ids: Vec<PluginId> = self
+            .inner
+            .plugins()
+            .values()
+            .map(|plugin| plugin.id.clone())
+            .collect();
+        for id in ids {
+            if let Err(error) = self.inner.start(&registry, &id).await {
+                log::warn!("[plugin-host] {id} did not start: {error}");
+            }
+        }
+        drop(registry);
+        self.inner.emit();
+    }
+
+    /// Stops every backend, at app exit.
+    pub async fn shutdown(&self) {
+        let _registry = self.inner.registry.lock().await;
+        let ids: Vec<PluginId> = self
+            .inner
+            .plugins()
+            .values()
+            .map(|plugin| plugin.id.clone())
+            .collect();
+        for id in ids {
+            self.inner.stop(&id).await;
+        }
+    }
+
+    pub fn snapshot(&self) -> PluginHostSnapshot {
+        self.inner.snapshot()
+    }
+
+    pub fn get(&self, id: &str) -> Result<PluginInfo, PluginError> {
+        self.inner.info(&parse(id)?)
+    }
+
+    /// Installs the package at `file` after `confirm` said yes to what it is.
+    /// Anything but a yes changes nothing.
+    pub async fn install(&self, file: &Path, confirm: Confirm) -> Result<PluginInfo, PluginError> {
+        let inner = &self.inner;
+        let mut registry = inner.registry.lock().await;
+        let host = inner.host();
+        let (copy, sha256) = registry.take_copy(file)?;
+        let staged = registry.stage(&copy, &sha256, host);
+        let _ = std::fs::remove_file(&copy);
+        let staged = staged?;
+        let review = registry.review(&staged)?;
+        let id = staged.manifest.id.clone();
+        let question = InstallQuestion {
+            id: id.to_string(),
+            version: staged.manifest.version.to_string(),
+            sha256,
+            permissions: staged
+                .manifest
+                .permissions
+                .iter()
+                .map(|permission| permission.name().to_string())
+                .collect(),
+            added: review
+                .added
+                .iter()
+                .map(|permission| permission.name().to_string())
+                .collect(),
+            replaces: match &review.kind {
+                Kind::Update { from } => Some(from.clone()),
+                Kind::First | Kind::SameVersion => None,
+            },
+            not_the_approved_package: review.not_the_approved_package,
+            discards_data_of: review.discards_data_of.clone(),
+        };
+        let asked = registry.ask(
+            Action::Install,
+            Origin::App,
+            &id,
+            QUESTION_LIMIT,
+            Instant::now(),
+        )?;
+        let consent = match asked {
+            Asked::Question(asked) => {
+                let confirmed = confirm(question).await;
+                registry.answer(asked, confirmed, Instant::now())?
+            }
+            Asked::Consent(_) => {
+                return Err(PluginError::Failed(
+                    "An install was about to go ahead unasked".into(),
+                ))
+            }
+        };
+
+        // The package that takes the data over is the one being installed.
+        let folder = staged
+            .folder()
+            .ok_or_else(|| PluginError::Failed("The staged package is gone".into()))?
+            .to_path_buf();
+        let bytes = std::fs::read(folder.join(MANIFEST))
+            .map_err(|error| PluginError::Failed(format!("{MANIFEST}: {error}")))?;
+        let manifest = Manifest::read(&bytes, None, host)
+            .map_err(|error| PluginError::Failed(error.to_string()))?;
+        let node = (inner.config.node)();
+        let step = inner.config.step;
+        let runtime = tokio::runtime::Handle::current();
+        let migrate = |copy: &Path, from: u32, to: u32| -> Result<(), String> {
+            // The registry does its file work on this thread and waits here
+            // for the backend, so the thread is handed to that wait.
+            tokio::task::block_in_place(|| {
+                runtime.block_on(async {
+                    let mut authority = Authority::new(&manifest, &BTreeSet::new());
+                    let launch = Launch {
+                        backend: &manifest.backend,
+                        package: &folder,
+                        data: copy,
+                        cache: None,
+                        settings: None,
+                        node: node.as_deref(),
+                        api: manifest.api,
+                        ready: READY,
+                        step,
+                    };
+                    Running::migrate(&launch, &mut authority, from, to, MIGRATE_LIMIT)
+                        .await
+                        .map_err(|failure| describe(&failure))
+                })
+            })
+        };
+
+        // The data is copied, so the version that runs on it stops first.
+        inner.stop(&id).await;
+        let installed = registry.install(staged, consent, migrate);
+        let loaded = inner.load(&mut registry, &id);
+        if let Some(plugin) = inner.plugins().get_mut(&id.to_string()) {
+            plugin.backoff.reset();
+        }
+        let started = inner.start(&registry, &id).await;
+        if let Err(RegistryError::MigrationFailed(reason)) = &installed {
+            // The version that was there runs on. The list says why it is
+            // still that one until the operator does the next thing.
+            if let Some(plugin) = inner.plugins().get_mut(&id.to_string()) {
+                plugin.status = PluginStatus::MigrationFailed;
+                plugin.detail = Some(format!(
+                    "The update could not take over the plugin's data, so it was not installed: {reason}"
+                ));
+            }
+        }
+        drop(registry);
+        inner.emit();
+        installed?;
+        loaded?;
+        started?;
+        inner.info(&id)
+    }
+
+    /// Switches the plugin on or off as a whole.
+    pub async fn set_enabled(&self, id: &str, enabled: bool) -> Result<PluginInfo, PluginError> {
+        let id = parse(id)?;
+        let inner = &self.inner;
+        let mut registry = inner.registry.lock().await;
+        let action = if enabled {
+            Action::Enable
+        } else {
+            Action::Disable
+        };
+        let consent = inner.consent(&mut registry, action, &id)?;
+        inner.stop(&id).await;
+        let changed = if enabled {
+            registry.enable(&id, consent)
+        } else {
+            registry.disable(&id, consent)
+        };
+        let done = inner.reload(&mut registry, &id).await;
+        drop(registry);
+        inner.emit();
+        changed.map_err(|error| inner.named(&id, error))?;
+        done?;
+        inner.info(&id)
+    }
+
+    /// Goes back to the version the last upgrade replaced, on its own data.
+    pub async fn rollback(&self, id: &str) -> Result<PluginInfo, PluginError> {
+        let id = parse(id)?;
+        let inner = &self.inner;
+        let mut registry = inner.registry.lock().await;
+        let consent = inner.consent(&mut registry, Action::Rollback, &id)?;
+        inner.stop(&id).await;
+        let changed = registry.rollback(&id, consent);
+        let done = inner.reload(&mut registry, &id).await;
+        drop(registry);
+        inner.emit();
+        changed.map_err(|error| inner.named(&id, error))?;
+        done?;
+        inner.info(&id)
+    }
+
+    /// Removes the plugin's program and every approval. Its data stays.
+    pub async fn uninstall(&self, id: &str) -> Result<(), PluginError> {
+        let id = parse(id)?;
+        let inner = &self.inner;
+        let mut registry = inner.registry.lock().await;
+        let consent = inner.consent(&mut registry, Action::Uninstall, &id)?;
+        inner.stop(&id).await;
+        registry
+            .uninstall(&id, consent)
+            .map_err(|error| inner.named(&id, error))?;
+        let removed = inner.plugins().remove(&id.to_string());
+        if let Some(authority) = removed.and_then(|plugin| plugin.authority) {
+            authority.lock().await.forget_chats();
+        }
+        inner.feed.forget(&id.to_string());
+        // What the plugin can make again goes with its program.
+        let cache = inner.cache(&id);
+        let cleared = match std::fs::remove_dir_all(&cache) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(PluginError::Failed(format!("{}: {error}", cache.display())))
+            }
+            _ => Ok(()),
+        };
+        drop(registry);
+        inner.emit();
+        cleared
+    }
+
+    /// Stops the backend and starts it again, as the operator asks after a
+    /// crash. The crash count starts anew.
+    pub async fn restart(&self, id: &str) -> Result<PluginInfo, PluginError> {
+        let id = parse(id)?;
+        let inner = &self.inner;
+        let mut registry = inner.registry.lock().await;
+        inner.info(&id)?;
+        inner.stop(&id).await;
+        let done = inner.reload(&mut registry, &id).await;
+        drop(registry);
+        inner.emit();
+        done?;
+        inner.info(&id)
+    }
+
+    /// Switches the plugin on or off for one chat, and tells its backend
+    /// through the plugin's own switch: `command.invoke` with `on`.
+    pub async fn set_chat_enabled(
+        &self,
+        id: &str,
+        chat: &str,
+        enabled: bool,
+    ) -> Result<(), PluginError> {
+        let id = parse(id)?;
+        let inner = &self.inner;
+        let key = id.to_string();
+        let authority = inner.authority(&id)?;
+        let (toggle, running, was_on) = {
+            let plugins = inner.plugins();
+            let plugin = plugins
+                .get(&key)
+                .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
+            (
+                plugin.toggle(),
+                plugin.backend.is_some(),
+                plugin.chats.contains(chat),
+            )
+        };
+        // A backend that does not run is told when it starts.
+        let toggle = toggle.filter(|_| running);
+        if enabled {
+            inner
+                .chats
+                .eligible(chat)
+                .await
+                .map_err(PluginError::Refused)?;
+            {
+                let mut authority = authority.lock().await;
+                let mut plugins = inner.plugins();
+                let plugin = plugins
+                    .get_mut(&key)
+                    .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
+                authority.enable_chat(chat);
+                plugin.chats.insert(chat.to_string());
+            }
+            let told = match &toggle {
+                Some(toggle) => inner.invoke(&id, toggle, chat, switched(true)).await,
+                None => Ok(Value::Null),
+            };
+            if let Err(error) = told {
+                // The backend did not take the chat, so it is not left on.
+                inner.revoke(&id, &authority, chat).await;
+                inner.emit();
+                return Err(error);
+            }
+        } else {
+            if was_on {
+                // The chat is still on while its feed ends and the backend
+                // hears of the switch: after that the backend gets nothing
+                // that names the chat but `chat.revoked`.
+                inner.feed.end(&key, chat);
+                if let Some(toggle) = &toggle {
+                    let told = inner.invoke(&id, toggle, chat, switched(false)).await;
+                    if let Err(error) = told {
+                        log::warn!(
+                            "[plugin-host] {id} did not take its switch-off for a chat: {error}"
+                        );
+                    }
+                }
+            }
+            inner.revoke(&id, &authority, chat).await;
+        }
+        inner.emit();
+        Ok(())
+    }
+
+    /// Runs what the plugin added under the id `action`, in the chat the
+    /// operator used it in: a message action, the plugin's switch or one of
+    /// its commands. With `message` a message action is told which message
+    /// it was used on, and one that declares `readsMessage` may read that one
+    /// message once, for a short time.
+    pub async fn invoke_action(
+        &self,
+        id: &str,
+        action: &str,
+        chat: &str,
+        message: Option<&str>,
+    ) -> Result<(), PluginError> {
+        self.invoke_with(id, action, chat, message, None)
+            .await
+            .map(|_| ())
+    }
+
+    /// [`PluginManager::invoke_action`] with the `args` of a command, and
+    /// with the backend's answer.
+    pub async fn invoke_with(
+        &self,
+        id: &str,
+        action: &str,
+        chat: &str,
+        message: Option<&str>,
+        args: Option<Map<String, Value>>,
+    ) -> Result<Value, PluginError> {
+        let id = parse(id)?;
+        let key = id.to_string();
+        let (invoked, on) = {
+            let plugins = self.inner.plugins();
+            let plugin = plugins
+                .get(&key)
+                .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
+            (plugin.invoked(action), plugin.chats.contains(chat))
+        };
+        let Some((kind, reads_message)) = invoked else {
+            return Err(PluginError::Refused(format!(
+                "{id} has no action {action:?} here"
+            )));
+        };
+        let mut params = Map::new();
+        if kind == TOGGLE {
+            // The switch is told where it stands.
+            params.insert("on".into(), on.into());
+        }
+        if let Some(message) = message.filter(|_| kind == MESSAGE_ACTION) {
+            params.insert("message".into(), message.into());
+            if reads_message {
+                self.inner
+                    .authority(&id)?
+                    .lock()
+                    .await
+                    .grant_message(chat, message, MESSAGE_GRANT)
+                    .map_err(|refusal| PluginError::Refused(refusal.text().1.to_string()))?;
+            }
+        }
+        if let Some(args) = args {
+            params.insert("args".into(), Value::Object(args));
+        }
+        self.inner.invoke(&id, action, chat, params).await
+    }
+
+    /// Stores one setting the operator chose and tells the backend.
+    pub async fn set_setting(
+        &self,
+        id: &str,
+        key: &str,
+        value: Value,
+    ) -> Result<PluginInfo, PluginError> {
+        let id = parse(id)?;
+        let inner = &self.inner;
+        let registry = inner.registry.lock().await;
+        let (record, mut settings) = {
+            let plugins = inner.plugins();
+            let plugin = plugins
+                .get(&id.to_string())
+                .ok_or_else(|| PluginError::NotInstalled(id.to_string()))?;
+            let fields = plugin.fields();
+            let field = fields
+                .iter()
+                .find(|field| field["key"] == key)
+                .ok_or_else(|| PluginError::Refused(format!("{id} has no setting {key:?}")))?;
+            check_setting(field, &value).map_err(PluginError::Refused)?;
+            (plugin.record.clone(), plugin.settings.clone())
+        };
+        let data = registry
+            .current_data(&id, &record)
+            .ok_or_else(|| PluginError::Failed(format!("{id} has no data folder")))?;
+        settings.insert(key.to_string(), value.clone());
+        write_settings(&data, &settings).map_err(PluginError::Failed)?;
+        {
+            let mut plugins = inner.plugins();
+            let plugin = plugins
+                .get_mut(&id.to_string())
+                .ok_or_else(|| PluginError::NotInstalled(id.to_string()))?;
+            plugin.settings = settings;
+            if let Some(backend) = &plugin.backend {
+                let mut params = Map::new();
+                params.insert("key".into(), key.into());
+                params.insert("value".into(), value);
+                let _ = backend.orders.send(Order::Notify {
+                    method: "settings.changed",
+                    params,
+                });
+            }
+        }
+        drop(registry);
+        inner.emit();
+        inner.info(&id)
+    }
+}
+
+impl Inner {
+    fn plugins(&self) -> MutexGuard<'_, BTreeMap<String, Plugin>> {
+        // Every statement that holds the lock leaves the map whole.
+        self.plugins.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn host(&self) -> Host<'_> {
+        Host {
+            app: &self.config.app,
+            api: &API,
+            contributions: &CONTRIBUTIONS,
+        }
+    }
+
+    fn cache(&self, id: &PluginId) -> PathBuf {
+        self.config
+            .root
+            .join("cache")
+            .join("plugins")
+            .join(id.to_string())
+    }
+
+    fn emit(&self) {
+        (self.changed)(self.snapshot());
+    }
+
+    fn snapshot(&self) -> PluginHostSnapshot {
+        let plugins = self.plugins();
+        let mut snapshot = PluginHostSnapshot::default();
+        for (id, plugin) in plugins.iter() {
+            snapshot.plugins.push(plugin.info());
+            for chat in &plugin.chats {
+                snapshot
+                    .chat_enabled
+                    .entry(chat.clone())
+                    .or_default()
+                    .push(id.clone());
+            }
+            snapshot.status_pills.extend(plugin.pills.iter().cloned());
+        }
+        snapshot
+    }
+
+    fn info(&self, id: &PluginId) -> Result<PluginInfo, PluginError> {
+        self.plugins()
+            .get(&id.to_string())
+            .map(Plugin::info)
+            .ok_or_else(|| PluginError::NotInstalled(id.to_string()))
+    }
+
+    fn authority(&self, id: &PluginId) -> Result<Arc<Mutex<Authority>>, PluginError> {
+        let plugins = self.plugins();
+        let plugin = plugins
+            .get(&id.to_string())
+            .ok_or_else(|| PluginError::NotInstalled(id.to_string()))?;
+        plugin.authority.clone().ok_or_else(|| {
+            PluginError::Refused(format!("{id} cannot run in this app: reinstall it"))
+        })
+    }
+
+    fn named(&self, id: &PluginId, error: RegistryError) -> PluginError {
+        match error {
+            RegistryError::NotInstalled => PluginError::NotInstalled(id.to_string()),
+            other => other.into(),
+        }
+    }
+
+    /// The right to do `action` on the operator's own click in the app.
+    fn consent(
+        &self,
+        registry: &mut Registry,
+        action: Action,
+        id: &PluginId,
+    ) -> Result<registry::Consent, PluginError> {
+        match registry.ask(action, Origin::App, id, QUESTION_LIMIT, Instant::now())? {
+            Asked::Consent(consent) => Ok(consent),
+            Asked::Question(_) => Err(PluginError::Failed(format!(
+                "{action:?} asks the operator, and nothing here shows the question"
+            ))),
+        }
+    }
+
+    /// Reads the plugin's record and package anew and holds its state to
+    /// them. A plugin without an installed version is no longer listed.
+    fn load(&self, registry: &mut Registry, id: &PluginId) -> Result<(), PluginError> {
+        let key = id.to_string();
+        let installed = registry
+            .record(id)?
+            .is_some_and(|record| record.active.is_some());
+        if !installed {
+            self.plugins().remove(&key);
+            return Ok(());
+        }
+        let record = registry.verify(id)?;
+        let Some(active) = record.active.clone() else {
+            return Err(PluginError::NotInstalled(key));
+        };
+        let mut status = if record.enabled {
+            PluginStatus::Enabled
+        } else {
+            PluginStatus::Disabled
+        };
+        let mut detail = None;
+        let mut manifest = None;
+        if let Some(reason) = &record.tampered {
+            status = PluginStatus::Tampered;
+            detail = Some(reason.clone());
+        } else {
+            let version = registry::version(&active)?;
+            let path = registry.package_folder(id, &active).join(MANIFEST);
+            let read = std::fs::read(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))
+                .and_then(|bytes| {
+                    Manifest::read(&bytes, Some((id, &version)), self.host())
+                        .map_err(|error| error.to_string())
+                });
+            match read {
+                Ok(read) => manifest = Some(Arc::new(read)),
+                Err(reason) => {
+                    status = PluginStatus::Incompatible;
+                    detail = Some(reason);
+                }
+            }
+        }
+        let mut settings = Map::new();
+        if let Some(data) = registry.current_data(id, &record) {
+            match read_settings(&data) {
+                Ok(read) => settings = read,
+                Err(reason) => {
+                    // Not started on settings nobody chose.
+                    status = PluginStatus::Crashed;
+                    detail = Some(reason);
+                    manifest = None;
+                }
+            }
+        }
+        let mut plugins = self.plugins();
+        let chats = plugins
+            .get(&key)
+            .map(|plugin| plugin.chats.clone())
+            .unwrap_or_default();
+        let authority = match &manifest {
+            Some(manifest) => {
+                let mut authority = Authority::new(manifest, &active.approved()?);
+                for chat in &chats {
+                    authority.enable_chat(chat);
+                }
+                Some(Arc::new(Mutex::new(authority)))
+            }
+            None => None,
+        };
+        plugins.insert(
+            key,
+            Plugin {
+                id: id.clone(),
+                record,
+                manifest,
+                status,
+                detail,
+                authority,
+                backend: None,
+                turn: unique(),
+                backoff: Backoff::default(),
+                settings,
+                chats,
+                pills: Vec::new(),
+            },
+        );
+        Ok(())
+    }
+
+    /// Loads the plugin anew and starts it when it is switched on.
+    async fn reload(
+        self: &Arc<Self>,
+        registry: &mut Registry,
+        id: &PluginId,
+    ) -> Result<(), PluginError> {
+        self.load(registry, id)?;
+        self.start(registry, id).await
+    }
+
+    /// Starts the backend of a plugin that is switched on and can run. One
+    /// that is running, switched off or unusable is left as it is.
+    async fn start(
+        self: &Arc<Self>,
+        registry: &Registry,
+        id: &PluginId,
+    ) -> Result<(), PluginError> {
+        let key = id.to_string();
+        let (record, manifest, authority, settings) = {
+            let plugins = self.plugins();
+            let Some(plugin) = plugins.get(&key) else {
+                return Ok(());
+            };
+            let (Some(manifest), Some(authority)) = (&plugin.manifest, &plugin.authority) else {
+                return Ok(());
+            };
+            if plugin.backend.is_some() || !plugin.record.startable() {
+                return Ok(());
+            }
+            (
+                plugin.record.clone(),
+                manifest.clone(),
+                authority.clone(),
+                plugin.settings_values(),
+            )
+        };
+        let started = self
+            .launch(registry, id, &record, &manifest, &authority, &settings)
+            .await;
+        let mut plugins = self.plugins();
+        let Some(plugin) = plugins.get_mut(&key) else {
+            return Ok(());
+        };
+        match started {
+            Ok(running) => {
+                let (orders, inbox) = mpsc::unbounded_channel();
+                let service: Arc<dyn Service> = Arc::new(Served {
+                    inner: self.clone(),
+                    plugin: id.clone(),
+                    orders: orders.clone(),
+                });
+                let turn = unique();
+                let (inner, id) = (self.clone(), id.clone());
+                let task = tokio::spawn(async move {
+                    match running.serve(authority, inbox, service).await {
+                        Ended::Crashed(failure) => {
+                            inner.crashed(id, turn, describe(&failure)).await;
+                        }
+                        Ended::Stopped(stopped) if !stopped.clean => log::warn!(
+                            "[plugin-host] {id} did not leave when it was told to and was ended"
+                        ),
+                        Ended::Stopped(_) => {}
+                    }
+                });
+                // The new process knows of no chat. Each one the plugin is
+                // on for is switched on in it; nobody waits for its answer.
+                if let Some(toggle) = plugin.toggle() {
+                    for chat in &plugin.chats {
+                        let (answer, _) = oneshot::channel();
+                        let _ = orders.send(Order::Call {
+                            method: "command.invoke",
+                            params: invocation(&toggle, chat, switched(true)),
+                            limit: INVOKE_LIMIT,
+                            answer,
+                        });
+                    }
+                }
+                plugin.backend = Some(Backend { orders, task });
+                plugin.turn = turn;
+                plugin.status = PluginStatus::Enabled;
+                plugin.detail = None;
+                plugin.backoff.started(Instant::now());
+                Ok(())
+            }
+            Err(reason) => {
+                plugin.status = PluginStatus::Crashed;
+                plugin.detail = Some(reason.clone());
+                Err(PluginError::Failed(reason))
+            }
+        }
+    }
+
+    async fn launch(
+        &self,
+        registry: &Registry,
+        id: &PluginId,
+        record: &Record,
+        manifest: &Manifest,
+        authority: &Mutex<Authority>,
+        settings: &Map<String, Value>,
+    ) -> Result<Running, String> {
+        let active = record
+            .active
+            .as_ref()
+            .ok_or_else(|| format!("{id} is not installed"))?;
+        let package = registry.package_folder(id, active);
+        let data = registry
+            .current_data(id, record)
+            .ok_or_else(|| format!("{id} has no data folder"))?;
+        let cache = self.cache(id);
+        std::fs::create_dir_all(&cache).map_err(|error| format!("{}: {error}", cache.display()))?;
+        let node = (self.config.node)();
+        let launch = Launch {
+            backend: &manifest.backend,
+            package: &package,
+            data: &data,
+            cache: Some(&cache),
+            settings: Some(settings),
+            node: node.as_deref(),
+            api: manifest.api,
+            ready: READY,
+            step: self.config.step,
+        };
+        let mut authority = authority.lock().await;
+        Running::start(&launch, &mut authority)
+            .await
+            .map_err(|failure| describe(&failure))
+    }
+
+    /// Stops the plugin's backend, if one runs, and waits until it is gone.
+    /// The caller holds the registry.
+    async fn stop(&self, id: &PluginId) {
+        let key = id.to_string();
+        let backend = {
+            let mut plugins = self.plugins();
+            let Some(plugin) = plugins.get_mut(&key) else {
+                return;
+            };
+            // Whatever task still serves or waits to restart it is told
+            // that the plugin is no longer its own.
+            plugin.turn = unique();
+            plugin.pills.clear();
+            plugin.backend.take()
+        };
+        self.feed.forget(&key);
+        let Some(backend) = backend else {
+            return;
+        };
+        // A backend that crashed this moment has no loop left to take it.
+        let _ = backend.orders.send(Order::Stop {
+            grace: self.config.grace,
+        });
+        if let Err(error) = backend.task.await {
+            log::error!("[plugin-host] the task that served {id} failed: {error}");
+        }
+    }
+
+    /// The backend started as `turn` is gone, or did not start again. The
+    /// crash is recorded and the plugin started again after its wait, unless
+    /// something else took the plugin over meanwhile.
+    fn crashed(self: Arc<Self>, id: PluginId, turn: u64, reason: String) -> Wait<()> {
+        Box::pin(async move {
+            let key = id.to_string();
+            let wait = {
+                let mut plugins = self.plugins();
+                let Some(plugin) = plugins.get_mut(&key).filter(|plugin| plugin.turn == turn)
+                else {
+                    return;
+                };
+                plugin.backend = None;
+                plugin.pills.clear();
+                plugin.status = PluginStatus::Crashed;
+                let wait = plugin.backoff.crashed(Instant::now());
+                plugin.detail = Some(match wait {
+                    Some(_) => reason.clone(),
+                    None => format!(
+                        "{reason}. It crashed too often and stays stopped until it is restarted"
+                    ),
+                });
+                wait
+            };
+            self.feed.forget(&key);
+            log::warn!("[plugin-host] {id} crashed: {reason}");
+            self.emit();
+            let Some(wait) = wait else {
+                return;
+            };
+            tokio::time::sleep(wait).await;
+            let registry = self.registry.lock().await;
+            let still_ours = self
+                .plugins()
+                .get(&key)
+                .is_some_and(|plugin| plugin.turn == turn);
+            if !still_ours {
+                return;
+            }
+            let started = self.start(&registry, &id).await;
+            drop(registry);
+            match started {
+                Ok(()) => self.emit(),
+                // A start that fails counts as the next crash.
+                Err(error) => self.clone().crashed(id, turn, error.to_string()).await,
+            }
+        })
+    }
+
+    /// Switches the plugin off for `chat` and tells its backend so.
+    async fn revoke(&self, id: &PluginId, authority: &Mutex<Authority>, chat: &str) {
+        let key = id.to_string();
+        let mut authority = authority.lock().await;
+        let mut plugins = self.plugins();
+        authority.disable_chat(chat);
+        self.feed.unsubscribe(&key, chat);
+        let Some(plugin) = plugins.get_mut(&key) else {
+            return;
+        };
+        plugin.chats.remove(chat);
+        plugin.pills.retain(|pill| pill.session_id != chat);
+        if let Some(backend) = &plugin.backend {
+            let mut params = Map::new();
+            params.insert("chat".into(), chat.into());
+            // A backend that is gone needs no word about it.
+            let _ = backend.orders.send(Order::Notify {
+                method: "chat.revoked",
+                params,
+            });
+        }
+    }
+
+    /// Calls `command.invoke` for `command` in `chat`, with whatever else
+    /// `members` names, and waits for the answer.
+    async fn invoke(
+        &self,
+        id: &PluginId,
+        command: &str,
+        chat: &str,
+        members: Map<String, Value>,
+    ) -> Result<Value, PluginError> {
+        let orders = self
+            .plugins()
+            .get(&id.to_string())
+            .and_then(|plugin| plugin.backend.as_ref())
+            .map(|backend| backend.orders.clone())
+            .ok_or_else(|| PluginError::Refused(format!("{id} is not running")))?;
+        let (answer, answered) = oneshot::channel();
+        let gone = || PluginError::Failed(describe(&Failure::Exited));
+        orders
+            .send(Order::Call {
+                method: "command.invoke",
+                params: invocation(command, chat, members),
+                limit: INVOKE_LIMIT,
+                answer,
+            })
+            .map_err(|_| gone())?;
+        match answered.await {
+            Ok(Ok(result)) => Ok(result),
+            Ok(Err(Failure::Refused(refusal))) => {
+                Err(PluginError::Refused(refusal.text().1.to_string()))
+            }
+            Ok(Err(failure)) => Err(PluginError::Failed(describe(&failure))),
+            Err(_) => Err(gone()),
+        }
+    }
+
+    /// Shows or hides a status pill of `plugin`, as `ui.setState` asks.
+    fn set_pill(&self, plugin: &PluginId, params: &Map<String, Value>) -> Result<Value, Value> {
+        let key = plugin.to_string();
+        let (Some(pill), Some(chat)) = (
+            params.get("contribution").and_then(Value::as_str),
+            params.get("chat").and_then(Value::as_str),
+        ) else {
+            return Err(invalid("ui.setState names a contribution and a chat"));
+        };
+        let visible = match params.get("visible") {
+            None => true,
+            Some(Value::Bool(visible)) => *visible,
+            Some(_) => return Err(invalid("visible is true or false")),
+        };
+        let text = match params.get("text") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) if text.chars().count() <= MAX_PILL_TEXT_CHARS => {
+                Some(text.clone())
+            }
+            Some(_) => return Err(invalid("text is a short string")),
+        };
+        let tone = match params.get("tone").and_then(Value::as_str) {
+            None if params.get("tone").is_none() => None,
+            Some(tone @ ("neutral" | "error")) => Some(tone.to_string()),
+            _ => return Err(invalid("tone is neutral or error")),
+        };
+        {
+            let mut plugins = self.plugins();
+            let Some(state) = plugins.get_mut(&key) else {
+                return Err(failed("The plugin is not installed"));
+            };
+            if !state.contributes(&[STATUS_PILL], pill) {
+                return Err(invalid("The plugin has no such chat.status contribution"));
+            }
+            state
+                .pills
+                .retain(|shown| !(shown.pill_id == pill && shown.session_id == chat));
+            if visible {
+                state.pills.push(PluginActiveStatusPill {
+                    plugin_id: key,
+                    pill_id: pill.to_string(),
+                    session_id: chat.to_string(),
+                    text,
+                    tone,
+                });
+            }
+        }
+        self.emit();
+        Ok(Value::Null)
+    }
+}
+
+/// Carries out what one backend calls.
+struct Served {
+    inner: Arc<Inner>,
+    plugin: PluginId,
+    /// The backend's own queue, which a subscription sends its events to.
+    orders: mpsc::UnboundedSender<Order>,
+}
+
+impl Service for Served {
+    fn prepare(
+        &self,
+        method: &'static str,
+        params: &Map<String, Value>,
+    ) -> Wait<Result<Value, Value>> {
+        if !matches!(method, "chat.readTurn" | "chat.readMessage") {
+            return Box::pin(std::future::ready(Ok(Value::Null)));
+        }
+        let inner = self.inner.clone();
+        let params = params.clone();
+        Box::pin(async move {
+            // The authority admitted the call, so it names a chat.
+            let chat = params
+                .get("chat")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid("The call names no chat"))?;
+            let events = inner.chats.events(chat).await.map_err(failed)?;
+            if method == "chat.readMessage" {
+                let message = params
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid("The call names no message"))?;
+                return chat_feed::read_message(&events, message)
+                    .ok_or_else(|| failed("The chat has no such message"));
+            }
+            let turn = match params.get("turn") {
+                None => None,
+                Some(Value::String(turn)) => Some(turn.as_str()),
+                Some(_) => return Err(invalid("turn is the id of a turn")),
+            };
+            chat_feed::read_turn(&inner.feed, chat, &events, turn)
+                .ok_or_else(|| failed("The chat has no such turn"))
+        })
+    }
+
+    fn apply(
+        &self,
+        method: &'static str,
+        params: Map<String, Value>,
+        prepared: Value,
+    ) -> Result<Value, Value> {
+        let chat = || {
+            params
+                .get("chat")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid("The call names no chat"))
+        };
+        let plugin = self.plugin.to_string();
+        match method {
+            "chat.subscribe" => {
+                self.inner
+                    .feed
+                    .subscribe(&plugin, chat()?, self.orders.clone());
+                Ok(json!({ "subscribed": true }))
+            }
+            "chat.unsubscribe" => {
+                self.inner.feed.unsubscribe(&plugin, chat()?);
+                Ok(json!({ "subscribed": false }))
+            }
+            "chat.readTurn" | "chat.readMessage" => Ok(prepared),
+            "ui.setState" => self.inner.set_pill(&self.plugin, &params),
+            _ => Err(failed("This host cannot carry the method out")),
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::super::chat_feed::tests::update;
+    use super::super::package::fixture;
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const STEP: Duration = Duration::from_secs(20);
+
+    /// Records what the host tells it and does what `command.invoke` names.
+    /// `read` calls the host back before it answers: the host has to serve
+    /// those calls while its own call is still open.
+    const BACKEND: &str = r#"
+const fs = require('fs');
+const path = require('path');
+const lines = require('readline').createInterface({ input: process.stdin });
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
+const answer = (id, result) => send({ jsonrpc: '2.0', id, result });
+const waiting = new Map();
+let next = 1;
+const call = (method, params) => new Promise((resolve) => {
+  const id = 'c' + next++;
+  waiting.set(id, resolve);
+  send({ jsonrpc: '2.0', id, method, params });
+});
+const seen = { hello: null, events: [], settings: [], revoked: [], invoked: [], order: [] };
+lines.on('line', async (line) => {
+  const message = JSON.parse(line);
+  if (!message.method) {
+    const resolve = waiting.get(message.id);
+    waiting.delete(message.id);
+    return resolve && resolve(message.error ? { error: message.error.data || message.error } : message.result);
+  }
+  const { method, params, id } = message;
+  if (method === 'chat.event') {
+    if (params.kind === 'feed.closed') seen.order.push('feed.closed');
+    return seen.events.push(params);
+  }
+  if (method === 'settings.changed') return seen.settings.push(params);
+  if (method === 'chat.revoked') {
+    seen.order.push('revoked');
+    return seen.revoked.push(params);
+  }
+  if (method === 'initialize') seen.hello = params;
+  if (method === 'migrate') {
+    fs.writeFileSync(path.join(seen.hello.dataDir, 'migrated.txt'), params.from + '->' + params.to);
+    return answer(id, null);
+  }
+  if (method === 'deactivate') {
+    answer(id, null);
+    return process.exit(0);
+  }
+  if (method !== 'command.invoke') return answer(id, null);
+  if (params.command !== 'seen') seen.invoked.push(params);
+  switch (params.command) {
+    case 'switch':
+      seen.order.push('switch:' + params.on);
+      return answer(id, null);
+    case 'read': {
+      const subscribed = await call('chat.subscribe', { chat: params.chat });
+      const read = await call('chat.readMessage', { chat: params.chat, message: params.message });
+      const again = await call('chat.readMessage', { chat: params.chat, message: params.message });
+      const turn = await call('chat.readTurn', { chat: params.chat, turn: 'r1' });
+      return answer(id, { subscribed, read, again, turn });
+    }
+    case 'peek':
+      return answer(id, await call('chat.readMessage', { chat: params.chat, message: params.message }));
+    case 'args':
+      return answer(id, params.args);
+    case 'pill':
+      return answer(id, await call('ui.setState',
+        { contribution: 'speaking', chat: params.chat, visible: true, text: 'Speaking', tone: 'neutral' }));
+    case 'seen':
+      return answer(id, { ...seen, version: VERSION });
+    case 'crash':
+      return process.exit(3);
+    default:
+      return answer(id, null);
+  }
+});
+"#;
+
+    fn node() -> PathBuf {
+        let path = std::env::var_os("PATH").expect("PATH");
+        std::env::split_paths(&path)
+            .map(|folder| folder.join("node.exe"))
+            .find(|node| node.is_file())
+            .expect("node.exe on PATH runs the test backends")
+    }
+
+    /// A package file of plugin `echo`.
+    fn package(folder: &Path, version: &str, schema: u32) -> PathBuf {
+        let manifest = json!({
+            "id": "echo",
+            "version": version,
+            "hostApi": "^1.0",
+            "minApp": "1.0.0",
+            "dataSchema": schema,
+            "backend": { "kind": "node", "entry": "backend/main.js" },
+            "permissions": ["ui", "chat.events:text", "chat.message:read"],
+            "contributes": {
+                "chat.toggle": [{ "id": "switch", "label": "Echo" }],
+                "message.action": [
+                    { "id": "read", "label": "Read aloud", "roles": ["assistant"], "readsMessage": true },
+                    { "id": "peek", "label": "Peek", "roles": ["assistant"] }],
+                "chat.status": [{ "id": "speaking", "label": "Speaking", "optional": true }],
+                "command": [{ "id": "seen", "label": "Seen", "optional": true }, { "id": "pill", "label": "Pill" },
+                    { "id": "args", "label": "Args" }, { "id": "crash", "label": "Crash" }],
+                "settings.schema": [{ "id": "settings", "optional": true, "fields": [
+                    { "key": "speed", "type": "number", "default": 1, "min": 0.5, "max": 2 },
+                    { "key": "voice", "type": "select", "default": "aria",
+                      "options": [{ "value": "aria", "label": "Aria" }, { "value": "sol", "label": "Sol" }] },
+                ] }],
+            },
+        })
+        .to_string();
+        let script = format!("const VERSION = '{version}';\n{BACKEND}");
+        let bytes = fixture::package_of(&[
+            (MANIFEST, manifest.as_bytes()),
+            ("backend/main.js", script.as_bytes()),
+        ]);
+        fixture::write(
+            folder,
+            &format!("echo-{version}-{}.flockplugin", unique()),
+            &bytes,
+        )
+        .0
+    }
+
+    struct TestChats;
+
+    impl Chats for TestChats {
+        fn eligible(&self, chat: &str) -> Wait<Result<(), String>> {
+            let refused = (chat == "benchmark").then(|| "A benchmark's chat has no plugins".into());
+            Box::pin(std::future::ready(refused.map_or(Ok(()), Err)))
+        }
+
+        fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>> {
+            let events = vec![
+                update(chat, "user_message_chunk", "r1", "question"),
+                update(chat, "agent_thought_chunk", "r1", "secret reasoning"),
+                update(chat, "agent_message_chunk", "r1", "the answer"),
+                update(chat, "user_message_chunk", "r2", "And my dog is Rex."),
+                update(chat, "agent_message_chunk", "r2", "Hello there. Good dog."),
+            ];
+            Box::pin(std::future::ready(Ok(events)))
+        }
+    }
+
+    struct Host {
+        root: tempfile::TempDir,
+        manager: PluginManager,
+        feed: Arc<ChatFeed>,
+        changes: Arc<AtomicUsize>,
+    }
+
+    fn host() -> Host {
+        let root = tempfile::tempdir().unwrap();
+        let feed = Arc::new(ChatFeed::default());
+        let changes = Arc::new(AtomicUsize::new(0));
+        let counted = changes.clone();
+        let node = node();
+        let config = Config {
+            root: root.path().to_path_buf(),
+            app: Version::new(1, 0, 0),
+            node: Box::new(move || Some(node.clone())),
+            step: STEP,
+            grace: STEP,
+        };
+        let manager = PluginManager::open(
+            config,
+            Arc::new(TestChats),
+            feed.clone(),
+            Box::new(move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }),
+        )
+        .unwrap();
+        Host {
+            root,
+            manager,
+            feed,
+            changes,
+        }
+    }
+
+    fn answer(confirmed: bool) -> Confirm {
+        Box::new(move |_| Box::pin(std::future::ready(confirmed)))
+    }
+
+    async fn seen(host: &Host) -> Value {
+        host.manager
+            .invoke_with("echo", "seen", "c1", None, None)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugin_is_installed_served_upgraded_rolled_back_and_uninstalled() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+
+        // Cancel changes nothing, and the question says what is installed.
+        let asked = Arc::new(StateLock::new(None));
+        let kept = asked.clone();
+        let cancelled = manager
+            .install(
+                &file,
+                Box::new(move |question| {
+                    *kept.lock().unwrap() = Some(question);
+                    Box::pin(std::future::ready(false))
+                }),
+            )
+            .await;
+        assert_eq!(cancelled, Err(PluginError::Cancelled));
+        let question = asked.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            (question.id.as_str(), question.version.as_str()),
+            ("echo", "1.0.0")
+        );
+        assert_eq!(question.sha256.len(), 64);
+        assert_eq!(
+            question.permissions,
+            ["ui", "chat.events:text", "chat.message:read"]
+        );
+        assert_eq!(manager.snapshot(), PluginHostSnapshot::default());
+        assert!(!host.root.path().join("plugins/echo").exists());
+        assert_eq!(host.changes.load(Ordering::SeqCst), 0);
+
+        // Yes installs, switches on and starts it.
+        let info = manager.install(&file, answer(true)).await.unwrap();
+        assert_eq!(
+            (info.version.as_str(), info.status, info.previous_version),
+            ("1.0.0", PluginStatus::Enabled, None)
+        );
+        let contributions = serde_json::to_value(&info.contributions).unwrap();
+        let ids = |list: &str, member: &str| -> Vec<String> {
+            let list = contributions[list].as_array().unwrap();
+            list.iter()
+                .map(|entry| entry[member].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(ids("chatToolbarToggles", "id"), ["switch"]);
+        assert_eq!(ids("messageActions", "id"), ["read", "peek"]);
+        assert_eq!(ids("statusPills", "id"), ["speaking"]);
+        assert_eq!(ids("settings", "key"), ["speed", "voice"]);
+        assert!(!contributions.to_string().contains("optional"));
+        assert_eq!(
+            Value::Object(info.settings_values),
+            json!({ "speed": 1, "voice": "aria" })
+        );
+        assert!(host.changes.load(Ordering::SeqCst) > 0);
+        let wire = serde_json::to_value(manager.snapshot()).unwrap();
+        assert_eq!(wire["plugins"][0]["status"], "enabled");
+        assert_eq!(wire["plugins"][0]["settingsValues"]["voice"], "aria");
+        assert_eq!(wire["chatEnabled"], json!({}));
+        assert_eq!(wire["statusPills"], json!([]));
+        // Not switched on for the chat yet: the call is refused.
+        assert!(matches!(
+            manager.invoke_action("echo", "seen", "c1", None).await,
+            Err(PluginError::Refused(_))
+        ));
+
+        // Switched on for a chat. A benchmark's chat is refused.
+        assert!(matches!(
+            manager.set_chat_enabled("echo", "benchmark", true).await,
+            Err(PluginError::Refused(_))
+        ));
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+        assert_eq!(
+            manager.snapshot().chat_enabled,
+            BTreeMap::from([("c1".to_string(), vec!["echo".to_string()])])
+        );
+        let started = seen(&host).await;
+        // The backend heard of the switch while the chat was on.
+        assert_eq!(
+            started["invoked"],
+            json!([{ "command": "switch", "chat": "c1", "on": true }])
+        );
+        assert_eq!(started["hello"]["settings"]["voice"], "aria");
+        let cache = host.root.path().join("cache").join("plugins").join("echo");
+        assert_eq!(
+            started["hello"]["cacheDir"],
+            cache.to_string_lossy().as_ref()
+        );
+        assert!(cache.is_dir());
+
+        // Inside one open command.invoke the backend subscribes and reads the
+        // message the operator pointed at, once, and the turn without its
+        // reasoning.
+        let read = tokio::time::timeout(
+            STEP,
+            manager.invoke_with("echo", "read", "c1", Some("a-r1"), None),
+        )
+        .await
+        .expect("the host served no call while its own was open")
+        .unwrap();
+        assert_eq!(read["subscribed"], json!({ "subscribed": true }));
+        assert_eq!(read["read"]["text"], "the answer");
+        assert_eq!(read["again"]["error"]["code"], "message_not_granted");
+        assert_eq!(
+            read["turn"],
+            json!({
+                "lineage": "c1",
+                "turn": "r1",
+                "ordinal": 1,
+                "startedAt": 1_767_225_600_000_i64,
+                "outcome": "unknown",
+                "messages": [
+                    { "id": "u-r1", "author": "operator", "revision": 1, "text": "question" },
+                    { "id": "a-r1", "author": "companion", "revision": 1, "text": "the answer" },
+                ],
+            })
+        );
+        assert!(!read.to_string().contains("secret reasoning"));
+        // What this plugin cannot be asked to run is refused before any call.
+        for action in ["speaking", "settings", "nothing"] {
+            assert!(matches!(
+                manager.invoke_action("echo", action, "c1", None).await,
+                Err(PluginError::Refused(_))
+            ));
+        }
+        manager
+            .invoke_action("echo", "read", "c1", Some("a-r1"))
+            .await
+            .unwrap();
+        // A message action that does not declare `readsMessage` is told the
+        // message and may not read it. Without a message it runs as well.
+        let peek = manager
+            .invoke_with("echo", "peek", "c1", Some("a-r1"), None)
+            .await
+            .unwrap();
+        assert_eq!(peek["error"]["code"], "message_not_granted");
+        manager
+            .invoke_action("echo", "peek", "c1", None)
+            .await
+            .unwrap();
+        // A command gets its args, and the switch is told where it stands.
+        let args = json!({ "name": "Mira" });
+        let echoed = manager
+            .invoke_with("echo", "args", "c1", None, args.as_object().cloned())
+            .await
+            .unwrap();
+        assert_eq!(echoed, args);
+        manager
+            .invoke_action("echo", "switch", "c1", None)
+            .await
+            .unwrap();
+        let invoked = seen(&host).await["invoked"].clone();
+        let invoked = invoked.as_array().unwrap();
+        assert_eq!(
+            invoked[invoked.len() - 4..],
+            [
+                json!({ "command": "peek", "chat": "c1", "message": "a-r1" }),
+                json!({ "command": "peek", "chat": "c1" }),
+                json!({ "command": "args", "chat": "c1", "args": { "name": "Mira" } }),
+                json!({ "command": "switch", "chat": "c1", "on": true }),
+            ]
+        );
+
+        // What the chat says now reaches the subscriber, and only that.
+        host.feed.turn_started("c1", "r2");
+        host.feed
+            .session_update(&update("c1", "agent_thought_chunk", "r2", "hidden"));
+        host.feed
+            .session_update(&update("c1", "agent_message_chunk", "r2", "Hello"));
+        host.feed
+            .session_update(&update("c2", "agent_message_chunk", "r9", "other chat"));
+        host.feed
+            .turn_ended("c1", "r2", chat_feed::Outcome::Completed);
+        let mut heard = Vec::new();
+        for _ in 0..100 {
+            heard = seen(&host).await["events"].as_array().unwrap().clone();
+            if heard.len() >= 6 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let kinds: Vec<&str> = heard
+            .iter()
+            .map(|event| event["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                // One for each time `read` subscribed.
+                "feed.state",
+                "feed.state",
+                "segment.open",
+                "text.delta",
+                "segment.closed",
+                "turn.ended"
+            ]
+        );
+        assert_eq!(heard[2]["replay"], false);
+        assert_eq!(
+            (&heard[3]["text"], &heard[3]["offset"]),
+            (&json!("Hello"), &json!(0))
+        );
+        assert_eq!(heard[5]["outcome"], "completed");
+        assert!(heard.iter().all(|event| event["chat"] == "c1"));
+
+        // A status pill, shown by the backend.
+        manager
+            .invoke_action("echo", "pill", "c1", None)
+            .await
+            .unwrap();
+        assert_eq!(
+            manager.snapshot().status_pills,
+            [PluginActiveStatusPill {
+                plugin_id: "echo".into(),
+                pill_id: "speaking".into(),
+                session_id: "c1".into(),
+                text: Some("Speaking".into()),
+                tone: Some("neutral".into()),
+            }]
+        );
+
+        // A setting is checked, stored in the data folder and announced.
+        for (key, value) in [
+            ("speed", json!(9)),
+            ("voice", json!("nobody")),
+            ("none", json!(1)),
+        ] {
+            assert!(matches!(
+                manager.set_setting("echo", key, value).await,
+                Err(PluginError::Refused(_))
+            ));
+        }
+        let info = manager
+            .set_setting("echo", "voice", json!("sol"))
+            .await
+            .unwrap();
+        assert_eq!(info.settings_values["voice"], "sol");
+        let told = seen(&host).await["settings"].clone();
+        assert_eq!(told, json!([{ "key": "voice", "value": "sol" }]));
+        let data = host.root.path().join("plugins/echo/data");
+        let stored = |generation: &str| {
+            let text = std::fs::read_to_string(data.join(generation).join(SETTINGS_FILE)).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        let generations = || -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(&data)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        let first = generations();
+        assert_eq!(first.len(), 1);
+        assert_eq!(stored(&first[0]), json!({ "voice": "sol" }));
+
+        // Switching the chat off ends its feed and tells the backend through
+        // its switch while the chat is still on, and only then revokes it.
+        manager.set_chat_enabled("echo", "c1", false).await.unwrap();
+        assert!(manager.snapshot().status_pills.is_empty());
+        assert!(manager.snapshot().chat_enabled.is_empty());
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+        let told = seen(&host).await;
+        assert_eq!(told["revoked"], json!([{ "chat": "c1" }]));
+        assert_eq!(
+            told["order"],
+            json!([
+                "switch:true",
+                "switch:true",
+                "feed.closed",
+                "switch:false",
+                "revoked",
+                "switch:true"
+            ])
+        );
+        assert_eq!(
+            told["events"].as_array().unwrap().last().unwrap(),
+            &json!({ "chat": "c1", "kind": "feed.closed" })
+        );
+        host.feed
+            .session_update(&update("c1", "agent_message_chunk", "r3", "unheard"));
+
+        // An upgrade to another schema has the new package migrate a copy.
+        let newer = package(host.root.path(), "2.0.0", 2);
+        let info = manager.install(&newer, answer(true)).await.unwrap();
+        assert_eq!(
+            (
+                info.version.as_str(),
+                info.status,
+                info.previous_version.as_deref()
+            ),
+            ("2.0.0", PluginStatus::Enabled, Some("1.0.0"))
+        );
+        assert_eq!(info.settings_values["voice"], "sol");
+        let upgraded = seen(&host).await;
+        assert_eq!(upgraded["version"], "2.0.0");
+        assert_eq!(upgraded["events"], json!([]));
+        // The new process was told which chat it is switched on for.
+        assert_eq!(
+            upgraded["invoked"],
+            json!([{ "command": "switch", "chat": "c1", "on": true }])
+        );
+        let after = generations();
+        assert_eq!(after.len(), 2);
+        let second = after.iter().find(|name| !first.contains(name)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(data.join(second).join("migrated.txt")).unwrap(),
+            "1->2"
+        );
+        assert!(!data.join(&first[0]).join("migrated.txt").exists());
+        // The chat switch outlived the upgrade.
+        assert!(manager.snapshot().chat_enabled.contains_key("c1"));
+
+        // A rollback runs the old version on the data it left.
+        manager
+            .set_setting("echo", "voice", json!("aria"))
+            .await
+            .unwrap();
+        let info = manager.rollback("echo").await.unwrap();
+        assert_eq!(
+            (info.version.as_str(), info.previous_version.as_deref()),
+            ("1.0.0", Some("2.0.0"))
+        );
+        assert_eq!(info.settings_values["voice"], "sol");
+        assert_eq!(seen(&host).await["version"], "1.0.0");
+
+        // Switched off it does not run; switched on it runs again.
+        let info = manager.set_enabled("echo", false).await.unwrap();
+        assert_eq!(info.status, PluginStatus::Disabled);
+        assert!(matches!(
+            manager.invoke_action("echo", "seen", "c1", None).await,
+            Err(PluginError::Refused(_))
+        ));
+        let info = manager.set_enabled("echo", true).await.unwrap();
+        assert_eq!(info.status, PluginStatus::Enabled);
+        assert_eq!(
+            manager.restart("echo").await.unwrap().status,
+            PluginStatus::Enabled
+        );
+
+        // An uninstall removes the program, the chat switches and the cache,
+        // and keeps the data.
+        manager.uninstall("echo").await.unwrap();
+        assert_eq!(manager.snapshot(), PluginHostSnapshot::default());
+        assert_eq!(
+            manager.get("echo"),
+            Err(PluginError::NotInstalled("echo".into()))
+        );
+        assert!(
+            !host.root.path().join("plugins/echo/packages").exists()
+                || std::fs::read_dir(host.root.path().join("plugins/echo/packages"))
+                    .unwrap()
+                    .next()
+                    .is_none()
+        );
+        assert!(!cache.exists());
+        assert_eq!(stored(&first[0]), json!({ "voice": "sol" }));
+        assert!(matches!(
+            manager.uninstall("echo").await,
+            Err(PluginError::NotInstalled(_))
+        ));
+
+        // A later install finds the data, and no chat is switched on.
+        let info = manager.install(&file, answer(true)).await.unwrap();
+        assert_eq!(info.settings_values["voice"], "sol");
+        assert!(manager.snapshot().chat_enabled.is_empty());
+        manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_backend_that_crashes_is_started_again() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+        manager.install(&file, answer(true)).await.unwrap();
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+        let crashed = manager.invoke_action("echo", "crash", "c1", None).await;
+        assert!(
+            matches!(crashed, Err(PluginError::Failed(_))),
+            "{crashed:?}"
+        );
+        let mut statuses = Vec::new();
+        for _ in 0..200 {
+            let status = manager.get("echo").unwrap().status;
+            if statuses.last() != Some(&status) {
+                statuses.push(status);
+            }
+            if statuses.len() > 1 && status == PluginStatus::Enabled {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            statuses.last(),
+            Some(&PluginStatus::Enabled),
+            "{statuses:?}"
+        );
+        assert!(statuses.contains(&PluginStatus::Crashed), "{statuses:?}");
+        // The new process answers, and the chat is still switched on.
+        assert_eq!(seen(&host).await["version"], "1.0.0");
+
+        // A reopened manager lists it from disk without starting it.
+        manager.shutdown().await;
+        let config = Config {
+            root: host.root.path().to_path_buf(),
+            app: Version::new(1, 0, 0),
+            node: Box::new(|| None),
+            step: STEP,
+            grace: STEP,
+        };
+        let reopened = PluginManager::open(
+            config,
+            Arc::new(TestChats),
+            Arc::new(ChatFeed::default()),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        assert_eq!(reopened.get("echo").unwrap().version, "1.0.0");
+        // No Node to run it with: said, not worked around.
+        reopened.start_all().await;
+        let info = reopened.get("echo").unwrap();
+        assert_eq!(info.status, PluginStatus::Crashed);
+        assert!(info.status_detail.unwrap().contains("Node"));
+    }
+
+    /// The ids, or keys, of what a plugin shows.
+    fn shown(list: &[Value], member: &str) -> Vec<String> {
+        list.iter()
+            .map(|entry| entry[member].as_str().unwrap_or("?").to_string())
+            .collect()
+    }
+
+    async fn pill_of(host: &Host, plugin: &str) -> Option<PluginActiveStatusPill> {
+        for _ in 0..200 {
+            let pills = host.manager.snapshot().status_pills;
+            if let Some(pill) = pills.into_iter().find(|pill| pill.plugin_id == plugin) {
+                return Some(pill);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        None
+    }
+
+    /// A turn as the agent host reports it while it runs.
+    fn live_turn(feed: &ChatFeed, turn: &str) {
+        feed.turn_started("c1", turn);
+        feed.session_update(&update("c1", "agent_message_chunk", turn, "Hello there. "));
+        feed.session_update(&update("c1", "agent_message_chunk", turn, "Good dog."));
+        feed.turn_ended("c1", turn, chat_feed::Outcome::Completed);
+    }
+
+    /// The text of every file below `folder`.
+    fn texts(folder: &Path, read: &mut String) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                texts(&entry.path(), read);
+            } else if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                read.push_str(&text);
+            }
+        }
+    }
+
+    /// Installs and uses the Voice and Companions packages as they were
+    /// built, from the folder `FLOCK_TEST_PLUGIN_PACKAGES` names. Without it
+    /// nothing is run, and the test says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_voice_and_companions_packages_run_as_they_were_built() {
+        let Some(packages) = std::env::var_os("FLOCK_TEST_PLUGIN_PACKAGES").map(PathBuf::from)
+        else {
+            eprintln!("FLOCK_TEST_PLUGIN_PACKAGES names no folder: no real package was run");
+            return;
+        };
+        let host = host();
+        let manager = &host.manager;
+
+        let info = manager
+            .install(&packages.join("voice-0.1.0.flockplugin"), answer(true))
+            .await
+            .unwrap();
+        assert_eq!(info.status, PluginStatus::Enabled);
+        let shows = &info.contributions;
+        assert_eq!(shown(&shows.chat_toolbar_toggles, "id"), ["speak-replies"]);
+        assert_eq!(shown(&shows.message_actions, "id"), ["speak", "stop"]);
+        assert_eq!(shown(&shows.status_pills, "id"), ["speech"]);
+        assert_eq!(
+            shown(&shows.settings, "key"),
+            ["voice", "speed", "speakMode"]
+        );
+        assert_eq!(
+            Value::Object(info.settings_values),
+            json!({ "voice": "olga", "speed": 1, "speakMode": "live" })
+        );
+        // Voice answers its switch only after the host took `chat.subscribe`.
+        manager.set_chat_enabled("voice", "c1", true).await.unwrap();
+        manager
+            .invoke_action("voice", "speak-replies", "c1", None)
+            .await
+            .unwrap();
+        // Voice checks `replay`, `offset` and `kind` of every event, and tells
+        // what it does about the turn in its status: speaking, or why not.
+        live_turn(&host.feed, "r2");
+        let pill = pill_of(&host, "voice").await;
+        let pill = pill.expect("Voice showed nothing for a live turn");
+        assert_eq!(
+            (pill.pill_id.as_str(), pill.session_id.as_str()),
+            ("speech", "c1")
+        );
+        println!("voice status after a live turn: {pill:?}");
+        // Speak reads its one message. Without the speech engine on this
+        // computer Voice refuses, which is its own answer and not the host's.
+        let spoken = manager
+            .invoke_action("voice", "speak", "c1", Some("a-r1"))
+            .await;
+        println!("voice speak: {spoken:?}");
+        assert!(
+            !matches!(spoken, Err(PluginError::Refused(_))),
+            "{spoken:?}"
+        );
+        let info = manager
+            .set_setting("voice", "speed", json!(1.5))
+            .await
+            .unwrap();
+        assert_eq!(info.settings_values["speed"], 1.5);
+        manager
+            .invoke_action("voice", "stop", "c1", Some("a-r1"))
+            .await
+            .unwrap();
+        manager
+            .set_chat_enabled("voice", "c1", false)
+            .await
+            .unwrap();
+        assert_eq!(manager.get("voice").unwrap().status, PluginStatus::Enabled);
+
+        let info = manager
+            .install(&packages.join("companions-0.1.0.flockplugin"), answer(true))
+            .await
+            .unwrap();
+        assert_eq!(info.status, PluginStatus::Enabled);
+        let shows = &info.contributions;
+        assert_eq!(shown(&shows.chat_toolbar_toggles, "id"), ["enabled"]);
+        assert_eq!(shown(&shows.status_pills, "id"), ["status"]);
+        assert_eq!(shown(&shows.settings, "key"), ["contextBytes"]);
+        assert_eq!(
+            Value::Object(info.settings_values),
+            json!({ "contextBytes": 8000 })
+        );
+        manager
+            .set_chat_enabled("companions", "c1", true)
+            .await
+            .unwrap();
+        let args = json!({ "name": "Mira" });
+        let created = manager
+            .invoke_with(
+                "companions",
+                "companion-create",
+                "c1",
+                None,
+                args.as_object().cloned(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(created["name"], "Mira");
+        let args = json!({ "companion": created["companion"] });
+        manager
+            .invoke_with(
+                "companions",
+                "companion-bind",
+                "c1",
+                None,
+                args.as_object().cloned(),
+            )
+            .await
+            .unwrap();
+        // Bound and subscribed, it names its companion in the chat's status.
+        let pill = pill_of(&host, "companions").await;
+        assert_eq!(
+            pill,
+            Some(PluginActiveStatusPill {
+                plugin_id: "companions".into(),
+                pill_id: "status".into(),
+                session_id: "c1".into(),
+                text: Some("Mira".into()),
+                tone: Some("neutral".into()),
+            })
+        );
+        // It reads the turn that ended and keeps it. A turn it refused would
+        // show in the status instead.
+        live_turn(&host.feed, "r2");
+        let data = host.root.path().join("plugins/companions/data");
+        let mut kept = String::new();
+        for _ in 0..200 {
+            kept.clear();
+            texts(&data, &mut kept);
+            if kept.contains("And my dog is Rex.") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            kept.contains("And my dog is Rex.") && kept.contains("Hello there. Good dog."),
+            "the turn was not kept: {:?}",
+            manager.snapshot().status_pills
+        );
+        assert_eq!(
+            pill_of(&host, "companions").await.unwrap().tone.as_deref(),
+            Some("neutral")
+        );
+        let info = manager
+            .set_setting("companions", "contextBytes", json!(16000))
+            .await
+            .unwrap();
+        assert_eq!(info.settings_values["contextBytes"], 16000);
+        let listed = manager
+            .invoke_with("companions", "companion-list", "c1", None, None)
+            .await
+            .unwrap();
+        assert_eq!(listed["companions"][0]["name"], "Mira");
+        manager
+            .invoke_action("companions", "enabled", "c1", None)
+            .await
+            .unwrap();
+        manager
+            .set_chat_enabled("companions", "c1", false)
+            .await
+            .unwrap();
+        assert!(manager.snapshot().status_pills.is_empty());
+        assert_eq!(
+            manager
+                .set_enabled("companions", false)
+                .await
+                .unwrap()
+                .status,
+            PluginStatus::Disabled
+        );
+        manager.shutdown().await;
+    }
+}

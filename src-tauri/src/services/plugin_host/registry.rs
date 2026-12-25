@@ -223,6 +223,13 @@ pub struct Staged {
     pub digests: Digests,
 }
 
+impl Staged {
+    /// Where the package is unpacked until it is installed.
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+}
+
 impl Drop for Staged {
     fn drop(&mut self) {
         if let Some(folder) = self.folder.take() {
