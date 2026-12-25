@@ -64,6 +64,8 @@ export interface SessionNode {
    * the message that made one of them.
    */
   anchorToolCallIds?: readonly string[];
+  /** What its harness calls an agent a harness runs, where a call names it. */
+  harnessAgentId?: string;
   /**
    * The app asked this executor for the report block it ended a turn
    * without. Asked once per run, so the mark outlives a restart.

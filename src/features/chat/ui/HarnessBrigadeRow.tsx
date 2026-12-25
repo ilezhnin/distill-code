@@ -71,12 +71,12 @@ function useEntriesWithoutChats(
 ): readonly HarnessBrigadeEntry[] {
   const { children } = useConductorTranscript();
   return useMemo(() => {
-    const calls = new Set(
-      children.map((node) => node.anchorToolCallIds?.[0]).filter(Boolean),
+    const calls = new Set(children.map((node) => node.anchorToolCallIds?.[0]));
+    const ids = new Set(children.map((node) => node.harnessAgentId));
+    return entries.filter(
+      ({ key, agentIds }) =>
+        !calls.has(key) && !agentIds?.every((id) => ids.has(id)),
     );
-    return calls.size === 0
-      ? entries
-      : entries.filter((entry) => !calls.has(entry.key));
   }, [children, entries]);
 }
 

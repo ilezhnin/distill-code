@@ -62,7 +62,7 @@ fn read_agent(row: &SqliteRow) -> Result<HarnessAgent> {
         started_at: row.get("started_at"),
         ended_at: row.get("ended_at"),
         removed: row.get::<i64, _>("removed") != 0,
-        image_reads: HashMap::new(),
+        open_calls: HashMap::new(),
     })
 }
 
@@ -216,12 +216,13 @@ impl SessionStore {
                 ids.push(inserted.last_insert_rowid());
             }
             if let (None, Some(last_at)) = (chat, &gain.last_at) {
-                sqlx::query("UPDATE sessions SET updated_at = MAX(updated_at, ?), last_message_at = ?, message_count = message_count + ?, last_snippet = COALESCE(?, last_snippet), model_id = COALESCE(?, model_id) WHERE id = ?")
+                sqlx::query("UPDATE sessions SET updated_at = MAX(updated_at, ?), last_message_at = ?, message_count = message_count + ?, last_snippet = COALESCE(?, last_snippet), model_id = COALESCE(?, model_id), reasoning_effort = COALESCE(?, reasoning_effort) WHERE id = ?")
                     .bind(last_at)
                     .bind(last_at)
                     .bind(gain.messages)
                     .bind(&gain.snippet)
                     .bind(&gain.model)
+                    .bind(&gain.effort)
                     .bind(&agent.session_id)
                     .execute(&mut *tx)
                     .await

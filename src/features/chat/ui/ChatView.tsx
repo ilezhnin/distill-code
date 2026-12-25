@@ -1215,6 +1215,7 @@ export function ChatView({
     <HarnessAgentFooter
       key={effectiveSession.id}
       name={effectiveSession.title}
+      harnessId={effectiveSession.executionTarget?.harnessId}
       agent={harnessAgent}
       onOpenChat={onSelectSession}
       onFork={
@@ -1447,9 +1448,13 @@ export function ChatView({
         ) : null}
       </AnimatePresence>
       <p className="text-sm font-normal text-foreground">
-        {isConductorChat
-          ? t("conductor.emptyState")
-          : t("emptyState.startAConversation")}
+        {harnessAgent
+          ? t(
+              `harnessAgent.silent.${harnessAgent.state === "running" ? "works" : "worked"}`,
+            )
+          : isConductorChat
+            ? t("conductor.emptyState")
+            : t("emptyState.startAConversation")}
       </p>
     </div>
   );

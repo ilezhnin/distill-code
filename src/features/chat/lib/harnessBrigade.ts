@@ -5,9 +5,9 @@
  * `load <task-id>`) and Codex (`spawn_agent`/`wait_agent`/…) all run their
  * subagents *inside* the host turn: there is no session, no graph node and
  * nothing to stop. What the turn shows of them is a sequence of tool calls,
- * already classified by `subagentToolCalls.ts`. The host finds Claude Code's
- * and keeps a chat for each (`ChatSession.harnessAgent`); the chips made here
- * stand in for the rest.
+ * already classified by `subagentToolCalls.ts`. Of most harnesses the host
+ * finds the agents and keeps a chat for each (`ChatSession.harnessAgent`);
+ * the chips made here stand in for the rest.
  *
  * This module turns one assistant turn's content into ephemeral entries that
  * the reusable brigade chip can render. It is pure: no stores, no graph
@@ -57,6 +57,8 @@ export interface HarnessBrigadeEntry {
   startedAt?: number;
   /** What the subagent spent, when its result says. */
   usage?: HarnessSubagentUsage;
+  /** The harness's own ids of who the entry stands for, when calls name them. */
+  agentIds?: readonly string[];
   /** Stage-0 contract #4 status. */
   status: RunStatus;
   /**
@@ -168,6 +170,7 @@ interface DraftEntry {
   taskId?: string;
   startedAt?: number;
   usage?: HarnessSubagentUsage;
+  agentIds?: readonly string[];
   status: RunStatus;
   latestToolCallId: string;
 }
@@ -219,6 +222,7 @@ function upsert(
     taskId?: string;
     startedAt?: number;
     usage?: HarnessSubagentUsage;
+    agentIds?: readonly string[];
   },
   status: RunStatus,
   toolCallId: string,
@@ -230,6 +234,7 @@ function upsert(
     existing.agentName ??= seed.agentName;
     existing.label ??= seed.label;
     existing.taskId ??= seed.taskId;
+    existing.agentIds ??= seed.agentIds;
     // The subagent started with its first call; what it spent is in
     // whichever result came last.
     existing.startedAt ??= seed.startedAt;
@@ -245,6 +250,7 @@ function upsert(
     ...(seed.taskId ? { taskId: seed.taskId } : {}),
     ...(seed.startedAt !== undefined ? { startedAt: seed.startedAt } : {}),
     ...(seed.usage ? { usage: seed.usage } : {}),
+    ...(seed.agentIds ? { agentIds: seed.agentIds } : {}),
     status,
     latestToolCallId: toolCallId,
   });
@@ -304,6 +310,7 @@ export function selectHarnessBrigade(
           agentName: activity.agentName,
           label: block.subagentTaskLabel ?? activity.label,
           startedAt: activity.kind === "started" ? block.startedAt : undefined,
+          agentIds: [activity.threadId],
         },
         status[activity.kind],
         block.id,
@@ -338,7 +345,12 @@ export function selectHarnessBrigade(
           upsert(
             drafts,
             key,
-            { agentName: block.subagentAgentName, label, ...timing },
+            {
+              agentName: block.subagentAgentName,
+              label,
+              agentIds: [thread],
+              ...timing,
+            },
             status === "completed" ? "running" : status,
             block.id,
           );
@@ -407,13 +419,21 @@ export function selectHarnessBrigade(
     // names and only mints an entry of its own when this turn never saw the spawn.
     if (agentNames.length === 0) {
       const resolvedName = block.subagentAgentName;
+      // A message to nobody this transcript started goes the other way: a
+      // subagent reports to the agent that started it.
+      if (info.activity === "messaging" && !resolvedName) continue;
       const matched = resolvedName
         ? findEntryByAgentName(drafts, resolvedName)
         : undefined;
       upsert(
         drafts,
         matched?.key ?? block.id,
-        { agentName: resolvedName, label, ...timing },
+        {
+          agentName: resolvedName,
+          label,
+          agentIds: info.agentIds,
+          ...timing,
+        },
         status,
         block.id,
       );
@@ -448,6 +468,7 @@ export function selectHarnessBrigade(
       ...(draft.agentName ? { agentName: draft.agentName } : {}),
       ...(draft.startedAt !== undefined ? { startedAt: draft.startedAt } : {}),
       ...(draft.usage ? { usage: draft.usage } : {}),
+      ...(draft.agentIds ? { agentIds: draft.agentIds } : {}),
       status,
       latestToolCallId: draft.latestToolCallId,
     });

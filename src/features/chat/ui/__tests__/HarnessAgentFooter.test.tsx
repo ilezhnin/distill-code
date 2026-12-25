@@ -129,6 +129,18 @@ describe("HarnessAgentFooter", () => {
     );
   });
 
+  it("says why the chat of a Codex agent does not show what it was told", () => {
+    const words = /Codex encrypts what its agents are told/;
+    const { rerender } = render(
+      <HarnessAgentFooter name="scout" harnessId="codex-acp" agent={agent()} />,
+    );
+    expect(footer()).toHaveTextContent(words);
+    rerender(
+      <HarnessAgentFooter name="scout" harnessId="grok-acp" agent={agent()} />,
+    );
+    expect(footer()).not.toHaveTextContent(words);
+  });
+
   it("takes the conversation on in a chat of its own", async () => {
     const onFork = vi.fn();
     render(

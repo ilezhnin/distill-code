@@ -64,6 +64,7 @@ function agentNode(chat: AgentChat, chats: AgentChats): SessionNode {
     anchorToolCallIds: [chat, ...above].flatMap(
       ({ harnessAgent }) => harnessAgent.toolCallId ?? [],
     ),
+    harnessAgentId: agent.agentId,
     stopReason: agent.failure,
   };
 }

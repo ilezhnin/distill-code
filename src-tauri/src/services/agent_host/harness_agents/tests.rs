@@ -1,8 +1,17 @@
-//! The records below are invented; their shapes are what Claude Code 2.1.3xx
-//! writes.
+//! The records in these tests are invented. The ones below have the shapes
+//! Claude Code 2.1.3xx writes; each other harness has a file of its own.
+
+mod antigravity;
+mod codex;
+mod grok;
+mod kimi;
+mod opencode;
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, SqliteConnection};
 
 use super::*;
 use crate::services::agent_host::store::SessionStore;
@@ -16,6 +25,8 @@ struct Fixture {
     root: TempRoot,
     store: SessionStore,
     chat: SessionRecord,
+    /// The session its agents are looked for in.
+    session: AgentSession,
     follow: Follow,
     /// When the process that runs the agents took the chat.
     working_since: Option<SystemTime>,
@@ -23,29 +34,43 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        let it = Self::of("claude-acp", SESSION).await;
+        write_lines(&it.dir().parent().unwrap().with_extension("jsonl"), &[]);
+        it
+    }
+
+    /// A chat of `harness` in its `session`.
+    async fn of(harness: &str, session: &str) -> Self {
         let root = TempRoot::new();
         let store = SessionStore::open(&root.path().join("host.db"))
             .await
             .unwrap();
         root.register(&store.pool);
-        let chat = chat("root");
+        let chat = chat("root", harness, session);
         store.insert_session(&chat).await.unwrap();
-        let project = root.path().join("home/projects/C--work");
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::write(project.join(format!("{SESSION}.jsonl")), "").unwrap();
+        let session = AgentSession {
+            id: session.to_string(),
+            harness: harness.to_string(),
+            account_id: chat.account_id.clone(),
+            home: Some(root.path().join("home")),
+        };
         Self {
             root,
             store,
             chat,
+            session,
             follow: Follow::default(),
             working_since: Some(SystemTime::now() - Duration::from_secs(60)),
         }
     }
 
+    fn home(&self) -> &Path {
+        self.session.home.as_deref().unwrap()
+    }
+
     fn dir(&self) -> PathBuf {
-        self.root
-            .path()
-            .join("home/projects/C--work")
+        self.home()
+            .join("projects/C--work")
             .join(SESSION)
             .join("subagents")
     }
@@ -66,21 +91,23 @@ impl Fixture {
     /// One look, stored. Returns the advances and the event ids of each.
     async fn look_at(&mut self, now: SystemTime) -> Vec<(Advance, Option<Vec<i64>>)> {
         let known = self.store.harness_agents_of(&self.chat.id).await.unwrap();
-        let home = self.root.path().join("home");
-        let mut look = std::mem::take(&mut self.follow).look(
-            self.chat.clone(),
-            Some(&home),
-            Some(SESSION),
-            known,
-            self.working_since,
-            now,
-        );
+        let follow = std::mem::take(&mut self.follow);
+        let (chat, session) = (self.chat.clone(), self.session.clone());
+        let working_since = self.working_since;
+        // Off the runtime's own threads, where the host does it too.
+        let (follow, parts) = tokio::task::spawn_blocking(move || {
+            let mut look = follow.look(chat, Some(session), known, working_since, now);
+            let parts: Vec<_> = std::iter::from_fn(|| look.next_part()).collect();
+            (look.end(), parts)
+        })
+        .await
+        .unwrap();
+        self.follow = follow;
         let mut advances = Vec::new();
-        while let Some(part) = look.next_part() {
+        for part in parts {
             let ids = self.store.store_harness_advances(&part).await.unwrap();
             advances.extend(part.into_iter().zip(ids));
         }
-        self.follow = look.end();
         advances
     }
 
@@ -94,6 +121,12 @@ impl Fixture {
 
     fn known(&self, id: &str) -> &HarnessAgent {
         &self.follow.known[id]
+    }
+
+    /// The chat of an agent, as the store has it.
+    async fn chat_of(&self, id: &str) -> SessionRecord {
+        let session_id = &self.known(id).session_id;
+        self.store.get_session(session_id).await.unwrap().unwrap()
     }
 
     /// The updates stored for an agent's chat.
@@ -117,12 +150,12 @@ impl Fixture {
     }
 }
 
-fn chat(id: &str) -> SessionRecord {
+fn chat(id: &str, harness: &str, session: &str) -> SessionRecord {
     SessionRecord {
         id: id.to_string(),
-        harness: HARNESS.to_string(),
+        harness: harness.to_string(),
         account_id: Some("account".to_string()),
-        bridge_session_id: Some(SESSION.to_string()),
+        bridge_session_id: Some(session.to_string()),
         cwd: "C:\\work".to_string(),
         title: Some("The chat".to_string()),
         user_set_name: false,
@@ -143,13 +176,18 @@ fn chat(id: &str) -> SessionRecord {
     }
 }
 
-fn write_agent(dir: &std::path::Path, id: &str, meta: &Value, lines: &[Value]) {
-    std::fs::create_dir_all(dir).unwrap();
+fn write_agent(dir: &Path, id: &str, meta: &Value, lines: &[Value]) {
+    write_lines(&dir.join(format!("agent-{id}.jsonl")), lines);
     std::fs::write(dir.join(format!("agent-{id}.meta.json")), meta.to_string()).unwrap();
-    append(&dir.join(format!("agent-{id}.jsonl")), lines);
 }
 
-fn append(path: &std::path::Path, lines: &[Value]) {
+/// Add to the record at `path`, which may be a new one.
+fn write_lines(path: &Path, lines: &[Value]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    append(path, lines);
+}
+
+fn append(path: &Path, lines: &[Value]) {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -158,6 +196,22 @@ fn append(path: &std::path::Path, lines: &[Value]) {
     for line in lines {
         writeln!(file, "{line}").unwrap();
     }
+}
+
+/// Run `statements` in the database at `path`, which may be a new one.
+async fn run_sql(path: &Path, statements: &[&str]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true);
+    let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+    for statement in statements {
+        sqlx::query(statement)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+    }
+    connection.close().await.unwrap();
 }
 
 /// A record line at second `at` of the hour the tests play in.
@@ -246,14 +300,9 @@ async fn an_agent_becomes_a_chat_under_the_one_that_started_it() {
     assert_eq!(agent.info()["toolCallId"], "toolu_1");
     assert_eq!(agent.info()["kind"], "Explore");
     assert_eq!(agent.active_run_id().as_deref(), Some("agent-run:p1"));
-    let chat = it
-        .store
-        .get_session(&agent.session_id)
-        .await
-        .unwrap()
-        .unwrap();
+    let chat = it.chat_of("aaa").await;
     assert_eq!(chat.title.as_deref(), Some("Find the parser"));
-    assert_eq!(chat.harness, HARNESS);
+    assert_eq!(chat.harness, "claude-acp");
     assert_eq!(chat.account_id.as_deref(), Some("account"));
     assert_eq!(chat.project_id.as_deref(), Some("project"));
     assert_eq!(chat.persona_id, None);
@@ -287,12 +336,7 @@ async fn an_agent_becomes_a_chat_under_the_one_that_started_it() {
     assert_eq!(look[0].events().count(), 0);
     assert_eq!(it.known("aaa").state, AgentState::Completed);
     assert_eq!(it.known("aaa").active_run_id(), None);
-    let chat = it
-        .store
-        .get_session(&agent.session_id)
-        .await
-        .unwrap()
-        .unwrap();
+    let chat = it.chat_of("aaa").await;
     assert_eq!(chat.message_count, 2);
     assert_eq!(chat.last_snippet.as_deref(), Some("In src/parser.rs."));
 
@@ -647,16 +691,11 @@ async fn the_agents_of_a_workflow_carry_its_names_and_its_task() {
         it.updates("aaa").await[0]["content"]["text"],
         "Build one:\n  the parser\n\nThen stop."
     );
-    let agent = it.known("aaa").clone();
-    assert_eq!(agent.info()["runId"], RUN);
-    assert_eq!(agent.info()["phase"], "Build");
-    assert_eq!(agent.info()["taskId"], Value::Null);
-    let chat = it
-        .store
-        .get_session(&agent.session_id)
-        .await
-        .unwrap()
-        .unwrap();
+    let info = it.known("aaa").info();
+    assert_eq!(info["runId"], RUN);
+    assert_eq!(info["phase"], "Build");
+    assert_eq!(info["taskId"], Value::Null);
+    let chat = it.chat_of("aaa").await;
     assert_eq!(chat.title.as_deref(), Some("build:one"));
 
     // The chat's own record names the call a moment later.
@@ -834,15 +873,12 @@ async fn a_delete_during_a_look_wins_over_it() {
     let known = it.store.harness_agents_of("root").await.unwrap();
     let chat = known[0].session_id.clone();
     append(&it.dir().join("agent-aaa.jsonl"), &[answered(8, "Done.")]);
-    let home = it.root.path().join("home");
-    let now = SystemTime::now();
     let mut look = Follow::default().look(
         it.chat.clone(),
-        Some(&home),
-        Some(SESSION),
+        Some(it.session.clone()),
         known,
         it.working_since,
-        now,
+        SystemTime::now(),
     );
     let part = look.next_part().unwrap();
     assert_eq!(part.len(), 1);
@@ -854,6 +890,29 @@ async fn a_delete_during_a_look_wins_over_it() {
         [None]
     );
     assert!(it.store.get_session(&chat).await.unwrap().is_none());
+    it.close().await;
+}
+
+#[tokio::test]
+async fn the_agents_a_chat_left_at_another_provider_are_read_by_its_rules() {
+    let mut it = Fixture::new().await;
+    it.agent("aaa", json!({}), &[asked(1, "p1", "Go")]);
+    it.look().await;
+    assert_eq!(it.known("aaa").state, AgentState::Running);
+
+    // The chat moved on, and the process its agents worked in is gone.
+    it.chat.harness = "codex-acp".to_string();
+    it.chat.account_id = Some("another".to_string());
+    it.working_since = None;
+    append(&it.dir().join("agent-aaa.jsonl"), &[answered(2, "Done.")]);
+    it.agent("bbb", json!({}), &[asked(2, "p2", "Go too")]);
+    it.look().await;
+
+    assert_eq!(it.known("aaa").state, AgentState::Completed);
+    assert_eq!(it.known("bbb").state, AgentState::Interrupted);
+    let chat = it.chat_of("bbb").await;
+    assert_eq!(chat.harness, "claude-acp");
+    assert_eq!(chat.account_id.as_deref(), Some("account"));
     it.close().await;
 }
 
@@ -942,10 +1001,24 @@ async fn an_ended_agent_is_put_away_once() {
 }
 
 #[test]
-fn a_session_id_that_is_a_path_finds_no_folder() {
+fn a_session_id_that_is_a_path_finds_no_records() {
     let home = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(home.path().join("projects/p")).unwrap();
-    std::fs::write(home.path().join("projects/x.jsonl"), "").unwrap();
-    assert_eq!(records::session_dir(home.path(), "../x"), None);
-    assert_eq!(records::session_dir(home.path(), SESSION), None);
+    let home = home.path();
+    std::fs::create_dir_all(home.join("projects/p")).unwrap();
+    std::fs::write(home.join("projects/x.jsonl"), "").unwrap();
+    std::fs::create_dir_all(home.join("sessions/work")).unwrap();
+    std::fs::write(home.join("sessions/updates.jsonl"), "").unwrap();
+    std::fs::create_dir_all(home.join("brain")).unwrap();
+    std::fs::create_dir_all(home.join("x/.system_generated")).unwrap();
+    for harness in ["claude-acp", "codex-acp", "grok-acp", "antigravity-acp"] {
+        for id in ["../x", "..", SESSION] {
+            let session = AgentSession {
+                id: id.to_string(),
+                harness: harness.to_string(),
+                account_id: None,
+                home: Some(home.to_path_buf()),
+            };
+            assert!(records_of(&session).is_none(), "{harness} {id}");
+        }
+    }
 }

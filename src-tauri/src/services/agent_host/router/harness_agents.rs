@@ -1,7 +1,12 @@
 //! Following the agents chats run inside their harness, each shown as a chat
 //! of its own (`agent_host/harness_agents.rs` reads and keeps them).
 use super::*;
-use crate::services::agent_host::harness_agents::{AgentState, Follow, HarnessAgent, HARNESS};
+use crate::services::agent_host::harness_agents::{
+    follows, AgentSession, AgentState, Follow, HarnessAgent,
+};
+use crate::services::agent_host::{antigravity, kimi};
+use crate::services::flock_root;
+use std::collections::hash_map::Entry;
 use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -28,16 +33,9 @@ pub(super) struct HarnessFollows {
     shown: StdMutex<HashSet<String>>,
 }
 
-/// An agent session of a chat, by where its CLI keeps its records.
-#[derive(Debug, Clone)]
-struct AgentSession {
-    home: Option<PathBuf>,
-    bridge_session_id: String,
-}
-
 /// A chat whose agent session is open.
 struct Watch {
-    agent_session: AgentSession,
+    session: AgentSession,
     generation: u64,
     /// The process of `generation` took the chat no earlier than this.
     since: SystemTime,
@@ -47,9 +45,9 @@ struct Watch {
 }
 
 impl Watch {
-    fn new(agent_session: AgentSession, generation: u64) -> Self {
+    fn new(session: AgentSession, generation: u64) -> Self {
         Self {
-            agent_session,
+            session,
             generation,
             since: SystemTime::now() - 2 * TICK,
             look: None,
@@ -112,12 +110,8 @@ impl Inner {
         for chat in chats {
             match self.store.get_session(&chat).await {
                 Ok(Some(record)) => {
-                    let agent_session = self.stored_agent_session(&record);
-                    tokio::spawn(Arc::clone(self).look_at_harness_agents(
-                        chat,
-                        agent_session,
-                        None,
-                    ));
+                    let session = self.stored_agent_session(&record).await;
+                    tokio::spawn(Arc::clone(self).look_at_harness_agents(chat, session, None));
                 }
                 Ok(None) => {}
                 Err(error) => log::warn!("[agent-host] {error}"),
@@ -129,6 +123,7 @@ impl Inner {
     /// of a chat that let go of its agent session: they went down with it.
     async fn watch_harness_agents(self: &Arc<Self>, watches: &mut HashMap<String, Watch>) {
         struct Open {
+            harness: String,
             account_id: Option<String>,
             bridge_session_id: String,
             generation: u64,
@@ -147,12 +142,13 @@ impl Inner {
             sessions
                 .iter()
                 .filter(|(_, runtime)| {
-                    runtime.harness == HARNESS
+                    follows(&runtime.harness)
                         && runtime.execution_profile.is_none()
                         && !runtime.loading
                 })
                 .map(|(id, runtime)| {
                     let open = Open {
+                        harness: runtime.harness.clone(),
                         account_id: runtime.account_id.clone(),
                         bridge_session_id: runtime.bridge_session_id.clone(),
                         generation: runtime.generation,
@@ -164,29 +160,28 @@ impl Inner {
         };
         watches.retain(|id, watch| {
             let kept = open.get(id).is_some_and(|open| {
-                open.generation == watch.generation
-                    && open.bridge_session_id == watch.agent_session.bridge_session_id
+                open.generation == watch.generation && open.bridge_session_id == watch.session.id
             });
             if !kept {
-                let agent_session = Some(watch.agent_session.clone());
-                tokio::spawn(Arc::clone(self).look_at_harness_agents(
-                    id.clone(),
-                    agent_session,
-                    None,
-                ));
+                let session = Some(watch.session.clone());
+                tokio::spawn(Arc::clone(self).look_at_harness_agents(id.clone(), session, None));
             }
             kept
         });
         for (id, open) in open {
-            let watch = watches.entry(id.clone()).or_insert_with(|| {
-                let agent_session =
-                    self.agent_session(open.account_id.as_deref(), &open.bridge_session_id);
-                Watch::new(agent_session, open.generation)
-            });
+            let watch = match watches.entry(id.clone()) {
+                Entry::Occupied(watch) => watch.into_mut(),
+                Entry::Vacant(none) => {
+                    let session = self
+                        .agent_session(open.bridge_session_id, open.harness, open.account_id)
+                        .await;
+                    none.insert(Watch::new(session, open.generation))
+                }
+            };
             if watch.is_due(open.in_turn).await {
                 let look = Arc::clone(self).look_at_harness_agents(
                     id,
-                    Some(watch.agent_session.clone()),
+                    Some(watch.session.clone()),
                     Some(watch.since),
                 );
                 watch.look = Some(tokio::spawn(look));
@@ -194,36 +189,66 @@ impl Inner {
         }
     }
 
-    fn agent_session(&self, account_id: Option<&str>, bridge_session_id: &str) -> AgentSession {
-        let home = account_id.and_then(|account_id| {
-            provider_accounts::account(&self.app, account_id)
-                .and_then(|account| provider_accounts::account_home(&self.app, &account))
-                .inspect_err(|error| {
-                    log::warn!("[agent-host] no home to read the agents of account {account_id} from: {error}");
-                })
-                .ok()
-        });
+    async fn agent_session(
+        &self,
+        id: String,
+        harness: String,
+        account_id: Option<String>,
+    ) -> AgentSession {
+        let home = self
+            .cli_home(&harness, account_id.as_deref())
+            .await
+            .unwrap_or_else(|error| {
+                log::warn!("[agent-host] no home to read the agents of {harness} from: {error}");
+                None
+            });
         AgentSession {
+            id,
+            harness,
+            account_id,
             home,
-            bridge_session_id: bridge_session_id.to_string(),
+        }
+    }
+
+    /// Where the CLI of `harness` keeps its sessions: a home of the account
+    /// where Flock gives it one, else the CLI's own.
+    async fn cli_home(
+        &self,
+        harness: &str,
+        account_id: Option<&str>,
+    ) -> Result<Option<PathBuf>, String> {
+        match (harness, account_id) {
+            ("grok-acp", _) => Ok(Some(grok::grok_home())),
+            ("kimi-acp", _) => Ok(kimi::home(&self.spawn_env().await.shell_env)),
+            ("antigravity-acp", _) => {
+                flock_root::app_root(&self.app).map(|root| Some(antigravity::home(&root)))
+            }
+            (_, Some(account_id)) => provider_accounts::account(&self.app, account_id)
+                .and_then(|account| provider_accounts::account_home(&self.app, &account))
+                .map(Some),
+            // A chat from before accounts: where its records are is not known.
+            (_, None) => Ok(None),
         }
     }
 
     /// The agent session a chat that is not attached would resume.
-    fn stored_agent_session(&self, record: &SessionRecord) -> Option<AgentSession> {
-        let bridge_session_id = record.bridge_session_id.as_deref()?;
-        (record.harness == HARNESS)
-            .then(|| self.agent_session(record.account_id.as_deref(), bridge_session_id))
+    async fn stored_agent_session(&self, record: &SessionRecord) -> Option<AgentSession> {
+        let id = record.bridge_session_id.clone()?;
+        if !follows(&record.harness) {
+            return None;
+        }
+        let (harness, account_id) = (record.harness.clone(), record.account_id.clone());
+        Some(self.agent_session(id, harness, account_id).await)
     }
 
-    /// Keep what the agents of chat `session_id` did in `agent_session` since
-    /// the last look, and tell the app. `working_since` is when the process
-    /// they could be working in took the chat, `None` when there is none.
-    /// Returns whether one is at work.
+    /// Keep what the agents of chat `session_id` did in `session` since the
+    /// last look, and tell the app. `working_since` is when the process they
+    /// could be working in took the chat, `None` when there is none. Returns
+    /// whether one is at work.
     async fn look_at_harness_agents(
         self: Arc<Self>,
         session_id: String,
-        agent_session: Option<AgentSession>,
+        session: Option<AgentSession>,
         working_since: Option<SystemTime>,
     ) -> bool {
         let chat = Arc::clone(
@@ -237,7 +262,7 @@ impl Inner {
         let mut held = chat.lock().await;
         let follow = std::mem::take(&mut *held);
         match self
-            .read_harness_agents(&session_id, agent_session, working_since, follow)
+            .read_harness_agents(&session_id, session, working_since, follow)
             .await
         {
             Ok(follow) => {
@@ -259,7 +284,7 @@ impl Inner {
     async fn read_harness_agents(
         &self,
         session_id: &str,
-        agent_session: Option<AgentSession>,
+        session: Option<AgentSession>,
         working_since: Option<SystemTime>,
         follow: Follow,
     ) -> Result<Follow, String> {
@@ -270,15 +295,7 @@ impl Inner {
         let _permit = LOOKS.acquire().await.map_err(|error| error.to_string())?;
         let failed = |error: tokio::task::JoinError| error.to_string();
         let mut look = tokio::task::spawn_blocking(move || {
-            let session = agent_session.as_ref();
-            follow.look(
-                chat,
-                session.and_then(|session| session.home.as_deref()),
-                session.map(|session| session.bridge_session_id.as_str()),
-                known,
-                working_since,
-                SystemTime::now(),
-            )
+            follow.look(chat, session, known, working_since, SystemTime::now())
         })
         .await
         .map_err(failed)?;
@@ -399,13 +416,13 @@ impl Inner {
         {
             return Ok(());
         }
-        if let Some(agent_session) = self.stored_agent_session(record) {
-            tokio::spawn(Arc::clone(self).look_at_harness_agents(
-                record.id.clone(),
-                Some(agent_session),
-                None,
-            ));
-        }
+        let (host, record) = (Arc::clone(self), record.clone());
+        tokio::spawn(async move {
+            let session = host.stored_agent_session(&record).await;
+            if session.is_some() {
+                host.look_at_harness_agents(record.id, session, None).await;
+            }
+        });
         Ok(())
     }
 

@@ -28,17 +28,19 @@ function addressAgent(sessionId: string, address: string): void {
  * There is no session to send to, so there is no composer. The chat it works
  * in steers and stops it: this names that chat, and begins a message to the
  * agent there. A workflow's agent takes no messages and stops only with the
- * whole workflow, which can be stopped from here. Its conversation can also go
- * on in a chat of its own.
+ * whole workflow, which can be stopped from here when the harness has a task
+ * for it. Its conversation can also go on in a chat of its own.
  */
 export function HarnessAgentFooter({
   name,
+  harnessId,
   agent,
   onOpenChat,
   onFork,
 }: {
   /** What the agent's chat is called. */
   name: string;
+  harnessId?: string;
   agent: HarnessAgent;
   onOpenChat?: (sessionId: string) => void;
   onFork?: () => void;
@@ -94,6 +96,9 @@ export function HarnessAgentFooter({
           )}
           {state === "stopped" || state === "interrupted"
             ? ` ${t(`harnessAgent.ended.${state}`)}`
+            : null}
+          {harnessId === "codex-acp"
+            ? ` ${t("harnessAgent.codexKeepsTasks")}`
             : null}
         </p>
         <div className="flex flex-wrap items-center gap-2">

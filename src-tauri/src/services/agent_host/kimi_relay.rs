@@ -160,7 +160,7 @@ pub(super) enum WireEvent {
 
 /// The turn id of a record: the CLI writes it as a number on turn records and
 /// as a string on loop events.
-fn turn_id(value: &Value) -> Option<String> {
+pub(super) fn turn_id(value: &Value) -> Option<String> {
     match value {
         Value::String(text) if !text.is_empty() => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),
@@ -304,92 +304,101 @@ impl Translator {
     }
 
     fn loop_event(&mut self, event: &Value) -> Vec<WireEvent> {
-        match event["type"].as_str() {
-            Some("content.part") => {
-                let Some(turn) = turn_id(&event["turnId"]) else {
-                    return Vec::new();
-                };
-                let part = &event["part"];
-                let (kind, text) = match part["type"].as_str() {
-                    Some("text") => ("agent_message_chunk", part["text"].as_str()),
-                    Some("think") => ("agent_thought_chunk", part["think"].as_str()),
-                    _ => return Vec::new(),
-                };
-                let Some(text) = text.filter(|text| !text.is_empty()) else {
-                    return Vec::new();
-                };
-                vec![WireEvent::Update {
-                    turn,
-                    update: json!({
-                        "sessionUpdate": kind,
-                        "content": { "type": "text", "text": text },
-                    }),
-                }]
-            }
-            Some("tool.call") => {
-                let (Some(turn), Some(call)) =
-                    (turn_id(&event["turnId"]), event["toolCallId"].as_str())
-                else {
-                    return Vec::new();
-                };
-                self.tool_turns.insert(call.to_string(), turn.clone());
-                let name = event["name"].as_str().unwrap_or("tool");
-                let args = &event["args"];
-                let display = &event["display"];
-                let mut content: Vec<Value> = diff_content(display).into_iter().collect();
-                content.push(text_content(
-                    serde_json::to_string(args).unwrap_or_default(),
-                ));
-                let mut update = json!({
-                    "sessionUpdate": "tool_call",
-                    "toolCallId": format!("{turn}:{call}"),
-                    "title": name,
-                    "kind": tool_kind(name),
-                    "status": "in_progress",
-                    "rawInput": args,
-                    "content": content,
-                });
-                if let Some(locations) = locations(args, display) {
-                    update["locations"] = locations;
+        let call = event["toolCallId"].as_str();
+        let turn = match event["type"].as_str() {
+            Some("tool.result") => call.and_then(|call| self.tool_turns.remove(call)),
+            _ => turn_id(&event["turnId"]),
+        };
+        let Some(turn) = turn else {
+            return Vec::new();
+        };
+        if let (Some("tool.call"), Some(call)) = (event["type"].as_str(), call) {
+            self.tool_turns.insert(call.to_string(), turn.clone());
+        }
+        shown_updates(event)
+            .into_iter()
+            .map(|mut update| {
+                if let Some(call) = update["toolCallId"].as_str() {
+                    update["toolCallId"] = json!(format!("{turn}:{call}"));
                 }
-                let mut events = vec![WireEvent::Update {
+                WireEvent::Update {
                     turn: turn.clone(),
                     update,
-                }];
-                if let Some(plan) = plan(display) {
-                    events.push(WireEvent::Update { turn, update: plan });
                 }
-                events
-            }
-            Some("tool.result") => {
-                let Some(call) = event["toolCallId"].as_str() else {
-                    return Vec::new();
-                };
-                let Some(turn) = self.tool_turns.remove(call) else {
-                    return Vec::new();
-                };
-                let result = &event["result"];
-                let output = &result["output"];
-                let content: Vec<Value> = match output {
-                    Value::Null => Vec::new(),
-                    Value::String(text) if text.is_empty() => Vec::new(),
-                    Value::String(text) => vec![text_content(text.clone())],
-                    other => vec![text_content(other.to_string())],
-                };
-                let failed = result["isError"].as_bool() == Some(true);
-                vec![WireEvent::Update {
-                    update: json!({
-                        "sessionUpdate": "tool_call_update",
-                        "toolCallId": format!("{turn}:{call}"),
-                        "status": if failed { "failed" } else { "completed" },
-                        "content": content,
-                        "rawOutput": output,
-                    }),
-                    turn,
-                }]
-            }
-            _ => Vec::new(),
+            })
+            .collect()
+    }
+}
+
+/// What a loop event of a session record shows, as the updates the adapter
+/// sends of it. Calls keep the ids the CLI gave them.
+pub(super) fn shown_updates(event: &Value) -> Vec<Value> {
+    match event["type"].as_str() {
+        Some("content.part") => {
+            let part = &event["part"];
+            let (kind, text) = match part["type"].as_str() {
+                Some("text") => ("agent_message_chunk", part["text"].as_str()),
+                Some("think") => ("agent_thought_chunk", part["think"].as_str()),
+                _ => return Vec::new(),
+            };
+            let Some(text) = text.filter(|text| !text.is_empty()) else {
+                return Vec::new();
+            };
+            vec![json!({
+                "sessionUpdate": kind,
+                "content": { "type": "text", "text": text },
+            })]
         }
+        Some("tool.call") => {
+            let Some(call) = event["toolCallId"].as_str() else {
+                return Vec::new();
+            };
+            let name = event["name"].as_str().unwrap_or("tool");
+            let args = &event["args"];
+            let display = &event["display"];
+            let mut content: Vec<Value> = diff_content(display).into_iter().collect();
+            content.push(text_content(
+                serde_json::to_string(args).unwrap_or_default(),
+            ));
+            let mut update = json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": call,
+                "title": name,
+                "kind": tool_kind(name),
+                "status": "in_progress",
+                "rawInput": args,
+                "content": content,
+            });
+            if let Some(locations) = locations(args, display) {
+                update["locations"] = locations;
+            }
+            [Some(update), plan(display)]
+                .into_iter()
+                .flatten()
+                .collect()
+        }
+        Some("tool.result") => {
+            let Some(call) = event["toolCallId"].as_str() else {
+                return Vec::new();
+            };
+            let result = &event["result"];
+            let output = &result["output"];
+            let content: Vec<Value> = match output {
+                Value::Null => Vec::new(),
+                Value::String(text) if text.is_empty() => Vec::new(),
+                Value::String(text) => vec![text_content(text.clone())],
+                other => vec![text_content(other.to_string())],
+            };
+            let failed = result["isError"].as_bool() == Some(true);
+            vec![json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": call,
+                "status": if failed { "failed" } else { "completed" },
+                "content": content,
+                "rawOutput": output,
+            })]
+        }
+        _ => Vec::new(),
     }
 }
 

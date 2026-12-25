@@ -34,6 +34,7 @@ import {
   type SystemNotificationContent,
 } from "@/shared/types/messages";
 import type { AcpSessionInfo } from "@/shared/api/acp";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 import {
   acquireSessionDispatchTarget,
   resetSessionTargetCoordinatorsForTests,
@@ -257,6 +258,35 @@ describe("loadSessionMessages", () => {
       useChatSessionStore.getState().getSession("cold-empty-replay")
         ?.messageCount,
     ).toBe(3);
+  });
+
+  it.each([
+    true,
+    false,
+  ])("opens an agent that has said nothing yet (a replay came: %s)", async (replayed) => {
+    const sessionId = "silent-agent";
+    seedSession(
+      {
+        id: sessionId,
+        executionTarget: { harnessId: "codex-acp" },
+        messageCount: 1,
+        harnessAgent: parseHarnessAgent({
+          rootSessionId: "root",
+          parentSessionId: "root",
+          agentId: "agent-1",
+          state: "running",
+        }),
+      },
+      { replay: false },
+    );
+    if (replayed) ensureReplayBuffer(sessionId);
+
+    await expect(loadSessionMessages(sessionId)).resolves.toBe(true);
+
+    expect(messagesFor(sessionId)).toEqual([]);
+    expect(useChatStore.getState().loadingSessionIds.has(sessionId)).toBe(
+      false,
+    );
   });
 
   it("waits for an affirmative run boundary before completing replay", async () => {

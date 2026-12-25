@@ -1030,6 +1030,11 @@
       "stopped": "It was stopped from that chat.",
       "interrupted": "That chat's session ended before it finished."
     },
+    "silent": {
+      "works": "This agent has not said or done anything yet.",
+      "worked": "This agent ended without saying or doing anything."
+    },
+    "codexKeepsTasks": "Codex encrypts what its agents are told, so this chat shows only what the agent did and said.",
     "quoted": "“{{name}}”",
     "itsChat": "the chat that started it",
     "unnamedWorkflow": "without a name",

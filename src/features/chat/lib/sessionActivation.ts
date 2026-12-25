@@ -504,17 +504,21 @@ async function performSessionMessagesLoad(
     const latestSessionBeforeReplay = useChatSessionStore
       .getState()
       .getSession(sessionId);
-    const historyExpectation = sessionAtRequest?.pinnedLoadState
-      ? sessionInfo
-        ? sessionInfo.messageCount > 0
-          ? "nonempty"
-          : "empty"
-        : "unknown"
-      : latestSessionBeforeReplay?.messageCount === undefined
-        ? "unknown"
-        : latestSessionBeforeReplay.messageCount > 0
-          ? "nonempty"
-          : "empty";
+    const historyExpectation = isHarnessAgentChat(sessionId)
+      ? // An agent may have nothing to show yet, though it was told something:
+        // Codex encrypts what its agents are told.
+        "empty"
+      : sessionAtRequest?.pinnedLoadState
+        ? sessionInfo
+          ? sessionInfo.messageCount > 0
+            ? "nonempty"
+            : "empty"
+          : "unknown"
+        : latestSessionBeforeReplay?.messageCount === undefined
+          ? "unknown"
+          : latestSessionBeforeReplay.messageCount > 0
+            ? "nonempty"
+            : "empty";
     const replayResult = replaceMessagesFromSessionReplay(sessionId, {
       historyExpectation,
     });

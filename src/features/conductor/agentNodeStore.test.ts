@@ -73,6 +73,7 @@ describe("useAgentNodeStore", () => {
       task: "festive-gifs · Research",
       status: "running",
       anchorToolCallIds: ["lead-call"],
+      harnessAgentId: "lead-in-the-harness",
     });
     expect(nodesById().helper).toMatchObject({
       rootConductorId: "chat",

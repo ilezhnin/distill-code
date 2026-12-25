@@ -2,9 +2,9 @@ import { RequestError } from "@agentclientprotocol/sdk";
 import { z } from "zod";
 
 /**
- * The host's word on agents that work inside another chat's session: Claude
- * Code's own subagents and the agents of its workflows. Each has a chat of
- * its own, and the notification carries the rows of those that changed.
+ * The host's word on agents that work inside another chat's session: the
+ * subagents its harness runs and the agents of its workflows. Each has a chat
+ * of its own, and the notification carries the rows of those that changed.
  */
 export const HARNESS_AGENTS_METHOD = "_flock/session/harness_agents";
 

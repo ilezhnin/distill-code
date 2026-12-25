@@ -386,6 +386,7 @@ describe("Antigravity subagent and swarm tools", () => {
       }),
     ).toEqual({
       activity: "messaging",
+      agentIds: [uuid],
       label: "Check line 42",
     });
 
