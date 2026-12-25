@@ -4243,6 +4243,54 @@ fn background_jobs_keep_an_idle_chat_attached_until_they_finish() {
     ));
 }
 
+/// Every change of a background task states the chat's whole list again. Kept
+/// in the history, the lists of one chat came to 2 GB, more than the page that
+/// opens it could carry (2026-12-24).
+#[test]
+fn background_task_lists_reach_the_window_and_stay_out_of_the_history() {
+    use super::events::UpdateDelivery;
+    let earlier = std::time::Instant::now() - std::time::Duration::from_secs(16);
+    let mut live = idle_since(earlier);
+    let turn = TurnIds::new();
+    Inner::claim_turn(&mut live, &turn).unwrap();
+    for (run, update) in [
+        (
+            Some(turn.run_id.as_str()),
+            json!({"sessionUpdate":"async_task_spawned","asyncTaskId":"job","name":"Build"}),
+        ),
+        (
+            None,
+            json!({"sessionUpdate":"async_task_progress","asyncTaskId":"job","summary":"Halfway"}),
+        ),
+        (
+            Some(turn.run_id.as_str()),
+            json!({"sessionUpdate":"async_task_state_update","asyncTaskId":"job","state":"completed"}),
+        ),
+    ] {
+        live.last_active = earlier;
+        let mut params = json!({"sessionId":"bridge","update":update});
+        assert!(
+            Inner::route_update(&mut live, run, &mut params, false, false) == UpdateDelivery::Live
+        );
+        assert_eq!(
+            params["update"],
+            json!({"sessionUpdate":"session_info_update",
+                "_meta":{"backgroundTasks":live.background.snapshot()}})
+        );
+        // The chat stays attached for the reply that follows a finished task.
+        assert!(live.last_active > earlier);
+    }
+    // A task of an earlier turn is not this turn's work: a prompt the provider
+    // refuses after such a list still goes back to its queue.
+    assert!(!live.run.as_ref().unwrap().saw_update);
+    // An update that says anything else besides is part of the history.
+    let mut titled = json!({"sessionId":"bridge","update":{"sessionUpdate":"session_info_update",
+        "title":"Invented","_meta":{"backgroundTasks":[]}}});
+    assert!(
+        Inner::route_update(&mut live, None, &mut titled, false, false) == UpdateDelivery::Store
+    );
+}
+
 #[test]
 fn a_chat_nobody_uses_lets_go_of_its_bridge_session_once_its_idle_window_has_passed() {
     let last_active = std::time::Instant::now();

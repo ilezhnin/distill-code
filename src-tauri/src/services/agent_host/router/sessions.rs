@@ -1005,19 +1005,19 @@ impl Inner {
             history.as_ref().map_or(0, |page| page.events.len()),
             history.as_ref().map_or(0, |page| page.events.iter().map(|event| event.get().len()).sum::<usize>()),
         );
-        let (background_tasks, cached_commands) = {
+        let cached_commands = {
             let sessions = self.sessions.lock().await;
             let runtime = sessions.get(&session_id);
-            (
-                runtime
-                    .map(|rt| rt.background.snapshot())
-                    .unwrap_or_else(|| json!([])),
-                runtime.and_then(|rt| rt.available_commands.clone()),
-            )
+            let background_tasks = runtime
+                .map(|rt| rt.background.snapshot())
+                .unwrap_or_else(|| json!([]));
+            // Sent before the lock is let go of: the next change of a task
+            // needs it, so its list cannot reach the window before this one.
+            self.notify_frontend("session/update", json!({"sessionId": session_id, "update": {
+                "sessionUpdate": "session_info_update", "_meta": {"backgroundTasks": background_tasks}
+            }}));
+            runtime.and_then(|rt| rt.available_commands.clone())
         };
-        self.notify_frontend("session/update", json!({"sessionId": session_id, "update": {
-            "sessionUpdate": "session_info_update", "_meta": {"backgroundTasks": background_tasks}
-        }}));
         if let Some(commands) = cached_commands {
             self.emit_available_commands(&session_id, &commands);
         }

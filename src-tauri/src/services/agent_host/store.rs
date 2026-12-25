@@ -2684,7 +2684,9 @@ impl SessionStore {
             let payload: String = row.get("payload_json");
             // An owned session's provider extension is evidence only, never
             // shown (see the router's `mark_evidence_only`).
-            if payload.contains("\"evidenceOnly\":true") {
+            if payload.contains("\"evidenceOnly\":true")
+                || super::replay::is_background_task_list(&payload)
+            {
                 continue;
             }
             if Self::push_history(&mut compactor, session_id, payload) {
@@ -3281,10 +3283,14 @@ impl SessionStore {
                 .await
                 .map_err(|e| db_error("failed to read history page", e))?
             {
+                let payload: String = row.get("payload_json");
+                if super::replay::is_background_task_list(&payload) {
+                    continue;
+                }
                 Self::push_history(
                     &mut compactor,
                     session_id,
-                    super::replay::defer_tool_result(row.get("payload_json"), row.get("id")),
+                    super::replay::defer_tool_result(payload, row.get("id")),
                 );
             }
         }
@@ -5452,6 +5458,62 @@ mod tests {
             .collect();
         prefix.append(&mut actual);
         assert_eq!(prefix, expected);
+        dir.close().await;
+    }
+
+    #[tokio::test]
+    async fn background_task_lists_of_earlier_builds_are_left_out_of_an_opened_chat() {
+        let (dir, store) = store_with_history().await;
+        let info = |update: Value| {
+            let mut update = update;
+            update["sessionUpdate"] = json!("session_info_update");
+            json!({"sessionId": "tasks", "update": update})
+        };
+        let list = |state: &str| json!([{"id": "job", "state": state, "name": "Invented build"}]);
+        let between_turns = info(json!({"_meta": {"backgroundTasks": list("running")}}));
+        let in_a_turn = info(json!({"_meta": {
+            "backgroundTasks": list("completed"),
+            "distill": {"assistantMessageId": "a", "created": "t2", "messageId": "m", "runId": "r"},
+        }}));
+        // What closes the reply of a bridge that went away is no mere list.
+        let disconnected = info(json!({"_meta": {
+            "backgroundTasks": list("interrupted"), "backgroundDisconnected": true, "activeRunId": null,
+        }}));
+        let prompt = json!({"sessionId": "tasks", "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Build it"}, "_meta": {"distill": {"messageId": "m", "created": "t0"}}}});
+        let events = [
+            prompt.clone(),
+            streamed("tasks", "a", "Under ", "t1"),
+            in_a_turn.clone(),
+            between_turns.clone(),
+            streamed("tasks", "a", "way", "t3"),
+            disconnected.clone(),
+            between_turns,
+            in_a_turn,
+        ];
+        let ids = store.append_events("tasks", &events).await.unwrap();
+        let shown = vec![
+            prompt,
+            streamed("tasks", "a", "Under way", "t3"),
+            disconnected,
+        ];
+
+        let page = store.history_page("tasks", None).await.unwrap();
+        let paged: Vec<Value> = page
+            .events
+            .iter()
+            .map(|event| serde_json::from_str(event.get()).unwrap())
+            .collect();
+        assert_eq!(paged, shown);
+        assert_eq!(page.high_water_event_id, ids[7]);
+        let (replayed, count) = store.replay_payloads("tasks").await.unwrap();
+        let replayed: Vec<Value> = replayed
+            .iter()
+            .map(|event| serde_json::from_str(event).unwrap())
+            .collect();
+        assert_eq!(replayed, shown);
+        assert_eq!(count, 4);
+        // Reading leaves the log as it is.
+        assert_eq!(store.list_events("tasks").await.unwrap(), events);
         dir.close().await;
     }
 
