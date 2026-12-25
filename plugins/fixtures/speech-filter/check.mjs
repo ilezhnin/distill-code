@@ -16,7 +16,13 @@
 //   utf8    a character was broken
 //   error   the filter threw or returned something else than text
 
-import { buildCases, DIRECTION, SPEECH_TAGS, ZERO_WIDTH } from "./cases.mjs";
+import {
+  buildCases,
+  DIRECTION,
+  ESC,
+  SPEECH_TAGS,
+  ZERO_WIDTH,
+} from "./cases.mjs";
 
 const WORD = /[\p{L}\p{N}]+/gu;
 const STARTS_WITH_WORD = /^[\p{L}\p{N}]/u;
@@ -234,7 +240,7 @@ function workingSyntax(grammar, stage) {
   const patterns = [
     // Backticks that close on the same line are no fence but code in a line.
     ["a fence line", /(?:^|\n)[ \t>]*(?:`{3,}[^`\n]*(?:\n|$)|~{3})/],
-    ["an escape code", /\u001B/],
+    ["an escape code", new RegExp(ESC)],
     [
       "an invisible character",
       new RegExp(`[${[...ZERO_WIDTH, ...DIRECTION].join("")}]`, "u"),

@@ -46,8 +46,8 @@ const BEFORE = "Вечером закончу проверку. ";
 const AFTER = "Потом спокойно обсудим итог. ";
 const CLOSING = "До завтра.";
 const WIDE = "静か 😀🏽 № € ўђ";
-const ESC = "\u001B";
-const BEL = "\u0007";
+export const ESC = "\u001B";
+export const BEL = "\u0007";
 
 const say = (text) => ({ kind: "say", text });
 const tag = (text) => ({ kind: "tag", text });

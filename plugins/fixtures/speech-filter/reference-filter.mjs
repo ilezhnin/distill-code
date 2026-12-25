@@ -2,7 +2,7 @@
 // they catch what it is changed to do wrong (broken-filters.mjs). It is not the
 // product's filter, and its answers to undecided questions decide nothing.
 
-import { SPEECH_TAGS } from "./cases.mjs";
+import { BEL, ESC, SPEECH_TAGS } from "./cases.mjs";
 import { fromText } from "./check.mjs";
 
 export const INVISIBLE =
@@ -15,11 +15,15 @@ const TAG_START = new RegExp(
   `^<(?:/?(?:${NAME}(?:${ATTRIBUTE})*(?:\\s+(?:[\\w:.-]+\\s*(?:=\\s*(?:"[^"]*|'[^']*)?)?)?|\\s*/)?)?)?$`,
 );
 
-const ESCAPE_CODE =
-  /^\u001B(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001B\n]*(?:\u0007|\u001B\\)|[ -/]+[0-~]|[0-Z\\^-~])/;
-const ESCAPE_CODE_START =
-  /^\u001B(?:\[[0-?]*[ -/]*|\][^\u0007\u001B\n]*\u001B?|[ -/]*)$/;
-const BROKEN_ESCAPE_CODE = /^\u001B(?:\[[0-?]*[ -/]*|\][^\u0007\u001B\n]*)?/;
+const ESCAPE_CODE = new RegExp(
+  `^${ESC}(?:\\[[0-?]*[ -/]*[@-~]|\\][^${BEL}${ESC}\\n]*(?:${BEL}|${ESC}\\\\)|[ -/]+[0-~]|[0-Z\\\\^-~])`,
+);
+const ESCAPE_CODE_START = new RegExp(
+  `^${ESC}(?:\\[[0-?]*[ -/]*|\\][^${BEL}${ESC}\\n]*${ESC}?|[ -/]*)$`,
+);
+const BROKEN_ESCAPE_CODE = new RegExp(
+  `^${ESC}(?:\\[[0-?]*[ -/]*|\\][^${BEL}${ESC}\\n]*)?`,
+);
 
 /** Quote marks, list marks and spaces: what may stand before a fence. */
 const FENCE_LEAD = /^(?:[ \t]*(?:[>*+-]|\d{1,9}[.)]))*[ \t]*$/;
