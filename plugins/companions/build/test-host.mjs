@@ -1,0 +1,195 @@
+// A small host for the tests. It starts the real backend, holds every line of it
+// to what the app's host accepts, and answers its calls from invented chats. It
+// is no part of the package.
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+const MAX_LINE_BYTES = 256 * 1024;
+const TO_HOST = [
+  "ui.setState",
+  "chat.subscribe",
+  "chat.unsubscribe",
+  "chat.readTurn",
+];
+/** What the host tells without an id, and the plugin never answers. */
+const NOTICES = ["chat.event", "settings.changed", "chat.revoked"];
+const STATE = ["contribution", "chat", "visible", "text", "tone"];
+const CLAIMS = ["pluginId", "plugin", "principal", "origin", "epoch"];
+
+export class TestHost {
+  /** Chats that the plugin is switched on for. */
+  chats = new Set();
+  /** What chat.readTurn returns, by turn. */
+  turns = new Map();
+  /** The calls of the plugin, in order. */
+  calls = [];
+  stderr = "";
+  /** Set to a promise to hold back the answers to the plugin's calls. */
+  gate = null;
+  #waiting = new Map();
+  #lastId = 0;
+
+  /** @param {string} plugin The folder of the plugin or of its package. */
+  constructor(plugin) {
+    this.process = spawn(
+      process.execPath,
+      [join(plugin, "backend", "index.mjs")],
+      {
+        cwd: plugin,
+        stdio: "pipe",
+        env: { SystemRoot: process.env.SystemRoot },
+      },
+    );
+    this.exit = once(this.process, "exit");
+    this.process.stderr.on("data", (text) => {
+      this.stderr += text;
+    });
+    createInterface({ input: this.process.stdout }).on("line", (line) =>
+      this.#receive(line),
+    );
+  }
+
+  /** The handshake of the app's supervisor: `activate` names nothing. */
+  static async start(plugin, dataDir, settings) {
+    const host = new TestHost(plugin);
+    await host.call("initialize", { hostApi: "1.0", dataDir, settings });
+    await host.call("activate", {});
+    return host;
+  }
+
+  write(message) {
+    this.process.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
+  /** What is told is taken in before any later request is answered. */
+  notify(method, params) {
+    assert.ok(NOTICES.includes(method), method);
+    this.write({ jsonrpc: "2.0", method, params });
+  }
+
+  event(kind, chat, params = {}) {
+    this.notify("chat.event", { chat, kind, ...params });
+  }
+
+  /** Resolves with the whole answer. */
+  request(method, params) {
+    this.#lastId += 1;
+    const id = this.#lastId;
+    this.write({ jsonrpc: "2.0", id, method, params });
+    return new Promise((resolve) => {
+      this.#waiting.set(id, resolve);
+    });
+  }
+
+  async call(method, params = {}) {
+    const { result, error } = await this.request(method, params);
+    assert.equal(error, undefined, `${method}: ${JSON.stringify(error)}`);
+    return result;
+  }
+
+  /** The text code of a refusal. */
+  async refusal(method, params = {}) {
+    const { error } = await this.request(method, params);
+    assert.ok(error, `${method} was not refused`);
+    return error.data.code;
+  }
+
+  command(command, args = {}, chat) {
+    return this.call("command.invoke", { command, args, chat });
+  }
+
+  refusedCommand(command, args = {}, chat) {
+    return this.refusal("command.invoke", { command, args, chat });
+  }
+
+  /** Waits until the plugin has made a call that fits. */
+  async until(fits) {
+    for (let left = 200; left > 0; left -= 1) {
+      const found = this.calls.find(fits);
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`The call was not made. ${JSON.stringify(this.calls)}`);
+  }
+
+  /** Delivers the end of a turn and waits until the plugin is done with it. */
+  async endTurn(chat, exchange) {
+    this.turns.set(exchange.turn, exchange);
+    this.event("turn.ended", chat, { turn: exchange.turn });
+    await this.settled();
+  }
+
+  /**
+   * Nothing is on its way any more once two pings bring no new call. A ping also
+   * asks again for the feed of a chat that is off, which does not count.
+   */
+  async settled() {
+    for (let quiet = 0; quiet < 2; ) {
+      const before = this.#news();
+      await this.call("ping");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      quiet = this.#news() === before ? quiet + 1 : 0;
+    }
+  }
+
+  #news() {
+    return this.calls.filter(
+      ({ method, params }) =>
+        method !== "chat.subscribe" || this.chats.has(params.chat),
+    ).length;
+  }
+
+  async stop() {
+    await this.call("deactivate");
+    const [code] = await this.exit;
+    return code;
+  }
+
+  async #receive(line) {
+    assert.ok(Buffer.byteLength(line) <= MAX_LINE_BYTES);
+    const message = JSON.parse(line);
+    const { jsonrpc, id, method, params, ...outcome } = message;
+    assert.equal(jsonrpc, "2.0");
+    assert.ok(Number.isSafeInteger(id) && id > 0);
+    if (method === undefined) {
+      assert.equal(params, undefined);
+      assert.equal(Object.keys(outcome).length, 1);
+      if (outcome.error) {
+        assert.ok(Number.isSafeInteger(outcome.error.code));
+        assert.equal(typeof outcome.error.message, "string");
+      } else assert.ok("result" in outcome);
+      const resolve = this.#waiting.get(id);
+      assert.ok(resolve, "an answer to no request");
+      this.#waiting.delete(id);
+      return resolve(message);
+    }
+    assert.deepEqual(outcome, {});
+    assert.ok(TO_HOST.includes(method), method);
+    assert.ok(CLAIMS.every((claim) => !(claim in params)));
+    this.calls.push({ method, params });
+    if (method === "ui.setState") {
+      assert.deepEqual(Object.keys(params), STATE);
+      assert.equal(typeof params.visible, "boolean");
+      assert.equal(typeof params.text, "string");
+      assert.ok(["neutral", "error"].includes(params.tone));
+    }
+    await this.gate;
+    const refuse = (code) =>
+      this.write({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32000, message: "Refused", data: { code } },
+      });
+    if (!this.chats.has(params.chat)) return refuse("chat_not_enabled");
+    if (method !== "chat.readTurn") {
+      return this.write({ jsonrpc: "2.0", id, result: {} });
+    }
+    const exchange = this.turns.get(params.turn);
+    if (!exchange) return refuse("not_available");
+    this.write({ jsonrpc: "2.0", id, result: exchange });
+  }
+}

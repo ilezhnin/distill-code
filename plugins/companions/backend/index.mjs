@@ -1,0 +1,463 @@
+// The plugin's process. It uses JSON-RPC 2.0 with the host over stdio, one
+// message in a line, and keeps to the shapes that the host reads:
+//
+//   host -> plugin   initialize { hostApi, dataDir, cacheDir, settings }, of
+//                    which the last two can be missing, activate {}, ping,
+//                    deactivate, command.invoke { command, chat, args } and,
+//                    for the switch of a chat, { command, chat, on }
+//   host's notices   chat.event { chat, kind, ... }, chat.revoked { chat },
+//                    settings.changed { key, value }. None is answered.
+//   plugin -> host   chat.subscribe { chat }, chat.unsubscribe { chat },
+//                    chat.readTurn { chat, turn },
+//                    ui.setState { contribution, chat, visible, text, tone }
+//
+// The feed says that a turn ended, and not what was said in it. So the plugin
+// answers the event and then reads the whole turn, as an exchange of the ledger.
+// A replayed event reads it again, and the ledger holds it once.
+//
+// Everything but that read is done before the next message is looked at. What
+// goes wrong in it shows in the chat's status, because nobody waits for it.
+//
+// Nothing that was said goes into an error or to stderr.
+//
+// Provisional: the host has not fixed what feed.state and chat.readTurn carry
+// yet. That is read here and nowhere else.
+
+import { readFileSync } from "node:fs";
+
+import { companionOf, profileOf, runCommand } from "./commands.mjs";
+import { CompanionStore } from "./store.mjs";
+
+/** The host stops a backend that sends a longer line. */
+const MAX_SENT_BYTES = 256 * 1024;
+const MAX_LINE_CHARS = 16 * 1024 * 1024;
+
+const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
+const REFUSED = -32000;
+
+const MESSAGES = {
+  unknown_method: "The plugin has no such method.",
+  invalid_params: "The params do not fit the method.",
+  not_initialized: "The plugin was not initialized.",
+  not_active: "The plugin is not active.",
+  already_active: "The plugin is active already.",
+  too_large: "The answer is longer than the host takes.",
+  internal: "The plugin failed.",
+};
+
+class RpcError extends Error {
+  constructor(code, details = {}) {
+    super(MESSAGES[code]);
+    this.name = "RpcError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const manifest = JSON.parse(
+  readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
+);
+const [contextBytes] = manifest.contributes["settings.schema"][0].fields;
+const [{ id: STATUS }] = manifest.contributes["chat.status"];
+const [{ id: SWITCH }] = manifest.contributes["chat.toggle"];
+
+const HIDDEN = { visible: false, text: "", tone: "neutral" };
+
+/** The whole set of settings. What `value` leaves out has its default. */
+function readSettings(value = {}) {
+  if (!isObject(value))
+    throw new RpcError("invalid_params", { field: "settings" });
+  const { contextBytes: bytes = contextBytes.default, ...unknown } = value;
+  const [field] = Object.keys(unknown);
+  if (field !== undefined) throw new RpcError("invalid_params", { field });
+  if (
+    !Number.isSafeInteger(bytes) ||
+    bytes < contextBytes.min ||
+    bytes > contextBytes.max
+  ) {
+    throw new RpcError("invalid_params", { field: "contextBytes" });
+  }
+  return { contextBytes: bytes };
+}
+
+const isObject = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function readText(params, field) {
+  const value = params[field];
+  if (typeof value !== "string" || value === "") {
+    throw new RpcError("invalid_params", { field });
+  }
+  return value;
+}
+
+const OWN_ERRORS = [
+  "RpcError",
+  "CommandError",
+  "StoreError",
+  "IdentityError",
+  "LedgerError",
+  "MemoryError",
+];
+
+/** An error of another kind can quote what it failed on, so it is only named. */
+function toError(error) {
+  if (!OWN_ERRORS.includes(error?.name)) {
+    note("internal", error?.name);
+    return toError(new RpcError("internal"));
+  }
+  const code = error.code.replaceAll("-", "_");
+  const { companionId, lineage, turn, messageId } = error;
+  const number =
+    { unknown_method: METHOD_NOT_FOUND, invalid_params: INVALID_PARAMS }[
+      code
+    ] ?? REFUSED;
+  return {
+    code: number,
+    message: error.message,
+    data: {
+      code,
+      ...error.details,
+      ...(companionId && { companion: companionId }),
+      ...(lineage && { lineage, turn, messageId }),
+    },
+  };
+}
+
+/** For whoever runs the plugin by hand. The host does not keep it. */
+function note(what, detail = "") {
+  process.stderr.write(`companions: ${what} ${detail}\n`);
+}
+
+function send(message) {
+  const line = JSON.stringify({ jsonrpc: "2.0", ...message });
+  if (Buffer.byteLength(line) > MAX_SENT_BYTES) return false;
+  process.stdout.write(`${line}\n`);
+  return true;
+}
+
+function answer(id, outcome) {
+  if (!send({ id, ...outcome })) {
+    send({ id, error: toError(new RpcError("too_large")) });
+  }
+}
+
+/** The calls to the host that it has not answered, by their id. */
+const sent = new Map();
+let lastCall = 0;
+
+function call(method, params) {
+  return new Promise((resolve, reject) => {
+    lastCall += 1;
+    sent.set(lastCall, { resolve, reject });
+    if (!send({ id: lastCall, method, params })) {
+      sent.delete(lastCall);
+      reject(new RpcError("too_large"));
+    }
+  });
+}
+
+/** The host's own word for a refusal. */
+const refusalOf = (error) =>
+  String(error?.data?.code ?? error?.code ?? "unknown").slice(0, 40);
+
+/** What `initialize` named, for an `activate` that names nothing. */
+let named = null;
+/** @type {CompanionStore | null} */
+let store = null;
+let settings = readSettings();
+
+/** The chats whose feed is open or asked for, each with a mark of its own. */
+const subscribed = new Map();
+/** Where the operator last put the switch of a chat, while this process runs. */
+const switches = new Map();
+/** Rises when a chat is switched off, so that a read begun before is dropped. */
+const grants = new Map();
+/** What the status of a chat shows. */
+const shown = new Map();
+/** Turns are read one at a time: the host limits the open calls. */
+let reading = Promise.resolve();
+
+function active() {
+  if (!store) throw new RpcError("not_active");
+  return store;
+}
+
+function showStatus(chat, state) {
+  const text = JSON.stringify(state);
+  if ((shown.get(chat) ?? JSON.stringify(HIDDEN)) === text) return;
+  shown.set(chat, text);
+  const params = { contribution: STATUS, chat, ...state };
+  call("ui.setState", params).catch((error) => {
+    shown.delete(chat);
+    note("ui.setState refused:", refusalOf(error));
+  });
+}
+
+function showCompanion(chat) {
+  // The host's answer can come after deactivate.
+  if (!store) return;
+  const id = companionOf(store, chat);
+  const profile = id && profileOf(store, id);
+  showStatus(
+    chat,
+    profile ? { visible: true, text: profile.name, tone: "neutral" } : HIDDEN,
+  );
+}
+
+/** The switch decides. A chat whose switch was not told counts when bound. */
+const wantsFeed = (chat) =>
+  switches.get(chat) ?? companionOf(store, chat) !== undefined;
+
+/**
+ * Opens the feed of every chat that wants one. A chat that is switched off
+ * is refused, and so is any chat until the host serves the plugin. The host
+ * pings, and a command in a chat proves that it is on, so both ask again.
+ */
+function subscribe() {
+  const bound = store.index.chats.map(({ chat }) => chat);
+  for (const chat of new Set([...bound, ...switches.keys()])) {
+    if (subscribed.has(chat) || !wantsFeed(chat)) continue;
+    const feed = Symbol(chat);
+    subscribed.set(chat, feed);
+    // The answer can come after the chat was switched off, or on once more.
+    const isCurrent = () => subscribed.get(chat) === feed;
+    call("chat.subscribe", { chat }).then(
+      () => {
+        if (isCurrent()) showCompanion(chat);
+      },
+      (error) => {
+        if (isCurrent()) subscribed.delete(chat);
+        note("chat.subscribe refused:", refusalOf(error));
+      },
+    );
+  }
+}
+
+function unsubscribe(chat) {
+  if (!subscribed.delete(chat)) return;
+  call("chat.unsubscribe", { chat }).catch((error) =>
+    note("chat.unsubscribe refused:", refusalOf(error)),
+  );
+}
+
+/** Brings the feed and the status of a chat in line with what is wanted. */
+function follow(chat) {
+  subscribe();
+  if (chat === undefined) return;
+  if (wantsFeed(chat)) return showCompanion(chat);
+  showStatus(chat, HIDDEN);
+  unsubscribe(chat);
+}
+
+/** Drops the reads of a chat that have begun. */
+function endGrant(chat) {
+  grants.set(chat, (grants.get(chat) ?? 0) + 1);
+}
+
+/** The operator switched the chat on or off. The binding stays either way. */
+function switchChat(params) {
+  const chat = readText(params, "chat");
+  const { on } = params;
+  if (typeof on !== "boolean") {
+    throw new RpcError("invalid_params", { field: "on" });
+  }
+  switches.set(chat, on);
+  if (!on) endGrant(chat);
+  return null;
+}
+
+/** Reads a turn that ended, or changed since, and records it. */
+function readTurn(chat, turn) {
+  const companion = companionOf(store, chat);
+  if (!companion || !wantsFeed(chat)) return;
+  const grant = grants.get(chat);
+  const isCurrent = () =>
+    store !== null &&
+    grants.get(chat) === grant &&
+    companionOf(store, chat) === companion;
+  reading = reading.then(async () => {
+    if (!isCurrent()) return;
+    try {
+      const exchange = await call("chat.readTurn", { chat, turn });
+      if (!isCurrent()) return;
+      const history = store.history(companion).record([exchange]);
+      store.saveHistory(companion, history);
+      showCompanion(chat);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const code = OWN_ERRORS.includes(error?.name)
+        ? toError(error).data.code
+        : refusalOf(error);
+      note("a turn was not recorded:", code);
+      showStatus(chat, {
+        visible: true,
+        text: `A turn was not saved: ${code}`,
+        tone: "error",
+      });
+    }
+  });
+}
+
+/** The events of a chat feed that matter here, by their `kind`. */
+const EVENTS = {
+  /** The first event of a feed. The last turn may have ended unseen. */
+  "feed.state"(chat, { lastEnded }) {
+    if (lastEnded) readTurn(chat, readText(lastEnded, "turn"));
+  },
+
+  "turn.ended"(chat, params) {
+    readTurn(chat, readText(params, "turn"));
+  },
+
+  /** A message was edited or removed. */
+  "history.changed"(chat, params) {
+    readTurn(chat, readText(params, "turn"));
+  },
+
+  "feed.closed"(chat) {
+    subscribed.delete(chat);
+  },
+};
+
+const METHODS = {
+  initialize({ dataDir, settings: given }) {
+    named = { dataDir, settings: given };
+    const { id, version, hostApi } = manifest;
+    return { id, version, hostApi };
+  },
+
+  activate(params) {
+    if (!named) throw new RpcError("not_initialized");
+    if (store) throw new RpcError("already_active");
+    const { dataDir = named.dataDir, settings: given = named.settings } =
+      params;
+    const next = readSettings(given);
+    store = CompanionStore.open(readText({ dataDir }, "dataDir"));
+    settings = next;
+    return { active: true };
+  },
+
+  ping() {
+    if (store) setImmediate(() => store && subscribe());
+    return { active: store !== null };
+  },
+
+  deactivate() {
+    store = null;
+    // Nothing keeps the process now but the pipe. The answer still goes out.
+    setImmediate(() => process.stdin.destroy());
+    return { active: false };
+  },
+
+  "settings.changed"(params) {
+    active();
+    const key = readText(params, "key");
+    const { value } = params;
+    // Left out, it would pass for a wish to have the default.
+    if (value === undefined) {
+      throw new RpcError("invalid_params", { field: "value" });
+    }
+    settings = readSettings({ ...settings, [key]: value });
+    return {};
+  },
+
+  /** The binding stays: switched on again, the chat goes on with it. */
+  "chat.revoked"(params) {
+    active();
+    const chat = readText(params, "chat");
+    endGrant(chat);
+    switches.delete(chat);
+    subscribed.delete(chat);
+    shown.delete(chat);
+    return {};
+  },
+
+  "command.invoke"(params) {
+    const { command, args = {}, chat } = params;
+    active();
+    readText(params, "command");
+    if (!isObject(args))
+      throw new RpcError("invalid_params", { field: "args" });
+    if (chat !== undefined) readText(params, "chat");
+    const limits = contextBytes;
+    const result =
+      command === SWITCH
+        ? switchChat(params)
+        : runCommand({ store, settings, limits }, command, args, chat);
+    // After the answer: the host may take no call while it waits for that.
+    setImmediate(() => store && follow(chat));
+    return result;
+  },
+
+  /** A kind that says nothing about a whole turn is passed over. */
+  "chat.event"(params) {
+    active();
+    const chat = readText(params, "chat");
+    const kind = readText(params, "kind");
+    if (Object.hasOwn(EVENTS, kind)) EVENTS[kind](chat, params);
+    return {};
+  },
+};
+
+function handle(method, params) {
+  if (!Object.hasOwn(METHODS, method)) throw new RpcError("unknown_method");
+  if (!isObject(params)) throw new RpcError("invalid_params");
+  return METHODS[method](params);
+}
+
+const isId = (id) => Number.isSafeInteger(id) || typeof id === "string";
+
+function receive(line) {
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return note("a line was not JSON");
+  }
+  if (!isObject(message) || message.jsonrpc !== "2.0") {
+    return note("a line was not a message");
+  }
+  const { id, method, params = {} } = message;
+  if (typeof method !== "string") {
+    const waiting = sent.get(id);
+    if (!waiting) return note("an answer to no call");
+    sent.delete(id);
+    if ("error" in message) waiting.reject(message.error);
+    else waiting.resolve(message.result);
+    return;
+  }
+  if (id === undefined) {
+    // Every request is answered before the next line is read, so there is
+    // nothing left that a cancel could stop.
+    if (method === "$/cancel") return;
+    try {
+      handle(method, params);
+    } catch (error) {
+      note("a notification was refused:", toError(error).data.code);
+    }
+    return;
+  }
+  if (!isId(id)) return note("a request had no usable id");
+  let outcome;
+  try {
+    outcome = { result: handle(method, params) };
+  } catch (error) {
+    outcome = { error: toError(error) };
+  }
+  answer(id, outcome);
+}
+
+let rest = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (text) => {
+  const lines = (rest + text).split("\n");
+  rest = lines.pop();
+  for (const line of lines) if (line.trim() !== "") receive(line);
+  if (rest.length > MAX_LINE_CHARS) {
+    note("a line was too long");
+    process.exitCode = 1;
+    process.stdin.destroy();
+  }
+});

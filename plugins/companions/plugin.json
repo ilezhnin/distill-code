@@ -1,0 +1,73 @@
+{
+  "id": "companions",
+  "version": "0.1.0",
+  "hostApi": "^1.0",
+  "minApp": "0.6.2",
+  "dataSchema": 1,
+  "backend": { "kind": "node", "entry": "backend/index.mjs" },
+  "permissions": ["ui", "chat.events:text"],
+  "contributes": {
+    "chat.toggle": [
+      {
+        "id": "enabled",
+        "label": "Companion",
+        "description": "Let the companion bound to this chat keep its history.",
+        "icon": "sparkles"
+      }
+    ],
+    "chat.status": [
+      { "id": "status", "label": "Companion", "icon": "sparkles" }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "fields": [
+          {
+            "key": "contextBytes",
+            "label": "Context size",
+            "description": "The most bytes of history and memories in one context.",
+            "type": "number",
+            "default": 8000,
+            "min": 1000,
+            "max": 64000,
+            "step": 1000
+          }
+        ]
+      }
+    ],
+    "command": [
+      {
+        "id": "companion-create",
+        "label": "Create companion",
+        "optional": true
+      },
+      { "id": "companion-list", "label": "Show companions", "optional": true },
+      {
+        "id": "companion-bind",
+        "label": "Bind companion to a persona or this chat",
+        "optional": true
+      },
+      {
+        "id": "companion-unbind",
+        "label": "Release companion from its persona or this chat",
+        "optional": true
+      },
+      {
+        "id": "account-allow",
+        "label": "Let a provider account receive the context",
+        "optional": true
+      },
+      {
+        "id": "account-withdraw",
+        "label": "Stop a provider account from receiving the context",
+        "optional": true
+      },
+      { "id": "memory-remember", "label": "Remember", "optional": true },
+      { "id": "memory-correct", "label": "Correct memory", "optional": true },
+      { "id": "memory-forget", "label": "Forget", "optional": true },
+      { "id": "memory-inspect", "label": "Show memories", "optional": true },
+      { "id": "context-preview", "label": "Preview context", "optional": true }
+    ]
+  },
+  "activation": ["chat.enabled", "command"]
+}

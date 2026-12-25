@@ -1,0 +1,176 @@
+// Builds companions-<version>.flockplugin: a zip with plugin.json, the modules
+// that the backend runs, and SHA256SUMS over them.
+//
+//   node build/pack.mjs <folder outside the plugin>
+//
+// Only modules get in. Tests and the local logs that Git ignores are left out,
+// and any other file, such as data, a log or a key, stops the build: nobody meant
+// to put it there. The finished package is read back and checked before it is
+// written.
+
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { readZip, writeZip } from "./zip.mjs";
+
+const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
+const MANIFEST = "plugin.json";
+const SUMS = "SHA256SUMS";
+const FOLDERS = ["backend", "src"];
+
+/** Git ignores this log, and every module keeps one beside it. */
+const isLeftOut = (name) =>
+  name.endsWith(".test.mjs") || name === "verification.log";
+
+/** All that a package may hold. A name has no second meaning on Windows. */
+const ALLOWED =
+  /^(?:plugin\.json|SHA256SUMS|(?:backend|src)\/(?:[a-z][a-z0-9-]*\/)*[a-z][a-z0-9-]*\.mjs)$/;
+const PRIVATE_FOLDER = /(?:^|\/)(?:data|logs?|histories)\//;
+
+/** This plugin is about text alone and stands without any other plugin. */
+const FOREIGN = /voice|speech|audio|microphone|(?<![a-z])(?:tts|stt)(?![a-z])/i;
+/** The one sentence that names what the plugin has nothing to do with. */
+const DISCLAIMER = "This is text only and knows\n// nothing of a voice.";
+
+/** A place on somebody's machine. */
+const HOME = /[a-z]:[\\/]+users[\\/]|\/(?:home|Users)\/\w/i;
+
+const sha256 = (content) => createHash("sha256").update(content).digest("hex");
+
+/**
+ * The files of the package, by name and in order.
+ * @param {string} [plugin] The plugin's folder.
+ * @returns {[name: string, content: Buffer][]}
+ */
+export function collect(plugin = PLUGIN) {
+  const files = [[MANIFEST, readFileSync(join(plugin, MANIFEST))]];
+  const walk = (folder) => {
+    for (const entry of readdirSync(join(plugin, folder), {
+      withFileTypes: true,
+    })) {
+      const name = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) walk(name);
+      else if (!entry.isFile()) throw new Error(`${name} is not a plain file.`);
+      else if (!isLeftOut(entry.name)) {
+        files.push([name, readFileSync(join(plugin, name))]);
+      }
+    }
+  };
+  for (const folder of FOLDERS) walk(folder);
+  return files.sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+function checkFile(name, content) {
+  if (!ALLOWED.test(name) || PRIVATE_FOLDER.test(name)) {
+    throw new Error(`${name} does not belong in the package.`);
+  }
+  const text = content.toString("utf8");
+  if (text.includes("\0") || text.includes("\uFFFD")) {
+    throw new Error(`${name} is not UTF-8 text.`);
+  }
+  if (HOME.test(text)) throw new Error(`${name} names a private folder.`);
+  if (FOREIGN.test(text.replaceAll("\r", "").replace(DISCLAIMER, ""))) {
+    throw new Error(`${name} names something of another plugin.`);
+  }
+}
+
+/** Every `import` of a file must find its module in the package. */
+function checkImports(name, content, names) {
+  const imports = content
+    .toString("utf8")
+    .matchAll(/^(?:import|export)\s(?:[^"';]*\sfrom\s)?"([^"]+)";/gm);
+  for (const [, target] of imports) {
+    if (target.startsWith("node:")) continue;
+    const path = new URL(target, `file:///${name}`).pathname.slice(1);
+    if (!target.startsWith(".") || !names.has(path)) {
+      throw new Error(`${name} imports ${target}, which is not packed.`);
+    }
+  }
+}
+
+/**
+ * Checks a finished package and returns its manifest.
+ * @param {Buffer} zip
+ */
+export function verify(zip) {
+  const files = readZip(zip);
+  const contents = new Map(files);
+  if (contents.size !== files.length) throw new Error("A file is there twice.");
+  for (const needed of [MANIFEST, SUMS]) {
+    if (!contents.has(needed)) throw new Error(`${needed} is missing.`);
+  }
+  const listed = new Map(
+    contents
+      .get(SUMS)
+      .toString("utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => [line.slice(66), line.slice(0, 64)]),
+  );
+  for (const [name, content] of files) {
+    checkFile(name, content);
+    if (name === SUMS) continue;
+    if (listed.get(name) !== sha256(content)) {
+      throw new Error(`${name} is not the file that ${SUMS} lists.`);
+    }
+    listed.delete(name);
+    checkImports(name, content, contents);
+  }
+  for (const name of listed.keys()) {
+    throw new Error(`${name} is listed and missing.`);
+  }
+  const manifest = JSON.parse(contents.get(MANIFEST).toString("utf8"));
+  if (!contents.has(manifest.backend.entry)) {
+    throw new Error(`${manifest.backend.entry} is missing.`);
+  }
+  return manifest;
+}
+
+/**
+ * Puts SHA256SUMS before the files and checks the result.
+ * @param {[name: string, content: Buffer][]} files
+ */
+export function build(files) {
+  const sums = files
+    .map(([name, content]) => `${sha256(content)}  ${name}\n`)
+    .join("");
+  const zip = writeZip([[SUMS, Buffer.from(sums)], ...files]);
+  return { zip, manifest: verify(zip) };
+}
+
+/**
+ * Writes the package and returns its path and SHA-256.
+ * @param {string} folder
+ */
+export function pack(folder) {
+  const target = resolve(folder);
+  const inside = relative(PLUGIN, target);
+  if (!inside.startsWith("..") && !isAbsolute(inside)) {
+    throw new Error("The package goes to a folder outside the plugin.");
+  }
+  const { zip, manifest } = build(collect());
+  const path = join(target, `${manifest.id}-${manifest.version}.flockplugin`);
+  mkdirSync(target, { recursive: true });
+  writeFileSync(`${path}.tmp`, zip);
+  renameSync(`${path}.tmp`, path);
+  return { path, sha256: sha256(zip) };
+}
+
+if (import.meta.main) {
+  const [folder, ...more] = process.argv.slice(2);
+  if (!folder || folder.startsWith("-") || more.length > 0) {
+    console.error("Usage: node build/pack.mjs <folder outside the plugin>");
+    process.exitCode = 2;
+  } else {
+    const packed = pack(folder);
+    console.log(`${packed.sha256}  ${packed.path}`);
+  }
+}

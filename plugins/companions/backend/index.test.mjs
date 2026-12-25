@@ -1,0 +1,603 @@
+// Starts the real backend and talks to it over stdio as the app's host does.
+// Every chat, persona, provider and account here is invented.
+//
+// Run: node --test backend/index.test.mjs
+
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { TestHost } from "../build/test-host.mjs";
+import { COMMAND_IDS } from "./commands.mjs";
+
+const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
+const TEMPORARY = mkdtempSync(join(tmpdir(), "companions-backend-"));
+after(() => rmSync(TEMPORARY, { recursive: true, force: true }));
+
+const CHAT = "chat-1";
+const PERSONAS = [
+  { locator: "persona-mira", name: "Mira", instructions: "You are Mira." },
+  { locator: "persona-otto", name: "Otto", instructions: "You are Otto." },
+];
+const ACCOUNT = { provider: "provider-a", account: "account-1" };
+const PREVIEW = { personas: PERSONAS, ...ACCOUNT };
+
+const turn = (ordinal, question, reply, revision = 1) => ({
+  lineage: CHAT,
+  turn: `turn-${ordinal}`,
+  ordinal,
+  startedAt: 1766577600000 + ordinal,
+  outcome: "completed",
+  messages: [
+    { id: `q${ordinal}`, author: "operator", revision, text: question },
+    { id: `a${ordinal}`, author: "companion", revision, text: reply },
+  ],
+});
+
+let dataDir;
+let hosts;
+beforeEach(() => {
+  dataDir = join(mkdtempSync(join(TEMPORARY, "root-")), "gen-1");
+  hosts = [];
+});
+afterEach(() => {
+  for (const host of hosts) host.process.kill();
+});
+
+async function start(settings) {
+  const host = await TestHost.start(PLUGIN, dataDir, settings);
+  host.chats.add(CHAT);
+  hosts.push(host);
+  return host;
+}
+
+/** A companion with a persona, an account and the chat. */
+async function bind(host) {
+  const { companion } = await host.command("companion-create", {
+    name: "Mira",
+  });
+  await host.command(
+    "companion-bind",
+    { companion, persona: "persona-mira", personas: PERSONAS },
+    CHAT,
+  );
+  await host.command("account-allow", ACCOUNT, CHAT);
+  await host.settled();
+  return companion;
+}
+
+const preview = (host) => host.command("context-preview", PREVIEW, CHAT);
+const turnsOf = async (host) =>
+  (await host.command("companion-list")).companions[0].turns;
+
+describe("a companion over stdio", () => {
+  it("records, remembers, corrects and forgets, also after a restart", async () => {
+    let host = await start();
+    const companion = await bind(host);
+    const cat = turn(1, "My cat is called Murka.", "Murka is a fine name!");
+    await host.endTurn(CHAT, cat);
+    await host.endTurn(CHAT, turn(2, "It rains today.", "Take an umbrella."));
+
+    let context = await preview(host);
+    assert.equal(context.companion, companion);
+    assert.equal(context.items.length, 4);
+    const { source } = context.items[0];
+    const { memory } = await host.command(
+      "memory-remember",
+      { text: "The cat is called Murka.", sources: [source] },
+      CHAT,
+    );
+    assert.match((await preview(host)).text, /The cat is called Murka/);
+
+    const corrected = await host.command(
+      "memory-correct",
+      { memory, text: "The cat is called Barsik." },
+      CHAT,
+    );
+    context = await preview(host);
+    assert.match(context.text, /Barsik/);
+    assert.match(context.text, /umbrella/);
+    assert.doesNotMatch(context.text, /Murka/);
+
+    assert.equal(await host.stop(), 0);
+    host = await start();
+    // The whole chat is replayed. It undoes nothing and doubles nothing.
+    await host.endTurn(CHAT, cat);
+    await host.endTurn(CHAT, turn(2, "It rains today.", "Take an umbrella."));
+    assert.equal(await turnsOf(host), 2);
+    assert.equal((await preview(host)).text, context.text);
+
+    await host.command("memory-forget", { memory: corrected.memory }, CHAT);
+    assert.equal(await host.stop(), 0);
+    host = await start();
+    context = await preview(host);
+    assert.doesNotMatch(context.text, /Barsik|Murka/);
+    assert.match(context.text, /umbrella/);
+    const { memories } = await host.command("memory-inspect", {}, CHAT);
+    assert.deepEqual(
+      memories.map(({ text, status }) => [text, status]),
+      [
+        ["The cat is called Murka.", "revoked"],
+        ["The cat is called Barsik.", "revoked"],
+      ],
+    );
+    assert.equal(await host.stop(), 0);
+    assert.deepEqual(readdirSync(dataDir).sort(), [
+      "companions.json",
+      "histories",
+    ]);
+    assert.deepEqual(readdirSync(join(dataDir, "histories")), [
+      `${companion}.json`,
+    ]);
+  });
+
+  it("records a turn once, however often its end is told", async () => {
+    const host = await start();
+    const companion = await bind(host);
+    const file = join(dataDir, "histories", `${companion}.json`);
+    const said = turn(1, "Hello", "Hi");
+    await host.endTurn(CHAT, said);
+    const saved = readFileSync(file, "utf8");
+    await Promise.all([host.endTurn(CHAT, said), host.endTurn(CHAT, said)]);
+    host.turns.set(said.turn, said);
+    host.event("feed.state", CHAT, { lastEnded: { turn: said.turn } });
+    await host.settled();
+    assert.equal(await turnsOf(host), 1);
+    assert.equal(readFileSync(file, "utf8"), saved);
+  });
+
+  it("follows an edit and a removal in the chat", async () => {
+    const host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "I live in Oslo.", "Noted."));
+    const { items } = await preview(host);
+    await host.command(
+      "memory-remember",
+      { text: "Lives in the north.", sources: [items[0].source] },
+      CHAT,
+    );
+    const edited = turn(1, "I live in Rome.", "Noted.", 2);
+    host.turns.set(edited.turn, edited);
+    host.event("history.changed", CHAT, { turn: edited.turn });
+    await host.settled();
+    const context = await preview(host);
+    assert.match(context.text, /Rome/);
+    assert.doesNotMatch(context.text, /Oslo|north/);
+    const { memories } = await host.command("memory-inspect", {}, CHAT);
+    assert.equal(memories[0].status, "stale");
+  });
+
+  it("points at messages that still say what was forgotten", async () => {
+    const host = await start();
+    await bind(host);
+    const reply = "As you said: the cat is called Murka!";
+    await host.endTurn(CHAT, turn(1, "Hello", reply));
+    const { memory } = await host.command(
+      "memory-remember",
+      { text: "The cat is called Murka." },
+      CHAT,
+    );
+    const place = { lineage: CHAT, turn: "turn-1", messageId: "a1" };
+    const { stillSaid } = await host.command("memory-forget", { memory }, CHAT);
+    assert.deepEqual(stillSaid, [place]);
+    await host.command("memory-forget", { messages: stillSaid }, CHAT);
+    assert.doesNotMatch((await preview(host)).text, /Murka/);
+  });
+});
+
+describe("refusals", () => {
+  it("keeps secrets out of memories, names and contexts", async () => {
+    const host = await start();
+    await bind(host);
+    const secret = "password: hunter2-synthetic";
+    const remember = { text: `The router ${secret}` };
+    const refused = await host.request("command.invoke", {
+      command: "memory-remember",
+      args: remember,
+      chat: CHAT,
+    });
+    assert.equal(refused.error.data.code, "secret");
+    assert.doesNotMatch(JSON.stringify(refused), /hunter2/);
+    assert.equal(
+      await host.refusedCommand("companion-create", { name: secret }),
+      "secret",
+    );
+    await host.endTurn(CHAT, turn(1, `Mind the ${secret}`, "I will."));
+    const context = await preview(host);
+    assert.doesNotMatch(JSON.stringify(context), /hunter2/);
+    assert.match(context.text, /I will/);
+    assert.deepEqual(context.withheld, [
+      { lineage: CHAT, turn: "turn-1", messageId: "q1", secret: "password" },
+    ]);
+    assert.doesNotMatch(host.stderr, /hunter2/);
+  });
+
+  it("refuses evidence that was revoked and memories nobody has", async () => {
+    const host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "My cat is called Murka.", "Nice."));
+    const { source } = (await preview(host)).items[0];
+    const messages = [{ lineage: CHAT, turn: "turn-1", messageId: "q1" }];
+    await host.command("memory-forget", { messages }, CHAT);
+    const again = { text: "The cat is called Murka.", sources: [source] };
+    assert.equal(
+      await host.refusedCommand("memory-remember", again, CHAT),
+      "unknown_passage",
+    );
+    for (const [command, args] of [
+      ["memory-forget", { memory: "m0" }],
+      ["memory-correct", { memory: "m0", text: "Anything" }],
+    ]) {
+      assert.equal(
+        await host.refusedCommand(command, args, CHAT),
+        "unknown_memory",
+      );
+    }
+  });
+
+  it("gives no context without the persona and the account", async () => {
+    const host = await start();
+    await bind(host);
+    const refused = (args) =>
+      host.refusedCommand("context-preview", { ...PREVIEW, ...args }, CHAT);
+    assert.equal(
+      await refused({ account: "account-2" }),
+      "disclosure_not_allowed",
+    );
+    assert.equal(await refused({ personas: [] }), "persona_missing");
+    const changed = [{ ...PERSONAS[0], instructions: "You are not Mira." }];
+    assert.equal(await refused({ personas: changed }), "persona_changed");
+    assert.equal(await refused({ contextBytes: 64001 }), "invalid_params");
+    await host.command("account-withdraw", ACCOUNT, CHAT);
+    assert.equal(await refused({}), "disclosure_not_allowed");
+  });
+
+  it("binds a chat to one companion until it is released", async () => {
+    const host = await start();
+    await bind(host);
+    const { companion } = await host.command("companion-create", {
+      name: "Otto",
+    });
+    const bindOtto = ["companion-bind", { companion }, CHAT];
+    assert.equal(await host.refusedCommand(...bindOtto), "chat_taken");
+    await host.command("companion-unbind", { release: "chat" }, CHAT);
+    await host.until(({ method }) => method === "chat.unsubscribe");
+    await host.command(...bindOtto);
+    assert.equal(
+      await host.refusedCommand("memory-inspect", {}, "chat-2"),
+      "companion_required",
+    );
+    assert.equal(
+      await host.refusedCommand("memory-inspect", { companion: "nobody" }),
+      "unknown_companion",
+    );
+  });
+
+  it("refuses what it does not know, by the codes of JSON-RPC", async () => {
+    const host = await start();
+    const { error } = await host.request("migrate", {});
+    assert.equal(error.code, -32601);
+    const wrong = await host.request("command.invoke", {
+      command: "companion-create",
+      args: { name: "Mira", nmae: "Mira" },
+    });
+    assert.equal(wrong.error.code, -32602);
+    assert.equal(wrong.error.data.argument, "nmae");
+    assert.equal(await host.refusedCommand("toString"), "unknown_command");
+    host.process.stdin.write("not json\n[]\n\n");
+    host.write({ jsonrpc: "2.0", method: "$/cancel", params: { id: 1 } });
+    assert.deepEqual(await host.call("ping"), { active: true });
+  });
+});
+
+describe("the host's own protocol", () => {
+  const statuses = (host) =>
+    host.calls
+      .filter(({ method }) => method === "ui.setState")
+      .map(({ params }) => params);
+  const status = (visible, text, tone = "neutral") => ({
+    contribution: "status",
+    chat: CHAT,
+    visible,
+    text,
+    tone,
+  });
+  const count = (host, wanted) =>
+    host.calls.filter(({ method }) => method === wanted).length;
+  const toggle = (host, on, chat = CHAT) =>
+    host.call("command.invoke", { command: "enabled", chat, on });
+
+  it("goes through the supervisor's handshake, a chat and the end", async () => {
+    const host = new TestHost(PLUGIN);
+    hosts.push(host);
+    host.chats.add(CHAT);
+    const hello = {
+      hostApi: "1.0",
+      dataDir,
+      cacheDir: join(TEMPORARY, "cache"),
+      settings: { contextBytes: 64000 },
+    };
+    assert.deepEqual(await host.call("initialize", hello), {
+      id: "companions",
+      version: "0.1.0",
+      hostApi: "^1.0",
+    });
+    assert.deepEqual(await host.call("activate", {}), { active: true });
+    assert.deepEqual(await host.call("ping", {}), { active: true });
+    await bind(host);
+    for (let n = 1; n <= 9; n += 1) {
+      const said = turn(n, `Question ${n} ${"x".repeat(200)}`, "Yes");
+      host.turns.set(said.turn, said);
+      host.event("turn.ended", CHAT, {
+        turn: said.turn,
+        outcome: "completed",
+        replay: false,
+      });
+    }
+    await host.settled();
+    assert.equal(await turnsOf(host), 9);
+    assert.equal((await preview(host)).omitted.exchanges, 0);
+    host.notify("settings.changed", { key: "contextBytes", value: 1000 });
+    assert.ok((await preview(host)).omitted.exchanges > 0);
+    assert.deepEqual(statuses(host), [status(true, "Mira")]);
+
+    assert.equal(await toggle(host, false), null);
+    await host.settled();
+    assert.equal(host.calls.at(-1).method, "chat.unsubscribe");
+    assert.deepEqual(statuses(host).at(-1), status(false, ""));
+    assert.equal(await toggle(host, true), null);
+    await host.settled();
+    assert.deepEqual(statuses(host).at(-1), status(true, "Mira"));
+    assert.equal(count(host, "chat.subscribe"), 2);
+
+    assert.equal(await host.stop(), 0);
+    assert.deepEqual(readdirSync(dataDir).sort(), [
+      "companions.json",
+      "histories",
+    ]);
+    assert.equal(host.stderr, "");
+  });
+
+  it("lets activate name another folder and other settings", async () => {
+    const host = new TestHost(PLUGIN);
+    hosts.push(host);
+    const settings = { contextBytes: 10 };
+    await host.call("initialize", { dataDir: "relative", settings });
+    assert.equal(await host.refusal("activate", {}), "invalid_params");
+    const other = { dataDir, settings: { contextBytes: 2000 } };
+    await host.call("activate", other);
+    assert.deepEqual(readdirSync(dataDir), ["histories"]);
+  });
+
+  it("answers no notice and passes over the kinds it has no use for", async () => {
+    const host = await start();
+    await bind(host);
+    const before = host.calls.length;
+    const at = { turn: "turn-1", message: "m1", segment: 0, replay: false };
+    for (const kind of [
+      "turn.started",
+      "segment.open",
+      "text.delta",
+      "segment.closed",
+      "turn.stopping",
+      "feed.gap",
+      "feed.reset",
+      "no.such.kind",
+      "toString",
+    ]) {
+      host.event(kind, CHAT, at);
+    }
+    host.event("feed.state", CHAT, { turn: null });
+    await host.settled();
+    assert.equal(host.calls.length, before);
+    assert.equal(host.stderr, "");
+    // What does not fit is noted, and the next event is still served.
+    host.event("turn.ended", CHAT);
+    host.notify("chat.event", { chat: CHAT });
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    assert.equal(await turnsOf(host), 1);
+  });
+
+  it("opens the feed of a chat that is switched on, bound or not", async () => {
+    const host = await start();
+    // The supervisor carries out no call before it has its own answer.
+    const { promise, resolve } = Promise.withResolvers();
+    host.gate = promise;
+    assert.equal(await toggle(host, true), null);
+    await host.until(({ method }) => method === "chat.subscribe");
+    host.gate = null;
+    resolve();
+    await toggle(host, true);
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    assert.deepEqual(host.calls, [
+      { method: "chat.subscribe", params: { chat: CHAT } },
+    ]);
+    await bind(host);
+    assert.deepEqual(statuses(host), [status(true, "Mira")]);
+    await host.endTurn(CHAT, turn(2, "Hello again", "Hi"));
+    assert.equal(await turnsOf(host), 1);
+    assert.equal(count(host, "chat.subscribe"), 1);
+  });
+
+  it("stays away from a chat that is switched off", async () => {
+    const host = await start();
+    await bind(host);
+    const { promise, resolve } = Promise.withResolvers();
+    host.gate = promise;
+    host.turns.set("turn-1", turn(1, "Hello", "Hi"));
+    host.event("turn.ended", CHAT, { turn: "turn-1" });
+    await host.until(({ method }) => method === "chat.readTurn");
+    await toggle(host, false);
+    host.gate = null;
+    resolve();
+    host.event("turn.ended", CHAT, { turn: "turn-1" });
+    await host.settled();
+    assert.equal(await turnsOf(host), 0);
+    assert.equal(count(host, "chat.readTurn"), 1);
+    assert.equal(count(host, "chat.subscribe"), 1);
+    assert.equal(count(host, "chat.unsubscribe"), 1);
+    assert.deepEqual(statuses(host).at(-1), status(false, ""));
+  });
+
+  it("ignores the late answer to a feed that was given up", async () => {
+    const host = await start();
+    await bind(host);
+    await toggle(host, false);
+    await host.settled();
+    const shown = statuses(host).length;
+    const { promise, resolve } = Promise.withResolvers();
+    host.gate = promise;
+    await toggle(host, true);
+    await toggle(host, false);
+    host.gate = null;
+    resolve();
+    await host.settled();
+    assert.deepEqual(statuses(host).at(-1), status(false, ""));
+    assert.ok(statuses(host).length <= shown + 2);
+  });
+
+  it("refuses a switch without its chat or its position", async () => {
+    const host = await start();
+    for (const params of [{ on: true }, { chat: CHAT }, { chat: CHAT, on: 1 }])
+      assert.equal(
+        await host.refusal("command.invoke", { command: "enabled", ...params }),
+        "invalid_params",
+      );
+    await host.settled();
+    assert.deepEqual(host.calls, []);
+  });
+});
+
+describe("the life of the process", () => {
+  it("serves nothing before it is active", async () => {
+    const host = new TestHost(PLUGIN);
+    hosts.push(host);
+    assert.equal(
+      await host.refusal("activate", { dataDir }),
+      "not_initialized",
+    );
+    assert.deepEqual(await host.call("initialize"), {
+      id: "companions",
+      version: "0.1.0",
+      hostApi: "^1.0",
+    });
+    assert.deepEqual(await host.call("ping"), { active: false });
+    assert.equal(await host.refusedCommand("companion-list"), "not_active");
+    assert.equal(await host.refusal("activate", {}), "invalid_params");
+    for (const [folder, code] of [
+      ["relative", "invalid_data_dir"],
+      [join(PLUGIN, "data"), "data_dir_in_package"],
+    ]) {
+      assert.equal(await host.refusal("activate", { dataDir: folder }), code);
+    }
+    await host.call("activate", { dataDir });
+    assert.equal(await host.refusal("activate", { dataDir }), "already_active");
+    assert.equal(await host.stop(), 0);
+  });
+
+  it("ends when the host is gone", async () => {
+    const host = await start();
+    host.process.stdin.end();
+    assert.equal((await host.exit)[0], 0);
+  });
+
+  it("uses the settings it is given and refuses others", async () => {
+    const host = await start({ contextBytes: 1000 });
+    await bind(host);
+    for (let n = 1; n <= 9; n += 1) {
+      await host.endTurn(
+        CHAT,
+        turn(n, `Question ${n} ${"x".repeat(200)}`, "Yes"),
+      );
+    }
+    const small = await preview(host);
+    assert.ok(Buffer.byteLength(small.text) <= 1000);
+    assert.ok(small.omitted.exchanges > 0);
+    const change = { key: "contextBytes", value: 64000 };
+    host.notify("settings.changed", change);
+    assert.equal((await preview(host)).omitted.exchanges, 0);
+    for (const bad of [
+      { ...change, value: 10 },
+      { ...change, value: null },
+      { key: "contextBytes" },
+      { key: "contextBites", value: 2000 },
+      { settings: { contextBytes: 2000 } },
+      {},
+    ]) {
+      // The host sends no id with it. With one, the refusal can be read.
+      assert.equal(
+        await host.refusal("settings.changed", bad),
+        "invalid_params",
+      );
+    }
+    assert.equal((await preview(host)).omitted.exchanges, 0);
+  });
+
+  it("drops a turn that was being read when its chat was switched off", async () => {
+    const host = await start();
+    await bind(host);
+    const { promise, resolve } = Promise.withResolvers();
+    host.gate = promise;
+    host.turns.set("turn-1", turn(1, "Hello", "Hi"));
+    host.event("turn.ended", CHAT, { turn: "turn-1" });
+    await host.until(({ method }) => method === "chat.readTurn");
+    host.notify("chat.revoked", { chat: CHAT });
+    await host.call("ping");
+    resolve();
+    host.chats.delete(CHAT);
+    await host.settled();
+    assert.equal(await turnsOf(host), 0);
+    // Switched on again, it goes on with the same companion.
+    host.gate = null;
+    host.chats.add(CHAT);
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    assert.equal(await turnsOf(host), 1);
+  });
+
+  it("opens the feed of its chats again after a restart", async () => {
+    let host = await start();
+    await bind(host);
+    await host.stop();
+    host = await start();
+    host.chats.delete(CHAT);
+    await host.settled();
+    host.chats.add(CHAT);
+    await host.call("ping");
+    await host.until(
+      ({ method, params }) =>
+        method === "ui.setState" && params.text === "Mira",
+    );
+  });
+
+  it("shows in the chat that a turn could not be saved", async () => {
+    const host = await start();
+    await bind(host);
+    host.event("turn.ended", CHAT, { turn: "gone" });
+    const { params } = await host.until(
+      ({ params: { tone } }) => tone === "error",
+    );
+    assert.equal(params.contribution, "status");
+    assert.match(params.text, /not_available/);
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    assert.equal(host.calls.at(-1).params.tone, "neutral");
+  });
+
+  it("keeps nothing of a chat without a companion", async () => {
+    const host = await start();
+    await host.command("companion-create", { name: "Mira" });
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    assert.equal(await turnsOf(host), 0);
+    assert.deepEqual(host.calls, []);
+  });
+
+  it("offers every command in its manifest and no other", () => {
+    const manifest = JSON.parse(readFileSync(join(PLUGIN, "plugin.json")));
+    assert.deepEqual(
+      manifest.contributes.command.map(({ id }) => id),
+      COMMAND_IDS,
+    );
+  });
+});

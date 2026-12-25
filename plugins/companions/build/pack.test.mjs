@@ -1,0 +1,194 @@
+// Builds the package into a temporary folder, checks it, and runs the backend
+// from the unpacked copy, where nothing else of the repository is near.
+//
+// Run: node --test build/pack.test.mjs
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { build, collect, pack, verify } from "./pack.mjs";
+import { TestHost } from "./test-host.mjs";
+import { readZip, writeZip } from "./zip.mjs";
+
+const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
+const TEMPORARY = mkdtempSync(join(tmpdir(), "companions-pack-"));
+after(() => rmSync(TEMPORARY, { recursive: true, force: true }));
+
+const manifest = JSON.parse(readFileSync(join(PLUGIN, "plugin.json"), "utf8"));
+
+describe("the package", () => {
+  it("has the modules, the manifest and their sums, and nothing else", () => {
+    const { path } = pack(TEMPORARY);
+    assert.equal(path, join(TEMPORARY, "companions-0.1.0.flockplugin"));
+    const zip = readFileSync(path);
+    assert.deepEqual(verify(zip), manifest);
+    assert.deepEqual(
+      readZip(zip).map(([name]) => name),
+      [
+        "SHA256SUMS",
+        "backend/commands.mjs",
+        "backend/index.mjs",
+        "backend/store.mjs",
+        "plugin.json",
+        "src/history/companion-history.mjs",
+        "src/identity/identity.mjs",
+        "src/ledger/ledger.mjs",
+        "src/memory/memory-book.mjs",
+        "src/memory/secrets.mjs",
+      ],
+    );
+  });
+
+  it("is the same every time", () => {
+    assert.deepEqual(build(collect()).zip, build(collect()).zip);
+  });
+
+  it("is a zip that another program opens", () => {
+    const { path } = pack(TEMPORARY);
+    const tar = join(process.env.SystemRoot ?? "", "System32", "tar.exe");
+    const program = existsSync(tar) ? tar : "bsdtar";
+    const { status, stdout, error } = spawnSync(program, [
+      "-xOf",
+      path,
+      "plugin.json",
+    ]);
+    assert.ifError(error);
+    assert.equal(status, 0);
+    assert.deepEqual(JSON.parse(stdout), manifest);
+  });
+
+  it("runs alone from the unpacked folder", async () => {
+    const folder = join(TEMPORARY, "unpacked");
+    for (const [name, content] of readZip(build(collect()).zip)) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), content);
+    }
+    const dataDir = join(TEMPORARY, "data");
+    let host = await TestHost.start(folder, dataDir);
+    const { companion } = await host.command("companion-create", {
+      name: "Mira",
+    });
+    await host.command("memory-remember", { companion, text: "Likes tea." });
+    assert.equal(await host.stop(), 0);
+    host = await TestHost.start(folder, dataDir);
+    const { memories } = await host.command("memory-inspect", { companion });
+    assert.equal(memories[0].text, "Likes tea.");
+    assert.equal(await host.stop(), 0);
+    // The host refuses a package folder with a file that the sums do not list.
+    assert.equal(existsSync(join(folder, "data")), false);
+  });
+
+  it("goes to a named folder outside the plugin", () => {
+    assert.throws(() => pack(join(PLUGIN, "out")), /outside the plugin/);
+    const { status, stderr } = spawnSync(process.execPath, [
+      join(PLUGIN, "build", "pack.mjs"),
+    ]);
+    assert.equal(status, 2);
+    assert.match(String(stderr), /Usage/);
+  });
+});
+
+describe("the builder", () => {
+  /** Builds a copy of the plugin with one more file, or a changed one. */
+  function buildWith(name, content) {
+    const copy = mkdtempSync(join(TEMPORARY, "copy-"));
+    for (const { 0: file } of collect()) {
+      cpSync(join(PLUGIN, file), join(copy, file), { recursive: true });
+    }
+    mkdirSync(dirname(join(copy, name)), { recursive: true });
+    writeFileSync(join(copy, name), content);
+    return build(collect(copy));
+  }
+
+  it("leaves out tests and the logs that Git ignores", () => {
+    const { zip } = buildWith("src/ledger/verification.log", "local");
+    buildWith("src/ledger/more.test.mjs", "");
+    assert.deepEqual(zip, build(collect()).zip);
+  });
+
+  it("stops at data, logs and anything else that is no module", () => {
+    for (const name of [
+      "backend/data/companions.json",
+      "backend/data/notes.mjs",
+      "src/histories/one.json",
+      "backend/run.log",
+      "backend/logs/run.mjs",
+      "backend/.env",
+      "src/key.pem",
+      "backend/Store.mjs.bak",
+    ]) {
+      assert.throws(() => buildWith(name, "x"), /does not belong/, name);
+    }
+  });
+
+  it("stops at a private path and at words of another plugin", () => {
+    const home = ["C:", "Users", "somebody", "notes"].join("\\");
+    assert.throws(
+      () => buildWith("backend/more.mjs", `// ${home}`),
+      /private folder/,
+    );
+    for (const word of [
+      "Voice",
+      "useVoice",
+      "speech",
+      "tts-engine",
+      "a voice",
+    ]) {
+      assert.throws(
+        () => buildWith("backend/more.mjs", `// ${word}`),
+        /another plugin/,
+        word,
+      );
+    }
+  });
+
+  it("stops when a module that is imported is not packed", () => {
+    for (const target of ["./gone.mjs", "../../other/src/a.mjs", "left-pad"]) {
+      assert.throws(
+        () => buildWith("backend/more.mjs", `import "${target}";\n`),
+        /not packed/,
+        target,
+      );
+    }
+  });
+});
+
+describe("the check of a finished package", () => {
+  const files = () => readZip(build(collect()).zip);
+
+  it("finds a changed, an added, a missing and a doubled file", () => {
+    const changed = files().map(([name, content]) => [
+      name,
+      name === "backend/store.mjs" ? Buffer.from("// other\n") : content,
+    ]);
+    assert.throws(
+      () => verify(writeZip(changed)),
+      /store\.mjs is not the file/,
+    );
+    const added = [...files(), ["backend/more.mjs", Buffer.from("")]];
+    assert.throws(() => verify(writeZip(added)), /more\.mjs is not the file/);
+    const missing = files().filter(
+      ([name]) => name !== "src/memory/secrets.mjs",
+    );
+    assert.throws(() => verify(writeZip(missing)), /secrets\.mjs/);
+    assert.throws(
+      () => verify(writeZip([...files(), files().at(-1)])),
+      /there twice/,
+    );
+    const noSums = files().filter(([name]) => name !== "SHA256SUMS");
+    assert.throws(() => verify(writeZip(noSums)), /SHA256SUMS is missing/);
+  });
+});
