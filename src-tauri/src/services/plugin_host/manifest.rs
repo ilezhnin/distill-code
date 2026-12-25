@@ -5,6 +5,7 @@
 use semver::{Version, VersionReq};
 use serde::de::{Error, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
@@ -60,6 +61,9 @@ pub struct Manifest {
     /// What the plugin asks for. The operator decides what it gets.
     pub permissions: BTreeSet<Permission>,
     pub contributions: Vec<Contribution>,
+    /// The shape of the plugin's own data. An upgrade to another number has
+    /// to migrate it.
+    pub data_schema: u32,
 }
 
 /// Something the plugin adds to the app.
@@ -69,6 +73,10 @@ pub struct Contribution {
     pub id: String,
     /// `false` for an optional one of a type this app does not have.
     pub available: bool,
+    /// The descriptor as the package wrote it, a JSON object with `id` and
+    /// `optional` among its members. The app reads what belongs to the type
+    /// from here: label, description, icon, roles, the settings schema.
+    pub descriptor: Value,
 }
 
 /// The program that runs the plugin.
@@ -115,7 +123,7 @@ struct Body {
     #[serde(default, deserialize_with = "by_type")]
     contributes: ByType,
     #[serde(rename = "dataSchema")]
-    _data_schema: u32,
+    data_schema: u32,
     #[serde(default, rename = "obligationKinds")]
     _obligation_kinds: Vec<String>,
     #[serde(default, rename = "activation")]
@@ -128,14 +136,55 @@ struct Body {
     _migrate_timeout_sec: Option<u32>,
 }
 
-type ByType = Vec<(String, Vec<Object<Descriptor>>)>;
+type ByType = Vec<(String, Vec<Descriptor>)>;
 
-/// The members every contribution has. The rest belongs to its type.
-#[derive(Deserialize)]
+/// One contribution as it was written, and the members every one has read
+/// out of it. The rest belongs to its type.
 struct Descriptor {
     id: String,
-    #[serde(default)]
     optional: bool,
+    written: Value,
+}
+
+impl<'de> Deserialize<'de> for Descriptor {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Common {
+            id: String,
+            #[serde(default)]
+            optional: bool,
+        }
+
+        /// An object and nothing else. A member named twice is refused: a
+        /// map would keep the second without a word.
+        struct Members;
+        impl<'de> Visitor<'de> for Members {
+            type Value = Map<String, Value>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut members = Map::new();
+                while let Some((name, value)) = map.next_entry::<String, Value>()? {
+                    if members.contains_key(&name) {
+                        return Err(A::Error::custom(format!("duplicate member {name:?}")));
+                    }
+                    members.insert(name, value);
+                }
+                Ok(members)
+            }
+        }
+
+        let written = Value::Object(deserializer.deserialize_map(Members)?);
+        let Common { id, optional } = Common::deserialize(&written).map_err(D::Error::custom)?;
+        Ok(Self {
+            id,
+            optional,
+            written,
+        })
+    }
 }
 
 /// Reads `contributes`: lists of descriptors by type. A map type would let a
@@ -248,7 +297,12 @@ impl Manifest {
         let mut contributions: Vec<Contribution> = Vec::new();
         for (kind, descriptors) in body.contributes {
             let available = host.contributions.contains(&kind.as_str());
-            for Object(Descriptor { id, optional }) in descriptors {
+            for Descriptor {
+                id,
+                optional,
+                written,
+            } in descriptors
+            {
                 if !is_slug(&id) {
                     return Err(Invalid(format!("{id:?} cannot be a contribution id")));
                 }
@@ -264,6 +318,7 @@ impl Manifest {
                     kind: kind.clone(),
                     id,
                     available,
+                    descriptor: written,
                 });
             }
         }
@@ -275,6 +330,7 @@ impl Manifest {
             backend,
             permissions,
             contributions,
+            data_schema: body.data_schema,
         })
     }
 }
@@ -323,7 +379,7 @@ impl Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::json;
 
     const APP: Version = Version::new(1, 4, 0);
     const HOST: Host<'static> = Host {
@@ -344,8 +400,18 @@ mod tests {
             "backend": { "kind": "exe", "entry": "backend/echo.exe" },
             "permissions": ["ui", "chat.events:text"],
             "contributes": {
-                "settings.page": [{ "id": "main", "fields": [] }],
-                "composer.action": [{ "id": "toggle", "optional": true, "icon": "waves" }],
+                "settings.page": [{
+                    "id": "main",
+                    "label": "Echo",
+                    "description": "Says it again",
+                    "fields": [{ "key": "volume", "type": "number", "default": 0.5 }],
+                }],
+                "composer.action": [{
+                    "id": "toggle",
+                    "optional": true,
+                    "icon": "waves",
+                    "roles": ["writer"],
+                }],
             },
             "activation": ["chat.enabled"],
             "locales": ["en"],
@@ -394,6 +460,50 @@ mod tests {
                 ("composer.action", "toggle", true),
                 ("settings.page", "main", true)
             ])
+        );
+    }
+
+    #[test]
+    fn a_contribution_keeps_its_descriptor_as_it_was_written() {
+        let written = echo();
+        let manifest = read(&written).unwrap();
+        for entry in &manifest.contributions {
+            let descriptors = written["contributes"][&entry.kind].as_array().unwrap();
+            let descriptor = descriptors
+                .iter()
+                .find(|descriptor| descriptor["id"] == entry.id.as_str())
+                .unwrap();
+            assert_eq!(&entry.descriptor, descriptor);
+        }
+        let of = |id: &str| {
+            let entry = manifest.contributions.iter().find(|entry| entry.id == id);
+            &entry.unwrap().descriptor
+        };
+        let page = of("main");
+        assert_eq!(page["label"], "Echo");
+        assert_eq!(page["fields"][0]["default"], 0.5);
+        let action = of("toggle");
+        assert_eq!(action["optional"], true);
+        assert_eq!(action["roles"], json!(["writer"]));
+
+        // One of a type this app does not have keeps its own as well.
+        let manifest = read(&with(
+            "contributes",
+            json!({ "side.panel": [{ "id": "panel", "optional": true, "label": "Side" }] }),
+        ))
+        .unwrap();
+        assert_eq!(manifest.contributions[0].descriptor["label"], "Side");
+
+        // A member written twice has no one value to keep.
+        let twice =
+            written
+                .to_string()
+                .replacen(r#""icon":"waves""#, r#""icon":"waves","icon":"moon""#, 1);
+        assert_ne!(twice, written.to_string());
+        let error = Manifest::read(twice.as_bytes(), None, HOST).unwrap_err();
+        assert!(
+            matches!(&error, ManifestError::Invalid(text) if text.contains("icon")),
+            "{error:?}"
         );
     }
 

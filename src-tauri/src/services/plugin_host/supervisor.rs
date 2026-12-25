@@ -1,0 +1,917 @@
+//! Runs one backend process: starts it in a job it cannot leave, with a short
+//! environment of its own, joins its stdio to a [`Broker`], takes it through
+//! `initialize` and `activate`, and ends it.
+//!
+//! Rights end before the process does: stopping retires the epoch first, so
+//! nothing the old process still sends takes effect while it is told to
+//! `deactivate`, given time to close, and then ended with everything it
+//! started. What a backend prints never reaches an error or a log from here.
+
+use serde_json::{json, Map, Value};
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::Path;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+use super::broker::{Broker, Event, MAX_LINE_BYTES};
+use super::manifest::{Backend, BackendKind};
+use super::permissions::Authority;
+use super::types::{ApiVersion, Refusal};
+use crate::services::process::{apply_no_window_async, StrictJob};
+
+/// How long the backend may take to accept one line. One that stopped reading
+/// its stdin is ended instead of holding the host.
+const WRITE_LIMIT: Duration = Duration::from_secs(10);
+const READ_CHUNK_BYTES: usize = 16 * 1024;
+
+/// The variables a backend gets, when this process has them. Everything else
+/// is left out: the app's sign-ins, provider keys, `FLOCK_*` and `DISTILL_*`
+/// variables and session tokens among it. This keeps secrets from being
+/// handed over by accident. It is not a boundary: the process runs as the
+/// user and can read the user's files.
+const ENVIRONMENT: [&str; 21] = [
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "CommonProgramFiles",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+    "USERNAME",
+    "COMPUTERNAME",
+];
+
+/// The environment of a backend, picked from `inherited`. `PATH` is not
+/// inherited: it names the Windows folders only.
+pub fn environment(
+    inherited: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let mut environment: Vec<(OsString, OsString)> = inherited
+        .into_iter()
+        .filter(|(name, _)| {
+            name.to_str().is_some_and(|name| {
+                ENVIRONMENT
+                    .iter()
+                    .any(|allowed| allowed.eq_ignore_ascii_case(name))
+            })
+        })
+        .collect();
+    let root = environment
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("SystemRoot"))
+        .map(|(_, root)| root.clone());
+    if let Some(root) = root {
+        let mut path = Path::new(&root).join("System32").into_os_string();
+        path.push(";");
+        path.push(&root);
+        environment.push(("PATH".into(), path));
+    }
+    environment
+}
+
+/// What to start and how.
+pub struct Launch<'a> {
+    pub backend: &'a Backend,
+    /// The verified package folder. The backend starts in it.
+    pub package: &'a Path,
+    /// The plugin's current data generation, which `initialize` names.
+    pub data: &'a Path,
+    /// A folder for what the plugin can make again. `initialize` names it
+    /// as `cacheDir` when there is one.
+    pub cache: Option<&'a Path>,
+    /// The plugin's settings at the start, which `initialize` hands over as
+    /// `settings` when there are any to hand over.
+    pub settings: Option<&'a Map<String, Value>>,
+    /// The managed Node that runs a `node` backend.
+    pub node: Option<&'a Path>,
+    pub api: ApiVersion,
+    /// The methods this host can carry out.
+    pub ready: &'static [&'static str],
+    /// The time limit of each of `initialize` and `activate`.
+    pub step: Duration,
+}
+
+/// Why a backend did not start, or a call to it did not end well. It names
+/// the step and never repeats what the backend sent.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The process could not be started.
+    Spawn(String),
+    /// It could not be put in its job, and was ended.
+    Job(String),
+    Refused(Refusal),
+    /// No answer to this method within its time limit.
+    Timeout(&'static str),
+    /// The backend answered this method with an error.
+    Plugin(&'static str),
+    /// The process is gone, or closed its side of the pipe.
+    Exited,
+    /// It sent a line over the limit or stopped reading, and was ended.
+    Broken,
+    /// The host's own line is over the limit. Nothing was sent.
+    TooLong,
+}
+
+/// A backend process that was started.
+pub struct Running {
+    child: Child,
+    job: StrictJob,
+    stdin: Option<ChildStdin>,
+    stdout: ChildStdout,
+    broker: Broker,
+    buffer: Vec<u8>,
+    /// What the backend sent while the host waited for something else.
+    events: VecDeque<Event>,
+}
+
+/// How a backend ended.
+#[derive(Debug)]
+pub struct Stopped {
+    /// It answered `deactivate` and left by itself in time.
+    pub clean: bool,
+    /// The calls it never answered, and what to tell whoever made them.
+    pub unanswered: Vec<(u64, Refusal)>,
+}
+
+impl Running {
+    /// Starts the backend and takes it through `initialize` and `activate`.
+    /// It is served only after both. A start that fails leaves no process.
+    pub async fn start(launch: &Launch<'_>, authority: &mut Authority) -> Result<Self, Failure> {
+        let entry = launch
+            .backend
+            .locate(launch.package)
+            .map_err(Failure::Spawn)?;
+        let mut command = match launch.backend.kind {
+            BackendKind::Exe => Command::new(&entry),
+            BackendKind::Node => {
+                let node = launch.node.ok_or_else(|| {
+                    Failure::Spawn("No managed Node is installed to run this backend".into())
+                })?;
+                let mut command = Command::new(node);
+                command.arg(&entry);
+                command
+            }
+        };
+        command
+            .current_dir(launch.package)
+            .env_clear()
+            .envs(environment(std::env::vars_os()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            // Not a protocol stream, and never read into a log.
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        apply_no_window_async(&mut command);
+        let mut child = command
+            .spawn()
+            .map_err(|error| Failure::Spawn(error.to_string()))?;
+        let job =
+            StrictJob::contain(&mut child).map_err(|error| Failure::Job(error.to_string()))?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            job.kill();
+            return Err(Failure::Spawn("The backend has no stdio".into()));
+        };
+        let mut running = Self {
+            child,
+            job,
+            stdin: Some(stdin),
+            stdout,
+            broker: Broker::new(authority.attach(), launch.ready),
+            buffer: vec![0; READ_CHUNK_BYTES],
+            events: VecDeque::new(),
+        };
+        if let Err(failure) = running.handshake(launch, authority).await {
+            running.crashed(authority).await;
+            return Err(failure);
+        }
+        Ok(running)
+    }
+
+    async fn handshake(
+        &mut self,
+        launch: &Launch<'_>,
+        authority: &mut Authority,
+    ) -> Result<(), Failure> {
+        let hello = json!({
+            "hostApi": launch.api.to_string(),
+            "dataDir": launch.data.to_string_lossy(),
+        });
+        let Value::Object(mut hello) = hello else {
+            unreachable!("an object literal")
+        };
+        if let Some(cache) = launch.cache {
+            hello.insert("cacheDir".into(), cache.to_string_lossy().into());
+        }
+        if let Some(settings) = launch.settings {
+            hello.insert("settings".into(), Value::Object(settings.clone()));
+        }
+        self.request(authority, "initialize", hello, launch.step)
+            .await?;
+        self.request(authority, "activate", Map::new(), launch.step)
+            .await?;
+        authority
+            .serve(self.broker.pipe())
+            .map_err(Failure::Refused)
+    }
+
+    /// Writes one line to the backend. A line over the limit is not sent. A
+    /// backend that does not take it in time is ended.
+    pub async fn send(&mut self, line: String) -> Result<(), Failure> {
+        if line.len() > MAX_LINE_BYTES || line.contains('\n') {
+            return Err(Failure::TooLong);
+        }
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Err(Failure::Exited);
+        };
+        let written = tokio::time::timeout(WRITE_LIMIT, async {
+            stdin.write_all(line.as_bytes()).await?;
+            stdin.write_all(b"\n").await?;
+            stdin.flush().await
+        })
+        .await;
+        match written {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(Failure::Exited),
+            Err(_) => {
+                self.job.kill();
+                Err(Failure::Broken)
+            }
+        }
+    }
+
+    /// Reads once, until `deadline` at the latest, and turns what came into
+    /// events. A refusal is answered here. `None` when nothing came in time.
+    async fn read(
+        &mut self,
+        authority: &Authority,
+        deadline: tokio::time::Instant,
+    ) -> Result<Option<Vec<Event>>, Failure> {
+        let read = tokio::time::timeout_at(deadline, self.stdout.read(&mut self.buffer)).await;
+        let length = match read {
+            Err(_) => return Ok(None),
+            Ok(Err(_)) | Ok(Ok(0)) => return Err(Failure::Exited),
+            Ok(Ok(length)) => length,
+        };
+        let mut events = Vec::new();
+        for event in self.broker.receive(&self.buffer[..length], authority) {
+            match event {
+                Event::Refused { reply, .. } => {
+                    if let Some(reply) = reply {
+                        self.send(reply).await?;
+                    }
+                }
+                Event::Broken => {
+                    self.job.kill();
+                    return Err(Failure::Broken);
+                }
+                other => events.push(other),
+            }
+        }
+        Ok(Some(events))
+    }
+
+    /// Calls the backend and waits for its answer, `limit` at the longest.
+    /// A call that runs out of time is withdrawn. What else the backend sends
+    /// meanwhile is kept for [`Running::events`].
+    pub async fn request(
+        &mut self,
+        authority: &Authority,
+        method: &'static str,
+        params: Map<String, Value>,
+        limit: Duration,
+    ) -> Result<Value, Failure> {
+        let (call, line) = self
+            .broker
+            .call(method, params, authority)
+            .map_err(Failure::Refused)?;
+        self.send(line).await?;
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            let Some(events) = self.read(authority, deadline).await? else {
+                if let Some(line) = self.broker.cancel(call) {
+                    self.send(line).await?;
+                }
+                return Err(Failure::Timeout(method));
+            };
+            let mut answered = None;
+            for event in events {
+                match event {
+                    Event::Answer(answer) if answer.call() == call => {
+                        answered = Some(answer.apply(authority, |result| result));
+                    }
+                    other => self.events.push_back(other),
+                }
+            }
+            match answered {
+                None => {}
+                Some(Err(refusal)) => return Err(Failure::Refused(refusal)),
+                Some(Ok(Ok(result))) => return Ok(result),
+                Some(Ok(Err(_))) => return Err(Failure::Plugin(method)),
+            }
+        }
+    }
+
+    /// Asks the backend whether it still answers.
+    pub async fn ping(&mut self, authority: &Authority, limit: Duration) -> Result<(), Failure> {
+        self.request(authority, "ping", Map::new(), limit)
+            .await
+            .map(|_| ())
+    }
+
+    /// What the backend sent: its calls, its withdrawals and answers nobody
+    /// waited for here. Waits up to `wait` when nothing is at hand. The owner
+    /// carries a call out and writes the line of [`Broker::finish`] with
+    /// [`Running::send`]. `Failure::Exited` says the process is gone.
+    pub async fn events(
+        &mut self,
+        authority: &Authority,
+        wait: Duration,
+    ) -> Result<Vec<Event>, Failure> {
+        if self.events.is_empty() {
+            let deadline = tokio::time::Instant::now() + wait;
+            if let Some(events) = self.read(authority, deadline).await? {
+                self.events.extend(events);
+            }
+        }
+        Ok(self.events.drain(..).collect())
+    }
+
+    pub fn broker(&mut self) -> &mut Broker {
+        &mut self.broker
+    }
+
+    /// Switches the backend off: its rights end at once, it is told to
+    /// `deactivate` and gets `grace` to answer and as long again to leave.
+    /// Then every process it started is ended, whatever it answered.
+    pub async fn stop(mut self, authority: &mut Authority, grace: Duration) -> Stopped {
+        authority.retire();
+        let answered = self
+            .request(authority, "deactivate", Map::new(), grace)
+            .await
+            .is_ok();
+        // Its stdin closes, which a backend that reads to the end also takes
+        // as the order to leave.
+        self.stdin = None;
+        let left = answered
+            && tokio::time::timeout(grace, self.child.wait())
+                .await
+                .is_ok_and(|waited| waited.is_ok());
+        Stopped {
+            clean: left,
+            unanswered: self.end().await,
+        }
+    }
+
+    /// Clears away a backend that is gone or cannot be used: its rights end,
+    /// whatever is left of its process tree is ended, and the calls it never
+    /// answered are returned.
+    pub async fn crashed(self, authority: &mut Authority) -> Vec<(u64, Refusal)> {
+        authority.retire();
+        self.end().await
+    }
+
+    async fn end(mut self) -> Vec<(u64, Refusal)> {
+        self.stdin = None;
+        self.job.kill();
+        let _ = self.child.wait().await;
+        self.broker.close()
+    }
+
+    /// How many processes of the backend's job still run.
+    #[cfg(all(test, windows))]
+    fn processes(&self) -> u32 {
+        self.job.active_processes().unwrap()
+    }
+}
+
+/// When a backend that crashed may be started again. Each crash in a row
+/// doubles the wait, and after [`Backoff::MAX_CRASHES`] of them it stays
+/// stopped until the operator switches it on again. A run that lasted
+/// [`Backoff::STABLE`] counts as healthy and starts the count anew.
+#[derive(Debug, Default)]
+pub struct Backoff {
+    crashes: u32,
+    started: Option<Instant>,
+}
+
+impl Backoff {
+    pub const MAX_CRASHES: u32 = 5;
+    pub const STABLE: Duration = Duration::from_secs(300);
+    const FIRST_WAIT: Duration = Duration::from_secs(1);
+    const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+    pub fn started(&mut self, now: Instant) {
+        self.started = Some(now);
+    }
+
+    /// The backend crashed at `now`: how long to wait before the next start,
+    /// or `None` when it has crashed too often to be started again.
+    pub fn crashed(&mut self, now: Instant) -> Option<Duration> {
+        let stable = self
+            .started
+            .take()
+            .is_some_and(|started| now.duration_since(started) >= Self::STABLE);
+        self.crashes = if stable { 1 } else { self.crashes + 1 };
+        if self.crashes > Self::MAX_CRASHES {
+            return None;
+        }
+        let wait = Self::FIRST_WAIT * 2_u32.pow(self.crashes - 1);
+        Some(wait.min(Self::LONGEST_WAIT))
+    }
+
+    /// The operator switched the plugin on again.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backend_gets_a_short_environment_without_the_apps_secrets() {
+        let inherited = [
+            ("SystemRoot", "C:\\Windows"),
+            ("systemdrive", "C:"),
+            ("TEMP", "C:\\Temp"),
+            ("Path", "C:\\flock\\bin;C:\\tools"),
+            ("FLOCK_SESSION_TOKEN", "secret"),
+            ("FLOCK_ROOT", "C:\\Users\\someone\\.flock"),
+            ("DISTILL_ROOT", "C:\\Users\\someone\\.distill"),
+            ("ANTHROPIC_API_KEY", "secret"),
+            ("OPENAI_API_KEY", "secret"),
+            ("GITHUB_TOKEN", "secret"),
+            ("NODE_OPTIONS", "--require evil.js"),
+        ]
+        .map(|(name, value)| (OsString::from(name), OsString::from(value)));
+        let passed: Vec<(String, String)> = environment(inherited)
+            .into_iter()
+            .map(|(name, value)| (name.into_string().unwrap(), value.into_string().unwrap()))
+            .collect();
+        let expected = [
+            ("SystemRoot", "C:\\Windows"),
+            ("systemdrive", "C:"),
+            ("TEMP", "C:\\Temp"),
+            ("PATH", "C:\\Windows\\System32;C:\\Windows"),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()));
+        assert_eq!(passed, expected);
+    }
+
+    #[test]
+    fn each_crash_in_a_row_waits_longer_until_the_backend_stays_stopped() {
+        let start = Instant::now();
+        let mut backoff = Backoff::default();
+        let mut waits = Vec::new();
+        for _ in 0..=Backoff::MAX_CRASHES {
+            backoff.started(start);
+            waits.push(backoff.crashed(start + Duration::from_secs(1)));
+        }
+        let seconds = |seconds| Some(Duration::from_secs(seconds));
+        assert_eq!(
+            waits,
+            [
+                seconds(1),
+                seconds(2),
+                seconds(4),
+                seconds(8),
+                seconds(16),
+                None
+            ]
+        );
+        // The operator switches it on again, and a long run forgives.
+        backoff.reset();
+        backoff.started(start);
+        assert_eq!(backoff.crashed(start), seconds(1));
+        backoff.started(start);
+        assert_eq!(backoff.crashed(start), seconds(2));
+        backoff.started(start);
+        assert_eq!(backoff.crashed(start + Backoff::STABLE), seconds(1));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod process_tests {
+    use super::super::manifest::{Host, Manifest};
+    use super::super::types::Permission;
+    use super::*;
+    use crate::services::process::{process_is_alive, ProcessId};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+
+    const READY: &[&str] = &[
+        "initialize",
+        "activate",
+        "ping",
+        "deactivate",
+        "command.invoke",
+        "ui.setState",
+    ];
+    const STEP: Duration = Duration::from_secs(20);
+
+    /// Answers the lifecycle calls and does what `command.invoke` names.
+    const ECHO: &str = r#"
+const { spawn } = require('child_process');
+const lines = require('readline').createInterface({ input: process.stdin });
+const send = (message, then) => process.stdout.write(JSON.stringify(message) + '\n', then);
+const answer = (id, result, then) => send({ jsonrpc: '2.0', id, result }, then);
+let hello = null;
+lines.on('line', (line) => {
+  const message = JSON.parse(line);
+  if (!message.method) return;
+  if (message.method === 'initialize' && FLAGS.includes('--mute')) return;
+  if (message.method === 'initialize') hello = message.params;
+  if (message.method === 'deactivate') {
+    if (FLAGS.includes('--stay')) return;
+    return answer(message.id, null, () => process.exit(0));
+  }
+  if (message.method !== 'command.invoke') return answer(message.id, { method: message.method });
+  switch (message.params.command) {
+    case 'env':
+      return answer(message.id, { names: Object.keys(process.env), cwd: process.cwd() });
+    case 'hello':
+      return answer(message.id, hello);
+    case 'crash':
+      return process.exit(3);
+    case 'spawn': {
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      return answer(message.id, { pid: child.pid });
+    }
+    case 'call':
+      send({ jsonrpc: '2.0', id: 'a', method: 'ui.setState', params: { on: true } });
+      send({ jsonrpc: '2.0', id: 'b', method: 'chat.send', params: { chat: 'c1' } });
+      return answer(message.id, null);
+    case 'flood':
+      return process.stdout.write('x'.repeat(300 * 1024) + '\n');
+    default:
+      return answer(message.id, null);
+  }
+});
+"#;
+
+    fn node() -> PathBuf {
+        let path = std::env::var_os("PATH").expect("PATH");
+        std::env::split_paths(&path)
+            .map(|folder| folder.join("node.exe"))
+            .find(|node| node.is_file())
+            .expect("node.exe on PATH runs the test backends")
+    }
+
+    struct Plugin {
+        folder: tempfile::TempDir,
+        manifest: Manifest,
+        authority: Authority,
+        node: PathBuf,
+    }
+
+    /// An unpacked package whose backend is the echo script with `flag` set.
+    fn plugin(flag: &str) -> Plugin {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder.path().join("package/backend")).unwrap();
+        std::fs::create_dir_all(folder.path().join("data")).unwrap();
+        // The flag is written into the script, because the host passes a
+        // backend no arguments.
+        let script = format!("const FLAGS = ['{flag}'];\n{ECHO}");
+        std::fs::write(folder.path().join("package/backend/main.js"), script).unwrap();
+        let manifest = json!({
+            "id": "echo",
+            "version": "1.0.0",
+            "hostApi": "^1.0",
+            "minApp": "1.0.0",
+            "dataSchema": 1,
+            "backend": { "kind": "node", "entry": "backend/main.js" },
+            "permissions": ["ui"],
+        });
+        let host = Host {
+            app: &semver::Version::new(1, 0, 0),
+            api: &[ApiVersion(1, 0)],
+            contributions: &[],
+        };
+        let manifest = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
+        let authority = Authority::new(&manifest, &BTreeSet::from([Permission::Ui]));
+        Plugin {
+            folder,
+            manifest,
+            authority,
+            node: node(),
+        }
+    }
+
+    async fn start(plugin: &mut Plugin, step: Duration) -> Result<Running, Failure> {
+        let package = plugin.folder.path().join("package");
+        let data = plugin.folder.path().join("data");
+        let launch = Launch {
+            backend: &plugin.manifest.backend,
+            package: &package,
+            data: &data,
+            cache: None,
+            settings: None,
+            node: Some(&plugin.node),
+            api: plugin.manifest.api,
+            ready: READY,
+            step,
+        };
+        Running::start(&launch, &mut plugin.authority).await
+    }
+
+    async fn invoke(
+        running: &mut Running,
+        authority: &Authority,
+        command: &str,
+    ) -> Result<Value, Failure> {
+        let params = json!({ "command": command }).as_object().unwrap().clone();
+        running
+            .request(authority, "command.invoke", params, STEP)
+            .await
+    }
+
+    async fn gone(pid: ProcessId) -> bool {
+        for _ in 0..100 {
+            if !process_is_alive(pid) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn a_backend_starts_is_served_and_stops_cleanly() {
+        let mut plugin = plugin("");
+        let mut running = start(&mut plugin, STEP).await.unwrap();
+        running.ping(&plugin.authority, STEP).await.unwrap();
+
+        // Its own short environment, in its own package folder.
+        let seen = invoke(&mut running, &plugin.authority, "env")
+            .await
+            .unwrap();
+        let names: Vec<&str> = seen["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        assert!(!names.is_empty());
+        for name in names {
+            let allowed = ENVIRONMENT
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(name));
+            assert!(
+                allowed || name.eq_ignore_ascii_case("PATH"),
+                "{name} was passed"
+            );
+        }
+        let cwd = std::fs::canonicalize(seen["cwd"].as_str().unwrap()).unwrap();
+        let package = std::fs::canonicalize(plugin.folder.path().join("package")).unwrap();
+        assert_eq!(cwd, package);
+
+        // `initialize` named the data folder and the API, and nothing that
+        // was not given to the start.
+        let hello = invoke(&mut running, &plugin.authority, "hello")
+            .await
+            .unwrap();
+        let data = plugin.folder.path().join("data");
+        assert_eq!(
+            hello,
+            json!({ "hostApi": "1.0", "dataDir": data.to_string_lossy() })
+        );
+
+        // What it calls goes through the broker: one call is admitted, the
+        // other is refused, and the refusal is written back here.
+        invoke(&mut running, &plugin.authority, "call")
+            .await
+            .unwrap();
+        let mut calls = Vec::new();
+        for _ in 0..20 {
+            let events = running
+                .events(&plugin.authority, Duration::from_millis(250))
+                .await
+                .unwrap();
+            calls.extend(events.into_iter().filter_map(|event| match event {
+                Event::Call(call) => Some(call),
+                _ => None,
+            }));
+            if !calls.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(calls.len(), 1);
+        let call = calls.remove(0);
+        assert_eq!(call.method(), "ui.setState");
+        let reply = running
+            .broker()
+            .finish(call, &plugin.authority, |_| Ok(json!(null)))
+            .unwrap();
+        running.send(reply).await.unwrap();
+        assert_eq!(
+            running.send("x".repeat(MAX_LINE_BYTES + 1)).await,
+            Err(Failure::TooLong)
+        );
+        running.ping(&plugin.authority, STEP).await.unwrap();
+
+        let stopped = running.stop(&mut plugin.authority, STEP).await;
+        assert!(
+            stopped.clean && stopped.unanswered.is_empty(),
+            "{stopped:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn initialize_hands_over_the_cache_folder_and_the_settings() {
+        let mut plugin = plugin("");
+        let package = plugin.folder.path().join("package");
+        let data = plugin.folder.path().join("data");
+        let cache = plugin.folder.path().join("cache");
+        let settings = json!({ "voice": "aria", "speed": 1.25, "muted": false });
+        let launch = Launch {
+            backend: &plugin.manifest.backend,
+            package: &package,
+            data: &data,
+            cache: Some(&cache),
+            settings: settings.as_object(),
+            node: Some(&plugin.node),
+            api: plugin.manifest.api,
+            ready: READY,
+            step: STEP,
+        };
+        let mut running = Running::start(&launch, &mut plugin.authority)
+            .await
+            .unwrap();
+        let hello = invoke(&mut running, &plugin.authority, "hello")
+            .await
+            .unwrap();
+        assert_eq!(
+            hello,
+            json!({
+                "hostApi": "1.0",
+                "dataDir": data.to_string_lossy(),
+                "cacheDir": cache.to_string_lossy(),
+                "settings": settings,
+            })
+        );
+        assert!(running.stop(&mut plugin.authority, STEP).await.clean);
+    }
+
+    #[tokio::test]
+    async fn a_backend_that_does_not_start_leaves_no_process_and_no_rights() {
+        let mut plugin = plugin("--mute");
+        let failed = start(&mut plugin, Duration::from_millis(500)).await;
+        assert_eq!(failed.err(), Some(Failure::Timeout("initialize")));
+        // Nothing is served, and the next start is a new process.
+        let params = Map::new();
+        let pipe = plugin.authority.attach();
+        let refused = plugin.authority.admit(
+            &pipe,
+            super::super::permissions::Direction::ToHost,
+            "ui.setState",
+            &params,
+        );
+        assert_eq!(refused.unwrap_err(), Refusal::NotServing);
+
+        // No Node to run it with, and no entry file: said, not worked around.
+        let mut plugin = self::plugin("");
+        let package = plugin.folder.path().join("package");
+        let launch = Launch {
+            backend: &plugin.manifest.backend,
+            package: &package,
+            data: &package,
+            cache: None,
+            settings: None,
+            node: None,
+            api: plugin.manifest.api,
+            ready: READY,
+            step: STEP,
+        };
+        let failed = Running::start(&launch, &mut plugin.authority).await;
+        assert!(matches!(failed.err(), Some(Failure::Spawn(_))));
+        std::fs::remove_file(package.join("backend/main.js")).unwrap();
+        let failed = start(&mut plugin, STEP).await;
+        assert!(matches!(failed.err(), Some(Failure::Spawn(_))));
+    }
+
+    #[tokio::test]
+    async fn a_crash_ends_the_open_calls_and_the_rights() {
+        let mut plugin = plugin("");
+        let mut running = start(&mut plugin, STEP).await.unwrap();
+        let crashed = invoke(&mut running, &plugin.authority, "crash").await;
+        assert_eq!(crashed, Err(Failure::Exited));
+        let unanswered = running.crashed(&mut plugin.authority).await;
+        assert!(
+            matches!(&unanswered[..], [(_, Refusal::PluginUnavailable)]),
+            "{unanswered:?}"
+        );
+
+        // A line over the limit ends the backend as well.
+        let mut running = start(&mut plugin, STEP).await.unwrap();
+        let flooded = invoke(&mut running, &plugin.authority, "flood").await;
+        assert_eq!(flooded, Err(Failure::Broken));
+        running.crashed(&mut plugin.authority).await;
+
+        // After a crash the plugin starts again as a new process.
+        let mut running = start(&mut plugin, STEP).await.unwrap();
+        running.ping(&plugin.authority, STEP).await.unwrap();
+        assert!(running.stop(&mut plugin.authority, STEP).await.clean);
+    }
+
+    #[tokio::test]
+    async fn stopping_ends_everything_the_backend_started() {
+        // One that leaves when told, and one that ignores the order.
+        for (flag, clean) in [("", true), ("--stay", false)] {
+            let mut plugin = plugin(flag);
+            let mut running = start(&mut plugin, STEP).await.unwrap();
+            let spawned = invoke(&mut running, &plugin.authority, "spawn")
+                .await
+                .unwrap();
+            let grandchild = spawned["pid"].as_u64().unwrap() as ProcessId;
+            assert!(process_is_alive(grandchild));
+            assert!(running.processes() >= 2, "the grandchild left the job");
+
+            let stopped = running
+                .stop(&mut plugin.authority, Duration::from_millis(1500))
+                .await;
+            assert_eq!(stopped.clean, clean, "{flag}");
+            assert!(
+                gone(grandchild).await,
+                "the grandchild outlived the backend"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_strict_job_holds_a_detached_grandchild_until_it_is_dropped() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = folder.path().join("echo.js");
+        let source = r#"
+const { spawn } = require('child_process');
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+  detached: true,
+  stdio: 'ignore',
+});
+child.unref();
+process.stdout.write(child.pid + '\n');
+process.stdin.on('data', (data) => process.stdout.write(data));
+"#;
+        std::fs::write(&script, source).unwrap();
+        let mut command = Command::new(node());
+        command
+            .arg(&script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true);
+        apply_no_window_async(&mut command);
+        let mut child = command.spawn().unwrap();
+        let job = StrictJob::contain(&mut child).unwrap();
+
+        let mut stdout = tokio::io::BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut stdout, &mut line)
+            .await
+            .unwrap();
+        let grandchild: ProcessId = line.trim().parse().unwrap();
+        // It echoes, so it runs; and both processes are in the job.
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(b"echo\n").await.unwrap();
+        line.clear();
+        tokio::io::AsyncBufReadExt::read_line(&mut stdout, &mut line)
+            .await
+            .unwrap();
+        assert_eq!(line, "echo\n");
+        assert!(process_is_alive(grandchild));
+        assert!(job.active_processes().unwrap() >= 2);
+
+        // Closing the only handle is what a dying supervisor does.
+        let pid = child.id().unwrap();
+        drop(job);
+        assert!(gone(grandchild).await, "the grandchild outlived its job");
+        assert!(gone(pid).await, "the child outlived its job");
+
+        // A process that is already gone cannot be contained, and that is an
+        // error instead of a child running loose.
+        let mut ended = Command::new(node());
+        ended.arg("-e").arg("").kill_on_drop(true);
+        apply_no_window_async(&mut ended);
+        let mut ended = ended.spawn().unwrap();
+        ended.wait().await.unwrap();
+        assert!(StrictJob::contain(&mut ended).is_err());
+    }
+}

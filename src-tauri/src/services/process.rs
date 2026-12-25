@@ -204,6 +204,138 @@ impl Drop for ProcessTree {
     }
 }
 
+/// A job no process leaves alive: unlike [`ProcessTree`] it does not let a
+/// descendant break away, and a child that cannot be put in it is ended
+/// instead of being left to run outside. The only handle lives here, so
+/// dropping this, or this process going away, ends every process in it.
+///
+/// A descendant started before [`StrictJob::contain`] returns is not in the
+/// job. The caller contains a child right after spawning it.
+pub(crate) struct StrictJob {
+    #[cfg(windows)]
+    job: windows_sys::Win32::Foundation::HANDLE,
+}
+
+// SAFETY: a job handle is a kernel object handle, usable from any thread.
+#[cfg(windows)]
+unsafe impl Send for StrictJob {}
+#[cfg(windows)]
+unsafe impl Sync for StrictJob {}
+
+impl StrictJob {
+    /// Puts `child` in a job of its own, or ends it and says why.
+    #[cfg(windows)]
+    pub(crate) fn contain(child: &mut tokio::process::Child) -> std::io::Result<Self> {
+        let contained = Self::assign(child);
+        if contained.is_err() {
+            // Outside a job it would outlive its supervisor.
+            let _ = child.start_kill();
+        }
+        contained
+    }
+
+    #[cfg(windows)]
+    fn assign(child: &tokio::process::Child) -> std::io::Result<Self> {
+        use std::io::Error;
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+
+        let process = child
+            .raw_handle()
+            .ok_or_else(|| Error::other("the process has already ended"))?;
+        // SAFETY: null attributes and name ask for an anonymous job whose
+        // handle no child inherits.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(Error::last_os_error());
+        }
+        // Owns the handle from here on, so every early return closes it.
+        let strict = Self { job };
+        // SAFETY: all-zero is a valid "no limits" value for this plain struct.
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        // No `BREAKAWAY_OK` and no `SILENT_BREAKAWAY_OK`: a descendant that
+        // asks to leave the job fails to start.
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `limits` is the struct the information class names, passed
+        // with its own size.
+        let limited = unsafe {
+            SetInformationJobObject(
+                strict.job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if limited == 0 {
+            return Err(Error::last_os_error());
+        }
+        // SAFETY: `process` stays valid while `child` is borrowed.
+        if unsafe { AssignProcessToJobObject(strict.job, process.cast()) } == 0 {
+            return Err(Error::last_os_error());
+        }
+        Ok(strict)
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn contain(child: &mut tokio::process::Child) -> std::io::Result<Self> {
+        // Job Objects are a Windows facility. Without one nothing holds the
+        // tree, so the child does not run.
+        let _ = child.start_kill();
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "a strict job needs Windows",
+        ))
+    }
+
+    /// How many processes of the job still run.
+    #[cfg(all(test, windows))]
+    pub(crate) fn active_processes(&self) -> std::io::Result<u32> {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicAccountingInformation, QueryInformationJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        };
+        // SAFETY: all-zero is a valid value for this plain struct.
+        let mut accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `accounting` is the struct the information class names,
+        // passed with its own size; `job` is the live handle this value owns.
+        let read = unsafe {
+            QueryInformationJobObject(
+                self.job,
+                JobObjectBasicAccountingInformation,
+                std::ptr::from_mut(&mut accounting).cast(),
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if read == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(accounting.ActiveProcesses)
+    }
+
+    /// End every process in the job now.
+    pub(crate) fn kill(&self) {
+        #[cfg(windows)]
+        // SAFETY: `job` is the live handle this value owns.
+        unsafe {
+            windows_sys::Win32::System::JobObjects::TerminateJobObject(self.job, 1);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StrictJob {
+    fn drop(&mut self) {
+        // SAFETY: `job` is the live handle this value owns, closed exactly once.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.job);
+        }
+    }
+}
+
 #[cfg(unix)]
 pub(crate) type ProcessId = libc::pid_t;
 #[cfg(windows)]

@@ -15,13 +15,17 @@ use super::rpc::{decode, Id, Lines, Message};
 use super::types::{unique, Refusal};
 use crate::services::agent_host::protocol;
 
-/// The longest line a backend may send.
-const MAX_LINE_BYTES: usize = 256 * 1024;
+/// The longest line either side may send.
+pub const MAX_LINE_BYTES: usize = 256 * 1024;
 /// How many requests a backend may have open at once.
 const MAX_OPEN_CALLS: usize = 32;
 /// Withdraws a request, in either direction. It is the only message without an
 /// id. The other side still answers the request, which acknowledges it.
 const CANCEL: &str = "$/cancel";
+/// What the host tells a plugin without waiting for an answer: an event of a
+/// chat feed it subscribed to, a setting the operator changed, a chat it was
+/// switched off for.
+const NOTICES: [&str; 3] = ["chat.event", "settings.changed", "chat.revoked"];
 
 pub struct Broker {
     pipe: Pipe,
@@ -279,6 +283,22 @@ impl Broker {
         let call = unique();
         self.sent.insert(call, Some(admission));
         Ok((call, protocol::request(call.into(), method, params.into())))
+    }
+
+    /// Tells the plugin something it does not answer: the line to write. It
+    /// passes the same checks as a call, so an event of a chat reaches the
+    /// plugin only while it is on for that chat and may read its events.
+    pub fn notify(
+        &mut self,
+        method: &str,
+        params: Map<String, Value>,
+        authority: &Authority,
+    ) -> Result<String, Refusal> {
+        if !NOTICES.contains(&method) {
+            return Err(Refusal::RequestRequired);
+        }
+        self.admit(Direction::ToPlugin, method, &params, authority)?;
+        Ok(protocol::notification(method, params.into()))
     }
 
     /// Withdraws a call to the plugin: the line to write, or `None` when it is
@@ -883,6 +903,98 @@ mod tests {
                 (second, Refusal::PluginUnavailable)
             ]
         );
+    }
+
+    #[test]
+    fn events_and_notices_reach_a_plugin_only_while_it_may_have_them() {
+        const READY: &[&str] = &["chat.event", "settings.changed", "chat.revoked", "ping"];
+        let mut authority = authority("echo", &["chat.events:text"]);
+        let mut broker = Broker::new(authority.attach(), READY);
+        authority.enable_chat("c1");
+        let event = json!({ "chat": "c1", "kind": "text", "text": "hello" });
+        let event = event.as_object().unwrap().clone();
+        assert_eq!(
+            broker
+                .notify("chat.event", event.clone(), &authority)
+                .unwrap_err(),
+            Refusal::NotServing
+        );
+        authority.serve(broker.pipe()).unwrap();
+
+        let line = broker
+            .notify("chat.event", event.clone(), &authority)
+            .unwrap();
+        assert!(!line.contains('\n'));
+        assert_eq!(
+            line.parse::<Value>().unwrap(),
+            json!({ "jsonrpc": "2.0", "method": "chat.event", "params": event })
+        );
+        assert!(broker.sent.is_empty(), "a notice waits for no answer");
+        let setting = json!({ "key": "voice", "value": "low" })
+            .as_object()
+            .unwrap()
+            .clone();
+        broker
+            .notify("settings.changed", setting, &authority)
+            .unwrap();
+        // A call is not sent as a notice.
+        assert_eq!(
+            broker.notify("ping", Map::new(), &authority).unwrap_err(),
+            Refusal::RequestRequired
+        );
+
+        // Switched off for the chat: told so, and no event after that.
+        authority.disable_chat("c1");
+        let revoked = json!({ "chat": "c1" }).as_object().unwrap().clone();
+        broker.notify("chat.revoked", revoked, &authority).unwrap();
+        assert_eq!(
+            broker
+                .notify("chat.event", event.clone(), &authority)
+                .unwrap_err(),
+            Refusal::ChatNotEnabled
+        );
+        // Without the permission no event is delivered at all.
+        let mut other = self::authority("echo", &["ui"]);
+        let mut broker = Broker::new(other.attach(), READY);
+        other.serve(broker.pipe()).unwrap();
+        other.enable_chat("c1");
+        assert_eq!(
+            broker.notify("chat.event", event, &other).unwrap_err(),
+            Refusal::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn a_granted_message_is_handed_over_once() {
+        const READY: &[&str] = &["chat.readMessage"];
+        let mut authority = authority("echo", &["chat.message:read"]);
+        let mut broker = Broker::new(authority.attach(), READY);
+        authority.serve(broker.pipe()).unwrap();
+        authority.enable_chat("c1");
+        let read = |id: u64| {
+            request(
+                id,
+                "chat.readMessage",
+                json!({ "chat": "c1", "message": "m1" }),
+            )
+        };
+        assert_eq!(
+            refusal(&mut broker, &authority, &read(1)),
+            (Refusal::MessageNotGranted, json!(1))
+        );
+        authority
+            .grant_message("c1", "m1", std::time::Duration::from_secs(60))
+            .unwrap();
+        let (first, second) = (
+            admitted(&mut broker, &authority, &read(2)),
+            admitted(&mut broker, &authority, &read(3)),
+        );
+        let reply = broker.finish(first, &authority, |_| Ok(json!({ "text": CANARY })));
+        let reply: Value = reply.unwrap().parse().unwrap();
+        assert_eq!(reply["result"]["text"], CANARY);
+        let reply = broker.finish(second, &authority, untouched);
+        let reply: Value = reply.unwrap().parse().unwrap();
+        assert_eq!(reply["error"]["data"]["code"], "message_not_granted");
     }
 
     #[test]

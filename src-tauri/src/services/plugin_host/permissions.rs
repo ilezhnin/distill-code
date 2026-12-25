@@ -3,7 +3,9 @@
 //! version, the grant and the chat all allow it. Everything else is refused.
 
 use serde_json::{Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use super::manifest::Manifest;
 use super::types::{unique, ApiVersion, Permission, PluginId, Refusal};
@@ -32,12 +34,14 @@ enum Access {
 /// its chat in the `chat` param and nowhere else.
 ///
 /// A planned method that needs a check this table cannot express is left out,
-/// and so refused as unknown, until that check exists: `chat.readMessage` with
-/// its one-message grant, `obligations.apply`, and the events of the chat feed.
-const METHODS: [(&str, Direction, ApiVersion, Access, bool); 19] = {
+/// and so refused as unknown, until that check exists: `obligations.apply`.
+/// Three rows have a check of their own beside the table: `chat.readMessage`
+/// ([`Authority::grant_message`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
+/// `chat.send` ([`STARTS_WORK`]).
+const METHODS: [(&str, Direction, ApiVersion, Access, bool); 23] = {
     use Access::{Implicit, Lifecycle, Needs, Teardown};
     use Direction::{ToHost, ToPlugin};
-    use Permission::{ChatEvents, ChatHistory, ChatInput, ChatSend, Notify, Ui};
+    use Permission::{ChatEvents, ChatHistory, ChatInput, ChatMessage, ChatSend, Notify, Ui};
     const V1_0: ApiVersion = ApiVersion(1, 0);
     const V1_1: ApiVersion = ApiVersion(1, 1);
     const V1_2: ApiVersion = ApiVersion(1, 2);
@@ -48,10 +52,14 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 19] = {
         ("ping", ToPlugin, V1_0, Lifecycle, false),
         ("deactivate", ToPlugin, V1_0, Teardown, false),
         ("command.invoke", ToPlugin, V1_0, Needs(Ui), false),
+        ("settings.changed", ToPlugin, V1_0, Implicit, false),
+        ("chat.revoked", ToPlugin, V1_0, Implicit, false),
+        ("chat.event", ToPlugin, V1_0, Needs(ChatEvents), true),
         ("ui.setState", ToHost, V1_0, Needs(Ui), false),
         ("chat.subscribe", ToHost, V1_0, Needs(ChatEvents), true),
         ("chat.unsubscribe", ToHost, V1_0, Needs(ChatEvents), true),
         ("chat.readTurn", ToHost, V1_0, Needs(ChatEvents), true),
+        ("chat.readMessage", ToHost, V1_0, Needs(ChatMessage), true),
         ("chat.setDraft", ToHost, V1_1, Needs(ChatInput), true),
         (
             "chat.submitAsOperator",
@@ -69,6 +77,18 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 19] = {
         ("obligations.append", ToHost, V1_2, Implicit, false),
     ]
 };
+
+/// Tells the plugin that it was switched off for the chat it names, so it
+/// names a chat the plugin is no longer on for.
+const ABOUT_A_CHAT: [&str; 1] = ["chat.revoked"];
+
+/// Reads one message, and only under a grant for that message.
+const READ_MESSAGE: &str = "chat.readMessage";
+
+/// Calls that start new work in a chat on the plugin's own account. After the
+/// operator stopped a turn there they are refused until the operator goes on.
+/// `chat.submitAsOperator` is not one of them: it is the operator's dictation.
+const STARTS_WORK: [&str; 1] = ["chat.send"];
 
 /// Params in which a plugin could say who it is. The host knows that from the
 /// pipe, so a message with one is refused even when it tells the truth.
@@ -90,6 +110,9 @@ pub struct Admission {
     epoch: u64,
     /// The chat it names and the number of the grant that was in force.
     chat: Option<(String, u64)>,
+    /// The message it reads. The grant for it is used up when the call takes
+    /// effect.
+    message: Option<String>,
 }
 
 impl Admission {
@@ -112,6 +135,12 @@ pub struct Authority {
     serving: bool,
     /// The chats the plugin is switched on for, each with its grant's number.
     chats: HashMap<String, u64>,
+    /// The messages the plugin may read once, by chat and message, each with
+    /// the moment its grant ends. Behind a lock because a grant is used up by
+    /// [`Authority::confirm`], which only reads everything else.
+    messages: Mutex<HashMap<(String, String), Instant>>,
+    /// The chats in which the operator stopped a turn and has not gone on.
+    stopped: HashSet<String>,
 }
 
 impl Authority {
@@ -126,7 +155,16 @@ impl Authority {
             epoch: unique(),
             serving: false,
             chats: HashMap::new(),
+            messages: Mutex::new(HashMap::new()),
+            stopped: HashSet::new(),
         }
+    }
+
+    fn messages(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), Instant>> {
+        // The map is whole after every statement that holds the lock.
+        self.messages
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The identity of a process that is about to start. It ends the epoch of
@@ -152,6 +190,7 @@ impl Authority {
     pub fn retire(&mut self) {
         self.epoch = unique();
         self.serving = false;
+        self.messages().clear();
     }
 
     /// Replaces the approved permissions. The process has to be started again
@@ -169,6 +208,52 @@ impl Authority {
     /// grant, which nothing admitted under the old one can use.
     pub fn disable_chat(&mut self, chat: &str) {
         self.chats.remove(chat);
+        self.messages().retain(|(of, _), _| of != chat);
+    }
+
+    pub fn chat_enabled(&self, chat: &str) -> bool {
+        self.chats.contains_key(chat)
+    }
+
+    /// Switches the plugin off in every chat, as an uninstall does. The
+    /// switches are this type's to clear, not the registry's. A chat that is
+    /// switched on later gets a grant number nothing before it had.
+    pub fn forget_chats(&mut self) {
+        self.chats.clear();
+        self.retire();
+    }
+
+    /// Lets the plugin read `message` of `chat` once within `ttl`. The plugin
+    /// has to be on for the chat. The grant ends with the first read that
+    /// takes effect, with `ttl`, with the epoch and with the chat's switch.
+    pub fn grant_message(
+        &mut self,
+        chat: &str,
+        message: &str,
+        ttl: Duration,
+    ) -> Result<(), Refusal> {
+        if !self.chats.contains_key(chat) {
+            return Err(Refusal::ChatNotEnabled);
+        }
+        let now = Instant::now();
+        let mut messages = self.messages();
+        messages.retain(|_, ends| *ends > now);
+        messages.insert((chat.to_string(), message.to_string()), now + ttl);
+        Ok(())
+    }
+
+    /// The operator stopped a turn in `chat`: the plugin starts no new work
+    /// there until [`Authority::operator_resumed`].
+    pub fn operator_stopped(&mut self, chat: &str) {
+        self.stopped.insert(chat.to_string());
+    }
+
+    /// The operator went on in `chat`: with their next message, with text the
+    /// plugin submitted for them, or, where they cannot write (a sealed
+    /// session), with the act that resumes the work in the room or with the
+    /// plugin's own control.
+    pub fn operator_resumed(&mut self, chat: &str) {
+        self.stopped.remove(chat);
     }
 
     fn check(&self, pipe: &Pipe) -> Result<(), Refusal> {
@@ -222,17 +307,39 @@ impl Authority {
             }
         }
         let chat = match params.get("chat") {
-            None if !in_chat => None,
+            Some(Value::String(_)) if ABOUT_A_CHAT.contains(&method) => None,
+            None if !in_chat && !ABOUT_A_CHAT.contains(&method) => None,
             Some(Value::String(chat)) => {
                 let grant = self.chats.get(chat).ok_or(Refusal::ChatNotEnabled)?;
                 Some((chat.clone(), *grant))
             }
             _ => return Err(Refusal::InvalidParams),
         };
+        let mut message = None;
+        if let Some((chat, _)) = &chat {
+            if STARTS_WORK.contains(&method) && self.stopped.contains(chat) {
+                return Err(Refusal::Stopped);
+            }
+            if method == READ_MESSAGE {
+                let Some(Value::String(named)) = params.get("message") else {
+                    return Err(Refusal::InvalidParams);
+                };
+                let key = (chat.clone(), named.clone());
+                if self
+                    .messages()
+                    .get(&key)
+                    .is_none_or(|ends| *ends <= Instant::now())
+                {
+                    return Err(Refusal::MessageNotGranted);
+                }
+                message = Some(key.1);
+            }
+        }
         Ok(Admission {
             method,
             epoch: self.epoch,
             chat,
+            message,
         })
     }
 
@@ -243,12 +350,23 @@ impl Authority {
         if admission.epoch != self.epoch {
             return Err(Refusal::StaleEpoch);
         }
-        match &admission.chat {
-            Some((chat, grant)) if self.chats.get(chat) != Some(grant) => {
-                Err(Refusal::ChatNotEnabled)
-            }
-            _ => Ok(()),
+        let Some((chat, grant)) = &admission.chat else {
+            return Ok(());
+        };
+        if self.chats.get(chat) != Some(grant) {
+            return Err(Refusal::ChatNotEnabled);
         }
+        if STARTS_WORK.contains(&admission.method) && self.stopped.contains(chat) {
+            return Err(Refusal::Stopped);
+        }
+        if let Some(message) = &admission.message {
+            // Taken out here, so the grant serves one read and no second.
+            let ends = self.messages().remove(&(chat.clone(), message.clone()));
+            if ends.is_none_or(|ends| ends <= Instant::now()) {
+                return Err(Refusal::MessageNotGranted);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -261,6 +379,7 @@ mod tests {
 
     const NEWEST: ApiVersion = ApiVersion(1, 2);
     const LIFECYCLE: [&str; 5] = ["initialize", "activate", "migrate", "ping", "deactivate"];
+    const HOUR: Duration = Duration::from_secs(3600);
 
     fn all() -> BTreeSet<Permission> {
         Permission::ALL.map(|(permission, ..)| permission).into()
@@ -297,6 +416,8 @@ mod tests {
         let pipe = authority.attach();
         authority.serve(&pipe).unwrap();
         authority.enable_chat("c1");
+        // Ignored without the permission; with it, open for the whole test.
+        authority.grant_message("c1", "m1", HOUR).unwrap();
         (authority, pipe)
     }
 
@@ -320,7 +441,12 @@ mod tests {
         pipe: &Pipe,
         outcome: Result<(), Refusal>,
     ) -> Vec<&'static str> {
-        methods_with(json!({ "chat": "c1" }), authority, pipe, outcome)
+        methods_with(
+            json!({ "chat": "c1", "message": "m1" }),
+            authority,
+            pipe,
+            outcome,
+        )
     }
 
     fn methods_with(
@@ -366,9 +492,14 @@ mod tests {
             (Permission::Ui, &["command.invoke", "ui.setState"]),
             (
                 Permission::ChatEvents,
-                &["chat.subscribe", "chat.unsubscribe", "chat.readTurn"],
+                &[
+                    "chat.event",
+                    "chat.subscribe",
+                    "chat.unsubscribe",
+                    "chat.readTurn",
+                ],
             ),
-            (Permission::ChatMessage, &[]),
+            (Permission::ChatMessage, &["chat.readMessage"]),
             (
                 Permission::ChatInput,
                 &["chat.setDraft", "chat.submitAsOperator"],
@@ -421,7 +552,16 @@ mod tests {
                 })
                 .collect()
         };
-        let for_the_plugin = [&LIFECYCLE[..], &["command.invoke"]].concat();
+        let for_the_plugin = [
+            &LIFECYCLE[..],
+            &[
+                "command.invoke",
+                "settings.changed",
+                "chat.revoked",
+                "chat.event",
+            ],
+        ]
+        .concat();
         assert_eq!(refused(ToHost), for_the_plugin);
         assert_eq!(
             refused(ToPlugin).len(),
@@ -469,7 +609,7 @@ mod tests {
             "UI.SETSTATE",
             "chat.*",
             "$/cancel",
-            "chat.readMessage",
+            "chat.readmessage",
             "obligations.apply",
             "session.create",
         ] {
@@ -614,9 +754,12 @@ mod tests {
         assert_eq!(
             refused(json!({}), Refusal::InvalidParams),
             [
+                "chat.revoked",
+                "chat.event",
                 "chat.subscribe",
                 "chat.unsubscribe",
                 "chat.readTurn",
+                "chat.readMessage",
                 "chat.setDraft",
                 "chat.submitAsOperator",
                 "chat.turns",
@@ -630,10 +773,138 @@ mod tests {
                 "{chat}"
             );
         }
-        // A call that needs no chat may not name one that is off either.
+        // A call that needs no chat may not name one that is off either. The
+        // one exception tells the plugin about exactly such a chat.
         assert_eq!(
             refused(json!({ "chat": "c2" }), Refusal::ChatNotEnabled).len(),
-            METHODS.len()
+            METHODS.len() - 1
         );
+        authority
+            .admit(
+                &pipe,
+                ToPlugin,
+                "chat.revoked",
+                &params(json!({ "chat": "c2" })),
+            )
+            .unwrap();
+    }
+
+    fn read(authority: &Authority, pipe: &Pipe, message: &str) -> Result<Admission, Refusal> {
+        let params = params(json!({ "chat": "c1", "message": message }));
+        authority.admit(pipe, ToHost, "chat.readMessage", &params)
+    }
+
+    #[test]
+    fn a_message_is_read_once_under_its_own_grant() {
+        let (mut authority, pipe) = open();
+        assert_eq!(
+            read(&authority, &pipe, "m2").unwrap_err(),
+            Refusal::MessageNotGranted
+        );
+        let missing = params(json!({ "chat": "c1" }));
+        assert_eq!(
+            authority
+                .admit(&pipe, ToHost, "chat.readMessage", &missing)
+                .unwrap_err(),
+            Refusal::InvalidParams
+        );
+        assert_eq!(
+            authority.grant_message("c2", "m1", HOUR),
+            Err(Refusal::ChatNotEnabled)
+        );
+
+        // Two reads are admitted while the grant is open. One takes effect.
+        let (first, second) = (
+            read(&authority, &pipe, "m1").unwrap(),
+            read(&authority, &pipe, "m1").unwrap(),
+        );
+        assert_eq!(authority.confirm(&first), Ok(()));
+        assert_eq!(authority.confirm(&second), Err(Refusal::MessageNotGranted));
+        assert_eq!(
+            read(&authority, &pipe, "m1").unwrap_err(),
+            Refusal::MessageNotGranted
+        );
+
+        // A grant that ran out opens nothing, at the door or at the effect.
+        authority.grant_message("c1", "m2", Duration::ZERO).unwrap();
+        assert_eq!(
+            read(&authority, &pipe, "m2").unwrap_err(),
+            Refusal::MessageNotGranted
+        );
+        authority
+            .grant_message("c1", "m3", Duration::from_millis(40))
+            .unwrap();
+        let late = read(&authority, &pipe, "m3").unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(authority.confirm(&late), Err(Refusal::MessageNotGranted));
+
+        // It ends with the chat's switch and with the epoch.
+        authority.grant_message("c1", "m4", HOUR).unwrap();
+        authority.disable_chat("c1");
+        authority.enable_chat("c1");
+        assert_eq!(
+            read(&authority, &pipe, "m4").unwrap_err(),
+            Refusal::MessageNotGranted
+        );
+        authority.grant_message("c1", "m5", HOUR).unwrap();
+        let next = authority.attach();
+        authority.serve(&next).unwrap();
+        assert_eq!(
+            read(&authority, &next, "m5").unwrap_err(),
+            Refusal::MessageNotGranted
+        );
+    }
+
+    #[test]
+    fn a_stopped_chat_takes_no_new_work_until_the_operator_goes_on() {
+        let (mut authority, pipe) = open();
+        let call = |authority: &Authority, method: &str| {
+            authority.admit(&pipe, ToHost, method, &params(json!({ "chat": "c1" })))
+        };
+        let queued = call(&authority, "chat.send").unwrap();
+        authority.operator_stopped("c1");
+        assert_eq!(call(&authority, "chat.send").unwrap_err(), Refusal::Stopped);
+        assert_eq!(authority.confirm(&queued), Err(Refusal::Stopped));
+        // Reading, drafting and the operator's own dictation go on.
+        for method in [
+            "chat.subscribe",
+            "chat.turns",
+            "chat.setDraft",
+            "chat.submitAsOperator",
+        ] {
+            call(&authority, method).unwrap();
+        }
+        // Switching the plugin off and on is not the operator going on.
+        authority.disable_chat("c1");
+        authority.enable_chat("c1");
+        assert_eq!(call(&authority, "chat.send").unwrap_err(), Refusal::Stopped);
+        // Their next message is, and so is the act that resumes a chat they
+        // cannot write in.
+        authority.operator_resumed("c1");
+        call(&authority, "chat.send").unwrap();
+    }
+
+    #[test]
+    fn an_uninstall_switches_the_plugin_off_in_every_chat() {
+        let (mut authority, pipe) = open();
+        authority.enable_chat("c2");
+        let admission = set_state(&authority, &pipe).unwrap();
+        authority.forget_chats();
+        assert!(!authority.chat_enabled("c1") && !authority.chat_enabled("c2"));
+        assert_eq!(authority.confirm(&admission), Err(Refusal::StaleEpoch));
+        // On again is a new grant under a new process, never the old one.
+        let next = authority.attach();
+        authority.serve(&next).unwrap();
+        let subscribe = |authority: &Authority| {
+            authority.admit(
+                &next,
+                ToHost,
+                "chat.subscribe",
+                &params(json!({ "chat": "c1" })),
+            )
+        };
+        assert_eq!(subscribe(&authority).unwrap_err(), Refusal::ChatNotEnabled);
+        authority.enable_chat("c1");
+        subscribe(&authority).unwrap();
     }
 }

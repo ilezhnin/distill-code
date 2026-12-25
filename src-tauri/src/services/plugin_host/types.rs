@@ -103,6 +103,14 @@ impl Permission {
             .find(|(_, known, _)| *known == name)
             .map(|(permission, _, since)| (permission, since))
     }
+
+    /// Its name in a manifest and in the registry record.
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .into_iter()
+            .find(|(permission, ..)| *permission == self)
+            .map_or("", |(_, name, _)| name)
+    }
 }
 
 /// Why the host did not do what a message asked, or did not take an answer.
@@ -128,6 +136,8 @@ pub enum Refusal {
     Cancelled,
     NotOpen,
     PluginUnavailable,
+    MessageNotGranted,
+    Stopped,
 }
 
 impl Refusal {
@@ -170,6 +180,14 @@ impl Refusal {
             Self::Cancelled => ("cancelled", "The request was cancelled"),
             Self::NotOpen => ("not_open", "No request with this id is open"),
             Self::PluginUnavailable => ("plugin_unavailable", "The plugin's process is gone"),
+            Self::MessageNotGranted => (
+                "message_not_granted",
+                "The plugin has no open grant to read this message",
+            ),
+            Self::Stopped => (
+                "stopped",
+                "The operator stopped this chat. New work waits for the operator",
+            ),
         }
     }
 
@@ -238,8 +256,21 @@ mod tests {
             Refusal::Cancelled,
             Refusal::NotOpen,
             Refusal::PluginUnavailable,
+            Refusal::MessageNotGranted,
+            Refusal::Stopped,
         ]
         .map(|refusal| refusal.text().0);
         assert_eq!(BTreeSet::from(codes).len(), codes.len());
+    }
+
+    #[test]
+    fn a_permission_is_recorded_under_the_name_a_manifest_uses() {
+        for (permission, name, _) in Permission::ALL {
+            assert_eq!(permission.name(), name);
+            assert_eq!(
+                Permission::parse(name).map(|(found, _)| found),
+                Some(permission)
+            );
+        }
     }
 }

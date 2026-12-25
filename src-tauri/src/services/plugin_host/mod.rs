@@ -14,12 +14,22 @@
 //! 4. [`broker`] joins them for one pipe: a request reaches the app only after
 //!    every check, and its effect or answer only while those checks still hold.
 //!
+//! 5. [`package`] unpacks a `.flockplugin` file and holds an installed package
+//!    to its approved hashes; [`registry`] and [`data`] keep what is installed,
+//!    approved and switched on, and the plugin's own state across upgrades.
+//! 6. [`supervisor`] starts the backend in a job it cannot leave, with a short
+//!    environment of its own, and ends it.
+//!
 //! Everything is refused unless a rule allows it. A method that no table row
 //! names, or that the owner of the broker did not declare ready, stays closed
 //! whatever the plugin was granted.
 
 mod broker;
+mod data;
 mod manifest;
+mod package;
 mod permissions;
+mod registry;
 mod rpc;
+mod supervisor;
 mod types;
