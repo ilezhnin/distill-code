@@ -18,22 +18,8 @@ import type {
 export type { Annotations, Role, ToolKind };
 export type ToolCallLocation = AcpToolCallLocation;
 
-export type VoiceSpeechStatus =
-  | "speaking"
-  | "spoken"
-  | "interrupted"
-  | "notSpoken"
-  | "failed";
-
-export interface VoiceSpeechState {
-  status: VoiceSpeechStatus;
-}
-
-/** ACP TextContent with discriminator and local voice playback state. */
-export type TextContent = AcpTextContent & {
-  type: "text";
-  speech?: VoiceSpeechState;
-};
+/** ACP TextContent with discriminator. */
+export type TextContent = AcpTextContent & { type: "text" };
 
 /** ACP ImageContent with discriminator. */
 export type ImageContent = AcpImageContent & { type: "image" };

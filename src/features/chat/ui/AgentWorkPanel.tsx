@@ -51,7 +51,6 @@ import type { TranscriptAgentWorkPayload } from "@/features/chat/transcript/proj
 import { useTranscriptRowStateAdapter } from "@/features/chat/transcript/row-state";
 import { SystemNoticeLine } from "./SystemNoticeLine";
 import { ToolCallAdapter } from "./ToolCallAdapter";
-import { VoiceSpeechStatusIndicator } from "./VoiceSpeechStatusIndicator";
 
 interface ToolTimelineItem {
   kind: "tool";
@@ -196,10 +195,7 @@ function buildAgentWorkTimeline(
 
     if (block.type === "text") {
       const previous = items[items.length - 1];
-      if (
-        previous?.kind === "progress" &&
-        previous.content.speech?.status === block.speech?.status
-      ) {
+      if (previous?.kind === "progress") {
         previous.content = {
           ...previous.content,
           text: previous.content.text + block.text,
@@ -672,33 +668,15 @@ function AgentWorkItemRow({
   }
 
   if (item.kind === "progress") {
-    const speechStatus = item.content.speech?.status;
-    const speechLabel = speechStatus
-      ? {
-          speaking: t("message.voiceSpeechSpeakingLabel"),
-          spoken: t("message.voiceSpeechSpokenLabel"),
-          interrupted: t("message.voiceSpeechInterruptedLabel"),
-          notSpoken: t("message.voiceSpeechNotSpokenLabel"),
-          failed: t("message.voiceSpeechFailedLabel"),
-        }[speechStatus]
-      : null;
     return (
       <div className="group/step flex gap-2.5">
         <WorkRail isLast={isLast} status="progress" primary={usePrimaryText} />
         <div
-          data-voice-speech-status={speechStatus}
           className={cn(
             "min-w-0 flex-1 pb-2 text-sm leading-relaxed",
             usePrimaryText ? "text-foreground" : "text-muted-foreground",
-            speechStatus === "interrupted" && "line-through opacity-70",
           )}
         >
-          {speechStatus && speechLabel ? (
-            <VoiceSpeechStatusIndicator
-              status={speechStatus}
-              label={speechLabel}
-            />
-          ) : null}
           <MessageResponse mode="static">{item.content.text}</MessageResponse>
         </div>
         <StepActions onEdit={onEdit} onRemove={onRemove} />

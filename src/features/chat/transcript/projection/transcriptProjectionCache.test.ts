@@ -367,55 +367,38 @@ describe("transcript projection cache", () => {
     }
   });
 
-  it("preserves speech state across agent-work and final-answer projection", () => {
+  it("keeps progress and the tool call in agent work and projects the final text as the answer", () => {
     const cache = createTranscriptProjectionCache();
     const assistant = messageWithContent(
-      "assistant-voice-work",
+      "assistant-work",
       "assistant",
       [
-        {
-          type: "text",
-          text: "First spoken block.",
-          speech: { status: "spoken" },
-        },
+        { type: "text", text: "Writing the report." },
         toolRequest("tool-1"),
-        {
-          type: "thinking",
-          text: "Considering the result.",
-        },
-        {
-          type: "text",
-          text: "Final speaking block.",
-          speech: { status: "speaking" },
-        },
+        { type: "text", text: "Report saved." },
       ],
       utc(2026, 6, 4, 10),
     );
 
     const snapshot = update(cache, [assistant]);
     const work = snapshot.items.find(
-      (item) => item.itemId === "message:assistant-voice-work:agent-work",
+      (item) => item.itemId === "message:assistant-work:agent-work",
     );
     const answer = snapshot.items.find(
-      (item) => item.itemId === "message:assistant-voice-work:answer",
+      (item) => item.itemId === "message:assistant-work:answer",
     );
 
     expect(work?.kind).toBe("agent-work");
     if (work?.kind === "agent-work") {
-      expect(work.content).toContainEqual({
-        type: "text",
-        text: "First spoken block.",
-        speech: { status: "spoken" },
-      });
+      expect(work.content).toEqual([
+        { type: "text", text: "Writing the report." },
+        toolRequest("tool-1"),
+      ]);
     }
     expect(answer?.kind).toBe("message");
     if (answer?.kind === "message") {
       expect(answer.visibleContent).toEqual([
-        {
-          type: "text",
-          text: "Final speaking block.",
-          speech: { status: "speaking" },
-        },
+        { type: "text", text: "Report saved." },
       ]);
     }
   });

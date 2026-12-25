@@ -73,7 +73,6 @@ import {
   UserMessageClamp,
 } from "./UserMessageClamp";
 import { ImageLightbox } from "@/shared/ui/ImageLightbox";
-import { VoiceSpeechStatusIndicator } from "./VoiceSpeechStatusIndicator";
 import {
   NO_HARNESS_BRIGADE,
   selectHarnessBrigade,
@@ -590,11 +589,6 @@ function renderContentBlock(
   options: {
     defaultImageAlt: string;
     redactedThinking: string;
-    voiceSpeechSpeakingLabel: string;
-    voiceSpeechSpokenLabel: string;
-    voiceSpeechInterruptedLabel: string;
-    voiceSpeechNotSpokenLabel: string;
-    voiceSpeechFailedLabel: string;
     contentBlocks: readonly MessageContent[];
     /**
      * Whether a local file an image block names may be rendered. Image block
@@ -629,30 +623,8 @@ function renderContentBlock(
       const providerErrorNotice =
         options.resolveProviderErrorNotice?.(tc.text) ?? null;
       const displayText = providerErrorNotice ?? tc.text;
-      const speechStatus = tc.speech?.status;
-      const speechLabel = speechStatus
-        ? {
-            speaking: options.voiceSpeechSpeakingLabel,
-            spoken: options.voiceSpeechSpokenLabel,
-            interrupted: options.voiceSpeechInterruptedLabel,
-            notSpoken: options.voiceSpeechNotSpokenLabel,
-            failed: options.voiceSpeechFailedLabel,
-          }[speechStatus]
-        : null;
       return (
-        <div
-          key={`text-${index}`}
-          data-voice-speech-status={speechStatus}
-          className={cn(
-            speechStatus === "interrupted" && "line-through opacity-70",
-          )}
-        >
-          {speechStatus && speechLabel ? (
-            <VoiceSpeechStatusIndicator
-              status={speechStatus}
-              label={speechLabel}
-            />
-          ) : null}
+        <div key={`text-${index}`}>
           <MessageResponse
             isAnimating={isStreamingMsg}
             mode={isStreamingMsg ? "streaming" : "static"}
@@ -910,13 +882,6 @@ export const MessageBubble = memo(function MessageBubble({
             renderContentBlock(c, i, {
               defaultImageAlt: t("message.defaultImageAlt"),
               redactedThinking: t("message.redactedThinking"),
-              voiceSpeechSpeakingLabel: t("message.voiceSpeechSpeakingLabel"),
-              voiceSpeechSpokenLabel: t("message.voiceSpeechSpokenLabel"),
-              voiceSpeechInterruptedLabel: t(
-                "message.voiceSpeechInterruptedLabel",
-              ),
-              voiceSpeechNotSpokenLabel: t("message.voiceSpeechNotSpokenLabel"),
-              voiceSpeechFailedLabel: t("message.voiceSpeechFailedLabel"),
               contentBlocks: renderingContext,
               isLocalImagePathAllowed,
               onEditProject,
@@ -1307,21 +1272,6 @@ export const MessageBubble = memo(function MessageBubble({
                       {
                         defaultImageAlt: t("message.defaultImageAlt"),
                         redactedThinking: t("message.redactedThinking"),
-                        voiceSpeechSpeakingLabel: t(
-                          "message.voiceSpeechSpeakingLabel",
-                        ),
-                        voiceSpeechSpokenLabel: t(
-                          "message.voiceSpeechSpokenLabel",
-                        ),
-                        voiceSpeechInterruptedLabel: t(
-                          "message.voiceSpeechInterruptedLabel",
-                        ),
-                        voiceSpeechNotSpokenLabel: t(
-                          "message.voiceSpeechNotSpokenLabel",
-                        ),
-                        voiceSpeechFailedLabel: t(
-                          "message.voiceSpeechFailedLabel",
-                        ),
                         contentBlocks: renderingContext,
                         isLocalImagePathAllowed,
                         codeRenderers,

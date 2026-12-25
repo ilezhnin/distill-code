@@ -1502,11 +1502,7 @@ function compactWorkContent(
 
       const previous = compacted[compacted.length - 1];
 
-      if (
-        previous?.type === "text" &&
-        sanitizedBlock.type === "text" &&
-        previous.speech?.status === sanitizedBlock.speech?.status
-      ) {
+      if (previous?.type === "text" && sanitizedBlock.type === "text") {
         compacted[compacted.length - 1] = {
           ...previous,
           text: `${previous.text}${sanitizedBlock.text}`,
@@ -1593,7 +1589,7 @@ function compactTextContent(
     if (!text) continue;
 
     const previous = compacted[compacted.length - 1];
-    if (previous && previous.speech?.status === block.speech?.status) {
+    if (previous) {
       compacted[compacted.length - 1] = {
         ...previous,
         text: `${previous.text}\n\n${text}`,

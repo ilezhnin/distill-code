@@ -569,11 +569,6 @@
     "steerPendingLabel": "Guiando: esperando el siguiente paso del agente",
     "viewMore": "Ver más",
     "viewLess": "Ver menos",
-    "voiceSpeechSpeakingLabel": "Hablando",
-    "voiceSpeechSpokenLabel": "Hablado",
-    "voiceSpeechInterruptedLabel": "Interrumpido",
-    "voiceSpeechNotSpokenLabel": "No hablado",
-    "voiceSpeechFailedLabel": "Fallido",
     "monitorLabel": "Novedad de una tarea en segundo plano",
     "steerUnconfirmedLabel": "Entrega sin confirmar. Compruébalo antes de reenviar.",
     "steerFailedLabel": "No se pudo entregar al agente en ejecución.",
@@ -630,10 +625,7 @@
   "globalPill": {
     "ariaLabel": "Redacción rápida",
     "expand": "Expandir a chat completo",
-    "placeholder": "Inicia una conversación",
-    "setupVoiceConversation": "Configurar conversación por voz",
-    "startVoiceConversation": "Iniciar conversación por voz",
-    "voiceConversationStartFailed": "No se pudo iniciar la conversación por voz. Tu borrador sigue aquí."
+    "placeholder": "Inicia una conversación"
   },
   "emptyState": {
     "startAConversation": "Inicia una conversación"

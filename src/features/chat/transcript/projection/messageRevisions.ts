@@ -71,12 +71,10 @@ function buildSingleTextMessageRevisions(
     message.created,
   )}:${renderMetadataRevision(message.metadata)}:text:${revision}:${annotationsRevision(
     content.annotations,
-  )}:${content.speech?.status ?? ""}`;
+  )}`;
   const heightRevision = `message-height:${message.id}:${
     message.role
-  }:${heightMetadataRevision(message.metadata)}:text-height:${revision}:${
-    content.speech?.status ?? ""
-  }`;
+  }:${heightMetadataRevision(message.metadata)}:text-height:${revision}`;
 
   return {
     renderRevision,
@@ -122,17 +120,8 @@ function buildSingleContentRevisionParts(
     case "text": {
       const revision = textRevision(content.text);
       return {
-        renderRevision: [
-          "text",
-          revision,
-          annotationsRevision(content.annotations),
-          content.speech?.status ?? "",
-        ].join(":"),
-        heightRevision: [
-          "text-height",
-          revision,
-          content.speech?.status ?? "",
-        ].join(":"),
+        renderRevision: `text:${revision}:${annotationsRevision(content.annotations)}`,
+        heightRevision: `text-height:${revision}`,
       };
     }
     case "image":

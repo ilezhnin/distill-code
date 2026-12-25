@@ -569,11 +569,6 @@
     "steerPendingLabel": "Waiting for delivery confirmation",
     "viewMore": "View more",
     "viewLess": "View less",
-    "voiceSpeechSpeakingLabel": "Speaking",
-    "voiceSpeechSpokenLabel": "Spoken",
-    "voiceSpeechInterruptedLabel": "Interrupted",
-    "voiceSpeechNotSpokenLabel": "Not spoken",
-    "voiceSpeechFailedLabel": "Failed",
     "monitorLabel": "Background task update",
     "steerUnconfirmedLabel": "Delivery not confirmed. Check before resending.",
     "steerFailedLabel": "Could not deliver to the running agent.",
@@ -630,10 +625,7 @@
   "globalPill": {
     "ariaLabel": "Quick compose",
     "expand": "Expand to full chat",
-    "placeholder": "Start a conversation",
-    "setupVoiceConversation": "Set up Voice Conversation",
-    "startVoiceConversation": "Start voice conversation",
-    "voiceConversationStartFailed": "Voice Conversation could not start. Your draft is still here."
+    "placeholder": "Start a conversation"
   },
   "emptyState": {
     "startAConversation": "Start a conversation"
