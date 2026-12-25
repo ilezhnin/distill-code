@@ -141,6 +141,9 @@
   --tone-flame-shade: oklch(0.71 0.195 46);
   --tone-window-lit: oklch(0.96 0.1 94);
   --tone-window-shade: oklch(0.88 0.145 82);
+  /* A pane behind its light. */
+  --tone-unlit-lit: oklch(0.32 0.04 60);
+  --tone-unlit-shade: oklch(0.26 0.036 58);
   --tone-punch-lit: oklch(0.72 0.13 58);
   --tone-punch-shade: oklch(0.64 0.12 46);
   /* The village. */
@@ -156,9 +159,13 @@
   --tone-spire-lit: oklch(0.62 0.085 252);
   --tone-spire-shade: oklch(0.47 0.09 260);
   --tone-spire-edge: oklch(0.9 0.03 240);
-  --tone-smoke-lit: oklch(0.99 0.008 250 / 0.9);
-  --tone-smoke-shade: oklch(0.88 0.04 270 / 0.75);
+  --tone-smoke-lit: oklch(1 0 0);
+  --tone-smoke-shade: oklch(0.84 0.055 284);
   --tone-smoke-edge: oklch(1 0 0);
+  /* The same smoke in front of the app's own panels. */
+  --tone-wisp-lit: oklch(0.72 0.05 240);
+  --tone-wisp-shade: oklch(0.64 0.06 244);
+  --tone-wisp-edge: oklch(0.95 0.015 235);
   --tone-ground-near-lit: oklch(0.985 0.01 250);
   --tone-ground-near-shade: oklch(0.89 0.042 248);
   --tone-ground-near-edge: oklch(1 0 0);
@@ -381,6 +388,8 @@
   --tone-flame-shade: oklch(0.74 0.185 50);
   --tone-window-lit: oklch(0.96 0.095 94);
   --tone-window-shade: oklch(0.86 0.14 78);
+  --tone-unlit-lit: oklch(0.4 0.045 60);
+  --tone-unlit-shade: oklch(0.3 0.035 60);
   --tone-punch-lit: oklch(0.58 0.13 50);
   --tone-punch-shade: oklch(0.48 0.12 38);
   --tone-wall-red-lit: oklch(0.52 0.12 20);
@@ -395,9 +404,12 @@
   --tone-spire-lit: oklch(0.52 0.062 262);
   --tone-spire-shade: oklch(0.37 0.062 268);
   --tone-spire-edge: oklch(0.74 0.05 250);
-  --tone-smoke-lit: oklch(0.88 0.03 300 / 0.75);
-  --tone-smoke-shade: oklch(0.68 0.06 300 / 0.5);
+  --tone-smoke-lit: oklch(0.93 0.022 300);
+  --tone-smoke-shade: oklch(0.8 0.045 300);
   --tone-smoke-edge: oklch(0.95 0.02 300);
+  --tone-wisp-lit: oklch(0.86 0.022 240);
+  --tone-wisp-shade: oklch(0.72 0.035 244);
+  --tone-wisp-edge: oklch(0.88 0.02 236);
   --tone-ground-near-lit: oklch(0.82 0.042 264);
   --tone-ground-near-shade: oklch(0.64 0.062 262);
   --tone-ground-near-edge: oklch(0.94 0.02 250);
@@ -582,8 +594,8 @@
 
 /* In the window's corner nothing speaks up, not even the smoke. */
 .christmas-corner {
-  --tone-smoke-lit: oklch(0.97 0.012 240);
-  --tone-smoke-shade: oklch(0.86 0.045 240 / 0.8);
+  --tone-smoke-lit: oklch(0.84 0.045 240);
+  --tone-smoke-shade: oklch(0.88 0.04 240);
 }
 :is([data-theme="dark"], .dark) .christmas-corner {
   --tone-smoke-lit: oklch(0.5 0.03 240 / 0.8);
@@ -667,9 +679,6 @@
   .christmas-seconds {
     animation: christmas-seconds 60s steps(60) infinite;
   }
-  .christmas-flicker {
-    animation: christmas-flicker 53s var(--seasonal-ease-flicker) infinite;
-  }
   .christmas-burst-heart {
     animation: christmas-burst-heart 54s linear infinite;
   }
@@ -693,14 +702,6 @@
   }
   to {
     rotate: 360.3deg;
-  }
-}
-@keyframes christmas-flicker {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.78;
   }
 }
 /* A spark climbs, opens, sinks a little and goes out: nine seconds of every

@@ -10,7 +10,7 @@ import {
   Sheet,
   SidebarCorner,
 } from "../../kit";
-import { House } from "./houses";
+import { House, HouseLife } from "./houses";
 import { Bloom } from "./light";
 import { petals } from "./shapes";
 
@@ -65,6 +65,19 @@ const near = land(
   tree(8, 126, 56),
 );
 
+const HOUSE = {
+  x: 136,
+  base: 115,
+  gable: 20,
+  side: 13,
+  wall: 11.5,
+  rise: 11,
+  windows: [
+    [-13.6, 3],
+    [-6, 3],
+  ],
+} as const;
+
 const BURSTS = [
   { at: [236, 47], r: 27, rim: "gold", heart: "berry" },
   { at: [310, 82], r: 17, rim: "teal", heart: "gold" },
@@ -113,23 +126,11 @@ export const Corner = ({ sky }: CornerProps) => (
       <Cast step={2}>
         <Sheet tone="land-middle" d={middle} />
       </Cast>
-      <House
-        tone="land-house"
-        x={136}
-        base={115}
-        gable={20}
-        side={13}
-        wall={11.5}
-        rise={11}
-        windows={[
-          [-13.6, 3],
-          [-6, 3],
-        ]}
-        smoke
-      />
+      <House tone="land-house" {...HOUSE} />
       <Cast step={2}>
         <Sheet tone="land-near" d={near} />
       </Cast>
     </Paper>
+    <HouseLife {...HOUSE} smoke={{ rise: 28, size: 7.6 }} />
   </SidebarCorner>
 );

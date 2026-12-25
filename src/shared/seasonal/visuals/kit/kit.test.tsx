@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import baked from "./baked.css?raw";
 import { createParticles, Glow, MarginPiece, SoftDot } from "./index";
 import kit from "./kit.css?raw";
+import life from "./life.css?raw";
 import light from "./light.css?raw";
 import margin from "./margin.css?raw";
 import hanging from "./paper/hanging.css?raw";
@@ -109,6 +110,7 @@ describe("stylesheets", () => {
     baked,
     hanging,
     kit,
+    life,
     light,
     margin,
     material,

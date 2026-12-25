@@ -293,27 +293,29 @@
   .kit-wind[data-zone="margins"] {
   display: none;
 }
-/* Fewer particles on a smaller surface: by its width whole groups go, by its
-   height a share of every group. The margins shrink faster than the window. */
+/* Fewer particles on a smaller surface: by its width the later ones of every strip go,
+   by its height a share of all. The second wind of the margins begins with step 2 and
+   goes with it. The margins shrink faster than the window. */
 @container kit (width < 1940px) {
-  .kit-wind[data-zone="margins"][data-wide="5"] {
+  .kit-wind[data-zone="margins"] > [data-wide="5"] {
     display: none;
   }
 }
 @container kit (width < 1700px) {
-  .kit-wind[data-zone="margins"][data-wide="4"],
-  .kit-wind[data-zone="surface"][data-wide="5"] {
+  .kit-wind[data-zone="margins"] > [data-wide="4"],
+  .kit-wind[data-zone="surface"] > [data-wide="5"] {
     display: none;
   }
 }
 @container kit (width < 1460px) {
-  .kit-wind[data-zone="margins"][data-wide="3"] {
+  .kit-wind[data-zone="margins"] > [data-wide="3"] {
     display: none;
   }
 }
 @container kit (width < 1220px) {
+  .kit-wind[data-zone="margins"] > [data-wide="2"],
   .kit-wind[data-zone="margins"][data-wide="2"],
-  .kit-wind[data-zone="surface"][data-wide="4"] {
+  .kit-wind[data-zone="surface"] > [data-wide="4"] {
     display: none;
   }
 }
@@ -323,7 +325,7 @@
   }
 }
 @container kit (width < 760px) {
-  .kit-wind[data-zone="surface"][data-wide="3"] {
+  .kit-wind[data-zone="surface"] > [data-wide="3"] {
     display: none;
   }
 }

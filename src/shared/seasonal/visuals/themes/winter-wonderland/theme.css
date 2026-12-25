@@ -80,10 +80,12 @@
   --tone-iron-lit: oklch(0.5 0.05 262);
   --tone-iron-shade: oklch(0.36 0.05 268);
   --tone-iron-edge: oklch(0.78 0.04 250);
-  --tone-pane-lit: oklch(0.985 0.07 98);
+  --tone-pane-lit: oklch(0.86 0.145 76);
   --tone-pane-shade: oklch(0.8 0.15 66);
   --tone-flame-lit: oklch(1 0 0);
   --tone-flame-shade: oklch(0.97 0.09 98);
+  --tone-blaze-lit: oklch(0.96 0.12 90 / 0.75);
+  --tone-blaze-shade: oklch(0.9 0.12 76 / 0);
   --tone-flake-lit: oklch(0.84 0.07 232);
   --tone-flake-shade: oklch(0.68 0.1 240);
   --tone-flake-edge: oklch(1 0 0);
@@ -156,7 +158,7 @@
   --wonderland-copper: oklch(0.62 0.15 44 / 0.62);
   --wonderland-rose: oklch(0.48 0.13 8 / 0.55);
   --wonderland-dusk: oklch(0.42 0.11 300 / 0.55);
-  --wonderland-pool: oklch(0.86 0.13 74 / 0.75);
+  --wonderland-pool: oklch(0.93 0.115 80 / 0.95);
   --wonderland-mist: oklch(0.52 0.08 246 / 0.62);
   --wonderland-lamp: oklch(0.8 0.155 64);
   --wonderland-low: oklch(0.88 0.06 214);
@@ -214,10 +216,12 @@
   --tone-iron-lit: oklch(0.5 0.045 250);
   --tone-iron-shade: oklch(0.33 0.045 260);
   --tone-iron-edge: oklch(0.76 0.035 240);
-  --tone-pane-lit: oklch(0.98 0.08 98);
+  --tone-pane-lit: oklch(0.81 0.16 70);
   --tone-pane-shade: oklch(0.77 0.16 62);
   --tone-flame-lit: oklch(1 0 0);
   --tone-flame-shade: oklch(0.96 0.11 95);
+  --tone-blaze-lit: oklch(0.95 0.13 88 / 0.75);
+  --tone-blaze-shade: oklch(0.82 0.15 66 / 0);
   --tone-flake-lit: oklch(0.97 0.012 215);
   --tone-flake-shade: oklch(0.74 0.05 230);
   --tone-flake-edge: oklch(1 0 0);
@@ -227,7 +231,7 @@
   --tone-over-shade: oklch(0.5 0.07 245);
   --tone-lip-lit: oklch(0.97 0.012 215);
   --tone-lip-shade: oklch(0.82 0.035 228);
-  --tone-pool-lit: oklch(0.82 0.12 66 / 0.6);
+  --tone-pool-lit: oklch(0.93 0.12 80 / 0.85);
   --tone-pool-shade: oklch(0.7 0.1 45 / 0);
   --tone-ice-lit: oklch(0.94 0.03 212);
   --tone-ice-shade: oklch(0.62 0.085 230);
@@ -336,35 +340,36 @@
   display: block;
   opacity: 0.3;
 }
+/* Times and delays are multiples of 8 s, the beat on which all loops of the kit end. */
 @media (prefers-reduced-motion: no-preference) {
   .wonderland-veil {
     animation: wonderland-wave 104s var(--seasonal-ease-breath) infinite;
   }
   .wonderland-shine {
-    animation: wonderland-shine 87s var(--seasonal-ease-breath) infinite;
+    animation: wonderland-shine 88s var(--seasonal-ease-breath) infinite;
   }
   .wonderland-veil-ice {
-    animation-duration: 122s;
-    animation-delay: -47s;
+    animation-duration: 120s;
+    animation-delay: -48s;
   }
   .wonderland-veil-teal {
-    animation-duration: 91s;
-    animation-delay: -20s;
+    animation-duration: 96s;
+    animation-delay: -24s;
   }
   .wonderland-veil-ice .wonderland-shine {
-    animation-duration: 73s;
-    animation-delay: -31s;
+    animation-duration: 72s;
+    animation-delay: -32s;
   }
   .wonderland-veil-teal .wonderland-shine {
-    animation-duration: 96s;
-    animation-delay: -58s;
+    animation-duration: 80s;
+    animation-delay: -56s;
   }
   .wonderland-haze {
-    animation: wonderland-haze 118s var(--seasonal-ease-breath) infinite;
+    animation: wonderland-haze 112s var(--seasonal-ease-breath) infinite;
   }
   .wonderland-haze + .wonderland-haze {
-    animation-duration: 141s;
-    animation-delay: -36s;
+    animation-duration: 144s;
+    animation-delay: -40s;
   }
 }
 @keyframes wonderland-wave {

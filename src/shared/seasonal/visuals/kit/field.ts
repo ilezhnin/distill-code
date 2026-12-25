@@ -39,6 +39,11 @@ export type ParticleSprite =
   | ReactElement
   | { readonly front: ReactElement; readonly back: ReactElement };
 
+/** A drawing that looks the same at every angle. It spares the loop of its turn. */
+export interface RoundSprite {
+  readonly round: ReactElement;
+}
+
 export interface ParticleLayer {
   /** Particles on a 2560x1440 surface. Smaller surfaces show their share. */
   readonly count: number;
@@ -56,7 +61,7 @@ export interface ParticleLayer {
    */
   readonly seconds?: readonly [number, number];
   /** Mixed evenly over the layer. */
-  readonly sprites: readonly ParticleSprite[];
+  readonly sprites: readonly (ParticleSprite | RoundSprite)[];
   readonly zone?: ParticleZone;
   /** Seconds of one swing for `flutter` and `rock`, of one turn for `spin`. */
   readonly turn?: { readonly kind: ParticleTurn; readonly seconds: number };
@@ -113,7 +118,8 @@ export interface PlacedParticle {
   readonly path?: Cycle;
   readonly turn?: Cycle & { readonly reverse: boolean };
   readonly glint?: Cycle;
-  /** Smallest height step, 1 to 4, that shows it. */
+  /** Smallest width step, 1 to 5, and smallest height step, 1 to 4, that show it. */
+  readonly wide: number;
   readonly tall: number;
   /** Order in which particles join as the intensity rises, 0 to 1. */
   readonly rank: number;
@@ -123,7 +129,7 @@ export interface PlacedParticle {
 export interface PlacedGroup {
   readonly depth: Depth;
   readonly zone: "margins" | "column" | "surface";
-  /** Smallest width step, 1 to 5, that shows the group. */
+  /** Smallest width step, 1 to 5, that shows any of it. */
   readonly wide: number;
   readonly sway: Cycle;
   readonly gust: Cycle;
@@ -145,6 +151,28 @@ export const GLINTS = 18;
 export const ROUNDS = 5;
 /** Loop of the wind that a whole field shares. */
 export const WIND_SECONDS = 576;
+
+/** The delay of what feels every gust `late` seconds after the first. It is below 0, so
+ * the loop runs from the start: one that waits for its turn joins the common clock late. */
+export const windDelay = (late: number) =>
+  Number((late - WIND_SECONDS).toFixed(2));
+
+/**
+ * Seconds from one beat to the next. The end of an iteration wakes the main thread for
+ * two or three frames, and each of them works out the style of every running loop. So
+ * the loops end together: on a beat of the clock that they all share, and on no other
+ * moment.
+ */
+export const BEAT = 8;
+/** A loop of about so many seconds, begun at a share of it, whose every end is on a beat. */
+export function onBeat(seconds: number, at: number): Cycle {
+  const beats = Math.max(1, Math.round(seconds / BEAT));
+  // Below 0 even at the start, or it would wait for its first beat.
+  return {
+    seconds: beats * BEAT,
+    delay: -BEAT * (1 + (Math.floor(at * beats) % beats)),
+  };
+}
 
 /**
  * Every running animation costs each main-thread frame a little, also while
@@ -293,25 +321,42 @@ const mix = (from: number, to: number, share: number) =>
 export function layoutField(field: ParticleField): readonly PlacedGroup[] {
   validate(field);
   const random = seededRandom(field.seed);
-  const periods = new Set<number>();
-  /** A period nothing else in this field has, so motions never line up. */
-  const cycle = (seconds: number, at = random()): Cycle => {
-    let hundredths = Math.round(seconds * 100);
-    while (periods.has(hundredths)) hundredths += 1;
-    periods.add(hundredths);
-    return {
-      seconds: hundredths / 100,
-      delay: Number(((-at * hundredths) / 100).toFixed(2)),
-    };
+  const taken = new Set<string>();
+  /** No two loops of a field are at the same place all the time, so motions never line
+   * up: one that would be begins a beat later. */
+  const alone = (cycle: Cycle): Cycle => {
+    let { seconds, delay } = cycle;
+    for (let tries = 1; taken.has(`${seconds}/${delay}`); tries += 1) {
+      delay = delay <= -seconds ? -BEAT : delay - BEAT;
+      if (tries % (seconds / BEAT) === 0) seconds += BEAT;
+    }
+    taken.add(`${seconds}/${delay}`);
+    return { seconds, delay };
   };
+  const cycle = (seconds: number, at = random()) => alone(onBeat(seconds, at));
+  /** A round thing takes its numbers and has no turn, so the others stay as they are. */
+  const turned = (seconds: number, round: boolean) => {
+    const turn = {
+      ...cycle(seconds * mix(0.78, 1.3, random()) * SWINGS),
+      reverse: random() < 0.5,
+    };
+    return round ? undefined : turn;
+  };
+  /** A way across lasts many minutes, so its end is rare, and it has to begin exactly at
+   * the particle's place. */
+  const across = (seconds: number, place: number): Cycle => ({
+    seconds: Number(seconds.toFixed(2)),
+    delay: Number((-place * PASSES[0] * seconds).toFixed(2)),
+  });
 
-  const taken: Record<PlacedZone, Point[]> = {
+  const places: Record<PlacedZone, Point[]> = {
     left: [],
     right: [],
     column: [],
     surface: [],
   };
-  const gustStart = random();
+  // Every field was laid out with this number taken. Without it all of them change.
+  random();
   const groups: PlacedGroup[] = [];
 
   for (const depth of DEPTHS) {
@@ -327,7 +372,7 @@ export function layoutField(field: ParticleField): readonly PlacedGroup[] {
       const own: Point[] = [];
       const offset = [random(), random()];
       for (let order = 0; order < count; order += 1) {
-        const place = nextPlace(zone, own, taken[zone], random);
+        const place = nextPlace(zone, own, places[zone], random);
         own.push(place);
         // Two independent even sequences: who is large, and who a lower
         // intensity leaves out. Small ones are the majority.
@@ -342,6 +387,7 @@ export function layoutField(field: ParticleField): readonly PlacedGroup[] {
         const along = field.motion === "drift" ? place.x : place.y;
         const glint = field.motion === "twinkle" ? seconds : layer.twinkle;
         const turn = field.motion === "still" ? undefined : layer.turn;
+        const sprite = index % layer.sprites.length;
         // The first places are spread as evenly as all of them, so a narrow
         // surface shows only the first groups.
         const wide =
@@ -362,38 +408,49 @@ export function layoutField(field: ParticleField): readonly PlacedGroup[] {
             : Math.round((random() * 2 - 1) * (layer.tilt ?? 180)),
           face: restingFace(random()),
           vary: Number(vary.toFixed(3)),
-          sprite: index % layer.sprites.length,
+          sprite,
           path: !travels
             ? undefined
             : field.motion === "hover"
               ? cycle(seconds * ROUNDS)
-              : cycle(seconds * PASSES.length, along * PASSES[0]),
-          turn: turn && {
-            ...cycle(turn.seconds * mix(0.78, 1.3, random()) * SWINGS),
-            reverse: random() < 0.5,
-          },
+              : across(seconds * PASSES.length, along),
+          turn: turn && turned(turn.seconds, "round" in layer.sprites[sprite]),
           glint:
             glint === undefined
               ? undefined
               : cycle(glint * mix(0.85, 1.2, random()) * GLINTS),
+          wide,
           tall: HEIGHT_STEPS[part.particles.length % HEIGHT_STEPS.length],
           rank: Number(rank.toFixed(3)),
         });
         index += 1;
       }
-      taken[zone].push(...own);
+      places[zone].push(...own);
     }
-    parts.forEach((part, order) => {
+    // The particles of a part once had a wind for themselves, and every field was laid out
+    // with the two numbers of each taken.
+    const numbers = parts.map(() => [random(), random()] as const);
+    // Few winds carry many particles each: the far ones one in every strip, the others
+    // two, which sway apart. The first particle of a wind is one that always shows.
+    const winds = new Map<string, typeof parts>();
+    for (const part of parts) {
+      const half =
+        depth === "far" || part.zone === "column" ? 1 : part.wide % 2;
+      const name = `${part.zone}/${half}`;
+      winds.set(name, [...(winds.get(name) ?? []), part]);
+    }
+    [...winds.values()].forEach((some, order) => {
+      const [{ zone, wide }] = some;
+      const [length, at] = numbers[order];
       groups.push({
         depth,
-        ...part,
-        sway: cycle(mix(250, 340, random())),
-        // One wind for the whole field: the last part of each layer feels a
-        // gust about 3 s after the first.
-        gust: {
-          seconds: WIND_SECONDS,
-          delay: Number((order * 0.6 - gustStart * WIND_SECONDS).toFixed(2)),
-        },
+        zone,
+        wide,
+        particles: some.flatMap(({ particles }) => particles),
+        sway: cycle(mix(250, 340, length), at),
+        // One wind for all that moves: the last part of each layer feels a gust
+        // about a second after the first.
+        gust: { seconds: WIND_SECONDS, delay: windDelay(order * 0.6) },
       });
     });
   }

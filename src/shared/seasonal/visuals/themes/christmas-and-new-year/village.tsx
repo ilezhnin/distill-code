@@ -5,21 +5,20 @@ import {
   Cast,
   cut,
   disc,
+  Flame,
   fir,
-  flame,
   Glow,
   hill,
   Line,
   MarginPiece,
   Paper,
-  Pivot,
   type Point,
   polygon,
   Sheet,
   star,
 } from "../../kit";
 import { Present, type PresentProps } from "./gifts";
-import { Church, House } from "./houses";
+import { Church, ChurchLight, House, HouseLife } from "./houses";
 import { Bloom } from "./light";
 import { petals } from "./shapes";
 import { CROWN, type Dress, Tree, TreeStar } from "./tree";
@@ -67,9 +66,10 @@ const FAR =
     ],
     FLOOR,
   ) +
-  fir({ x: 172, base: 198, height: 34, width: 18 }) +
-  fir({ x: 184, base: 196, height: 43, width: 21 }) +
-  fir({ x: 197, base: 199, height: 30, width: 16 }) +
+  // Clear of the smoke of the red house, which has nearly their colour.
+  fir({ x: 193, base: 198, height: 17, width: 11 }) +
+  fir({ x: 203, base: 199, height: 32, width: 17 }) +
+  fir({ x: 214, base: 200, height: 25, width: 14 }) +
   fir({ x: 78, base: 205, height: 30, width: 16 }) +
   fir({ x: 88, base: 203, height: 22, width: 13 });
 const GROUND_FAR = hill(
@@ -121,6 +121,33 @@ const WOOD = {
 
 /** Where the candles stand, from the middle outwards. The tree hides the seventh. */
 const CANDLES = [0, -21, 21, -42, 42, -63].map((turn) => onArch(124, turn));
+
+const CHURCH = { x: 124, base: 217 } as const;
+const OCHRE = {
+  x: 105,
+  base: 223,
+  gable: 24,
+  side: 13,
+  wall: 14.5,
+  rise: 13.5,
+  windows: [
+    [-17, 4.6],
+    [-7, 4.6],
+  ],
+} as const;
+const RED = {
+  x: 176,
+  base: 226,
+  gable: 27,
+  side: 20,
+  wall: 15.5,
+  rise: 15,
+  windows: [
+    [-19, 5],
+    [-8, 5],
+    [-13.5, 16],
+  ],
+} as const;
 
 /** What one sees above the roofs. */
 const HEAVEN = {
@@ -249,35 +276,15 @@ export function Village({
         <Cast step={2}>
           <Sheet tone="ground-far" d={GROUND_FAR} />
         </Cast>
-        <Church x={124} base={217} />
-        <House
-          tone="wall-ochre"
-          x={105}
-          base={223}
-          gable={24}
-          side={13}
-          wall={14.5}
-          rise={13.5}
-          windows={[
-            [-17, 4.6],
-            [-7, 4.6],
-          ]}
-        />
-        <House
-          tone="wall-red"
-          x={176}
-          base={226}
-          gable={27}
-          side={20}
-          wall={15.5}
-          rise={15}
-          windows={[
-            [-19, 5],
-            [-8, 5],
-            [-13.5, 16],
-          ]}
-          smoke
-        />
+        <Church {...CHURCH} />
+        <House tone="wall-ochre" {...OCHRE} />
+        <House tone="wall-red" {...RED} />
+      </Paper>
+      <ChurchLight {...CHURCH} />
+      <HouseLife {...OCHRE} smoke={{ rise: 30, size: 8.4 }} />
+      <HouseLife {...RED} smoke={{ rise: 37, size: 11 }} />
+      {/* The arches lie before the smoke, so it leaves behind them. */}
+      <Paper grain viewBox={BOX}>
         <Cast step={3} glow={[0, 1]}>
           <Sheet tone="ring3" d={RINGS[2]} />
         </Cast>
@@ -320,36 +327,23 @@ export function Village({
         ))}
         {crown === "plain" && <TreeStar />}
       </Paper>
-      {lit > 0 && (
-        <>
-          <Pivot x={0} y={0} className="christmas-flicker">
-            <Paper viewBox={BOX}>
-              <Bloom
-                color="var(--christmas-flame)"
-                strength={0.8}
-                r={24}
-                at={flames.map(([x, y]): Point => [x, y - 4])}
-              />
-            </Paper>
-          </Pivot>
-          <Paper viewBox={BOX}>
-            <Sheet
-              tone="flame"
-              edge={0}
-              d={flames
-                .map(([x, base]) => flame({ x, base, height: 11 }))
-                .join("")}
-            />
-            <Sheet
-              tone="pinhole"
-              edge={0}
-              d={flames
-                .map(([x, base]) => flame({ x, base: base - 0.6, height: 5.8 }))
-                .join("")}
-            />
-          </Paper>
-        </>
-      )}
+      {flames.map(([x, y], order) => (
+        <Flame
+          key={x}
+          name={`taper ${order}`}
+          x={x}
+          y={y}
+          height={11}
+          heart="pinhole"
+        >
+          <Bloom
+            color="var(--christmas-flame)"
+            strength={0.8}
+            r={24}
+            at={[[0, -4]]}
+          />
+        </Flame>
+      ))}
       {crown === "lit" && (
         <>
           <Glow

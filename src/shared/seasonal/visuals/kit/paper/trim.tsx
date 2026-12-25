@@ -53,6 +53,9 @@ export interface StandProps {
    * right one ends before the place of the toasts. */
   readonly side?: "left" | "right";
   readonly width: number;
+  /** What lives on it, in the same coordinates: Flame, Firelight, Smoke. It lies over
+   * the drawing. */
+  readonly life?: ReactNode;
   /** Elements of a Paper. x starts at 0 and y 0 is the edge: a foot goes 1 px
    * below it, and trim rises to -18, on the composer to -25. */
   readonly children: ReactNode;
@@ -60,14 +63,19 @@ export interface StandProps {
 
 /** One group of trim. The left one of the composer is a component of your own,
  * because a scene draws it once more in front of its puppets. */
-export function Stand({ side = "left", width, children }: StandProps) {
+export function Stand({ side = "left", width, life, children }: StandProps) {
+  const place = side === "left" ? "kit-stand" : "kit-stand kit-answer";
   return (
-    <Paper
-      className={side === "left" ? "kit-stand" : "kit-stand kit-answer"}
-      viewBox={`0 -18 ${width} 19`}
-    >
-      {children}
-    </Paper>
+    <>
+      <Paper className={place} viewBox={`0 -18 ${width} 19`}>
+        {children}
+      </Paper>
+      {life && (
+        <span className={cn(place, "kit-life")} style={{ width }}>
+          {life}
+        </span>
+      )}
+    </>
   );
 }
 

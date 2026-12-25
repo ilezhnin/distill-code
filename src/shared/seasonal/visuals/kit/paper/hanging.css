@@ -7,6 +7,11 @@
   inherits: false;
   initial-value: 0deg;
 }
+@property --kit-rest {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
 .kit-hanging,
 .kit-hung,
 .kit-thread,
@@ -41,16 +46,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* The gusts are those that the snow feels, in 576 s. The small sway is its own. */
   .kit-hanging {
-    animation: kit-hang var(--loop) var(--seasonal-ease-gust) var(--late)
-      infinite;
-  }
-}
-@keyframes kit-hang {
-  from {
-    rotate: 0deg;
-  }
-  to {
-    rotate: var(--kit-lean);
+    animation:
+      kit-hang 576s linear var(--gust-late) infinite,
+      kit-dangle var(--loop) linear var(--late) infinite;
   }
 }

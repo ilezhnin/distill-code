@@ -25,6 +25,11 @@
   bottom: 0;
   left: 0;
 }
+/* Its y 0 is the edge, 1 px above the foot of the rim. */
+.kit-life {
+  display: block;
+  height: 1px;
+}
 .kit-answer {
   right: 0;
   left: auto;

@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import {
+  BEAT,
   layoutField,
   MAX_MOVING,
   PASSES,
@@ -82,16 +83,70 @@ describe("a field of particles", () => {
     }
   });
 
-  it("gives no two motions the same period", () => {
+  it("turns no round thing, and moves no other particle for that", () => {
+    const turn = { kind: "rock", seconds: 7 } as const;
+    const flakes = particlesOf({ middle: layer({ turn }) }, "middle");
+    const some = particlesOf(
+      { middle: layer({ turn, sprites: [sprite, { round: sprite }] }) },
+      "middle",
+    );
+    expect(some).toEqual(
+      flakes.map((flake) =>
+        flake.sprite === 1 ? { ...flake, turn: undefined } : flake,
+      ),
+    );
+  });
+
+  it("begins no two motions at the same place of the same loop", () => {
     const groups = layoutField(field());
-    const periods = groups.flatMap(({ sway, particles }) => [
-      sway.seconds,
+    const cycles = groups.flatMap(({ sway, particles }) => [
+      sway,
       ...particles.flatMap(({ path, turn, glint }) =>
-        [path, turn, glint].flatMap((cycle) => (cycle ? [cycle.seconds] : [])),
+        [path, turn, glint].flatMap((cycle) => (cycle ? [cycle] : [])),
       ),
     ]);
-    expect(periods.length).toBeGreaterThan(60);
-    expect(new Set(periods).size).toBe(periods.length);
+    const all = cycles.map(({ seconds, delay }) => `${seconds}/${delay}`);
+    expect(all.length).toBeGreaterThan(60);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it.each([
+    "fall",
+    "drift",
+    "hover",
+    "twinkle",
+  ] as const)("ends its loops together, on few moments: %s", (motion) => {
+    for (const { sway, particles } of layoutField(field({ motion }))) {
+      const cycles = particles.flatMap(({ path, turn, glint }) => [
+        turn,
+        glint,
+        // A way across has to begin at its particle's place.
+        motion === "hover" ? path : undefined,
+      ]);
+      for (const cycle of [sway, ...cycles]) {
+        if (!cycle) continue;
+        expect(Math.abs(cycle.seconds % BEAT)).toBe(0);
+        expect(Math.abs(cycle.delay % BEAT)).toBe(0);
+        // One that waits for its turn would join the common clock late.
+        expect(cycle.delay).toBeLessThan(0);
+        expect(cycle.delay).toBeGreaterThanOrEqual(-cycle.seconds);
+      }
+    }
+  });
+
+  it("carries many particles with few winds", () => {
+    for (const motion of ["fall", "hover"] as const) {
+      const groups = layoutField(field({ motion }));
+      // The far layer has one in every strip, the others two in the margins.
+      expect(groups.length).toBeLessThanOrEqual(7);
+      for (const { depth, zone, wide, particles } of groups) {
+        expect(particles.every((particle) => particle.wide >= wide)).toBe(true);
+        const alike = groups.filter(
+          (other) => other.depth === depth && other.zone === zone,
+        );
+        expect(alike.length).toBeLessThanOrEqual(depth === "far" ? 1 : 2);
+      }
+    }
   });
 
   it("is spread over the whole height at time zero, in no rows", () => {
@@ -159,8 +214,9 @@ describe("a field of particles", () => {
       );
       for (const { particles, wide } of groups) {
         expect(particles[0].tall).toBe(1);
-        expect(wide).toBeGreaterThanOrEqual(1);
-        expect(wide).toBeLessThanOrEqual(5);
+        expect(particles[0].wide).toBe(wide);
+        // particles.css hides no other wind than one that begins with step 2.
+        expect([1, 2]).toContain(wide);
       }
       expect(
         groups.some(({ depth, wide }) => depth === "near" && wide === 1),

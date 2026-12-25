@@ -6,11 +6,11 @@ import {
   Cast,
   disc,
   Emblem,
+  Firelight,
   Fold,
   frame,
   Hanging,
   Paper,
-  Pivot,
   polygon,
   Sheet,
   star,
@@ -104,17 +104,17 @@ export interface LampletProps {
 export function Lamplet({ left, strength }: LampletProps) {
   return (
     <span className="christmas-lamplet">
-      <Pivot x={LAMPLET.x} y={LAMPLET.y} className="christmas-flicker">
-        <Paper viewBox="-22 -9 44 18">
+      <Firelight room="lamplet">
+        <Paper viewBox={`${LAMPLET.x - 22} ${LAMPLET.y - 9} 44 18`}>
           <Bloom
             color="var(--christmas-flame)"
             strength={strength}
             r={[20, 8.4]}
-            at={[[0, 0]]}
+            at={[[LAMPLET.x, LAMPLET.y]]}
           />
         </Paper>
-      </Pivot>
-      <Hanging x={LAMPLET.x} thread={2.6} swing={7}>
+      </Firelight>
+      <Hanging x={LAMPLET.x} thread={2.6} swing={8}>
         <Paper viewBox="-8 -1 16 15">
           {left === undefined ? (
             <g transform="translate(0 6.6)">

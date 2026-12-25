@@ -7,6 +7,8 @@ import {
   cut,
   disc,
   Emblem,
+  Firelight,
+  Flame,
   Fold,
   fence,
   Glow,
@@ -18,6 +20,7 @@ import {
   polygon,
   Rim,
   Sheet,
+  Spindrift,
   Stand,
   ToastTint,
 } from "../../kit";
@@ -63,7 +66,8 @@ const post = halves(
   "M0 0L-2.3 0L-2.3 -1.6L-1.3 -3L-0.8 -3.6L-0.8 -13.4L-2.4 -13.4L-2.4 -14.2L0 -14.2Z",
   "M0 0L2.3 0L2.3 -1.6L1.3 -3L0.8 -3.6L0.8 -13.4L2.4 -13.4L2.4 -14.2L0 -14.2Z",
 );
-/** The street lantern of the picture at the size of a rim, 22 px high. */
+/** The street lantern of the picture at the size of a rim, 22 px high. Its flame burns
+ * in ComposerWing. */
 function SmallLantern({ x, base }: { x: number; base: number }) {
   return (
     <g transform={`translate(${x} ${base}) scale(0.88)`}>
@@ -317,7 +321,20 @@ export const SidebarRim = () => (
 /** The edge of the wood in deep snow. */
 export const ChatRim = () => (
   <Rim className={PAPER} run="snow">
-    <Stand width={330}>
+    <Stand
+      width={330}
+      life={
+        <Spindrift
+          x={52}
+          y={-14}
+          width={24}
+          height={8}
+          blow={26}
+          fall={5}
+          specks={3}
+        />
+      }
+    >
       <Tree tree={small(92, 14, -1.2)} depth="-middle" />
       <Drift
         tone="middle"
@@ -430,16 +447,50 @@ export const ChatHang = () => (
 export const ComposerWing = () => (
   <Rim className={PAPER}>
     <span className="wonderland-wing-light">
-      <Glow
-        color="var(--wonderland-lamp)"
-        x={0}
-        y={0}
-        size={[46, 23]}
-        strength={1}
-        pulse="breath"
-      />
+      <Firelight flame="wing lantern">
+        <Glow
+          color="var(--wonderland-lamp)"
+          x={0}
+          y={0}
+          size={[46, 23]}
+          strength={1}
+        />
+      </Firelight>
     </span>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <>
+          <Flame x={36} y={-14.9} height={4.6} name="wing lantern">
+            <Sheet
+              tone="blaze"
+              edge={0}
+              d={disc(0, -1.8, 6)}
+              lamp={[0, -1.8, 6]}
+            />
+          </Flame>
+          <Firelight flame="wing lantern">
+            <Paper viewBox="22 -4 30 5">
+              <Sheet
+                tone="pool"
+                edge={0}
+                d={disc(37, -1.7, 15, 1.9)}
+                lamp={[37, -1.7, 15]}
+              />
+            </Paper>
+          </Firelight>
+          <Spindrift
+            x={9}
+            y={-19}
+            width={11}
+            height={11}
+            blow={22}
+            fall={6}
+            specks={3}
+          />
+        </>
+      }
+    >
       <Drift
         tone="middle"
         seed="wing"
@@ -467,12 +518,6 @@ export const ComposerWing = () => (
           [150, -2],
           [270, 1],
         ]}
-      />
-      <Sheet
-        tone="pool"
-        edge={0}
-        d={disc(37, -1.7, 15, 1.9)}
-        lamp={[37, -1.7, 15]}
       />
     </Stand>
   </Rim>

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
-import { seededRandom } from "./field";
+import { keepTime } from "./clock";
+import { onBeat, seededRandom } from "./field";
 
 /** What a light is made of. light.css tells why these are elements. */
 const drawing = (
@@ -29,12 +30,13 @@ export function Glow({ color, x, y, size, strength, pulse }: GlowProps) {
   const [width, height] = typeof size === "number" ? [size, size] : size;
   // Two candles side by side never flicker together.
   const random = seededRandom(`${color}/${x}/${y}/${width}`);
-  const seconds = 48 + random() * 18;
+  const loop = onBeat(48 + random() * 18, random());
   return (
     <span
       aria-hidden="true"
       className="kit-glow"
       data-pulse={pulse}
+      onAnimationStart={pulse && keepTime}
       style={
         {
           left: `${x}%`,
@@ -43,8 +45,8 @@ export function Glow({ color, x, y, size, strength, pulse }: GlowProps) {
           "--height": height,
           "--color": color,
           "--strength": strength,
-          "--pulse-time": pulse && `${seconds.toFixed(2)}s`,
-          "--pulse-delay": pulse && `${(-random() * seconds).toFixed(2)}s`,
+          "--pulse-time": pulse && `${loop.seconds}s`,
+          "--pulse-delay": pulse && `${loop.delay}s`,
         } as CSSProperties
       }
     >
@@ -107,7 +109,7 @@ export function Lamp({
     />
   ));
   const random = seededRandom(`${x}/${y}/${reach}`);
-  const seconds = 52 + random() * 18;
+  const loop = onBeat(52 + random() * 18, random());
   const style = {
     "--x": x,
     "--y": y,
@@ -116,8 +118,8 @@ export function Lamp({
     "--heart": share(1, lit.length).toFixed(3),
     "--near": lit[0],
     "--far": lit[1],
-    "--pulse-time": `${seconds.toFixed(2)}s`,
-    "--pulse-delay": `${(-random() * seconds).toFixed(2)}s`,
+    "--pulse-time": `${loop.seconds}s`,
+    "--pulse-delay": `${loop.delay}s`,
   } as CSSProperties;
   return (
     <>
@@ -139,7 +141,11 @@ export function Lamp({
           )}
           <span className="kit-grain" />
         </span>
-        <span className="kit-lamp-heart" data-pulse="breath">
+        <span
+          className="kit-lamp-heart"
+          data-pulse="breath"
+          onAnimationStart={keepTime}
+        >
           {discs.slice(0, 2).reverse()}
           <span className="kit-grain" />
         </span>

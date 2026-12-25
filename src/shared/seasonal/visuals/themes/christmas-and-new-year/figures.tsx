@@ -5,13 +5,15 @@ import {
   Cast,
   cut,
   disc,
+  Flame,
   Fold,
   fir,
-  flame,
   frame,
+  Hanging,
   halves,
   hill,
   Line,
+  Paper,
   type Point,
   polygon,
   rope,
@@ -40,15 +42,7 @@ export const Advent = () => (
       <Sprig x={218} y={-1.4} turn={-79} length={22} />
       <Sprig x={238} y={-1.4} turn={78} length={25} />
     </Cast>
-    <Bloom
-      color="var(--christmas-flame)"
-      strength={0.8}
-      r={[8, 6.4]}
-      at={ADVENT.filter(({ lit }) => lit).map(
-        ({ x, top }): Point => [x, top - 2.6],
-      )}
-    />
-    {ADVENT.map(({ x, top, lit }) => (
+    {ADVENT.map(({ x, top }) => (
       <Cast key={x} step={1}>
         <Line tone="wick" width={0.8} d={`M${x} ${top}L${x} ${top - 1.4}`} />
         <Sheet tone="candle" d={box(x - 2.3, top, 4.6, -1 - top, 0.7)} />
@@ -62,13 +56,6 @@ export const Advent = () => (
             [x - 2.5, 0.4],
           ])}
         />
-        {lit && (
-          <Sheet
-            tone="flame"
-            edge={0}
-            d={flame({ x, base: top - 0.4, height: 5.6, lean: 0.06 })}
-          />
-        )}
       </Cast>
     ))}
     <Cast step={1}>
@@ -83,6 +70,18 @@ export const Advent = () => (
     />
   </>
 );
+
+export const AdventFlames = () =>
+  ADVENT.filter(({ lit }) => lit).map(({ x, top }) => (
+    <Flame key={x} x={x} y={top - 0.4} height={5.6}>
+      <Bloom
+        color="var(--christmas-flame)"
+        strength={0.8}
+        r={[8, 6.4]}
+        at={[[0, -2.2]]}
+      />
+    </Flame>
+  ));
 
 export const Presents = () => (
   <>
@@ -454,13 +453,32 @@ export const Sled = () => {
         r={[13, 10]}
         at={[[251, -8]]}
       />
-      <Lantern x={251} top={-16.8} />
+      <Lantern {...LANTERN} />
     </>
   );
 };
+const LANTERN = { x: 251, top: -16.8 } as const;
+export const SledFlame = () => <LanternFlame {...LANTERN} />;
 
-/** A lit lantern, 14 px from the ring at `top` to its foot. */
-function Lantern({ x, top }: { x: number; top: number }) {
+interface LanternProps {
+  readonly x: number;
+  readonly top: number;
+}
+/** What burns in a Lantern at the same place. */
+export const LanternFlame = ({ x, top }: LanternProps) => (
+  <Flame x={x} y={top + 12} height={5.8} tone="window">
+    <Bloom
+      color="var(--christmas-flame)"
+      strength={0.75}
+      r={[10, 8]}
+      at={[[0, -2.4]]}
+    />
+  </Flame>
+);
+
+/** A lantern, 14 px from the ring at `top` to its foot. Its pane is dark enough for the
+ * flame to show. */
+export function Lantern({ x, top }: LanternProps) {
   return (
     <Cast step={1}>
       <Line
@@ -468,12 +486,7 @@ function Lantern({ x, top }: { x: number; top: number }) {
         width={0.8}
         d={`M${x - 1.6} ${top + 2.2}C${x - 2} ${top - 0.4} ${x + 2} ${top - 0.4} ${x + 1.6} ${top + 2.2}`}
       />
-      <Sheet tone="window" edge={0} d={box(x - 3, top + 4.4, 6, 8.2)} />
-      <Sheet
-        tone="flame"
-        edge={0}
-        d={flame({ x, base: top + 11.8, height: 5 })}
-      />
+      <Sheet tone="gold-back" edge={0} d={box(x - 3, top + 4.4, 6, 8.2)} />
       <Sheet
         tone="spire"
         edge={0.3}
@@ -511,85 +524,56 @@ const BULBS = [
   ["berry", WIRE[0].at(0.39)],
   ["teal", WIRE[0].at(0.62)],
   ["gold", WIRE[0].at(0.84)],
-  ["berry", WIRE[1].at(0.14)],
-  ["gold", WIRE[1].at(0.33)],
-  ["ice", WIRE[1].at(0.52)],
-  ["berry", WIRE[1].at(0.7)],
-  ["gold", WIRE[1].at(0.87)],
+  ["berry", WIRE[1].at(0.16)],
+  ["gold", WIRE[1].at(0.39)],
+  ["ice", WIRE[1].at(0.61)],
+  ["berry", WIRE[1].at(0.84)],
 ] as const;
 /** A string of small lights. */
-export const Lights = () => (
+export const LightWire = () => (
   <>
-    <Bloom
-      color="var(--christmas-pane)"
-      strength={0.62}
-      r={8}
-      at={BULBS.map(([, { x, y }]): Point => [x, y + 4.4])}
-    />
     <Line tone="wire" width={0.9} d={WIRE.map(({ d }) => d).join("")} />
-    <Cast step={1}>
-      {BULBS.map(([tone, { x, y }]) => (
-        <g key={x}>
-          <Sheet
-            tone={tone}
-            edge={0.3}
-            d={polygon([
-              [x - 1.3, y + 1.4, 0.6],
-              [x + 1.3, y + 1.4, 0.6],
-              [x + 2.3, y + 4.4, 1.6],
-              [x, y + 7.6, 0.8],
-              [x - 2.3, y + 4.4, 1.6],
-            ])}
-          />
-          <Sheet
-            tone="wire"
-            edge={0}
-            d={box(x - 1.2, y - 0.5, 2.4, 2.2, 0.4)}
-          />
-        </g>
-      ))}
-    </Cast>
     <Tie x={318} />
     <Tie x={372} />
     <Tie x={438} />
   </>
 );
+export const Lights = () =>
+  BULBS.map(([tone, { x, y }]) => (
+    <Hanging key={x} x={x} y={y} thread={0} swing={11} sway={11.5}>
+      <Paper viewBox="-4 -1 8 10">
+        <Bloom
+          color="var(--christmas-pane)"
+          strength={0.62}
+          r={8}
+          at={[[0, 4.4]]}
+        />
+        <Cast step={1}>
+          <Sheet
+            tone={tone}
+            edge={0.3}
+            d={polygon([
+              [-1.3, 1.4, 0.6],
+              [1.3, 1.4, 0.6],
+              [2.3, 4.4, 1.6],
+              [0, 7.6, 0.8],
+              [-2.3, 4.4, 1.6],
+            ])}
+          />
+          <Sheet tone="wire" edge={0} d={box(-1.2, -0.5, 2.4, 2.2, 0.4)} />
+        </Cast>
+      </Paper>
+    </Hanging>
+  ));
 
 /** Two cones on a sprig. */
-export const Cones = () => (
+export const ConeTwig = () => (
   <>
     <Cast step={1}>
       <Sprig x={341} y={0.6} turn={104} length={24} />
       <Sprig x={341} y={0.6} turn={-103} length={21} />
       <Sprig x={341} y={0} turn={132} length={15} />
     </Cast>
-    {[
-      { x: 334.6, top: 2.4, long: 11.6 },
-      { x: 345.4, top: 1.6, long: 9.6 },
-    ].map(({ x, top, long }) => (
-      <Cast key={x} step={1}>
-        <Sheet
-          tone="cone"
-          d={polygon([
-            [x - 1.4, top, 1],
-            [x + 1.4, top, 1],
-            [x + 3.6, top + long * 0.42, 2.4],
-            [x, top + long, 1.4],
-            [x - 3.6, top + long * 0.42, 2.4],
-          ])}
-        />
-        <Line
-          tone="cone-cut"
-          width={0.75}
-          d={[0.26, 0.48, 0.7]
-            .map((share, index) => {
-              const [y, half] = [top + long * share, [2.7, 3.1, 1.9][index]];
-              return `M${x - half} ${y - 0.7}Q${x - half / 2} ${y + 1.4} ${x} ${y - 0.4}Q${x + half / 2} ${y + 1.4} ${x + half} ${y - 0.7}`;
-            })
-            .join("")}
-        />
-      </Cast>
-    ))}
     <Berries
       at={[
         [339.6, 1.6, 1.9],
@@ -598,71 +582,128 @@ export const Cones = () => (
     />
   </>
 );
+export const Cones = () =>
+  [
+    { x: 334.6, top: 1.4, long: 11.6 },
+    { x: 346.4, top: 0.8, long: 9.6 },
+  ].map(({ x, top, long }) => (
+    <Hanging key={x} x={x} thread={top} swing={9} sway={7.4}>
+      <Paper viewBox={`-4 -1 8 ${long + 2}`}>
+        <Cast step={1}>
+          <Sheet
+            tone="cone"
+            d={polygon([
+              [-1.4, 0, 1],
+              [1.4, 0, 1],
+              [3.6, long * 0.42, 2.4],
+              [0, long, 1.4],
+              [-3.6, long * 0.42, 2.4],
+            ])}
+          />
+          <Line
+            tone="cone-cut"
+            width={0.75}
+            d={[0.26, 0.48, 0.7]
+              .map((share, index) => {
+                const [y, half] = [long * share, [2.7, 3.1, 1.9][index]];
+                return `M${-half} ${y - 0.7}Q${-half / 2} ${y + 1.4} 0 ${y - 0.4}Q${half / 2} ${y + 1.4} ${half} ${y - 0.7}`;
+              })
+              .join("")}
+          />
+        </Cast>
+      </Paper>
+    </Hanging>
+  ));
 
 /** Glass balls at the end of a sprig. */
-export const Baubles = () => (
-  <>
-    <Cast step={1}>
-      <Sprig x={347} y={0.4} turn={102} length={26} />
-      <Sprig x={347} y={0.4} turn={-102} length={23} />
-    </Cast>
-    {(
-      [
-        ["berry", 334.6, 5.4, 4.3],
-        ["gold", 347.4, 7.6, 4],
-        ["ice", 359.4, 4.8, 3.6],
-      ] as const
-    ).map(([tone, x, drop, r]) => (
-      <Cast key={tone} step={1}>
-        <Line tone="thread" width={0.7} d={`M${x} 0L${x} ${drop}`} />
-        <Sheet
-          tone="gold-back"
-          edge={0}
-          d={box(x - 1.1, drop - 1.2, 2.2, 1.8)}
-        />
-        <Sheet tone={tone} edge={0.4} d={disc(x, drop + r, r)} />
-        <Sheet
-          tone="pinhole"
-          edge={0}
-          d={disc(x - r * 0.36, drop + r * 0.62, r * 0.17, r * 0.24)}
-        />
-      </Cast>
-    ))}
-  </>
+export const BaubleTwig = () => (
+  <Cast step={1}>
+    <Sprig x={347} y={0.4} turn={102} length={26} />
+    <Sprig x={347} y={0.4} turn={-102} length={23} />
+  </Cast>
 );
+export const Baubles = () =>
+  (
+    [
+      ["berry", 334.6, 5.4, 4.3],
+      ["gold", 347.4, 7.6, 4],
+      ["ice", 359.4, 4.8, 3.6],
+    ] as const
+  ).map(([tone, x, drop, r]) => (
+    <Hanging key={tone} x={x} thread={drop} swing={8} sway={7.4}>
+      <Paper viewBox={`${-r - 1} -2 ${r * 2 + 2} ${r * 2 + 4}`}>
+        <Cast step={1}>
+          <Sheet tone="gold-back" edge={0} d={box(-1.1, -1.2, 2.2, 1.8)} />
+          <Sheet tone={tone} edge={0.4} d={disc(0, r, r)} />
+          <Sheet
+            tone="pinhole"
+            edge={0}
+            d={disc(-r * 0.36, r * 0.62, r * 0.17, r * 0.24)}
+          />
+        </Cast>
+      </Paper>
+    </Hanging>
+  ));
 
 const FLAGS = rope([318, 0.4], [424, 0.4], 7);
 /** Paper flags for the last night of the year. */
-export const Flags = () => (
+export const FlagLine = () => (
   <>
-    <Cast step={1}>
-      {(
-        ["berry", "gold", "night", "ice", "gold", "berry", "teal"] as const
-      ).map((tone, index) => {
-        const { x, y } = FLAGS.at((index + 0.62) / 7.24);
-        const slope = 0.5 - (index + 0.5) / 7;
-        return (
-          <Fold
-            // biome-ignore lint/suspicious/noArrayIndexKey: the flags never change
-            key={index}
-            tone={tone}
-            edge={0.3}
-            lit={polygon([
-              [x - 5, y - slope * 2],
-              [x, y],
-              [x, y + 8.8],
-            ])}
-            shade={polygon([
-              [x, y],
-              [x + 5, y + slope * 2],
-              [x, y + 8.8],
-            ])}
-          />
-        );
-      })}
-    </Cast>
     <Line tone="thread" width={0.9} d={FLAGS.d} />
     <Tie x={318} />
     <Tie x={424} />
   </>
 );
+/** Neighbours are blown about together, or each flag would be a layer of its own. */
+const FLAG_GROUPS = [
+  ["berry", "gold"],
+  ["night", "ice"],
+  ["gold", "berry"],
+  ["teal"],
+] as const;
+export const Flags = () => {
+  let order = 0;
+  return FLAG_GROUPS.map((tones) => {
+    const first = order;
+    order += tones.length;
+    const middle = FLAGS.at((first + tones.length / 2 + 0.12) / 7.24);
+    return (
+      <Hanging
+        key={first}
+        x={middle.x}
+        y={middle.y}
+        thread={0}
+        swing={9}
+        // One flag is shorter than a pair: it sways wider, so that its foot goes as far.
+        sway={tones.length > 1 ? 6.3 : 10}
+      >
+        <Paper viewBox={`${-tones.length * 7} -3 ${tones.length * 14} 14`}>
+          <Cast step={1}>
+            {tones.map((tone, index) => {
+              const place = FLAGS.at((first + index + 0.62) / 7.24);
+              const [x, y] = [place.x - middle.x, place.y - middle.y];
+              const slope = 0.5 - (first + index + 0.5) / 7;
+              return (
+                <Fold
+                  key={x}
+                  tone={tone}
+                  edge={0.3}
+                  lit={polygon([
+                    [x - 5, y - slope * 2],
+                    [x, y],
+                    [x, y + 8.8],
+                  ])}
+                  shade={polygon([
+                    [x, y],
+                    [x + 5, y + slope * 2],
+                    [x, y + 8.8],
+                  ])}
+                />
+              );
+            })}
+          </Cast>
+        </Paper>
+      </Hanging>
+    );
+  });
+};

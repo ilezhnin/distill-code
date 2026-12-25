@@ -2,6 +2,7 @@ import "./baked.css";
 import "./kit.css";
 import "./particles.css";
 import "./light.css";
+import "./life.css";
 import "./margin.css";
 import "./paper/material.css";
 import "./paper/hanging.css";
@@ -9,6 +10,14 @@ import "./paper/trim.css";
 
 export type { ParticleLayer, ParticleSprite } from "./field";
 export { seededRandom } from "./field";
+export {
+  Firelight,
+  Flame,
+  Smoke,
+  type SmokeProps,
+  Spindrift,
+  type SpindriftProps,
+} from "./life";
 export {
   Glow,
   Lamp,

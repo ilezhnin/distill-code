@@ -23,7 +23,7 @@ const [lace, leaf, spear, barbed] = (
   ["lace", "leaf", "spear", "barbed"] as const
 ).map((cut) => front(cutting("flake", R, flake({ r: R, cut }))));
 const large = front(cutting("flake", R, crystal({ r: R })));
-const dot = front(cutting("flake", R, disc(0, 0, 4.6)));
+const dot = { round: front(cutting("flake", R, disc(0, 0, 4.6))) };
 const gold = cutting("gold", R, star({ r: 9 }));
 
 /** A strip of paper that was folded once. */

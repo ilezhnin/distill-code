@@ -5,6 +5,7 @@ import { cn } from "@/shared/lib/cn";
 import type { SeasonalStage } from "../../../calendar";
 import {
   Cast,
+  Firelight,
   Fold,
   fence,
   fir,
@@ -16,6 +17,7 @@ import {
   type Point,
   Rim,
   Sheet,
+  Smoke,
   Stand,
   star,
   ToastTint,
@@ -23,14 +25,22 @@ import {
 import type { SeasonalArtProps } from "../../theme";
 import {
   Advent,
+  AdventFlames,
   Baubles,
+  BaubleTwig,
   Cones,
+  ConeTwig,
   DressedTree,
+  FlagLine,
   Flags,
   Hourglass,
+  Lantern,
+  LanternFlame,
   Lights,
+  LightWire,
   Presents,
   Sled,
+  SledFlame,
   Toast,
 } from "./figures";
 import { Berries, Fir, Holly, Snow, Sprig } from "./green";
@@ -42,34 +52,69 @@ import { WATCH } from "./watch";
 
 const PAPER = "christmas-paper";
 
-function StreetHouse({
-  x,
+interface CottageProps {
+  readonly x: number;
+  readonly base?: number;
+  readonly width: number;
+  readonly height: number;
+  readonly windows?: 1 | 2;
+}
+
+/** A cottage on an edge. Its windows are dark, their light is in CottageLight. */
+function Cottage({
   tone,
-  width,
-  height,
-  windows,
   chimney,
-}: {
-  x: number;
-  tone: string;
-  width: number;
-  height: number;
-  windows?: 1 | 2;
-  chimney?: boolean;
-}) {
-  const parts = house({ x, base: 0, width, height, windows });
+  base = 0,
+  ...size
+}: CottageProps & { tone: string; chimney?: boolean }) {
+  const parts = house({ base, ...size });
   return (
     <Cast step={1}>
       {chimney && <Sheet tone={tone} d={parts.chimney} />}
       <Sheet tone={tone} d={parts.wall} />
-      <Sheet tone="window" edge={0} d={parts.panes} />
+      <Sheet tone="unlit" edge={0} d={parts.panes} />
       <Sheet tone="roof" d={parts.roof} />
     </Cast>
   );
 }
 
+/** The fire behind its windows, and what of it falls on the snow before the door. */
+function CottageLight({ base = 0, ...size }: CottageProps) {
+  const { x, width } = size;
+  return (
+    <Firelight room={`cottage ${x}`}>
+      <Paper viewBox={`${x - width / 2} ${base - 11} ${width} 12`}>
+        <Bloom
+          color="var(--christmas-pane)"
+          strength={0.75}
+          r={[10, 6]}
+          at={[[x, base - 2.6]]}
+        />
+        <Sheet tone="window" edge={0} d={house({ base, ...size }).panes} />
+      </Paper>
+    </Firelight>
+  );
+}
+
+const STREET = {
+  ochre: { x: 29.5, width: 18, height: 14.5, windows: 2 },
+  // Lower than its neighbours: over its chimney the slot has to have room for smoke.
+  red: { x: 51, width: 17, height: 10.6, windows: 2 },
+  slate: { x: 91, width: 17, height: 13.4, windows: 2 },
+} as const;
+
 const Street = () => (
-  <Stand width={206}>
+  <Stand
+    width={206}
+    life={
+      <>
+        <CottageLight {...STREET.ochre} />
+        <CottageLight {...STREET.red} />
+        <CottageLight {...STREET.slate} />
+        <Smoke tone="wisp" x={56.6} y={-11.6} rise={2} drift={21} size={3.2} />
+      </>
+    }
+  >
     <Snow
       tone="drift"
       crest={[
@@ -84,19 +129,12 @@ const Street = () => (
     <Cast step={1}>
       <Fir x={15} height={17.5} />
     </Cast>
-    <StreetHouse x={31} tone="wall-ochre" width={14} height={14.5} />
-    <StreetHouse
-      x={52}
-      tone="wall-red"
-      width={17}
-      height={16.5}
-      windows={2}
-      chimney
-    />
+    <Cottage tone="wall-ochre" {...STREET.ochre} />
+    <Cottage tone="wall-red" chimney {...STREET.red} />
     <Cast step={1}>
-      <Fir x={68} height={18.5} />
+      <Fir x={72} height={9.5} />
     </Cast>
-    <StreetHouse x={84} tone="wall-slate" width={13} height={13} />
+    <Cottage tone="wall-slate" {...STREET.slate} />
     <Snow
       crest={[
         [2, 1],
@@ -105,16 +143,6 @@ const Street = () => (
         [112, -2.6],
         [156, -0.8],
         [198, 1],
-      ]}
-    />
-    <Bloom
-      color="var(--christmas-pane)"
-      strength={0.75}
-      r={[10, 6]}
-      at={[
-        [31, -2.6],
-        [52, -2.8],
-        [84, -2.4],
       ]}
     />
   </Stand>
@@ -271,12 +299,17 @@ const Garden = () => (
 );
 
 /** The snow, the sprig and the garden are the same all season. On the snow stands what
- * the stage is about. */
-const chatRim = (evening: string, lamp: number, Figure: ComponentType) =>
+ * the stage is about, and `Flames` is what of it burns. */
+const chatRim = (
+  evening: string,
+  lamp: number,
+  Figure: ComponentType,
+  Flames?: ComponentType,
+) =>
   function ChatRim() {
     return (
       <Rim className={cn(PAPER, evening)}>
-        <Stand width={330}>
+        <Stand width={330} life={Flames && <Flames />}>
           <Snow
             tone="drift"
             crest={[
@@ -319,18 +352,20 @@ const chatRim = (evening: string, lamp: number, Figure: ComponentType) =>
 export const chatRims: Readonly<
   Record<SeasonalStage, ComponentType<SeasonalArtProps>>
 > = {
-  ambient: chatRim("christmas-ambient", STAR_X, Advent),
+  ambient: chatRim("christmas-ambient", STAR_X, Advent, AdventFlames),
   buildup: chatRim("christmas-buildup", STAR_X, Presents),
   celebration: chatRim("christmas-feast", STAR_X, DressedTree),
   "new-year-countdown": chatRim("christmas-midnight", WATCH_X, Hourglass),
   "new-year": chatRim("christmas-midnight", WATCH_X, Toast),
-  afterglow: chatRim("christmas-afterglow", STAR_X, Sled),
+  afterglow: chatRim("christmas-afterglow", STAR_X, Sled, SledFlame),
 };
 
+/** `Line` is what is tied to the edge, and `Strung` hangs from it and sways. */
 const chatHang = (
   evening: string,
   lamp: number,
   lamplet: LampletProps,
+  Line?: ComponentType,
   Strung?: ComponentType,
 ) =>
   function ChatHang() {
@@ -338,11 +373,12 @@ const chatHang = (
       <Hang className={cn(PAPER, evening)}>
         <Lamplet {...lamplet} />
         <Paper viewBox="0 0 446 16">
-          {Strung && <Strung />}
+          {Line && <Line />}
           <Cast step={2}>
             <EdgeSnow lamp={lamp} />
           </Cast>
         </Paper>
+        {Strung && <Strung />}
       </Hang>
     );
   };
@@ -350,19 +386,39 @@ const chatHang = (
 export const chatHangs: Readonly<
   Record<SeasonalStage, ComponentType<SeasonalArtProps>>
 > = {
-  ambient: chatHang("christmas-ambient", STAR_X, { strength: 0.6 }, Cones),
-  buildup: chatHang("christmas-buildup", STAR_X, { strength: 0.75 }, Lights),
-  celebration: chatHang("christmas-feast", STAR_X, { strength: 0.9 }, Baubles),
+  ambient: chatHang(
+    "christmas-ambient",
+    STAR_X,
+    { strength: 0.6 },
+    ConeTwig,
+    Cones,
+  ),
+  buildup: chatHang(
+    "christmas-buildup",
+    STAR_X,
+    { strength: 0.75 },
+    LightWire,
+    Lights,
+  ),
+  celebration: chatHang(
+    "christmas-feast",
+    STAR_X,
+    { strength: 0.9 },
+    BaubleTwig,
+    Baubles,
+  ),
   "new-year-countdown": chatHang(
     "christmas-midnight",
     WATCH_X,
     { strength: 0.75, left: 4 },
+    FlagLine,
     Flags,
   ),
   "new-year": chatHang(
     "christmas-midnight",
     WATCH_X,
     { strength: 0.9, left: 0 },
+    FlagLine,
     Flags,
   ),
   afterglow: chatHang("christmas-afterglow", STAR_X, { strength: 0.42 }),
@@ -404,9 +460,41 @@ export const ComposerWing = () => (
   </Rim>
 );
 
+/** The last house on the way home, and the lantern before it. They are no part of the
+ * wing, so in a scene the puppets pass in front of them. */
+const HOME = { x: 60, base: -2.6, width: 15.4, height: 11.4 } as const;
+const LANTERN = { x: 80, top: -15.6 } as const;
+
 export const Composer = () => (
   <>
+    <Rim className={PAPER}>
+      <Stand width={90}>
+        <Cottage tone="wall-red" chimney {...HOME} />
+        <Lantern {...LANTERN} />
+      </Stand>
+    </Rim>
     <ComposerWing />
+    <Rim className={PAPER}>
+      <Stand
+        width={90}
+        life={
+          <>
+            <CottageLight {...HOME} />
+            <LanternFlame {...LANTERN} />
+            <Smoke
+              tone="wisp"
+              x={64.9}
+              y={-15.2}
+              rise={4.6}
+              drift={17}
+              size={3.8}
+            />
+          </>
+        }
+      >
+        {null}
+      </Stand>
+    </Rim>
     <Rim className={PAPER}>
       <Stand side="right" width={240}>
         <Snow

@@ -4,6 +4,8 @@ import {
   at,
   Cast,
   disc,
+  Firelight,
+  Flame,
   Fold,
   type Folded,
   Glow,
@@ -14,6 +16,8 @@ import {
   type Point,
   polygon,
   Sheet,
+  Spindrift,
+  type SpindriftProps,
 } from "../../kit";
 import { flat, type Spruce, spruce, type Torn, tornHill } from "./shapes";
 
@@ -199,14 +203,14 @@ const panes =
   pane(-6.4, -4.7, -106, -132.6) +
   pane(-3.9, 3.9, -106, -132.6) +
   pane(4.7, 6.4, -106, -132.6);
-const mantle = `M${at(0, -126)}C${at(2.6, -122)} ${at(3.4, -118.6)} ${at(2.4, -115.4)}C${at(1.6, -113)} ${at(-1.6, -113)} ${at(-2.4, -115.4)}C${at(-3.4, -118.6)} ${at(-2.6, -122)} ${at(0, -126)}Z`;
 const caps =
   // On the roof, on the crossbar and at its foot.
   `M${at(-15.6, -135)}C${at(-15, -139)} ${at(-11.6, -139.4)} ${at(-9.8, -142.6)}C${at(-8, -146)} ${at(-7, -151)} ${at(-1.4, -151.6)}C${at(4, -152)} ${at(5.6, -148.6)} ${at(7.6, -145)}C${at(9.4, -141.4)} ${at(13.6, -140)} ${at(15.4, -135.4)}C${at(13.4, -133.2)} ${at(11.6, -135.6)} ${at(9.4, -135.4)}C${at(7.4, -135)} ${at(6.4, -131.8)} ${at(4.2, -132.6)}C${at(2.2, -133.4)} ${at(1, -137)} ${at(-2, -136.6)}C${at(-5, -136.2)} ${at(-6.6, -133.4)} ${at(-9, -133.8)}C${at(-11.4, -134.4)} ${at(-13.6, -132.6)} ${at(-15.6, -135)}Z` +
   `M${at(-13.4, -88)}C${at(-12.6, -91.6)} ${at(-7.6, -91.8)} ${at(-3, -89.6)}C${at(-6, -87.6)} ${at(-11, -87)} ${at(-13.4, -88)}Z` +
   `M${at(3.4, -89.4)}C${at(6, -91.4)} ${at(11.4, -91.4)} ${at(13.4, -88)}C${at(10.6, -87)} ${at(6, -87.6)} ${at(3.4, -89.4)}Z`;
 
-/** The street lantern. It stands on 0 0 and is 158 px high. */
+/** The street lantern. It stands on 0 0 and is 158 px high. Its flame is a part of its
+ * own, because it burns: see Wood. */
 function StreetLantern() {
   return (
     <Cast step={2}>
@@ -217,7 +221,6 @@ function StreetLantern() {
       />
       <Sheet tone="iron" d={head} />
       <Sheet tone="pane" edge={0} d={panes} lamp={[0, -118, 21]} />
-      <Sheet tone="flame" edge={0} d={mantle} />
       <Fold tone="iron" {...roof} />
       <Cast step={1}>
         <Sheet tone="snow" d={caps} />
@@ -254,6 +257,8 @@ export interface WoodPlan {
   readonly bank: Torn;
   readonly drift: Torn;
   readonly tracks: readonly (readonly [...Point, size: number])[];
+  /** The boughs that the wind takes snow from. */
+  readonly loose: readonly SpindriftProps[];
 }
 
 /** One wood for each width of the strip beside the text. Both ends of the ground run out
@@ -313,6 +318,10 @@ export const woods = {
       [251, 234.6, 1.9],
       [262, 239.6, 1.8],
     ],
+    loose: [
+      { x: 46, y: 62, width: 34, height: 96, blow: 84, fall: 40 },
+      { x: 224, y: 92, width: 26, height: 70, blow: 56, fall: 34, specks: 4 },
+    ],
   },
   narrow: {
     size: [140, 216],
@@ -356,6 +365,7 @@ export const woods = {
       [118, 202, 2.1],
       [125, 203, 1.9],
     ],
+    loose: [{ x: 24, y: 56, width: 28, height: 84, blow: 62, fall: 34 }],
   },
 } as const satisfies Record<string, WoodPlan>;
 
@@ -368,6 +378,7 @@ export function Wood({
   bank,
   drift,
   tracks,
+  loose,
 }: WoodPlan) {
   const box = `0 0 ${width} ${height}`;
   return (
@@ -417,13 +428,26 @@ export function Wood({
         <Tracks places={tracks} />
         <Ground torn={drift} tone="front" step={2} />
       </Paper>
-      <Glow
-        color="var(--wonderland-pool)"
-        x={(x / width) * 100}
-        y={(y / height) * 100 + 3}
-        size={[width * 0.7, 44]}
-        strength={0.8}
-      />
+      <Flame x={x} y={y - 112.6} height={13} name="street lantern">
+        <Sheet
+          tone="blaze"
+          edge={0}
+          d={disc(0, -5.4, 17)}
+          lamp={[0, -5.4, 17]}
+        />
+      </Flame>
+      <Firelight flame="street lantern">
+        <Glow
+          color="var(--wonderland-pool)"
+          x={(x / width) * 100}
+          y={(y / height) * 100 + 3}
+          size={[width * 0.7, 44]}
+          strength={0.85}
+        />
+      </Firelight>
+      {loose.map((bough) => (
+        <Spindrift key={bough.x} {...bough} />
+      ))}
     </>
   );
 }

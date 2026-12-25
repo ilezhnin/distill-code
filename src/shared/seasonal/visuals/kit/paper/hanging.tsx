@@ -5,12 +5,16 @@ import {
   useContext,
 } from "react";
 import { cn } from "@/shared/lib/cn";
-import { seededRandom } from "../field";
+import { keepTime } from "../clock";
+import { onBeat, seededRandom, windDelay } from "../field";
+import { DANGLES } from "../life";
 
-/** The wind of the thing that a loose part hangs from, in seconds. */
+/** How the thing swings that a loose part hangs from, in seconds. */
 interface Swing {
   readonly loop: number;
   readonly delay: number;
+  /** When it feels a gust. */
+  readonly gust: number;
 }
 const Above = createContext<Swing | undefined>(undefined);
 
@@ -25,32 +29,45 @@ export interface HangingProps {
   /** Length of the thread in px, and the tone it is drawn in. */
   readonly thread: number;
   readonly tone?: string;
-  /** Degrees it leans at most. One to three for a set piece, more for a loose part. */
+  /** Degrees it leans in the strongest gust. One to three for a set piece, more for a
+   * loose part or for a short thing. */
   readonly swing?: number;
+  /** Degrees it sways to each side all the time, 0.7 of `swing` unless you say so. Its
+   * foot has to travel 1.5 px, or nobody sees it. */
+  readonly sway?: number;
   /** A Paper whose 0 0 is the end of the thread, and loose parts as Hangings of
    * their own: they follow later. */
   readonly children: ReactNode;
 }
 
-/** A thing on a thread. Gusts push it, it swings back and comes to rest. */
+/** A thing on a thread. It always sways a little, and it leans in every gust. */
 export function Hanging({
   x,
   y = 0,
   thread,
   tone = "thread",
   swing = 1.6,
+  sway = swing * 0.7,
   children,
 }: HangingProps) {
   const above = useContext(Above);
   const random = seededRandom(`${x}/${y}/${thread}`);
   // The longer the thread, the slower. No two start together.
-  const loop = 56 + 3 * Math.sqrt(thread + 30) + random() * 6;
+  const loop = onBeat(
+    DANGLES * (2.5 + 0.16 * Math.sqrt(thread + 6) + random() * 0.3),
+    random(),
+  );
   const own = above
-    ? { loop: above.loop, delay: above.delay + LATE }
-    : { loop, delay: -random() * loop };
+    ? {
+        loop: above.loop,
+        delay: above.delay + LATE,
+        gust: above.gust + LATE,
+      }
+    : { loop: loop.seconds, delay: loop.delay, gust: random() * 0.5 };
   return (
     <span
       className="kit-hanging"
+      onAnimationStart={keepTime}
       style={
         {
           "--x": x,
@@ -59,8 +76,10 @@ export function Hanging({
           "--tone": `var(--tone-${tone}-lit, #f0f)`,
           // A gust blows to the right, so the foot goes there.
           "--kit-lean": `${-swing}deg`,
+          "--kit-rest": `${Number(sway.toFixed(2))}deg`,
           "--loop": `${own.loop.toFixed(2)}s`,
           "--late": `${own.delay.toFixed(2)}s`,
+          "--gust-late": `${windDelay(own.gust)}s`,
         } as CSSProperties
       }
     >

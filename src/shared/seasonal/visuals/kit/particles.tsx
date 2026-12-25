@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactElement } from "react";
+import { keepTime } from "./clock";
 import {
   type Cycle,
   layoutField,
@@ -24,11 +25,15 @@ function Particle({
   particle: PlacedParticle;
 }) {
   const sprite = layer.sprites[particle.sprite];
-  const faces = "front" in sprite ? [sprite.front, sprite.back] : [sprite];
+  const faces =
+    "front" in sprite
+      ? [sprite.front, sprite.back]
+      : ["round" in sprite ? sprite.round : sprite];
   return (
     <span
       className="kit-path"
       data-zone={particle.zone}
+      data-wide={particle.wide}
       data-tall={particle.tall}
       data-turn={particle.turn && layer.turn?.kind}
       data-glint={particle.glint && ""}
@@ -85,6 +90,7 @@ export function createParticles(field: ParticleField): () => ReactElement {
         className="kit-surface kit-particles"
         data-motion={field.motion}
         data-blow={lean < 0 ? "left" : undefined}
+        onAnimationStart={keepTime}
         style={
           {
             "--lean": Math.abs(lean),
