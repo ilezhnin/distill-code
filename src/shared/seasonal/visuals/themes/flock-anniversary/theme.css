@@ -1,0 +1,541 @@
+/*
+ * The paper of the occasion: the sky blue and the white of Flock's mark, gold beside
+ * them, and coral for the bird that flies in front. The burner warms the white sheets
+ * from inside.
+ */
+.anniversary-paper,
+.anniversary-puppets {
+  --ink: oklch(0.36 0.085 246);
+  --glow: oklch(0.84 0.13 66);
+  --tone-thread-lit: oklch(0.6 0.05 240);
+  --tone-twig-lit: oklch(0.5 0.05 250);
+  --tone-twig-shade: oklch(0.42 0.05 250);
+  --tone-bird-lit: oklch(0.74 0.128 233);
+  --tone-bird-shade: oklch(0.58 0.13 240);
+  --tone-bird-edge: oklch(0.92 0.05 228);
+  --tone-bird-wing-lit: oklch(0.63 0.13 237);
+  --tone-bird-wing-shade: oklch(0.5 0.12 243);
+  --tone-bird-wing-edge: oklch(0.86 0.07 230);
+  --tone-lead-lit: oklch(0.7 0.175 40);
+  --tone-lead-shade: oklch(0.55 0.175 35);
+  --tone-lead-edge: oklch(0.88 0.08 50);
+  --tone-lead-wing-lit: oklch(0.58 0.175 36);
+  --tone-lead-wing-shade: oklch(0.47 0.155 33);
+  --tone-lead-wing-edge: oklch(0.82 0.1 45);
+  --tone-sky-lit: oklch(0.76 0.126 232);
+  --tone-sky-shade: oklch(0.6 0.13 238);
+  --tone-sky-edge: oklch(0.94 0.04 226);
+  --tone-sponge-lit: oklch(0.76 0.122 232);
+  --tone-sponge-shade: oklch(0.67 0.13 236);
+  --tone-sponge-edge: oklch(0.94 0.04 226);
+  --tone-candle-lit: oklch(0.95 0.1 88 / 0.62);
+  --tone-candle-shade: oklch(0.92 0.09 60 / 0);
+  --tone-paper-lit: oklch(1 0 0);
+  --tone-paper-shade: oklch(0.91 0.035 238);
+  --tone-paper-edge: oklch(1 0 0);
+  /* White cloth and ribbon. On the white window they need a colour of their own. */
+  --tone-linen-lit: oklch(0.92 0.052 230);
+  --tone-linen-shade: oklch(0.79 0.085 235);
+  --tone-linen-edge: oklch(1 0 0);
+  --tone-gold-lit: oklch(0.89 0.125 88);
+  --tone-gold-shade: oklch(0.75 0.14 72);
+  --tone-gold-edge: oklch(0.98 0.05 95);
+  --tone-basket-lit: oklch(0.76 0.09 72);
+  --tone-basket-shade: oklch(0.6 0.09 60);
+  --tone-basket-edge: oklch(0.92 0.06 80);
+  --tone-rim-lit: oklch(0.66 0.09 64);
+  --tone-rim-shade: oklch(0.52 0.085 56);
+  --tone-rim-edge: oklch(0.88 0.07 76);
+  --tone-mouth-lit: oklch(0.98 0.07 96);
+  --tone-mouth-shade: oklch(0.8 0.15 62);
+  --tone-burner-lit: oklch(0.93 0.13 88 / 0.95);
+  --tone-burner-shade: oklch(0.9 0.12 70 / 0);
+  --tone-ember-lit: oklch(0.86 0.12 56 / 0.85);
+  --tone-ember-shade: oklch(0.88 0.07 20 / 0);
+  --tone-flame-lit: oklch(0.97 0.11 95);
+  --tone-flame-shade: oklch(0.8 0.17 62);
+  --tone-sky-back-lit: oklch(0.64 0.125 236);
+  --tone-sky-back-shade: oklch(0.52 0.12 241);
+  --tone-sky-back-edge: oklch(0.88 0.06 228);
+  --tone-gold-back-lit: oklch(0.78 0.13 76);
+  --tone-gold-back-shade: oklch(0.66 0.13 64);
+  --tone-gold-back-edge: oklch(0.95 0.07 88);
+  --tone-berry-lit: oklch(0.63 0.16 14);
+  --tone-berry-shade: oklch(0.5 0.15 10);
+  --tone-berry-edge: oklch(0.89 0.06 16);
+  --tone-berry-back-lit: oklch(0.53 0.145 10);
+  --tone-berry-back-shade: oklch(0.43 0.125 8);
+  --tone-berry-back-edge: oklch(0.8 0.08 14);
+  --tone-core-lit: oklch(1 0 0);
+  --tone-core-shade: oklch(0.97 0.08 96);
+  --tone-weave-lit: oklch(0.58 0.085 60);
+  --tone-weave-shade: oklch(0.46 0.075 52);
+  --tone-violet-lit: oklch(0.72 0.1 302);
+  --tone-violet-shade: oklch(0.57 0.11 298);
+  --tone-violet-edge: oklch(0.92 0.04 302);
+  --tone-cloud-lit: oklch(0.99 0.008 232);
+  --tone-cloud-shade: oklch(0.9 0.048 236);
+  --tone-cloud-edge: oklch(1 0 0);
+  --tone-smoke-lit: oklch(0.96 0.02 232);
+  --tone-smoke-shade: oklch(0.84 0.045 238);
+  --tone-smoke-edge: oklch(1 0 0);
+  --tone-cloud-far-lit: oklch(0.94 0.034 232);
+  --tone-cloud-far-shade: oklch(0.87 0.06 236);
+  --tone-cloud-far-edge: oklch(1 0 0);
+  /* Sheets of the window's own corner, below the sidebar. */
+  --tone-land-far-lit: oklch(0.925 0.036 232);
+  --tone-land-far-shade: oklch(0.945 0.024 232);
+  --tone-land-far-edge: oklch(1 0 0);
+  --tone-land-middle-lit: oklch(0.96 0.02 231);
+  --tone-land-middle-shade: oklch(0.945 0.026 232);
+  --tone-land-middle-edge: oklch(1 0 0);
+  --tone-land-near-lit: oklch(0.87 0.05 234);
+  --tone-land-near-shade: oklch(0.9 0.04 234);
+  --tone-land-near-edge: oklch(1 0 0);
+  --tone-mat-lit: oklch(0.9 0.05 231);
+  --tone-mat-shade: oklch(0.82 0.075 236);
+  --tone-mat-edge: oklch(1 0 0);
+  --tone-halo-lit: oklch(0.88 0.12 84 / 0.55);
+  --tone-halo-shade: oklch(0.92 0.09 70 / 0);
+  --tone-glow-far-lit: oklch(0.9 0.05 300 / 0.55);
+  --tone-glow-far-shade: oklch(0.9 0.05 300 / 0);
+  --tone-glow-middle-lit: oklch(0.88 0.09 48 / 0.6);
+  --tone-glow-middle-shade: oklch(0.88 0.09 30 / 0);
+  --tone-glow-near-lit: oklch(0.9 0.12 84 / 0.7);
+  --tone-glow-near-shade: oklch(0.9 0.1 70 / 0);
+  --anniversary-tint: oklch(0.9 0.06 232 / 0.75);
+  --anniversary-line: oklch(0.72 0.12 236 / 0.85);
+  --anniversary-morning: oklch(0.86 0.075 232);
+  --anniversary-core: oklch(0.93 0.1 84);
+  --anniversary-coral: oklch(0.88 0.09 48);
+  --anniversary-rose: oklch(0.9 0.06 10);
+  --anniversary-violet: oklch(0.9 0.05 300);
+}
+:is([data-theme="dark"], .dark) :is(.anniversary-paper, .anniversary-puppets) {
+  --ink: rgb(2 9 15);
+  --glow: oklch(0.78 0.14 62 / 0.75);
+  --tone-thread-lit: oklch(0.72 0.035 232);
+  --tone-twig-lit: oklch(0.62 0.03 235);
+  --tone-twig-shade: oklch(0.5 0.035 238);
+  --tone-bird-lit: oklch(0.96 0.014 226);
+  --tone-bird-shade: oklch(0.76 0.055 234);
+  --tone-bird-edge: oklch(1 0 0);
+  --tone-bird-wing-lit: oklch(0.8 0.055 232);
+  --tone-bird-wing-shade: oklch(0.63 0.075 237);
+  --tone-bird-wing-edge: oklch(0.95 0.02 226);
+  --tone-lead-lit: oklch(0.74 0.16 42);
+  --tone-lead-shade: oklch(0.57 0.165 36);
+  --tone-lead-edge: oklch(0.88 0.09 55);
+  --tone-lead-wing-lit: oklch(0.61 0.165 37);
+  --tone-lead-wing-shade: oklch(0.47 0.14 33);
+  --tone-lead-wing-edge: oklch(0.82 0.11 48);
+  --tone-sky-lit: oklch(0.74 0.118 232);
+  --tone-sky-shade: oklch(0.53 0.112 240);
+  --tone-sky-edge: oklch(0.89 0.06 226);
+  --tone-sponge-lit: oklch(0.7 0.115 233);
+  --tone-sponge-shade: oklch(0.58 0.115 238);
+  --tone-sponge-edge: oklch(0.88 0.06 226);
+  --tone-candle-lit: oklch(0.9 0.12 80 / 0.62);
+  --tone-candle-shade: oklch(0.74 0.15 46 / 0);
+  --tone-paper-lit: oklch(0.95 0.014 228);
+  --tone-paper-shade: oklch(0.78 0.052 236);
+  --tone-paper-edge: oklch(1 0 0);
+  --tone-linen-lit: oklch(0.95 0.014 228);
+  --tone-linen-shade: oklch(0.78 0.052 236);
+  --tone-linen-edge: oklch(1 0 0);
+  --tone-gold-lit: oklch(0.9 0.108 88);
+  --tone-gold-shade: oklch(0.71 0.126 70);
+  --tone-gold-edge: oklch(0.98 0.05 95);
+  --tone-basket-lit: oklch(0.66 0.085 66);
+  --tone-basket-shade: oklch(0.46 0.075 54);
+  --tone-basket-edge: oklch(0.86 0.1 76);
+  --tone-rim-lit: oklch(0.58 0.085 60);
+  --tone-rim-shade: oklch(0.42 0.07 50);
+  --tone-rim-edge: oklch(0.88 0.11 78);
+  --tone-mouth-lit: oklch(0.98 0.07 96);
+  --tone-mouth-shade: oklch(0.72 0.17 56);
+  --tone-burner-lit: oklch(0.95 0.105 90 / 0.96);
+  --tone-burner-shade: oklch(0.84 0.14 66 / 0);
+  --tone-ember-lit: oklch(0.84 0.135 60 / 0.92);
+  --tone-ember-shade: oklch(0.82 0.1 8 / 0);
+  --tone-flame-lit: oklch(0.985 0.08 98);
+  --tone-flame-shade: oklch(0.8 0.17 60);
+  --tone-sky-back-lit: oklch(0.6 0.11 236);
+  --tone-sky-back-shade: oklch(0.45 0.1 242);
+  --tone-sky-back-edge: oklch(0.78 0.08 228);
+  --tone-gold-back-lit: oklch(0.74 0.115 74);
+  --tone-gold-back-shade: oklch(0.57 0.105 62);
+  --tone-gold-back-edge: oklch(0.88 0.09 86);
+  --tone-berry-lit: oklch(0.65 0.145 14);
+  --tone-berry-shade: oklch(0.49 0.13 10);
+  --tone-berry-edge: oklch(0.84 0.08 18);
+  --tone-berry-back-lit: oklch(0.52 0.125 10);
+  --tone-berry-back-shade: oklch(0.4 0.105 8);
+  --tone-berry-back-edge: oklch(0.72 0.09 14);
+  --tone-core-lit: oklch(1 0 0);
+  --tone-core-shade: oklch(0.97 0.08 96);
+  --tone-weave-lit: oklch(0.5 0.075 56);
+  --tone-weave-shade: oklch(0.34 0.055 46);
+  --tone-violet-lit: oklch(0.73 0.1 302);
+  --tone-violet-shade: oklch(0.53 0.105 298);
+  --tone-violet-edge: oklch(0.88 0.06 302);
+  --tone-cloud-lit: oklch(0.74 0.05 234);
+  --tone-cloud-shade: oklch(0.5 0.06 240);
+  --tone-cloud-edge: oklch(0.93 0.04 70);
+  --tone-smoke-lit: oklch(0.9 0.02 232);
+  --tone-smoke-shade: oklch(0.7 0.045 238);
+  --tone-smoke-edge: oklch(0.98 0.01 230);
+  --tone-cloud-far-lit: oklch(0.5 0.056 240);
+  --tone-cloud-far-shade: oklch(0.38 0.05 245);
+  --tone-cloud-far-edge: oklch(0.68 0.05 234);
+  --tone-land-far-lit: oklch(0.275 0.04 240);
+  --tone-land-far-shade: oklch(0.235 0.034 241);
+  --tone-land-far-edge: oklch(0.4 0.045 236);
+  --tone-land-middle-lit: oklch(0.315 0.044 238);
+  --tone-land-middle-shade: oklch(0.25 0.036 240);
+  --tone-land-middle-edge: oklch(0.47 0.05 234);
+  --tone-land-near-lit: oklch(0.42 0.05 236);
+  --tone-land-near-shade: oklch(0.3 0.042 239);
+  --tone-land-near-edge: oklch(0.6 0.05 232);
+  --tone-mat-lit: oklch(0.42 0.055 236);
+  --tone-mat-shade: oklch(0.31 0.045 240);
+  --tone-mat-edge: oklch(0.62 0.055 230);
+  --tone-halo-lit: oklch(0.82 0.14 74 / 0.5);
+  --tone-halo-shade: oklch(0.6 0.16 30 / 0);
+  --tone-glow-far-lit: oklch(0.44 0.13 330 / 0.6);
+  --tone-glow-far-shade: oklch(0.4 0.12 300 / 0);
+  --tone-glow-middle-lit: oklch(0.62 0.18 38 / 0.6);
+  --tone-glow-middle-shade: oklch(0.5 0.16 15 / 0);
+  --tone-glow-near-lit: oklch(0.86 0.15 74 / 0.6);
+  --tone-glow-near-shade: oklch(0.7 0.18 45 / 0);
+  --anniversary-tint: oklch(0.5 0.105 244 / 0.42);
+  --anniversary-line: oklch(0.82 0.12 78 / 0.8);
+  --anniversary-morning: oklch(0.54 0.105 238);
+  --anniversary-core: oklch(0.85 0.14 78);
+  --anniversary-coral: oklch(0.63 0.17 38);
+  --anniversary-rose: oklch(0.48 0.135 5);
+  --anniversary-violet: oklch(0.4 0.115 298);
+}
+
+/* No box of their own, so that the art lies in the box of its slot. */
+.anniversary-paper,
+.anniversary-confetti {
+  display: contents;
+  border-radius: inherit;
+}
+/* The small cuttings of cranberry would sink into the dark panel. */
+:is([data-theme="dark"], .dark) .anniversary-confetti {
+  --tone-berry-lit: oklch(0.71 0.15 14);
+  --tone-berry-shade: oklch(0.56 0.15 10);
+  --tone-berry-back-lit: oklch(0.6 0.14 10);
+  --tone-berry-back-shade: oklch(0.48 0.12 8);
+}
+.anniversary-eye {
+  fill: oklch(0.28 0.05 245);
+}
+/* A card of a set piece. Its drawing lies where the viewBox begins in the box of the
+   piece, so that a card can turn around any point of the whole picture. */
+.anniversary-card {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.anniversary-card > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--kit-unit, 1px));
+  left: calc(var(--kit-left) * var(--kit-unit, 1px));
+}
+.anniversary-low {
+  top: calc(34 * var(--kit-unit));
+}
+/* One unit of the large balloon is more than one px. A property cannot build on
+   itself, so the unit of the kit is handed over under another name. */
+.anniversary-large {
+  --anniversary-unit: var(--kit-unit);
+}
+.anniversary-grown {
+  --kit-unit: calc(var(--anniversary-unit) * var(--grown));
+}
+/* The small balloon goes as soon as the large one has room: 0.59 of 568px, less what
+   the small one needs at least. */
+@container kit-spare (width >= 185px) {
+  .anniversary-small {
+    display: none;
+  }
+}
+
+/* The one on the right post looks at the others all the time. */
+.anniversary-candle-courier-right {
+  scale: -1 1;
+}
+/* The kit lays snow and moss along an edge. A string is thinner. */
+.anniversary-string .kit-run {
+  height: 2px;
+}
+/* The right wing of the composer counts from the right end of the edge. */
+.anniversary-paper .anniversary-wick {
+  right: 100px;
+  left: auto;
+}
+/* A toast is glass, and in the dark the coral bird behind it would stain it. */
+:is([data-theme="dark"], .dark) .anniversary-paper > .kit-tint {
+  background-color: color-mix(in srgb, var(--popover) 84%, transparent);
+}
+
+/* Every loose part turns around the place where it is fastened. */
+.anniversary-tilt {
+  transform-origin: calc(88 * var(--kit-unit)) calc(120 * var(--kit-unit));
+}
+.anniversary-tow {
+  transform-origin: calc(105 * var(--kit-unit)) calc(256 * var(--kit-unit));
+}
+.anniversary-pennant {
+  transform-origin: calc(88 * var(--kit-unit)) calc(24 * var(--kit-unit));
+}
+.anniversary-fire {
+  transform-origin: calc(88 * var(--kit-unit)) calc(248 * var(--kit-unit));
+}
+.anniversary-spark {
+  transform-origin: calc(118 * var(--kit-unit)) calc(67 * var(--kit-unit));
+}
+/* What hangs from the edge of the chat swings from it. */
+.anniversary-breeze {
+  transform-origin: 0 0;
+}
+.anniversary-swell {
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .anniversary-float,
+  .anniversary-tilt,
+  .anniversary-tow,
+  .anniversary-pennant,
+  .anniversary-cloud,
+  .anniversary-cloud-far {
+    animation-duration: 58s;
+    animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
+    animation-iteration-count: infinite;
+  }
+  .anniversary-float {
+    animation-name: anniversary-float;
+  }
+  .anniversary-tilt {
+    animation-name: anniversary-tilt;
+  }
+  .anniversary-tow {
+    animation-name: anniversary-tow;
+  }
+  .anniversary-pennant {
+    animation-name: anniversary-pennant;
+    animation-duration: 41s;
+  }
+  .anniversary-cloud {
+    animation-name: anniversary-cloud;
+    animation-duration: 83s;
+  }
+  .anniversary-cloud-far {
+    animation-name: anniversary-cloud;
+    animation-duration: 97s;
+    animation-direction: reverse;
+  }
+  .anniversary-swell {
+    animation: anniversary-swell 60s var(--seasonal-ease-breath) infinite;
+  }
+  .anniversary-breeze,
+  .anniversary-hover {
+    animation: anniversary-breeze 47s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  }
+  .anniversary-hover {
+    animation-name: anniversary-hover;
+    animation-duration: 43s;
+  }
+  .anniversary-fire,
+  .anniversary-spark,
+  .anniversary-flicker {
+    animation: anniversary-fire 57s var(--seasonal-ease-flicker) infinite;
+  }
+  .anniversary-spark {
+    animation-duration: 49s;
+  }
+  .anniversary-flicker {
+    animation-duration: 53s;
+  }
+}
+/* Percent of the piece: 1% are 5px across and 3px down. */
+@keyframes anniversary-float {
+  0%,
+  100% {
+    translate: 0% 0%;
+  }
+  14% {
+    translate: 0.9% -2.1%;
+  }
+  29% {
+    translate: 0.2% -0.4%;
+  }
+  46% {
+    translate: 1.3% -2.9%;
+  }
+  63% {
+    translate: 0.4% -0.9%;
+  }
+  80% {
+    translate: -0.5% -1.9%;
+  }
+}
+@keyframes anniversary-tow {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  11% {
+    rotate: 1.5deg;
+  }
+  26% {
+    rotate: -0.7deg;
+  }
+  43% {
+    rotate: 1.9deg;
+  }
+  60% {
+    rotate: -0.3deg;
+  }
+  77% {
+    rotate: -1.6deg;
+  }
+}
+@keyframes anniversary-tilt {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  17% {
+    rotate: -0.9deg;
+  }
+  32% {
+    rotate: 0.4deg;
+  }
+  49% {
+    rotate: -1.2deg;
+  }
+  66% {
+    rotate: 0.2deg;
+  }
+  83% {
+    rotate: 0.8deg;
+  }
+}
+@keyframes anniversary-pennant {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  18% {
+    rotate: 5deg;
+  }
+  34% {
+    rotate: -2deg;
+  }
+  52% {
+    rotate: 6.5deg;
+  }
+  71% {
+    rotate: 1deg;
+  }
+  86% {
+    rotate: -3deg;
+  }
+}
+@keyframes anniversary-cloud {
+  0%,
+  100% {
+    translate: 0% 0%;
+  }
+  27% {
+    translate: 2.4% 0.4%;
+  }
+  55% {
+    translate: 0.6% -0.3%;
+  }
+  79% {
+    translate: -1.8% 0.3%;
+  }
+}
+/* It stands in the wind, falls back a little and takes its place again. */
+@keyframes anniversary-hover {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  8% {
+    transform: translate(-2.4px, 0.9px) rotate(5deg);
+  }
+  17% {
+    transform: translate(1.8px, -1.3px) rotate(-6deg);
+  }
+  29% {
+    transform: translate(3px, 0.2px) rotate(2deg);
+  }
+  41% {
+    transform: translate(-1.2px, -0.9px) rotate(-3deg);
+  }
+  52% {
+    transform: translate(-3.4px, 1.1px) rotate(6deg);
+  }
+  63% {
+    transform: translate(1.4px, -1.6px) rotate(-7deg);
+  }
+  77% {
+    transform: translate(3.4px, -0.2px) rotate(1deg);
+  }
+  89% {
+    transform: translate(1px, 0.6px) rotate(3deg);
+  }
+}
+/* Pushed aside at its tips, and a little towards the reader. */
+@keyframes anniversary-breeze {
+  0%,
+  100% {
+    transform: skewX(0deg) scaleY(1);
+  }
+  9% {
+    transform: skewX(-9deg) scaleY(0.95);
+  }
+  17% {
+    transform: skewX(3deg) scaleY(1);
+  }
+  24% {
+    transform: skewX(-4deg) scaleY(0.98);
+  }
+  38% {
+    transform: skewX(1deg) scaleY(1);
+  }
+  52% {
+    transform: skewX(-11deg) scaleY(0.93);
+  }
+  60% {
+    transform: skewX(5deg) scaleY(1);
+  }
+  68% {
+    transform: skewX(-3deg) scaleY(0.98);
+  }
+  84% {
+    transform: skewX(2deg) scaleY(1);
+  }
+}
+@keyframes anniversary-swell {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes anniversary-fire {
+  from {
+    scale: 1 1.06;
+  }
+  to {
+    scale: 0.95 0.86;
+  }
+}

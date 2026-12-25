@@ -1,0 +1,498 @@
+/* Cherry blossom. By night a cream moon warms the panel through apricot, rose and
+   violet, by day a coral sun does it on white. Every blossom is pink paper with a
+   lit half and a shaded one. */
+.sakura-paper {
+  --ink: oklch(0.42 0.13 352);
+  --glow: oklch(0.97 0.06 60);
+  --sakura-cream: oklch(0.93 0.07 62);
+  --sakura-apricot: oklch(0.88 0.1 42);
+  --sakura-rose: oklch(0.88 0.085 12);
+  --sakura-violet: oklch(0.9 0.06 330);
+  --sakura-dusk: oklch(0.94 0.035 290);
+  --sakura-answer: oklch(0.86 0.1 20);
+  --sakura-lantern: oklch(0.88 0.1 55);
+  --sakura-halo: oklch(0.84 0.13 34);
+  --sakura-tint: oklch(0.92 0.075 356 / 0.75);
+  --sakura-line: oklch(0.7 0.16 2);
+
+  /* The lamp, its light and the mist at its foot */
+  --tone-moon-lit: oklch(0.86 0.1 45);
+  --tone-moon-shade: oklch(0.75 0.15 34);
+  --tone-moon-edge: oklch(0.96 0.05 55);
+  --tone-mare-lit: oklch(0.86 0.1 45 / 0);
+  --tone-mare-shade: oklch(0.75 0.15 34 / 0);
+  --tone-mist-lit: oklch(1 0 0);
+  --tone-mist-shade: oklch(0.955 0.03 20);
+  --tone-mist-edge: oklch(1 0 0);
+  --tone-haze-lit: oklch(0.985 0.012 350);
+  --tone-haze-shade: oklch(0.925 0.045 345);
+  --tone-haze-edge: oklch(1 0 0);
+
+  /* Blossoms: far, in the middle, near, and the one before the light */
+  --tone-bloom-far-lit: oklch(0.78 0.13 0);
+  --tone-bloom-far-shade: oklch(0.67 0.155 3);
+  --tone-bloom-far-edge: oklch(0.93 0.05 356);
+  --tone-bloom-mid-lit: oklch(0.87 0.088 357);
+  --tone-bloom-mid-shade: oklch(0.76 0.14 1);
+  --tone-bloom-mid-edge: oklch(0.97 0.03 355);
+  --tone-bloom-lit: oklch(0.955 0.038 355);
+  --tone-bloom-shade: oklch(0.86 0.095 357);
+  --tone-bloom-edge: oklch(1 0 0);
+  --tone-bloom-before-lit: oklch(0.985 0.018 355);
+  --tone-bloom-before-shade: oklch(0.9 0.07 357);
+  --tone-bloom-before-edge: oklch(1 0 0);
+  --tone-heart-lit: oklch(0.6 0.18 8);
+  --tone-heart-shade: oklch(0.52 0.17 10);
+  --tone-pollen-lit: oklch(0.88 0.14 84);
+  --tone-pollen-shade: oklch(0.8 0.15 74);
+  --tone-bud-lit: oklch(0.7 0.17 2);
+  --tone-bud-shade: oklch(0.57 0.18 6);
+  --tone-bud-edge: oklch(0.92 0.06 355);
+  --tone-cup-lit: oklch(0.5 0.11 12);
+  --tone-cup-shade: oklch(0.4 0.09 12);
+  --tone-stalk-lit: oklch(0.58 0.09 60);
+  --tone-sprout-lit: oklch(0.77 0.125 121);
+  --tone-sprout-shade: oklch(0.65 0.11 110);
+  --tone-sprout-edge: oklch(0.95 0.07 118);
+
+  /* Petals in the air, with their backs */
+  --tone-petal-lit: oklch(0.92 0.07 356);
+  --tone-petal-shade: oklch(0.83 0.12 358);
+  --tone-petal-edge: oklch(1 0 0);
+  --tone-petal-back-lit: oklch(0.8 0.13 0);
+  --tone-petal-back-shade: oklch(0.72 0.16 2);
+  --tone-petal-back-edge: oklch(0.96 0.03 355);
+  --tone-petal-deep-lit: oklch(0.82 0.125 358);
+  --tone-petal-deep-shade: oklch(0.71 0.165 2);
+  --tone-petal-deep-edge: oklch(0.97 0.03 355);
+  --tone-petal-deep-back-lit: oklch(0.7 0.16 3);
+  --tone-petal-deep-back-shade: oklch(0.61 0.17 6);
+  --tone-petal-deep-back-edge: oklch(0.92 0.05 355);
+
+  /* Wood */
+  --tone-bark-lit: oklch(0.47 0.075 350);
+  --tone-bark-shade: oklch(0.36 0.065 345);
+  --tone-bark-edge: oklch(0.74 0.06 355);
+  --tone-bark-mark-lit: oklch(0.7 0.06 355);
+  --tone-bark-under-lit: oklch(0.36 0.065 345);
+  --tone-bark-under-shade: oklch(0.29 0.055 340);
+  --tone-heartwood-lit: oklch(0.86 0.05 60);
+  --tone-heartwood-shade: oklch(0.74 0.07 50);
+  --tone-heartwood-edge: oklch(0.96 0.03 70);
+
+  /* The chime */
+  --tone-thread-lit: oklch(0.6 0.07 340);
+  --tone-glass-lit: oklch(1 0 0 / 0.62);
+  --tone-glass-shade: oklch(0.97 0.022 230 / 0.5);
+  --tone-glass-edge: oklch(1 0 0 / 0.95);
+  --tone-mouth-lit: oklch(0.78 0.08 215 / 0.5);
+  --tone-mouth-shade: oklch(0.7 0.09 220 / 0.5);
+  --tone-mouth-edge: oklch(0.9 0.05 210);
+  --tone-brim-lit: oklch(0.76 0.09 215);
+  --tone-rim-lit: oklch(0.6 0.13 235);
+  --tone-rim-shade: oklch(0.5 0.12 240);
+  --tone-rim-edge: oklch(0.9 0.05 225);
+  --tone-shine-lit: oklch(1 0 0 / 0.95);
+  --tone-shine-shade: oklch(1 0 0 / 0.5);
+  --tone-wave-lit: oklch(0.84 0.075 225);
+  --tone-wave-shade: oklch(0.74 0.1 232);
+  --tone-bead-lit: oklch(0.72 0.17 8);
+  --tone-bead-shade: oklch(0.58 0.18 10);
+  --tone-bead-edge: oklch(0.95 0.05 0);
+  --tone-strip-lit: oklch(1 0 0);
+  --tone-strip-shade: oklch(0.95 0.02 60);
+  --tone-strip-edge: oklch(1 0 0);
+  --tone-paint-lit: oklch(0.86 0.1 357);
+  --tone-paint-shade: oklch(0.72 0.16 2);
+
+  /* The pond */
+  --tone-bank-lit: oklch(0.86 0.062 134);
+  --tone-bank-shade: oklch(0.75 0.078 145);
+  --tone-bank-edge: oklch(0.96 0.05 130);
+  --tone-bank-far-lit: oklch(0.88 0.05 150);
+  --tone-bank-far-shade: oklch(0.82 0.06 160);
+  --tone-bank-far-edge: oklch(1 0 0);
+  --tone-water-lit: oklch(0.935 0.032 272);
+  --tone-water-shade: oklch(0.86 0.055 275);
+  --tone-water-edge: oklch(1 0 0);
+  --tone-ripple-lit: oklch(0.985 0.012 260);
+  --tone-ripple-shade: oklch(0.95 0.03 260);
+  --tone-glimmer-lit: oklch(0.89 0.11 50);
+  --tone-glimmer-shade: oklch(0.8 0.14 34);
+  --tone-bridge-lit: oklch(0.68 0.155 32);
+  --tone-bridge-shade: oklch(0.56 0.15 29);
+  --tone-bridge-edge: oklch(0.9 0.07 40);
+  --tone-bridge-far-lit: oklch(0.55 0.135 28);
+  --tone-bridge-far-shade: oklch(0.47 0.12 25);
+  --tone-bridge-far-edge: oklch(0.72 0.11 32);
+  --tone-bridge-wet-lit: oklch(0.72 0.1 20 / 0.6);
+  --tone-bridge-wet-shade: oklch(0.8 0.08 350 / 0.35);
+  --tone-plank-lit: oklch(0.8 0.08 50);
+  --tone-plank-shade: oklch(0.72 0.09 44);
+  --tone-cap-lit: oklch(0.86 0.12 86);
+  --tone-cap-shade: oklch(0.67 0.12 68);
+  --tone-cap-edge: oklch(0.98 0.05 95);
+  --tone-stone-lit: oklch(0.8 0.022 320);
+  --tone-stone-shade: oklch(0.65 0.035 310);
+  --tone-stone-edge: oklch(0.97 0.01 320);
+  --tone-reed-lit: oklch(0.68 0.1 135);
+  --tone-reed-shade: oklch(0.55 0.09 148);
+  --tone-reed-edge: oklch(0.88 0.08 130);
+  --tone-window-lit: oklch(0.96 0.08 92);
+  --tone-window-shade: oklch(0.88 0.13 78);
+
+  /* The garden */
+  --tone-peak-lit: oklch(0.87 0.045 285);
+  --tone-peak-shade: oklch(0.92 0.03 300);
+  --tone-peak-edge: oklch(1 0 0);
+  --tone-peak-snow-lit: oklch(1 0 0);
+  --tone-peak-snow-shade: oklch(0.955 0.02 320);
+  --tone-peak-snow-edge: oklch(1 0 0);
+  --tone-grove-lit: oklch(0.94 0.04 345);
+  --tone-grove-shade: oklch(0.88 0.065 345);
+  --tone-grove-edge: oklch(1 0 0);
+  --tone-grove-light-lit: oklch(0.985 0.015 355);
+  --tone-grove-light-shade: oklch(0.96 0.035 355);
+  --tone-grove-wood-lit: oklch(0.62 0.06 345);
+  --tone-grove-wood-shade: oklch(0.52 0.065 345);
+  --tone-wall-lit: oklch(0.62 0.06 40);
+  --tone-wall-shade: oklch(0.52 0.06 36);
+  --tone-roof-lit: oklch(0.62 0.055 310);
+  --tone-roof-shade: oklch(0.48 0.06 300);
+  --tone-roof-edge: oklch(0.86 0.035 320);
+  --tone-ridge-lit: oklch(0.5 0.06 300);
+  --tone-ridge-shade: oklch(0.4 0.055 295);
+  --tone-ridge-edge: oklch(0.78 0.04 310);
+
+  /* Trims */
+  --tone-mat-lit: oklch(0.94 0.045 355);
+  --tone-mat-shade: oklch(0.87 0.075 357);
+  --tone-mat-edge: oklch(1 0 0);
+
+  /* The swallow */
+  --tone-swallow-lit: oklch(0.56 0.14 265);
+  --tone-swallow-shade: oklch(0.43 0.13 269);
+  --tone-swallow-edge: oklch(0.86 0.06 260);
+  --tone-swallow-wing-lit: oklch(0.48 0.135 267);
+  --tone-swallow-wing-shade: oklch(0.36 0.115 271);
+  --tone-swallow-wing-edge: oklch(0.8 0.07 262);
+  --tone-swallow-far-lit: oklch(0.42 0.115 271);
+  --tone-swallow-far-shade: oklch(0.33 0.095 274);
+  --tone-swallow-far-edge: oklch(0.62 0.07 268);
+  --tone-swallow-belly-lit: oklch(0.985 0.012 70);
+  --tone-swallow-belly-shade: oklch(0.87 0.045 40);
+  --tone-swallow-belly-edge: oklch(1 0 0);
+  --tone-swallow-rust-lit: oklch(0.68 0.15 38);
+  --tone-swallow-rust-shade: oklch(0.56 0.145 34);
+  --tone-swallow-beak-lit: oklch(0.42 0.045 300);
+  --tone-swallow-beak-shade: oklch(0.32 0.04 300);
+  --tone-swallow-beak-edge: oklch(0.7 0.03 300);
+  --tone-glint-lit: oklch(1 0 0);
+  --tone-glint-shade: oklch(0.97 0.01 90);
+  --tone-pupil-lit: oklch(0.26 0.05 285);
+  --tone-pupil-shade: oklch(0.2 0.04 285);
+  --tone-wind-lit: oklch(0.8 0.055 285);
+}
+
+:is([data-theme="dark"], .dark) .sakura-paper {
+  --ink: oklch(0.15 0.05 330);
+  --glow: oklch(0.95 0.07 80);
+  --sakura-cream: oklch(0.92 0.09 72);
+  --sakura-apricot: oklch(0.76 0.15 32);
+  --sakura-rose: oklch(0.56 0.17 4);
+  --sakura-violet: oklch(0.42 0.135 322);
+  --sakura-dusk: oklch(0.35 0.085 280);
+  --sakura-answer: oklch(0.6 0.13 350);
+  --sakura-lantern: oklch(0.8 0.14 42);
+  --sakura-halo: oklch(0.68 0.17 8);
+  --sakura-tint: oklch(0.52 0.14 352 / 0.42);
+  --sakura-line: oklch(0.8 0.12 0);
+
+  /* The lamp, its light and the mist at its foot */
+  --tone-moon-lit: oklch(0.985 0.035 95);
+  --tone-moon-shade: oklch(0.905 0.07 76);
+  --tone-moon-edge: oklch(1 0.01 95);
+  --tone-mare-lit: oklch(0.93 0.055 84 / 0.7);
+  --tone-mare-shade: oklch(0.87 0.075 72 / 0.7);
+  --tone-mist-lit: oklch(0.7 0.1 350);
+  --tone-mist-shade: oklch(0.5 0.11 318);
+  --tone-mist-edge: oklch(0.92 0.06 40);
+  --tone-haze-lit: oklch(0.44 0.07 325);
+  --tone-haze-shade: oklch(0.34 0.065 305);
+  --tone-haze-edge: oklch(0.6 0.07 340);
+
+  /* Blossoms: far, in the middle, near, and the one before the light */
+  --tone-bloom-far-lit: oklch(0.64 0.115 354);
+  --tone-bloom-far-shade: oklch(0.52 0.115 352);
+  --tone-bloom-far-edge: oklch(0.8 0.08 356);
+  --tone-bloom-mid-lit: oklch(0.82 0.1 358);
+  --tone-bloom-mid-shade: oklch(0.69 0.135 1);
+  --tone-bloom-mid-edge: oklch(0.95 0.045 356);
+  --tone-bloom-lit: oklch(0.945 0.042 356);
+  --tone-bloom-shade: oklch(0.83 0.095 358);
+  --tone-bloom-edge: oklch(1 0 0);
+  --tone-bloom-before-lit: oklch(0.85 0.095 358);
+  --tone-bloom-before-shade: oklch(0.7 0.145 2);
+  --tone-bloom-before-edge: oklch(0.98 0.03 30);
+  --tone-heart-lit: oklch(0.6 0.17 8);
+  --tone-heart-shade: oklch(0.5 0.16 8);
+  --tone-pollen-lit: oklch(0.92 0.13 88);
+  --tone-pollen-shade: oklch(0.84 0.14 78);
+  --tone-bud-lit: oklch(0.72 0.16 2);
+  --tone-bud-shade: oklch(0.57 0.16 4);
+  --tone-bud-edge: oklch(0.92 0.06 355);
+  --tone-cup-lit: oklch(0.48 0.1 12);
+  --tone-cup-shade: oklch(0.38 0.085 10);
+  --tone-stalk-lit: oklch(0.62 0.085 66);
+  --tone-sprout-lit: oklch(0.71 0.105 118);
+  --tone-sprout-shade: oklch(0.55 0.09 104);
+  --tone-sprout-edge: oklch(0.88 0.08 105);
+
+  /* Petals in the air, with their backs */
+  --tone-petal-lit: oklch(0.94 0.042 356);
+  --tone-petal-shade: oklch(0.83 0.09 358);
+  --tone-petal-edge: oklch(1 0 0);
+  --tone-petal-back-lit: oklch(0.76 0.11 0);
+  --tone-petal-back-shade: oklch(0.65 0.125 2);
+  --tone-petal-back-edge: oklch(0.92 0.05 357);
+  --tone-petal-deep-lit: oklch(0.79 0.115 358);
+  --tone-petal-deep-shade: oklch(0.66 0.14 2);
+  --tone-petal-deep-edge: oklch(0.95 0.045 356);
+  --tone-petal-deep-back-lit: oklch(0.6 0.12 358);
+  --tone-petal-deep-back-shade: oklch(0.5 0.12 356);
+  --tone-petal-deep-back-edge: oklch(0.82 0.08 357);
+
+  /* Wood */
+  --tone-bark-lit: oklch(0.52 0.06 348);
+  --tone-bark-shade: oklch(0.4 0.06 340);
+  --tone-bark-edge: oklch(0.72 0.06 10);
+  --tone-bark-mark-lit: oklch(0.62 0.06 350);
+  --tone-bark-under-lit: oklch(0.27 0.05 325);
+  --tone-bark-under-shade: oklch(0.22 0.04 315);
+  --tone-heartwood-lit: oklch(0.74 0.06 50);
+  --tone-heartwood-shade: oklch(0.6 0.07 40);
+  --tone-heartwood-edge: oklch(0.9 0.05 60);
+
+  /* The chime */
+  --tone-thread-lit: oklch(0.68 0.05 310);
+  --tone-glass-lit: oklch(0.93 0.05 200 / 0.5);
+  --tone-glass-shade: oklch(0.7 0.09 210 / 0.5);
+  --tone-glass-edge: oklch(0.98 0.02 200 / 0.95);
+  --tone-mouth-lit: oklch(0.5 0.07 225 / 0.6);
+  --tone-mouth-shade: oklch(0.42 0.07 232 / 0.6);
+  --tone-mouth-edge: oklch(0.8 0.05 210);
+  --tone-brim-lit: oklch(0.9 0.06 200);
+  --tone-rim-lit: oklch(0.56 0.11 235);
+  --tone-rim-shade: oklch(0.46 0.1 240);
+  --tone-rim-edge: oklch(0.86 0.06 220);
+  --tone-shine-lit: oklch(1 0 0 / 0.95);
+  --tone-shine-shade: oklch(1 0 0 / 0.4);
+  --tone-wave-lit: oklch(0.74 0.09 225);
+  --tone-wave-shade: oklch(0.62 0.1 235);
+  --tone-bead-lit: oklch(0.72 0.17 8);
+  --tone-bead-shade: oklch(0.56 0.17 10);
+  --tone-bead-edge: oklch(0.93 0.06 0);
+  --tone-strip-lit: oklch(0.97 0.018 80);
+  --tone-strip-shade: oklch(0.86 0.045 60);
+  --tone-strip-edge: oklch(1 0 0);
+  --tone-paint-lit: oklch(0.86 0.1 357);
+  --tone-paint-shade: oklch(0.7 0.16 2);
+
+  /* The pond */
+  --tone-bank-lit: oklch(0.44 0.05 195);
+  --tone-bank-shade: oklch(0.3 0.045 230);
+  --tone-bank-edge: oklch(0.64 0.06 180);
+  --tone-bank-far-lit: oklch(0.38 0.05 250);
+  --tone-bank-far-shade: oklch(0.31 0.05 265);
+  --tone-bank-far-edge: oklch(0.56 0.06 290);
+  --tone-water-lit: oklch(0.44 0.085 300);
+  --tone-water-shade: oklch(0.32 0.075 275);
+  --tone-water-edge: oklch(0.72 0.08 340);
+  --tone-ripple-lit: oklch(0.6 0.08 320);
+  --tone-ripple-shade: oklch(0.48 0.09 300);
+  --tone-glimmer-lit: oklch(0.96 0.06 88);
+  --tone-glimmer-shade: oklch(0.86 0.09 60);
+  --tone-bridge-lit: oklch(0.62 0.145 30);
+  --tone-bridge-shade: oklch(0.49 0.13 26);
+  --tone-bridge-edge: oklch(0.82 0.1 40);
+  --tone-bridge-far-lit: oklch(0.44 0.105 22);
+  --tone-bridge-far-shade: oklch(0.36 0.09 15);
+  --tone-bridge-far-edge: oklch(0.58 0.1 28);
+  --tone-bridge-wet-lit: oklch(0.42 0.1 5 / 0.8);
+  --tone-bridge-wet-shade: oklch(0.36 0.09 330 / 0.5);
+  --tone-plank-lit: oklch(0.6 0.08 40);
+  --tone-plank-shade: oklch(0.5 0.08 32);
+  --tone-cap-lit: oklch(0.86 0.12 84);
+  --tone-cap-shade: oklch(0.64 0.115 66);
+  --tone-cap-edge: oklch(0.98 0.05 95);
+  --tone-stone-lit: oklch(0.6 0.03 310);
+  --tone-stone-shade: oklch(0.43 0.04 295);
+  --tone-stone-edge: oklch(0.82 0.035 340);
+  --tone-reed-lit: oklch(0.56 0.07 175);
+  --tone-reed-shade: oklch(0.42 0.06 195);
+  --tone-reed-edge: oklch(0.76 0.07 160);
+  --tone-window-lit: oklch(0.96 0.09 90);
+  --tone-window-shade: oklch(0.86 0.14 72);
+
+  /* The garden */
+  --tone-peak-lit: oklch(0.34 0.055 280);
+  --tone-peak-shade: oklch(0.27 0.045 285);
+  --tone-peak-edge: oklch(0.48 0.06 305);
+  --tone-peak-snow-lit: oklch(0.62 0.05 318);
+  --tone-peak-snow-shade: oklch(0.48 0.055 305);
+  --tone-peak-snow-edge: oklch(0.76 0.04 330);
+  --tone-grove-lit: oklch(0.45 0.085 330);
+  --tone-grove-shade: oklch(0.37 0.08 315);
+  --tone-grove-edge: oklch(0.62 0.09 345);
+  --tone-grove-light-lit: oklch(0.74 0.105 354);
+  --tone-grove-light-shade: oklch(0.6 0.115 350);
+  --tone-grove-wood-lit: oklch(0.34 0.05 325);
+  --tone-grove-wood-shade: oklch(0.27 0.045 310);
+  --tone-wall-lit: oklch(0.44 0.05 30);
+  --tone-wall-shade: oklch(0.36 0.045 20);
+  --tone-roof-lit: oklch(0.5 0.055 310);
+  --tone-roof-shade: oklch(0.36 0.055 298);
+  --tone-roof-edge: oklch(0.74 0.05 330);
+  --tone-ridge-lit: oklch(0.4 0.05 300);
+  --tone-ridge-shade: oklch(0.32 0.045 290);
+  --tone-ridge-edge: oklch(0.66 0.05 325);
+
+  /* Trims */
+  --tone-mat-lit: oklch(0.56 0.09 355);
+  --tone-mat-shade: oklch(0.44 0.085 352);
+  --tone-mat-edge: oklch(0.74 0.07 355);
+
+  /* The swallow */
+  --tone-swallow-lit: oklch(0.63 0.125 262);
+  --tone-swallow-shade: oklch(0.47 0.125 268);
+  --tone-swallow-edge: oklch(0.88 0.06 255);
+  --tone-swallow-wing-lit: oklch(0.56 0.12 264);
+  --tone-swallow-wing-shade: oklch(0.42 0.115 270);
+  --tone-swallow-wing-edge: oklch(0.82 0.07 258);
+  --tone-swallow-far-lit: oklch(0.46 0.1 270);
+  --tone-swallow-far-shade: oklch(0.36 0.09 274);
+  --tone-swallow-far-edge: oklch(0.66 0.08 264);
+  --tone-swallow-belly-lit: oklch(0.96 0.02 75);
+  --tone-swallow-belly-shade: oklch(0.8 0.055 30);
+  --tone-swallow-belly-edge: oklch(1 0 0);
+  --tone-swallow-rust-lit: oklch(0.7 0.15 40);
+  --tone-swallow-rust-shade: oklch(0.56 0.145 34);
+  --tone-swallow-beak-lit: oklch(0.62 0.05 300);
+  --tone-swallow-beak-shade: oklch(0.5 0.05 300);
+  --tone-swallow-beak-edge: oklch(0.8 0.04 300);
+  --tone-glint-lit: oklch(1 0 0);
+  --tone-glint-shade: oklch(0.97 0.01 90);
+  --tone-pupil-lit: oklch(0.26 0.05 285);
+  --tone-pupil-shade: oklch(0.2 0.04 285);
+  --tone-wind-lit: oklch(0.66 0.06 285);
+}
+
+/* Behind the text a petal has a fifth of its opacity, and a pale one looks grey there on
+   the dark panel. These are strong enough to stay pink. */
+:is([data-theme="dark"], .dark) .sakura-paper .kit-wind[data-zone="column"] {
+  --tone-petal-lit: oklch(0.8 0.17 2);
+  --tone-petal-shade: oklch(0.66 0.21 4);
+  --tone-petal-edge: oklch(0.84 0.14 0);
+  --tone-petal-back-lit: oklch(0.7 0.2 3);
+  --tone-petal-back-shade: oklch(0.6 0.2 5);
+  --tone-petal-back-edge: oklch(0.78 0.16 2);
+  --tone-petal-deep-lit: oklch(0.7 0.2 3);
+  --tone-petal-deep-shade: oklch(0.6 0.2 5);
+  --tone-petal-deep-edge: oklch(0.78 0.16 2);
+  --tone-petal-deep-back-lit: oklch(0.64 0.2 4);
+  --tone-petal-deep-back-shade: oklch(0.55 0.19 6);
+  --tone-petal-deep-back-edge: oklch(0.73 0.17 3);
+}
+
+/* The water carries them to the left, one behind the other. */
+@property --sakura-drift {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.sakura-afloat {
+  --sakura-drift: calc(var(--kit-unit, 1px) * -104);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sakura-afloat {
+    animation: sakura-afloat 74s linear -21s infinite;
+  }
+  .sakura-afloat + .sakura-afloat {
+    animation-duration: 88s;
+    animation-delay: -57s;
+  }
+}
+@keyframes sakura-afloat {
+  0% {
+    opacity: 0;
+    translate: 0;
+    rotate: 0deg;
+  }
+  6% {
+    opacity: 1;
+  }
+  30% {
+    rotate: 14deg;
+  }
+  62% {
+    rotate: -9deg;
+  }
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: var(--sakura-drift) 6px;
+    rotate: 5deg;
+  }
+}
+
+/* The bough takes the panel's left corner as soon as there is room. It has a chime of
+   its own, and the twig on the panel's edge lies beyond it. */
+.sakura-fallen {
+  position: absolute;
+  inset: 0;
+}
+/* On Home the top bar's fade would take the upper twigs. */
+[data-seasonal-shell="home"] .sakura-bough .kit-piece {
+  translate: 0 24px;
+}
+@container kit (width >= 1210px) {
+  .sakura-lone .kit-piece {
+    display: none;
+  }
+}
+/* The small bough steps aside as soon as the strip holds the large one. */
+@container kit-spare (width > 71px) {
+  .sakura-small .kit-piece {
+    display: none;
+  }
+}
+@container kit-rim (width >= 1186px) {
+  .sakura-fallen {
+    transform: translateX(352px);
+  }
+}
+/* A panel this wide holds the lone chime beside the text, and later the bough. Each
+   brings its moon, and there is one moon in a window. */
+@container kit-rim (width >= 957px) {
+  .sakura-low-moon {
+    display: none;
+  }
+}
+@container seasonal-chat (width >= 981px) {
+  .sakura-little-chime {
+    display: none;
+  }
+}
+/* The lantern stands 40px before the composer's right end. */
+.sakura-path-light {
+  position: absolute;
+  right: 40px;
+  bottom: 15px;
+}
+@container seasonal-chat (width >= 1210px) {
+  [data-seasonal-slot="chat-hang"] .sakura-fallen {
+    transform: translateX(352px);
+  }
+}

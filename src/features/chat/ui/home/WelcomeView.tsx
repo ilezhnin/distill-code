@@ -76,7 +76,11 @@ export function WelcomeView({
           </div>
         </div>
         <div className="flex w-full max-w-[600px] flex-col gap-6">
-          <ReviewQueuePanel onOpenSession={onActivateSession} />
+          <ReviewQueuePanel
+            // Seasonal art keeps out of its way, see kit/margin.css.
+            className="home-review-queue"
+            onOpenSession={onActivateSession}
+          />
         </div>
       </div>
     </div>

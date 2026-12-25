@@ -67,8 +67,8 @@ test-windows-dev:
 
 # ── Build & Check ────────────────────────────────────────────
 
-# Run the frontend non-test checks: design-system guardrails, flockctl contract freshness, formatting, lint, i18n, bundled agents, and TypeScript.
-check: design-system-check flockctl-contract-check frontend-fmt-check lint i18n-check bundled-agents-check typecheck
+# Run the frontend non-test checks: design-system guardrails, flockctl contract and seasonal scene freshness, formatting, lint, i18n, bundled agents, and TypeScript.
+check: design-system-check flockctl-contract-check seasonal-scenes-check frontend-fmt-check lint i18n-check bundled-agents-check typecheck
 
 # Regenerate the flockctl CLI contract artifacts from the command registry.
 flockctl-contract-generate:
@@ -77,6 +77,14 @@ flockctl-contract-generate:
 # Check that the generated flockctl contract artifacts are up to date.
 flockctl-contract-check:
     {{ dev_tool }} pnpm generate:flockctl-contract --check
+
+# Compile the scores of the seasonal scenes into css.
+seasonal-scenes-generate:
+    pnpm generate:seasonal-scenes
+
+# Check that the css of the seasonal scenes is what their scores say.
+seasonal-scenes-check:
+    {{ dev_tool }} pnpm generate:seasonal-scenes --check
 
 # Format frontend and Tauri/Rust files.
 fmt:

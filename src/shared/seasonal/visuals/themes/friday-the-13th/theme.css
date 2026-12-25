@@ -1,0 +1,592 @@
+/*
+ * Friday the 13th: sodium light in fog. Violet iron and lilac fog are the stocks, the
+ * light is the only warm thing, and the cat is the darkest one.
+ */
+.friday-paper {
+  --ink: oklch(0.34 0.075 292);
+  --glow: oklch(0.86 0.13 84);
+  --tone-thread-lit: oklch(0.6 0.05 290);
+  /* Cast iron. */
+  --tone-iron-lit: oklch(0.52 0.062 292);
+  --tone-iron-shade: oklch(0.36 0.06 290);
+  --tone-iron-edge: oklch(0.8 0.05 300);
+  --tone-enamel-lit: oklch(0.5 0.085 300);
+  --tone-enamel-shade: oklch(0.34 0.08 296);
+  --tone-enamel-edge: oklch(0.82 0.06 310);
+  /* The same shade on the small lamps, paler in the dark. */
+  --tone-hood-lit: oklch(0.5 0.085 300);
+  --tone-hood-shade: oklch(0.34 0.08 296);
+  --tone-hood-edge: oklch(0.82 0.06 310);
+  /* The light. */
+  --tone-mouth-lit: oklch(0.97 0.09 98);
+  --tone-mouth-shade: oklch(0.83 0.165 76);
+  --tone-bulb-lit: oklch(1 0.03 100);
+  --tone-bulb-shade: oklch(0.93 0.145 92);
+  --friday-heart: oklch(0.96 0.13 94);
+  --friday-beam: oklch(0.86 0.15 84);
+  --friday-ember: oklch(0.88 0.11 66);
+  --friday-sodium: oklch(0.92 0.13 90);
+  --friday-copper: oklch(0.88 0.11 62);
+  --friday-rose: oklch(0.89 0.07 16);
+  --friday-violet: oklch(0.9 0.05 304);
+  /* The small lights, see Halo. */
+  --friday-plum: oklch(0.91 0.065 330);
+  --friday-brass: oklch(0.9 0.1 62);
+  --friday-amber: oklch(0.92 0.14 92);
+  /* Fog, and the same sheets where the light falls into them. */
+  --tone-fog-lit: oklch(0.95 0.022 296);
+  --tone-fog-shade: oklch(0.87 0.045 290);
+  --tone-fog-edge: oklch(1 0 0);
+  --tone-haze-lit: oklch(0.955 0.1 95);
+  --tone-haze-shade: oklch(0.92 0.085 80);
+  --tone-haze-edge: oklch(0.995 0.03 100);
+  --tone-fog-near-lit: oklch(0.98 0.012 296);
+  --tone-fog-near-shade: oklch(0.915 0.032 290);
+  --tone-fog-near-edge: oklch(1 0 0);
+  --tone-haze-near-lit: oklch(0.98 0.08 100);
+  --tone-haze-near-shade: oklch(0.95 0.08 86);
+  --tone-haze-near-edge: oklch(1 0.03 100);
+  /* Wood. */
+  --tone-wood-lit: oklch(0.73 0.105 66);
+  --tone-wood-shade: oklch(0.54 0.105 50);
+  --tone-wood-edge: oklch(0.93 0.07 84);
+  --tone-slat-lit: oklch(0.74 0.05 292);
+  --tone-slat-shade: oklch(0.86 0.035 296);
+  --tone-slat-edge: oklch(0.96 0.015 300);
+  /* The street. */
+  --tone-street-lit: oklch(0.72 0.05 300);
+  --tone-street-shade: oklch(0.86 0.032 296);
+  --tone-street-edge: oklch(0.94 0.02 300);
+  --tone-cobble-lit: oklch(0.88 0.1 82);
+  --tone-cobble-shade: oklch(0.82 0.035 298);
+  --tone-cobble-edge: oklch(0.99 0.03 95);
+  /* The cat. */
+  --tone-cat-lit: oklch(0.33 0.05 296);
+  --tone-cat-shade: oklch(0.23 0.045 292);
+  --tone-cat-edge: oklch(0.62 0.06 300);
+  --tone-cat-ear-lit: oklch(0.5 0.07 330);
+  --tone-cat-ear-shade: oklch(0.4 0.07 320);
+  --tone-eye-lit: oklch(0.93 0.17 104);
+  --tone-eye-shade: oklch(0.84 0.17 96);
+  --tone-pupil-lit: oklch(0.2 0.04 296);
+  --tone-pupil-shade: oklch(0.2 0.04 296);
+  /* Trim and the quiet corner under the sidebar. */
+  --tone-kerb-lit: oklch(0.8 0.045 298);
+  --tone-kerb-shade: oklch(0.68 0.06 294);
+  --tone-kerb-edge: oklch(0.95 0.02 300);
+  --tone-slat-rim-lit: oklch(0.58 0.065 296);
+  --tone-slat-rim-shade: oklch(0.42 0.065 290);
+  --tone-slat-rim-edge: oklch(0.84 0.04 300);
+  --tone-fume-lit: oklch(0.985 0.01 296);
+  --tone-fume-shade: oklch(0.9 0.035 292);
+  --tone-fume-edge: oklch(1 0 0);
+  --tone-lit-fume-lit: oklch(0.92 0.135 88);
+  --tone-lit-fume-shade: oklch(0.945 0.045 330);
+  --tone-lit-fume-edge: oklch(1 0.03 95);
+  --tone-wall-lit: oklch(0.66 0.055 296);
+  --tone-wall-shade: oklch(0.52 0.065 292);
+  --tone-wall-edge: oklch(0.88 0.03 300);
+  --tone-roof-lit: oklch(0.46 0.075 298);
+  --tone-roof-shade: oklch(0.36 0.07 292);
+  --tone-roof-edge: oklch(0.8 0.05 304);
+  --tone-pane-lit: oklch(0.95 0.13 96);
+  --tone-pane-shade: oklch(0.86 0.16 82);
+  --tone-shut-lit: oklch(0.42 0.06 290);
+  --tone-shut-shade: oklch(0.38 0.06 290);
+  --tone-board-lit: oklch(0.6 0.06 298);
+  --tone-board-shade: oklch(0.44 0.065 292);
+  --tone-board-edge: oklch(0.88 0.035 300);
+  --tone-board-far-lit: oklch(0.53 0.065 298);
+  --tone-board-far-shade: oklch(0.38 0.065 292);
+  --tone-board-far-edge: oklch(0.82 0.04 300);
+  --tone-nail-lit: oklch(0.3 0.05 290);
+  --tone-nail-shade: oklch(0.28 0.05 290);
+  --tone-shoe-lit: oklch(0.68 0.1 58);
+  --tone-shoe-shade: oklch(0.49 0.1 46);
+  --tone-shoe-edge: oklch(0.9 0.07 76);
+  --tone-cellar-lit: oklch(0.7 0.085 282);
+  --tone-cellar-shade: oklch(0.54 0.1 288);
+  --tone-cellar-edge: oklch(1 0 0);
+  --tone-salt-lit: oklch(0.985 0.008 290);
+  --tone-salt-shade: oklch(0.76 0.075 286);
+  --tone-salt-edge: oklch(1 0 0);
+  --tone-ray-pin-lit: oklch(0.95 0.13 98);
+  --tone-ray-pin-shade: oklch(0.84 0.16 80);
+  --tone-night-lit: oklch(0.55 0.085 296);
+  --tone-night-shade: oklch(0.4 0.085 292);
+  --tone-night-edge: oklch(0.88 0.04 300);
+  --tone-mat-lit: oklch(0.86 0.04 296);
+  --tone-mat-shade: oklch(0.74 0.06 292);
+  --tone-mat-edge: oklch(0.99 0.01 300);
+  --tone-crack-lit: oklch(0.42 0.07 290);
+  --tone-crack-shade: oklch(0.36 0.07 290);
+  --tone-crack-edge: oklch(1 0 0);
+  --tone-town-lit: oklch(0.925 0.024 296);
+  --tone-town-shade: oklch(0.955 0.014 285);
+  --tone-town-edge: oklch(0.99 0.005 290);
+  --tone-roof-far-lit: oklch(0.915 0.026 294);
+  --tone-roof-far-shade: oklch(0.945 0.018 280);
+  --tone-roof-far-edge: oklch(0.99 0.005 290);
+  --tone-roof-near-lit: oklch(0.86 0.04 294);
+  --tone-roof-near-shade: oklch(0.9 0.03 288);
+  --tone-roof-near-edge: oklch(0.98 0.008 290);
+  --tone-mist-lit: oklch(0.985 0.008 280);
+  --tone-mist-shade: oklch(0.945 0.018 280);
+  --tone-mist-edge: oklch(1 0 0);
+  --tone-shard-lit: oklch(0.86 0.055 276);
+  --tone-shard-shade: oklch(0.68 0.09 284);
+  --tone-shard-edge: oklch(1 0 0);
+  --tone-shard-back-lit: oklch(0.7 0.08 292);
+  --tone-shard-back-shade: oklch(0.56 0.09 292);
+  --tone-shard-back-edge: oklch(0.92 0.03 290);
+  --tone-spark-lit: oklch(0.92 0.13 92);
+  --tone-spark-shade: oklch(0.79 0.14 76);
+  --tone-spark-edge: oklch(1 0.02 95);
+  --tone-spark-back-lit: oklch(0.7 0.08 292);
+  --tone-spark-back-shade: oklch(0.56 0.09 292);
+  --tone-spark-back-edge: oklch(0.92 0.03 290);
+  --friday-mote: oklch(0.72 0.06 292);
+  --friday-tint: oklch(0.945 0.075 92);
+  --friday-line: oklch(0.79 0.15 78);
+  /* The mirror: cool silver, and the only warm thing in it is the lamp. */
+  --friday-gleam: oklch(0.9 0.07 300);
+  --tone-silver-lit: oklch(0.82 0.035 296);
+  --tone-silver-shade: oklch(0.6 0.06 290);
+  --tone-silver-edge: oklch(0.98 0.01 300);
+  --tone-groove-lit: oklch(0.56 0.06 290);
+  --tone-groove-shade: oklch(0.48 0.065 288);
+  --tone-lip-lit: oklch(0.52 0.065 292);
+  --tone-lip-shade: oklch(0.74 0.05 294);
+  --tone-lip-edge: oklch(0.86 0.04 296);
+  --tone-back-lit: oklch(0.36 0.07 288);
+  --tone-back-shade: oklch(0.42 0.07 290);
+  --tone-glass1-lit: oklch(0.95 0.03 268);
+  --tone-glass1-shade: oklch(0.84 0.06 278);
+  --tone-glass1-edge: oklch(1 0 0);
+  --tone-glass2-lit: oklch(0.89 0.045 272);
+  --tone-glass2-shade: oklch(0.77 0.075 282);
+  --tone-glass2-edge: oklch(1 0 0);
+  --tone-glass3-lit: oklch(0.83 0.06 276);
+  --tone-glass3-shade: oklch(0.7 0.085 286);
+  --tone-glass3-edge: oklch(0.99 0.01 280);
+  --tone-glass4-lit: oklch(0.92 0.05 300);
+  --tone-glass4-shade: oklch(0.79 0.08 300);
+  --tone-glass4-edge: oklch(1 0 0);
+  --tone-reflected-lit: oklch(0.42 0.075 292);
+  --tone-reflected-shade: oklch(0.36 0.07 290);
+  --tone-ribbon-lit: oklch(0.6 0.15 12);
+  --tone-ribbon-shade: oklch(0.45 0.13 6);
+  --tone-ribbon-edge: oklch(0.84 0.08 16);
+  --tone-moth-lit: oklch(0.8 0.06 76);
+  --tone-moth-shade: oklch(0.6 0.075 58);
+  --tone-moth-edge: oklch(0.95 0.04 90);
+  --tone-moth-body-lit: oklch(0.42 0.06 50);
+  --tone-moth-body-shade: oklch(0.36 0.06 40);
+}
+:is([data-theme="dark"], .dark) .friday-paper {
+  --ink: rgb(7 5 17);
+  --glow: oklch(0.8 0.14 80);
+  --tone-thread-lit: oklch(0.64 0.04 292);
+  --tone-iron-lit: oklch(0.52 0.05 290);
+  --tone-iron-shade: oklch(0.35 0.045 286);
+  --tone-iron-edge: oklch(0.74 0.05 300);
+  --tone-enamel-lit: oklch(0.5 0.085 302);
+  --tone-enamel-shade: oklch(0.34 0.075 296);
+  --tone-enamel-edge: oklch(0.76 0.07 310);
+  --tone-hood-lit: oklch(0.64 0.09 300);
+  --tone-hood-shade: oklch(0.47 0.09 298);
+  --tone-hood-edge: oklch(0.86 0.06 310);
+  --tone-mouth-lit: oklch(0.98 0.07 98);
+  --tone-mouth-shade: oklch(0.82 0.165 74);
+  --tone-bulb-lit: oklch(1 0.02 100);
+  --tone-bulb-shade: oklch(0.95 0.13 94);
+  --friday-heart: oklch(0.94 0.13 92);
+  --friday-beam: oklch(0.86 0.15 84);
+  --friday-ember: oklch(0.68 0.16 42);
+  --friday-sodium: oklch(0.78 0.15 82);
+  --friday-copper: oklch(0.56 0.14 54);
+  --friday-rose: oklch(0.42 0.12 4);
+  --friday-violet: oklch(0.37 0.1 298);
+  --friday-plum: oklch(0.38 0.13 330);
+  --friday-brass: oklch(0.55 0.16 34);
+  --friday-amber: oklch(0.78 0.15 76);
+  --tone-fog-lit: oklch(0.6 0.05 290 / 0.62);
+  --tone-fog-shade: oklch(0.44 0.055 286 / 0.5);
+  --tone-fog-edge: oklch(0.8 0.04 295 / 0.55);
+  --tone-fog-near-lit: oklch(0.7 0.045 294 / 0.5);
+  --tone-fog-near-shade: oklch(0.54 0.055 288 / 0.42);
+  --tone-fog-near-edge: oklch(0.88 0.03 298 / 0.6);
+  --tone-haze-lit: oklch(0.9 0.13 88 / 0.62);
+  --tone-haze-shade: oklch(0.74 0.13 68 / 0.48);
+  --tone-haze-edge: oklch(0.97 0.08 96 / 0.8);
+  --tone-haze-near-lit: oklch(0.96 0.11 97 / 0.6);
+  --tone-haze-near-shade: oklch(0.83 0.13 80 / 0.5);
+  --tone-haze-near-edge: oklch(0.99 0.06 100 / 0.85);
+  --tone-wood-lit: oklch(0.7 0.105 66);
+  --tone-wood-shade: oklch(0.5 0.1 48);
+  --tone-wood-edge: oklch(0.9 0.09 84);
+  --tone-slat-lit: oklch(0.52 0.05 296);
+  --tone-slat-shade: oklch(0.34 0.045 280);
+  --tone-slat-edge: oklch(0.68 0.05 300);
+  --tone-street-lit: oklch(0.44 0.06 310);
+  --tone-street-shade: oklch(0.31 0.045 275);
+  --tone-street-edge: oklch(0.66 0.06 320);
+  --tone-cobble-lit: oklch(0.72 0.11 74);
+  --tone-cobble-shade: oklch(0.36 0.05 290);
+  --tone-cobble-edge: oklch(0.8 0.08 70);
+  --tone-cat-lit: oklch(0.27 0.045 298);
+  --tone-cat-shade: oklch(0.17 0.035 292);
+  --tone-cat-edge: oklch(0.5 0.06 310);
+  --tone-cat-ear-lit: oklch(0.42 0.07 330);
+  --tone-cat-ear-shade: oklch(0.32 0.06 320);
+  --tone-eye-lit: oklch(0.94 0.17 104);
+  --tone-eye-shade: oklch(0.84 0.18 94);
+  --tone-pupil-lit: oklch(0.16 0.03 296);
+  --tone-pupil-shade: oklch(0.16 0.03 296);
+  --tone-kerb-lit: oklch(0.44 0.05 300);
+  --tone-kerb-shade: oklch(0.32 0.045 288);
+  --tone-kerb-edge: oklch(0.68 0.05 304);
+  --tone-slat-rim-lit: oklch(0.62 0.055 298);
+  --tone-slat-rim-shade: oklch(0.45 0.055 290);
+  --tone-slat-rim-edge: oklch(0.82 0.04 302);
+  --tone-fume-lit: oklch(0.56 0.045 292);
+  --tone-fume-shade: oklch(0.42 0.05 288);
+  --tone-fume-edge: oklch(0.7 0.035 296);
+  --tone-lit-fume-lit: oklch(0.8 0.145 80);
+  --tone-lit-fume-shade: oklch(0.34 0.09 326);
+  --tone-lit-fume-edge: oklch(0.8 0.1 66);
+  --tone-wall-lit: oklch(0.52 0.05 292);
+  --tone-wall-shade: oklch(0.38 0.05 288);
+  --tone-wall-edge: oklch(0.72 0.04 300);
+  --tone-roof-lit: oklch(0.44 0.07 302);
+  --tone-roof-shade: oklch(0.31 0.06 294);
+  --tone-roof-edge: oklch(0.72 0.055 306);
+  --tone-pane-lit: oklch(0.96 0.11 96);
+  --tone-pane-shade: oklch(0.84 0.16 78);
+  --tone-shut-lit: oklch(0.24 0.04 288);
+  --tone-shut-shade: oklch(0.22 0.04 288);
+  --tone-board-lit: oklch(0.56 0.05 298);
+  --tone-board-shade: oklch(0.4 0.05 292);
+  --tone-board-edge: oklch(0.78 0.04 302);
+  --tone-board-far-lit: oklch(0.49 0.055 298);
+  --tone-board-far-shade: oklch(0.35 0.05 292);
+  --tone-board-far-edge: oklch(0.72 0.04 302);
+  --tone-nail-lit: oklch(0.2 0.035 288);
+  --tone-nail-shade: oklch(0.2 0.035 288);
+  --tone-shoe-lit: oklch(0.7 0.1 62);
+  --tone-shoe-shade: oklch(0.5 0.1 48);
+  --tone-shoe-edge: oklch(0.9 0.08 82);
+  --tone-cellar-lit: oklch(0.62 0.06 276);
+  --tone-cellar-shade: oklch(0.44 0.07 284);
+  --tone-cellar-edge: oklch(0.86 0.03 280);
+  --tone-salt-lit: oklch(0.96 0.012 290);
+  --tone-salt-shade: oklch(0.76 0.035 290);
+  --tone-salt-edge: oklch(1 0 0);
+  --tone-ray-pin-lit: oklch(0.96 0.11 98);
+  --tone-ray-pin-shade: oklch(0.79 0.16 74);
+  --tone-night-lit: oklch(0.44 0.075 298);
+  --tone-night-shade: oklch(0.29 0.065 290);
+  --tone-night-edge: oklch(0.72 0.05 304);
+  --tone-mat-lit: oklch(0.44 0.05 296);
+  --tone-mat-shade: oklch(0.33 0.045 288);
+  --tone-mat-edge: oklch(0.66 0.045 302);
+  --tone-crack-lit: oklch(0.18 0.03 285);
+  --tone-crack-shade: oklch(0.2 0.03 285);
+  --tone-crack-edge: oklch(0.72 0.045 300);
+  --tone-town-lit: oklch(0.34 0.045 292);
+  --tone-town-shade: oklch(0.275 0.035 262);
+  --tone-town-edge: oklch(0.45 0.04 296);
+  --tone-roof-far-lit: oklch(0.29 0.038 278);
+  --tone-roof-far-shade: oklch(0.23 0.03 262);
+  --tone-roof-far-edge: oklch(0.4 0.04 285);
+  --tone-roof-near-lit: oklch(0.25 0.036 280);
+  --tone-roof-near-shade: oklch(0.2 0.03 266);
+  --tone-roof-near-edge: oklch(0.38 0.045 290);
+  --tone-mist-lit: oklch(0.36 0.04 282);
+  --tone-mist-shade: oklch(0.23 0.03 262);
+  --tone-mist-edge: oklch(0.47 0.035 288);
+  --tone-shard-lit: oklch(0.8 0.05 276);
+  --tone-shard-shade: oklch(0.58 0.07 282);
+  --tone-shard-edge: oklch(0.97 0.015 280);
+  --tone-shard-back-lit: oklch(0.52 0.065 290);
+  --tone-shard-back-shade: oklch(0.4 0.06 290);
+  --tone-shard-back-edge: oklch(0.72 0.04 290);
+  --tone-spark-lit: oklch(0.92 0.12 92);
+  --tone-spark-shade: oklch(0.74 0.14 72);
+  --tone-spark-edge: oklch(1 0.03 95);
+  --tone-spark-back-lit: oklch(0.52 0.065 290);
+  --tone-spark-back-shade: oklch(0.4 0.06 290);
+  --tone-spark-back-edge: oklch(0.72 0.04 290);
+  --friday-mote: oklch(0.8 0.04 288);
+  --friday-tint: oklch(0.42 0.075 300);
+  --friday-line: oklch(0.82 0.14 82);
+  --friday-gleam: oklch(0.46 0.11 296);
+  --tone-silver-lit: oklch(0.8 0.03 292);
+  --tone-silver-shade: oklch(0.54 0.05 288);
+  --tone-silver-edge: oklch(0.97 0.015 300);
+  --tone-groove-lit: oklch(0.52 0.05 288);
+  --tone-groove-shade: oklch(0.4 0.05 288);
+  --tone-lip-lit: oklch(0.36 0.05 288);
+  --tone-lip-shade: oklch(0.6 0.05 292);
+  --tone-lip-edge: oklch(0.72 0.04 296);
+  --tone-back-lit: oklch(0.17 0.03 285);
+  --tone-back-shade: oklch(0.2 0.03 285);
+  --tone-glass1-lit: oklch(0.62 0.07 268);
+  --tone-glass1-shade: oklch(0.4 0.075 280);
+  --tone-glass1-edge: oklch(0.92 0.03 270);
+  --tone-glass2-lit: oklch(0.5 0.075 274);
+  --tone-glass2-shade: oklch(0.33 0.07 284);
+  --tone-glass2-edge: oklch(0.86 0.04 275);
+  --tone-glass3-lit: oklch(0.42 0.075 280);
+  --tone-glass3-shade: oklch(0.28 0.06 288);
+  --tone-glass3-edge: oklch(0.8 0.05 280);
+  --tone-glass4-lit: oklch(0.55 0.085 300);
+  --tone-glass4-shade: oklch(0.36 0.08 300);
+  --tone-glass4-edge: oklch(0.88 0.04 300);
+  --tone-reflected-lit: oklch(0.24 0.045 292);
+  --tone-reflected-shade: oklch(0.2 0.04 290);
+  --tone-ribbon-lit: oklch(0.6 0.14 12);
+  --tone-ribbon-shade: oklch(0.42 0.12 6);
+  --tone-ribbon-edge: oklch(0.8 0.08 18);
+  --tone-moth-lit: oklch(0.95 0.045 92);
+  --tone-moth-shade: oklch(0.78 0.08 72);
+  --tone-moth-edge: oklch(1 0.02 95);
+  --tone-moth-body-lit: oklch(0.46 0.06 50);
+  --tone-moth-body-shade: oklch(0.4 0.06 40);
+}
+
+/* The sheet that only shows where the lamp throws its light. */
+.friday-cone,
+.friday-close,
+.friday-wide {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.friday-wide {
+  display: none;
+}
+/* The room for the whole street: 548 px of the drawing less the smallest lamp. */
+@container kit-spare (min-width: 453px) {
+  .friday-wide {
+    display: block;
+  }
+  .friday-close {
+    display: none;
+  }
+}
+.friday-close > .kit-paper,
+.friday-wide > .kit-paper {
+  position: absolute;
+  left: calc(var(--kit-left) * var(--kit-unit));
+}
+/* The small cat at the fence: a warm edge, and in the dark a fur that the backdrop
+   does not swallow. */
+.friday-watch {
+  --tone-cat-edge: oklch(0.86 0.13 84);
+}
+:is([data-theme="dark"], .dark) .friday-watch {
+  --tone-cat-lit: oklch(0.4 0.06 300);
+  --tone-cat-shade: oklch(0.25 0.05 294);
+}
+/* The light of the small lamp on the composer. */
+.friday-halo {
+  position: absolute;
+  bottom: 13px;
+  left: 17px;
+}
+/* A hundred px of the drawing. Its share in a keyframe shrinks with the picture. */
+.friday-bank,
+.friday-moth {
+  width: calc(100 * var(--unit));
+  height: calc(100 * var(--unit));
+}
+
+/* On Home the street runs out below the sidebar, but only where it has the height for
+   that. A sidebar as long as the window leaves a gutter of a few px, and a strip of
+   street would stick out there. */
+.friday-paper .kit-margin[data-side="left"] {
+  --friday-below: min(
+    var(--app-sidebar-outer-height, 0px) +
+    8px +
+    max(0px, (64px + var(--app-sidebar-outer-height, 0px) - 100%) * 999),
+    100%
+  );
+  clip-path: polygon(
+    var(--kit-start) 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 var(--friday-below),
+    var(--kit-start) var(--friday-below)
+  );
+}
+
+/* It keeps to the text's side of its strip: toasts land on the other one. */
+.friday-mirror .kit-margin[data-side="right"] .kit-piece {
+  right: calc(var(--kit-across) - var(--kit-drawn));
+}
+
+/* Where the moths are while nothing moves. */
+.friday-moth-near {
+  translate: 35% 17%;
+}
+.friday-moth-far {
+  translate: -47% 26%;
+}
+.friday-wings {
+  position: absolute;
+  display: block;
+}
+.friday-wings > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--kit-unit, 1px));
+  left: calc(var(--kit-left) * var(--kit-unit, 1px));
+}
+.friday-moth-far > .friday-wings {
+  scale: 0.8;
+}
+.friday-tail {
+  rotate: 0deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .friday-moth {
+    translate: none;
+  }
+  .friday-moth-near {
+    animation: friday-moth-near 58s linear -11s infinite;
+  }
+  .friday-moth-far {
+    animation: friday-moth-far 71s linear -40s infinite;
+  }
+  .friday-moth-near > .friday-wings {
+    animation: friday-beat 24s var(--friday-wings) -3s infinite;
+  }
+  .friday-moth-far > .friday-wings {
+    animation: friday-beat 26s var(--friday-wings) -15s infinite;
+  }
+  .friday-tail {
+    animation: friday-tail 41s ease-in-out -6s infinite;
+  }
+  .friday-bank-back {
+    animation: friday-slide-back 97s ease-in-out -31s infinite;
+  }
+  .friday-bank-low {
+    animation: friday-slide-low 83s ease-in-out -52s infinite;
+  }
+  .friday-bank-far {
+    animation: friday-slide-far 113s ease-in-out -20s infinite;
+  }
+}
+@keyframes friday-beat {
+  from {
+    transform: scaleX(0.28);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+/* It thinks about something, and rests again. */
+@keyframes friday-tail {
+  0%,
+  9%,
+  38%,
+  55%,
+  83%,
+  100% {
+    rotate: 0deg;
+  }
+  14% {
+    rotate: -11deg;
+  }
+  20% {
+    rotate: 7deg;
+  }
+  27% {
+    rotate: -6deg;
+  }
+  63% {
+    rotate: 9deg;
+  }
+  71% {
+    rotate: -9deg;
+  }
+}
+@keyframes friday-slide-back {
+  0%,
+  100% {
+    translate: -22% 0;
+  }
+  54% {
+    translate: 30% 0;
+  }
+}
+@keyframes friday-slide-low {
+  0%,
+  100% {
+    translate: 26% 0;
+  }
+  47% {
+    translate: -30% 0;
+  }
+}
+@keyframes friday-slide-far {
+  0%,
+  100% {
+    translate: -34% 0;
+  }
+  52% {
+    translate: 18% 0;
+  }
+}
+
+/* The scenes above the composer. The cat has no lamp behind it there, so its fur is
+   lighter in the dark. */
+.friday-stage {
+  --tone-foot-lit: var(--tone-kerb-shade);
+  --tone-foot-shade: var(--tone-kerb-shade);
+  --tone-cat-leg-lit: oklch(0.29 0.05 295);
+  --tone-cat-leg-shade: oklch(0.22 0.045 292);
+  --tone-cat-leg-edge: oklch(0.62 0.06 300);
+  --tone-cat-far-lit: oklch(0.42 0.05 298);
+  --tone-cat-far-shade: oklch(0.32 0.05 294);
+  --tone-cat-far-edge: oklch(0.6 0.05 300);
+  --tone-wood-far-lit: oklch(0.6 0.085 56);
+  --tone-wood-far-shade: oklch(0.46 0.085 46);
+  --tone-wood-far-edge: oklch(0.8 0.07 76);
+  --tone-glass-lit: oklch(0.88 0.05 270);
+  --tone-glass-shade: oklch(0.74 0.075 284);
+  --tone-glint-lit: oklch(1 0 0 / 0.5);
+  --tone-glint-shade: oklch(1 0 0 / 0.18);
+  --tone-gleam-lit: oklch(1 0.02 95 / 0.95);
+  --tone-gleam-shade: oklch(1 0.02 95 / 0.7);
+  --tone-paint-lit: oklch(0.92 0.16 94);
+  --tone-paint-shade: oklch(0.79 0.165 76);
+  --tone-paint-edge: oklch(1 0.05 100);
+}
+:is([data-theme="dark"], .dark) .friday-stage {
+  --tone-foot-lit: var(--tone-kerb-shade);
+  --tone-foot-shade: var(--tone-kerb-shade);
+  --tone-cat-lit: oklch(0.43 0.055 298);
+  --tone-cat-shade: oklch(0.25 0.045 292);
+  --tone-cat-edge: oklch(0.8 0.08 312);
+  --tone-cat-leg-lit: oklch(0.36 0.05 296);
+  --tone-cat-leg-shade: oklch(0.24 0.045 292);
+  --tone-cat-leg-edge: oklch(0.72 0.07 308);
+  --tone-cat-far-lit: oklch(0.32 0.045 296);
+  --tone-cat-far-shade: oklch(0.22 0.04 292);
+  --tone-cat-far-edge: oklch(0.6 0.05 300);
+  --tone-wood-far-lit: oklch(0.55 0.085 58);
+  --tone-wood-far-shade: oklch(0.4 0.08 46);
+  --tone-wood-far-edge: oklch(0.74 0.08 78);
+  --tone-glass-lit: oklch(0.68 0.07 276);
+  --tone-glass-shade: oklch(0.5 0.08 286);
+  --tone-glint-lit: oklch(0.85 0.04 280 / 0.32);
+  --tone-glint-shade: oklch(0.85 0.04 280 / 0.1);
+  --tone-gleam-lit: oklch(1 0.03 95 / 0.95);
+  --tone-gleam-shade: oklch(1 0.03 95 / 0.65);
+  --tone-paint-lit: oklch(0.93 0.15 96);
+  --tone-paint-shade: oklch(0.77 0.16 74);
+  --tone-paint-edge: oklch(1 0.06 100);
+}

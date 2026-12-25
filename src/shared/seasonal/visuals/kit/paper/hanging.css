@@ -1,0 +1,56 @@
+/*
+ * Things on threads and pivots. The span is only a point, and everything turns
+ * around it. Its layer holds the thread and the drawing and moves alone.
+ */
+@property --kit-lean {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.kit-hanging,
+.kit-hung,
+.kit-thread,
+.kit-pivot {
+  --unit: var(--kit-unit, 1px);
+  position: absolute;
+  display: block;
+}
+.kit-hanging,
+.kit-pivot {
+  top: calc(var(--y) * var(--unit));
+  left: calc(var(--x) * var(--unit));
+  transform-origin: 0 0;
+}
+.kit-thread {
+  left: -0.5px;
+  width: 1px;
+  /* A little longer, so that it ends under the drawing. */
+  height: calc((var(--thread) + 1) * var(--unit));
+  background: var(--tone);
+  opacity: 0.8;
+}
+.kit-hung {
+  top: calc(var(--thread) * var(--unit));
+}
+/* The 0 0 of the drawing is the end of the thread, or the pivot. */
+.kit-hung > .kit-paper,
+.kit-pivot > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--unit));
+  left: calc(var(--kit-left) * var(--unit));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kit-hanging {
+    animation: kit-hang var(--loop) var(--seasonal-ease-gust) var(--late)
+      infinite;
+  }
+}
+@keyframes kit-hang {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: var(--kit-lean);
+  }
+}

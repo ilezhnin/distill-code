@@ -21,10 +21,7 @@ import { ChatSearchBar } from "./ChatSearchBar";
 import { WorkspaceSetupChoice } from "./WorkspaceSetupChoice";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import { ChatAutomationIndicator } from "./ChatAutomationIndicator";
-import {
-  SeasonalAtmosphere,
-  SeasonalOrnament,
-} from "@/shared/seasonal/visuals/runtime";
+import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
 import { ChatInput } from "./ChatInput";
 import { BackgroundTasksPanel } from "./BackgroundTasksPanel";
 import { OwnedTaskLauncher } from "./OwnedTaskLauncher";
@@ -1536,8 +1533,9 @@ export function ChatView({
             // @container: the chat row is a size container so the viewer/
             // conversation min-width floors (cqw units) resolve against the
             // row's actual width — sidebar occlusion included — not the
-            // viewport.
-            "@container h-full min-h-0 min-w-0 overflow-hidden px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-bottom)] pt-[var(--spacing-app-panel-gutter-top)]",
+            // viewport. The seasonal rim rises into the clip margins of this
+            // row and of the chat column.
+            "@container h-full min-h-0 min-w-0 overflow-clip [overflow-clip-margin:6px] px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-bottom)] pt-[var(--spacing-app-panel-gutter-top)]",
             !composerHandoffActive && "page-transition",
             // Agent-builder sessions lay out as a two-column grid so the chat can
             // slide in/out and the builder can be resized via the grid template.
@@ -1567,17 +1565,18 @@ export function ChatView({
             ref={chatColumnRef}
             data-chat-column
             className={cn(
-              "relative flex min-h-0 min-w-0 flex-col overflow-hidden",
+              "relative flex min-h-0 min-w-0 flex-col overflow-clip [overflow-clip-margin:10px]",
               !isAgentBuilderSession &&
                 !isViewerChatCollapsed &&
                 "h-full flex-1",
               isViewerChatCollapsed && "hidden",
               isAgentBuilderSession && "agent-builder-column-enter",
               // While editing an agent the chat lives in a grid track that can
-              // animate to zero width; clip its contents so the slide reads
-              // cleanly. Kept mounted (not unmounted) so composer draft/focus
-              // state survives the collapse/expand toggle.
-              isAgentBuilderSession && "overflow-hidden",
+              // animate to zero width; clip its contents, without the margin
+              // for the rim, so the slide reads cleanly. Kept mounted (not
+              // unmounted) so composer draft/focus state survives the
+              // collapse/expand toggle.
+              isAgentBuilderChatCollapsed && "overflow-hidden",
             )}
             // `inert` (vs aria-hidden) removes the collapsed chat from the tab
             // order, pointer events, and the a11y tree in one step, so keyboard
@@ -1610,7 +1609,6 @@ export function ChatView({
                 terminal.visible && !terminal.isFloating && "min-h-[280px]",
               )}
             >
-              <SeasonalAtmosphere chat />
               <SeasonalOrnament slot="chat-hang" />
               {isAgentBuilderSession || isSidePanelOpen ? (
                 <button
@@ -1626,6 +1624,7 @@ export function ChatView({
                       : t("artifactViewer.hideChat")
                   }
                   onClick={toggleSessionChat}
+                  data-chat-overlay="right"
                   className="absolute right-3 top-3 z-30 inline-flex size-7 items-center justify-center rounded-full bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <IconLayoutSidebarLeftCollapse
@@ -1643,7 +1642,10 @@ export function ChatView({
                 </div>
               ) : null}
               {search.isOpen ? (
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4 sm:justify-end sm:px-[var(--chat-transcript-inline-padding)]">
+                <div
+                  data-chat-overlay="right"
+                  className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4 sm:justify-end sm:px-[var(--chat-transcript-inline-padding)]"
+                >
                   <ChatSearchBar
                     query={search.query}
                     totalMatches={search.matchCount}

@@ -1,0 +1,329 @@
+/*
+ * The paper of the occasion: cranberry and old gold, plum bark and blossom, a wall in
+ * warm grey under slate tiles. The lit lantern has the only light. On the dark scheme
+ * deeper sheets get more of it, on the light one more pigment.
+ */
+.lunar-paper {
+  border-radius: inherit;
+  --ink: oklch(0.36 0.075 352);
+  --glow: oklch(0.84 0.13 58);
+  --tone-thread-lit: oklch(0.62 0.1 62);
+  /* The lit lantern, from the flame in its middle to its rim. */
+  --tone-glow-lit: oklch(0.9 0.135 82);
+  --tone-glow-shade: oklch(0.54 0.2 21);
+  --tone-glow-edge: oklch(0.86 0.1 60);
+  --tone-glow-fold-lit: oklch(0.83 0.155 70);
+  --tone-glow-fold-shade: oklch(0.46 0.175 18);
+  --tone-flame-lit: oklch(0.985 0.075 96);
+  --tone-flame-shade: oklch(0.86 0.15 72);
+  --tone-flame-edge: oklch(0.99 0.03 96);
+  /* The two that are not lit. */
+  --tone-skin-lit: oklch(0.6 0.185 20);
+  --tone-skin-shade: oklch(0.45 0.16 15);
+  --tone-skin-edge: oklch(0.82 0.09 24);
+  --tone-gold-lit: oklch(0.87 0.125 86);
+  --tone-gold-shade: oklch(0.68 0.125 70);
+  --tone-gold-edge: oklch(0.985 0.045 95);
+  --tone-gold-back-lit: oklch(0.77 0.12 76);
+  --tone-gold-back-shade: oklch(0.62 0.115 66);
+  --tone-gold-back-edge: oklch(0.94 0.06 90);
+  --tone-rib-lit: oklch(0.8 0.13 76);
+  --tone-bark-lit: oklch(0.5 0.07 18);
+  --tone-bark-shade: oklch(0.36 0.062 8);
+  --tone-bark-edge: oklch(0.78 0.06 30);
+  --tone-bark-under-lit: oklch(0.4 0.066 12);
+  --tone-bark-under-shade: oklch(0.31 0.055 2);
+  --tone-plum-lit: oklch(0.84 0.095 6);
+  --tone-plum-shade: oklch(0.69 0.155 8);
+  --tone-plum-edge: oklch(0.96 0.03 8);
+  --tone-bud-lit: oklch(0.66 0.175 12);
+  --tone-bud-shade: oklch(0.5 0.16 10);
+  --tone-bud-edge: oklch(0.86 0.08 14);
+  /* The garden wall, and the evening behind it. */
+  --tone-wall-lit: oklch(0.955 0.012 50);
+  --tone-wall-shade: oklch(0.885 0.022 40);
+  --tone-wall-edge: oklch(1 0 0);
+  --tone-ring-lit: oklch(0.9 0.02 60);
+  --tone-ring-shade: oklch(0.78 0.034 44);
+  --tone-ring-edge: oklch(1 0 0);
+  --tone-tile-lit: oklch(0.55 0.035 300);
+  --tone-tile-shade: oklch(0.42 0.04 312);
+  --tone-tile-edge: oklch(0.82 0.03 300);
+  --tone-ridge-lit: oklch(0.66 0.036 300);
+  --tone-ridge-shade: oklch(0.51 0.042 310);
+  --tone-ridge-edge: oklch(0.88 0.025 300);
+  --tone-sky-lit: oklch(0.94 0.085 80);
+  --tone-sky-shade: oklch(0.8 0.1 8);
+  --tone-dusk-lit: oklch(0.97 0.09 92);
+  --tone-dusk-shade: oklch(0.9 0.1 60 / 0);
+  --tone-far-lit: oklch(0.7 0.115 22);
+  --tone-far-shade: oklch(0.62 0.12 10);
+  --tone-far-edge: oklch(0.94 0.06 70);
+  --tone-garden-lit: oklch(0.78 0.07 12);
+  --tone-garden-shade: oklch(0.68 0.08 4);
+  --tone-garden-edge: oklch(0.94 0.04 40);
+  --tone-ground-lit: oklch(0.955 0.014 34);
+  --tone-ground-shade: oklch(0.895 0.026 20);
+  --tone-ground-edge: oklch(1 0 0);
+  --tone-leaf-lit: oklch(0.66 0.085 172);
+  --tone-leaf-shade: oklch(0.5 0.075 180);
+  --tone-leaf-edge: oklch(0.88 0.05 168);
+  --tone-kiss-lit: oklch(0.96 0.09 86);
+  --tone-kiss-shade: oklch(0.9 0.08 40 / 0);
+  --tone-spill-lit: oklch(0.93 0.09 68 / 0.62);
+  --tone-spill-shade: oklch(0.92 0.07 46 / 0);
+  --tone-fruit-lit: oklch(0.83 0.155 72);
+  --tone-fruit-shade: oklch(0.68 0.165 56);
+  --tone-fruit-edge: oklch(0.95 0.08 88);
+  /* The town in the window's corner. */
+  --tone-town-far-lit: oklch(0.86 0.035 330);
+  --tone-town-far-shade: oklch(0.8 0.045 340);
+  --tone-town-far-edge: oklch(0.97 0.012 340);
+  --tone-town-middle-lit: oklch(0.76 0.05 334);
+  --tone-town-middle-shade: oklch(0.68 0.06 340);
+  --tone-town-middle-edge: oklch(0.92 0.025 340);
+  --tone-town-near-lit: oklch(0.64 0.06 334);
+  --tone-town-near-shade: oklch(0.55 0.066 340);
+  --tone-town-near-edge: oklch(0.86 0.035 340);
+  --tone-pane-lit: oklch(0.97 0.1 94);
+  --tone-pane-shade: oklch(0.9 0.14 82);
+  /* The trims: cloud scrolls, and the card around an avatar. */
+  --tone-cloud-lit: oklch(0.885 0.068 20);
+  --tone-cloud-shade: oklch(0.765 0.112 14);
+  --tone-cloud-edge: oklch(1 0 0);
+  --tone-cloud-back-lit: oklch(0.8 0.1 16);
+  --tone-cloud-back-shade: oklch(0.7 0.12 12);
+  --tone-cloud-back-edge: oklch(0.97 0.02 20);
+  --tone-scroll-lit: oklch(0.56 0.17 16);
+  --tone-mat-lit: oklch(0.955 0.022 30);
+  --tone-mat-shade: oklch(0.895 0.042 16);
+  --tone-mat-edge: oklch(1 0 0);
+  --lunar-tint: oklch(0.965 0.022 26);
+  --lunar-line: oklch(0.78 0.11 62);
+  /* The scenes: eyes and teeth, the inside of a mouth, smoke, and what glows. */
+  --tone-cream-lit: oklch(1 0 0);
+  --tone-cream-shade: oklch(0.93 0.02 80);
+  --tone-smoke-lit: oklch(0.88 0.018 330);
+  --tone-smoke-shade: oklch(0.77 0.032 330);
+  --tone-smoke-edge: oklch(0.97 0.01 330);
+  --tone-halo-lit: oklch(0.88 0.145 70 / 0.62);
+  --tone-halo-shade: oklch(0.9 0.1 60 / 0);
+  --tone-pupil-lit: oklch(0.24 0.04 340);
+  --tone-pupil-shade: oklch(0.2 0.04 340);
+  --tone-maw-lit: oklch(0.38 0.11 12);
+  --tone-maw-shade: oklch(0.3 0.09 8);
+  --tone-pearl-lit: oklch(0.93 0.11 92);
+  --tone-pearl-shade: oklch(0.77 0.145 76);
+  --tone-pearl-edge: oklch(0.99 0.04 95);
+  --tone-pearl-rim-lit: oklch(0.62 0.13 60);
+  /* What falls: petals, and leaf gold. */
+  --tone-petal-lit: oklch(0.86 0.085 6);
+  --tone-petal-shade: oklch(0.74 0.135 8);
+  --tone-petal-edge: oklch(0.97 0.025 8);
+  --tone-petal-back-lit: oklch(0.72 0.14 10);
+  --tone-petal-back-shade: oklch(0.61 0.16 12);
+  --tone-petal-back-edge: oklch(0.88 0.07 12);
+  /* The darkest that muted text on white bears behind it. A fold gets darker towards
+     its end, so the shade starts lighter. */
+  --tone-quiet-lit: oklch(0.89 0.08 4);
+  --tone-quiet-shade: oklch(0.98 0.08 4);
+  --tone-quiet-edge: oklch(0.985 0.015 8);
+  --lunar-dust: oklch(0.78 0.12 72);
+  --lunar-flash: oklch(0.99 0.06 95);
+  /* The lamp, from its core outwards. */
+  --lunar-core: oklch(0.93 0.11 84);
+  --lunar-vermilion: oklch(0.885 0.1 52);
+  --lunar-wine: oklch(0.885 0.075 20);
+  --lunar-plum: oklch(0.905 0.055 350);
+  --lunar-dusk: oklch(0.93 0.035 312);
+}
+:is([data-theme="dark"], .dark) .lunar-paper {
+  --ink: rgb(9 5 14);
+  --glow: oklch(0.76 0.155 52 / 0.75);
+  --tone-thread-lit: oklch(0.68 0.085 66);
+  --tone-glow-lit: oklch(0.93 0.13 86);
+  --tone-glow-shade: oklch(0.49 0.18 20);
+  --tone-glow-edge: oklch(0.86 0.13 66);
+  --tone-glow-fold-lit: oklch(0.86 0.15 74);
+  --tone-glow-fold-shade: oklch(0.39 0.145 16);
+  --tone-flame-lit: oklch(0.99 0.05 98);
+  --tone-flame-shade: oklch(0.88 0.14 78);
+  --tone-flame-edge: oklch(0.99 0.03 96);
+  --tone-skin-lit: oklch(0.57 0.155 18);
+  --tone-skin-shade: oklch(0.39 0.12 12);
+  --tone-skin-edge: oklch(0.77 0.1 26);
+  --tone-gold-lit: oklch(0.89 0.11 88);
+  --tone-gold-shade: oklch(0.68 0.12 70);
+  --tone-gold-edge: oklch(0.98 0.05 95);
+  --tone-gold-back-lit: oklch(0.72 0.115 76);
+  --tone-gold-back-shade: oklch(0.55 0.1 64);
+  --tone-gold-back-edge: oklch(0.88 0.09 86);
+  --tone-rib-lit: oklch(0.74 0.12 74);
+  --tone-bark-lit: oklch(0.5 0.052 12);
+  --tone-bark-shade: oklch(0.34 0.046 350);
+  --tone-bark-edge: oklch(0.72 0.06 24);
+  --tone-bark-under-lit: oklch(0.38 0.05 2);
+  --tone-bark-under-shade: oklch(0.27 0.04 345);
+  --tone-plum-lit: oklch(0.87 0.08 6);
+  --tone-plum-shade: oklch(0.67 0.135 8);
+  --tone-plum-edge: oklch(0.96 0.03 8);
+  --tone-bud-lit: oklch(0.66 0.155 12);
+  --tone-bud-shade: oklch(0.48 0.135 10);
+  --tone-bud-edge: oklch(0.84 0.08 14);
+  --tone-wall-lit: oklch(0.585 0.04 338);
+  --tone-wall-shade: oklch(0.415 0.045 316);
+  --tone-wall-edge: oklch(0.78 0.035 350);
+  --tone-ring-lit: oklch(0.73 0.035 36);
+  --tone-ring-shade: oklch(0.54 0.04 350);
+  --tone-ring-edge: oklch(0.89 0.04 56);
+  --tone-tile-lit: oklch(0.47 0.06 286);
+  --tone-tile-shade: oklch(0.345 0.055 296);
+  --tone-tile-edge: oklch(0.7 0.05 280);
+  --tone-ridge-lit: oklch(0.61 0.055 290);
+  --tone-ridge-shade: oklch(0.44 0.055 298);
+  --tone-ridge-edge: oklch(0.82 0.04 290);
+  --tone-sky-lit: oklch(0.74 0.14 52);
+  --tone-sky-shade: oklch(0.36 0.12 340);
+  --tone-dusk-lit: oklch(0.91 0.12 82);
+  --tone-dusk-shade: oklch(0.62 0.16 34 / 0);
+  --tone-far-lit: oklch(0.46 0.12 10);
+  --tone-far-shade: oklch(0.36 0.1 350);
+  --tone-far-edge: oklch(0.74 0.12 46);
+  --tone-garden-lit: oklch(0.36 0.09 356);
+  --tone-garden-shade: oklch(0.28 0.07 338);
+  --tone-garden-edge: oklch(0.66 0.12 38);
+  --tone-ground-lit: oklch(0.45 0.045 330);
+  --tone-ground-shade: oklch(0.33 0.042 300);
+  --tone-ground-edge: oklch(0.66 0.045 346);
+  --tone-leaf-lit: oklch(0.62 0.07 176);
+  --tone-leaf-shade: oklch(0.45 0.06 184);
+  --tone-leaf-edge: oklch(0.82 0.05 170);
+  --tone-kiss-lit: oklch(0.9 0.13 76);
+  --tone-kiss-shade: oklch(0.6 0.15 30 / 0);
+  --tone-spill-lit: oklch(0.8 0.15 64 / 0.62);
+  --tone-spill-shade: oklch(0.6 0.15 34 / 0);
+  --tone-fruit-lit: oklch(0.82 0.145 72);
+  --tone-fruit-shade: oklch(0.63 0.15 54);
+  --tone-fruit-edge: oklch(0.93 0.09 86);
+  --tone-town-far-lit: oklch(0.42 0.07 330);
+  --tone-town-far-shade: oklch(0.35 0.065 322);
+  --tone-town-far-edge: oklch(0.6 0.075 345);
+  --tone-town-middle-lit: oklch(0.35 0.06 318);
+  --tone-town-middle-shade: oklch(0.29 0.052 310);
+  --tone-town-middle-edge: oklch(0.52 0.06 330);
+  --tone-town-near-lit: oklch(0.28 0.048 306);
+  --tone-town-near-shade: oklch(0.23 0.04 298);
+  --tone-town-near-edge: oklch(0.44 0.05 318);
+  --tone-pane-lit: oklch(0.93 0.1 90);
+  --tone-pane-shade: oklch(0.84 0.14 76);
+  --tone-cloud-lit: oklch(0.72 0.075 16);
+  --tone-cloud-shade: oklch(0.5 0.085 352);
+  --tone-cloud-edge: oklch(0.9 0.05 36);
+  --tone-cloud-back-lit: oklch(0.52 0.08 2);
+  --tone-cloud-back-shade: oklch(0.4 0.075 344);
+  --tone-cloud-back-edge: oklch(0.72 0.06 20);
+  --tone-scroll-lit: oklch(0.86 0.1 80);
+  --tone-mat-lit: oklch(0.44 0.075 356);
+  --tone-mat-shade: oklch(0.33 0.062 338);
+  --tone-mat-edge: oklch(0.64 0.07 16);
+  --lunar-tint: oklch(0.31 0.045 330);
+  --lunar-line: oklch(0.7 0.11 52);
+  --tone-cream-lit: oklch(0.98 0.015 90);
+  --tone-cream-shade: oklch(0.88 0.035 76);
+  --tone-smoke-lit: oklch(0.64 0.03 330);
+  --tone-smoke-shade: oklch(0.46 0.036 322);
+  --tone-smoke-edge: oklch(0.82 0.03 340);
+  --tone-halo-lit: oklch(0.86 0.14 74 / 0.8);
+  --tone-halo-shade: oklch(0.6 0.15 30 / 0);
+  --tone-pupil-lit: oklch(0.24 0.04 340);
+  --tone-pupil-shade: oklch(0.2 0.04 340);
+  --tone-maw-lit: oklch(0.27 0.09 10);
+  --tone-maw-shade: oklch(0.2 0.06 4);
+  --tone-pearl-lit: oklch(0.99 0.05 98);
+  --tone-pearl-shade: oklch(0.88 0.14 78);
+  --tone-pearl-edge: oklch(0.99 0.03 96);
+  --tone-pearl-rim-lit: oklch(0.86 0.14 74);
+  --tone-petal-lit: oklch(0.88 0.07 6);
+  --tone-petal-shade: oklch(0.72 0.115 8);
+  --tone-petal-edge: oklch(0.97 0.025 8);
+  --tone-petal-back-lit: oklch(0.66 0.13 10);
+  --tone-petal-back-shade: oklch(0.52 0.135 10);
+  --tone-petal-back-edge: oklch(0.82 0.08 12);
+  --tone-quiet-lit: oklch(0.73 0.215 2);
+  --tone-quiet-shade: oklch(0.61 0.23 8);
+  --tone-quiet-edge: oklch(0.96 0.04 5);
+  --lunar-dust: oklch(0.83 0.12 78);
+  --lunar-flash: oklch(0.99 0.05 95);
+  --lunar-core: oklch(0.82 0.155 72);
+  --lunar-vermilion: oklch(0.565 0.195 31);
+  --lunar-wine: oklch(0.44 0.145 12);
+  --lunar-plum: oklch(0.36 0.12 340);
+  --lunar-dusk: oklch(0.33 0.085 295);
+}
+
+/* Leaf gold in the wind. The flash keeps the time of its own leaf: these are the moments
+   at which kit-flutter turns it to 52 degrees, where it mirrors the lamp. */
+.lunar-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--lunar-flash);
+  clip-path: polygon(20.5% 18%, 81% 21%, 79% 66%, 63.6% 80%, 18% 78%);
+  opacity: 0;
+  animation: lunar-flash var(--turn-time, 1s) linear var(--turn-delay, 0s)
+    infinite;
+}
+.kit-path[data-reverse] .lunar-flash {
+  animation-direction: reverse;
+}
+/* biome-ignore format: a list of moments */
+@keyframes lunar-flash { 0%, 3.63%, 3.80%, 8.07%, 8.24%, 16.51%, 16.68%, 21.30%, 21.47%, 28.45%, 28.62%, 33.55%, 33.72%, 41.03%, 41.20%, 45.34%, 45.51%, 52.60%, 52.77%, 57.73%, 57.90%, 65.48%, 65.65%, 71.34%, 71.51%, 79.35%, 79.52%, 83.97%, 84.14%, 90.65%, 90.82%, 95.93%, 96.10%, 100% { opacity: 0; } 3.68%, 8.12%, 16.56%, 21.35%, 28.50%, 33.60%, 41.08%, 45.39%, 52.65%, 57.78%, 65.53%, 71.39%, 79.40%, 84.02%, 90.70%, 95.98% { opacity: 1; } }
+
+/* Behind the panels of a chat the window has no text, and nobody would see them. */
+[data-seasonal-shell]:not([data-seasonal-shell="home"]) .lunar-quiet {
+  display: none;
+}
+
+/* In the chat it hangs beside the text instead of in the window's corner: toasts land
+   there, and they would cover the lamp. The bough goes on for 60 px above the edge. */
+[data-seasonal-chat-atmosphere]
+  .lunar-paper
+  .kit-margin[data-side="right"][data-anchor="top-corner"]
+  .kit-piece {
+  top: calc(-60 * var(--kit-unit));
+  right: max(0px, calc(var(--kit-across) - var(--kit-width)));
+}
+/* On Home it grows in from the window's side, below the top bar, under which the
+   picture fades out. */
+[data-seasonal-shell]
+  .lunar-paper
+  .kit-margin[data-side="right"][data-anchor="top-corner"]
+  .kit-piece {
+  top: calc(34px + 20 * var(--kit-unit));
+}
+/* From here on the bough has room, and it brings its own lamp: the smallest one is
+   150.5 px wide, and 36.4 of them this measure leaves out. */
+@container kit-spare (width > 114px) {
+  .lunar-single .kit-piece {
+    display: none;
+  }
+}
+/* On Home the town stays, it is the distance behind the gate. Beside a narrow sidebar
+   its hills run on under the garden. */
+[data-seasonal-shell="home"] .lunar-town {
+  display: block;
+  overflow: visible;
+}
+/* A narrow window hides the sidebar and has no room for the gate beside the text:
+   there the town is the picture. */
+@media (width < 980px) and (height >= 600px) {
+  [data-seasonal-shell="home"] .lunar-town {
+    width: min(100%, 387px);
+  }
+}
+/* The right clouds on the rim of a wide chat move out of the way of the bough, which
+   hangs right under their place. */
+@container kit-rim (width >= 1186px) {
+  [data-seasonal-slot="chat-rim"] .lunar-paper .kit-answer {
+    right: 638px;
+  }
+}

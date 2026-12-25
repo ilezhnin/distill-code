@@ -1,0 +1,552 @@
+/*
+ * The paper of the night that does not get dark: slate and meadow green, with lemon,
+ * poppy and daisy white as the small saturated group. The sun lights the stones from
+ * behind, so what stands before it is dark and has a warm edge.
+ */
+.solstice-paper {
+  --ink: oklch(0.36 0.075 285);
+  --glow: oklch(0.84 0.15 70);
+
+  /* The lamp: its colours from the core outwards, the slits, and what lies in their shade. */
+  --solstice-core: oklch(0.95 0.13 98);
+  --solstice-orange: oklch(0.9 0.105 68);
+  --solstice-rose: oklch(0.89 0.08 12);
+  --solstice-violet: oklch(0.9 0.055 312);
+  --solstice-halo: oklch(0.96 0.15 100);
+  --solstice-ember: oklch(0.92 0.09 62 / 0.5);
+  --solstice-ray-1: oklch(0.93 0.15 99);
+  --solstice-ray-2: oklch(0.87 0.14 74);
+  --solstice-ray-3: oklch(0.83 0.105 22);
+  --solstice-ray-4: oklch(0.85 0.07 312);
+  --solstice-deep-1: oklch(0.76 0.16 60 / 0.5);
+  --solstice-deep-2: oklch(0.7 0.14 24 / 0.45);
+  --solstice-deep-3: oklch(0.72 0.1 310 / 0.45);
+  --solstice-lip: oklch(1 0 0);
+  --tone-sun-lit: oklch(0.98 0.085 102);
+  --tone-sun-shade: oklch(0.85 0.17 80);
+  --tone-sun-edge: oklch(1 0.02 100);
+  --tone-ray-lit: oklch(0.86 0.17 82);
+  --tone-ray-shade: oklch(0.66 0.2 16);
+  --tone-ray-edge: oklch(0.99 0.04 96);
+
+  /* Stones, and the narrow side of them that looks at the sun. */
+  --tone-slate-lit: oklch(0.74 0.035 270);
+  --tone-slate-shade: oklch(0.55 0.05 288);
+  --tone-slate-edge: oklch(0.93 0.02 270);
+  --tone-slate-top-lit: oklch(0.86 0.025 270);
+  --tone-slate-top-shade: oklch(0.78 0.035 285);
+  --tone-slate-top-edge: oklch(0.98 0.01 270);
+  --tone-warm-lit: oklch(0.9 0.09 72);
+  --tone-warm-shade: oklch(0.72 0.1 40);
+  --tone-carved-lit: oklch(0.5 0.05 285);
+  --tone-ring-lit: oklch(0.72 0.09 20);
+  --tone-ring-shade: oklch(0.74 0.06 310);
+  --tone-ring-edge: oklch(0.96 0.06 80);
+
+  /* The lake, the far shore, and the meadow from the far end to the front. */
+  --tone-lake-lit: oklch(0.93 0.11 80);
+  --tone-lake-shade: oklch(0.87 0.06 330);
+  --tone-lake-edge: oklch(0.98 0.05 90);
+  --tone-glint-lit: oklch(1 0.03 100);
+  --tone-glint-shade: oklch(0.98 0.07 98);
+  --tone-haze-lit: oklch(0.87 0.1 50);
+  --tone-haze-shade: oklch(0.86 0.05 310);
+  --tone-haze-edge: oklch(0.97 0.05 80);
+  --tone-meadow-lit: oklch(0.88 0.16 112);
+  --tone-meadow-shade: oklch(0.72 0.12 142);
+  --tone-meadow-edge: oklch(0.97 0.1 108);
+  --tone-low-lit: oklch(0.86 0.15 114);
+  --tone-low-shade: oklch(0.82 0.09 150);
+  --tone-low-edge: oklch(0.96 0.08 112);
+  --tone-blade-lit: oklch(0.84 0.16 118);
+  --tone-blade-shade: oklch(0.6 0.13 142);
+  --tone-blade-edge: oklch(0.96 0.1 108);
+  --tone-grass-lit: oklch(0.7 0.14 132);
+  --tone-grass-shade: oklch(0.52 0.115 146);
+  --tone-grass-edge: oklch(0.9 0.12 118);
+  --solstice-dusk: oklch(0.47 0.1 190 / 0.32);
+
+  /* Flowers. White stock on a white panel needs a lilac shade and a lilac rim. */
+  --tone-stem-lit: oklch(0.58 0.115 138);
+  --tone-daisy-lit: oklch(0.985 0.01 290);
+  --tone-daisy-shade: oklch(0.79 0.062 288);
+  --tone-daisy-edge: oklch(0.63 0.075 286);
+  --tone-yolk-lit: oklch(0.88 0.165 90);
+  --tone-yolk-shade: oklch(0.73 0.165 66);
+  --tone-yolk-edge: oklch(0.97 0.07 100);
+  --tone-poppy-lit: oklch(0.7 0.18 36);
+  --tone-poppy-shade: oklch(0.55 0.175 29);
+  --tone-poppy-edge: oklch(0.9 0.08 50);
+  --tone-poppy-back-lit: oklch(0.6 0.175 32);
+  --tone-poppy-back-shade: oklch(0.5 0.16 27);
+  --tone-poppy-back-edge: oklch(0.84 0.1 44);
+  --tone-seed-lit: oklch(0.38 0.05 300);
+  --tone-seed-shade: oklch(0.28 0.05 300);
+  --tone-bell-lit: oklch(0.7 0.12 292);
+  --tone-bell-shade: oklch(0.54 0.14 290);
+  --tone-bell-edge: oklch(0.9 0.05 295);
+
+  /* The air: clouds, swallows, fireflies and petals. */
+  --solstice-afterglow: oklch(0.89 0.085 30 / 0.9);
+  --tone-cloud-lit: oklch(0.88 0.075 18);
+  --tone-cloud-shade: oklch(0.83 0.065 300);
+  --tone-cloud-edge: oklch(0.97 0.02 300);
+  --tone-cloud-light-lit: oklch(0.86 0.13 66);
+  --tone-cloud-light-shade: oklch(0.8 0.11 10);
+  --tone-swallow-lit: oklch(0.52 0.085 262);
+  --tone-swallow-shade: oklch(0.38 0.08 270);
+  --tone-swallow-edge: oklch(0.76 0.06 255);
+  --tone-swallow-shade-lit: oklch(0.38 0.075 270);
+  --tone-swallow-shade-shade: oklch(0.3 0.07 276);
+  --tone-throat-lit: oklch(0.72 0.15 46);
+  --tone-throat-shade: oklch(0.62 0.16 36);
+  --solstice-pollen: oklch(0.82 0.14 84);
+  --solstice-spark: oklch(0.8 0.18 76);
+  --solstice-spark-halo: oklch(0.89 0.18 98 / 0.8);
+  --tone-petal-lit: oklch(0.96 0.03 322);
+  --tone-petal-shade: oklch(0.78 0.1 315);
+  --tone-petal-edge: oklch(0.66 0.1 312);
+
+  /* The window's own corner below the sidebar. */
+  --tone-land-far-lit: oklch(0.945 0.028 318);
+  --tone-land-far-shade: oklch(0.95 0.03 60);
+  --tone-land-far-edge: oklch(1 0 0);
+  --tone-land-water-lit: oklch(0.96 0.03 80);
+  --tone-land-water-shade: oklch(0.955 0.025 330);
+  --tone-land-water-edge: oklch(1 0 0);
+  --tone-land-glint-lit: oklch(1 0.02 100);
+  --tone-land-glint-shade: oklch(0.99 0.05 98);
+  --tone-land-middle-lit: oklch(0.93 0.045 140);
+  --tone-land-middle-shade: oklch(0.945 0.045 122);
+  --tone-land-middle-edge: oklch(1 0 0);
+  --tone-land-near-lit: oklch(0.9 0.065 134);
+  --tone-land-near-shade: oklch(0.87 0.07 142);
+  --tone-land-near-edge: oklch(0.98 0.03 120);
+
+  /* Trim. */
+  --tone-boat-lit: oklch(0.62 0.13 38);
+  --tone-boat-shade: oklch(0.48 0.12 30);
+  --tone-boat-edge: oklch(0.86 0.08 60);
+  --tone-boat-sail-lit: oklch(0.96 0.075 96);
+  --tone-boat-sail-shade: oklch(0.86 0.12 76);
+  --tone-boat-sail-edge: oklch(1 0.01 100);
+  --tone-mat-lit: oklch(0.96 0.07 92);
+  --tone-mat-shade: oklch(0.91 0.055 330);
+  --tone-mat-edge: oklch(1 0 0);
+  --solstice-tint-near: oklch(0.95 0.085 92 / 0.8);
+  --solstice-tint-far: oklch(0.95 0.045 20 / 0.6);
+  --solstice-line: oklch(0.82 0.15 78 / 0.9);
+
+  /* The scenes. The bee is darker than the flower, and its wings are bluer. */
+  --tone-coil-lit: oklch(0.72 0.17 58);
+  --tone-heart-lit: oklch(0.76 0.17 62);
+  --tone-heart-shade: oklch(0.62 0.18 42);
+  --tone-heart-edge: oklch(0.9 0.12 80);
+  --tone-calyx-lit: oklch(0.66 0.13 136);
+  --tone-calyx-shade: oklch(0.5 0.11 142);
+  --tone-bee-lit: oklch(0.4 0.055 300);
+  --tone-bee-shade: oklch(0.25 0.05 296);
+  --tone-bee-edge: oklch(0.66 0.05 300);
+  --tone-bee-gold-lit: oklch(0.88 0.165 92);
+  --tone-bee-gold-shade: oklch(0.74 0.165 68);
+  --tone-bee-gold-edge: oklch(0.97 0.08 100);
+  --tone-bee-tail-lit: oklch(0.68 0.18 38);
+  --tone-bee-tail-shade: oklch(0.54 0.17 30);
+  --tone-wing-lit: oklch(0.86 0.075 238 / 0.9);
+  --tone-wing-shade: oklch(0.72 0.1 248 / 0.8);
+  --tone-wing-edge: oklch(0.52 0.1 252);
+}
+:is([data-theme="dark"], .dark) .solstice-paper {
+  --ink: rgb(4 8 18);
+  --glow: oklch(0.8 0.15 66 / 0.85);
+
+  --solstice-core: oklch(0.9 0.17 90);
+  --solstice-orange: oklch(0.67 0.19 47);
+  --solstice-rose: oklch(0.5 0.17 10);
+  --solstice-violet: oklch(0.38 0.13 304);
+  --solstice-halo: oklch(0.92 0.165 92);
+  --solstice-ember: oklch(0.68 0.2 42 / 0.9);
+  --solstice-ray-1: oklch(0.96 0.12 101);
+  --solstice-ray-2: oklch(0.8 0.16 66);
+  --solstice-ray-3: oklch(0.6 0.155 16);
+  --solstice-ray-4: oklch(0.42 0.12 316);
+  --solstice-deep-1: oklch(0.62 0.18 45 / 0.6);
+  --solstice-deep-2: color-mix(in oklab, var(--ink) 50%, transparent);
+  --solstice-deep-3: color-mix(in oklab, var(--ink) 40%, transparent);
+  --solstice-lip: oklch(0.62 0.06 20 / 0.6);
+  --tone-sun-lit: oklch(0.985 0.07 103);
+  --tone-sun-shade: oklch(0.88 0.155 84);
+  --tone-sun-edge: oklch(1 0.02 100);
+  --tone-ray-lit: oklch(0.93 0.14 94);
+  --tone-ray-shade: oklch(0.6 0.18 14);
+  --tone-ray-edge: oklch(0.96 0.08 94);
+
+  --tone-slate-lit: oklch(0.49 0.035 268);
+  --tone-slate-shade: oklch(0.33 0.045 286);
+  --tone-slate-edge: oklch(0.7 0.035 262);
+  --tone-slate-top-lit: oklch(0.62 0.035 266);
+  --tone-slate-top-shade: oklch(0.52 0.045 290);
+  --tone-slate-top-edge: oklch(0.8 0.03 262);
+  --tone-warm-lit: oklch(0.82 0.13 74);
+  --tone-warm-shade: oklch(0.56 0.12 34);
+  --tone-carved-lit: oklch(0.3 0.045 284);
+  --tone-ring-lit: oklch(0.52 0.11 22);
+  --tone-ring-shade: oklch(0.42 0.065 300);
+  --tone-ring-edge: oklch(0.82 0.12 66);
+
+  --tone-lake-lit: oklch(0.82 0.15 74);
+  --tone-lake-shade: oklch(0.42 0.09 326);
+  --tone-lake-edge: oklch(0.94 0.1 90);
+  --tone-glint-lit: oklch(0.99 0.05 102);
+  --tone-glint-shade: oklch(0.95 0.11 96);
+  --tone-haze-lit: oklch(0.7 0.14 48);
+  --tone-haze-shade: oklch(0.38 0.07 300);
+  --tone-haze-edge: oklch(0.86 0.12 72);
+  --tone-meadow-lit: oklch(0.82 0.15 112);
+  --tone-meadow-shade: oklch(0.42 0.075 160);
+  --tone-meadow-edge: oklch(0.93 0.13 106);
+  --tone-low-lit: oklch(0.7 0.14 116);
+  --tone-low-shade: oklch(0.4 0.07 165);
+  --tone-low-edge: oklch(0.82 0.13 108);
+  --tone-blade-lit: oklch(0.74 0.15 116);
+  --tone-blade-shade: oklch(0.42 0.08 154);
+  --tone-blade-edge: oklch(0.9 0.14 108);
+  --tone-grass-lit: oklch(0.55 0.1 140);
+  --tone-grass-shade: oklch(0.37 0.07 158);
+  --tone-grass-edge: oklch(0.78 0.12 116);
+  --solstice-dusk: oklch(0.2 0.045 230 / 0.62);
+
+  --tone-stem-lit: oklch(0.55 0.09 140);
+  --tone-daisy-lit: oklch(0.96 0.015 100);
+  --tone-daisy-shade: oklch(0.76 0.045 285);
+  --tone-daisy-edge: oklch(1 0 0);
+  --tone-yolk-lit: oklch(0.9 0.15 92);
+  --tone-yolk-shade: oklch(0.74 0.15 68);
+  --tone-yolk-edge: oklch(0.98 0.06 100);
+  --tone-poppy-lit: oklch(0.68 0.17 36);
+  --tone-poppy-shade: oklch(0.5 0.155 28);
+  --tone-poppy-edge: oklch(0.86 0.1 52);
+  --tone-poppy-back-lit: oklch(0.55 0.16 31);
+  --tone-poppy-back-shade: oklch(0.42 0.135 26);
+  --tone-poppy-back-edge: oklch(0.78 0.12 46);
+  --tone-seed-lit: oklch(0.3 0.045 300);
+  --tone-seed-shade: oklch(0.2 0.035 300);
+  --tone-bell-lit: oklch(0.68 0.12 290);
+  --tone-bell-shade: oklch(0.49 0.13 288);
+  --tone-bell-edge: oklch(0.85 0.07 292);
+
+  --solstice-afterglow: oklch(0.5 0.13 10 / 0.8);
+  --tone-cloud-lit: oklch(0.57 0.115 12);
+  --tone-cloud-shade: oklch(0.4 0.07 290);
+  --tone-cloud-edge: oklch(0.56 0.055 280);
+  --tone-cloud-light-lit: oklch(0.79 0.15 62);
+  --tone-cloud-light-shade: oklch(0.55 0.15 12);
+  --tone-swallow-lit: oklch(0.76 0.055 250);
+  --tone-swallow-shade: oklch(0.56 0.07 262);
+  --tone-swallow-edge: oklch(0.92 0.03 240);
+  --tone-swallow-shade-lit: oklch(0.52 0.07 264);
+  --tone-swallow-shade-shade: oklch(0.42 0.07 272);
+  --tone-throat-lit: oklch(0.78 0.14 52);
+  --tone-throat-shade: oklch(0.64 0.15 38);
+  --solstice-pollen: oklch(0.86 0.12 92 / 0.8);
+  --solstice-spark: oklch(0.97 0.14 108);
+  --solstice-spark-halo: oklch(0.85 0.2 117 / 0.64);
+  --tone-petal-lit: oklch(0.95 0.015 100);
+  --tone-petal-shade: oklch(0.76 0.05 295);
+  --tone-petal-edge: oklch(1 0 0);
+
+  --tone-land-far-lit: oklch(0.3 0.035 280);
+  --tone-land-far-shade: oklch(0.34 0.05 330);
+  --tone-land-far-edge: oklch(0.42 0.05 320);
+  --tone-land-water-lit: oklch(0.36 0.055 336);
+  --tone-land-water-shade: oklch(0.3 0.035 260);
+  --tone-land-water-edge: oklch(0.46 0.06 20);
+  --tone-land-glint-lit: oklch(0.62 0.1 60);
+  --tone-land-glint-shade: oklch(0.52 0.09 40);
+  --tone-land-middle-lit: oklch(0.29 0.035 200);
+  --tone-land-middle-shade: oklch(0.27 0.035 190);
+  --tone-land-middle-edge: oklch(0.42 0.05 150);
+  --tone-land-near-lit: oklch(0.31 0.045 168);
+  --tone-land-near-shade: oklch(0.25 0.035 196);
+  --tone-land-near-edge: oklch(0.45 0.07 140);
+
+  --tone-boat-lit: oklch(0.62 0.14 38);
+  --tone-boat-shade: oklch(0.42 0.11 28);
+  --tone-boat-edge: oklch(0.84 0.11 66);
+  --tone-boat-sail-lit: oklch(0.94 0.09 94);
+  --tone-boat-sail-shade: oklch(0.76 0.13 68);
+  --tone-boat-sail-edge: oklch(0.99 0.03 98);
+  --tone-mat-lit: oklch(0.5 0.055 290);
+  --tone-mat-shade: oklch(0.33 0.05 298);
+  --tone-mat-edge: oklch(0.82 0.1 84);
+  --solstice-tint-near: oklch(0.52 0.17 25 / 0.5);
+  --solstice-tint-far: oklch(0.42 0.13 320 / 0.35);
+  --solstice-line: oklch(0.86 0.15 86 / 0.75);
+
+  --tone-coil-lit: oklch(0.76 0.165 58);
+  --tone-heart-lit: oklch(0.78 0.16 62);
+  --tone-heart-shade: oklch(0.6 0.17 42);
+  --tone-heart-edge: oklch(0.92 0.1 82);
+  --tone-calyx-lit: oklch(0.6 0.11 138);
+  --tone-calyx-shade: oklch(0.4 0.08 150);
+  --tone-bee-lit: oklch(0.44 0.05 300);
+  --tone-bee-shade: oklch(0.3 0.05 296);
+  --tone-bee-edge: oklch(0.8 0.045 290);
+  --tone-bee-gold-lit: oklch(0.9 0.155 93);
+  --tone-bee-gold-shade: oklch(0.72 0.155 66);
+  --tone-bee-gold-edge: oklch(0.98 0.07 100);
+  --tone-bee-tail-lit: oklch(0.66 0.17 38);
+  --tone-bee-tail-shade: oklch(0.5 0.155 28);
+  --tone-wing-lit: oklch(0.84 0.08 236 / 0.86);
+  --tone-wing-shade: oklch(0.66 0.1 250 / 0.76);
+  --tone-wing-edge: oklch(0.44 0.09 256);
+}
+
+/* Slits in the panel, two fans of them. */
+.solstice-rays {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.solstice-lip {
+  fill: var(--solstice-lip);
+}
+/* The panel around a slit, a little lower than the slit itself: its shadow in there. */
+.solstice-lid {
+  transform: translate(0.5px, 0.7px);
+}
+:is([data-theme="dark"], .dark) .solstice-lid {
+  transform: translate(0.9px, 1.2px);
+}
+.solstice-dusk {
+  fill: var(--solstice-dusk);
+}
+/* Far from its stone a shadow has no edge any more. */
+.solstice-dusk[data-far] {
+  filter: blur(4px);
+}
+/* Grass with the sun behind it: its edges are lemon and not copper. */
+.solstice-backlit {
+  --glow: var(--tone-blade-edge);
+}
+/* Each group of flowers leans around the ground between its feet. */
+.solstice-nod {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-origin: 20% 100%;
+}
+.solstice-nod[data-flowers="bells"] {
+  transform-origin: 57% 100%;
+}
+.solstice-nod[data-flowers="poppy"] {
+  transform-origin: 88% 100%;
+}
+
+.solstice-cloud {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+/* A swallow is a point on its way. Its box is ten px of the drawing, so the way in
+   percent shrinks with the piece while the keyframes stay constant. */
+.solstice-swallow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: calc(10 * var(--kit-unit, 1px));
+  height: calc(10 * var(--kit-unit, 1px));
+  transform-origin: 0 0;
+}
+.solstice-swallow > .kit-paper {
+  position: absolute;
+  top: calc(-23 * var(--kit-unit, 1px));
+  left: calc(-26 * var(--kit-unit, 1px));
+}
+
+.solstice-firefly {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.solstice-riser-way {
+  position: absolute;
+  top: calc(var(--size) * var(--unit) / -2);
+  left: calc(var(--size) * var(--unit) / -2);
+  display: block;
+  width: calc(var(--size) * var(--unit));
+  height: calc(var(--size) * var(--unit));
+}
+
+/* The evening behind the small gate on the sidebar. It ends on the panel's edge. */
+.solstice-gate-sky {
+  position: absolute;
+  right: 26px;
+  bottom: 1px;
+  display: block;
+  width: 72px;
+  height: 18px;
+  overflow: clip;
+}
+.solstice-gate-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 72px;
+  height: 36px;
+  background: radial-gradient(
+    closest-side,
+    var(--solstice-orange),
+    color-mix(in oklab, var(--solstice-orange) 86%, transparent) 32%,
+    color-mix(in oklab, var(--solstice-rose) 74%, transparent) 52%,
+    color-mix(in oklab, var(--solstice-violet) 48%, transparent) 76%,
+    transparent
+  );
+}
+
+/* From rose to violet: orange over the blue card would be khaki. */
+.solstice-paper > .kit-tint {
+  background: linear-gradient(
+    100deg,
+    var(--solstice-tint-near),
+    color-mix(in oklab, var(--solstice-tint-near) 60%, var(--solstice-tint-far))
+      20%,
+    color-mix(in oklab, var(--solstice-tint-far) 88%, transparent) 42%,
+    color-mix(in oklab, var(--solstice-tint-far) 42%, transparent) 60%,
+    transparent 78%
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The two fans breathe apart from each other, so the light is never the same. */
+  .solstice-rays {
+    animation: solstice-breathe 52s var(--seasonal-ease-breath) infinite;
+  }
+  .solstice-rays[data-late] {
+    animation-duration: 67s;
+    animation-delay: -29s;
+  }
+  .solstice-gate-glow {
+    animation: solstice-breathe 41s var(--seasonal-ease-breath) infinite;
+  }
+  /* One wind for the meadow: it reaches the flowers from the left to the right. */
+  .solstice-nod {
+    animation: solstice-nod 58s var(--seasonal-ease-gust) -21s infinite;
+  }
+  .solstice-nod[data-flowers="bells"] {
+    animation-delay: -20.2s;
+  }
+  .solstice-nod[data-flowers="poppy"] {
+    animation-delay: -19.6s;
+  }
+  .solstice-cloud {
+    animation: solstice-sail 180s ease-in-out -40s infinite alternate;
+  }
+  .solstice-cloud[data-bank="near"] {
+    animation-duration: 140s;
+    animation-delay: -95s;
+  }
+  .solstice-firefly {
+    animation: solstice-spark var(--time) ease-in-out var(--late) infinite;
+  }
+  .solstice-riser-way {
+    animation: solstice-rise var(--time) ease-in-out var(--late) infinite;
+  }
+  .solstice-riser-way[data-way="back"] {
+    animation-direction: reverse;
+  }
+  /* On a new page the birds are in the middle of their dive after 20 s. */
+  .solstice-swallow {
+    animation: solstice-swallow-first 84s linear -70s infinite;
+  }
+  .solstice-swallow[data-bird="second"] {
+    animation-name: solstice-swallow-second;
+  }
+  .solstice-swallow[data-bird="third"] {
+    animation-name: solstice-swallow-third;
+  }
+}
+@keyframes solstice-breathe {
+  from {
+    opacity: 0.62;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes solstice-nod {
+  from {
+    rotate: -0.6deg;
+  }
+  to {
+    rotate: 4.2deg;
+  }
+}
+@keyframes solstice-sail {
+  from {
+    translate: -1.8% 0;
+  }
+  to {
+    translate: 1.8% 0;
+  }
+}
+/* Ten lights in one loop: up in about 1.2 s, held for 2 s, and out in 2.5 s. It shrinks
+   while it goes out, because a large dim core is a grey disc. The loop is long because
+   each end of one wakes the main thread. */
+/* biome-ignore format: dark, bright and less bright */
+@keyframes solstice-spark {
+  0%, 1.5%, 8%, 11%, 17.5%, 20.5%, 27%, 30.5%, 37%, 40.5%, 47%, 51%, 57.5%, 60.5%, 67%, 71%, 77.5%, 80%, 86.5%, 90%, 96.5%, 100% { opacity: 0; scale: 0.4; }
+  2.8%, 5.2%, 21.8%, 24.2%, 41.8%, 44.2%, 61.8%, 64.2%, 72.3%, 74.7%, 91.3%, 93.7% { opacity: 1; scale: 1; }
+  12.3%, 14.7%, 31.8%, 34.2%, 52.3%, 54.7%, 81.3%, 83.7% { opacity: 0.9; scale: 0.88; }
+}
+/* Small loops out of the grass and back into it, each one a little different. */
+@keyframes solstice-rise {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  5% {
+    translate: 16% -22%;
+  }
+  11% {
+    translate: 4% -58%;
+  }
+  17% {
+    translate: -22% -44%;
+  }
+  24% {
+    translate: -12% -8%;
+  }
+  30% {
+    translate: 14% -30%;
+  }
+  37% {
+    translate: 30% -76%;
+  }
+  44% {
+    translate: 6% -92%;
+  }
+  51% {
+    translate: -18% -62%;
+  }
+  58% {
+    translate: -4% -14%;
+  }
+  65% {
+    translate: 22% -26%;
+  }
+  72% {
+    translate: 12% -64%;
+  }
+  80% {
+    translate: -16% -78%;
+  }
+  88% {
+    translate: -26% -34%;
+  }
+  95% {
+    translate: -8% -6%;
+  }
+}

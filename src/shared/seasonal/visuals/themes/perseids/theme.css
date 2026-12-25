@@ -1,0 +1,497 @@
+/*
+ * The Perseids at two in the morning: ice, blue and violet paper with one amber, and
+ * in the light scheme lilac and blue in the hour before sunrise.
+ */
+.perseids-paper {
+  --ink: oklch(0.36 0.11 282);
+  --glow: oklch(0.86 0.1 62 / 0.75);
+  --tone-plume-lit: oklch(0.92 0.05 238);
+  --tone-plume-shade: oklch(0.66 0.135 278);
+  --tone-plume-edge: oklch(1 0 0);
+  --tone-plume-dark-lit: oklch(0.82 0.08 244);
+  --tone-plume-dark-shade: oklch(0.53 0.15 281);
+  --tone-plume-dark-edge: oklch(0.95 0.02 260);
+  --tone-covert-lit: oklch(0.93 0.05 232);
+  --tone-covert-shade: oklch(0.65 0.13 275);
+  --tone-covert-edge: oklch(1 0 0);
+  --tone-belly-lit: oklch(0.9 0.055 236);
+  --tone-belly-shade: oklch(0.62 0.13 274);
+  --tone-belly-edge: oklch(1 0 0);
+  --tone-down-lit: oklch(0.975 0.025 228);
+  --tone-down-shade: oklch(0.74 0.11 270);
+  --tone-down-edge: oklch(1 0 0);
+  --tone-star-lit: oklch(0.42 0.18 280);
+  --tone-star-shade: oklch(0.36 0.17 284);
+  --tone-star-edge: oklch(1 0 0);
+  --tone-radiant-lit: oklch(0.62 0.19 252);
+  --tone-radiant-shade: oklch(0.42 0.2 272);
+  --tone-radiant-edge: oklch(1 0 0);
+  --perseids-halo: oklch(1 0 0);
+  --perseids-ice: oklch(0.84 0.11 236);
+  --perseids-azure: oklch(0.82 0.11 262);
+  --perseids-violet: oklch(0.84 0.1 298);
+  --perseids-indigo: oklch(0.89 0.07 326);
+  --tone-milk-far-lit: oklch(0.78 0.11 300 / 0.66);
+  --tone-milk-far-shade: oklch(0.86 0.075 308 / 0.5);
+  --tone-milk-far-edge: oklch(1 0 0);
+  --tone-milk-lit: oklch(0.77 0.12 268 / 0.7);
+  --tone-milk-shade: oklch(0.85 0.085 284 / 0.56);
+  --tone-milk-edge: oklch(1 0 0);
+  --perseids-star: oklch(0.7 0.13 284);
+  --perseids-star-blue: oklch(0.68 0.13 254);
+  --perseids-mote: oklch(0.72 0.1 285);
+  --perseids-dust: oklch(0.55 0.13 280);
+  --perseids-trail: oklch(0.6 0.15 285);
+  --perseids-trail-hot: oklch(0.5 0.19 262);
+  --perseids-head: oklch(0.4 0.2 272);
+  --tone-dome1-edge: oklch(1 0 0);
+  --perseids-thread: oklch(0.42 0.17 280);
+  --tone-far-lit: oklch(0.87 0.055 305);
+  --tone-far-shade: oklch(0.81 0.075 292);
+  --tone-far-edge: oklch(0.98 0.02 40);
+  --tone-middle-lit: oklch(0.78 0.085 284);
+  --tone-middle-shade: oklch(0.71 0.095 278);
+  --tone-middle-edge: oklch(0.96 0.02 290);
+  --tone-near-lit: oklch(0.67 0.105 276);
+  --tone-near-shade: oklch(0.57 0.11 272);
+  --tone-near-edge: oklch(0.92 0.05 280);
+  --tone-front-lit: oklch(0.55 0.105 271);
+  --tone-front-shade: oklch(0.46 0.1 268);
+  --tone-front-edge: oklch(0.85 0.07 278);
+  --tone-wall-lit: oklch(0.965 0.02 280);
+  --tone-wall-shade: oklch(0.82 0.05 284);
+  --tone-wall-edge: oklch(1 0 0);
+  --tone-dome1-lit: oklch(0.99 0.008 250);
+  --tone-dome1-shade: oklch(0.94 0.025 268);
+  --tone-dome2-lit: oklch(0.93 0.03 268);
+  --tone-dome2-shade: oklch(0.87 0.045 276);
+  --tone-dome3-lit: oklch(0.86 0.05 276);
+  --tone-dome3-shade: oklch(0.8 0.06 280);
+  --tone-dome4-lit: oklch(0.79 0.065 280);
+  --tone-dome4-shade: oklch(0.72 0.075 283);
+  --tone-dome5-lit: oklch(0.71 0.08 283);
+  --tone-dome5-shade: oklch(0.65 0.085 285);
+  --tone-ring-lit: oklch(0.9 0.035 276);
+  --tone-ring-shade: oklch(0.72 0.075 282);
+  --tone-ring-edge: oklch(1 0 0);
+  --tone-slit-lit: oklch(0.93 0.12 92);
+  --tone-slit-shade: oklch(0.78 0.165 62);
+  --tone-pane-lit: oklch(0.95 0.1 94);
+  --tone-pane-shade: oklch(0.83 0.15 72);
+  --tone-tube-lit: oklch(0.6 0.08 270);
+  --tone-tube-shade: oklch(0.42 0.1 274);
+  --tone-tube-edge: oklch(0.85 0.06 270);
+  --tone-scope-lit: oklch(0.6 0.1 272);
+  --tone-scope-shade: oklch(0.42 0.11 274);
+  --tone-scope-edge: oklch(0.8 0.06 270);
+  --tone-brass-lit: oklch(0.82 0.13 80);
+  --tone-brass-shade: oklch(0.66 0.13 64);
+  --tone-tent-lit: oklch(0.84 0.13 76);
+  --tone-tent-shade: oklch(0.7 0.155 52);
+  --tone-tent-edge: oklch(0.97 0.05 88);
+  --tone-tent-side-lit: oklch(0.9 0.115 84);
+  --tone-tent-side-shade: oklch(0.76 0.15 60);
+  --tone-tent-side-edge: oklch(0.98 0.04 90);
+  --perseids-dusk: oklch(0.9 0.075 38);
+  --perseids-amber: oklch(0.91 0.1 78);
+  --tone-crest-lit: oklch(0.85 0.06 296);
+  --tone-crest-shade: oklch(0.77 0.085 286);
+  --tone-crest-edge: oklch(0.99 0.01 300);
+  --tone-slope-lit: oklch(0.68 0.1 277);
+  --tone-slope-shade: oklch(0.58 0.11 273);
+  --tone-slope-edge: oklch(0.93 0.045 285);
+  --tone-pine-lit: oklch(0.6 0.11 276);
+  --tone-pine-shade: oklch(0.46 0.115 272);
+  --tone-pine-edge: oklch(0.9 0.05 282);
+  --tone-pine-far-lit: oklch(0.76 0.08 288);
+  --tone-pine-far-shade: oklch(0.66 0.1 282);
+  --tone-pine-far-edge: oklch(0.97 0.02 296);
+  --tone-stone-lit: oklch(0.93 0.025 290);
+  --tone-stone-shade: oklch(0.7 0.07 284);
+  --tone-stone-edge: oklch(1 0 0);
+  --tone-bag-lit: oklch(0.8 0.1 232);
+  --tone-bag-shade: oklch(0.56 0.14 260);
+  --tone-bag-edge: oklch(0.97 0.03 230);
+  --tone-beak-lit: oklch(0.8 0.15 66);
+  --tone-beak-shade: oklch(0.66 0.17 44);
+  --tone-bag-in-lit: oklch(0.9 0.07 76);
+  --tone-bag-in-shade: oklch(0.77 0.11 58);
+  --tone-bag-in-edge: oklch(0.99 0.02 90);
+  --tone-moon-lit: oklch(0.92 0.115 92);
+  --tone-moon-shade: oklch(0.76 0.145 70);
+  --tone-moon-edge: oklch(0.99 0.03 95);
+  --tone-thread-lit: oklch(0.6 0.08 282);
+  --tone-mat-lit: oklch(0.91 0.045 282);
+  --tone-mat-shade: oklch(0.84 0.07 280);
+  --tone-mat-edge: oklch(1 0 0);
+  --tone-peak-lit: oklch(0.95 0.022 300);
+  --tone-peak-shade: oklch(0.88 0.045 290);
+  --tone-peak-edge: oklch(1 0 0);
+  --tone-peak-near-lit: oklch(0.92 0.035 288);
+  --tone-peak-near-shade: oklch(0.84 0.06 281);
+  --tone-peak-near-edge: oklch(1 0 0);
+  --tone-wood-lit: oklch(0.86 0.055 280);
+  --tone-wood-shade: oklch(0.8 0.07 276);
+  --tone-wood-edge: oklch(0.98 0.015 285);
+  --tone-wood-near-lit: oklch(0.78 0.08 276);
+  --tone-wood-near-shade: oklch(0.7 0.095 273);
+  --tone-wood-near-edge: oklch(0.95 0.03 282);
+  --tone-fox-lit: oklch(0.75 0.15 58);
+  --tone-fox-shade: oklch(0.58 0.16 42);
+  --tone-fox-edge: oklch(0.9 0.09 72);
+  --tone-fox-far-lit: oklch(0.58 0.13 44);
+  --tone-fox-far-shade: oklch(0.46 0.12 36);
+  --tone-fox-far-edge: oklch(0.72 0.1 60);
+  --tone-cream-lit: oklch(0.955 0.035 78);
+  --tone-cream-shade: oklch(0.83 0.065 62);
+  --tone-sock-lit: oklch(0.36 0.06 300);
+  --tone-sock-shade: oklch(0.26 0.05 295);
+  --tone-bird-lit: oklch(0.86 0.075 236);
+  --tone-bird-shade: oklch(0.62 0.13 264);
+  --tone-bird-edge: oklch(0.98 0.02 230);
+  --tone-bird-low-lit: oklch(0.7 0.115 252);
+  --tone-bird-low-shade: oklch(0.5 0.15 274);
+  --tone-bird-plume-lit: oklch(0.66 0.125 258);
+  --tone-bird-plume-shade: oklch(0.47 0.16 278);
+  --tone-bird-plume-edge: oklch(0.9 0.05 245);
+  --tone-bird-far-lit: oklch(0.56 0.13 266);
+  --tone-bird-far-shade: oklch(0.42 0.15 282);
+  --tone-bird-far-edge: oklch(0.8 0.07 262);
+  --perseids-spark: oklch(0.72 0.14 262);
+  --tone-foot-far-lit: oklch(0.68 0.13 58);
+  --tone-foot-far-shade: oklch(0.56 0.14 40);
+  --tone-goose-lit: oklch(0.93 0.035 256);
+  --tone-goose-shade: oklch(0.74 0.085 272);
+  --tone-goose-edge: oklch(1 0 0);
+  --tone-log-lit: oklch(0.6 0.08 40);
+  --tone-log-shade: oklch(0.42 0.07 20);
+  --perseids-eye: oklch(0.3 0.09 275);
+  --perseids-shine: oklch(0.86 0.13 72);
+  --perseids-tint: oklch(0.88 0.075 282 / 0.7);
+  --perseids-lit-line: oklch(0.68 0.14 278 / 0.9);
+}
+:is([data-theme="dark"], .dark) .perseids-paper {
+  --ink: rgb(3 6 24);
+  --glow: oklch(0.74 0.13 62 / 0.5);
+  --tone-plume-lit: oklch(0.72 0.115 236);
+  --tone-plume-shade: oklch(0.4 0.135 280);
+  --tone-plume-edge: oklch(0.82 0.085 240);
+  --tone-plume-dark-lit: oklch(0.56 0.125 246);
+  --tone-plume-dark-shade: oklch(0.29 0.105 283);
+  --tone-plume-dark-edge: oklch(0.6 0.1 270);
+  --tone-covert-lit: oklch(0.72 0.11 234);
+  --tone-covert-shade: oklch(0.42 0.14 276);
+  --tone-covert-edge: oklch(0.86 0.07 236);
+  --tone-belly-lit: oklch(0.64 0.12 240);
+  --tone-belly-shade: oklch(0.36 0.13 274);
+  --tone-belly-edge: oklch(0.86 0.07 236);
+  --tone-down-lit: oklch(0.8 0.095 230);
+  --tone-down-shade: oklch(0.47 0.14 270);
+  --tone-down-edge: oklch(0.95 0.035 228);
+  --tone-star-lit: oklch(0.99 0.02 220);
+  --tone-star-shade: oklch(0.95 0.045 225);
+  --tone-star-edge: oklch(1 0 0);
+  --tone-radiant-lit: oklch(1 0 0);
+  --tone-radiant-shade: oklch(0.88 0.075 228);
+  --tone-radiant-edge: oklch(1 0 0);
+  --perseids-halo: oklch(0.88 0.085 226);
+  --perseids-ice: oklch(0.84 0.1 225);
+  --perseids-azure: oklch(0.56 0.155 256);
+  --perseids-violet: oklch(0.43 0.15 287);
+  --perseids-indigo: oklch(0.34 0.095 275);
+  --tone-milk-far-lit: oklch(0.5 0.125 284 / 0.32);
+  --tone-milk-far-shade: oklch(0.42 0.11 276 / 0.2);
+  --tone-milk-far-edge: oklch(0.62 0.12 280 / 0.45);
+  --tone-milk-lit: oklch(0.58 0.125 268 / 0.34);
+  --tone-milk-shade: oklch(0.47 0.12 270 / 0.22);
+  --tone-milk-edge: oklch(0.76 0.1 262 / 0.5);
+  --perseids-star: oklch(0.93 0.035 235);
+  --perseids-star-blue: oklch(0.84 0.085 250);
+  --perseids-mote: oklch(0.82 0.07 255);
+  --perseids-dust: oklch(0.92 0.045 240);
+  --perseids-trail: oklch(0.62 0.14 268);
+  --perseids-trail-hot: oklch(0.9 0.07 228);
+  --perseids-head: oklch(1 0 0);
+  --tone-dome1-edge: oklch(0.99 0.008 240);
+  --perseids-thread: oklch(0.96 0.03 225);
+  --tone-far-lit: oklch(0.47 0.085 272);
+  --tone-far-shade: oklch(0.4 0.08 264);
+  --tone-far-edge: oklch(0.66 0.085 268);
+  --tone-middle-lit: oklch(0.395 0.075 266);
+  --tone-middle-shade: oklch(0.32 0.062 258);
+  --tone-middle-edge: oklch(0.6 0.08 262);
+  --tone-near-lit: oklch(0.325 0.06 258);
+  --tone-near-shade: oklch(0.26 0.048 250);
+  --tone-near-edge: oklch(0.54 0.075 255);
+  --tone-front-lit: oklch(0.27 0.05 252);
+  --tone-front-shade: oklch(0.215 0.04 246);
+  --tone-front-edge: oklch(0.48 0.07 250);
+  --tone-wall-lit: oklch(0.84 0.035 262);
+  --tone-wall-shade: oklch(0.56 0.07 272);
+  --tone-wall-edge: oklch(0.97 0.012 250);
+  --tone-dome1-lit: oklch(0.95 0.02 240);
+  --tone-dome1-shade: oklch(0.84 0.045 252);
+  --tone-dome2-lit: oklch(0.82 0.05 254);
+  --tone-dome2-shade: oklch(0.72 0.065 262);
+  --tone-dome3-lit: oklch(0.7 0.068 262);
+  --tone-dome3-shade: oklch(0.6 0.075 267);
+  --tone-dome4-lit: oklch(0.58 0.078 268);
+  --tone-dome4-shade: oklch(0.49 0.08 272);
+  --tone-dome5-lit: oklch(0.47 0.08 272);
+  --tone-dome5-shade: oklch(0.41 0.08 275);
+  --tone-ring-lit: oklch(0.88 0.03 248);
+  --tone-ring-shade: oklch(0.5 0.075 270);
+  --tone-ring-edge: oklch(0.99 0.008 240);
+  --tone-slit-lit: oklch(0.95 0.1 94);
+  --tone-slit-shade: oklch(0.72 0.165 54);
+  --tone-pane-lit: oklch(0.95 0.09 94);
+  --tone-pane-shade: oklch(0.8 0.15 70);
+  --tone-tube-lit: oklch(0.86 0.03 245);
+  --tone-tube-shade: oklch(0.52 0.07 265);
+  --tone-tube-edge: oklch(0.98 0.01 240);
+  --tone-scope-lit: oklch(0.74 0.06 250);
+  --tone-scope-shade: oklch(0.52 0.075 262);
+  --tone-scope-edge: oklch(0.92 0.03 240);
+  --tone-brass-lit: oklch(0.88 0.12 84);
+  --tone-brass-shade: oklch(0.7 0.14 64);
+  --tone-tent-lit: oklch(0.74 0.14 66);
+  --tone-tent-shade: oklch(0.55 0.145 42);
+  --tone-tent-edge: oklch(0.92 0.09 84);
+  --tone-tent-side-lit: oklch(0.85 0.13 80);
+  --tone-tent-side-shade: oklch(0.62 0.155 48);
+  --tone-tent-side-edge: oklch(0.97 0.05 92);
+  --perseids-dusk: oklch(0.42 0.13 296);
+  --perseids-amber: oklch(0.72 0.15 58);
+  --tone-crest-lit: oklch(0.5 0.095 274);
+  --tone-crest-shade: oklch(0.37 0.085 268);
+  --tone-crest-edge: oklch(0.74 0.085 262);
+  --tone-slope-lit: oklch(0.39 0.075 264);
+  --tone-slope-shade: oklch(0.29 0.06 258);
+  --tone-slope-edge: oklch(0.64 0.08 256);
+  --tone-pine-lit: oklch(0.57 0.09 256);
+  --tone-pine-shade: oklch(0.39 0.08 262);
+  --tone-pine-edge: oklch(0.84 0.06 246);
+  --tone-pine-far-lit: oklch(0.5 0.105 280);
+  --tone-pine-far-shade: oklch(0.38 0.09 276);
+  --tone-pine-far-edge: oklch(0.7 0.09 272);
+  --tone-stone-lit: oklch(0.7 0.05 262);
+  --tone-stone-shade: oklch(0.42 0.065 268);
+  --tone-stone-edge: oklch(0.88 0.03 250);
+  --tone-bag-lit: oklch(0.76 0.095 230);
+  --tone-bag-shade: oklch(0.48 0.13 262);
+  --tone-bag-edge: oklch(0.93 0.04 225);
+  --tone-beak-lit: oklch(0.84 0.14 70);
+  --tone-beak-shade: oklch(0.67 0.165 46);
+  --tone-bag-in-lit: oklch(0.86 0.08 76);
+  --tone-bag-in-shade: oklch(0.68 0.11 56);
+  --tone-bag-in-edge: oklch(0.97 0.03 90);
+  --tone-moon-lit: oklch(0.96 0.075 96);
+  --tone-moon-shade: oklch(0.81 0.12 76);
+  --tone-moon-edge: oklch(1 0.02 100);
+  --tone-thread-lit: oklch(0.72 0.06 262);
+  --tone-mat-lit: oklch(0.42 0.075 266);
+  --tone-mat-shade: oklch(0.32 0.065 262);
+  --tone-mat-edge: oklch(0.64 0.075 258);
+  --tone-peak-lit: oklch(0.32 0.055 262);
+  --tone-peak-shade: oklch(0.265 0.045 254);
+  --tone-peak-edge: oklch(0.44 0.06 262);
+  --tone-peak-near-lit: oklch(0.295 0.05 258);
+  --tone-peak-near-shade: oklch(0.24 0.04 250);
+  --tone-peak-near-edge: oklch(0.41 0.055 256);
+  --tone-wood-lit: oklch(0.255 0.04 250);
+  --tone-wood-shade: oklch(0.21 0.033 246);
+  --tone-wood-edge: oklch(0.37 0.05 252);
+  --tone-wood-near-lit: oklch(0.215 0.032 246);
+  --tone-wood-near-shade: oklch(0.175 0.026 242);
+  --tone-wood-near-edge: oklch(0.33 0.045 250);
+  --tone-fox-lit: oklch(0.79 0.14 60);
+  --tone-fox-shade: oklch(0.61 0.155 44);
+  --tone-fox-edge: oklch(0.93 0.07 78);
+  --tone-fox-far-lit: oklch(0.54 0.12 44);
+  --tone-fox-far-shade: oklch(0.41 0.11 34);
+  --tone-fox-far-edge: oklch(0.68 0.1 56);
+  --tone-cream-lit: oklch(0.96 0.02 82);
+  --tone-cream-shade: oklch(0.8 0.045 62);
+  --tone-sock-lit: oklch(0.34 0.05 300);
+  --tone-sock-shade: oklch(0.23 0.04 295);
+  --tone-bird-lit: oklch(0.88 0.065 226);
+  --tone-bird-shade: oklch(0.64 0.12 258);
+  --tone-bird-edge: oklch(0.98 0.02 225);
+  --tone-bird-low-lit: oklch(0.7 0.115 246);
+  --tone-bird-low-shade: oklch(0.48 0.145 270);
+  --tone-bird-plume-lit: oklch(0.68 0.12 250);
+  --tone-bird-plume-shade: oklch(0.47 0.15 274);
+  --tone-bird-plume-edge: oklch(0.88 0.06 236);
+  --tone-bird-far-lit: oklch(0.52 0.13 262);
+  --tone-bird-far-shade: oklch(0.36 0.13 280);
+  --tone-bird-far-edge: oklch(0.72 0.09 258);
+  --perseids-spark: oklch(0.86 0.09 228);
+  --tone-foot-far-lit: oklch(0.6 0.12 58);
+  --tone-foot-far-shade: oklch(0.47 0.12 40);
+  --tone-goose-lit: oklch(0.96 0.015 240);
+  --tone-goose-shade: oklch(0.76 0.055 262);
+  --tone-goose-edge: oklch(1 0 0);
+  --tone-log-lit: oklch(0.5 0.075 36);
+  --tone-log-shade: oklch(0.32 0.06 16);
+  --perseids-eye: oklch(0.2 0.05 270);
+  --perseids-shine: oklch(0.76 0.15 60);
+  --perseids-tint: oklch(0.44 0.13 276 / 0.5);
+  --perseids-lit-line: oklch(0.8 0.11 246 / 0.85);
+}
+.perseids-eye {
+  fill: var(--perseids-eye);
+}
+.perseids-line {
+  fill: none;
+  stroke: var(--perseids-thread);
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+
+.perseids-wire {
+  stroke-width: 0.5;
+}
+.perseids-faint {
+  opacity: 0.5;
+}
+.perseids-neighbours {
+  opacity: 0.85;
+}
+.perseids-dust {
+  fill: var(--perseids-dust);
+  opacity: 0.6;
+}
+.perseids-bright {
+  opacity: 0.92;
+}
+.perseids-trail {
+  position: absolute;
+  inset: 37% 1.6% 37% 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--perseids-trail) 22%, transparent) 22%,
+    color-mix(in oklab, var(--perseids-trail) 70%, transparent) 55%,
+    var(--perseids-trail-hot) 86%,
+    var(--perseids-head)
+  );
+  clip-path: polygon(0 50%, 98% 0, 100% 50%, 98% 100%);
+}
+.perseids-head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  aspect-ratio: 1;
+  background: radial-gradient(
+    closest-side,
+    var(--perseids-head) 0%,
+    var(--perseids-head) 16%,
+    color-mix(in srgb, var(--perseids-trail-hot) 55%, transparent) 30%,
+    color-mix(in srgb, var(--perseids-trail-hot) 18%, transparent) 58%,
+    transparent
+  );
+}
+
+/* The goose is a set of cards, each as large as its piece, and the wings turn in
+   their joints. A beat narrows them across the line of flight, as from below. */
+.perseids-goose,
+.perseids-goose > .kit-paper,
+.perseids-wing,
+.perseids-wing > .kit-paper {
+  position: absolute;
+  inset: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .perseids-goose {
+    animation: perseids-glide 74s linear infinite;
+  }
+  .perseids-wing {
+    animation: perseids-beat-right 74s linear infinite;
+  }
+  .perseids-wing[data-side="left"] {
+    animation-name: perseids-beat-left;
+  }
+  .perseids-shine[data-of="lamp"] {
+    animation: perseids-breathe 52s var(--seasonal-ease-breath) infinite;
+  }
+  .perseids-shine[data-of="fire"] {
+    animation: perseids-flicker 47s var(--seasonal-ease-flicker) -13s infinite;
+  }
+}
+/* Both curves of the kit lead there and back again. */
+@keyframes perseids-breathe {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes perseids-flicker {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+.perseids-radiant {
+  position: absolute;
+  inset: 0;
+}
+/* The shell's art fades in over 56px under the top bar. On Home the goose flies lower,
+   clear of that, and its light still begins at the bar. */
+[data-seasonal-shell="home"] .perseids-radiant .kit-margin .kit-piece {
+  top: 30px;
+}
+
+.perseids-bank {
+  display: none;
+}
+[data-seasonal-shell="home"] .perseids-bank {
+  display: inline;
+}
+
+/* The chart takes over as soon as nine tenths of it fit, 531px. A piece measures what
+   it has beyond its own least size, here 330px x 0.28. */
+@container kit-spare (width >= 438px) {
+  .perseids-reach {
+    display: none;
+  }
+}
+
+/* The large observatory needs a chat of 1100px. In a narrower one a small one stands on
+   the composer instead of the boulders. */
+.perseids-house {
+  display: none;
+}
+/* On the white panel, without a ridge behind it, its paper is darker. */
+.perseids-house:not([data-theme="dark"] *, .dark *) {
+  --tone-dome1-lit: oklch(0.9 0.045 268);
+  --tone-dome1-shade: oklch(0.82 0.065 274);
+  --tone-dome2-lit: oklch(0.83 0.06 274);
+  --tone-dome2-shade: oklch(0.76 0.075 279);
+  --tone-wall-lit: oklch(0.88 0.045 280);
+  --tone-wall-shade: oklch(0.74 0.075 283);
+}
+@container seasonal-chat (width < 1100px) {
+  .perseids-house {
+    display: inline;
+  }
+  .perseids-boulders {
+    display: none;
+  }
+}
+
+/* What does not change in a scene stands here: an animation of it would be work for nothing. */
+.perseids-goose-meteor {
+  rotate: 11.6deg;
+}
+.perseids-goose-wire {
+  scale: 0.92;
+}
+.perseids-fox-meteor {
+  rotate: 11.8deg;
+}

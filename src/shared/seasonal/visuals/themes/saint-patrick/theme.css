@@ -1,0 +1,489 @@
+/*
+ * Sun and rain over a wet field: moss and emerald, grey stone, rain blue. The small
+ * saturated group is the bow, with the gold at its foot.
+ */
+.patrick-paper {
+  border-radius: inherit;
+  --ink: oklch(0.36 0.06 205);
+  --glow: oklch(0.93 0.15 104);
+  /* How dark a strip lies where another one crosses it. */
+  --patrick-dip: 0.2;
+  --tone-thread-lit: oklch(0.68 0.04 220);
+  --tone-sun-lit: oklch(0.955 0.13 102);
+  --tone-sun-shade: oklch(0.87 0.165 90);
+  --tone-sun-edge: oklch(1 0.02 100);
+  --tone-halo-lit: oklch(0.94 0.15 98 / 0.95);
+  --tone-halo-shade: oklch(0.95 0.12 104 / 0.42);
+  --tone-core-lit: oklch(0.99 0.07 103);
+  --tone-core-shade: oklch(0.96 0.13 100 / 0);
+  /* Light between the stones: bright at the sun, gone at the ends of the wall. */
+  --tone-gleam-lit: oklch(0.95 0.17 102);
+  --tone-gleam-shade: oklch(0.8 0.15 128 / 0);
+  --tone-joint-lit: oklch(0.52 0.05 170);
+  --tone-joint-shade: oklch(0.42 0.04 205);
+  --tone-slate-lit: oklch(0.82 0.022 225);
+  --tone-slate-shade: oklch(0.66 0.034 228);
+  --tone-slate-edge: oklch(0.96 0.012 220);
+  --tone-lime-lit: oklch(0.87 0.018 100);
+  --tone-lime-shade: oklch(0.71 0.026 130);
+  --tone-lime-edge: oklch(0.98 0.015 100);
+  --tone-basalt-lit: oklch(0.72 0.03 215);
+  --tone-basalt-shade: oklch(0.57 0.036 222);
+  --tone-basalt-edge: oklch(0.89 0.018 215);
+  --tone-turf-lit: oklch(0.73 0.14 138);
+  --tone-turf-shade: oklch(0.55 0.115 150);
+  --tone-turf-edge: oklch(0.9 0.12 128);
+  --tone-mown-lit: oklch(0.77 0.145 134);
+  --tone-mown-shade: oklch(0.6 0.125 146);
+  --tone-field-lit: oklch(0.84 0.11 136);
+  --tone-field-shade: oklch(0.74 0.105 148);
+  --tone-field-edge: oklch(0.95 0.08 126);
+  --tone-clover-lit: oklch(0.68 0.145 146);
+  --tone-clover-shade: oklch(0.51 0.12 154);
+  --tone-clover-edge: oklch(0.88 0.12 138);
+  --tone-clover-back-lit: oklch(0.79 0.09 158);
+  --tone-clover-back-shade: oklch(0.67 0.09 164);
+  --tone-clover-back-edge: oklch(0.93 0.06 150);
+  --tone-clover-moss-lit: oklch(0.79 0.145 127);
+  --tone-clover-moss-shade: oklch(0.61 0.13 133);
+  --tone-clover-moss-edge: oklch(0.93 0.1 118);
+  --tone-clover-moss-back-lit: oklch(0.86 0.09 128);
+  --tone-clover-moss-back-shade: oklch(0.75 0.09 134);
+  --tone-clover-moss-back-edge: oklch(0.96 0.055 120);
+  /* The leaves behind the text, of which only a fifth shows. On white that is enough. */
+  --tone-clover-far-lit: var(--tone-clover-lit);
+  --tone-clover-far-shade: var(--tone-clover-shade);
+  --tone-clover-far-edge: var(--tone-clover-edge);
+  --tone-clover-far-back-lit: var(--tone-clover-back-lit);
+  --tone-clover-far-back-shade: var(--tone-clover-back-shade);
+  --tone-clover-far-back-edge: var(--tone-clover-back-edge);
+  /* The shoes that dance. */
+  --tone-leather-lit: oklch(0.66 0.13 42);
+  --tone-leather-shade: oklch(0.46 0.12 34);
+  --tone-leather-edge: oklch(0.88 0.08 58);
+  --tone-leather-cap-lit: oklch(0.56 0.125 38);
+  --tone-leather-cap-shade: oklch(0.38 0.1 32);
+  --tone-leather-cap-edge: oklch(0.82 0.09 54);
+  --tone-leather-far-lit: oklch(0.49 0.095 35);
+  --tone-leather-far-shade: oklch(0.35 0.08 30);
+  --tone-leather-far-edge: oklch(0.74 0.08 52);
+  --tone-leather-far-cap-lit: oklch(0.42 0.09 32);
+  --tone-leather-far-cap-shade: oklch(0.3 0.07 28);
+  --tone-leather-far-cap-edge: oklch(0.72 0.08 50);
+  --tone-heel-lit: oklch(0.42 0.05 45);
+  --tone-heel-shade: oklch(0.3 0.045 40);
+  --tone-heel-edge: oklch(0.7 0.07 60);
+  --tone-lining-lit: oklch(0.34 0.05 40);
+  --tone-lining-shade: oklch(0.5 0.07 50);
+  --tone-stitch-lit: oklch(0.88 0.09 80);
+  --tone-lace-lit: oklch(0.8 0.15 148);
+  --tone-lace-shade: oklch(0.6 0.14 154);
+  --tone-lace-edge: oklch(0.95 0.08 135);
+  --tone-lace-rim-lit: oklch(0.45 0.1 158);
+  /* The leaf that opens last. */
+  --tone-young-lit: oklch(0.83 0.165 126);
+  --tone-young-shade: oklch(0.66 0.155 138);
+  --tone-young-edge: oklch(0.96 0.1 115);
+  --tone-hills-lit: oklch(0.91 0.05 155);
+  --tone-hills-shade: oklch(0.86 0.055 182);
+  --tone-hills-edge: oklch(0.97 0.05 130);
+  --tone-blade-lit: oklch(0.72 0.15 137);
+  --tone-blade-shade: oklch(0.55 0.125 148);
+  --tone-blade-edge: oklch(0.9 0.12 124);
+  --tone-hoop-lit: oklch(0.6 0.03 230);
+  --tone-stalk-lit: oklch(0.58 0.12 146);
+  --tone-iron-lit: oklch(0.56 0.026 232);
+  --tone-iron-shade: oklch(0.4 0.03 237);
+  --tone-iron-edge: oklch(0.79 0.03 220);
+  --tone-gold-lit: oklch(0.92 0.13 96);
+  --tone-gold-shade: oklch(0.75 0.15 76);
+  --tone-gold-edge: oklch(0.99 0.05 98);
+  --tone-bow1-lit: oklch(0.69 0.14 32);
+  --tone-bow1-shade: oklch(0.585 0.145 28);
+  --tone-bow1-edge: oklch(0.88 0.08 35);
+  --tone-bow2-lit: oklch(0.86 0.12 85);
+  --tone-bow2-shade: oklch(0.77 0.13 74);
+  --tone-bow2-edge: oklch(0.97 0.07 92);
+  --tone-bow3-lit: oklch(0.75 0.115 141);
+  --tone-bow3-shade: oklch(0.62 0.11 149);
+  --tone-bow3-edge: oklch(0.92 0.09 135);
+  --tone-bow4-lit: oklch(0.72 0.085 228);
+  --tone-bow4-shade: oklch(0.6 0.095 235);
+  --tone-bow4-edge: oklch(0.91 0.05 222);
+  --tone-bow5-lit: oklch(0.66 0.095 302);
+  --tone-bow5-shade: oklch(0.545 0.11 297);
+  --tone-bow5-edge: oklch(0.88 0.06 300);
+  --tone-sundrop-lit: oklch(0.95 0.13 100);
+  --tone-sundrop-shade: oklch(0.82 0.155 82);
+  --tone-sundrop-edge: oklch(0.99 0.05 100);
+  --tone-rain-lit: oklch(0.82 0.075 222);
+  --tone-rain-shade: oklch(0.67 0.1 231);
+  --tone-rain-edge: oklch(0.96 0.025 220);
+  /* The rain cloud, from the sheet that the sun lights to the one in front, each with
+     the shade in its folds, and the light on their ridges. */
+  --tone-cloud1-lit: oklch(0.985 0.045 105);
+  --tone-cloud1-shade: oklch(0.92 0.04 200);
+  --tone-cloud1-edge: oklch(1 0.03 102);
+  --tone-cloud1-fold-lit: oklch(0.8 0.1 108 / 0.3);
+  --tone-cloud1-fold-shade: oklch(0.7 0.07 190 / 0.34);
+  --tone-cloud2-lit: oklch(0.89 0.038 226);
+  --tone-cloud2-shade: oklch(0.79 0.055 232);
+  --tone-cloud2-edge: oklch(0.99 0.01 220);
+  --tone-cloud2-fold-lit: oklch(0.48 0.11 236 / 0.2);
+  --tone-cloud2-fold-shade: oklch(0.4 0.11 242 / 0.36);
+  --tone-cloud3-lit: oklch(0.79 0.055 234);
+  --tone-cloud3-shade: oklch(0.67 0.07 240);
+  --tone-cloud3-edge: oklch(0.95 0.02 225);
+  --tone-cloud3-fold-lit: var(--tone-cloud2-fold-lit);
+  --tone-cloud3-fold-shade: var(--tone-cloud2-fold-shade);
+  --tone-ridge-lit: oklch(1 0 0 / 0.6);
+  /* Around the light that hides behind it. */
+  --patrick-aura: oklch(0.94 0.075 150);
+  /* The fields in the window's own corner, below the sidebar. */
+  --tone-land-far-lit: oklch(0.955 0.024 172);
+  --tone-land-far-shade: oklch(0.925 0.036 172);
+  --tone-land-far-edge: oklch(1 0 0);
+  --tone-land-middle-lit: oklch(0.935 0.044 155);
+  --tone-land-middle-shade: oklch(0.905 0.055 160);
+  --tone-land-middle-edge: oklch(0.995 0.02 140);
+  --tone-land-near-lit: oklch(0.905 0.066 146);
+  --tone-land-near-shade: oklch(0.87 0.075 152);
+  --tone-land-near-edge: oklch(0.98 0.04 135);
+  --tone-land-wall-lit: oklch(0.88 0.02 200);
+  --tone-land-wall-shade: oklch(0.8 0.03 210);
+  --tone-land-wall-edge: oklch(0.985 0.01 200);
+  --tone-land-tree-lit: oklch(0.87 0.05 165);
+  --tone-land-tree-shade: oklch(0.8 0.06 172);
+  --tone-land-tree-edge: oklch(0.97 0.03 150);
+  --tone-fleece-lit: oklch(1 0 0);
+  --tone-fleece-shade: oklch(0.94 0.015 210);
+  --tone-fleece-edge: oklch(1 0 0);
+  --tone-land-ink-lit: oklch(0.62 0.03 220);
+  --tone-land-ink-shade: oklch(0.55 0.035 220);
+  /* The two sides of the knotwork strip. */
+  --tone-ribbon-lit: oklch(0.86 0.135 90);
+  --tone-ribbon-shade: oklch(0.74 0.14 78);
+  --tone-ribbon-edge: oklch(0.98 0.06 98);
+  --tone-ribbon-back-lit: oklch(0.62 0.13 152);
+  --tone-ribbon-back-shade: oklch(0.5 0.115 158);
+  --tone-ribbon-back-edge: oklch(0.88 0.09 145);
+  --tone-chalk-lit: oklch(0.99 0.008 95);
+  --tone-chalk-shade: oklch(0.88 0.022 225);
+  --tone-chalk-edge: oklch(1 0 0);
+  --tone-thatch-lit: oklch(0.84 0.115 88);
+  --tone-thatch-shade: oklch(0.68 0.12 74);
+  --tone-thatch-edge: oklch(0.97 0.06 96);
+  --tone-pane-lit: oklch(0.66 0.07 232);
+  --tone-pane-shade: oklch(0.52 0.08 240);
+  --tone-wood-lit: oklch(0.56 0.05 70);
+  --tone-wood-shade: oklch(0.44 0.05 62);
+  --tone-wood-edge: oklch(0.8 0.05 80);
+  --tone-shoe-lit: oklch(0.7 0.03 230);
+  --tone-shoe-shade: oklch(0.52 0.034 236);
+  --tone-shoe-edge: oklch(0.94 0.015 220);
+  --tone-ink-lit: oklch(0.36 0.03 235);
+  --tone-ink-shade: oklch(0.3 0.03 235);
+  /* The lamp, from its core outwards. */
+  --patrick-lemon: oklch(0.96 0.12 102);
+  --patrick-leaf: oklch(0.93 0.095 126);
+  --patrick-teal: oklch(0.92 0.06 178);
+  --patrick-blue: oklch(0.93 0.04 226);
+  /* What the sun lays over the wall in front of it. */
+  --patrick-bloom: oklch(0.96 0.14 101 / 0.6);
+  /* The card of a toast and the lit line on its border. */
+  --patrick-tint: oklch(0.93 0.075 140 / 0.72);
+  --patrick-line: oklch(0.72 0.15 135 / 0.85);
+}
+:is([data-theme="dark"], .dark) .patrick-paper {
+  --ink: rgb(2 11 16);
+  --glow: oklch(0.9 0.15 106 / 0.85);
+  --patrick-dip: 0.34;
+  --tone-thread-lit: oklch(0.7 0.035 220);
+  --tone-sun-lit: oklch(0.97 0.1 103);
+  --tone-sun-shade: oklch(0.87 0.145 97);
+  --tone-sun-edge: oklch(1 0.02 100);
+  --tone-halo-lit: oklch(0.95 0.13 103 / 0.95);
+  --tone-halo-shade: oklch(0.9 0.15 108 / 0.2);
+  --tone-core-lit: oklch(1 0.05 104);
+  --tone-core-shade: oklch(0.97 0.1 103 / 0);
+  --tone-gleam-lit: oklch(0.97 0.16 104);
+  --tone-gleam-shade: oklch(0.62 0.13 142 / 0);
+  --tone-joint-lit: oklch(0.36 0.06 160);
+  --tone-joint-shade: oklch(0.2 0.025 220);
+  --tone-slate-lit: oklch(0.6 0.03 232);
+  --tone-slate-shade: oklch(0.42 0.032 238);
+  --tone-slate-edge: oklch(0.8 0.028 225);
+  --tone-lime-lit: oklch(0.66 0.024 130);
+  --tone-lime-shade: oklch(0.47 0.028 170);
+  --tone-lime-edge: oklch(0.86 0.03 115);
+  --tone-basalt-lit: oklch(0.5 0.032 225);
+  --tone-basalt-shade: oklch(0.35 0.03 235);
+  --tone-basalt-edge: oklch(0.69 0.032 220);
+  --tone-turf-lit: oklch(0.56 0.1 146);
+  --tone-turf-shade: oklch(0.35 0.066 162);
+  --tone-turf-edge: oklch(0.76 0.11 138);
+  --tone-mown-lit: oklch(0.6 0.11 142);
+  --tone-mown-shade: oklch(0.41 0.078 158);
+  --tone-field-lit: oklch(0.43 0.072 158);
+  --tone-field-shade: oklch(0.33 0.05 178);
+  --tone-field-edge: oklch(0.63 0.085 145);
+  --tone-clover-lit: oklch(0.7 0.13 148);
+  --tone-clover-shade: oklch(0.48 0.1 158);
+  --tone-clover-edge: oklch(0.88 0.11 138);
+  --tone-clover-back-lit: oklch(0.56 0.085 162);
+  --tone-clover-back-shade: oklch(0.42 0.07 170);
+  --tone-clover-back-edge: oklch(0.74 0.08 155);
+  --tone-clover-moss-lit: oklch(0.77 0.13 126);
+  --tone-clover-moss-shade: oklch(0.55 0.11 134);
+  --tone-clover-moss-edge: oklch(0.91 0.1 118);
+  --tone-clover-moss-back-lit: oklch(0.64 0.1 129);
+  --tone-clover-moss-back-shade: oklch(0.48 0.088 136);
+  --tone-clover-moss-back-edge: oklch(0.81 0.09 122);
+  --tone-clover-far-lit: oklch(0.85 0.15 138);
+  --tone-clover-far-shade: oklch(0.69 0.14 150);
+  --tone-clover-far-edge: oklch(0.92 0.1 130);
+  --tone-clover-far-back-lit: oklch(0.74 0.1 158);
+  --tone-clover-far-back-shade: oklch(0.62 0.09 165);
+  --tone-clover-far-back-edge: oklch(0.85 0.08 150);
+  --tone-leather-lit: oklch(0.68 0.125 45);
+  --tone-leather-shade: oklch(0.45 0.11 36);
+  --tone-leather-edge: oklch(0.88 0.09 62);
+  --tone-leather-cap-lit: oklch(0.57 0.12 40);
+  --tone-leather-cap-shade: oklch(0.36 0.09 33);
+  --tone-leather-cap-edge: oklch(0.82 0.09 56);
+  --tone-leather-far-lit: oklch(0.53 0.1 40);
+  --tone-leather-far-shade: oklch(0.35 0.085 33);
+  --tone-leather-far-edge: oklch(0.74 0.08 56);
+  --tone-leather-far-cap-lit: oklch(0.45 0.09 36);
+  --tone-leather-far-cap-shade: oklch(0.29 0.07 31);
+  --tone-leather-far-cap-edge: oklch(0.68 0.08 52);
+  --tone-heel-lit: oklch(0.42 0.045 50);
+  --tone-heel-shade: oklch(0.28 0.04 42);
+  --tone-heel-edge: oklch(0.7 0.07 62);
+  --tone-lining-lit: oklch(0.24 0.04 40);
+  --tone-lining-shade: oklch(0.42 0.06 48);
+  --tone-stitch-lit: oklch(0.86 0.09 82);
+  --tone-lace-lit: oklch(0.84 0.14 146);
+  --tone-lace-shade: oklch(0.62 0.13 154);
+  --tone-lace-edge: oklch(0.96 0.08 132);
+  --tone-lace-rim-lit: oklch(0.34 0.07 162);
+  --tone-young-lit: oklch(0.86 0.15 122);
+  --tone-young-shade: oklch(0.66 0.14 136);
+  --tone-young-edge: oklch(0.97 0.09 112);
+  --tone-hills-lit: oklch(0.37 0.058 172);
+  --tone-hills-shade: oklch(0.3 0.042 205);
+  --tone-hills-edge: oklch(0.43 0.06 168);
+  --tone-blade-lit: oklch(0.62 0.12 142);
+  --tone-blade-shade: oklch(0.42 0.085 154);
+  --tone-blade-edge: oklch(0.8 0.12 128);
+  --tone-hoop-lit: oklch(0.55 0.035 228);
+  --tone-stalk-lit: oklch(0.56 0.1 150);
+  --tone-iron-lit: oklch(0.56 0.03 232);
+  --tone-iron-shade: oklch(0.37 0.032 236);
+  --tone-iron-edge: oklch(0.8 0.04 215);
+  --tone-gold-lit: oklch(0.93 0.12 98);
+  --tone-gold-shade: oklch(0.76 0.14 80);
+  --tone-gold-edge: oklch(0.99 0.05 98);
+  --tone-bow1-lit: oklch(0.72 0.14 32);
+  --tone-bow1-shade: oklch(0.55 0.13 27);
+  --tone-bow1-edge: oklch(0.86 0.08 38);
+  --tone-bow2-lit: oklch(0.86 0.125 86);
+  --tone-bow2-shade: oklch(0.68 0.125 72);
+  --tone-bow2-edge: oklch(0.95 0.07 92);
+  --tone-bow3-lit: oklch(0.77 0.13 142);
+  --tone-bow3-shade: oklch(0.57 0.11 150);
+  --tone-bow3-edge: oklch(0.9 0.09 136);
+  --tone-bow4-lit: oklch(0.74 0.095 226);
+  --tone-bow4-shade: oklch(0.54 0.095 234);
+  --tone-bow4-edge: oklch(0.88 0.05 220);
+  --tone-bow5-lit: oklch(0.68 0.11 300);
+  --tone-bow5-shade: oklch(0.49 0.11 296);
+  --tone-bow5-edge: oklch(0.84 0.06 302);
+  --tone-sundrop-lit: oklch(0.96 0.12 103);
+  --tone-sundrop-shade: oklch(0.82 0.14 92);
+  --tone-sundrop-edge: oklch(0.99 0.05 100);
+  --tone-rain-lit: oklch(0.84 0.055 220);
+  --tone-rain-shade: oklch(0.6 0.08 232);
+  --tone-rain-edge: oklch(0.96 0.02 215);
+  --tone-cloud1-lit: oklch(0.9 0.07 108);
+  --tone-cloud1-shade: oklch(0.7 0.05 200);
+  --tone-cloud1-edge: oklch(0.97 0.09 106);
+  --tone-cloud1-fold-lit: oklch(0.62 0.12 112 / 0.42);
+  --tone-cloud1-fold-shade: oklch(0.42 0.08 190 / 0.5);
+  --tone-cloud2-lit: oklch(0.68 0.05 222);
+  --tone-cloud2-shade: oklch(0.52 0.055 232);
+  --tone-cloud2-edge: oklch(0.8 0.04 218);
+  --tone-cloud2-fold-lit: oklch(0.2 0.06 238 / 0.34);
+  --tone-cloud2-fold-shade: oklch(0.15 0.05 242 / 0.56);
+  --tone-cloud3-lit: oklch(0.55 0.06 234);
+  --tone-cloud3-shade: oklch(0.4 0.055 240);
+  --tone-cloud3-edge: oklch(0.76 0.045 222);
+  --tone-cloud3-fold-lit: var(--tone-cloud2-fold-lit);
+  --tone-cloud3-fold-shade: var(--tone-cloud2-fold-shade);
+  --tone-ridge-lit: oklch(0.92 0.04 215 / 0.3);
+  --patrick-aura: oklch(0.5 0.1 165);
+  --tone-land-far-lit: oklch(0.255 0.034 195);
+  --tone-land-far-shade: oklch(0.225 0.032 210);
+  --tone-land-far-edge: oklch(0.36 0.042 180);
+  --tone-land-middle-lit: oklch(0.29 0.043 172);
+  --tone-land-middle-shade: oklch(0.25 0.036 188);
+  --tone-land-middle-edge: oklch(0.42 0.055 160);
+  --tone-land-near-lit: oklch(0.32 0.052 162);
+  --tone-land-near-shade: oklch(0.27 0.04 176);
+  --tone-land-near-edge: oklch(0.47 0.07 150);
+  --tone-land-wall-lit: oklch(0.4 0.022 225);
+  --tone-land-wall-shade: oklch(0.31 0.024 228);
+  --tone-land-wall-edge: oklch(0.54 0.026 215);
+  --tone-land-tree-lit: oklch(0.31 0.045 170);
+  --tone-land-tree-shade: oklch(0.245 0.035 190);
+  --tone-land-tree-edge: oklch(0.44 0.06 158);
+  --tone-fleece-lit: oklch(0.72 0.02 190);
+  --tone-fleece-shade: oklch(0.52 0.026 215);
+  --tone-fleece-edge: oklch(0.88 0.02 170);
+  --tone-land-ink-lit: oklch(0.2 0.02 225);
+  --tone-land-ink-shade: oklch(0.17 0.02 225);
+  --tone-ribbon-lit: oklch(0.87 0.12 92);
+  --tone-ribbon-shade: oklch(0.7 0.125 80);
+  --tone-ribbon-edge: oklch(0.98 0.06 98);
+  --tone-ribbon-back-lit: oklch(0.62 0.115 154);
+  --tone-ribbon-back-shade: oklch(0.46 0.095 160);
+  --tone-ribbon-back-edge: oklch(0.82 0.09 146);
+  --tone-chalk-lit: oklch(0.91 0.018 110);
+  --tone-chalk-shade: oklch(0.68 0.028 220);
+  --tone-chalk-edge: oklch(0.99 0.01 100);
+  --tone-thatch-lit: oklch(0.77 0.1 88);
+  --tone-thatch-shade: oklch(0.55 0.095 74);
+  --tone-thatch-edge: oklch(0.92 0.07 96);
+  --tone-pane-lit: oklch(0.95 0.12 100);
+  --tone-pane-shade: oklch(0.84 0.14 88);
+  --tone-wood-lit: oklch(0.5 0.04 75);
+  --tone-wood-shade: oklch(0.36 0.036 66);
+  --tone-wood-edge: oklch(0.7 0.045 85);
+  --tone-shoe-lit: oklch(0.76 0.026 225);
+  --tone-shoe-shade: oklch(0.52 0.034 234);
+  --tone-shoe-edge: oklch(0.94 0.015 215);
+  --tone-ink-lit: oklch(0.24 0.026 235);
+  --tone-ink-shade: oklch(0.2 0.026 235);
+  --patrick-lemon: oklch(0.84 0.16 106);
+  --patrick-leaf: oklch(0.6 0.14 138);
+  --patrick-teal: oklch(0.45 0.085 180);
+  --patrick-blue: oklch(0.4 0.08 232);
+  --patrick-bloom: oklch(0.9 0.16 105 / 0.55);
+  --patrick-tint: oklch(0.45 0.095 155 / 0.6);
+  --patrick-line: oklch(0.88 0.15 112 / 0.75);
+}
+
+.patrick-stage {
+  display: contents;
+}
+/* The light around the small sun on the sidebar's edge. */
+.patrick-dawn {
+  position: absolute;
+  bottom: 3px;
+  left: 149px;
+}
+/* A set that is wider than its place: its left end goes on behind the panel's edge. */
+.patrick-set {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.patrick-set > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--kit-unit, 1px));
+  left: calc(var(--kit-left) * var(--kit-unit, 1px));
+}
+
+/* In a chat the light comes out of the panel's edge. On Home there is no edge, so it
+   thins out before the place where the strip begins. The box holds all of the light,
+   see SKY in field.tsx. */
+.patrick-light {
+  display: contents;
+}
+[data-seasonal-shell] .patrick-light {
+  --px: var(--kit-unit, 1px);
+  position: absolute;
+  inset: calc(-300 * var(--px)) calc(-190 * var(--px)) 0 0;
+  display: block;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    rgb(0 0 0 / 0.05) calc(14 * var(--px)),
+    rgb(0 0 0 / 0.2) calc(32 * var(--px)),
+    rgb(0 0 0 / 0.5) calc(58 * var(--px)),
+    rgb(0 0 0 / 0.8) calc(84 * var(--px)),
+    rgb(0 0 0 / 0.95) calc(106 * var(--px)),
+    #000 calc(126 * var(--px))
+  );
+}
+
+/* What moves on the set has a layer of its own. */
+.patrick-loose,
+.patrick-sun {
+  position: absolute;
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* The end of the bow is rain: now and then a sliver lets go, slides off along the
+     slope, is gone before the wall, and gathers again where it was. */
+  .patrick-loose {
+    animation: patrick-let-go 44s linear infinite;
+  }
+  /* A wheel of 30 pleats, so after 12 degrees it looks as it did before. */
+  .patrick-sun {
+    animation: patrick-turn 10s linear infinite;
+  }
+}
+@keyframes patrick-turn {
+  to {
+    rotate: 12deg;
+  }
+}
+@keyframes patrick-let-go {
+  0% {
+    opacity: 0;
+    translate: -1.7% -5%;
+    animation-timing-function: cubic-bezier(0.25, 0.6, 0.35, 1);
+  }
+  13% {
+    opacity: 1;
+    translate: 0% 0%;
+  }
+  88% {
+    opacity: 1;
+    translate: 0% 0%;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.85, 0.55);
+  }
+  91.5% {
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  95%,
+  100% {
+    opacity: 0;
+    translate: 73% 220%;
+  }
+}
+
+/* The answer keeps to the left of the toasts, which land in the same corner. Here
+   100cqw is the room that is left beside the smallest piece, see kit/margin.css. */
+.patrick-shower {
+  position: absolute;
+  inset: 0;
+  display: block;
+  translate: calc(-1 * clamp(0px, 100cqw - 68px, 367px));
+}
+
+/* The drops at the foot of the small bow, 456px before the end of its edge. Without
+   the bow they have no place, and beside the large cloud they are one too many. */
+.patrick-drops {
+  position: absolute;
+  top: 0;
+  right: 456px;
+  display: none;
+}
+@container seasonal-chat (884px <= width < 1100px) {
+  .patrick-drops {
+    display: block;
+  }
+}

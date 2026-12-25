@@ -13,6 +13,10 @@
 *.ts text diff
 *.tsx text diff
 
+# Compiled from scripts/seasonal-scenes; the change to read is the score or loop.
+src/shared/seasonal/visuals/**/scenes.css linguist-generated
+src/shared/seasonal/visuals/**/loops.css linguist-generated
+
 # tauri-build embeds permission TOML prose into gen/schemas/*.json; keep the
 # sources LF on Windows checkouts so regeneration is byte-identical across
 # platforms instead of flip-flopping \r\n into the committed JSON.

@@ -1,0 +1,157 @@
+/*
+ * Set pieces in the free strip beside the text column. A container query
+ * cannot compare the strip with a size from a variable, so kit-spare measures
+ * the room that is left after the smallest piece, and the piece shows only
+ * while there is some.
+ */
+.kit-spare {
+  /* The clear distance between a piece and the column: 40px beside a wide
+     panel, less in a narrow strip, where the piece needs the room itself. */
+  --kit-free: calc(
+    var(--kit-before) +
+    var(--kit-over, 0px) -
+    var(--seasonal-column-start, 0px)
+  );
+  --kit-gap: clamp(24px, var(--kit-free) * 0.065, 40px);
+  --kit-strip: calc(var(--kit-free) - var(--kit-gap));
+  position: absolute;
+  top: 0;
+  left: var(--seasonal-column-start, 0px);
+  display: block;
+  width: max(0px, var(--kit-strip) - var(--kit-least) * var(--kit-width));
+  height: max(
+    0px,
+    var(--kit-high, 100cqh) -
+    var(--kit-least) *
+    var(--kit-height)
+  );
+  container: kit-spare / size;
+}
+.kit-margin[data-anchor^="bottom"] > .kit-spare {
+  top: auto;
+  bottom: 0;
+}
+/* On Home the strip begins at the sidebar. Land may go on below the sidebar,
+   where the window is free, but nothing shows behind it. */
+.kit-margin[data-side="left"] {
+  --kit-start: var(--seasonal-column-start, 0px);
+  --kit-below: min(var(--app-sidebar-outer-height, 0px) + 8px, 100%);
+  clip-path: polygon(
+    var(--kit-start) 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 var(--kit-below),
+    var(--kit-start) var(--kit-below)
+  );
+}
+.kit-margin[data-side="right"] > .kit-spare {
+  --kit-free: calc(var(--kit-after) + var(--kit-over, 0px));
+  left: auto;
+  right: 0;
+}
+/* On Home the text stands in the middle of the height. In a high and narrow window
+   a piece may reach over it or under it, unless finished chats are listed there. */
+@container kit (height >= 980px) and (width < 1600px) {
+  .app-zoom-scope:not(:has(.home-review-queue))
+    > [data-seasonal-shell="home"]
+    .kit-margin:not([data-anchor="edge"])
+    > .kit-spare {
+    --kit-over: clamp(
+      0px,
+      (1600px - 100cqw) *
+      0.45,
+      (var(--kit-column) - 420px) /
+      2
+    );
+    --kit-high: calc(50cqh - 190px);
+  }
+  /* So close to the text the light of a lamp ends sooner. */
+  .app-zoom-scope:not(:has(.home-review-queue)) > [data-seasonal-shell="home"]
+    .kit-lamp-still {
+    scale: 0.78;
+  }
+}
+.kit-piece {
+  /* The whole strip again, as the spare room plus the smallest piece. */
+  --kit-across: calc(100cqw + var(--kit-least) * var(--kit-width));
+  --kit-down: calc(100cqh + var(--kit-least) * var(--kit-height));
+  --kit-drawn: min(
+    var(--kit-width),
+    var(--kit-across),
+    var(--kit-down) *
+    var(--kit-ratio)
+  );
+  /* How large one px of the drawing is now. */
+  --kit-unit: calc(var(--kit-drawn) / var(--kit-units));
+  position: absolute;
+  display: none;
+  width: var(--kit-drawn);
+  height: calc(var(--kit-drawn) / var(--kit-ratio));
+  /* Paper is solid: a light that shines through a sheet turns it grey. Only below
+     half the intensity the piece fades, as one. */
+  opacity: min(1, 0.3 + 1.4 * var(--seasonal-intensity, 1));
+}
+/* A glow is positioned and would cover every drawing that is not. This way the
+   children lie on each other in the order they are written. */
+.kit-piece > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A piece that finds its room again after a resize does not pop in. The start
+   stands after the opacity above, which has the same weight and would win. */
+@media (prefers-reduced-motion: no-preference) {
+  .kit-piece {
+    transition: opacity 0.6s ease-out;
+  }
+}
+@starting-style {
+  .kit-piece {
+    opacity: 0;
+  }
+}
+@container kit-spare (width > 0px) and (height > 0px) {
+  .kit-piece {
+    display: block;
+  }
+}
+
+/* A control of the app floats over the top of this side: the piece makes room. */
+.app-zoom-scope:has(
+    [data-seasonal-chat] > [data-chat-overlay]
+  ) > .seasonal-chat-stage
+  .kit-margin[data-side="right"][data-anchor^="top"]
+  .kit-piece {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.3s ease-out,
+    visibility 0s 0.3s;
+}
+
+.kit-margin[data-anchor^="top"] .kit-piece {
+  top: 0;
+}
+.kit-margin[data-anchor^="bottom"] .kit-piece {
+  bottom: 0;
+}
+.kit-margin[data-anchor="edge"] .kit-piece {
+  top: calc((var(--kit-down) - var(--kit-drawn) / var(--kit-ratio)) / 2);
+}
+/* Corners and the edge hold on to the side away from the text. */
+.kit-margin[data-side="left"] .kit-piece {
+  left: 0;
+}
+.kit-margin[data-side="right"] .kit-piece {
+  right: 0;
+}
+.kit-margin[data-side="left"]:is([data-anchor="top"], [data-anchor="bottom"])
+  .kit-piece {
+  left: calc((var(--kit-across) - var(--kit-drawn)) / 2);
+}
+.kit-margin[data-side="right"]:is([data-anchor="top"], [data-anchor="bottom"])
+  .kit-piece {
+  right: calc((var(--kit-across) - var(--kit-drawn)) / 2);
+}

@@ -1,0 +1,496 @@
+/*
+ * The paper of the occasion: manila card, putty, walnut and board green, with the
+ * yellow of the duck, a coral mug and the phosphor of the screen as the saturated
+ * group. Warm light comes from the lamp, cool light from the screen.
+ */
+:is(.programmers-paper, .programmers-puppets) {
+  --ink: oklch(0.36 0.07 215);
+  --glow: oklch(0.84 0.13 70);
+  --tone-thread-lit: oklch(0.62 0.045 210);
+  --tone-card-lit: oklch(0.955 0.045 90);
+  --tone-card-shade: oklch(0.855 0.08 80);
+  --tone-card-edge: oklch(1 0.01 95);
+  --tone-card-back-lit: oklch(0.85 0.075 80);
+  --tone-card-back-shade: oklch(0.74 0.085 72);
+  --tone-card-back-edge: oklch(0.96 0.04 88);
+  /* A chad is alone on the panel, so it is deeper than the cards. */
+  --tone-chad-lit: oklch(0.9 0.09 88);
+  --tone-chad-shade: oklch(0.83 0.11 82);
+  --tone-chad-edge: oklch(0.975 0.045 94);
+  --tone-chad-back-lit: oklch(0.82 0.105 78);
+  --tone-chad-back-shade: oklch(0.73 0.118 71);
+  --tone-chad-back-edge: oklch(0.9 0.08 84);
+  /* A fifth of this is left behind the text. */
+  --tone-chad-far-lit: oklch(0.72 0.15 76);
+  --tone-chad-far-shade: oklch(0.64 0.15 68);
+  --tone-chad-far-edge: oklch(0.8 0.12 84);
+  --tone-chad-far-back-lit: oklch(0.6 0.15 60);
+  --tone-chad-far-back-shade: oklch(0.52 0.14 54);
+  --tone-chad-far-back-edge: oklch(0.7 0.13 70);
+  --tone-rose-lit: oklch(0.82 0.095 32);
+  --tone-rose-shade: oklch(0.7 0.115 26);
+  --tone-rose-edge: oklch(0.95 0.04 40);
+  --tone-mint-lit: oklch(0.88 0.07 172);
+  --tone-mint-shade: oklch(0.76 0.085 180);
+  --tone-mint-edge: oklch(0.98 0.02 170);
+  --tone-tape-lit: oklch(0.98 0.03 98);
+  --tone-tape-shade: oklch(0.79 0.085 82);
+  --tone-tape-edge: oklch(1 0 0);
+  --tone-tape-back-lit: oklch(0.9 0.06 88);
+  --tone-tape-back-shade: oklch(0.7 0.085 76);
+  --tone-tape-back-edge: oklch(0.98 0.02 95);
+  /* The pilot lamp through a hole, from close by to far off, and on the paper. */
+  --programmers-hole-core: oklch(0.9 0.17 152);
+  --programmers-hole-near: oklch(0.8 0.17 156);
+  --programmers-hole-far: oklch(0.6 0.1 186);
+  --programmers-hole-dark: oklch(0.44 0.06 205);
+  --programmers-pilot: oklch(0.84 0.16 158);
+  --programmers-dots-near: oklch(0.84 0.16 158 / 0.5);
+  --programmers-dots-middle: oklch(0.84 0.14 162 / 0.28);
+  --programmers-dots-far: oklch(0.84 0.12 170 / 0.03);
+  --programmers-pilot-paper: oklch(0.9 0.13 158);
+  --tone-putty-lit: oklch(0.955 0.02 84);
+  --tone-putty-shade: oklch(0.85 0.038 76);
+  --tone-putty-edge: oklch(1 0 0);
+  --tone-side-lit: oklch(0.78 0.04 74);
+  --tone-side-shade: oklch(0.68 0.045 70);
+  --tone-side-edge: oklch(0.92 0.02 80);
+  --tone-bezel-lit: oklch(0.7 0.045 74);
+  --tone-bezel-shade: oklch(0.79 0.04 78);
+  --tone-bezel-edge: oklch(0.6 0.05 70);
+  --tone-screen-lit: oklch(0.5 0.088 178);
+  --tone-screen-shade: oklch(0.33 0.062 200);
+  --tone-phosphor-lit: oklch(0.93 0.13 152);
+  --tone-phosphor-shade: oklch(0.86 0.17 156);
+  --tone-phosphor-edge: oklch(0.98 0.06 150);
+  --tone-wood-lit: oklch(0.7 0.085 62);
+  --tone-wood-shade: oklch(0.55 0.08 52);
+  --tone-wood-edge: oklch(0.88 0.06 74);
+  --tone-front-lit: oklch(0.63 0.082 58);
+  --tone-front-shade: oklch(0.5 0.075 48);
+  --tone-front-edge: oklch(0.8 0.07 68);
+  --tone-slot-lit: oklch(0.4 0.055 46);
+  --tone-slot-shade: oklch(0.36 0.05 44);
+  --tone-duck-lit: oklch(0.92 0.16 98);
+  --tone-duck-shade: oklch(0.79 0.17 78);
+  --tone-duck-edge: oklch(0.99 0.05 105);
+  --tone-bill-lit: oklch(0.76 0.17 52);
+  --tone-bill-shade: oklch(0.64 0.18 42);
+  --tone-bill-edge: oklch(0.9 0.09 62);
+  --tone-eye-lit: oklch(0.32 0.05 50);
+  --tone-eye-shade: oklch(0.26 0.05 45);
+  --tone-coral-lit: oklch(0.7 0.14 30);
+  --tone-coral-shade: oklch(0.55 0.14 24);
+  --tone-coral-edge: oklch(0.88 0.07 36);
+  --tone-steam-lit: oklch(0.84 0.03 215);
+  --tone-steam-shade: oklch(0.78 0.04 215);
+  --tone-pleat1-lit: oklch(0.985 0.06 98);
+  --tone-pleat1-shade: oklch(0.84 0.15 76);
+  --tone-pleat2-lit: oklch(0.94 0.12 90);
+  --tone-pleat2-shade: oklch(0.72 0.165 58);
+  --tone-pierced-lit: oklch(1 0.02 100);
+  --tone-pierced-shade: oklch(0.99 0.05 96);
+  --tone-brass-lit: oklch(0.7 0.075 74);
+  --tone-brass-shade: oklch(0.52 0.07 62);
+  --tone-brass-edge: oklch(0.9 0.05 84);
+  --tone-board-lit: oklch(0.66 0.095 174);
+  --tone-board-shade: oklch(0.53 0.088 184);
+  --tone-board-edge: oklch(0.88 0.06 168);
+  --tone-trace-lit: oklch(0.88 0.11 88);
+  --tone-trace-shade: oklch(0.8 0.12 80);
+  --tone-chip-lit: oklch(0.46 0.03 225);
+  --tone-chip-shade: oklch(0.36 0.03 228);
+  --tone-chip-edge: oklch(0.68 0.03 220);
+  --tone-mint-back-lit: oklch(0.8 0.07 180);
+  --tone-mint-back-shade: oklch(0.69 0.08 186);
+  --tone-mint-back-edge: oklch(0.94 0.035 174);
+  --tone-rose-back-lit: oklch(0.75 0.09 28);
+  --tone-rose-back-shade: oklch(0.64 0.105 22);
+  --tone-rose-back-edge: oklch(0.9 0.05 36);
+  --tone-wing-lit: oklch(0.88 0.165 92);
+  --tone-wing-shade: oklch(0.74 0.17 70);
+  --tone-wing-edge: oklch(0.985 0.07 102);
+  /* Sheets in the window's own corner, below the sidebar. */
+  --tone-land-far-lit: oklch(0.935 0.035 168);
+  --tone-land-far-shade: oklch(0.9 0.044 172);
+  --tone-land-far-edge: oklch(0.99 0.012 165);
+  --tone-land-middle-lit: oklch(0.9 0.052 160);
+  --tone-land-middle-shade: oklch(0.86 0.06 164);
+  --tone-land-middle-edge: oklch(0.975 0.025 158);
+  --tone-land-near-lit: oklch(0.86 0.068 155);
+  --tone-land-near-shade: oklch(0.81 0.078 159);
+  --tone-land-near-edge: oklch(0.955 0.04 152);
+  --tone-land-roof-lit: oklch(0.82 0.07 190);
+  --tone-land-roof-shade: oklch(0.75 0.075 196);
+  --tone-land-roof-edge: oklch(0.95 0.03 190);
+  --tone-window-lit: oklch(0.93 0.13 88);
+  --tone-window-shade: oklch(0.86 0.15 74);
+  --tone-putty-back-lit: oklch(0.86 0.03 78);
+  --tone-putty-back-shade: oklch(0.72 0.045 72);
+  --tone-putty-back-edge: oklch(0.97 0.012 84);
+  --tone-coral-back-lit: oklch(0.6 0.145 27);
+  --tone-coral-back-shade: oklch(0.47 0.13 22);
+  --tone-coral-back-edge: oklch(0.8 0.09 34);
+  --tone-chip-mark-lit: oklch(0.7 0.03 220);
+  --tone-chip-mark-shade: oklch(0.7 0.03 220);
+  --tone-chain-lit: oklch(0.6 0.075 68);
+  --tone-glint-lit: oklch(1 0.03 150 / 0.85);
+  --tone-glint-shade: oklch(1 0.03 150 / 0.55);
+  --tone-lead-lit: oklch(0.68 0.025 215);
+  --tone-lead-shade: oklch(0.6 0.03 220);
+  --tone-amber-lit: oklch(0.93 0.14 88);
+  --tone-amber-shade: oklch(0.8 0.17 66);
+  --tone-amber-edge: oklch(0.99 0.05 95);
+  --tone-punched-lit: oklch(0.52 0.06 80);
+  --tone-punched-shade: oklch(0.46 0.06 72);
+  --tone-paper-lit: oklch(1 0.004 170);
+  --tone-paper-shade: oklch(0.93 0.02 180);
+  --tone-paper-edge: oklch(1 0 0);
+  --tone-reel-lit: oklch(0.96 0.02 90);
+  --tone-reel-shade: oklch(0.84 0.04 80);
+  --tone-cable-lit: oklch(0.46 0.03 225);
+  --tone-leaf-lit: oklch(0.72 0.12 158);
+  --tone-leaf-shade: oklch(0.56 0.11 166);
+  --tone-leaf-edge: oklch(0.9 0.07 154);
+  --tone-mat-lit: oklch(0.9 0.04 184);
+  --tone-mat-shade: oklch(0.83 0.055 188);
+  --tone-mat-edge: oklch(1 0 0);
+  --programmers-ember: oklch(0.86 0.15 74 / 0.8);
+  --programmers-tint: oklch(0.92 0.09 84 / 0.75);
+  --programmers-line: oklch(0.78 0.14 72 / 0.9);
+  /* The puppets of the scenes. */
+  --tone-glass-lit: oklch(0.94 0.02 185);
+  --tone-glass-shade: oklch(0.8 0.045 190);
+  --tone-glass-edge: oklch(1 0 0);
+  --tone-bug-lit: oklch(0.64 0.19 27);
+  --tone-bug-shade: oklch(0.5 0.17 22);
+  --tone-bug-edge: oklch(0.84 0.1 34);
+  --tone-coal-lit: oklch(0.36 0.035 240);
+  --tone-coal-shade: oklch(0.27 0.03 245);
+  --tone-coal-edge: oklch(0.56 0.03 235);
+  --tone-spot-lit: oklch(0.34 0.035 240);
+  --tone-spot-shade: oklch(0.27 0.03 245);
+  --tone-film-lit: oklch(0.88 0.045 215 / 0.9);
+  --tone-film-shade: oklch(0.72 0.07 222 / 0.9);
+  --tone-film-edge: oklch(0.97 0.015 210);
+  --tone-yarn-lit: oklch(0.66 0.15 28);
+  --tone-yarn-back-lit: oklch(0.57 0.15 24);
+  /* The big card behind the desk, from the lamp to its far corner. */
+  --programmers-wall-near: oklch(0.95 0.055 84);
+  --programmers-wall-warm: oklch(0.945 0.036 62);
+  --programmers-wall-mid: oklch(0.935 0.014 40);
+  --programmers-wall-far: oklch(0.9 0.028 204);
+  --programmers-wall-edge: oklch(1 0 0);
+  /* The lamp from its core outwards, and the light of the screen. */
+  --programmers-core: oklch(0.93 0.115 88);
+  --programmers-copper: oklch(0.89 0.1 62);
+  --programmers-wine: oklch(0.89 0.07 22);
+  --programmers-violet: oklch(0.9 0.05 312);
+  --programmers-phosphor: oklch(0.88 0.09 168);
+  --programmers-teal: oklch(0.9 0.06 200);
+}
+:is([data-theme="dark"], .dark) :is(.programmers-paper, .programmers-puppets) {
+  --ink: rgb(2 9 15);
+  --glow: oklch(0.78 0.14 64 / 0.75);
+  --tone-thread-lit: oklch(0.66 0.035 215);
+  --tone-card-lit: oklch(0.91 0.055 88);
+  --tone-card-shade: oklch(0.74 0.075 78);
+  --tone-card-edge: oklch(0.98 0.03 95);
+  --tone-card-back-lit: oklch(0.72 0.065 78);
+  --tone-card-back-shade: oklch(0.55 0.06 68);
+  --tone-card-back-edge: oklch(0.86 0.05 86);
+  --tone-chad-lit: oklch(0.92 0.078 90);
+  --tone-chad-shade: oklch(0.82 0.1 82);
+  --tone-chad-edge: oklch(0.985 0.035 95);
+  --tone-chad-back-lit: oklch(0.74 0.1 76);
+  --tone-chad-back-shade: oklch(0.61 0.095 68);
+  --tone-chad-back-edge: oklch(0.86 0.07 84);
+  --tone-chad-far-lit: oklch(0.94 0.075 90);
+  --tone-chad-far-shade: oklch(0.86 0.095 84);
+  --tone-chad-far-edge: oklch(0.985 0.035 95);
+  --tone-chad-far-back-lit: oklch(0.8 0.1 78);
+  --tone-chad-far-back-shade: oklch(0.7 0.1 70);
+  --tone-chad-far-back-edge: oklch(0.88 0.07 86);
+  --tone-rose-lit: oklch(0.74 0.1 30);
+  --tone-rose-shade: oklch(0.57 0.1 24);
+  --tone-rose-edge: oklch(0.88 0.06 38);
+  --tone-mint-lit: oklch(0.8 0.07 172);
+  --tone-mint-shade: oklch(0.61 0.07 182);
+  --tone-mint-edge: oklch(0.93 0.04 168);
+  --tone-tape-lit: oklch(0.93 0.045 95);
+  --tone-tape-shade: oklch(0.6 0.07 78);
+  --tone-tape-edge: oklch(0.99 0.025 98);
+  --tone-tape-back-lit: oklch(0.74 0.06 84);
+  --tone-tape-back-shade: oklch(0.46 0.055 70);
+  --tone-tape-back-edge: oklch(0.88 0.05 90);
+  --programmers-hole-core: oklch(0.98 0.07 150);
+  --programmers-hole-near: oklch(0.9 0.17 152);
+  --programmers-hole-far: oklch(0.6 0.11 176);
+  --programmers-hole-dark: oklch(0.3 0.045 205);
+  --programmers-pilot: oklch(0.8 0.17 158);
+  --programmers-dots-near: oklch(0.8 0.17 158 / 0.5);
+  --programmers-dots-middle: oklch(0.8 0.15 162 / 0.26);
+  --programmers-dots-far: oklch(0.8 0.12 170 / 0.03);
+  --programmers-pilot-paper: oklch(0.86 0.15 156);
+  --tone-putty-lit: oklch(0.86 0.03 84);
+  --tone-putty-shade: oklch(0.65 0.04 72);
+  --tone-putty-edge: oklch(0.96 0.015 90);
+  --tone-side-lit: oklch(0.55 0.038 68);
+  --tone-side-shade: oklch(0.42 0.035 60);
+  --tone-side-edge: oklch(0.7 0.04 74);
+  --tone-bezel-lit: oklch(0.44 0.03 66);
+  --tone-bezel-shade: oklch(0.56 0.035 72);
+  --tone-bezel-edge: oklch(0.36 0.03 62);
+  --tone-screen-lit: oklch(0.48 0.09 170);
+  --tone-screen-shade: oklch(0.24 0.045 195);
+  --tone-phosphor-lit: oklch(0.95 0.12 150);
+  --tone-phosphor-shade: oklch(0.86 0.18 156);
+  --tone-phosphor-edge: oklch(0.98 0.06 150);
+  --tone-wood-lit: oklch(0.58 0.075 58);
+  --tone-wood-shade: oklch(0.41 0.06 48);
+  --tone-wood-edge: oklch(0.78 0.08 70);
+  --tone-front-lit: oklch(0.46 0.055 52);
+  --tone-front-shade: oklch(0.34 0.045 44);
+  --tone-front-edge: oklch(0.6 0.06 60);
+  --tone-slot-lit: oklch(0.25 0.03 40);
+  --tone-slot-shade: oklch(0.22 0.03 40);
+  --tone-duck-lit: oklch(0.92 0.145 96);
+  --tone-duck-shade: oklch(0.72 0.15 72);
+  --tone-duck-edge: oklch(0.985 0.06 102);
+  --tone-bill-lit: oklch(0.75 0.16 52);
+  --tone-bill-shade: oklch(0.6 0.16 42);
+  --tone-bill-edge: oklch(0.88 0.1 62);
+  --tone-eye-lit: oklch(0.27 0.04 50);
+  --tone-eye-shade: oklch(0.22 0.04 45);
+  --tone-coral-lit: oklch(0.67 0.125 30);
+  --tone-coral-shade: oklch(0.49 0.115 24);
+  --tone-coral-edge: oklch(0.84 0.08 36);
+  --tone-steam-lit: oklch(0.86 0.02 200);
+  --tone-steam-shade: oklch(0.72 0.03 210);
+  --tone-pleat1-lit: oklch(0.985 0.05 98);
+  --tone-pleat1-shade: oklch(0.79 0.145 74);
+  --tone-pleat2-lit: oklch(0.93 0.11 90);
+  --tone-pleat2-shade: oklch(0.64 0.155 56);
+  --tone-pierced-lit: oklch(1 0.02 100);
+  --tone-pierced-shade: oklch(0.985 0.05 96);
+  --tone-brass-lit: oklch(0.62 0.065 72);
+  --tone-brass-shade: oklch(0.42 0.055 58);
+  --tone-brass-edge: oklch(0.82 0.07 82);
+  --tone-board-lit: oklch(0.5 0.075 178);
+  --tone-board-shade: oklch(0.37 0.06 188);
+  --tone-board-edge: oklch(0.7 0.075 172);
+  --tone-trace-lit: oklch(0.86 0.1 86);
+  --tone-trace-shade: oklch(0.72 0.11 76);
+  --tone-chip-lit: oklch(0.42 0.022 235);
+  --tone-chip-shade: oklch(0.31 0.022 238);
+  --tone-chip-edge: oklch(0.6 0.025 230);
+  --tone-mint-back-lit: oklch(0.62 0.06 180);
+  --tone-mint-back-shade: oklch(0.47 0.055 188);
+  --tone-mint-back-edge: oklch(0.8 0.045 174);
+  --tone-rose-back-lit: oklch(0.59 0.085 28);
+  --tone-rose-back-shade: oklch(0.45 0.08 22);
+  --tone-rose-back-edge: oklch(0.76 0.06 34);
+  --tone-wing-lit: oklch(0.86 0.15 90);
+  --tone-wing-shade: oklch(0.65 0.145 64);
+  --tone-wing-edge: oklch(0.97 0.08 100);
+  --tone-land-far-lit: oklch(0.325 0.04 215);
+  --tone-land-far-shade: oklch(0.29 0.035 222);
+  --tone-land-far-edge: oklch(0.43 0.045 205);
+  --tone-land-middle-lit: oklch(0.29 0.038 220);
+  --tone-land-middle-shade: oklch(0.262 0.032 226);
+  --tone-land-middle-edge: oklch(0.39 0.045 210);
+  --tone-land-near-lit: oklch(0.262 0.033 226);
+  --tone-land-near-shade: oklch(0.24 0.028 230);
+  --tone-land-near-edge: oklch(0.36 0.042 214);
+  --tone-land-roof-lit: oklch(0.38 0.055 190);
+  --tone-land-roof-shade: oklch(0.33 0.05 196);
+  --tone-land-roof-edge: oklch(0.52 0.06 186);
+  --tone-window-lit: oklch(0.9 0.13 86);
+  --tone-window-shade: oklch(0.8 0.15 70);
+  --tone-putty-back-lit: oklch(0.68 0.036 76);
+  --tone-putty-back-shade: oklch(0.49 0.038 66);
+  --tone-putty-back-edge: oklch(0.86 0.024 84);
+  --tone-coral-back-lit: oklch(0.53 0.12 27);
+  --tone-coral-back-shade: oklch(0.38 0.095 22);
+  --tone-coral-back-edge: oklch(0.72 0.1 34);
+  --tone-chip-mark-lit: oklch(0.6 0.025 225);
+  --tone-chip-mark-shade: oklch(0.6 0.025 225);
+  --tone-chain-lit: oklch(0.66 0.08 70);
+  --tone-glint-lit: oklch(1 0.03 150 / 0.85);
+  --tone-glint-shade: oklch(1 0.03 150 / 0.5);
+  --tone-lead-lit: oklch(0.74 0.02 215);
+  --tone-lead-shade: oklch(0.6 0.025 220);
+  --tone-amber-lit: oklch(0.94 0.12 88);
+  --tone-amber-shade: oklch(0.8 0.165 64);
+  --tone-amber-edge: oklch(0.99 0.05 95);
+  --tone-punched-lit: oklch(0.36 0.045 70);
+  --tone-punched-shade: oklch(0.32 0.045 64);
+  --tone-paper-lit: oklch(0.94 0.012 170);
+  --tone-paper-shade: oklch(0.8 0.025 180);
+  --tone-paper-edge: oklch(0.99 0.004 170);
+  --tone-reel-lit: oklch(0.88 0.03 90);
+  --tone-reel-shade: oklch(0.7 0.045 78);
+  --tone-cable-lit: oklch(0.56 0.03 220);
+  --tone-leaf-lit: oklch(0.68 0.11 158);
+  --tone-leaf-shade: oklch(0.5 0.09 168);
+  --tone-leaf-edge: oklch(0.84 0.08 154);
+  --tone-mat-lit: oklch(0.56 0.08 178);
+  --tone-mat-shade: oklch(0.44 0.068 187);
+  --tone-mat-edge: oklch(0.77 0.08 170);
+  --programmers-ember: oklch(0.78 0.16 66 / 0.75);
+  --programmers-tint: oklch(0.5 0.14 32 / 0.5);
+  --programmers-line: oklch(0.82 0.14 76 / 0.85);
+  --tone-glass-lit: oklch(0.52 0.045 190);
+  --tone-glass-shade: oklch(0.36 0.04 200);
+  --tone-glass-edge: oklch(0.72 0.05 186);
+  --tone-bug-lit: oklch(0.63 0.18 27);
+  --tone-bug-shade: oklch(0.45 0.145 22);
+  --tone-bug-edge: oklch(0.82 0.11 36);
+  --tone-coal-lit: oklch(0.56 0.045 235);
+  --tone-coal-shade: oklch(0.43 0.045 240);
+  --tone-coal-edge: oklch(0.78 0.04 225);
+  --tone-spot-lit: oklch(0.28 0.03 245);
+  --tone-spot-shade: oklch(0.21 0.025 250);
+  --tone-film-lit: oklch(0.92 0.025 200 / 0.85);
+  --tone-film-shade: oklch(0.7 0.05 205 / 0.85);
+  --tone-film-edge: oklch(0.99 0.01 200);
+  --tone-yarn-lit: oklch(0.7 0.13 30);
+  --tone-yarn-back-lit: oklch(0.6 0.13 26);
+  --programmers-wall-near: oklch(0.63 0.095 58);
+  --programmers-wall-warm: oklch(0.49 0.085 28);
+  --programmers-wall-mid: oklch(0.41 0.052 332);
+  --programmers-wall-far: oklch(0.37 0.058 215);
+  --programmers-wall-edge: oklch(0.62 0.04 220);
+  --programmers-core: oklch(0.84 0.15 78);
+  --programmers-copper: oklch(0.59 0.165 48);
+  --programmers-wine: oklch(0.43 0.12 8);
+  --programmers-violet: oklch(0.35 0.095 304);
+  --programmers-phosphor: oklch(0.72 0.14 165);
+  --programmers-teal: oklch(0.47 0.085 200);
+}
+/* Art that has no size of its own: the class only brings the colours. */
+.programmers-paper {
+  display: contents;
+  border-radius: inherit;
+}
+
+/* From 236 px on the whole desk and all the tapes have room. The tight ones begin at
+   84 px, and kit-spare is what is left of the strip beside those. */
+@container kit-spare (width > 152px) {
+  .programmers-tight .kit-piece {
+    display: none;
+  }
+}
+
+/* Without motion there is one wisp over the mug. */
+.programmers-steam {
+  opacity: 0.5;
+}
+.programmers-steam ~ .programmers-steam {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .programmers-cursor {
+    animation: programmers-breathe 43s ease-in-out infinite;
+  }
+  .programmers-steam {
+    animation: programmers-rise 72s linear infinite;
+  }
+  .programmers-steam ~ .programmers-steam {
+    animation-delay: -9s;
+  }
+  .programmers-nod {
+    animation: programmers-nod 47s linear infinite;
+  }
+  .programmers-slow {
+    animation: programmers-breathe 71s ease-in-out -20s infinite;
+  }
+}
+/* Four breaths in one long loop, because the end of each loop wakes the app. */
+@keyframes programmers-breathe {
+  0%,
+  6%,
+  25%,
+  30%,
+  50%,
+  57%,
+  75%,
+  80%,
+  100% {
+    opacity: 1;
+  }
+  15%,
+  40%,
+  66%,
+  90% {
+    opacity: 0.3;
+  }
+}
+/* Four wisps in one loop, for the same reason. */
+@keyframes programmers-rise {
+  0%,
+  25.01%,
+  50.01%,
+  75.01% {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  7.5%,
+  32.5%,
+  57.5%,
+  82.5% {
+    opacity: 0.55;
+  }
+  13.75%,
+  38.75%,
+  63.75%,
+  88.75% {
+    opacity: 0.45;
+  }
+  25%,
+  50%,
+  75%,
+  100% {
+    opacity: 0;
+    translate: 3px -20px;
+  }
+}
+/* It listens, and now and then a sentence makes it think. */
+@keyframes programmers-nod {
+  0%,
+  31% {
+    rotate: 0deg;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  }
+  33%,
+  39% {
+    rotate: -11deg;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  }
+  41.5%,
+  74% {
+    rotate: 0deg;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  }
+  76%,
+  79% {
+    rotate: 9deg;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  }
+  81.5%,
+  100% {
+    rotate: 0deg;
+  }
+}
+
+/* Light over the drawing of a rim. */
+.programmers-slow {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+/* The hills end by themselves, so Home shows them too. */
+[data-seasonal-shell="home"] .programmers-corner {
+  display: block;
+}

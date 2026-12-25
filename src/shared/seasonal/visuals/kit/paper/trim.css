@@ -1,0 +1,181 @@
+/*
+ * Trim for the slots. seasonal.css owns their place and size: the panel's edge is
+ * always 1 px above the bottom of the slot's art, so that a foot fills the last
+ * row at every display scale.
+ */
+.kit-trim {
+  display: contents;
+  border-radius: inherit;
+}
+.kit-rim,
+.kit-hang,
+.kit-tint,
+.kit-emblem,
+.kit-mat {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: inherit;
+}
+.kit-rim {
+  container: kit-rim / inline-size;
+}
+.kit-stand {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+.kit-answer {
+  right: 0;
+  left: auto;
+}
+/* Toasts land on the last 390px of the panel. The rim starts 12px inside it. */
+[data-seasonal-slot="chat-rim"] .kit-answer {
+  right: 378px;
+}
+@container kit-rim (width < 860px) {
+  [data-seasonal-slot="chat-rim"] .kit-answer {
+    display: none;
+  }
+}
+/* A narrow sidebar has room for one group. What is longer thins out at the end. */
+@container kit-rim (width < 380px) {
+  [data-seasonal-slot="sidebar-rim"] .kit-answer {
+    display: none;
+  }
+}
+[data-seasonal-slot="sidebar-rim"] {
+  mask-image: linear-gradient(
+    90deg,
+    #000 calc(100% - clamp(0px, 380px - 100%, 32px)),
+    transparent
+  );
+}
+/* A dusting along the edge that thins out to both ends. */
+.kit-run {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2.4px;
+  background: var(--tone);
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    rgb(0 0 0 / 0.9) 8%,
+    rgb(0 0 0 / 0.75) 45%,
+    rgb(0 0 0 / 0.4) 78%,
+    transparent
+  );
+}
+.kit-hang > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * 1px);
+  left: calc(var(--kit-left) * 1px);
+}
+
+.kit-tint {
+  background: linear-gradient(
+    100deg,
+    var(--tint),
+    color-mix(in oklab, var(--tint) 62%, transparent) 14%,
+    color-mix(in oklab, var(--tint) 26%, transparent) 32%,
+    color-mix(in oklab, var(--tint) 7%, transparent) 50%,
+    transparent 68%
+  );
+}
+/* Only the border: the mask takes the inside out. */
+.kit-tint-line {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  background: linear-gradient(
+    96deg,
+    var(--line),
+    color-mix(in oklab, var(--line) 70%, transparent) 16%,
+    color-mix(in oklab, var(--line) 26%, transparent) 40%,
+    transparent 72%
+  );
+  border-radius: inherit;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.kit-emblem {
+  transform-origin: 50% 12%;
+}
+.kit-mat {
+  container: kit-mat / inline-size;
+}
+.kit-mat > .kit-paper {
+  width: 100%;
+  height: 100%;
+}
+/* An empty chat shows the avatar at 160px: its cut edge stays a hairline. */
+@container kit-mat (width > 72px) {
+  .kit-mat > .kit-paper {
+    --kit-edge: 0.18px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kit-emblem {
+    animation: kit-land 1.4s var(--seasonal-ease-spring-lively) 0.12s both;
+  }
+  .kit-corner-piece {
+    transition: opacity 0.6s ease-out;
+  }
+}
+@keyframes kit-land {
+  from {
+    rotate: -20deg;
+  }
+  to {
+    rotate: 0deg;
+  }
+}
+
+/* Beside the sidebar's strip only a gutter of the window shows, no place for art.
+   The sidebar may be as long as the window, so the box is what it leaves free, with
+   the limit of its slot in AppShellLayout. */
+.kit-corner {
+  position: absolute;
+  top: min(
+    var(--app-sidebar-outer-height, 0px),
+    100% -
+    var(--spacing-app-panel-gutter-bottom)
+  );
+  bottom: 0;
+  left: 0;
+  display: none;
+  width: var(--app-sidebar-outer-width, 0px);
+  overflow: clip;
+  container: kit-corner / size;
+}
+[data-seasonal-shell="chat"] .kit-corner {
+  display: block;
+}
+/* The room above the drawing, as in margin.css. Without any the drawing is gone: it
+   never ends behind the sidebar. */
+.kit-corner-spare {
+  position: absolute;
+  inset: auto 0 0;
+  display: block;
+  height: max(0px, 100cqh - var(--kit-height) - 12px);
+  container: kit-corner-spare / size;
+}
+.kit-corner-piece {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: none;
+  opacity: min(1, 0.3 + 1.4 * var(--seasonal-intensity, 1));
+}
+@container kit-corner-spare (height > 0px) {
+  .kit-corner-piece {
+    display: block;
+  }
+}
+@starting-style {
+  .kit-corner-piece {
+    opacity: 0;
+  }
+}

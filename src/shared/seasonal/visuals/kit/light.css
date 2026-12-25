@@ -1,0 +1,205 @@
+/*
+ * Light. A wide gradient on a dark panel spans only twenty or thirty steps of
+ * colour and would show them as rings. So each light is drawn at full range
+ * and thinned out as one group by its opacity, with a grain that drops to
+ * about one step. It has to vary the light's colour and its alpha: a graphics
+ * card rounds the light and the darkened panel under it separately.
+ */
+.kit-glow {
+  --kit-level: calc(var(--strength) * var(--kit-present));
+  position: absolute;
+  display: block;
+  /* The unit is one px of the drawing in a margin piece, see margin.css. */
+  width: calc(var(--width) * var(--kit-unit, 1px));
+  height: calc(var(--height) * var(--kit-unit, 1px));
+  translate: -50% -50%;
+  opacity: var(--kit-level);
+  pointer-events: none;
+}
+/* Elements and not pseudo-elements: a pulse would style those anew in every
+   frame of the main thread. */
+.kit-beam,
+.kit-grain {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch' result='n'/%3E%3CfeColorMatrix in='n' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .7 0 0 0 -.35' result='w'/%3E%3CfeColorMatrix in='n' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -.7 0 0 0 .35'/%3E%3CfeMerge%3E%3CfeMergeNode/%3E%3CfeMergeNode in='w'/%3E%3C/feMerge%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23g)'/%3E%3C/svg%3E");
+  position: absolute;
+  inset: 0;
+}
+/* A lamp is brightest at its source and has a long tail. */
+.kit-glow > .kit-beam {
+  background: radial-gradient(
+    closest-side,
+    var(--color) 0%,
+    color-mix(in srgb, var(--color) 97%, transparent) 6%,
+    color-mix(in srgb, var(--color) 88%, transparent) 12.5%,
+    color-mix(in srgb, var(--color) 76%, transparent) 19%,
+    color-mix(in srgb, var(--color) 63%, transparent) 25%,
+    color-mix(in srgb, var(--color) 38%, transparent) 37.5%,
+    color-mix(in srgb, var(--color) 20%, transparent) 50%,
+    color-mix(in srgb, var(--color) 9%, transparent) 62.5%,
+    color-mix(in srgb, var(--color) 3.3%, transparent) 75%,
+    color-mix(in srgb, var(--color) 0.7%, transparent) 87.5%,
+    transparent 100%
+  );
+}
+/* The grain over it, as much in a strong light as in a weak one. */
+.kit-grain {
+  background: var(--grain) 0 0 / 192px;
+  mask-image: radial-gradient(closest-side, #000 60%, transparent);
+  opacity: calc(0.08 / var(--kit-level));
+}
+
+/* The lamp of an occasion: three to five discs over each other. Only the two in its
+   heart breathe, so the layer that moves stays small. */
+.kit-lamp,
+.kit-lamp-edge {
+  --unit: var(--kit-unit, 1px);
+  --from-side: calc(var(--x) * var(--unit));
+  --from-end: calc(var(--y) * var(--unit));
+  --kit-present: calc(
+    1 -
+    0.9 *
+    (1 - var(--seasonal-intensity, 1)) *
+    (1 - var(--seasonal-intensity, 1))
+  );
+  --kit-level: calc(var(--strength) * var(--kit-present));
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.kit-lamp {
+  top: var(--from-end);
+  left: var(--from-side);
+}
+.kit-lamp-still,
+.kit-lamp-heart {
+  --half: calc(var(--reach) * var(--unit));
+  position: absolute;
+  inset: calc(var(--half) * -1);
+  display: block;
+  opacity: var(--kit-level);
+}
+.kit-lamp-heart {
+  --half: calc(var(--reach) * var(--unit) * var(--heart));
+}
+/* It falls off like (1 - r)^2 (1 + r): steep at the lamp, without an end that
+   shows. */
+.kit-lamp .kit-beam {
+  inset: calc(50% - var(--reach) * var(--unit) * var(--share));
+  background: radial-gradient(
+    closest-side,
+    var(--color) 0%,
+    color-mix(in srgb, var(--color) 89%, transparent) 10%,
+    color-mix(in srgb, var(--color) 77%, transparent) 20%,
+    color-mix(in srgb, var(--color) 64%, transparent) 30%,
+    color-mix(in srgb, var(--color) 50.5%, transparent) 40%,
+    color-mix(in srgb, var(--color) 37.5%, transparent) 50%,
+    color-mix(in srgb, var(--color) 25.6%, transparent) 60%,
+    color-mix(in srgb, var(--color) 15.3%, transparent) 70%,
+    color-mix(in srgb, var(--color) 7.2%, transparent) 80%,
+    color-mix(in srgb, var(--color) 1.9%, transparent) 90%,
+    transparent 100%
+  );
+  opacity: var(--depth);
+}
+/* The tail is so flat that every step of it is 20px wide. It needs its grain to the
+   end, and in its alpha too, as the washes above. */
+.kit-lamp-still > .kit-beam {
+  mask:
+    var(--grain) 97px 61px / 192px,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.kit-lamp-still > .kit-grain {
+  mask-image: radial-gradient(closest-side, #000 85%, transparent);
+}
+/* Light through its holes: soft, gone before 260px, below 1.35:1. */
+.kit-lamp-pattern {
+  --half: calc(260 * var(--unit));
+  position: absolute;
+  inset: calc(50% - var(--half));
+  width: calc(var(--half) * 2);
+  height: calc(var(--half) * 2);
+  fill: color-mix(in oklab, var(--near) 60%, var(--far));
+  opacity: 0.5;
+  filter: blur(0.6px);
+  mask-image: radial-gradient(
+    closest-side,
+    transparent 24%,
+    #000 40%,
+    rgb(0 0 0 / 0.72) 60%,
+    rgb(0 0 0 / 0.26) 80%,
+    transparent
+  );
+}
+:is([data-theme="dark"], .dark) .kit-lamp-pattern {
+  opacity: 0.23;
+}
+/* A hairline on the two borders of the chat panel that face the lamp. It is drawn
+   for the upper left corner and mirrored into the others. The mask takes the
+   inside out. */
+.kit-lamp-edge {
+  top: 0;
+  left: 0;
+  width: calc(var(--from-side) + 400px);
+  height: calc(var(--from-end) + 400px);
+  padding: 1px 0 0 1px;
+  background: radial-gradient(
+    circle 400px at var(--from-side) var(--from-end),
+    var(--near) 25%,
+    var(--far) 55%,
+    transparent
+  );
+  border-top-left-radius: var(--radius-md);
+  opacity: var(--kit-level);
+  scale: var(--turn-x, 1) var(--turn-y, 1);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+[data-side="right"] .kit-lamp-edge {
+  --from-side: calc((var(--kit-units) - var(--x)) * var(--unit));
+  --turn-x: -1;
+  right: 0;
+  left: auto;
+}
+[data-anchor^="bottom"] .kit-lamp-edge {
+  --from-end: calc(
+    (var(--kit-units) / var(--kit-ratio) - var(--y)) *
+    var(--unit)
+  );
+  --turn-y: -1;
+  top: auto;
+  bottom: 0;
+}
+/* Home has no panel around it. */
+[data-seasonal-shell] .kit-lamp-edge {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.kit-glow, .kit-lamp-heart)[data-pulse] {
+    animation: kit-breath var(--pulse-time) var(--seasonal-ease-breath)
+      var(--pulse-delay) infinite;
+  }
+  .kit-glow[data-pulse="flicker"] {
+    animation-name: kit-flicker;
+    animation-timing-function: var(--seasonal-ease-flicker);
+  }
+}
+
+@keyframes kit-breath {
+  from {
+    opacity: calc(var(--kit-level) * 0.7);
+  }
+  to {
+    opacity: var(--kit-level);
+  }
+}
+@keyframes kit-flicker {
+  from {
+    opacity: var(--kit-level);
+  }
+  to {
+    opacity: calc(var(--kit-level) * 0.88);
+  }
+}

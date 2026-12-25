@@ -12,6 +12,7 @@
     "design-system:generate": "node ./scripts/design-system-manifest.mjs",
     "design-system:manifest-check": "node ./scripts/design-system-manifest.mjs --check",
     "generate:flockctl-contract": "node ./scripts/generate-flockctl-contract.mjs",
+    "generate:seasonal-scenes": "node ./scripts/seasonal-scenes/generate.mjs",
     "design-system:tokens": "node ./scripts/design-system-tokens.mjs",
     "build": "tsc && vite build",
     "typecheck": "tsc --noEmit",

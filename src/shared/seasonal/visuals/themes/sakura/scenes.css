@@ -1,0 +1,3963 @@
+/* Generated from scripts/seasonal-scenes/scores/sakura. Do not edit:
+   change it there and run pnpm generate:seasonal-scenes. */
+
+/* blossoms: blossoms.mjs */
+.sakura-blossoms-twig {
+  left: 28px;
+  top: 37px;
+  animation:
+    sakura-blossoms-twig-move 13.6s linear both,
+    sakura-blossoms-twig-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-twig-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-shut-a {
+  left: 36px;
+  top: -7.2px;
+  animation:
+    sakura-blossoms-shut-a-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-shut-a-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-open-a {
+  left: 36px;
+  top: -7.2px;
+  animation:
+    sakura-blossoms-open-a-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-a-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-a-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-shut-b {
+  left: 60px;
+  top: -8.1px;
+  animation:
+    sakura-blossoms-shut-b-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-shut-b-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-open-b {
+  left: 60px;
+  top: -8.1px;
+  animation:
+    sakura-blossoms-open-b-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-b-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-b-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-shut-c {
+  left: 63px;
+  top: -8.1px;
+  animation:
+    sakura-blossoms-shut-c-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-shut-c-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-open-c {
+  left: 63px;
+  top: -8.1px;
+  animation:
+    sakura-blossoms-open-c-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-c-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-c-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-shut-d {
+  left: 98px;
+  top: -9.6px;
+  animation:
+    sakura-blossoms-shut-d-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-shut-d-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-open-d {
+  left: 98px;
+  top: -9.6px;
+  animation:
+    sakura-blossoms-open-d-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-d-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-d-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-tip {
+  left: 110px;
+  top: -9.5px;
+  animation: sakura-blossoms-tip-turn 13.6s cubic-bezier(0.16, 0.84, 0.3, 1)
+    both;
+}
+.sakura-blossoms-shut-e {
+  left: 45px;
+  top: -6.2px;
+  animation:
+    sakura-blossoms-shut-e-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-shut-e-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-shut-e-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-open-e {
+  left: 45px;
+  top: -6.2px;
+  animation:
+    sakura-blossoms-open-e-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-e-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-open-e-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-bird {
+  animation:
+    sakura-blossoms-bird-move 13.6s linear both,
+    sakura-blossoms-bird-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-bird-size 13.6s linear both;
+}
+.sakura-blossoms-legs {
+  top: -3.2px;
+  animation:
+    sakura-blossoms-legs-move 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-legs-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-body {
+  top: -8.4px;
+  animation:
+    sakura-blossoms-body-move 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-body-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-body-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-far-wing {
+  left: 1.8px;
+  top: -2.6px;
+  animation:
+    sakura-blossoms-far-wing-size 13.6s linear both,
+    sakura-blossoms-far-wing-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-tail {
+  left: -7.4px;
+  top: 1.8px;
+  animation: sakura-blossoms-tail-turn 13.6s linear both;
+}
+.sakura-blossoms-fork-far {
+  animation: sakura-blossoms-fork-far-turn 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-fork-near {
+  animation: sakura-blossoms-fork-near-turn 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-head {
+  left: 4px;
+  top: -4.2px;
+  animation:
+    sakura-blossoms-head-move 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-head-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-side {
+  animation:
+    sakura-blossoms-side-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-side-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-eye {
+  left: 2.7px;
+  top: -4.7px;
+  animation: sakura-blossoms-eye-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.sakura-blossoms-front {
+  animation:
+    sakura-blossoms-front-size 13.6s steps(1, end) both,
+    sakura-blossoms-front-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-eyes {
+  left: 0.8px;
+  top: -4.4px;
+  animation: sakura-blossoms-eyes-size 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-worn {
+  left: 8.2px;
+  top: -3px;
+  animation:
+    sakura-blossoms-worn-move 13.6s steps(1, end) both,
+    sakura-blossoms-worn-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-blossoms-worn-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-wing {
+  left: 0.4px;
+  top: -2.2px;
+}
+.sakura-blossoms-wing-shut {
+  animation: sakura-blossoms-wing-shut-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-wing-open {
+  animation:
+    sakura-blossoms-wing-open-size 13.6s linear both,
+    sakura-blossoms-wing-open-show 13.6s steps(1, end) both;
+}
+.sakura-blossoms-petal-a {
+  animation:
+    sakura-blossoms-petal-a-move 13.6s linear both,
+    sakura-blossoms-petal-a-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-petal-b {
+  animation:
+    sakura-blossoms-petal-b-move 13.6s linear both,
+    sakura-blossoms-petal-b-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-petal-c {
+  animation:
+    sakura-blossoms-petal-c-move 13.6s linear both,
+    sakura-blossoms-petal-c-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-petal-d {
+  animation:
+    sakura-blossoms-petal-d-move 13.6s linear both,
+    sakura-blossoms-petal-d-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-blossoms-petal-e {
+  animation:
+    sakura-blossoms-petal-e-move 13.6s linear both,
+    sakura-blossoms-petal-e-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-twig-move {
+  0% { translate: 0 0; }
+  88.24% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.26% { translate: 0 -1.5px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.41% { translate: 0 40px; }
+  100% { translate: 0 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-twig-turn {
+  0% { rotate: -16deg; }
+  3.68% { rotate: -16deg; }
+  11.76% { rotate: 0.9deg; }
+  13.82% { rotate: 0deg; }
+  14.56% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.07% { rotate: -0.7deg; }
+  16.47% { rotate: 0.3deg; }
+  17.21% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  17.72% { rotate: 0.7deg; }
+  19.12% { rotate: -0.3deg; }
+  19.26% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.78% { rotate: -0.7deg; }
+  21.18% { rotate: 0.3deg; }
+  22.35% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  22.87% { rotate: 0.7deg; }
+  24.26% { rotate: -0.3deg; }
+  25.74% { rotate: 0deg; }
+  44.49% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.51% { rotate: 2.6deg; }
+  47.43% { rotate: 0.3deg; }
+  49.34% { rotate: 1.7deg; }
+  51.25% { rotate: 0.9deg; }
+  52.94% { rotate: 1.2deg; }
+  54.56% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55% { rotate: 1.5deg; }
+  56.03% { rotate: 1.1deg; }
+  57.21% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.65% { rotate: 1.6deg; }
+  59.12% { rotate: 1.2deg; }
+  70.81% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.4% { rotate: 1.8deg; }
+  72.87% { rotate: 1deg; }
+  73.6% { rotate: 1.1deg; }
+  73.9% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.41% { rotate: 2.4deg; }
+  75.66% { rotate: -0.4deg; }
+  77.13% { rotate: 0.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.01% { rotate: 2.6deg; }
+  79.63% { rotate: 0.7deg; }
+  80.51% { rotate: 1.2deg; }
+  82.43% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  83.97% { rotate: 2.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.93% { rotate: -0.4deg; }
+  86.4% { rotate: 1.1deg; }
+  87.87% { rotate: -0.2deg; }
+  88.24% { rotate: 0deg; }
+  89.26% { rotate: -0.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.41% { rotate: 6deg; animation-timing-function: linear; }
+  100% { rotate: 6deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-twig-size {
+  0% { scale: 0.03; }
+  3.68% { scale: 0.03; }
+  11.76% { scale: 1.03; }
+  13.68% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-a-size {
+  0% { scale: 0.02; }
+  7.35% { scale: 0.02; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  9.12% { scale: 1.12; }
+  10.44% { scale: 1; }
+  11.91% { scale: 1; }
+  14.56% { scale: 1.3 1.16; animation-timing-function: linear; }
+  100% { scale: 1.3 1.16; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-a-show {
+  0% { opacity: 1; }
+  14.56% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-a-turn {
+  0% { rotate: -46deg; }
+  14.56% { rotate: -46deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.81% { rotate: 9deg; }
+  17.65% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-a-size {
+  0% { scale: 0.24; }
+  14.56% { scale: 0.24; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.51% { scale: 1.24; }
+  16.76% { scale: 0.93; }
+  18.09% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-a-show {
+  0% { opacity: 0; }
+  14.56% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-b-size {
+  0% { scale: 0.02; }
+  8.09% { scale: 0.02; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  9.85% { scale: 1.12; }
+  11.18% { scale: 1; }
+  14.56% { scale: 1; }
+  17.21% { scale: 1.3 1.16; animation-timing-function: linear; }
+  100% { scale: 1.3 1.16; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-b-show {
+  0% { opacity: 1; }
+  17.21% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-b-turn {
+  0% { rotate: 46deg; }
+  17.21% { rotate: 46deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.46% { rotate: -9deg; }
+  20.29% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-b-size {
+  0% { scale: 0.24; }
+  17.21% { scale: 0.24; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.16% { scale: 1.24; }
+  19.41% { scale: 0.93; }
+  20.74% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-b-show {
+  0% { opacity: 0; }
+  17.21% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-c-size {
+  0% { scale: 0.02; }
+  8.6% { scale: 0.02; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  10.37% { scale: 1.12; }
+  11.69% { scale: 1; }
+  16.62% { scale: 1; }
+  19.26% { scale: 1.3 1.16; animation-timing-function: linear; }
+  100% { scale: 1.3 1.16; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-c-show {
+  0% { opacity: 1; }
+  19.26% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-c-turn {
+  0% { rotate: -46deg; }
+  19.26% { rotate: -46deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.51% { rotate: 9deg; }
+  22.35% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-c-size {
+  0% { scale: 0.24; }
+  19.26% { scale: 0.24; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.22% { scale: 1.24; }
+  21.47% { scale: 0.93; }
+  22.79% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-c-show {
+  0% { opacity: 0; }
+  19.26% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-d-size {
+  0% { scale: 0.02; }
+  9.71% { scale: 0.02; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.47% { scale: 1.12; }
+  12.79% { scale: 1; }
+  19.71% { scale: 1; }
+  22.35% { scale: 1.3 1.16; animation-timing-function: linear; }
+  100% { scale: 1.3 1.16; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-d-show {
+  0% { opacity: 1; }
+  22.35% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-d-turn {
+  0% { rotate: 46deg; }
+  22.35% { rotate: 46deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  23.6% { rotate: -9deg; }
+  25.44% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-d-size {
+  0% { scale: 0.24; }
+  22.35% { scale: 0.24; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  23.31% { scale: 1.24; }
+  24.56% { scale: 0.93; }
+  25.88% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-d-show {
+  0% { opacity: 0; }
+  22.35% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-tip-turn {
+  0% { rotate: -30.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  6.13% { rotate: -26.1deg; animation-timing-function: linear; }
+  10.42% { rotate: -1.7deg; }
+  13.48% { rotate: 0.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  16.3% { rotate: -0.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  19% { rotate: 0.1deg; }
+  21.08% { rotate: 0deg; animation-timing-function: linear; }
+  24.14% { rotate: 0.1deg; animation-timing-function: linear; }
+  44.98% { rotate: 1.1deg; }
+  46.57% { rotate: 4deg; }
+  48.77% { rotate: 1.8deg; }
+  63.48% { rotate: 2.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  75.25% { rotate: 3.5deg; }
+  77.21% { rotate: 0.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  78.31% { rotate: 4.9deg; }
+  82.97% { rotate: 2.3deg; animation-timing-function: linear; }
+  84.44% { rotate: 3.4deg; }
+  85.91% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  87.5% { rotate: 1.1deg; }
+  91.91% { rotate: -0.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  95.71% { rotate: 11.4deg; animation-timing-function: linear; }
+  100% { rotate: 11.4deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-e-turn {
+  0% { rotate: 0deg; }
+  27.21% { rotate: 0deg; }
+  27.54% { rotate: 1.4deg; }
+  27.88% { rotate: -2.8deg; }
+  28.22% { rotate: 4.2deg; }
+  28.56% { rotate: -5.6deg; }
+  28.9% { rotate: 7deg; }
+  29.24% { rotate: -7deg; }
+  29.57% { rotate: 7deg; }
+  29.91% { rotate: -7deg; }
+  30.25% { rotate: 3.5deg; }
+  30.59% { rotate: 0deg; }
+  32.21% { rotate: 0deg; }
+  33.53% { rotate: -20deg; }
+  34.85% { rotate: 20deg; }
+  36.18% { rotate: -12.5deg; }
+  37.5% { rotate: 0deg; }
+  54.56% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.93% { rotate: 17deg; }
+  55.88% { rotate: -8deg; }
+  57.06% { rotate: 0deg; }
+  57.21% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.57% { rotate: 21deg; }
+  58.82% { rotate: 0deg; }
+  59.71% { rotate: 0deg; }
+  61.03% { rotate: -20deg; }
+  62.35% { rotate: 20deg; }
+  63.68% { rotate: -12.5deg; }
+  65% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-e-size {
+  0% { scale: 0.02; }
+  11.03% { scale: 0.02; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  12.79% { scale: 1.12; }
+  14.12% { scale: 1; }
+  25.37% { scale: 1; }
+  28.38% { scale: 1.42 1.3; }
+  30.29% { scale: 1.46 1.34; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  31.32% { scale: 0.86 0.84; }
+  33.09% { scale: 1; }
+  54.56% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.93% { scale: 1.2 0.84; }
+  56.32% { scale: 1; }
+  57.21% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.57% { scale: 1.24 0.8; }
+  59.26% { scale: 1; }
+  72.13% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  73.9% { scale: 1.6 1.4; animation-timing-function: linear; }
+  100% { scale: 1.6 1.4; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-shut-e-show {
+  0% { opacity: 1; }
+  73.9% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-e-turn {
+  0% { rotate: -46deg; }
+  73.9% { rotate: -46deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.15% { rotate: 9deg; }
+  76.99% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-e-size {
+  0% { scale: 0.24; }
+  73.9% { scale: 0.24; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.85% { scale: 1.24; }
+  76.1% { scale: 0.93; }
+  77.43% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-open-e-show {
+  0% { opacity: 0; }
+  73.9% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-bird-move {
+  0% { translate: 44px 62px; }
+  36.4% { translate: 44px 62px; }
+  36.52% { translate: 44.27px 55.09px; }
+  36.64% { translate: 44.65px 49.2px; }
+  36.76% { translate: 45.13px 44.39px; }
+  36.89% { translate: 45.72px 40.55px; }
+  37.01% { translate: 46.43px 37.51px; }
+  37.13% { translate: 47.26px 35.1px; }
+  37.25% { translate: 48.21px 33.18px; }
+  37.5% { translate: 50.49px 30.39px; }
+  37.75% { translate: 53.29px 28.54px; }
+  37.99% { translate: 56.65px 27.29px; }
+  38.36% { translate: 62.76px 26.12px; }
+  38.73% { translate: 70.13px 25.47px; }
+  39.09% { translate: 78.68px 25.14px; }
+  39.58% { translate: 91.5px 25px; }
+  40.44% { translate: 115.13px 24.65px; }
+  40.81% { translate: 124.52px 24.3px; }
+  41.18% { translate: 132.92px 23.95px; }
+  41.54% { translate: 140.13px 23.71px; }
+  41.91% { translate: 146.06px 23.61px; }
+  42.28% { translate: 150.73px 23.6px; }
+  42.65% { translate: 154.19px 23.62px; }
+  43.01% { translate: 156.53px 23.67px; }
+  43.38% { translate: 157.85px 23.74px; }
+  43.5% { translate: 158.92px 23.77px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.87% { translate: 161.59px 23.91px; }
+  44.49% { translate: 162px 24.4px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  44.85% { translate: 162.39px 29.68px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  45.47% { translate: 162.52px 32.47px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  46.69% { translate: 162.32px 28.27px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  47.67% { translate: 162.11px 25.52px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  48.41% { translate: 162.25px 27.24px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  49.63% { translate: 162.4px 29.62px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.23% { translate: 162.26px 27.31px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.68% { translate: 162.32px 28.17px; }
+  54.53% { translate: 162.32px 28.17px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.27% { translate: 162.37px 28.97px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  56.5% { translate: 162.3px 27.93px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.35% { translate: 162.37px 28.95px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  58.09% { translate: 162.38px 29.25px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.01% { translate: 162.32px 28.17px; }
+  69.49% { translate: 162.32px 28.17px; }
+  69.85% { translate: 160.1px 26.56px; }
+  70.22% { translate: 157.87px 26.19px; }
+  70.59% { translate: 155.65px 27.06px; }
+  70.83% { translate: 154.34px 28.46px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  71.2% { translate: 154.4px 29.55px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  71.69% { translate: 154.42px 29.89px; }
+  72.79% { translate: 154.29px 27.72px; }
+  73.9% { translate: 154.3px 27.85px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  74.14% { translate: 154.46px 30.7px; }
+  74.26% { translate: 154.47px 30.86px; }
+  74.75% { translate: 155.65px 27.15px; }
+  75.25% { translate: 156.83px 24.71px; }
+  75.74% { translate: 158.01px 23.52px; }
+  76.23% { translate: 159.19px 23.6px; }
+  76.72% { translate: 160.37px 24.94px; }
+  77.21% { translate: 161.55px 27.54px; }
+  77.57% { translate: 162.43px 30.32px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.19% { translate: 162.51px 32.41px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  78.8% { translate: 162.43px 30.31px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  79.78% { translate: 162.22px 26.78px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  81.25% { translate: 162.32px 28.17px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  83.46% { translate: 162.36px 28.79px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  83.95% { translate: 162.45px 30.37px; }
+  84.07% { translate: 162.31px 28px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  84.56% { translate: 162.01px 24.73px; }
+  85.05% { translate: 161.16px 24.28px; }
+  85.66% { translate: 158.95px 24.2px; }
+  86.15% { translate: 156.08px 24.5px; }
+  86.64% { translate: 152.02px 25.27px; }
+  87.01% { translate: 148.03px 25.78px; }
+  87.38% { translate: 143.07px 25.99px; }
+  87.75% { translate: 136.95px 26.21px; }
+  87.99% { translate: 132.11px 26.69px; }
+  88.24% { translate: 126.53px 27.51px; }
+  88.48% { translate: 120.11px 28.74px; }
+  88.73% { translate: 112.69px 30.49px; }
+  88.85% { translate: 108.55px 31.6px; }
+  88.97% { translate: 104.09px 32.9px; }
+  89.09% { translate: 99.26px 34.42px; }
+  89.22% { translate: 94.04px 36.19px; }
+  89.34% { translate: 88.39px 38.26px; }
+  89.46% { translate: 82.24px 40.69px; }
+  89.58% { translate: 75.56px 43.56px; }
+  89.71% { translate: 68.26px 46.96px; }
+  89.83% { translate: 60.29px 51.04px; }
+  89.95% { translate: 51.57px 55.97px; }
+  90.07% { translate: 42px 62px; }
+  100% { translate: 42px 62px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-bird-turn {
+  0% { rotate: -22deg; }
+  36.4% { rotate: -22deg; }
+  39.63% { rotate: 4deg; }
+  42.28% { rotate: -20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  44.49% { rotate: -10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.37% { rotate: 5deg; }
+  47.57% { rotate: 0deg; }
+  74.19% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.07% { rotate: -9deg; }
+  77.57% { rotate: 0deg; }
+  82.72% { rotate: 0deg; }
+  84.93% { rotate: 13deg; }
+  87.43% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.07% { rotate: -28deg; animation-timing-function: linear; }
+  100% { rotate: -28deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-bird-size {
+  0% { scale: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  69.49% { scale: 1; }
+  69.99% { scale: 0.28 1; animation-timing-function: steps(1, end); }
+  70.01% { scale: -0.28 1; }
+  70.51% { scale: -1 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75.07% { scale: -1 1; }
+  75.57% { scale: -0.28 1; animation-timing-function: steps(1, end); }
+  75.6% { scale: 0.28 1; }
+  76.1% { scale: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  82.72% { scale: 1; }
+  83.18% { scale: 0.28 1; animation-timing-function: steps(1, end); }
+  83.21% { scale: -0.28 1; }
+  83.68% { scale: -1 1; }
+  100% { scale: -1 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-legs-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  44.49% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45% { translate: 0 1.4px; }
+  46.25% { translate: 0 -0.5px; }
+  47.57% { translate: 0 0; animation-timing-function: linear; }
+  70.81% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.25% { translate: 0 1.1px; }
+  72.72% { translate: 0 0; animation-timing-function: linear; }
+  73.75% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.26% { translate: 0 1.2px; }
+  74.93% { translate: 0 -0.4px; }
+  77.57% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.09% { translate: 0 1.4px; }
+  79.78% { translate: 0 0; animation-timing-function: linear; }
+  82.13% { translate: 0 0; }
+  83.97% { translate: 0 1.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.63% { translate: 0 -0.5px; }
+  86.4% { translate: 0 0; animation-timing-function: linear; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-legs-size {
+  0% { scale: 1 0.2; }
+  41.91% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.75% { scale: 1 1.05; }
+  44.49% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45% { scale: 1 0.563; }
+  46.25% { scale: 1 1.156; }
+  47.57% { scale: 1; }
+  70.81% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.25% { scale: 1 0.656; }
+  72.72% { scale: 1; }
+  73.75% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.26% { scale: 1 0.625; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.93% { scale: 1 1.2; }
+  76.84% { scale: 1 0.8; }
+  77.57% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.09% { scale: 1 0.563; }
+  79.78% { scale: 1; }
+  82.13% { scale: 1; }
+  83.97% { scale: 1 0.531; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.63% { scale: 1 1.1; }
+  86.4% { scale: 1 0.2; animation-timing-function: linear; }
+  100% { scale: 1 0.2; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-body-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  44.49% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45% { translate: 0 1.4px; }
+  46.25% { translate: 0 -0.5px; }
+  47.57% { translate: 0 0; animation-timing-function: linear; }
+  49.41% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.29% { translate: 1px 0; animation-timing-function: linear; }
+  52.94% { translate: 1px 0; }
+  53.9% { translate: -1.8px 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.56% { translate: 4.4px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.59% { translate: 0.4px 0; }
+  56.54% { translate: -0.8px 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.21% { translate: 4.8px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.68% { translate: 0 0; animation-timing-function: linear; }
+  70.81% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.25% { translate: 0 1.1px; }
+  72.72% { translate: 0 0; animation-timing-function: linear; }
+  73.75% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.26% { translate: 0 1.2px; }
+  74.93% { translate: 0 -0.4px; }
+  77.57% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.09% { translate: 0 1.4px; }
+  79.78% { translate: 0 0; animation-timing-function: linear; }
+  82.13% { translate: 0 0; }
+  83.97% { translate: 0 1.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.63% { translate: 0 -0.5px; }
+  86.4% { translate: 0 0; animation-timing-function: linear; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-body-turn {
+  0% { rotate: 0deg; }
+  49.41% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.29% { rotate: 4deg; }
+  52.94% { rotate: 4deg; }
+  53.9% { rotate: -6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.56% { rotate: 10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.59% { rotate: 0deg; }
+  56.54% { rotate: -4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.21% { rotate: 11deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.68% { rotate: 0deg; }
+  70.51% { rotate: 0deg; }
+  71.69% { rotate: -5deg; }
+  73.9% { rotate: -5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.49% { rotate: 4deg; }
+  77.57% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-body-size {
+  0% { scale: 1; }
+  44.49% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45% { scale: 1.1 0.88; }
+  46.4% { scale: 0.96 1.05; }
+  47.79% { scale: 1; }
+  64.34% { scale: 1; }
+  65.81% { scale: 1.04 1.06; }
+  67.65% { scale: 1; }
+  73.9% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.26% { scale: 1.1 0.86; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75% { scale: 0.93 1.06; }
+  77.57% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.09% { scale: 1.1 0.88; }
+  79.78% { scale: 1; }
+  82.28% { scale: 1; }
+  83.97% { scale: 1.08 0.9; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.78% { scale: 0.95 1.05; }
+  87.13% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-far-wing-size {
+  0% { scale: 1 -0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  36.18% { scale: 1 -0.8; }
+  36.35% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  36.38% { scale: 0.971 0.28; }
+  36.56% { scale: 0.94 0.85; }
+  36.82% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  36.85% { scale: 0.971 -0.28; }
+  37.1% { scale: 1 -0.8; }
+  37.27% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  37.3% { scale: 0.971 0.28; }
+  37.48% { scale: 0.94 0.85; }
+  37.74% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  37.77% { scale: 0.971 -0.28; }
+  38.01% { scale: 1 -0.8; }
+  38.19% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  38.22% { scale: 0.971 0.28; }
+  38.4% { scale: 0.94 0.85; }
+  38.66% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  38.69% { scale: 0.971 -0.28; }
+  38.93% { scale: 1 -0.8; }
+  39.11% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  39.14% { scale: 0.971 0.28; }
+  39.32% { scale: 0.94 0.85; }
+  39.58% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  39.61% { scale: 0.971 -0.28; }
+  39.85% { scale: 1 -0.8; }
+  40.03% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  40.06% { scale: 0.971 0.28; }
+  40.24% { scale: 0.94 0.85; }
+  40.5% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  40.52% { scale: 0.971 -0.28; }
+  40.77% { scale: 1 -0.8; }
+  40.95% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  40.98% { scale: 0.971 0.28; }
+  41.16% { scale: 0.94 0.85; }
+  41.41% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  41.44% { scale: 0.971 -0.28; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  41.69% { scale: 1 -0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.28% { scale: 1 -0.8; }
+  42.42% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  42.45% { scale: 0.971 0.28; }
+  42.6% { scale: 0.94 0.85; }
+  42.82% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  42.85% { scale: 0.971 -0.28; }
+  43.05% { scale: 1 -0.8; }
+  43.2% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  43.23% { scale: 0.971 0.28; }
+  43.38% { scale: 0.94 0.85; }
+  43.59% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  43.62% { scale: 0.971 -0.28; }
+  43.82% { scale: 1 -0.8; }
+  43.97% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  44% { scale: 0.971 0.28; }
+  44.15% { scale: 0.94 0.85; }
+  44.36% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  44.39% { scale: 0.971 -0.28; }
+  44.6% { scale: 1 -0.8; }
+  44.74% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  44.77% { scale: 0.971 0.28; }
+  44.92% { scale: 0.94 0.85; }
+  45.13% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  45.16% { scale: 0.971 -0.28; }
+  45.37% { scale: 1 -0.8; }
+  61.84% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  61.87% { scale: 1 0.28; }
+  74.41% { scale: 1 0.5; }
+  74.65% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  74.68% { scale: 1 -0.28; }
+  75% { scale: 1 -0.8; }
+  75.17% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  75.2% { scale: 0.971 0.28; }
+  75.38% { scale: 0.94 0.85; }
+  75.63% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  75.66% { scale: 0.971 -0.28; }
+  75.9% { scale: 1 -0.8; }
+  76.07% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  76.1% { scale: 0.971 0.28; }
+  76.28% { scale: 0.94 0.85; }
+  76.53% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  76.56% { scale: 0.971 -0.28; }
+  76.8% { scale: 1 -0.8; }
+  76.97% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  77% { scale: 0.971 0.28; }
+  77.18% { scale: 0.94 0.85; }
+  77.43% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  77.46% { scale: 0.971 -0.28; }
+  77.7% { scale: 1 -0.8; }
+  77.87% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  77.9% { scale: 0.971 0.28; }
+  78.08% { scale: 0.94 0.85; }
+  78.33% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  78.36% { scale: 0.971 -0.28; }
+  78.6% { scale: 1 -0.8; }
+  81.72% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  81.75% { scale: 1 0.28; }
+  84.12% { scale: 1 0.5; }
+  84.29% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  84.32% { scale: 1 -0.28; }
+  84.56% { scale: 1 -0.8; }
+  84.71% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  84.74% { scale: 0.971 0.28; }
+  84.91% { scale: 0.94 0.85; }
+  85.14% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  85.17% { scale: 0.971 -0.28; }
+  85.39% { scale: 1 -0.8; }
+  85.54% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  85.57% { scale: 0.971 0.28; }
+  85.73% { scale: 0.94 0.85; }
+  85.96% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  85.99% { scale: 0.971 -0.28; }
+  86.21% { scale: 1 -0.8; }
+  86.37% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  86.4% { scale: 0.971 0.28; }
+  86.56% { scale: 0.94 0.85; }
+  86.79% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  86.82% { scale: 0.971 -0.28; }
+  87.04% { scale: 1 -0.8; }
+  87.2% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  87.23% { scale: 0.971 0.28; }
+  87.39% { scale: 0.94 0.85; }
+  87.62% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  87.65% { scale: 0.971 -0.28; }
+  87.87% { scale: 1 -0.8; }
+  88.02% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  88.05% { scale: 0.971 0.28; }
+  88.22% { scale: 0.94 0.85; }
+  88.44% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  88.47% { scale: 0.971 -0.28; }
+  88.69% { scale: 1 -0.8; }
+  88.85% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  88.88% { scale: 0.971 0.28; }
+  89.04% { scale: 0.94 0.85; }
+  89.27% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  89.3% { scale: 0.971 -0.28; }
+  89.52% { scale: 1 -0.8; }
+  89.68% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  89.71% { scale: 0.971 0.28; }
+  89.87% { scale: 0.94 0.85; }
+  90.1% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  90.13% { scale: 0.971 -0.28; }
+  90.35% { scale: 1 -0.8; }
+  90.51% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  90.53% { scale: 0.971 0.28; }
+  90.7% { scale: 0.94 0.85; }
+  90.93% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  90.96% { scale: 0.971 -0.28; }
+  91.18% { scale: 1 -0.8; }
+  100% { scale: 1 -0.8; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-far-wing-show {
+  0% { opacity: 1; }
+  45.22% { opacity: 0; }
+  74.26% { opacity: 1; }
+  78.46% { opacity: 0; }
+  83.97% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-tail-turn {
+  0% { rotate: 0deg; }
+  36.4% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  36.76% { rotate: -8.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  37.25% { rotate: -19.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  38.48% { rotate: 3.7deg; }
+  39.83% { rotate: 1.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  41.42% { rotate: 7.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  42.65% { rotate: -3.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  44.12% { rotate: 3.5deg; }
+  44.49% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  44.73% { rotate: -7.3deg; }
+  45.47% { rotate: 7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  47.06% { rotate: -6.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.77% { rotate: 4.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.12% { rotate: -2.8deg; }
+  53.19% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  53.8% { rotate: 5.5deg; }
+  54.29% { rotate: -3.7deg; }
+  54.53% { rotate: -14.1deg; }
+  55.02% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.64% { rotate: 4.3deg; }
+  56.86% { rotate: -3.4deg; }
+  57.23% { rotate: -12.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.97% { rotate: 7.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  59.19% { rotate: -3.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  60.91% { rotate: 0.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  70.59% { rotate: -2deg; }
+  71.32% { rotate: 8.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.67% { rotate: -5.9deg; }
+  73.9% { rotate: 2.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  74.14% { rotate: -2.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.75% { rotate: -6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  75.98% { rotate: -1.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  77.82% { rotate: 8.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  79.41% { rotate: -7.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  80.76% { rotate: 3.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  82.48% { rotate: -0.6deg; }
+  84.07% { rotate: 5.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.05% { rotate: -6.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.6% { rotate: 3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.83% { rotate: 4.2deg; }
+  90.07% { rotate: 2.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  90.69% { rotate: 7.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  92.03% { rotate: -2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  94% { rotate: -0.2deg; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-fork-far-turn {
+  0% { rotate: 0deg; }
+  44.49% { rotate: 14deg; }
+  45.96% { rotate: -6deg; }
+  48.16% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.49% { rotate: 22deg; }
+  77.57% { rotate: 12deg; }
+  79.78% { rotate: 0deg; }
+  84.19% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.93% { rotate: 12deg; animation-timing-function: linear; }
+  100% { rotate: 12deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-fork-near-turn {
+  0% { rotate: 0deg; }
+  44.49% { rotate: -14deg; }
+  45.96% { rotate: 8deg; }
+  48.16% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.49% { rotate: -24deg; }
+  77.57% { rotate: -12deg; }
+  79.78% { rotate: 0deg; }
+  84.19% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.93% { rotate: -12deg; animation-timing-function: linear; }
+  100% { rotate: -12deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-head-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  64.12% { translate: 0 0; }
+  65.59% { translate: 0 -0.9px; }
+  67.65% { translate: 0 0; animation-timing-function: linear; }
+  73.9% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.34% { translate: 0 1.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.22% { translate: 0 -1px; }
+  77.57% { translate: 0 0.6px; }
+  79.78% { translate: 0 0; animation-timing-function: linear; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-head-turn {
+  0% { rotate: 10deg; }
+  38.6% { rotate: 10deg; }
+  44.49% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.51% { rotate: -6deg; }
+  48.16% { rotate: 0deg; }
+  48.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.41% { rotate: -9deg; }
+  51.91% { rotate: -9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.65% { rotate: 13deg; }
+  52.94% { rotate: 13deg; }
+  53.9% { rotate: -14deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.56% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.59% { rotate: -4deg; }
+  56.54% { rotate: -10deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.21% { rotate: 7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.24% { rotate: 0deg; }
+  66.91% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.65% { rotate: 13deg; }
+  68.6% { rotate: 13deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.34% { rotate: 0deg; }
+  70.66% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.54% { rotate: -14deg; }
+  73.9% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.49% { rotate: 8deg; }
+  76.84% { rotate: 0deg; }
+  81.18% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.76% { rotate: -10deg; }
+  82.43% { rotate: -10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.31% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-side-size {
+  0% { scale: 1; }
+  63.24% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  63.57% { scale: 0.25 1; animation-timing-function: steps(1, end); }
+  69.08% { scale: 0.25 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.41% { scale: 1; }
+  78.09% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  78.42% { scale: 0.25 1; animation-timing-function: steps(1, end); }
+  82.76% { scale: 0.25 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.09% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-side-show {
+  0% { opacity: 1; }
+  63.57% { opacity: 0; }
+  69.08% { opacity: 1; }
+  78.42% { opacity: 0; }
+  82.76% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-eye-size {
+  0% { scale: 1; }
+  53.97% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.34% { scale: 1.15 0.1; }
+  54.71% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.22% { scale: 1; }
+  72.57% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.94% { scale: 1.15 0.1; }
+  73.31% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.82% { scale: 1; }
+  74.04% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.49% { scale: 1.45; }
+  78.09% { scale: 1.45; }
+  84.19% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-front-size {
+  0% { scale: 0.25 1; }
+  63.57% { scale: 0.25 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.9% { scale: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  68.75% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.08% { scale: 0.25 1; }
+  78.42% { scale: 0.25 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.75% { scale: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  82.43% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  82.76% { scale: 0.25 1; animation-timing-function: linear; }
+  100% { scale: 0.25 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-front-show {
+  0% { opacity: 0; }
+  63.57% { opacity: 1; }
+  69.08% { opacity: 0; }
+  78.42% { opacity: 1; }
+  82.76% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-eyes-size {
+  0% { scale: 1; }
+  65.74% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  66.1% { scale: 1.15 0.1; }
+  66.47% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.99% { scale: 1; }
+  68.68% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.04% { scale: 1.15 0.1; }
+  69.41% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.93% { scale: 1; animation-timing-function: steps(1, end); }
+  77.35% { scale: 1.3; }
+  79.85% { scale: 1.3; }
+  80% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  80.37% { scale: 1.15 0.1; }
+  80.74% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.25% { scale: 1; }
+  81.47% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  81.84% { scale: 1.15 0.1; }
+  82.21% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.72% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-worn-move {
+  0% { translate: 0 0; }
+  78.42% { translate: -7.2px 0.8px; }
+  82.76% { translate: 0 0; animation-timing-function: linear; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-worn-turn {
+  0% { rotate: 0deg; }
+  75.37% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.57% { rotate: 22deg; }
+  79.78% { rotate: 0deg; }
+  84.56% { rotate: 0deg; }
+  86.4% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-worn-show {
+  0% { opacity: 0; }
+  75.37% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-wing-shut-show {
+  0% { opacity: 0; }
+  45.22% { opacity: 1; }
+  74.26% { opacity: 0; }
+  78.46% { opacity: 1; }
+  83.97% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-wing-open-size {
+  0% { scale: 1 -0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  36.03% { scale: 1 -0.8; }
+  36.2% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  36.23% { scale: 0.971 0.28; }
+  36.42% { scale: 0.94 0.85; }
+  36.67% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  36.7% { scale: 0.971 -0.28; }
+  36.95% { scale: 1 -0.8; }
+  37.12% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  37.15% { scale: 0.971 0.28; }
+  37.33% { scale: 0.94 0.85; }
+  37.59% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  37.62% { scale: 0.971 -0.28; }
+  37.87% { scale: 1 -0.8; }
+  38.04% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  38.07% { scale: 0.971 0.28; }
+  38.25% { scale: 0.94 0.85; }
+  38.51% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  38.54% { scale: 0.971 -0.28; }
+  38.79% { scale: 1 -0.8; }
+  38.96% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  38.99% { scale: 0.971 0.28; }
+  39.17% { scale: 0.94 0.85; }
+  39.43% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  39.46% { scale: 0.971 -0.28; }
+  39.71% { scale: 1 -0.8; }
+  39.88% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  39.91% { scale: 0.971 0.28; }
+  40.09% { scale: 0.94 0.85; }
+  40.35% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  40.38% { scale: 0.971 -0.28; }
+  40.62% { scale: 1 -0.8; }
+  40.8% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  40.83% { scale: 0.971 0.28; }
+  41.01% { scale: 0.94 0.85; }
+  41.27% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  41.3% { scale: 0.971 -0.28; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  41.54% { scale: 1 -0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.13% { scale: 1 -0.8; }
+  42.28% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  42.31% { scale: 0.971 0.28; }
+  42.46% { scale: 0.94 0.85; }
+  42.67% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  42.7% { scale: 0.971 -0.28; }
+  42.9% { scale: 1 -0.8; }
+  43.05% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  43.08% { scale: 0.971 0.28; }
+  43.23% { scale: 0.94 0.85; }
+  43.44% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  43.47% { scale: 0.971 -0.28; }
+  43.68% { scale: 1 -0.8; }
+  43.82% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  43.85% { scale: 0.971 0.28; }
+  44% { scale: 0.94 0.85; }
+  44.21% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  44.24% { scale: 0.971 -0.28; }
+  44.45% { scale: 1 -0.8; }
+  44.59% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  44.62% { scale: 0.971 0.28; }
+  44.77% { scale: 0.94 0.85; }
+  44.99% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  45.02% { scale: 0.971 -0.28; }
+  45.22% { scale: 1 -0.8; }
+  61.69% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  61.72% { scale: 1 0.28; }
+  74.26% { scale: 1 0.5; }
+  74.5% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  74.53% { scale: 1 -0.28; }
+  74.85% { scale: 1 -0.8; }
+  75.02% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  75.05% { scale: 0.971 0.28; }
+  75.23% { scale: 0.94 0.85; }
+  75.48% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  75.51% { scale: 0.971 -0.28; }
+  75.75% { scale: 1 -0.8; }
+  75.92% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  75.95% { scale: 0.971 0.28; }
+  76.13% { scale: 0.94 0.85; }
+  76.38% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  76.41% { scale: 0.971 -0.28; }
+  76.65% { scale: 1 -0.8; }
+  76.83% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  76.85% { scale: 0.971 0.28; }
+  77.03% { scale: 0.94 0.85; }
+  77.28% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  77.31% { scale: 0.971 -0.28; }
+  77.56% { scale: 1 -0.8; }
+  77.73% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  77.76% { scale: 0.971 0.28; }
+  77.93% { scale: 0.94 0.85; }
+  78.18% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  78.21% { scale: 0.971 -0.28; }
+  78.46% { scale: 1 -0.8; }
+  81.57% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  81.6% { scale: 1 0.28; }
+  83.97% { scale: 1 0.5; }
+  84.15% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  84.18% { scale: 1 -0.28; }
+  84.41% { scale: 1 -0.8; }
+  84.57% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  84.6% { scale: 0.971 0.28; }
+  84.76% { scale: 0.94 0.85; }
+  84.99% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  85.02% { scale: 0.971 -0.28; }
+  85.24% { scale: 1 -0.8; }
+  85.39% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  85.42% { scale: 0.971 0.28; }
+  85.59% { scale: 0.94 0.85; }
+  85.82% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  85.85% { scale: 0.971 -0.28; }
+  86.07% { scale: 1 -0.8; }
+  86.22% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  86.25% { scale: 0.971 0.28; }
+  86.41% { scale: 0.94 0.85; }
+  86.64% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  86.67% { scale: 0.971 -0.28; }
+  86.89% { scale: 1 -0.8; }
+  87.05% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  87.08% { scale: 0.971 0.28; }
+  87.24% { scale: 0.94 0.85; }
+  87.47% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  87.5% { scale: 0.971 -0.28; }
+  87.72% { scale: 1 -0.8; }
+  87.88% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  87.91% { scale: 0.971 0.28; }
+  88.07% { scale: 0.94 0.85; }
+  88.3% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  88.33% { scale: 0.971 -0.28; }
+  88.55% { scale: 1 -0.8; }
+  88.7% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  88.73% { scale: 0.971 0.28; }
+  88.9% { scale: 0.94 0.85; }
+  89.12% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  89.15% { scale: 0.971 -0.28; }
+  89.38% { scale: 1 -0.8; }
+  89.53% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  89.56% { scale: 0.971 0.28; }
+  89.72% { scale: 0.94 0.85; }
+  89.95% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  89.98% { scale: 0.971 -0.28; }
+  90.2% { scale: 1 -0.8; }
+  90.36% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  90.39% { scale: 0.971 0.28; }
+  90.55% { scale: 0.94 0.85; }
+  90.78% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  90.81% { scale: 0.971 -0.28; }
+  91.03% { scale: 1 -0.8; }
+  100% { scale: 1 -0.8; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-wing-open-show {
+  0% { opacity: 1; }
+  45.22% { opacity: 0; }
+  74.26% { opacity: 1; }
+  78.46% { opacity: 0; }
+  83.97% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-a-move {
+  0% { translate: 183px 44px; }
+  73.9% { translate: 183px 44px; animation-timing-function: steps(1, end); }
+  73.97% { translate: 183px 18px; }
+  74.04% { translate: 183px 18px; }
+  74.41% { translate: 180.37px 13.92px; }
+  74.77% { translate: 177.74px 10.9px; }
+  75.13% { translate: 175.11px 8.95px; }
+  75.5% { translate: 172.49px 8.06px; }
+  75.62% { translate: 171.61px 8px; }
+  75.98% { translate: 169.02px 8.52px; }
+  76.33% { translate: 166.42px 10.07px; }
+  76.69% { translate: 163.83px 12.67px; }
+  77.05% { translate: 161.24px 16.29px; }
+  77.41% { translate: 158.64px 20.96px; }
+  77.77% { translate: 156.05px 26.66px; }
+  78.13% { translate: 153.46px 33.4px; }
+  78.48% { translate: 150.86px 41.18px; }
+  78.6% { translate: 150px 44px; animation-timing-function: steps(1, end); }
+  84.63% { translate: 64px 44px; animation-timing-function: steps(1, end); }
+  84.78% { translate: 64px 22px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.11% { translate: 64.32px 19.8px; }
+  85.55% { translate: 65.54px 19.51px; }
+  85.66% { translate: 65.99px 19.5px; }
+  86.26% { translate: 68.65px 20.32px; }
+  86.74% { translate: 69.82px 21.81px; }
+  86.99% { translate: 70px 22.88px; }
+  87.34% { translate: 69.52px 24.82px; }
+  87.69% { translate: 68.28px 27.19px; }
+  88.63% { translate: 62.72px 34.31px; }
+  88.99% { translate: 61.48px 36.68px; }
+  89.34% { translate: 61px 38.62px; }
+  89.58% { translate: 61.49px 39.69px; }
+  89.82% { translate: 62.83px 40.54px; }
+  90.3% { translate: 66.55px 41.64px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  90.66% { translate: 67.6px 42px; }
+  100% { translate: 67.6px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-a-turn {
+  0% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: linear; }
+  78.46% { rotate: 300deg; }
+  84.78% { rotate: 300deg; }
+  86.99% { rotate: 260deg; }
+  89.34% { rotate: 340deg; }
+  90.66% { rotate: 290deg; animation-timing-function: linear; }
+  100% { rotate: 290deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-b-move {
+  0% { translate: 183px 44px; }
+  73.9% { translate: 183px 44px; animation-timing-function: steps(1, end); }
+  73.97% { translate: 183px 18px; }
+  74.04% { translate: 183px 18px; }
+  74.39% { translate: 184.55px 13.92px; }
+  74.74% { translate: 186.1px 10.69px; }
+  75.09% { translate: 187.65px 8.3px; }
+  75.43% { translate: 189.21px 6.75px; }
+  75.78% { translate: 190.76px 6.05px; }
+  75.9% { translate: 191.27px 6px; }
+  76.26% { translate: 192.91px 6.47px; }
+  76.63% { translate: 194.55px 7.88px; }
+  76.99% { translate: 196.18px 10.22px; }
+  77.36% { translate: 197.82px 13.51px; }
+  77.73% { translate: 199.46px 17.73px; }
+  78.09% { translate: 201.09px 22.89px; }
+  78.46% { translate: 202.73px 28.99px; }
+  78.83% { translate: 204.36px 36.02px; }
+  79.19% { translate: 206px 44px; animation-timing-function: steps(1, end); }
+  85.37% { translate: 88px 44px; animation-timing-function: steps(1, end); }
+  85.51% { translate: 88px 20px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.85% { translate: 87.63px 17.8px; }
+  86.29% { translate: 86.2px 17.51px; }
+  86.4% { translate: 85.67px 17.5px; }
+  87% { translate: 82.58px 18.39px; }
+  87.36% { translate: 81.43px 19.53px; }
+  87.72% { translate: 81px 21.18px; }
+  88.07% { translate: 81.56px 23.3px; }
+  88.43% { translate: 83px 25.87px; }
+  89.37% { translate: 89.5px 33.63px; }
+  89.72% { translate: 90.94px 36.2px; }
+  90.07% { translate: 91.5px 38.32px; }
+  90.31% { translate: 90.93px 39.48px; }
+  90.55% { translate: 89.37px 40.41px; }
+  90.92% { translate: 85.93px 41.38px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.4% { translate: 83.8px 42px; }
+  100% { translate: 83.8px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-b-turn {
+  0% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: linear; }
+  79.04% { rotate: 300deg; }
+  85.51% { rotate: 300deg; }
+  87.72% { rotate: 260deg; }
+  90.07% { rotate: 340deg; }
+  91.4% { rotate: 290deg; animation-timing-function: linear; }
+  100% { rotate: 290deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-c-move {
+  0% { translate: 183px 44px; }
+  73.9% { translate: 183px 44px; animation-timing-function: steps(1, end); }
+  73.97% { translate: 183px 18px; }
+  74.04% { translate: 183px 18px; }
+  74.39% { translate: 186.39px 14.94px; }
+  74.74% { translate: 189.78px 12.75px; }
+  75.09% { translate: 193.17px 11.44px; }
+  75.44% { translate: 196.56px 11px; }
+  75.8% { translate: 200.09px 11.48px; }
+  76.16% { translate: 203.63px 12.9px; }
+  76.52% { translate: 207.16px 15.28px; }
+  76.89% { translate: 210.69px 18.6px; }
+  77.25% { translate: 214.22px 22.88px; }
+  77.61% { translate: 217.76px 28.11px; }
+  77.97% { translate: 221.29px 34.28px; }
+  78.34% { translate: 224.82px 41.41px; }
+  78.46% { translate: 226px 44px; animation-timing-function: steps(1, end); }
+  84.85% { translate: 108px 44px; animation-timing-function: steps(1, end); }
+  85% { translate: 108px 21px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.33% { translate: 108.32px 18.8px; }
+  85.77% { translate: 109.54px 18.51px; }
+  85.88% { translate: 109.99px 18.5px; }
+  86.48% { translate: 112.65px 19.35px; }
+  86.97% { translate: 113.82px 20.92px; }
+  87.21% { translate: 114px 22.03px; }
+  87.56% { translate: 113.52px 24.06px; }
+  87.91% { translate: 112.28px 26.53px; }
+  88.85% { translate: 106.72px 33.97px; }
+  89.21% { translate: 105.48px 36.44px; }
+  89.56% { translate: 105px 38.47px; }
+  89.8% { translate: 105.49px 39.58px; }
+  90.04% { translate: 106.83px 40.47px; }
+  90.52% { translate: 110.55px 41.62px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  90.88% { translate: 111.6px 42px; }
+  100% { translate: 111.6px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-c-turn {
+  0% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: linear; }
+  78.31% { rotate: 300deg; }
+  85% { rotate: 300deg; }
+  87.21% { rotate: 260deg; }
+  89.56% { rotate: 340deg; }
+  90.88% { rotate: 290deg; animation-timing-function: linear; }
+  100% { rotate: 290deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-d-move {
+  0% { translate: 183px 44px; }
+  73.9% { translate: 183px 44px; animation-timing-function: steps(1, end); }
+  73.97% { translate: 183px 18px; }
+  74.04% { translate: 183px 18px; }
+  74.41% { translate: 182.15px 13.49px; }
+  74.78% { translate: 181.29px 9.86px; }
+  75.14% { translate: 180.44px 7.1px; }
+  75.51% { translate: 179.59px 5.21px; }
+  75.88% { translate: 178.74px 4.19px; }
+  76.12% { translate: 178.17px 4px; }
+  76.48% { translate: 177.32px 4.43px; }
+  76.85% { translate: 176.48px 5.71px; }
+  77.21% { translate: 175.63px 7.85px; }
+  77.57% { translate: 174.79px 10.85px; }
+  77.94% { translate: 173.94px 14.7px; }
+  78.3% { translate: 173.1px 19.41px; }
+  78.66% { translate: 172.25px 24.98px; }
+  79.03% { translate: 171.41px 31.4px; }
+  79.39% { translate: 170.56px 38.67px; }
+  79.63% { translate: 170px 44px; animation-timing-function: steps(1, end); }
+  85.81% { translate: 130px 44px; animation-timing-function: steps(1, end); }
+  85.96% { translate: 130px 19px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  86.29% { translate: 129.68px 16.8px; }
+  86.73% { translate: 128.46px 16.51px; }
+  86.84% { translate: 128.01px 16.5px; }
+  87.44% { translate: 125.35px 17.43px; }
+  87.8% { translate: 124.37px 18.61px; }
+  88.16% { translate: 124px 20.33px; }
+  88.51% { translate: 124.48px 22.53px; }
+  88.87% { translate: 125.72px 25.21px; }
+  89.81% { translate: 131.28px 33.29px; }
+  90.16% { translate: 132.52px 35.97px; }
+  90.51% { translate: 133px 38.17px; }
+  90.76% { translate: 132.51px 39.38px; }
+  91% { translate: 131.17px 40.34px; }
+  91.48% { translate: 127.45px 41.59px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.84% { translate: 126.4px 42px; }
+  100% { translate: 126.4px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-d-turn {
+  0% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: linear; }
+  79.49% { rotate: 300deg; }
+  85.96% { rotate: 300deg; }
+  88.16% { rotate: 260deg; }
+  90.51% { rotate: 340deg; }
+  91.84% { rotate: 290deg; animation-timing-function: linear; }
+  100% { rotate: 290deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-e-move {
+  0% { translate: 183px 44px; }
+  73.9% { translate: 183px 44px; animation-timing-function: steps(1, end); }
+  73.97% { translate: 183px 18px; }
+  74.04% { translate: 183px 18px; }
+  74.53% { translate: 187.88px 13.38px; }
+  75.02% { translate: 192.76px 10.18px; }
+  75.51% { translate: 197.63px 8.4px; }
+  75.87% { translate: 201.29px 8px; }
+  76.35% { translate: 206.08px 8.68px; }
+  76.83% { translate: 210.87px 10.74px; }
+  77.31% { translate: 215.65px 14.16px; }
+  77.78% { translate: 220.44px 18.96px; }
+  78.26% { translate: 225.23px 25.12px; }
+  78.74% { translate: 230.02px 32.66px; }
+  79.22% { translate: 234.8px 41.56px; }
+  79.34% { translate: 236px 44px; animation-timing-function: steps(1, end); }
+  85.07% { translate: 184px 44px; animation-timing-function: steps(1, end); }
+  85.22% { translate: 184px 14px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.55% { translate: 184.37px 11.8px; }
+  85.99% { translate: 185.8px 11.51px; }
+  86.1% { translate: 186.33px 11.5px; }
+  86.58% { translate: 188.87px 12.27px; }
+  86.95% { translate: 190.27px 13.48px; }
+  87.31% { translate: 190.93px 15.32px; }
+  87.43% { translate: 191px 16.08px; }
+  87.78% { translate: 190.44px 18.72px; }
+  88.13% { translate: 189px 21.92px; }
+  89.07% { translate: 182.5px 31.58px; }
+  89.43% { translate: 181.06px 34.78px; }
+  89.78% { translate: 180.5px 37.42px; }
+  90.02% { translate: 181.07px 38.87px; }
+  90.26% { translate: 182.63px 40.02px; }
+  90.62% { translate: 186.07px 41.23px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.1% { translate: 188.2px 42px; }
+  100% { translate: 188.2px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-blossoms-petal-e-turn {
+  0% { rotate: 0deg; }
+  73.9% { rotate: 0deg; animation-timing-function: linear; }
+  79.19% { rotate: 300deg; }
+  85.22% { rotate: 300deg; }
+  87.43% { rotate: 260deg; }
+  89.78% { rotate: 340deg; }
+  91.1% { rotate: 290deg; animation-timing-function: linear; }
+  100% { rotate: 290deg; }
+}
+
+/* gust: gust.mjs */
+.sakura-gust-chime {
+  left: 214px;
+  top: -9px;
+  animation:
+    sakura-gust-chime-move 13s linear both,
+    sakura-gust-chime-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-strip {
+  top: 31px;
+  animation: sakura-gust-strip-turn 13s linear both;
+}
+.sakura-gust-ring {
+  top: 23px;
+  animation:
+    sakura-gust-ring-size 13s steps(1, end) both,
+    sakura-gust-ring-show 13s steps(1, end) both;
+}
+.sakura-gust-streak-a {
+  animation:
+    sakura-gust-streak-a-move 13s linear both,
+    sakura-gust-streak-a-rise 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-streak-a-show 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-streak-b {
+  animation:
+    sakura-gust-streak-b-move 13s linear both,
+    sakura-gust-streak-b-rise 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-streak-b-show 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-bird {
+  animation:
+    sakura-gust-bird-move 13s linear both,
+    sakura-gust-bird-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-bird-size 13s linear both;
+}
+.sakura-gust-legs {
+  top: -3.2px;
+  animation:
+    sakura-gust-legs-move 13s linear both,
+    sakura-gust-legs-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-body {
+  top: -8.4px;
+  animation:
+    sakura-gust-body-move 13s linear both,
+    sakura-gust-body-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-body-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-far-wing {
+  left: 1.8px;
+  top: -2.6px;
+  animation:
+    sakura-gust-far-wing-size 13s linear both,
+    sakura-gust-far-wing-show 13s steps(1, end) both;
+}
+.sakura-gust-tail {
+  left: -7.4px;
+  top: 1.8px;
+  animation: sakura-gust-tail-turn 13s linear both;
+}
+.sakura-gust-fork-far {
+  animation: sakura-gust-fork-far-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.sakura-gust-fork-near {
+  animation: sakura-gust-fork-near-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.sakura-gust-head {
+  left: 4px;
+  top: -4.2px;
+  animation:
+    sakura-gust-head-move 13s linear both,
+    sakura-gust-head-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-side {
+  animation:
+    sakura-gust-side-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-side-show 13s steps(1, end) both;
+}
+.sakura-gust-eye {
+  left: 2.7px;
+  top: -4.7px;
+  animation: sakura-gust-eye-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-front {
+  animation:
+    sakura-gust-front-size 13s steps(1, end) both,
+    sakura-gust-front-show 13s steps(1, end) both;
+}
+.sakura-gust-eyes {
+  left: 0.8px;
+  top: -4.4px;
+  animation: sakura-gust-eyes-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-worn-a {
+  left: -0.4px;
+  top: -9px;
+  animation:
+    sakura-gust-worn-a-move 13s linear both,
+    sakura-gust-worn-a-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-worn-a-show 13s steps(1, end) both;
+}
+.sakura-gust-worn-b {
+  left: 2px;
+  top: -10.4px;
+  animation:
+    sakura-gust-worn-b-move 13s linear both,
+    sakura-gust-worn-b-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-worn-b-show 13s steps(1, end) both;
+}
+.sakura-gust-worn-c {
+  left: 0.6px;
+  top: -12px;
+  animation:
+    sakura-gust-worn-c-move 13s linear both,
+    sakura-gust-worn-c-turn 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    sakura-gust-worn-c-show 13s steps(1, end) both;
+}
+.sakura-gust-wing {
+  left: 0.4px;
+  top: -2.2px;
+}
+.sakura-gust-wing-shut {
+  animation: sakura-gust-wing-shut-show 13s steps(1, end) both;
+}
+.sakura-gust-wing-open {
+  animation:
+    sakura-gust-wing-open-size 13s linear both,
+    sakura-gust-wing-open-show 13s steps(1, end) both;
+}
+.sakura-gust-petal-a {
+  animation:
+    sakura-gust-petal-a-move 13s linear both,
+    sakura-gust-petal-a-turn 13s linear both,
+    sakura-gust-petal-a-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-b {
+  animation:
+    sakura-gust-petal-b-move 13s linear both,
+    sakura-gust-petal-b-turn 13s linear both,
+    sakura-gust-petal-b-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-c {
+  animation:
+    sakura-gust-petal-c-move 13s linear both,
+    sakura-gust-petal-c-turn 13s linear both,
+    sakura-gust-petal-c-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-d {
+  animation:
+    sakura-gust-petal-d-move 13s linear both,
+    sakura-gust-petal-d-turn 13s linear both,
+    sakura-gust-petal-d-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-e {
+  animation:
+    sakura-gust-petal-e-move 13s linear both,
+    sakura-gust-petal-e-turn 13s linear both,
+    sakura-gust-petal-e-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-f {
+  animation:
+    sakura-gust-petal-f-move 13s linear both,
+    sakura-gust-petal-f-turn 13s linear both,
+    sakura-gust-petal-f-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-g {
+  animation:
+    sakura-gust-petal-g-move 13s linear both,
+    sakura-gust-petal-g-turn 13s linear both,
+    sakura-gust-petal-g-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.sakura-gust-petal-h {
+  animation:
+    sakura-gust-petal-h-move 13s linear both,
+    sakura-gust-petal-h-turn 13s linear both,
+    sakura-gust-petal-h-size 13s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-chime-move {
+  0% { translate: 0 -37px; }
+  0.15% { translate: 0 -37px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4.77% { translate: 0 2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  6.62% { translate: 0 -0.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  8.08% { translate: 0 0; }
+  88.08% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.08% { translate: 0 1.6px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.69% { translate: 0 -39px; }
+  100% { translate: 0 -39px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-chime-turn {
+  0% { rotate: 0deg; }
+  4.62% { rotate: 5deg; }
+  8.46% { rotate: -3deg; }
+  14.23% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  17.69% { rotate: 25deg; }
+  20.38% { rotate: 14deg; }
+  23.46% { rotate: 24deg; }
+  25.77% { rotate: 17deg; }
+  29.62% { rotate: 27deg; }
+  32.69% { rotate: 15deg; }
+  36.54% { rotate: 25deg; }
+  39.62% { rotate: 18deg; }
+  43.46% { rotate: 26deg; }
+  45.77% { rotate: 22deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  48.46% { rotate: 4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.92% { rotate: -38deg; }
+  51.08% { rotate: -35deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  55.38% { rotate: 31deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.46% { rotate: 22deg; }
+  60.15% { rotate: -19deg; }
+  64.62% { rotate: 13deg; }
+  69.23% { rotate: -8deg; }
+  73.85% { rotate: 5deg; }
+  78.46% { rotate: 0deg; }
+  85.77% { rotate: 0deg; }
+  88.08% { rotate: 6deg; }
+  91.15% { rotate: -4deg; animation-timing-function: linear; }
+  100% { rotate: -4deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-strip-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  3.72% { rotate: -6.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.95% { rotate: 6.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  14.23% { rotate: 0deg; }
+  15% { rotate: -37.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  15.51% { rotate: -46.8deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  16.15% { rotate: -35.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  17.44% { rotate: -16deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  18.59% { rotate: -22.6deg; }
+  20% { rotate: -5.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  22.56% { rotate: -32.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  23.85% { rotate: -21.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  25.51% { rotate: -10.1deg; }
+  27.44% { rotate: -27.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  29.1% { rotate: -29deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  31.54% { rotate: -9.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  32.31% { rotate: -7.2deg; }
+  34.1% { rotate: -24.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.15% { rotate: -26.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  39.23% { rotate: -13.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  42.95% { rotate: -28deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  45.64% { rotate: -18.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  46.92% { rotate: -20.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  48.46% { rotate: 12.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  49.23% { rotate: 76.8deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50% { rotate: 51.3deg; }
+  50.51% { rotate: 25.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.15% { rotate: 13.3deg; }
+  51.67% { rotate: 21.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  52.69% { rotate: 36deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  53.33% { rotate: 24.3deg; }
+  54.1% { rotate: -4.3deg; }
+  55% { rotate: -47deg; }
+  55.38% { rotate: -69.4deg; }
+  55.9% { rotate: -43.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.44% { rotate: 5.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  59.62% { rotate: 33.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  60.38% { rotate: 21.9deg; }
+  61.54% { rotate: -0.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  63.72% { rotate: -21.3deg; }
+  65.13% { rotate: -9.8deg; }
+  67.69% { rotate: 13.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.62% { rotate: 6.5deg; }
+  72.56% { rotate: -8.9deg; }
+  76.79% { rotate: 0.8deg; }
+  86.28% { rotate: -1.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.82% { rotate: -12.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  90.38% { rotate: 11.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  91.92% { rotate: 0.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  93.72% { rotate: 6.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  96.15% { rotate: 4deg; }
+  100% { rotate: 4.1deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-ring-size {
+  0% { scale: 0.5; }
+  48.62% { scale: 0.7; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  51.85% { scale: 1.15; }
+  55.31% { scale: 0.6; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.31% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-ring-show {
+  0% { opacity: 0; }
+  48.62% { opacity: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.15% { opacity: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  51.85% { opacity: 0; }
+  55.38% { opacity: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  56.77% { opacity: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.31% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-streak-a-move {
+  0% { translate: 380px 0; animation-timing-function: steps(1, end); }
+  13.08% { translate: 380px 0; }
+  18.46% { translate: -70px 0; animation-timing-function: steps(1, end); }
+  21.54% { translate: 380px 0; }
+  26.92% { translate: -70px 0; animation-timing-function: steps(1, end); }
+  29.62% { translate: 380px 0; }
+  35% { translate: -70px 0; animation-timing-function: steps(1, end); }
+  36.15% { translate: 380px 0; }
+  41.54% { translate: -70px 0; }
+  100% { translate: -70px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-streak-a-rise {
+  0% { transform: translateY(0); animation-timing-function: steps(1, end); }
+  13.08% { transform: translateY(9px); }
+  15.85% { transform: translateY(7px); }
+  18.46% { transform: translateY(10.6px); animation-timing-function: steps(1, end); }
+  21.54% { transform: translateY(26px); }
+  24.31% { transform: translateY(24px); }
+  26.92% { transform: translateY(27.6px); animation-timing-function: steps(1, end); }
+  29.62% { transform: translateY(7px); }
+  32.38% { transform: translateY(5px); }
+  35% { transform: translateY(8.6px); animation-timing-function: steps(1, end); }
+  36.15% { transform: translateY(20px); }
+  38.92% { transform: translateY(18px); }
+  41.54% { transform: translateY(21.6px); animation-timing-function: linear; }
+  100% { transform: translateY(21.6px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-streak-a-show {
+  0% { opacity: 0; }
+  13.08% { opacity: 0; }
+  14.31% { opacity: 0.9; }
+  16.92% { opacity: 0.9; }
+  18.31% { opacity: 0; }
+  21.54% { opacity: 0; }
+  22.77% { opacity: 0.9; }
+  25.38% { opacity: 0.9; }
+  26.77% { opacity: 0; }
+  29.62% { opacity: 0; }
+  30.85% { opacity: 0.9; }
+  33.46% { opacity: 0.9; }
+  34.85% { opacity: 0; }
+  36.15% { opacity: 0; }
+  37.38% { opacity: 0.9; }
+  40% { opacity: 0.9; }
+  41.38% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-streak-b-move {
+  0% { translate: 380px 0; animation-timing-function: steps(1, end); }
+  16.54% { translate: 380px 0; }
+  21.92% { translate: -70px 0; animation-timing-function: steps(1, end); }
+  25% { translate: 380px 0; }
+  30.38% { translate: -70px 0; animation-timing-function: steps(1, end); }
+  32.69% { translate: 380px 0; }
+  38.08% { translate: -70px 0; animation-timing-function: steps(1, end); }
+  39.62% { translate: 380px 0; }
+  45% { translate: -70px 0; }
+  100% { translate: -70px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-streak-b-rise {
+  0% { transform: translateY(0); animation-timing-function: steps(1, end); }
+  16.54% { transform: translateY(19px); }
+  19.31% { transform: translateY(17px); }
+  21.92% { transform: translateY(20.6px); animation-timing-function: steps(1, end); }
+  25% { transform: translateY(12px); }
+  27.77% { transform: translateY(10px); }
+  30.38% { transform: translateY(13.6px); animation-timing-function: steps(1, end); }
+  32.69% { transform: translateY(28px); }
+  35.46% { transform: translateY(26px); }
+  38.08% { transform: translateY(29.6px); animation-timing-function: steps(1, end); }
+  39.62% { transform: translateY(11px); }
+  42.38% { transform: translateY(9px); }
+  45% { transform: translateY(12.6px); animation-timing-function: linear; }
+  100% { transform: translateY(12.6px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-streak-b-show {
+  0% { opacity: 0; }
+  16.54% { opacity: 0; }
+  17.77% { opacity: 0.9; }
+  20.38% { opacity: 0.9; }
+  21.77% { opacity: 0; }
+  25% { opacity: 0; }
+  26.23% { opacity: 0.9; }
+  28.85% { opacity: 0.9; }
+  30.23% { opacity: 0; }
+  32.69% { opacity: 0; }
+  33.92% { opacity: 0.9; }
+  36.54% { opacity: 0.9; }
+  37.92% { opacity: 0; }
+  39.62% { opacity: 0; }
+  40.85% { opacity: 0.9; }
+  43.46% { opacity: 0.9; }
+  44.85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-bird-move {
+  0% { translate: 44px 62px; }
+  9.23% { translate: 44px 62px; }
+  9.36% { translate: 44.17px 54.99px; }
+  9.48% { translate: 44.4px 49.04px; }
+  9.6% { translate: 44.71px 44.19px; }
+  9.73% { translate: 45.08px 40.34px; }
+  9.85% { translate: 45.53px 37.3px; }
+  9.98% { translate: 46.05px 34.9px; }
+  10.1% { translate: 46.65px 33px; }
+  10.35% { translate: 48.1px 30.24px; }
+  10.6% { translate: 49.89px 28.42px; }
+  10.97% { translate: 53.24px 26.73px; }
+  11.34% { translate: 57.41px 25.8px; }
+  11.84% { translate: 64.17px 25.19px; }
+  12.46% { translate: 74.1px 25px; }
+  13.35% { translate: 88.91px 24.94px; }
+  13.86% { translate: 96.31px 24.85px; }
+  14.24% { translate: 100.96px 24.76px; }
+  14.63% { translate: 104.76px 24.67px; }
+  15.01% { translate: 107.72px 24.58px; }
+  15.52% { translate: 110.41px 24.48px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  16.15% { translate: 112px 24.41px; }
+  16.41% { translate: 114.38px 24.4px; }
+  16.54% { translate: 115.28px 24.4px; }
+  16.92% { translate: 117.03px 24.52px; }
+  17.56% { translate: 118.29px 25.15px; }
+  18.85% { translate: 118.95px 27.17px; }
+  19.62% { translate: 119px 27.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.23% { translate: 101px 23.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.23% { translate: 122px 27.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  34.23% { translate: 104px 23.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  39.62% { translate: 124px 27.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  43.08% { translate: 113px 24.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  45.77% { translate: 118px 25.4px; }
+  46.54% { translate: 118px 25.34px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  47.38% { translate: 131px 25.15px; }
+  48.62% { translate: 197px 25px; }
+  48.74% { translate: 198.19px 24.53px; }
+  49% { translate: 198.4px 23.81px; }
+  49.54% { translate: 195.94px 23.2px; }
+  50.16% { translate: 193.1px 23.78px; }
+  50.78% { translate: 190.26px 25.51px; }
+  51.41% { translate: 187.41px 28.4px; }
+  52.03% { translate: 184.57px 32.45px; }
+  52.15% { translate: 184px 33.4px; }
+  85% { translate: 184px 33.4px; }
+  85.13% { translate: 183.98px 30.64px; }
+  85.25% { translate: 183.92px 28.61px; }
+  85.38% { translate: 183.83px 27.21px; }
+  85.63% { translate: 183.5px 25.6px; }
+  86% { translate: 182.69px 24.56px; }
+  86.5% { translate: 180.9px 24.09px; }
+  87% { translate: 178.19px 24px; }
+  87.49% { translate: 174.48px 24.15px; }
+  87.98% { translate: 169.51px 24.56px; }
+  88.35% { translate: 164.82px 24.85px; }
+  88.72% { translate: 159.14px 24.99px; }
+  88.85% { translate: 157px 25px; }
+  89.22% { translate: 149.53px 25.28px; }
+  89.48% { translate: 143.7px 25.81px; }
+  89.73% { translate: 137.06px 26.7px; }
+  89.98% { translate: 129.51px 28px; }
+  90.23% { translate: 120.87px 29.83px; }
+  90.36% { translate: 116.08px 30.99px; }
+  90.48% { translate: 110.95px 32.34px; }
+  90.61% { translate: 105.43px 33.9px; }
+  90.73% { translate: 99.5px 35.73px; }
+  90.86% { translate: 93.1px 37.86px; }
+  90.99% { translate: 86.2px 40.35px; }
+  91.11% { translate: 78.74px 43.28px; }
+  91.24% { translate: 70.66px 46.75px; }
+  91.36% { translate: 61.89px 50.9px; }
+  91.49% { translate: 52.36px 55.91px; }
+  91.62% { translate: 42px 62px; }
+  100% { translate: 42px 62px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-bird-turn {
+  0% { rotate: -22deg; }
+  9.23% { rotate: -22deg; }
+  12.62% { rotate: 3deg; }
+  16.54% { rotate: 6deg; }
+  19.62% { rotate: 15deg; }
+  24.23% { rotate: 3deg; }
+  29.23% { rotate: 16deg; }
+  34.23% { rotate: 2deg; }
+  39.62% { rotate: 17deg; }
+  43.08% { rotate: 6deg; }
+  45.77% { rotate: 14deg; }
+  46.54% { rotate: 14deg; }
+  48.62% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.08% { rotate: -14deg; animation-timing-function: linear; }
+  52.15% { rotate: -34deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.92% { rotate: -10deg; }
+  54.62% { rotate: -15deg; }
+  70.77% { rotate: -15deg; }
+  72.69% { rotate: 0deg; }
+  83.46% { rotate: 0deg; }
+  85.77% { rotate: 13deg; }
+  88.85% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  91.62% { rotate: -28deg; animation-timing-function: linear; }
+  100% { rotate: -28deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-bird-size {
+  0% { scale: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  83.15% { scale: 1; }
+  83.68% { scale: 0.28 1; animation-timing-function: steps(1, end); }
+  83.71% { scale: -0.28 1; }
+  84.23% { scale: -1 1; }
+  100% { scale: -1 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-legs-move {
+  0% { translate: 0 0; }
+  52.15% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.69% { translate: 0 2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.31% { translate: 0 1.5px; }
+  55.38% { translate: 0 1.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.85% { translate: 0 3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  58% { translate: 0 1.6px; }
+  70.77% { translate: 0 1.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.69% { translate: 0 0; }
+  82.85% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.77% { translate: 0 1.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.46% { translate: 0 -0.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.31% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-legs-size {
+  0% { scale: 1 0.2; }
+  48.62% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.15% { scale: 1 1.1; }
+  52.15% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.69% { scale: 1 0.375; }
+  54.31% { scale: 1 0.531; }
+  55.38% { scale: 1 0.531; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.85% { scale: 1 0.15; }
+  58% { scale: 1 0.5; }
+  70.77% { scale: 1 0.5; }
+  72.69% { scale: 1; }
+  82.85% { scale: 1; }
+  84.77% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.46% { scale: 1 1.1; }
+  87.31% { scale: 1 0.2; animation-timing-function: linear; }
+  100% { scale: 1 0.2; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-body-move {
+  0% { translate: 0 0; }
+  52.15% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.69% { translate: 0 2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.31% { translate: 0 1.5px; }
+  55.38% { translate: 0 1.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.85% { translate: 0 3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  58% { translate: 0 1.6px; }
+  70.77% { translate: 0 1.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.69% { translate: 0 0; }
+  82.85% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.77% { translate: 0 1.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.46% { translate: 0 -0.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.31% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-body-turn {
+  0% { rotate: 0deg; }
+  56.54% { rotate: 0deg; }
+  60.9% { rotate: 5deg; }
+  65.26% { rotate: -3.3deg; }
+  69.62% { rotate: 0deg; }
+  72.69% { rotate: 0deg; }
+  73.16% { rotate: 2.9deg; }
+  73.63% { rotate: -5.7deg; }
+  74.09% { rotate: 8deg; }
+  74.56% { rotate: -8deg; }
+  75.03% { rotate: 8deg; }
+  75.49% { rotate: -8deg; }
+  75.96% { rotate: 8deg; }
+  76.43% { rotate: -8deg; }
+  76.9% { rotate: 8deg; }
+  77.36% { rotate: -6.5deg; }
+  77.83% { rotate: 4.9deg; }
+  78.3% { rotate: -3.3deg; }
+  78.76% { rotate: 1.6deg; }
+  79.23% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-body-size {
+  0% { scale: 1; }
+  46.23% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  48.54% { scale: 1.12 0.92; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49% { scale: 0.78 1.18; }
+  50.46% { scale: 1; }
+  52.15% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.69% { scale: 1.14 0.84; }
+  54.31% { scale: 0.97 1.04; }
+  55.23% { scale: 1; }
+  55.38% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.85% { scale: 1.12 0.84; }
+  57.85% { scale: 1; }
+  83% { scale: 1; }
+  84.77% { scale: 1.08 0.9; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.62% { scale: 0.95 1.05; }
+  88.08% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-far-wing-size {
+  0% { scale: 1 -0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  9% { scale: 1 -0.8; }
+  9.21% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  9.24% { scale: 0.971 0.28; }
+  9.46% { scale: 0.94 0.85; }
+  9.77% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  9.8% { scale: 0.971 -0.28; }
+  10.1% { scale: 1 -0.8; }
+  10.31% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  10.34% { scale: 0.971 0.28; }
+  10.56% { scale: 0.94 0.85; }
+  10.87% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  10.9% { scale: 0.971 -0.28; }
+  11.2% { scale: 1 -0.8; }
+  11.41% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  11.44% { scale: 0.971 0.28; }
+  11.66% { scale: 0.94 0.85; }
+  11.97% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  12% { scale: 0.971 -0.28; }
+  12.3% { scale: 1 -0.8; }
+  12.51% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  12.54% { scale: 0.971 0.28; }
+  12.76% { scale: 0.94 0.85; }
+  13.07% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  13.1% { scale: 0.971 -0.28; }
+  13.4% { scale: 1 -0.8; }
+  13.61% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  13.64% { scale: 0.971 0.28; }
+  13.86% { scale: 0.94 0.85; }
+  14.17% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  14.2% { scale: 0.971 -0.28; }
+  14.49% { scale: 1 -0.8; }
+  14.71% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  14.74% { scale: 0.971 0.28; }
+  14.96% { scale: 0.94 0.85; }
+  15.26% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  15.3% { scale: 0.971 -0.28; }
+  15.59% { scale: 1 -0.8; }
+  15.8% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  15.84% { scale: 0.971 0.28; }
+  16.05% { scale: 0.94 0.85; }
+  16.36% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  16.39% { scale: 0.971 -0.28; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  16.69% { scale: 1 -0.8; }
+  16.84% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  16.87% { scale: 0.971 0.28; }
+  17.02% { scale: 0.94 0.85; }
+  17.24% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  17.27% { scale: 0.971 -0.28; }
+  17.47% { scale: 1 -0.8; }
+  17.62% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  17.65% { scale: 0.971 0.28; }
+  17.8% { scale: 0.94 0.85; }
+  18.02% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  18.05% { scale: 0.971 -0.28; }
+  18.26% { scale: 1 -0.8; }
+  18.4% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  18.43% { scale: 0.971 0.28; }
+  18.58% { scale: 0.94 0.85; }
+  18.8% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  18.83% { scale: 0.971 -0.28; }
+  19.04% { scale: 1 -0.8; }
+  19.18% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  19.21% { scale: 0.971 0.28; }
+  19.36% { scale: 0.94 0.85; }
+  19.58% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  19.61% { scale: 0.971 -0.28; }
+  19.82% { scale: 1 -0.8; }
+  19.96% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  19.99% { scale: 0.971 0.28; }
+  20.15% { scale: 0.94 0.85; }
+  20.36% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  20.39% { scale: 0.971 -0.28; }
+  20.6% { scale: 1 -0.8; }
+  20.75% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  20.78% { scale: 0.971 0.28; }
+  20.93% { scale: 0.94 0.85; }
+  21.14% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  21.17% { scale: 0.971 -0.28; }
+  21.38% { scale: 1 -0.8; }
+  21.53% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  21.56% { scale: 0.971 0.28; }
+  21.71% { scale: 0.94 0.85; }
+  21.92% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  21.95% { scale: 0.971 -0.28; }
+  22.16% { scale: 1 -0.8; }
+  22.31% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  22.34% { scale: 0.971 0.28; }
+  22.49% { scale: 0.94 0.85; }
+  22.71% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  22.74% { scale: 0.971 -0.28; }
+  22.94% { scale: 1 -0.8; }
+  23.09% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  23.12% { scale: 0.971 0.28; }
+  23.27% { scale: 0.94 0.85; }
+  23.49% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  23.52% { scale: 0.971 -0.28; }
+  23.72% { scale: 1 -0.8; }
+  23.87% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  23.9% { scale: 0.971 0.28; }
+  24.05% { scale: 0.94 0.85; }
+  24.27% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  24.3% { scale: 0.971 -0.28; }
+  24.51% { scale: 1 -0.8; }
+  24.65% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  24.68% { scale: 0.971 0.28; }
+  24.83% { scale: 0.94 0.85; }
+  25.05% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  25.08% { scale: 0.971 -0.28; }
+  25.29% { scale: 1 -0.8; }
+  25.43% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  25.46% { scale: 0.971 0.28; }
+  25.62% { scale: 0.94 0.85; }
+  25.83% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  25.86% { scale: 0.971 -0.28; }
+  26.07% { scale: 1 -0.8; }
+  26.21% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  26.25% { scale: 0.971 0.28; }
+  26.4% { scale: 0.94 0.85; }
+  26.61% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  26.64% { scale: 0.971 -0.28; }
+  26.85% { scale: 1 -0.8; }
+  27% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  27.03% { scale: 0.971 0.28; }
+  27.18% { scale: 0.94 0.85; }
+  27.39% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  27.42% { scale: 0.971 -0.28; }
+  27.63% { scale: 1 -0.8; }
+  27.78% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  27.81% { scale: 0.971 0.28; }
+  27.96% { scale: 0.94 0.85; }
+  28.17% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  28.21% { scale: 0.971 -0.28; }
+  28.41% { scale: 1 -0.8; }
+  28.56% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  28.59% { scale: 0.971 0.28; }
+  28.74% { scale: 0.94 0.85; }
+  28.96% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  28.99% { scale: 0.971 -0.28; }
+  29.19% { scale: 1 -0.8; }
+  29.34% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  29.37% { scale: 0.971 0.28; }
+  29.52% { scale: 0.94 0.85; }
+  29.74% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  29.77% { scale: 0.971 -0.28; }
+  29.98% { scale: 1 -0.8; }
+  30.12% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  30.15% { scale: 0.971 0.28; }
+  30.3% { scale: 0.94 0.85; }
+  30.52% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  30.55% { scale: 0.971 -0.28; }
+  30.76% { scale: 1 -0.8; }
+  30.9% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  30.93% { scale: 0.971 0.28; }
+  31.09% { scale: 0.94 0.85; }
+  31.3% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  31.33% { scale: 0.971 -0.28; }
+  31.54% { scale: 1 -0.8; }
+  31.68% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  31.72% { scale: 0.971 0.28; }
+  31.87% { scale: 0.94 0.85; }
+  32.08% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  32.11% { scale: 0.971 -0.28; }
+  32.32% { scale: 1 -0.8; }
+  32.47% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  32.5% { scale: 0.971 0.28; }
+  32.65% { scale: 0.94 0.85; }
+  32.86% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  32.89% { scale: 0.971 -0.28; }
+  33.1% { scale: 1 -0.8; }
+  33.25% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  33.28% { scale: 0.971 0.28; }
+  33.43% { scale: 0.94 0.85; }
+  33.64% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  33.68% { scale: 0.971 -0.28; }
+  33.88% { scale: 1 -0.8; }
+  34.03% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  34.06% { scale: 0.971 0.28; }
+  34.21% { scale: 0.94 0.85; }
+  34.43% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  34.46% { scale: 0.971 -0.28; }
+  34.66% { scale: 1 -0.8; }
+  34.81% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  34.84% { scale: 0.971 0.28; }
+  34.99% { scale: 0.94 0.85; }
+  35.21% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  35.24% { scale: 0.971 -0.28; }
+  35.45% { scale: 1 -0.8; }
+  35.59% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  35.62% { scale: 0.971 0.28; }
+  35.77% { scale: 0.94 0.85; }
+  35.99% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  36.02% { scale: 0.971 -0.28; }
+  36.23% { scale: 1 -0.8; }
+  36.37% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  36.4% { scale: 0.971 0.28; }
+  36.55% { scale: 0.94 0.85; }
+  36.77% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  36.8% { scale: 0.971 -0.28; }
+  37.01% { scale: 1 -0.8; }
+  37.15% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  37.18% { scale: 0.971 0.28; }
+  37.34% { scale: 0.94 0.85; }
+  37.55% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  37.58% { scale: 0.971 -0.28; }
+  37.79% { scale: 1 -0.8; }
+  37.94% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  37.97% { scale: 0.971 0.28; }
+  38.12% { scale: 0.94 0.85; }
+  38.33% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  38.36% { scale: 0.971 -0.28; }
+  38.57% { scale: 1 -0.8; }
+  38.72% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  38.75% { scale: 0.971 0.28; }
+  38.9% { scale: 0.94 0.85; }
+  39.11% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  39.14% { scale: 0.971 -0.28; }
+  39.35% { scale: 1 -0.8; }
+  39.5% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  39.53% { scale: 0.971 0.28; }
+  39.68% { scale: 0.94 0.85; }
+  39.9% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  39.93% { scale: 0.971 -0.28; }
+  40.13% { scale: 1 -0.8; }
+  40.28% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  40.31% { scale: 0.971 0.28; }
+  40.46% { scale: 0.94 0.85; }
+  40.68% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  40.71% { scale: 0.971 -0.28; }
+  40.91% { scale: 1 -0.8; }
+  41.06% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  41.09% { scale: 0.971 0.28; }
+  41.24% { scale: 0.94 0.85; }
+  41.46% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  41.49% { scale: 0.971 -0.28; }
+  41.7% { scale: 1 -0.8; }
+  41.84% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  41.87% { scale: 0.971 0.28; }
+  42.02% { scale: 0.94 0.85; }
+  42.24% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  42.27% { scale: 0.971 -0.28; }
+  42.48% { scale: 1 -0.8; }
+  42.62% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  42.65% { scale: 0.971 0.28; }
+  42.81% { scale: 0.94 0.85; }
+  43.02% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  43.05% { scale: 0.971 -0.28; }
+  43.26% { scale: 1 -0.8; }
+  43.4% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  43.44% { scale: 0.971 0.28; }
+  43.59% { scale: 0.94 0.85; }
+  43.8% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  43.83% { scale: 0.971 -0.28; }
+  44.04% { scale: 1 -0.8; }
+  44.19% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  44.22% { scale: 0.971 0.28; }
+  44.37% { scale: 0.94 0.85; }
+  44.58% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  44.61% { scale: 0.971 -0.28; }
+  44.82% { scale: 1 -0.8; }
+  44.97% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  45% { scale: 0.971 0.28; }
+  45.15% { scale: 0.94 0.85; }
+  45.37% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  45.4% { scale: 0.971 -0.28; }
+  45.6% { scale: 1 -0.8; }
+  45.75% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  45.78% { scale: 0.971 0.28; }
+  45.93% { scale: 0.94 0.85; }
+  46.15% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  46.18% { scale: 0.971 -0.28; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  46.38% { scale: 1 -0.8; }
+  46.44% { scale: 0.953 -0.28; animation-timing-function: steps(1, end); }
+  46.47% { scale: 0.953 0.28; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47% { scale: 0.9; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.77% { scale: 0.86 0.7; }
+  48.79% { scale: 0.921 0.28; animation-timing-function: steps(1, end); }
+  48.82% { scale: 0.921 -0.28; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.15% { scale: 1 -0.9; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.31% { scale: 1 -0.8; }
+  53.6% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  53.63% { scale: 1 0.28; }
+  54.62% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.92% { scale: 1 0.5; }
+  85.11% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  85.14% { scale: 1 -0.28; }
+  85.38% { scale: 1 -0.8; }
+  85.54% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  85.57% { scale: 0.971 0.28; }
+  85.73% { scale: 0.94 0.85; }
+  85.95% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  85.98% { scale: 0.971 -0.28; }
+  86.2% { scale: 1 -0.8; }
+  86.35% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  86.38% { scale: 0.971 0.28; }
+  86.54% { scale: 0.94 0.85; }
+  86.76% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  86.79% { scale: 0.971 -0.28; }
+  87.01% { scale: 1 -0.8; }
+  87.16% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  87.19% { scale: 0.971 0.28; }
+  87.35% { scale: 0.94 0.85; }
+  87.57% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  87.6% { scale: 0.971 -0.28; }
+  87.82% { scale: 1 -0.8; }
+  87.97% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  88% { scale: 0.971 0.28; }
+  88.16% { scale: 0.94 0.85; }
+  88.39% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  88.42% { scale: 0.971 -0.28; }
+  88.63% { scale: 1 -0.8; }
+  88.78% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  88.82% { scale: 0.971 0.28; }
+  88.97% { scale: 0.94 0.85; }
+  89.2% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  89.23% { scale: 0.971 -0.28; }
+  89.44% { scale: 1 -0.8; }
+  89.6% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  89.63% { scale: 0.971 0.28; }
+  89.79% { scale: 0.94 0.85; }
+  90.01% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  90.04% { scale: 0.971 -0.28; }
+  90.26% { scale: 1 -0.8; }
+  90.41% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  90.44% { scale: 0.971 0.28; }
+  90.6% { scale: 0.94 0.85; }
+  90.82% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  90.85% { scale: 0.971 -0.28; }
+  91.07% { scale: 1 -0.8; }
+  91.22% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  91.25% { scale: 0.971 0.28; }
+  91.41% { scale: 0.94 0.85; }
+  91.63% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  91.66% { scale: 0.971 -0.28; }
+  91.88% { scale: 1 -0.8; }
+  92.03% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  92.06% { scale: 0.971 0.28; }
+  92.22% { scale: 0.94 0.85; }
+  92.45% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  92.48% { scale: 0.971 -0.28; }
+  92.69% { scale: 1 -0.8; }
+  100% { scale: 1 -0.8; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-far-wing-show {
+  0% { opacity: 1; }
+  54.77% { opacity: 0; }
+  84.77% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-tail-turn {
+  0% { rotate: 0deg; }
+  9.23% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  9.62% { rotate: -9.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  10.26% { rotate: -19.9deg; }
+  11.28% { rotate: 1.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  12.05% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.13% { rotate: -0.1deg; }
+  42.05% { rotate: -0.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  48.59% { rotate: 1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  48.85% { rotate: 18.2deg; }
+  49.23% { rotate: 9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  50.13% { rotate: -6.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.54% { rotate: 5.5deg; }
+  52.05% { rotate: 5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.44% { rotate: -15.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.59% { rotate: 7.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.26% { rotate: -3.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  56.54% { rotate: 1.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.46% { rotate: -0.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65.13% { rotate: -0.1deg; }
+  71.15% { rotate: -1.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  72.18% { rotate: -6.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  73.21% { rotate: 0.9deg; }
+  73.59% { rotate: 9.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.1% { rotate: -9.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  74.36% { rotate: 1.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  74.62% { rotate: 7.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75% { rotate: -9.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75.51% { rotate: 9.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  75.77% { rotate: -2.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  76.03% { rotate: -8deg; }
+  76.28% { rotate: 5.5deg; }
+  76.41% { rotate: 9.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  76.92% { rotate: -9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  77.31% { rotate: 7.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  77.69% { rotate: -2.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.95% { rotate: -4.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  78.33% { rotate: 3.7deg; }
+  78.85% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.85% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85% { rotate: 2.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  86.03% { rotate: -9.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  87.44% { rotate: 2deg; }
+  88.59% { rotate: 1.6deg; }
+  91.28% { rotate: 4.4deg; }
+  91.67% { rotate: 3.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  92.31% { rotate: 7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  93.59% { rotate: -2.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  95.77% { rotate: -0.2deg; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-fork-far-turn {
+  0% { rotate: 6deg; }
+  15% { rotate: 6deg; }
+  18.08% { rotate: -2deg; }
+  45.77% { rotate: -2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.54% { rotate: 8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.08% { rotate: 26deg; }
+  56% { rotate: 10deg; }
+  72.69% { rotate: 0deg; }
+  85% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.77% { rotate: 12deg; animation-timing-function: linear; }
+  100% { rotate: 12deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-fork-near-turn {
+  0% { rotate: -6deg; }
+  15% { rotate: -6deg; }
+  18.08% { rotate: 4deg; }
+  45.77% { rotate: 4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.54% { rotate: -10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.08% { rotate: -28deg; }
+  56% { rotate: -10deg; }
+  72.69% { rotate: 0deg; }
+  85% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.77% { rotate: -12deg; animation-timing-function: linear; }
+  100% { rotate: -12deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-head-move {
+  0% { translate: 0 0; }
+  55.38% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.85% { translate: 0 2.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  58.15% { translate: 0 0.6px; }
+  62.31% { translate: 0 0.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.77% { translate: 0 1.7px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  64.62% { translate: 0 0.9px; }
+  66% { translate: 0 0.9px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.46% { translate: 0 2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  68.46% { translate: 0 1.2px; }
+  69.38% { translate: 0 1.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.85% { translate: 0 2.3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  71.54% { translate: 0 1.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.69% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-head-turn {
+  0% { rotate: 10deg; }
+  12.31% { rotate: 10deg; }
+  17.31% { rotate: -4deg; }
+  20.38% { rotate: 8deg; }
+  24.23% { rotate: -8deg; }
+  29.23% { rotate: 7deg; }
+  34.23% { rotate: -9deg; }
+  39.62% { rotate: 7deg; }
+  45.77% { rotate: -2deg; }
+  48.62% { rotate: -8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49% { rotate: 20deg; }
+  50.92% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.77% { rotate: 16deg; }
+  54.46% { rotate: 6deg; }
+  55.38% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.85% { rotate: 34deg; }
+  57.31% { rotate: 0deg; }
+  61.67% { rotate: -11deg; }
+  66.03% { rotate: 6.1deg; }
+  70.38% { rotate: 0deg; }
+  72.69% { rotate: 0deg; }
+  73.15% { rotate: -5deg; }
+  73.62% { rotate: 10deg; }
+  74.08% { rotate: -15deg; }
+  74.54% { rotate: 15deg; }
+  75% { rotate: -15deg; }
+  75.46% { rotate: 15deg; }
+  75.92% { rotate: -15deg; }
+  76.38% { rotate: 15deg; }
+  76.85% { rotate: -15deg; }
+  77.31% { rotate: 14.3deg; }
+  77.77% { rotate: -11.4deg; }
+  78.23% { rotate: 8.6deg; }
+  78.69% { rotate: -5.7deg; }
+  79.15% { rotate: 2.9deg; }
+  79.62% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  80.38% { rotate: -17deg; }
+  83.15% { rotate: -17deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.92% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-side-size {
+  0% { scale: 1; }
+  59.62% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  59.96% { scale: 0.25 1; animation-timing-function: steps(1, end); }
+  79.19% { scale: 0.25 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.54% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-side-show {
+  0% { opacity: 1; }
+  59.96% { opacity: 0; }
+  79.19% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-eye-size {
+  0% { scale: 1; }
+  16.54% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  17.62% { scale: 1.25 0.4; }
+  45.77% { scale: 1.25 0.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.38% { scale: 1.5; }
+  48.62% { scale: 1.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  48.92% { scale: 1.3 0.12; }
+  59.62% { scale: 1.3 0.12; animation-timing-function: steps(1, end); }
+  78.85% { scale: 1; }
+  81.46% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  81.85% { scale: 1.15 0.1; }
+  82.23% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.77% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-front-size {
+  0% { scale: 0.25 1; }
+  59.96% { scale: 0.25 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.31% { scale: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  78.85% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  79.19% { scale: 0.25 1; animation-timing-function: linear; }
+  100% { scale: 0.25 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-front-show {
+  0% { opacity: 0; }
+  59.96% { opacity: 1; }
+  79.19% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-eyes-size {
+  0% { scale: 1.2 0.14; }
+  62.31% { scale: 1.2 0.14; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.08% { scale: 1; }
+  65.77% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  66.15% { scale: 1.15 0.1; }
+  66.54% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.08% { scale: 1; }
+  67.46% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  67.85% { scale: 1.15 0.1; }
+  68.23% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.77% { scale: 1; }
+  76.54% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  76.92% { scale: 1.15 0.1; }
+  77.31% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.85% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-a-move {
+  0% { translate: 4px -26px; }
+  53.85% { translate: 4px -26px; }
+  54.34% { translate: 3.19px -24.47px; }
+  54.72% { translate: 1.66px -23.32px; }
+  55.59% { translate: -3.66px -20.64px; }
+  55.96% { translate: -5.19px -19.49px; }
+  56.46% { translate: -6px -17.96px; }
+  57.1% { translate: -5.19px -15.99px; }
+  57.74% { translate: -2.95px -14.02px; }
+  58.64% { translate: 0.96px -11.27px; }
+  59.28% { translate: 2.33px -9.3px; }
+  59.54% { translate: 2.5px -8.51px; }
+  60.42% { translate: 1.75px -5.8px; }
+  61.68% { translate: -0.61px -1.93px; }
+  62.31% { translate: -1px 0; }
+  74.31% { translate: -1px 0; }
+  74.66% { translate: -2.87px -3.67px; }
+  75.02% { translate: -4.74px -6.39px; }
+  75.38% { translate: -6.62px -8.15px; }
+  75.74% { translate: -8.49px -8.95px; }
+  75.86% { translate: -9.11px -9px; }
+  76.23% { translate: -11.06px -8.48px; }
+  76.6% { translate: -13.01px -6.92px; }
+  76.97% { translate: -14.96px -4.33px; }
+  77.34% { translate: -16.91px -0.69px; }
+  77.71% { translate: -18.86px 3.98px; }
+  78.09% { translate: -20.8px 9.69px; }
+  78.46% { translate: -22.75px 16.44px; }
+  78.83% { translate: -24.7px 24.23px; }
+  79.08% { translate: -26px 30px; }
+  100% { translate: -26px 30px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-a-turn {
+  0% { rotate: 40deg; }
+  53.85% { rotate: 40deg; }
+  56.46% { rotate: -30deg; }
+  59.54% { rotate: 24deg; }
+  62.31% { rotate: -14deg; }
+  74.31% { rotate: -14deg; animation-timing-function: linear; }
+  78.92% { rotate: -274deg; animation-timing-function: linear; }
+  100% { rotate: -274deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-a-show {
+  0% { opacity: 0; }
+  53.85% { opacity: 1; }
+  78.92% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-b-move {
+  0% { translate: 5px -26px; }
+  57.54% { translate: 5px -26px; }
+  58.04% { translate: 4.19px -24.47px; }
+  58.41% { translate: 2.66px -23.32px; }
+  59.28% { translate: -2.66px -20.64px; }
+  59.66% { translate: -4.19px -19.49px; }
+  60.15% { translate: -5px -17.96px; }
+  60.77% { translate: -4.25px -16.07px; }
+  61.38% { translate: -2.18px -14.18px; }
+  62.25% { translate: 1.66px -11.53px; }
+  62.86% { translate: 3.19px -9.64px; }
+  63.23% { translate: 3.5px -8.51px; }
+  64.11% { translate: 2.75px -5.8px; }
+  65.37% { translate: 0.39px -1.93px; }
+  66% { translate: 0 0; }
+  73.92% { translate: 0 0; }
+  74.31% { translate: 1.77px -4.9px; }
+  74.69% { translate: 3.54px -8.52px; }
+  75.07% { translate: 5.31px -10.86px; }
+  75.46% { translate: 7.07px -11.93px; }
+  75.58% { translate: 7.66px -12px; }
+  75.96% { translate: 9.38px -11.4px; }
+  76.33% { translate: 11.1px -9.58px; }
+  76.7% { translate: 12.82px -6.56px; }
+  77.08% { translate: 14.54px -2.32px; }
+  77.45% { translate: 16.27px 3.12px; }
+  77.82% { translate: 17.99px 9.77px; }
+  78.2% { translate: 19.71px 17.64px; }
+  78.57% { translate: 21.43px 26.71px; }
+  78.69% { translate: 22px 30px; }
+  100% { translate: 22px 30px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-b-turn {
+  0% { rotate: 40deg; }
+  57.54% { rotate: 40deg; }
+  60.15% { rotate: -30deg; }
+  63.23% { rotate: 24deg; }
+  66% { rotate: 18deg; }
+  73.92% { rotate: 18deg; animation-timing-function: linear; }
+  78.54% { rotate: 278deg; animation-timing-function: linear; }
+  100% { rotate: 278deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-b-show {
+  0% { opacity: 0; }
+  57.54% { opacity: 1; }
+  78.54% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-c-move {
+  0% { translate: 4.6px -26px; }
+  60.92% { translate: 4.6px -26px; }
+  61.42% { translate: 3.79px -24.47px; }
+  61.79% { translate: 2.26px -23.32px; }
+  62.67% { translate: -3.06px -20.64px; }
+  63.04% { translate: -4.59px -19.49px; }
+  63.54% { translate: -5.4px -17.96px; }
+  64.15% { translate: -4.65px -16.07px; }
+  64.77% { translate: -2.58px -14.18px; }
+  65.63% { translate: 1.26px -11.53px; }
+  66.25% { translate: 2.79px -9.64px; }
+  66.62% { translate: 3.1px -8.51px; }
+  67.5% { translate: 2.35px -5.8px; }
+  68.76% { translate: -0.01px -1.93px; }
+  69.38% { translate: -0.4px 0; }
+  74.08% { translate: -0.4px 0; }
+  74.45% { translate: -1.3px -5.36px; }
+  74.81% { translate: -2.19px -9.43px; }
+  75.18% { translate: -3.09px -12.21px; }
+  75.55% { translate: -3.99px -13.71px; }
+  75.8% { translate: -4.58px -14px; }
+  76.18% { translate: -5.51px -13.31px; }
+  76.56% { translate: -6.44px -11.25px; }
+  76.94% { translate: -7.36px -7.81px; }
+  77.32% { translate: -8.29px -3px; }
+  77.7% { translate: -9.22px 3.19px; }
+  78.08% { translate: -10.15px 10.75px; }
+  78.46% { translate: -11.07px 19.69px; }
+  78.85% { translate: -12px 30px; }
+  100% { translate: -12px 30px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-c-turn {
+  0% { rotate: 40deg; }
+  60.92% { rotate: 40deg; }
+  63.54% { rotate: -30deg; }
+  66.62% { rotate: 24deg; }
+  69.38% { rotate: -6deg; }
+  74.08% { rotate: -6deg; animation-timing-function: linear; }
+  78.69% { rotate: -266deg; animation-timing-function: linear; }
+  100% { rotate: -266deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-worn-c-show {
+  0% { opacity: 0; }
+  60.92% { opacity: 1; }
+  78.69% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-wing-shut-show {
+  0% { opacity: 0; }
+  54.77% { opacity: 1; }
+  84.77% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-wing-open-size {
+  0% { scale: 1 -0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  8.85% { scale: 1 -0.8; }
+  9.06% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  9.09% { scale: 0.971 0.28; }
+  9.31% { scale: 0.94 0.85; }
+  9.62% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  9.65% { scale: 0.971 -0.28; }
+  9.95% { scale: 1 -0.8; }
+  10.16% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  10.19% { scale: 0.971 0.28; }
+  10.41% { scale: 0.94 0.85; }
+  10.72% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  10.75% { scale: 0.971 -0.28; }
+  11.04% { scale: 1 -0.8; }
+  11.26% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  11.29% { scale: 0.971 0.28; }
+  11.51% { scale: 0.94 0.85; }
+  11.81% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  11.85% { scale: 0.971 -0.28; }
+  12.14% { scale: 1 -0.8; }
+  12.35% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  12.38% { scale: 0.971 0.28; }
+  12.6% { scale: 0.94 0.85; }
+  12.91% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  12.94% { scale: 0.971 -0.28; }
+  13.24% { scale: 1 -0.8; }
+  13.45% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  13.48% { scale: 0.971 0.28; }
+  13.7% { scale: 0.94 0.85; }
+  14.01% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  14.04% { scale: 0.971 -0.28; }
+  14.34% { scale: 1 -0.8; }
+  14.55% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  14.58% { scale: 0.971 0.28; }
+  14.8% { scale: 0.94 0.85; }
+  15.11% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  15.14% { scale: 0.971 -0.28; }
+  15.44% { scale: 1 -0.8; }
+  15.65% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  15.68% { scale: 0.971 0.28; }
+  15.9% { scale: 0.94 0.85; }
+  16.21% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  16.24% { scale: 0.971 -0.28; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  16.54% { scale: 1 -0.8; }
+  16.68% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  16.72% { scale: 0.971 0.28; }
+  16.87% { scale: 0.94 0.85; }
+  17.08% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  17.11% { scale: 0.971 -0.28; }
+  17.32% { scale: 1 -0.8; }
+  17.47% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  17.5% { scale: 0.971 0.28; }
+  17.65% { scale: 0.94 0.85; }
+  17.86% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  17.89% { scale: 0.971 -0.28; }
+  18.1% { scale: 1 -0.8; }
+  18.25% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  18.28% { scale: 0.971 0.28; }
+  18.43% { scale: 0.94 0.85; }
+  18.64% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  18.68% { scale: 0.971 -0.28; }
+  18.88% { scale: 1 -0.8; }
+  19.03% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  19.06% { scale: 0.971 0.28; }
+  19.21% { scale: 0.94 0.85; }
+  19.43% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  19.46% { scale: 0.971 -0.28; }
+  19.66% { scale: 1 -0.8; }
+  19.81% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  19.84% { scale: 0.971 0.28; }
+  19.99% { scale: 0.94 0.85; }
+  20.21% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  20.24% { scale: 0.971 -0.28; }
+  20.45% { scale: 1 -0.8; }
+  20.59% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  20.62% { scale: 0.971 0.28; }
+  20.77% { scale: 0.94 0.85; }
+  20.99% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  21.02% { scale: 0.971 -0.28; }
+  21.23% { scale: 1 -0.8; }
+  21.37% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  21.4% { scale: 0.971 0.28; }
+  21.55% { scale: 0.94 0.85; }
+  21.77% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  21.8% { scale: 0.971 -0.28; }
+  22.01% { scale: 1 -0.8; }
+  22.15% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  22.18% { scale: 0.971 0.28; }
+  22.34% { scale: 0.94 0.85; }
+  22.55% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  22.58% { scale: 0.971 -0.28; }
+  22.79% { scale: 1 -0.8; }
+  22.94% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  22.97% { scale: 0.971 0.28; }
+  23.12% { scale: 0.94 0.85; }
+  23.33% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  23.36% { scale: 0.971 -0.28; }
+  23.57% { scale: 1 -0.8; }
+  23.72% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  23.75% { scale: 0.971 0.28; }
+  23.9% { scale: 0.94 0.85; }
+  24.11% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  24.14% { scale: 0.971 -0.28; }
+  24.35% { scale: 1 -0.8; }
+  24.5% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  24.53% { scale: 0.971 0.28; }
+  24.68% { scale: 0.94 0.85; }
+  24.9% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  24.93% { scale: 0.971 -0.28; }
+  25.13% { scale: 1 -0.8; }
+  25.28% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  25.31% { scale: 0.971 0.28; }
+  25.46% { scale: 0.94 0.85; }
+  25.68% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  25.71% { scale: 0.971 -0.28; }
+  25.91% { scale: 1 -0.8; }
+  26.06% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  26.09% { scale: 0.971 0.28; }
+  26.24% { scale: 0.94 0.85; }
+  26.46% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  26.49% { scale: 0.971 -0.28; }
+  26.7% { scale: 1 -0.8; }
+  26.84% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  26.87% { scale: 0.971 0.28; }
+  27.02% { scale: 0.94 0.85; }
+  27.24% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  27.27% { scale: 0.971 -0.28; }
+  27.48% { scale: 1 -0.8; }
+  27.62% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  27.65% { scale: 0.971 0.28; }
+  27.81% { scale: 0.94 0.85; }
+  28.02% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  28.05% { scale: 0.971 -0.28; }
+  28.26% { scale: 1 -0.8; }
+  28.4% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  28.44% { scale: 0.971 0.28; }
+  28.59% { scale: 0.94 0.85; }
+  28.8% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  28.83% { scale: 0.971 -0.28; }
+  29.04% { scale: 1 -0.8; }
+  29.19% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  29.22% { scale: 0.971 0.28; }
+  29.37% { scale: 0.94 0.85; }
+  29.58% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  29.61% { scale: 0.971 -0.28; }
+  29.82% { scale: 1 -0.8; }
+  29.97% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  30% { scale: 0.971 0.28; }
+  30.15% { scale: 0.94 0.85; }
+  30.37% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  30.4% { scale: 0.971 -0.28; }
+  30.6% { scale: 1 -0.8; }
+  30.75% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  30.78% { scale: 0.971 0.28; }
+  30.93% { scale: 0.94 0.85; }
+  31.15% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  31.18% { scale: 0.971 -0.28; }
+  31.38% { scale: 1 -0.8; }
+  31.53% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  31.56% { scale: 0.971 0.28; }
+  31.71% { scale: 0.94 0.85; }
+  31.93% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  31.96% { scale: 0.971 -0.28; }
+  32.17% { scale: 1 -0.8; }
+  32.31% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  32.34% { scale: 0.971 0.28; }
+  32.49% { scale: 0.94 0.85; }
+  32.71% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  32.74% { scale: 0.971 -0.28; }
+  32.95% { scale: 1 -0.8; }
+  33.09% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  33.12% { scale: 0.971 0.28; }
+  33.28% { scale: 0.94 0.85; }
+  33.49% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  33.52% { scale: 0.971 -0.28; }
+  33.73% { scale: 1 -0.8; }
+  33.87% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  33.91% { scale: 0.971 0.28; }
+  34.06% { scale: 0.94 0.85; }
+  34.27% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  34.3% { scale: 0.971 -0.28; }
+  34.51% { scale: 1 -0.8; }
+  34.66% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  34.69% { scale: 0.971 0.28; }
+  34.84% { scale: 0.94 0.85; }
+  35.05% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  35.08% { scale: 0.971 -0.28; }
+  35.29% { scale: 1 -0.8; }
+  35.44% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  35.47% { scale: 0.971 0.28; }
+  35.62% { scale: 0.94 0.85; }
+  35.83% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  35.87% { scale: 0.971 -0.28; }
+  36.07% { scale: 1 -0.8; }
+  36.22% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  36.25% { scale: 0.971 0.28; }
+  36.4% { scale: 0.94 0.85; }
+  36.62% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  36.65% { scale: 0.971 -0.28; }
+  36.85% { scale: 1 -0.8; }
+  37% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  37.03% { scale: 0.971 0.28; }
+  37.18% { scale: 0.94 0.85; }
+  37.4% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  37.43% { scale: 0.971 -0.28; }
+  37.64% { scale: 1 -0.8; }
+  37.78% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  37.81% { scale: 0.971 0.28; }
+  37.96% { scale: 0.94 0.85; }
+  38.18% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  38.21% { scale: 0.971 -0.28; }
+  38.42% { scale: 1 -0.8; }
+  38.56% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  38.59% { scale: 0.971 0.28; }
+  38.75% { scale: 0.94 0.85; }
+  38.96% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  38.99% { scale: 0.971 -0.28; }
+  39.2% { scale: 1 -0.8; }
+  39.34% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  39.37% { scale: 0.971 0.28; }
+  39.53% { scale: 0.94 0.85; }
+  39.74% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  39.77% { scale: 0.971 -0.28; }
+  39.98% { scale: 1 -0.8; }
+  40.13% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  40.16% { scale: 0.971 0.28; }
+  40.31% { scale: 0.94 0.85; }
+  40.52% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  40.55% { scale: 0.971 -0.28; }
+  40.76% { scale: 1 -0.8; }
+  40.91% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  40.94% { scale: 0.971 0.28; }
+  41.09% { scale: 0.94 0.85; }
+  41.3% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  41.34% { scale: 0.971 -0.28; }
+  41.54% { scale: 1 -0.8; }
+  41.69% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  41.72% { scale: 0.971 0.28; }
+  41.87% { scale: 0.94 0.85; }
+  42.09% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  42.12% { scale: 0.971 -0.28; }
+  42.32% { scale: 1 -0.8; }
+  42.47% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  42.5% { scale: 0.971 0.28; }
+  42.65% { scale: 0.94 0.85; }
+  42.87% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  42.9% { scale: 0.971 -0.28; }
+  43.11% { scale: 1 -0.8; }
+  43.25% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  43.28% { scale: 0.971 0.28; }
+  43.43% { scale: 0.94 0.85; }
+  43.65% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  43.68% { scale: 0.971 -0.28; }
+  43.89% { scale: 1 -0.8; }
+  44.03% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  44.06% { scale: 0.971 0.28; }
+  44.21% { scale: 0.94 0.85; }
+  44.43% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  44.46% { scale: 0.971 -0.28; }
+  44.67% { scale: 1 -0.8; }
+  44.81% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  44.84% { scale: 0.971 0.28; }
+  45% { scale: 0.94 0.85; }
+  45.21% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  45.24% { scale: 0.971 -0.28; }
+  45.45% { scale: 1 -0.8; }
+  45.6% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  45.63% { scale: 0.971 0.28; }
+  45.78% { scale: 0.94 0.85; }
+  45.99% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  46.02% { scale: 0.971 -0.28; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  46.23% { scale: 1 -0.8; }
+  46.28% { scale: 0.953 -0.28; animation-timing-function: steps(1, end); }
+  46.31% { scale: 0.953 0.28; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.85% { scale: 0.9; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.62% { scale: 0.86 0.7; }
+  48.64% { scale: 0.921 0.28; animation-timing-function: steps(1, end); }
+  48.67% { scale: 0.921 -0.28; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49% { scale: 1 -0.9; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.15% { scale: 1 -0.8; }
+  53.45% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  53.48% { scale: 1 0.28; }
+  54.46% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.77% { scale: 1 0.5; }
+  84.95% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  84.98% { scale: 1 -0.28; }
+  85.23% { scale: 1 -0.8; }
+  85.38% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  85.41% { scale: 0.971 0.28; }
+  85.57% { scale: 0.94 0.85; }
+  85.8% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  85.83% { scale: 0.971 -0.28; }
+  86.04% { scale: 1 -0.8; }
+  86.19% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  86.23% { scale: 0.971 0.28; }
+  86.38% { scale: 0.94 0.85; }
+  86.61% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  86.64% { scale: 0.971 -0.28; }
+  86.85% { scale: 1 -0.8; }
+  87.01% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  87.04% { scale: 0.971 0.28; }
+  87.2% { scale: 0.94 0.85; }
+  87.42% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  87.45% { scale: 0.971 -0.28; }
+  87.67% { scale: 1 -0.8; }
+  87.82% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  87.85% { scale: 0.971 0.28; }
+  88.01% { scale: 0.94 0.85; }
+  88.23% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  88.26% { scale: 0.971 -0.28; }
+  88.48% { scale: 1 -0.8; }
+  88.63% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  88.66% { scale: 0.971 0.28; }
+  88.82% { scale: 0.94 0.85; }
+  89.04% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  89.07% { scale: 0.971 -0.28; }
+  89.29% { scale: 1 -0.8; }
+  89.44% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  89.47% { scale: 0.971 0.28; }
+  89.63% { scale: 0.94 0.85; }
+  89.86% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  89.89% { scale: 0.971 -0.28; }
+  90.1% { scale: 1 -0.8; }
+  90.25% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  90.29% { scale: 0.971 0.28; }
+  90.44% { scale: 0.94 0.85; }
+  90.67% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  90.7% { scale: 0.971 -0.28; }
+  90.91% { scale: 1 -0.8; }
+  91.07% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  91.1% { scale: 0.971 0.28; }
+  91.26% { scale: 0.94 0.85; }
+  91.48% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  91.51% { scale: 0.971 -0.28; }
+  91.73% { scale: 1 -0.8; }
+  91.88% { scale: 0.971 -0.28; animation-timing-function: steps(1, end); }
+  91.91% { scale: 0.971 0.28; }
+  92.07% { scale: 0.94 0.85; }
+  92.29% { scale: 0.971 0.28; animation-timing-function: steps(1, end); }
+  92.32% { scale: 0.971 -0.28; }
+  92.54% { scale: 1 -0.8; }
+  100% { scale: 1 -0.8; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-wing-open-show {
+  0% { opacity: 1; }
+  54.77% { opacity: 0; }
+  84.77% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-a-move {
+  0% { translate: 380px 12px; }
+  14.23% { translate: 380px 12px; }
+  14.98% { translate: 349.01px 12.73px; }
+  16.36% { translate: 292.19px 16.27px; }
+  17.12% { translate: 261.2px 17px; }
+  17.73% { translate: 235.74px 16.35px; }
+  18.35% { translate: 210.29px 14.59px; }
+  19.46% { translate: 164.46px 9.96px; }
+  20.08% { translate: 139.01px 8.44px; }
+  20.58% { translate: 118.64px 8px; }
+  21.33% { translate: 87.57px 8.69px; }
+  23.09% { translate: 15.07px 13.31px; }
+  23.85% { translate: -16px 14px; animation-timing-function: steps(1, end); }
+  30.38% { translate: 380px 22px; }
+  31.02% { translate: 351.71px 22.61px; }
+  32.41% { translate: 289.49px 26.39px; }
+  33.04% { translate: 261.2px 27px; }
+  33.68% { translate: 232.69px 26.2px; }
+  34.31% { translate: 204.18px 24.01px; }
+  35.2% { translate: 164.26px 19.95px; }
+  35.84% { translate: 135.75px 18.33px; }
+  36.22% { translate: 118.64px 18px; }
+  36.98% { translate: 84.98px 18.81px; }
+  38.48% { translate: 17.66px 23.19px; }
+  39.23% { translate: -16px 24px; animation-timing-function: steps(1, end); }
+  40.23% { translate: 380px 8px; }
+  42.62% { translate: 295.36px 8.77px; }
+  45.14% { translate: 206.27px 9.93px; }
+  45.77% { translate: 184px 10px; }
+  45.89% { translate: 181.64px 9.99px; }
+  46.02% { translate: 179.66px 9.98px; }
+  46.26% { translate: 176.8px 9.93px; }
+  46.51% { translate: 175.05px 9.85px; }
+  46.88% { translate: 173.57px 9.68px; }
+  47.62% { translate: 172.38px 9.16px; }
+  48.85% { translate: 172px 8.55px; }
+  49.23% { translate: 171.86px 8.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 170.09px 8.59px; }
+  52.18% { translate: 166.15px 9.01px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  53.33% { translate: 165.03px 9.54px; }
+  53.46% { translate: 165px 9.61px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.58% { translate: 166.53px 10.38px; }
+  55.33% { translate: 169.09px 11.03px; }
+  56.58% { translate: 174.34px 12.42px; }
+  57.33% { translate: 176.27px 13.46px; }
+  58.08% { translate: 177px 14.69px; }
+  59.36% { translate: 176.32px 17.33px; }
+  60.51% { translate: 174.68px 20.42px; }
+  61.79% { translate: 172.06px 24.96px; }
+  62.82% { translate: 170.29px 29.74px; }
+  63.72% { translate: 169.36px 35.11px; }
+  64.49% { translate: 169.02px 40.9px; }
+  64.62% { translate: 169px 42px; }
+  100% { translate: 169px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-a-turn {
+  0% { rotate: 0deg; }
+  14.23% { rotate: 0deg; }
+  23.85% { rotate: -525deg; }
+  30.38% { rotate: -525deg; }
+  39.23% { rotate: -1008deg; }
+  40.23% { rotate: -1008deg; }
+  45.77% { rotate: -1310.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1370.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -1330.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  64.62% { rotate: -1380.4deg; }
+  100% { rotate: -1380.4deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-a-size {
+  0% { scale: 1; }
+  14.23% { scale: 1 0.55; }
+  23.85% { scale: 1; }
+  30.38% { scale: 1 0.55; }
+  39.23% { scale: 1; }
+  40.23% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  64.62% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-b-move {
+  0% { translate: 380px 24px; }
+  15.77% { translate: 380px 24px; }
+  16.4% { translate: 350.3px 23.33px; }
+  17.67% { translate: 290.9px 19.67px; }
+  18.31% { translate: 261.2px 19px; }
+  18.94% { translate: 231.5px 19.86px; }
+  19.45% { translate: 207.74px 21.64px; }
+  20.47% { translate: 160.22px 26.37px; }
+  20.97% { translate: 136.46px 27.65px; }
+  21.35% { translate: 118.64px 28px; }
+  21.98% { translate: 89.37px 27.38px; }
+  22.73% { translate: 54.25px 25.22px; }
+  23.48% { translate: 19.12px 22.88px; }
+  24.11% { translate: -10.15px 22.05px; }
+  24.23% { translate: -16px 22px; animation-timing-function: steps(1, end); }
+  28.46% { translate: 380px 9px; }
+  29.22% { translate: 347.6px 8.21px; }
+  30.6% { translate: 288.2px 4.56px; }
+  31.23% { translate: 261.2px 4px; }
+  31.87% { translate: 233.78px 4.74px; }
+  32.51% { translate: 206.37px 6.77px; }
+  33.53% { translate: 162.5px 11.2px; }
+  34.17% { translate: 135.09px 12.7px; }
+  34.55% { translate: 118.64px 13px; }
+  35.31% { translate: 86.33px 12.25px; }
+  36.94% { translate: 16.31px 7.75px; }
+  37.69% { translate: -16px 7px; animation-timing-function: steps(1, end); }
+  38.46% { translate: 380px 20px; }
+  45.77% { translate: 108px 19px; }
+  45.89% { translate: 105.64px 18.99px; }
+  46.02% { translate: 103.66px 18.98px; }
+  46.26% { translate: 100.8px 18.93px; }
+  46.51% { translate: 99.05px 18.85px; }
+  46.88% { translate: 97.57px 18.68px; }
+  47.62% { translate: 96.38px 18.16px; }
+  48.85% { translate: 96px 17.55px; }
+  49.23% { translate: 95.86px 17.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 94.09px 17.55px; }
+  52.18% { translate: 90.15px 17.81px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  53.46% { translate: 89px 18.16px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  55.33% { translate: 93.09px 18.99px; }
+  56.58% { translate: 98.34px 19.78px; }
+  57.33% { translate: 100.27px 20.38px; }
+  58.08% { translate: 101px 21.07px; }
+  59.74% { translate: 100.25px 23.03px; }
+  61.28% { translate: 98.38px 25.52px; }
+  62.95% { translate: 95.62px 29.26px; }
+  64.23% { translate: 93.98px 33.21px; }
+  65.26% { translate: 93.25px 37.37px; }
+  66.15% { translate: 93px 42px; }
+  100% { translate: 93px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-b-turn {
+  0% { rotate: 0deg; }
+  15.77% { rotate: 0deg; }
+  24.23% { rotate: -462deg; }
+  28.46% { rotate: -462deg; }
+  37.69% { rotate: -966deg; }
+  38.46% { rotate: -966deg; }
+  45.77% { rotate: -1365deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1425deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -1385deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.15% { rotate: -1435deg; }
+  100% { rotate: -1435deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-b-size {
+  0% { scale: 1; }
+  15.77% { scale: 1 0.55; }
+  24.23% { scale: 1; }
+  28.46% { scale: 1 0.55; }
+  37.69% { scale: 1; }
+  38.46% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  66.15% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-c-move {
+  0% { translate: 380px 6px; }
+  17.31% { translate: 380px 6px; }
+  17.94% { translate: 353px 6.67px; }
+  19.45% { translate: 288.2px 11.33px; }
+  20.08% { translate: 261.2px 12px; }
+  20.72% { translate: 233.78px 11.11px; }
+  21.23% { translate: 211.85px 9.28px; }
+  22.38% { translate: 162.5px 3.36px; }
+  22.89% { translate: 140.57px 1.8px; }
+  23.4% { translate: 118.64px 1.2px; }
+  24.03% { translate: 91.71px 1.84px; }
+  24.66% { translate: 64.78px 3.59px; }
+  25.66% { translate: 21.7px 7.2px; }
+  26.29% { translate: -5.23px 8.26px; }
+  26.54% { translate: -16px 8.4px; animation-timing-function: steps(1, end); }
+  32.69% { translate: 380px 16px; }
+  33.33% { translate: 350.3px 16.81px; }
+  34.6% { translate: 290.9px 21.19px; }
+  35.23% { translate: 261.2px 22px; }
+  35.74% { translate: 237.44px 21.31px; }
+  36.25% { translate: 213.68px 19.47px; }
+  37.26% { translate: 166.16px 13.73px; }
+  37.77% { translate: 142.4px 11.89px; }
+  38.28% { translate: 118.64px 11.2px; }
+  38.9% { translate: 89.37px 11.95px; }
+  39.53% { translate: 60.1px 14px; }
+  40.28% { translate: 24.98px 16.99px; }
+  40.9% { translate: -4.29px 18.25px; }
+  41.15% { translate: -16px 18.4px; animation-timing-function: steps(1, end); }
+  41.92% { translate: 380px 14px; }
+  43.59% { translate: 322.8px 13.23px; }
+  45.38% { translate: 261.2px 12.05px; }
+  45.77% { translate: 248px 12px; }
+  45.89% { translate: 245.64px 11.99px; }
+  46.02% { translate: 243.66px 11.98px; }
+  46.26% { translate: 240.8px 11.93px; }
+  46.51% { translate: 239.05px 11.85px; }
+  46.88% { translate: 237.57px 11.68px; }
+  47.62% { translate: 236.38px 11.16px; }
+  48.85% { translate: 236px 10.55px; }
+  49.23% { translate: 235.86px 10.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 234.09px 10.61px; }
+  52.18% { translate: 230.15px 11.1px; }
+  53.21% { translate: 229.08px 11.65px; }
+  53.46% { translate: 229px 11.82px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.33% { translate: 229.96px 12.51px; }
+  55.08% { translate: 232.11px 13.26px; }
+  56.58% { translate: 238.34px 15.26px; }
+  57.33% { translate: 240.27px 16.58px; }
+  58.08% { translate: 241px 18.16px; }
+  59.1% { translate: 240.26px 20.85px; }
+  60% { translate: 238.53px 23.82px; }
+  61.03% { translate: 235.79px 28.2px; }
+  61.79% { translate: 234.13px 32.41px; }
+  62.44% { translate: 233.32px 36.73px; }
+  63.08% { translate: 233px 42px; }
+  100% { translate: 233px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-c-turn {
+  0% { rotate: 0deg; }
+  17.31% { rotate: 0deg; }
+  26.54% { rotate: -504deg; }
+  32.69% { rotate: -504deg; }
+  41.15% { rotate: -966deg; }
+  41.92% { rotate: -966deg; }
+  45.77% { rotate: -1176deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1236deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -1196deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  63.08% { rotate: -1246deg; }
+  100% { rotate: -1246deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-c-size {
+  0% { scale: 1; }
+  17.31% { scale: 1 0.55; }
+  26.54% { scale: 1; }
+  32.69% { scale: 1 0.55; }
+  41.15% { scale: 1; }
+  41.92% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  63.08% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-d-move {
+  0% { translate: 380px 18px; }
+  19.23% { translate: 380px 18px; }
+  19.74% { translate: 354.99px 17.41px; }
+  20.38% { translate: 323.73px 15.27px; }
+  21.02% { translate: 292.46px 12.89px; }
+  21.53% { translate: 267.45px 12.06px; }
+  21.65% { translate: 261.2px 12px; }
+  22.16% { translate: 236.41px 12.74px; }
+  22.67% { translate: 211.61px 14.74px; }
+  23.68% { translate: 162.03px 20.68px; }
+  24.18% { translate: 137.23px 22.35px; }
+  24.56% { translate: 118.64px 22.8px; }
+  25.19% { translate: 88.04px 21.99px; }
+  25.81% { translate: 57.44px 19.76px; }
+  26.56% { translate: 20.72px 16.74px; }
+  27.18% { translate: -9.88px 15.66px; }
+  27.31% { translate: -16px 15.6px; animation-timing-function: steps(1, end); }
+  30% { translate: 380px 27px; }
+  30.51% { translate: 354.99px 26.41px; }
+  31.15% { translate: 323.73px 24.27px; }
+  31.79% { translate: 292.46px 21.89px; }
+  32.3% { translate: 267.45px 21.06px; }
+  32.42% { translate: 261.2px 21px; }
+  32.93% { translate: 236.41px 21.74px; }
+  33.43% { translate: 211.61px 23.74px; }
+  34.45% { translate: 162.03px 29.68px; }
+  34.95% { translate: 137.23px 31.35px; }
+  35.33% { translate: 118.64px 31.8px; }
+  35.95% { translate: 88.04px 30.99px; }
+  36.58% { translate: 57.44px 28.76px; }
+  37.33% { translate: 20.72px 25.74px; }
+  37.95% { translate: -9.88px 24.66px; }
+  38.08% { translate: -16px 24.6px; animation-timing-function: steps(1, end); }
+  39.15% { translate: 380px 12px; }
+  41.19% { translate: 306.15px 11.2px; }
+  44.37% { translate: 190.77px 8.39px; }
+  45.77% { translate: 140px 8px; }
+  45.89% { translate: 137.64px 7.99px; }
+  46.02% { translate: 135.66px 7.98px; }
+  46.26% { translate: 132.8px 7.93px; }
+  46.51% { translate: 131.05px 7.85px; }
+  46.88% { translate: 129.57px 7.68px; }
+  47.62% { translate: 128.38px 7.16px; }
+  48.85% { translate: 128px 6.55px; }
+  49.23% { translate: 127.86px 6.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 126.09px 6.57px; }
+  52.18% { translate: 122.15px 6.9px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  53.46% { translate: 121px 7.37px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.96% { translate: 123.66px 8.19px; }
+  56.58% { translate: 130.34px 9.48px; }
+  57.33% { translate: 132.27px 10.25px; }
+  58.08% { translate: 133px 11.14px; }
+  59.74% { translate: 132.36px 13.64px; }
+  61.28% { translate: 130.8px 16.77px; }
+  62.82% { translate: 128.5px 20.97px; }
+  64.1% { translate: 126.72px 25.61px; }
+  65.13% { translate: 125.73px 30.36px; }
+  66.03% { translate: 125.22px 35.55px; }
+  66.79% { translate: 125.02px 40.99px; }
+  66.92% { translate: 125px 42px; }
+  100% { translate: 125px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-d-turn {
+  0% { rotate: 0deg; }
+  19.23% { rotate: 0deg; }
+  27.31% { rotate: -441deg; }
+  30% { rotate: -441deg; }
+  38.08% { rotate: -882deg; }
+  39.15% { rotate: -882deg; }
+  45.77% { rotate: -1243.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1303.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -1263.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.92% { rotate: -1313.2deg; }
+  100% { rotate: -1313.2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-d-size {
+  0% { scale: 1; }
+  19.23% { scale: 1 0.55; }
+  27.31% { scale: 1; }
+  30% { scale: 1 0.55; }
+  38.08% { scale: 1; }
+  39.15% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  66.92% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-e-move {
+  0% { translate: 380px 11px; }
+  20.77% { translate: 380px 11px; }
+  21.52% { translate: 347.6px 11.79px; }
+  22.91% { translate: 288.2px 15.44px; }
+  23.54% { translate: 261.2px 16px; }
+  24.18% { translate: 233.78px 15.26px; }
+  24.82% { translate: 206.37px 13.23px; }
+  25.84% { translate: 162.5px 8.8px; }
+  26.48% { translate: 135.09px 7.3px; }
+  26.86% { translate: 118.64px 7px; }
+  27.61% { translate: 86.33px 7.75px; }
+  29.25% { translate: 16.31px 12.25px; }
+  30% { translate: -16px 13px; animation-timing-function: steps(1, end); }
+  33.46% { translate: 380px 7px; }
+  34.09% { translate: 351.71px 7.61px; }
+  35.48% { translate: 289.49px 11.39px; }
+  36.12% { translate: 261.2px 12px; }
+  36.75% { translate: 232.69px 11.2px; }
+  37.39% { translate: 204.18px 9.01px; }
+  38.28% { translate: 164.26px 4.95px; }
+  38.92% { translate: 135.75px 3.33px; }
+  39.3% { translate: 118.64px 3px; }
+  40.05% { translate: 84.98px 3.81px; }
+  41.56% { translate: 17.66px 8.19px; }
+  42.31% { translate: -16px 9px; animation-timing-function: steps(1, end); }
+  43% { translate: 380px 24px; }
+  43.76% { translate: 351.09px 23.36px; }
+  45.14% { translate: 298.09px 20.45px; }
+  45.77% { translate: 274px 20px; }
+  45.89% { translate: 271.64px 19.99px; }
+  46.02% { translate: 269.66px 19.98px; }
+  46.26% { translate: 266.8px 19.93px; }
+  46.51% { translate: 265.05px 19.85px; }
+  46.88% { translate: 263.57px 19.68px; }
+  47.62% { translate: 262.38px 19.16px; }
+  48.85% { translate: 262px 18.55px; }
+  49.23% { translate: 261.86px 18.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 260.09px 18.57px; }
+  52.18% { translate: 256.15px 18.9px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  53.46% { translate: 255px 19.37px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.96% { translate: 257.66px 20.23px; }
+  56.58% { translate: 264.34px 21.61px; }
+  57.33% { translate: 266.27px 22.46px; }
+  58.08% { translate: 267px 23.46px; }
+  59.23% { translate: 266.29px 25.38px; }
+  60.38% { translate: 264.34px 27.89px; }
+  61.67% { translate: 261.38px 31.66px; }
+  62.56% { translate: 259.86px 35.15px; }
+  63.46% { translate: 259.11px 39.67px; }
+  63.85% { translate: 259px 42px; }
+  100% { translate: 259px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-e-turn {
+  0% { rotate: 0deg; }
+  20.77% { rotate: 0deg; }
+  30% { rotate: -504deg; }
+  33.46% { rotate: -504deg; }
+  42.31% { rotate: -987deg; }
+  43% { rotate: -987deg; }
+  45.77% { rotate: -1138.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1198.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -1158.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  63.85% { rotate: -1208.2deg; }
+  100% { rotate: -1208.2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-e-size {
+  0% { scale: 1; }
+  20.77% { scale: 1 0.55; }
+  30% { scale: 1; }
+  33.46% { scale: 1 0.55; }
+  42.31% { scale: 1; }
+  43% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  63.85% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-f-move {
+  0% { translate: 380px 26px; }
+  22.69% { translate: 380px 26px; }
+  23.45% { translate: 344.36px 25.24px; }
+  24.6% { translate: 290.9px 22.54px; }
+  25.23% { translate: 261.2px 22px; }
+  25.87% { translate: 231.5px 22.69px; }
+  26.5% { translate: 201.8px 24.58px; }
+  27.39% { translate: 160.22px 27.9px; }
+  28.02% { translate: 130.52px 29.06px; }
+  28.28% { translate: 118.64px 29.2px; }
+  29.03% { translate: 83.52px 28.5px; }
+  30.53% { translate: 13.27px 24.9px; }
+  31.15% { translate: -16px 24.4px; animation-timing-function: steps(1, end); }
+  35.77% { translate: 380px 19px; }
+  36.38% { translate: 347px 18.34px; }
+  37.47% { translate: 287.6px 15.43px; }
+  37.96% { translate: 261.2px 15px; }
+  38.59% { translate: 227.26px 15.88px; }
+  39.21% { translate: 193.31px 18.3px; }
+  39.84% { translate: 159.37px 20.95px; }
+  40.34% { translate: 132.22px 22.02px; }
+  40.59% { translate: 118.64px 22.2px; }
+  41.21% { translate: 84.98px 21.55px; }
+  42.46% { translate: 17.66px 18.05px; }
+  43.08% { translate: -16px 17.4px; animation-timing-function: steps(1, end); }
+  43.92% { translate: 380px 9px; }
+  45.77% { translate: 312px 9px; }
+  45.89% { translate: 309.64px 8.99px; }
+  46.02% { translate: 307.66px 8.98px; }
+  46.26% { translate: 304.8px 8.93px; }
+  46.51% { translate: 303.05px 8.85px; }
+  46.88% { translate: 301.57px 8.68px; }
+  47.62% { translate: 300.38px 8.16px; }
+  48.85% { translate: 300px 7.55px; }
+  49.23% { translate: 299.86px 7.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 298.09px 7.6px; }
+  52.18% { translate: 294.15px 8.09px; }
+  53.21% { translate: 293.08px 8.62px; }
+  53.46% { translate: 293px 8.78px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.46% { translate: 294.23px 9.56px; }
+  55.21% { translate: 296.59px 10.3px; }
+  56.58% { translate: 302.34px 12.07px; }
+  57.33% { translate: 304.27px 13.31px; }
+  58.08% { translate: 305px 14.78px; }
+  59.23% { translate: 304.29px 17.6px; }
+  60.26% { translate: 302.62px 20.83px; }
+  61.41% { translate: 299.94px 25.56px; }
+  62.31% { translate: 298.22px 30.35px; }
+  63.08% { translate: 297.35px 35.52px; }
+  63.72% { translate: 297.03px 40.81px; }
+  63.85% { translate: 297px 42px; }
+  100% { translate: 297px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-f-turn {
+  0% { rotate: 0deg; }
+  22.69% { rotate: 0deg; }
+  31.15% { rotate: -462deg; }
+  35.77% { rotate: -462deg; }
+  43.08% { rotate: -861deg; }
+  43.92% { rotate: -861deg; }
+  45.77% { rotate: -961.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1021.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -981.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  63.85% { rotate: -1031.8deg; }
+  100% { rotate: -1031.8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-f-size {
+  0% { scale: 1; }
+  22.69% { scale: 1 0.55; }
+  31.15% { scale: 1; }
+  35.77% { scale: 1 0.55; }
+  43.08% { scale: 1; }
+  43.92% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  63.85% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-g-move {
+  0% { translate: 380px 15px; }
+  21.92% { translate: 380px 15px; }
+  22.56% { translate: 350.3px 15.67px; }
+  23.83% { translate: 290.9px 19.33px; }
+  24.46% { translate: 261.2px 20px; }
+  25.1% { translate: 231.5px 19.14px; }
+  25.6% { translate: 207.74px 17.36px; }
+  26.62% { translate: 160.22px 12.63px; }
+  27.13% { translate: 136.46px 11.35px; }
+  27.51% { translate: 118.64px 11px; }
+  28.13% { translate: 89.37px 11.62px; }
+  28.88% { translate: 54.25px 13.78px; }
+  29.63% { translate: 19.12px 16.12px; }
+  30.26% { translate: -10.15px 16.95px; }
+  30.38% { translate: -16px 17px; animation-timing-function: steps(1, end); }
+  32.69% { translate: 380px 12px; }
+  33.33% { translate: 347px 12.82px; }
+  34.49% { translate: 287.6px 16.46px; }
+  35% { translate: 261.2px 17px; }
+  35.5% { translate: 235.28px 16.33px; }
+  36.01% { translate: 209.36px 14.51px; }
+  36.89% { translate: 164px 9.92px; }
+  37.39% { translate: 138.08px 8.4px; }
+  37.77% { translate: 118.64px 8px; }
+  38.39% { translate: 86.58px 8.74px; }
+  39.76% { translate: 16.06px 13.26px; }
+  40.38% { translate: -16px 14px; animation-timing-function: steps(1, end); }
+  41.15% { translate: 380px 26px; }
+  42.69% { translate: 282px 25.3px; }
+  44.87% { translate: 143.17px 23.25px; }
+  45.77% { translate: 86px 23px; }
+  45.89% { translate: 83.64px 22.99px; }
+  46.02% { translate: 81.66px 22.98px; }
+  46.26% { translate: 78.8px 22.93px; }
+  46.51% { translate: 77.05px 22.85px; }
+  46.88% { translate: 75.57px 22.68px; }
+  47.62% { translate: 74.38px 22.16px; }
+  48.85% { translate: 74px 21.55px; }
+  49.23% { translate: 73.86px 21.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 72.09px 21.58px; }
+  52.18% { translate: 68.15px 21.94px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  53.46% { translate: 67px 22.47px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.71% { translate: 68.87px 23.26px; }
+  55.58% { translate: 72.16px 23.99px; }
+  56.58% { translate: 76.34px 25.08px; }
+  57.33% { translate: 78.27px 26.09px; }
+  58.08% { translate: 79px 27.32px; }
+  58.97% { translate: 78.21px 29.14px; }
+  59.74% { translate: 76.42px 31.09px; }
+  60.9% { translate: 72.87px 34.94px; }
+  61.67% { translate: 71.43px 38.39px; }
+  62.31% { translate: 71px 42px; }
+  100% { translate: 71px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-g-turn {
+  0% { rotate: 0deg; }
+  21.92% { rotate: 0deg; }
+  30.38% { rotate: -462deg; }
+  32.69% { rotate: -462deg; }
+  40.38% { rotate: -882deg; }
+  41.15% { rotate: -882deg; }
+  45.77% { rotate: -1134deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -1194deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -1154deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  62.31% { rotate: -1204deg; }
+  100% { rotate: -1204deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-g-size {
+  0% { scale: 1; }
+  21.92% { scale: 1 0.55; }
+  30.38% { scale: 1; }
+  32.69% { scale: 1 0.55; }
+  40.38% { scale: 1; }
+  41.15% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  62.31% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-h-move {
+  0% { translate: 380px 21px; }
+  25.77% { translate: 380px 21px; }
+  26.41% { translate: 348.74px 20.26px; }
+  27.55% { translate: 292.46px 16.74px; }
+  28.19% { translate: 261.2px 16px; }
+  28.7% { translate: 236.41px 16.62px; }
+  29.2% { translate: 211.61px 18.29px; }
+  30.22% { translate: 162.03px 23.23px; }
+  30.72% { translate: 137.23px 24.63px; }
+  31.1% { translate: 118.64px 25px; }
+  31.72% { translate: 88.04px 24.33px; }
+  33.22% { translate: 14.6px 19.67px; }
+  33.85% { translate: -16px 19px; animation-timing-function: steps(1, end); }
+  36.92% { translate: 380px 24px; }
+  37.53% { translate: 347px 23.18px; }
+  38.63% { translate: 287.6px 19.54px; }
+  39.12% { translate: 261.2px 19px; }
+  39.62% { translate: 234.05px 19.73px; }
+  40.12% { translate: 206.89px 21.72px; }
+  40.87% { translate: 166.16px 25.89px; }
+  41.37% { translate: 139.01px 27.56px; }
+  41.75% { translate: 118.64px 28px; }
+  42.37% { translate: 84.98px 27.19px; }
+  43.61% { translate: 17.66px 22.81px; }
+  44.23% { translate: -16px 22px; animation-timing-function: steps(1, end); }
+  44.85% { translate: 380px 17px; }
+  45.77% { translate: 342px 16px; }
+  45.89% { translate: 339.64px 15.99px; }
+  46.02% { translate: 337.66px 15.98px; }
+  46.26% { translate: 334.8px 15.93px; }
+  46.51% { translate: 333.05px 15.85px; }
+  46.88% { translate: 331.57px 15.68px; }
+  47.62% { translate: 330.38px 15.16px; }
+  48.85% { translate: 330px 14.55px; }
+  49.23% { translate: 329.86px 14.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.51% { translate: 328.09px 14.6px; }
+  52.18% { translate: 324.15px 15.09px; }
+  53.21% { translate: 323.08px 15.64px; }
+  53.46% { translate: 323px 15.81px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.33% { translate: 323.96px 16.5px; }
+  55.08% { translate: 326.11px 17.25px; }
+  56.58% { translate: 332.34px 19.3px; }
+  57.33% { translate: 334.27px 20.66px; }
+  58.08% { translate: 335px 22.3px; }
+  58.97% { translate: 334.21px 24.75px; }
+  59.74% { translate: 332.42px 27.36px; }
+  60.77% { translate: 329.21px 31.87px; }
+  61.41% { translate: 327.79px 35.48px; }
+  62.05% { translate: 327.1px 39.93px; }
+  62.31% { translate: 327px 42px; }
+  100% { translate: 327px 42px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-h-turn {
+  0% { rotate: 0deg; }
+  25.77% { rotate: 0deg; }
+  33.85% { rotate: -441deg; }
+  36.92% { rotate: -441deg; }
+  44.23% { rotate: -840deg; }
+  44.85% { rotate: -840deg; }
+  45.77% { rotate: -890.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.38% { rotate: -950.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.77% { rotate: -910.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  62.31% { rotate: -960.4deg; }
+  100% { rotate: -960.4deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes sakura-gust-petal-h-size {
+  0% { scale: 1; }
+  25.77% { scale: 1 0.55; }
+  33.85% { scale: 1; }
+  36.92% { scale: 1 0.55; }
+  44.23% { scale: 1; }
+  44.85% { scale: 1 0.55; }
+  45.77% { scale: 1; }
+  50.38% { scale: 1 0.55; }
+  55.77% { scale: 1; }
+  62.31% { scale: 1 0.55; animation-timing-function: linear; }
+  100% { scale: 1 0.55; }
+}
