@@ -23,8 +23,10 @@ import {
 } from "../../kit";
 import { Bloom } from "./light";
 import { crystal, petals } from "./shapes";
-import { LampCorner, type LampProps } from "./star";
+import { LAMP, LampCorner, type LampProps } from "./star";
 
+/** How large the watch hangs: the numbers of its drawing are for 1. */
+const SIZE = 0.9;
 /** The case, and from it inwards the bezel and the dial. */
 const CASE = 66;
 const DIAL = 55.5;
@@ -282,8 +284,9 @@ function chain(length: number) {
   }
   return { front: front.join(""), side: side.join("") };
 }
+/** The most that a stage hangs it lower than usual. */
 const LONGEST = 80;
-const links = chain(WATCH.y - CASE - 22 + LONGEST);
+const links = chain((WATCH.y + LONGEST) / SIZE - CASE - 22);
 
 /** Paper rays behind the case, long and short in turn, and sparks before the short
  * ones. */
@@ -309,17 +312,11 @@ interface WatchProps {
   readonly left: number;
   /** The rays of midnight. */
   readonly shining?: boolean;
-  /** From the dial up to where the chain begins, at most LONGEST more than usual. */
-  readonly height: number;
 }
 
-function Watch({ left, shining, height }: WatchProps) {
+function Watch({ left, shining }: WatchProps) {
   return (
-    <Paper
-      className="christmas-lamp"
-      viewBox={`${LID.x - LID.rx - 8} ${-height} ${CASE - LID.x + LID.rx + 48} ${height + CASE + 40}`}
-      grain
-    >
+    <>
       {shining && (
         <Cast step={2}>
           <Fold tone="hung" edge={0.3} {...shortRays} />
@@ -436,7 +433,7 @@ function Watch({ left, shining, height }: WatchProps) {
         <Fold tone="hand" {...hand(left ? 360 - left * 6 : 0, 51, 3.5, 2.3)} />
         <Sheet tone="gold" d={disc(0, 0, 3)} />
       </Cast>
-    </Paper>
+    </>
   );
 }
 
@@ -447,16 +444,16 @@ function PaperBall({ r }: { r: number }) {
       <Cast step={3}>
         <Fold
           tone="berry"
-          {...gores({ y: r + 3, width: r * 2, height: r * 1.94, slices: 9 })}
+          {...gores({ y: r + 2.7, width: r * 2, height: r * 1.94, slices: 9 })}
         />
         <Sheet
           tone="gold"
           d={polygon(
             [
-              [-3.4, 4.6],
-              [-2.2, 0],
-              [2.2, 0],
-              [3.4, 4.6],
+              [-3, 4.1],
+              [-2, 0],
+              [2, 0],
+              [3, 4.1],
             ],
             0.8,
           )}
@@ -471,7 +468,7 @@ export function WatchLamp({
   drop,
   children,
   ...watch
-}: LampProps & Omit<WatchProps, "height">) {
+}: LampProps & WatchProps) {
   const height = WATCH.y + drop;
   return (
     <>
@@ -485,7 +482,7 @@ export function WatchLamp({
           ]}
           x={WATCH.x}
           y={height}
-          reach={430}
+          reach={LAMP.reach}
           strength={strength}
           edge
         />
@@ -493,36 +490,48 @@ export function WatchLamp({
       {children}
       <LampCorner drop={drop}>
         <Hanging x={56} thread={20 + drop} swing={2.4}>
-          <Paper viewBox="-26 -4 60 66">
+          <Paper viewBox="-24 -4 56 60">
             <Cast step={3} glow={[1, 1]}>
-              <Fold tone="hung" {...crystal({ y: 19, r: 20 })} />
+              <Fold tone="hung" {...crystal({ y: 17, r: 18 })} />
             </Cast>
           </Paper>
         </Hanging>
         <Hanging x={WATCH.x} thread={0} swing={0.9}>
           <Pivot x={0} y={height}>
-            <Watch {...watch} height={height} />
-            <Pivot x={SECONDS.x} y={SECONDS.y} className="christmas-seconds">
-              <Paper viewBox="-3 -10 6 14">
+            <Paper
+              className="christmas-lamp"
+              viewBox={`${(LID.x - LID.rx - 8) * SIZE} ${-height} ${(CASE - LID.x + LID.rx + 48) * SIZE} ${height + (CASE + 40) * SIZE}`}
+              grain
+            >
+              <g transform={`scale(${SIZE})`}>
+                <Watch {...watch} />
+              </g>
+            </Paper>
+            <Pivot
+              x={SECONDS.x * SIZE}
+              y={SECONDS.y * SIZE}
+              className="christmas-seconds"
+            >
+              <Paper viewBox="-3 -9 6 13">
                 <Cast step={1}>
                   <Sheet
                     tone="berry"
                     edge={0}
                     d={polygon([
-                      [-0.75, 3],
-                      [-0.35, -8.6],
-                      [0.35, -8.6],
-                      [0.75, 3],
+                      [-0.7, 2.7],
+                      [-0.3, -7.7],
+                      [0.3, -7.7],
+                      [0.7, 2.7],
                     ])}
                   />
-                  <Sheet tone="gold" edge={0} d={disc(0, 0, 1.3)} />
+                  <Sheet tone="gold" edge={0} d={disc(0, 0, 1.2)} />
                 </Cast>
               </Paper>
             </Pivot>
           </Pivot>
         </Hanging>
         <Hanging x={302} thread={64 + drop} swing={2.6}>
-          <PaperBall r={14} />
+          <PaperBall r={12.6} />
         </Hanging>
       </LampCorner>
     </>

@@ -1,4 +1,4 @@
-// Christmas and New Year: a folded paper star lights a stage of nested arches.
+// Christmas and New Year: a folded paper star lights a snowed-in village.
 import type { SeasonalStage } from "../../../calendar";
 import type {
   SeasonalScene,

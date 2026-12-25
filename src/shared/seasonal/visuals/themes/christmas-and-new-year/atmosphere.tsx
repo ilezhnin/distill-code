@@ -46,42 +46,25 @@ export const atmospheres: Readonly<
   ambient: picture(
     "christmas-ambient",
     (hang) => <StarLamp strength={0.6} {...hang} />,
-    <Village candles={{ lit: 1, wax: 14 }} sky="stars" tree={{ snow: true }} />,
+    <Village tree={{ snow: true }} />,
     FewFlakes,
   ),
   buildup: picture(
     "christmas-buildup",
     (hang) => <StarLamp strength={0.8} {...hang} />,
-    <Village
-      candles={{ lit: 3, wax: 13 }}
-      sky="stars"
-      tree={{ snow: true, trim: "half" }}
-      crown="plain"
-      presents={1}
-    />,
+    <Village tree={{ snow: true, trim: "half" }} crown="plain" presents={1} />,
     Snowfall,
   ),
   celebration: picture(
     "christmas-feast",
     (hang) => <StarLamp strength={1} lace {...hang} />,
-    <Village
-      candles={{ lit: 6, wax: 12 }}
-      sky="stars"
-      tree={{ trim: "all", lit: true }}
-      crown="lit"
-      presents={3}
-    />,
+    <Village tree={{ trim: "all", lit: true }} crown="lit" presents={3} />,
     FeastSnow,
   ),
   "new-year-countdown": picture(
     "christmas-midnight",
     (hang) => <WatchLamp strength={0.8} left={3} {...hang} />,
-    <Village
-      candles={{ lit: 6, wax: 8 }}
-      sky="stars"
-      tree={{ trim: "all", lit: true }}
-      crown="lit"
-    />,
+    <Village tree={{ trim: "all", lit: true }} crown="lit" />,
     Snowfall,
   ),
   "new-year": picture(
@@ -89,12 +72,7 @@ export const atmospheres: Readonly<
     (hang) => <WatchLamp strength={1} left={0} shining {...hang} />,
     <>
       <Fireworks />
-      <Village
-        candles={{ lit: 6, wax: 6 }}
-        sky="bursts"
-        tree={{ trim: "all", lit: true }}
-        crown="lit"
-      />
+      <Village sky="bursts" tree={{ trim: "all", lit: true }} crown="lit" />
     </>,
     Confetti,
     "bursts",
@@ -102,12 +80,7 @@ export const atmospheres: Readonly<
   afterglow: picture(
     "christmas-afterglow",
     (hang) => <StarLamp strength={0.38} {...hang} />,
-    <Village
-      candles={{ lit: 0, wax: 4 }}
-      sky="moon"
-      tree={{ snow: true, trim: "all" }}
-      crown="plain"
-    />,
+    <Village sky="moon" tree={{ snow: true, trim: "all" }} crown="plain" />,
     FewFlakes,
     "moon",
   ),

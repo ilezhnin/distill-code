@@ -22,7 +22,7 @@ import { Bloom, Lit } from "./light";
 import { paperStar } from "./paperStar";
 import { crystal } from "./shapes";
 
-const REACH = 78;
+const REACH = 70.2;
 const { spikes, top } = paperStar(REACH);
 
 function LitStar() {
@@ -53,10 +53,10 @@ function LitStar() {
       <Sheet
         tone="gold"
         d={polygon([
-          [-1.4, -1],
-          [1.4, -1],
-          [2.4, 5],
-          [-2.4, 5],
+          [-1.3, -1],
+          [1.3, -1],
+          [2.2, 4.5],
+          [-2.2, 4.5],
         ])}
       />
     </Paper>
@@ -112,14 +112,14 @@ const spot = (r: number) => (x: number, y: number) => disc(x, y, r);
 
 /** What the pinholes throw on the wall, wider and softer the further it falls. */
 const LACE = [
-  around(16, 98, 0.5, spot(1.7)),
-  around(16, 114, 0, lozenge(18, 7)),
-  around(16, 134, 0.5, spot(2.2)),
-  around(12, 158, 0, bloom(12)),
-  around(12, 162, 0.5, spot(2.7)),
-  around(16, 194, 0.5, lozenge(30, 11)),
-  around(16, 200, 0, spot(3.2)),
-  around(12, 230, 0.5, bloom(17)),
+  around(16, 88, 0.5, spot(1.5)),
+  around(16, 103, 0, lozenge(16, 6.3)),
+  around(16, 121, 0.5, spot(2)),
+  around(12, 142, 0, bloom(11)),
+  around(12, 146, 0.5, spot(2.4)),
+  around(16, 175, 0.5, lozenge(27, 10)),
+  around(16, 180, 0, spot(2.9)),
+  around(12, 207, 0.5, bloom(15)),
 ].join("");
 
 /** A fine flake with a smaller one and a gold star on its middle. */
@@ -133,7 +133,7 @@ const LargeFlake = ({ r }: { r: number }) => (
         tone="hung"
         {...flake({ y: r - 1, r: r * 0.42, turn: 30, cut: "spear" })}
       />
-      <Fold tone="gold" {...star({ y: r - 1, r: 3, points: 6 })} />
+      <Fold tone="gold" {...star({ y: r - 1, r: 2.7, points: 6 })} />
     </Cast>
   </Paper>
 );
@@ -151,7 +151,7 @@ const STRIPS = 4;
 /** A Danish heart: two round-ended sheets, cut into strips and woven through each
  * other. */
 function WovenHeart({ size }: { size: number }) {
-  const middle = size * 0.85 + 4;
+  const middle = size * 0.85 + 3.6;
   const q = Math.SQRT1_2;
   const place = (u: number, v: number): Point => [
     (u - v) * q * size,
@@ -190,10 +190,10 @@ function WovenHeart({ size }: { size: number }) {
         <Sheet
           tone="berry"
           d={polygon([
-            [-1.6, notch + 3],
-            [-1.6, 0],
-            [1.6, 0],
-            [1.6, notch + 3],
+            [-1.45, notch + 3],
+            [-1.45, 0],
+            [1.45, 0],
+            [1.45, notch + 3],
           ])}
         />
         <Sheet tone="berry" d={lobe(-1)} />
@@ -223,8 +223,8 @@ const HUES = [
   "var(--christmas-violet)",
 ] as const;
 
-/** The middle of the lamp, for the star and for the watch that replaces it. */
-export const LAMP = { x: 166, y: 156 } as const;
+/** The middle of the star, and how far its light and that of the watch reach. */
+export const LAMP = { x: 166, y: 156, reach: 390 } as const;
 
 /** Where a lamp and all that hangs with it have their place: the upper left corner. */
 export const LampCorner = ({
@@ -271,7 +271,7 @@ export function StarLamp({
           hues={HUES}
           x={LAMP.x}
           y={LAMP.y + drop}
-          reach={430}
+          reach={LAMP.reach}
           strength={strength}
           pattern={lace ? LACE : undefined}
           edge
@@ -280,18 +280,18 @@ export function StarLamp({
       {children}
       <LampCorner drop={drop}>
         <Hanging x={46} thread={62 + drop} swing={2.2}>
-          <LargeFlake r={29} />
-          <Hanging x={0} y={56} thread={11} swing={4}>
-            <SmallFlake r={8.5} />
+          <LargeFlake r={26.1} />
+          <Hanging x={0} y={50.4} thread={10} swing={4}>
+            <SmallFlake r={7.65} />
           </Hanging>
         </Hanging>
         <Hanging x={LAMP.x} thread={LAMP.y + top + drop} swing={1.3}>
           <LitStar />
         </Hanging>
         <Hanging x={286} thread={44 + drop} swing={2.6}>
-          <WovenHeart size={26} />
-          <Hanging x={0} y={43} thread={10} swing={5}>
-            <SmallStar r={5.5} />
+          <WovenHeart size={23.4} />
+          <Hanging x={0} y={38.7} thread={9} swing={5}>
+            <SmallStar r={4.95} />
           </Hanging>
         </Hanging>
       </LampCorner>

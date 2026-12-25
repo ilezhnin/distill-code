@@ -151,6 +151,7 @@ export function HouseLife({
         x={stack.x + 2.1}
         y={stack.y - 8}
         drift={smoke.rise * 0.34}
+        tone="wisp"
         {...smoke}
       />
     </>

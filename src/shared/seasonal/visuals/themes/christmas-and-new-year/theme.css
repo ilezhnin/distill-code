@@ -1,7 +1,6 @@
 /*
  * The paper of the occasion: snow white, slate blue and fir green, with cranberry
- * and gold as the small saturated group. Deeper sheets of the candle arch get more
- * light on the dark scheme and more pigment on the light one.
+ * and gold as the small saturated group.
  *
  * --christmas-low turns the paper star down: 0 is all of its light, 1 an ember.
  */
@@ -144,8 +143,6 @@
   /* A pane behind its light. */
   --tone-unlit-lit: oklch(0.32 0.04 60);
   --tone-unlit-shade: oklch(0.26 0.036 58);
-  --tone-punch-lit: oklch(0.72 0.13 58);
-  --tone-punch-shade: oklch(0.64 0.12 46);
   /* The village. */
   --tone-wall-red-lit: oklch(0.61 0.15 22);
   --tone-wall-red-shade: oklch(0.45 0.125 16);
@@ -159,36 +156,13 @@
   --tone-spire-lit: oklch(0.62 0.085 252);
   --tone-spire-shade: oklch(0.47 0.09 260);
   --tone-spire-edge: oklch(0.9 0.03 240);
-  --tone-smoke-lit: oklch(1 0 0);
-  --tone-smoke-shade: oklch(0.84 0.055 284);
-  --tone-smoke-edge: oklch(1 0 0);
-  /* The same smoke in front of the app's own panels. */
+  /* Smoke in front of the app's own panels. */
   --tone-wisp-lit: oklch(0.72 0.05 240);
   --tone-wisp-shade: oklch(0.64 0.06 244);
   --tone-wisp-edge: oklch(0.95 0.015 235);
   --tone-ground-near-lit: oklch(0.985 0.01 250);
   --tone-ground-near-shade: oklch(0.89 0.042 248);
   --tone-ground-near-edge: oklch(1 0 0);
-  --tone-ring1-lit: oklch(0.7 0.075 242);
-  --tone-ring1-shade: oklch(0.59 0.085 248);
-  --tone-ring1-edge: oklch(1 0 0);
-  --tone-ring2-lit: oklch(0.6 0.092 256);
-  --tone-ring2-shade: oklch(0.5 0.097 262);
-  --tone-ring2-edge: oklch(0.99 0.006 235);
-  --tone-ring3-lit: oklch(0.5 0.102 274);
-  --tone-ring3-shade: oklch(0.41 0.1 281);
-  --tone-ring3-edge: oklch(0.96 0.02 238);
-  /* The sky in it: the light on the horizon over the colour of the evening. */
-  --tone-sky-lit: oklch(0.86 0.1 14);
-  --tone-sky-shade: oklch(0.72 0.1 288);
-  --tone-dusk-lit: oklch(0.965 0.1 88);
-  --tone-dusk-shade: oklch(0.9 0.11 50 / 0);
-  --tone-far-lit: oklch(0.76 0.085 306);
-  --tone-far-shade: oklch(0.66 0.1 294);
-  --tone-far-edge: oklch(0.96 0.05 70);
-  --tone-ground-far-lit: oklch(0.945 0.03 290);
-  --tone-ground-far-shade: oklch(0.85 0.06 272);
-  --tone-ground-far-edge: oklch(1 0 0);
   --tone-moon-lit: oklch(1 0.012 100);
   --tone-moon-shade: oklch(0.95 0.035 90);
   --tone-moon-edge: oklch(1 0 0);
@@ -390,8 +364,6 @@
   --tone-window-shade: oklch(0.86 0.14 78);
   --tone-unlit-lit: oklch(0.4 0.045 60);
   --tone-unlit-shade: oklch(0.3 0.035 60);
-  --tone-punch-lit: oklch(0.58 0.13 50);
-  --tone-punch-shade: oklch(0.48 0.12 38);
   --tone-wall-red-lit: oklch(0.52 0.12 20);
   --tone-wall-red-shade: oklch(0.35 0.09 14);
   --tone-wall-red-edge: oklch(0.7 0.1 24);
@@ -404,34 +376,12 @@
   --tone-spire-lit: oklch(0.52 0.062 262);
   --tone-spire-shade: oklch(0.37 0.062 268);
   --tone-spire-edge: oklch(0.74 0.05 250);
-  --tone-smoke-lit: oklch(0.93 0.022 300);
-  --tone-smoke-shade: oklch(0.8 0.045 300);
-  --tone-smoke-edge: oklch(0.95 0.02 300);
   --tone-wisp-lit: oklch(0.86 0.022 240);
   --tone-wisp-shade: oklch(0.72 0.035 244);
   --tone-wisp-edge: oklch(0.88 0.02 236);
   --tone-ground-near-lit: oklch(0.82 0.042 264);
   --tone-ground-near-shade: oklch(0.64 0.062 262);
   --tone-ground-near-edge: oklch(0.94 0.02 250);
-  --tone-ring1-lit: oklch(0.46 0.062 245);
-  --tone-ring1-shade: oklch(0.34 0.056 252);
-  --tone-ring1-edge: oklch(0.63 0.06 240);
-  --tone-ring2-lit: oklch(0.52 0.07 256);
-  --tone-ring2-shade: oklch(0.4 0.066 262);
-  --tone-ring2-edge: oklch(0.7 0.06 250);
-  --tone-ring3-lit: oklch(0.59 0.08 275);
-  --tone-ring3-shade: oklch(0.46 0.08 282);
-  --tone-ring3-edge: oklch(0.78 0.06 275);
-  --tone-sky-lit: oklch(0.67 0.145 18);
-  --tone-sky-shade: oklch(0.36 0.1 292);
-  --tone-dusk-lit: oklch(0.89 0.13 77);
-  --tone-dusk-shade: oklch(0.66 0.15 38 / 0);
-  --tone-far-lit: oklch(0.46 0.095 330);
-  --tone-far-shade: oklch(0.38 0.09 310);
-  --tone-far-edge: oklch(0.8 0.1 50);
-  --tone-ground-far-lit: oklch(0.68 0.07 300);
-  --tone-ground-far-shade: oklch(0.55 0.075 285);
-  --tone-ground-far-edge: oklch(0.86 0.05 40);
   --tone-moon-lit: oklch(0.99 0.012 100);
   --tone-moon-shade: oklch(0.9 0.035 95);
   --tone-moon-edge: oklch(1 0 0);
@@ -494,88 +444,15 @@
   --ink: oklch(0.26 0.09 25);
 }
 
-/*
- * The stages. Each has its own evening: the paper star is turned down, and the sky
- * in the arch takes another colour.
- */
+/* The stages. Around the feast the paper star is turned down. */
 .christmas-paper.christmas-ambient {
   --christmas-low: 0.55;
-  --tone-sky-lit: oklch(0.87 0.06 330);
-  --tone-sky-shade: oklch(0.72 0.09 254);
-  --tone-dusk-lit: oklch(0.96 0.075 76);
-  --tone-dusk-shade: oklch(0.9 0.08 30 / 0);
-  --tone-far-lit: oklch(0.76 0.075 268);
-  --tone-far-shade: oklch(0.66 0.09 262);
 }
 .christmas-paper.christmas-buildup {
   --christmas-low: 0.28;
-  --tone-sky-lit: oklch(0.86 0.09 350);
-  --tone-sky-shade: oklch(0.7 0.105 272);
-  --tone-dusk-lit: oklch(0.965 0.09 82);
-  --tone-dusk-shade: oklch(0.9 0.1 36 / 0);
-  --tone-far-lit: oklch(0.76 0.085 288);
-  --tone-far-shade: oklch(0.65 0.1 278);
-}
-.christmas-paper.christmas-midnight {
-  --tone-sky-lit: oklch(0.66 0.15 330);
-  --tone-sky-shade: oklch(0.42 0.14 284);
-  --tone-dusk-lit: oklch(0.88 0.12 38);
-  --tone-dusk-shade: oklch(0.76 0.16 6 / 0);
-  --tone-far-lit: oklch(0.5 0.12 296);
-  --tone-far-shade: oklch(0.4 0.12 286);
-  --tone-far-edge: oklch(0.84 0.1 20);
-  --tone-ground-far-lit: oklch(0.88 0.055 310);
-  --tone-ground-far-shade: oklch(0.74 0.09 290);
 }
 .christmas-paper.christmas-afterglow {
   --christmas-low: 1;
-  --tone-sky-lit: oklch(0.8 0.08 236);
-  --tone-sky-shade: oklch(0.56 0.115 260);
-  --tone-dusk-lit: oklch(0.96 0.03 220);
-  --tone-dusk-shade: oklch(0.86 0.06 230 / 0);
-  --tone-far-lit: oklch(0.62 0.09 254);
-  --tone-far-shade: oklch(0.53 0.1 258);
-  --tone-far-edge: oklch(0.96 0.02 230);
-  --tone-ground-far-lit: oklch(0.95 0.025 240);
-  --tone-ground-far-shade: oklch(0.83 0.055 246);
-}
-:is([data-theme="dark"], .dark) .christmas-paper.christmas-ambient {
-  --tone-sky-lit: oklch(0.55 0.1 330);
-  --tone-sky-shade: oklch(0.33 0.085 264);
-  --tone-dusk-lit: oklch(0.82 0.105 64);
-  --tone-dusk-shade: oklch(0.6 0.12 20 / 0);
-  --tone-far-lit: oklch(0.43 0.075 280);
-  --tone-far-shade: oklch(0.36 0.075 268);
-}
-:is([data-theme="dark"], .dark) .christmas-paper.christmas-buildup {
-  --tone-sky-lit: oklch(0.6 0.13 350);
-  --tone-sky-shade: oklch(0.35 0.1 278);
-  --tone-dusk-lit: oklch(0.86 0.12 70);
-  --tone-dusk-shade: oklch(0.63 0.14 26 / 0);
-  --tone-far-lit: oklch(0.45 0.09 306);
-  --tone-far-shade: oklch(0.37 0.085 288);
-}
-:is([data-theme="dark"], .dark) .christmas-paper.christmas-midnight {
-  --tone-sky-lit: oklch(0.52 0.15 345);
-  --tone-sky-shade: oklch(0.25 0.1 286);
-  --tone-dusk-lit: oklch(0.74 0.15 30);
-  --tone-dusk-shade: oklch(0.55 0.16 0 / 0);
-  --tone-far-lit: oklch(0.36 0.1 310);
-  --tone-far-shade: oklch(0.29 0.09 294);
-  --tone-far-edge: oklch(0.72 0.12 20);
-  --tone-ground-far-lit: oklch(0.6 0.085 308);
-  --tone-ground-far-shade: oklch(0.47 0.085 290);
-}
-:is([data-theme="dark"], .dark) .christmas-paper.christmas-afterglow {
-  --tone-sky-lit: oklch(0.52 0.09 244);
-  --tone-sky-shade: oklch(0.27 0.075 264);
-  --tone-dusk-lit: oklch(0.8 0.05 225);
-  --tone-dusk-shade: oklch(0.6 0.08 236 / 0);
-  --tone-far-lit: oklch(0.4 0.06 252);
-  --tone-far-shade: oklch(0.33 0.058 256);
-  --tone-far-edge: oklch(0.76 0.045 226);
-  --tone-ground-far-lit: oklch(0.72 0.045 246);
-  --tone-ground-far-shade: oklch(0.56 0.06 250);
 }
 
 /* Art that has no size of its own: the class only brings the colours. */
@@ -594,15 +471,15 @@
 
 /* In the window's corner nothing speaks up, not even the smoke. */
 .christmas-corner {
-  --tone-smoke-lit: oklch(0.84 0.045 240);
-  --tone-smoke-shade: oklch(0.88 0.04 240);
+  --tone-wisp-lit: oklch(0.84 0.045 240);
+  --tone-wisp-shade: oklch(0.88 0.04 240);
 }
 :is([data-theme="dark"], .dark) .christmas-corner {
-  --tone-smoke-lit: oklch(0.5 0.03 240 / 0.8);
-  --tone-smoke-shade: oklch(0.4 0.03 240 / 0.3);
-  --tone-smoke-edge: oklch(0.6 0.03 236);
+  --tone-wisp-lit: oklch(0.5 0.03 240 / 0.8);
+  --tone-wisp-shade: oklch(0.4 0.03 240 / 0.3);
+  --tone-wisp-edge: oklch(0.6 0.03 236);
 }
-/* From here on the panel has room for the village, and its sky has the moon. */
+/* From here on the panel has room for the village, and the moon is above that. */
 @media (width >= 1540px) {
   .christmas-corner-moon {
     display: none;

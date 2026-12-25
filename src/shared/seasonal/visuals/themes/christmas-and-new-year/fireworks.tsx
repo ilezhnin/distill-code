@@ -1,4 +1,4 @@
-// Paper fireworks above the candle arch, one at a time. The heart of a burst climbs as
+// Paper fireworks above the village, one at a time. The heart of a burst climbs as
 // a spark and opens, and its rim follows. Between two of them the sky is still.
 import { Cast, Fold, MarginPiece, Paper, Pivot, Sheet, star } from "../../kit";
 import { Bloom } from "./light";
@@ -71,7 +71,7 @@ const BURSTS = [
   },
   {
     x: 254,
-    y: 236,
+    y: 180,
     r: 54,
     rim: "teal",
     heart: "gold",
@@ -93,7 +93,7 @@ export function Fireworks() {
       side="right"
       anchor="bottom-corner"
       width={344}
-      height={560}
+      height={504}
       least={0.28}
     >
       {BURSTS.map(({ x, y, ...burst }, index) => (
