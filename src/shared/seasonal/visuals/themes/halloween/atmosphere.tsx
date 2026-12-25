@@ -19,8 +19,8 @@ const amber = cutting("amber", 11, maple(10));
 const brick = cutting("brick", 11, maple(10));
 const plum = cutting("plum", 11, maple(10));
 const slim = leaf({ x: 0, y: 9, length: 18, width: 7.4, belly: 0.44 });
-const ochre = cutting("amber", 11, slim);
-const rust = cutting("brick", 11, slim);
+const slimAmber = cutting("amber", 11, slim);
+const slimBrick = cutting("brick", 11, slim);
 /** Bright and without a shadow: a dark leaf behind the text would be a stain. */
 const faint = (tone: string, shape: Folded) => (
   <Paper key={tone + shape.lit} viewBox="-11 -11 22 22">
@@ -46,7 +46,7 @@ const Leaves = createParticles({
     size: [10, 14],
     opacity: 0.95,
     seconds: [46, 66],
-    sprites: [rust, amber, plum, ochre, brick, plum],
+    sprites: [slimBrick, amber, plum, slimAmber, brick, plum],
     zone: "margins",
     turn: { kind: "flutter", seconds: 5.6 },
   },
@@ -55,12 +55,14 @@ const Leaves = createParticles({
     size: [16, 24],
     opacity: 1,
     seconds: [30, 46],
-    sprites: [amber, rust, plum, ochre, brick, amber, plum, rust],
+    sprites: [amber, slimBrick, plum, slimAmber, brick, amber, plum, slimBrick],
     zone: "margins",
     turn: { kind: "flutter", seconds: 6.6 },
   },
 });
 
+/** In front of the moon, which is far away, and behind the yard: a large leaf that
+ * goes pale on its ground looks like a stain. */
 const NearLeaves = createParticles({
   ...wind,
   near: {
@@ -100,7 +102,7 @@ export const HalloweenStage = ({ placement }: SeasonalAtmosphereProps) => (
     <Leaves />
     {placement === "shell" && <Corner />}
     <MoonCorner drop={placement === "shell" ? DROP : 0} />
-    <Yard />
     <NearLeaves />
+    <Yard />
   </span>
 );

@@ -36,15 +36,15 @@
   --tone-heap-edge: oklch(0.86 0.07 30);
   --tone-smoke-lit: oklch(0.78 0.035 310);
   --tone-smoke-shade: oklch(0.7 0.045 305);
-  --tone-moth-lit: oklch(0.72 0.11 74);
-  --tone-moth-shade: oklch(0.55 0.1 56);
-  --tone-moth-edge: oklch(0.9 0.07 84);
-  --tone-moth-far-lit: oklch(0.55 0.09 52);
-  --tone-moth-far-shade: oklch(0.42 0.08 40);
-  --tone-moth-far-edge: oklch(0.78 0.07 66);
-  --tone-moth-spot-lit: oklch(0.35 0.07 30);
-  --tone-moth-spot-shade: oklch(0.3 0.06 24);
-  --tone-moth-line-lit: oklch(0.42 0.07 40);
+  --tone-moth-lit: oklch(0.66 0.09 322);
+  --tone-moth-shade: oklch(0.5 0.1 314);
+  --tone-moth-edge: oklch(0.88 0.045 325);
+  --tone-moth-far-lit: oklch(0.5 0.1 318);
+  --tone-moth-far-shade: oklch(0.39 0.09 310);
+  --tone-moth-far-edge: oklch(0.76 0.065 322);
+  --tone-moth-spot-lit: oklch(0.36 0.1 350);
+  --tone-moth-spot-shade: oklch(0.3 0.09 345);
+  --tone-moth-line-lit: oklch(0.42 0.08 318);
 }
 :is([data-theme="dark"], .dark) .halloween-puppets {
   --tone-hedge-lit: oklch(0.33 0.08 328);
@@ -83,13 +83,13 @@
   --tone-heap-edge: oklch(0.7 0.1 10);
   --tone-smoke-lit: oklch(0.62 0.03 305);
   --tone-smoke-shade: oklch(0.52 0.035 300);
-  --tone-moth-lit: oklch(0.95 0.045 92);
-  --tone-moth-shade: oklch(0.78 0.075 78);
-  --tone-moth-edge: oklch(1 0.02 95);
-  --tone-moth-far-lit: oklch(0.8 0.07 76);
-  --tone-moth-far-shade: oklch(0.62 0.075 62);
-  --tone-moth-far-edge: oklch(0.94 0.04 88);
-  --tone-moth-spot-lit: oklch(0.5 0.09 40);
-  --tone-moth-spot-shade: oklch(0.42 0.08 34);
-  --tone-moth-line-lit: oklch(0.88 0.05 88);
+  --tone-moth-lit: oklch(0.74 0.05 320);
+  --tone-moth-shade: oklch(0.6 0.06 316);
+  --tone-moth-edge: oklch(0.88 0.03 320);
+  --tone-moth-far-lit: oklch(0.58 0.06 318);
+  --tone-moth-far-shade: oklch(0.46 0.06 312);
+  --tone-moth-far-edge: oklch(0.76 0.04 320);
+  --tone-moth-spot-lit: oklch(0.36 0.1 350);
+  --tone-moth-spot-shade: oklch(0.3 0.09 345);
+  --tone-moth-line-lit: oklch(0.8 0.04 320);
 }

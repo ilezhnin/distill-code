@@ -1,5 +1,5 @@
-// What this occasion cuts from paper: gourds, bats, leaves, a web and a bare tree.
-// The rules are those of the kit's scissors.
+// What this occasion cuts from paper: gourds, leaves, bats, a moon, a cat, fences and
+// gravestones. The rules are those of the kit's scissors.
 import {
   at,
   clockwise,
@@ -56,9 +56,14 @@ export function maple(r: number, x = 0, y = 0, turn = 0, flat = 1): Folded {
   return halves(turn, half(-1), half(1));
 }
 
-/** A shape seen in a mirror. It then runs the other way round. */
+/** A shape seen in a mirror that stands on x 0. */
 export const mirrored = (d: string): string =>
-  d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${-Number(x)} ${y}`);
+  clockwise(
+    d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${-Number(x)} ${y}`),
+  );
+
+/** A shape and the same one in the mirror, as one sheet. */
+export const both = (d: string): string => clockwise(d) + mirrored(d);
 
 /** Half a flying bat to the right of its spine, 31 px from the spine to the tip. */
 const WING =
@@ -67,7 +72,7 @@ const BODY =
   "M-2.8 -6.5L-4 -12.2L-0.9 -9.3C-0.3 -9.5 0.3 -9.5 0.9 -9.3L4 -12.2L2.8 -6.5C4.7 -2 3.9 5.5 0 11.5C-3.9 5.5 -4.7 -2 -2.8 -6.5Z";
 /** The parts of a flying bat around its middle, for a drawing that beats its wings. */
 export const bat = {
-  left: clockwise(mirrored(WING)),
+  left: mirrored(WING),
   right: WING,
   body: BODY,
 };
@@ -78,10 +83,9 @@ export function crescent(r: number, thin = 0.3, turn = -24): string {
   const p = (x: number, y: number) => at(...place(-y * r, x * r));
   // The outer curve is three quarters of a circle, the inner one lies in it.
   const [c, s] = [0.38, 0.925];
-  const k = 0.96;
   const inner = -1 + 2 * thin;
   return clockwise(
-    `M${p(c, -s)}C${p(-0.18, -1.13)} ${p(-1, -0.72)} ${p(-1, 0)}C${p(-1, 0.72)} ${p(-0.18, 1.13)} ${p(c, s)}C${p(-0.12, s * 0.9)} ${p(inner, 0.52 * k)} ${p(inner, 0)}C${p(inner, -0.52 * k)} ${p(-0.12, -s * 0.9)} ${p(c, -s)}Z`,
+    `M${p(c, -s)}C${p(-0.18, -1.13)} ${p(-1, -0.72)} ${p(-1, 0)}C${p(-1, 0.72)} ${p(-0.18, 1.13)} ${p(c, s)}C${p(-0.12, s * 0.9)} ${p(inner, 0.5)} ${p(inner, 0)}C${p(inner, -0.5)} ${p(-0.12, -s * 0.9)} ${p(c, -s)}Z`,
   );
 }
 

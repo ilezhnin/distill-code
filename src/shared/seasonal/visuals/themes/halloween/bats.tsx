@@ -1,6 +1,6 @@
 // Two bats around the moon, and those that sleep head down under the edges.
-import { Cast, clockwise, Fold, Line, Paper, Pivot, Sheet } from "../../kit";
-import { bat, mirrored } from "./shapes";
+import { Cast, Fold, Line, Paper, Pivot, Sheet } from "../../kit";
+import { bat, both } from "./shapes";
 
 /** The wings lie in a layer of their own and beat around the shoulders. */
 export const Bat = ({
@@ -47,9 +47,8 @@ const EYE =
 const wrapped = {
   head:
     "M0 13.4C2.3 13.4 3.9 15.2 3.9 17.3C3.9 19.5 2.2 20.9 0 20.9C-2.2 20.9 -3.9 19.5 -3.9 17.3C-3.9 15.2 -2.3 13.4 0 13.4Z" +
-    clockwise(EAR) +
-    clockwise(mirrored(EAR)),
-  eyes: EYE + mirrored(EYE),
+    both(EAR),
+  eyes: both(EYE),
   asleep:
     "M-2.7 17.1C-2.3 18.2 -1 18.2 -0.6 17.1M0.6 17.1C1 18.2 2.3 18.2 2.7 17.1",
   ears: "M-3.2 19.8C-3.7 20.8 -3.9 21.8 -4 22.6C-3.2 22.2 -2.4 21.7 -1.8 21ZM3.2 19.8L1.8 21C2.4 21.7 3.2 22.2 4 22.6C3.9 21.8 3.7 20.8 3.2 19.8Z",

@@ -82,23 +82,20 @@ export function Gourd({
   const k = width / 100;
   const cut = (across: number, top: number, foot: number, half: number) =>
     rib(x + across * k, [base - top * k, base - foot * k], half * k);
+  const edge = width < 12 ? 0.3 : undefined;
   return (
     <Cast step={1}>
       <Sheet
         tone={`${tone}3`}
         d={cut(-33, 62, 5, 17) + cut(34, 61, 5, 16)}
-        edge={width < 12 ? 0.3 : undefined}
+        edge={edge}
       />
       <Sheet
         tone={`${tone}2`}
         d={cut(-17, 70, 1, 21) + cut(19, 69, 1, 21)}
-        edge={width < 12 ? 0.3 : undefined}
+        edge={edge}
       />
-      <Sheet
-        tone={`${tone}1`}
-        d={cut(0, 72, 0, 19)}
-        edge={width < 12 ? 0.3 : undefined}
-      />
+      <Sheet tone={`${tone}1`} d={cut(0, 72, 0, 19)} edge={edge} />
       <Sheet tone="stem" edge={0.3} d={placed(STEM, x, base, k)} />
       {grin && (
         <>

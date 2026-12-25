@@ -5,7 +5,6 @@
  */
 .halloween-paper {
   --ink: oklch(0.36 0.09 318);
-  --glow: oklch(0.86 0.15 66);
   --tone-rind1-lit: oklch(0.8 0.165 62);
   --tone-rind1-shade: oklch(0.69 0.18 48);
   --tone-rind1-edge: oklch(0.94 0.08 76);
@@ -40,7 +39,6 @@
   --tone-ochre-edge: oklch(0.98 0.05 92);
   --tone-marrow-lit: oklch(0.62 0.1 140);
   --tone-marrow-shade: oklch(0.45 0.08 155);
-  --tone-marrow-edge: oklch(0.85 0.08 130);
   --tone-glint-lit: oklch(0.86 0.15 66);
   --tone-glint-shade: oklch(0.8 0.1 20 / 0);
   --tone-pool1-lit: oklch(0.99 0.08 96);
@@ -177,7 +175,6 @@
   --halloween-line: oklch(0.76 0.16 54 / 0.9);
   --tone-bark-lit: oklch(0.44 0.085 330);
   --tone-bark-shade: oklch(0.34 0.08 308);
-  --tone-bark-edge: oklch(0.72 0.1 20);
   --tone-soil1-lit: oklch(0.86 0.13 66);
   --tone-soil1-shade: oklch(0.8 0.085 345);
   --tone-soil1-edge: oklch(0.99 0.03 80);
@@ -191,9 +188,17 @@
   --halloween-plum: oklch(0.9 0.06 338);
   --halloween-violet: oklch(0.92 0.045 308);
 }
+/* At 10px a cream gourd is lost on white, so the small one of the trim is lilac. */
+[data-seasonal-slot] .halloween-paper {
+  --tone-ghost1-lit: oklch(0.9 0.045 312);
+  --tone-ghost1-shade: oklch(0.82 0.065 308);
+  --tone-ghost2-lit: oklch(0.84 0.055 310);
+  --tone-ghost2-shade: oklch(0.75 0.075 306);
+  --tone-ghost3-lit: oklch(0.77 0.065 308);
+  --tone-ghost3-shade: oklch(0.67 0.085 304);
+}
 :is([data-theme="dark"], .dark) .halloween-paper {
   --ink: oklch(0.13 0.045 305);
-  --glow: oklch(0.8 0.16 62);
   --tone-rind1-lit: oklch(0.67 0.17 50);
   --tone-rind1-shade: oklch(0.4 0.12 38);
   --tone-rind1-edge: oklch(0.84 0.14 64);
@@ -228,7 +233,6 @@
   --tone-ochre-edge: oklch(0.86 0.13 80);
   --tone-marrow-lit: oklch(0.52 0.09 128);
   --tone-marrow-shade: oklch(0.26 0.05 160);
-  --tone-marrow-edge: oklch(0.7 0.09 120);
   --tone-glint-lit: oklch(0.88 0.15 70);
   --tone-glint-shade: oklch(0.5 0.13 10 / 0);
   --tone-pool1-lit: oklch(0.95 0.14 92);
@@ -363,7 +367,6 @@
   --halloween-line: oklch(0.8 0.17 62 / 0.9);
   --tone-bark-lit: oklch(0.24 0.055 330);
   --tone-bark-shade: oklch(0.16 0.04 305);
-  --tone-bark-edge: oklch(0.62 0.13 40);
   --tone-soil1-lit: oklch(0.27 0.07 330);
   --tone-soil1-shade: oklch(0.19 0.05 308);
   --tone-soil1-edge: oklch(0.6 0.13 40);
@@ -378,9 +381,31 @@
   --halloween-violet: oklch(0.31 0.095 302);
 }
 
-.halloween-paper {
-  border-radius: inherit;
+/* The light of the lit pumpkins, around their faces and on the panel below their feet.
+   On the chat's rim one stands 143px from the left, on the composer 108px from the right. */
+.halloween-halo,
+.halloween-pool {
+  position: absolute;
+  left: 143px;
 }
+.halloween-halo {
+  bottom: 7px;
+}
+.halloween-pool {
+  top: 0;
+}
+[data-seasonal-slot^="composer"] :is(.halloween-halo, .halloween-pool) {
+  right: 108px;
+  left: auto;
+}
+/* In a window of 1333px the second group would run into the first. The bats under
+   the edge answer it there. */
+@container kit-rim (width < 940px) {
+  [data-seasonal-slot="chat-rim"] .halloween-paper .kit-answer {
+    display: none;
+  }
+}
+
 /* The lid lets a spark out now and then. It rises, sways and burns out. Where
  * nothing may move it hangs in the air. */
 @property --halloween-from {

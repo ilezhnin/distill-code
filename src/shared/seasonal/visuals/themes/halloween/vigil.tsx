@@ -6,13 +6,12 @@ import { Cast, clockwise, disc, hill, Line, polygon, Sheet } from "../../kit";
 import { Cut, Ledge, Part, type PartProps } from "../../kit/puppet/puppet";
 import type { SeasonalArtProps } from "../../theme";
 import { Shine } from "./gourds";
-import { mirrored, rib } from "./shapes";
+import { both, mirrored, rib } from "./shapes";
 import { ComposerWing } from "./trims";
 
 const Vigil = ({ className, children }: PartProps) => (
   <Part className={`halloween-pumpkin-vigil-${className}`}>{children}</Part>
 );
-const both = (d: string) => clockwise(d) + clockwise(mirrored(d));
 
 /** The shell around the middle of its foot, without its lid. */
 const ribs = [
@@ -155,7 +154,7 @@ const Wing = ({ turn }: { turn: (d: string) => string }) => (
 const Moth = () => (
   <Vigil className="moth">
     <Vigil className="moth-left">
-      <Wing turn={(d) => clockwise(mirrored(d))} />
+      <Wing turn={mirrored} />
     </Vigil>
     <Vigil className="moth-right">
       <Wing turn={clockwise} />
@@ -179,9 +178,10 @@ const Moth = () => (
   </Vigil>
 );
 
-/** A curl of smoke, 11 high. */
-const WISP =
-  "M0.4 5.5C-3.4 3.6 -3.6 0.4 -0.8 -1.4C0.9 -2.5 0.8 -4.2 -0.6 -4.1C-1.6 -4 -1.8 -3 -1.1 -2.6C-3 -2.6 -3.4 -5.4 -0.6 -5.8C2.6 -6.2 4 -3 1.7 -0.6C-0.2 1.3 -0.6 3 0.4 5.5Z";
+/** A wisp of smoke, 12 high. Pointed at both ends: a curl reads as a letter. */
+const WISP = clockwise(
+  "M0.3 5.6C-1.9 4.6 -3.4 2.4 -2.3 0.4C-1.5 -1 0 -1.6 -0.3 -3.2C-0.5 -4.3 -1.2 -5.2 0 -6.8C0.5 -5.6 2.4 -5 2.6 -2.9C2.8 -0.8 0.6 0.2 0.1 1.6C-0.4 3 -0.2 4.2 0.3 5.6Z",
+);
 const heap = hill(
   [
     [-22, 2],
@@ -224,11 +224,7 @@ export const PumpkinVigil = ({ intensity }: SeasonalArtProps) => (
     {names.slice(0, 3).map((name, index) => (
       <Vigil key={name} className={`smoke-${name}`}>
         <Cut>
-          <Sheet
-            tone="smoke"
-            edge={0}
-            d={index % 2 ? clockwise(mirrored(WISP)) : clockwise(WISP)}
-          />
+          <Sheet tone="smoke" edge={0} d={index % 2 ? mirrored(WISP) : WISP} />
         </Cut>
       </Vigil>
     ))}

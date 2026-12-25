@@ -7,6 +7,7 @@ import {
   Cast,
   Emblem,
   Fold,
+  Glow,
   grass,
   Hang,
   Hanging,
@@ -28,21 +29,31 @@ import { grow, type Limb } from "./tree";
 
 const PAPER = "halloween-paper";
 
-/** Ground on an edge: its foot fills the last row, and both ends run out flat. */
-const Turf = ({
+/** Ground on an edge: its foot fills the last row, and both ends run out flat. A lit
+ * pumpkin at `lamp` warms it. */
+function Turf({
   tone = "turf",
   crest,
   weeds = "",
+  lamp,
 }: {
   tone?: "turf" | "turf-far";
   crest: readonly Point[];
   weeds?: string;
-}) => (
-  <Cast step={1}>
-    {weeds && <Sheet tone="rail" edge={0.25} d={weeds} />}
-    <Sheet tone={tone} d={hill(crest, 1)} />
-  </Cast>
-);
+  lamp?: number;
+}) {
+  const ground = hill(crest, 1);
+  return (
+    <Cast step={1}>
+      {weeds && <Sheet tone="rail" edge={0.25} d={weeds} />}
+      <Sheet tone={tone} d={ground} />
+      {lamp && (
+        <Sheet tone="shine1" edge={0} lamp={[lamp, -1, 52]} d={ground} />
+      )}
+    </Cast>
+  );
+}
+
 const tuft = (x: number, height: number, base = -1) =>
   grass({
     x,
@@ -181,6 +192,7 @@ const Graveyard = () => (
   <Stand width={330}>
     <Shine x={143} y={-3} r={62} flat={0.23} />
     <Turf
+      lamp={143}
       tone="turf-far"
       crest={[
         [0, 1],
@@ -214,6 +226,7 @@ const Graveyard = () => (
     <Gourd x={156.5} base={0} width={9.5} tone="ghost" />
     <Stone x={190} base={-1} width={8.5} height={10} lean={1.6} />
     <Turf
+      lamp={143}
       crest={[
         [6, 1],
         [40, -2],
@@ -274,8 +287,45 @@ const Patch = () => (
   </Stand>
 );
 
+/** The breathing part of a lit pumpkin's light. Its `Shine` lies still in the paper. */
+const Halo = ({ width }: { width: number }) => (
+  <span className="halloween-halo">
+    <Glow
+      color="var(--halloween-heart)"
+      x={0}
+      y={0}
+      size={[width, 30]}
+      strength={0.5}
+      pulse="breath"
+    />
+  </span>
+);
+
+/** What falls on the panel below it, for the slot that hangs there. Two glows of the
+ * same width breathe in step, so it takes the width of its halo. */
+const Pool = ({ width }: { width: number }) => (
+  <span className="halloween-pool">
+    <Glow
+      color="var(--halloween-copper)"
+      x={0}
+      y={0}
+      size={[width * 1.75, 20]}
+      strength={0.6}
+    />
+    <Glow
+      color="var(--halloween-heart)"
+      x={0}
+      y={0}
+      size={[width, 18]}
+      strength={0.7}
+      pulse="breath"
+    />
+  </span>
+);
+
 export const ChatRim = () => (
   <Rim className={PAPER}>
+    <Halo width={130} />
     <Graveyard />
     <Patch />
   </Rim>
@@ -330,6 +380,8 @@ function Hut({
 
 const Street = () => (
   <Stand width={214}>
+    <Shine x={26} y={-5} r={22} flat={0.55} />
+    <Shine x={47} y={-4} r={16} flat={0.5} />
     <Turf
       tone="turf-far"
       crest={[
@@ -434,6 +486,7 @@ const flocks: readonly {
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
+    <Pool width={130} />
     {flocks.map(({ x, bats }) => (
       <Hanging key={x} x={x} thread={0} tone="web" swing={4}>
         <Paper viewBox="-8 -1 40 18">
@@ -495,7 +548,9 @@ export const ComposerWing = () => (
 
 const RightWing = () => (
   <Stand side="right" width={190}>
+    <Shine x={82} y={-3} r={62} flat={0.23} />
     <Turf
+      lamp={82}
       tone="turf-far"
       crest={[
         [0, 1],
@@ -505,9 +560,10 @@ const RightWing = () => (
         [190, 1],
       ]}
     />
-    <Gourd x={82} base={-0.5} width={14.5} />
-    <Gourd x={94.5} base={0} width={9.5} tone="ghost" />
+    <Gourd x={82} base={0} width={17.4} grin />
+    <Gourd x={95.5} base={0} width={9.5} tone="ghost" />
     <Turf
+      lamp={82}
       crest={[
         [10, 1],
         [60, -1.2],
@@ -529,9 +585,16 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
+      <Halo width={150} />
       <RightWing />
     </Rim>
   </>
+);
+
+export const ComposerHang = () => (
+  <Hang className={PAPER}>
+    <Pool width={150} />
+  </Hang>
 );
 
 export const ToastCard = () => (
@@ -593,7 +656,7 @@ export const ToastEmblem = () => (
 );
 
 const strands =
-  "M1.5 1.5L16 3.2M1.5 1.5L10.5 9.8M1.5 1.5L3 16" +
+  "M1.5 1.5L11.2 2.7M1.5 1.5L8.2 7.7M1.5 1.5L2.5 11.2" +
   "M11.2 2.7Q9 5 8.2 7.7Q5 8.7 2.5 11.2M7.2 2.2Q6 3.7 5.7 5.3Q3.9 5.9 2.1 7.2";
 
 export const Avatar = () => (
@@ -605,12 +668,12 @@ export const Avatar = () => (
         edge={0.3}
         d={hill(
           [
-            [2, 32],
+            [-1, 32.2],
             [12, 31.4],
             [24, 30.2],
-            [35, 29],
+            [37.5, 28.8],
           ],
-          36,
+          37,
         )}
       />
     </Cast>

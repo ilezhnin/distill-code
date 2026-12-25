@@ -16,7 +16,7 @@ import {
 } from "../../kit";
 import { Cut, Ledge, Part, type PartProps } from "../../kit/puppet/puppet";
 import type { SeasonalArtProps } from "../../theme";
-import { mirrored } from "./shapes";
+import { both, mirrored } from "./shapes";
 import { ComposerWing } from "./trims";
 
 const Eyes = ({ className, children }: PartProps) => (
@@ -148,7 +148,7 @@ const Pair = ({
         <Sheet tone="gaze" edge={0} d={eye} />
       </g>
       <g transform={`translate(${apart} 0)`}>
-        <Sheet tone="gaze" edge={0} d={clockwise(mirrored(eye))} />
+        <Sheet tone="gaze" edge={0} d={mirrored(eye)} />
       </g>
     </Cut>
     <Eyes className={`${name}-look`}>
@@ -188,7 +188,7 @@ const Bat = () => (
   <Eyes className="bat">
     <Eyes className="wing-left">
       <Cut>
-        <Sheet tone="wing" d={clockwise(mirrored(WING))} />
+        <Sheet tone="wing" d={mirrored(WING)} />
       </Cut>
     </Eyes>
     <Eyes className="wing-right">
@@ -286,12 +286,8 @@ const LINING =
 const Face = () => (
   <Eyes className="face">
     <Cut>
-      <Sheet tone="cat" d={clockwise(EAR) + clockwise(mirrored(EAR))} />
-      <Sheet
-        tone="lining"
-        edge={0}
-        d={clockwise(LINING) + clockwise(mirrored(LINING))}
-      />
+      <Sheet tone="cat" d={both(EAR)} />
+      <Sheet tone="lining" edge={0} d={both(LINING)} />
       <Sheet
         tone="cat"
         d="M0 -11C4.6 -11 8 -8.5 8 -4.8C8 -1.2 4.6 1.2 0 1.2C-4.6 1.2 -8 -1.2 -8 -4.8C-8 -8.5 -4.6 -11 0 -11Z"
