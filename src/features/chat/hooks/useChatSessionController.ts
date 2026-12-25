@@ -58,6 +58,7 @@ import {
 } from "@/features/plugins/stores/pluginStore";
 import {
   onPluginOperatorSubmit,
+  reportPluginSubmission,
   type PluginDraftText,
 } from "@/features/plugins/api/plugins";
 import { useMemoryStore } from "@/features/memory/stores/memoryStore";
@@ -3184,16 +3185,57 @@ export function useChatSessionController({
 
   // Plugins: what a plugin took down as the operator's dictation is sent as
   // their own message, through the send the composer uses.
-  const pluginSubmitRef = useRef({ handleSend, selectedPersonaId });
-  pluginSubmitRef.current = { handleSend, selectedPersonaId };
+  //
+  // A send the app refuses (a chat that takes no message, a workspace that is
+  // still being created) loses nothing: the dictated text stays in the
+  // message box, as the operator's draft, and they are told.
+  const keepRefusedDictation = useCallback(
+    (dictated: PluginDraftText) => {
+      // The box wrote the dictation into the draft as it was heard.
+      flushPendingDraftStoreWrite();
+      const store = useChatStore.getState();
+      const draft = store.draftsBySession[stateSessionId] ?? "";
+      if (!draft.includes(dictated.text)) {
+        const joined = draft === "" || /\s$/.test(draft) ? "" : " ";
+        store.setDraft(stateSessionId, `${draft}${joined}${dictated.text}`);
+      }
+      reportPluginSubmission({ submitted: dictated, accepted: false });
+      toast.error(i18n.t("plugins:notifications.submitRefused"));
+    },
+    [flushPendingDraftStoreWrite, stateSessionId],
+  );
+  const pluginSubmitRef = useRef({
+    handleSend,
+    selectedPersonaId,
+    keepRefusedDictation,
+  });
+  pluginSubmitRef.current = {
+    handleSend,
+    selectedPersonaId,
+    keepRefusedDictation,
+  };
   useEffect(() => {
     if (!sessionId) return;
     const listening = onPluginOperatorSubmit((dictated) => {
       if (dictated.sessionId !== sessionId) return;
       if (!claimPluginSubmission(dictated)) return;
-      const { handleSend: send, selectedPersonaId: personaId } =
-        pluginSubmitRef.current;
-      send(dictated.text, personaId);
+      const {
+        handleSend: send,
+        selectedPersonaId: personaId,
+        keepRefusedDictation: keep,
+      } = pluginSubmitRef.current;
+      const settle = (accepted: boolean) => {
+        if (accepted) {
+          reportPluginSubmission({ submitted: dictated, accepted: true });
+        } else keep(dictated);
+      };
+      const sent = send(dictated.text, personaId);
+      if (typeof sent === "boolean") settle(sent);
+      else
+        void sent.then(settle, (error) => {
+          console.error("A dictated message was not sent:", error);
+          settle(false);
+        });
     }).catch((error) => {
       console.error("Failed to listen for dictated messages:", error);
       return null;

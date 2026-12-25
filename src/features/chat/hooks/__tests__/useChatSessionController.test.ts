@@ -24,7 +24,11 @@ import {
 import { resetSessionTargetCoordinatorsForTests } from "../../lib/sessionTargetCoordinator";
 import { workspaceAttachmentIdForPath } from "../../lib/workspaceAttachments";
 import type { ChatSendOptions, ModelOption } from "../../types";
-import type { PluginDraftText } from "@/features/plugins/api/plugins";
+import {
+  onPluginSubmissionOutcome,
+  type PluginDraftText,
+  type PluginSubmissionOutcome,
+} from "@/features/plugins/api/plugins";
 import { ModelFailedAfterProviderMoveError } from "@/shared/api/acpSessionRegistry";
 import type {
   ApplicationExecutorRequest,
@@ -626,6 +630,68 @@ describe("useChatSessionController", () => {
         "Said on the first visit.",
         "Said on the second visit.",
       ]);
+    });
+
+    it("keeps the dictated text and says so when the send is refused", async () => {
+      // A chat that takes no message: handleSend answers false.
+      const view = renderHook(() =>
+        useChatSessionController({ sessionId: "session-1", readOnly: true }),
+      );
+      await waitFor(() => expect(dictationListeners.size).toBeGreaterThan(0));
+      expect(view.result.current.handleSend("typed by hand")).toBe(false);
+      const outcomes: PluginSubmissionOutcome[] = [];
+      const stop = onPluginSubmissionOutcome((outcome) =>
+        outcomes.push(outcome),
+      );
+
+      await submit("lost", 7, "Dictated and kept.");
+      stop();
+
+      expect(sentTexts()).toEqual([]);
+      expect(useChatStore.getState().draftsBySession["session-1"]).toBe(
+        "Dictated and kept.",
+      );
+      expect(outcomes).toEqual([
+        {
+          submitted: {
+            sessionId: "session-1",
+            capture: "lost",
+            revision: 7,
+            text: "Dictated and kept.",
+          },
+          accepted: false,
+        },
+      ]);
+      expect(mockToastError).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a refused dictation where the box already holds it", async () => {
+      const view = renderHook(() =>
+        useChatSessionController({ sessionId: "session-1", readOnly: true }),
+      );
+      await waitFor(() => expect(dictationListeners.size).toBeGreaterThan(0));
+      // The box showed the dictation after what the operator wrote.
+      act(() => {
+        view.result.current.handleDraftChange("Draft. Dictated and kept.");
+      });
+
+      await submit("lost", 8, "Dictated and kept.");
+
+      expect(useChatStore.getState().draftsBySession["session-1"]).toBe(
+        "Draft. Dictated and kept.",
+      );
+    });
+
+    it("says that a dictated message was sent", async () => {
+      await openChat();
+      const outcomes: boolean[] = [];
+      const stop = onPluginSubmissionOutcome((outcome) =>
+        outcomes.push(outcome.accepted),
+      );
+      await submit("sent", 3, "Said and sent.");
+      stop();
+      expect(outcomes).toEqual([true]);
+      expect(mockToastError).not.toHaveBeenCalled();
     });
 
     it("sends one message when two views of the chat hear the same submission", async () => {

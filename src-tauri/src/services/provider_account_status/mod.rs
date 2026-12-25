@@ -378,6 +378,22 @@ fn signed_in_by(known: Option<AccountState>, stores_sign_in: impl FnOnce() -> bo
     ) && stores_sign_in()
 }
 
+/// What the provider of the account `account_id` of `provider_id` calls it
+/// (an email, mostly), by its last known status; none while nothing is
+/// known. Reads the cache only.
+pub(crate) async fn account_label(
+    app: &AppHandle,
+    provider_id: &str,
+    account_id: &str,
+) -> Option<String> {
+    let state = app.state::<ProviderAccountStatusState>();
+    let cache = state.native.cache.lock().await;
+    cache
+        .get(account_id)
+        .filter(|status| status.provider_id == provider_id)
+        .and_then(|status| status.account_label.clone())
+}
+
 /// Whether the last known status of `account_id` has a usage window spent
 /// now, counting a plan window its credits cover as spent unless `credits`
 /// may be used; false while nothing is known. Reads the cache only.

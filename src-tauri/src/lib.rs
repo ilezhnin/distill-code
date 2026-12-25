@@ -231,6 +231,15 @@ pub fn run() {
     };
 
     builder
+        // A page that loads anew shows none of the message boxes the page
+        // before it showed, and that page could not say so as it went.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(host) = webview.try_state::<commands::plugins::PluginHost>() {
+                    host.window_left(webview.label());
+                }
+            }
+        })
         .setup(move |app| {
             // Register every command-backed state in the Tauri state map
             // before any blocking, async, or filesystem work below. The main
@@ -662,6 +671,15 @@ pub fn run() {
                 tauri::async_runtime::block_on(
                     app.state::<commands::plugins::PluginHost>().shutdown(),
                 );
+            }
+            RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } => {
+                if let Some(host) = app.try_state::<commands::plugins::PluginHost>() {
+                    host.window_left(&label);
+                }
             }
             RunEvent::Ready => {
                 apply_app_window_icons(app);

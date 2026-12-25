@@ -121,6 +121,7 @@ import { listenSessionDeepLinkErrors } from "./lib/sessionDeepLinkErrors";
 import { startPluginStateSync } from "@/features/plugins/stores/pluginStore";
 import {
   onPluginChatSend,
+  PLUGIN_TURN_PROMPT_METADATA,
   onPluginNotification,
 } from "@/features/plugins/api/plugins";
 import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
@@ -842,10 +843,14 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
           failed(new Error(`No open chat ${sent.sessionId}`));
           return;
         }
+        // Marked as the plugin's own, so the host holds it to the
+        // operator's Stop where the turn starts.
         void sendPromptInBackground(
           sent.sessionId,
           sent.text,
           providerId,
+          undefined,
+          { acpPromptMetadata: { ...PLUGIN_TURN_PROMPT_METADATA } },
         ).catch(failed);
       }),
     ]).catch((error) => {

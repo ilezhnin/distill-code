@@ -5152,6 +5152,55 @@ fn native_slash_preserves_commands_and_only_antigravity_separates_text_blocks() 
 }
 
 #[test]
+fn the_mark_of_a_plugins_turn_is_read_and_never_passed_on() {
+    let mut meta = json!({ "messageId": "m1", "flockPluginTurn": true });
+    assert!(Inner::take_plugin_turn(&mut meta));
+    assert_eq!(meta, json!({ "messageId": "m1" }));
+    // An operator's prompt carries none, and only `true` is the mark.
+    assert!(!Inner::take_plugin_turn(&mut meta));
+    for not_the_mark in [json!(false), json!("true"), json!(1), Value::Null] {
+        let mut meta = json!({ "flockPluginTurn": not_the_mark });
+        assert!(!Inner::take_plugin_turn(&mut meta));
+        assert_eq!(meta, json!({}));
+    }
+    assert!(!Inner::take_plugin_turn(&mut Value::Null));
+}
+
+#[test]
+fn a_turns_account_goes_by_its_id_its_label_and_its_providers_name() {
+    use crate::services::provider_accounts::{AuthMethod, ProviderAccount};
+    let account = |id: &str, provider_id: &str, label: &str| ProviderAccount {
+        id: id.into(),
+        provider_id: provider_id.into(),
+        label: label.into(),
+        auth_method: AuthMethod::OAuth,
+        enabled: true,
+        auto_switch: false,
+        created_at: 0,
+        updated_at: 0,
+    };
+    let stored = provider_accounts::ProviderAccountsSnapshot {
+        accounts: vec![
+            account("account-1", "claude-acp", "Personal"),
+            account("account-2", "claude-acp", "Work"),
+            account("account-3", "codex-acp", "Other"),
+        ],
+        ..Default::default()
+    };
+    let turn = Inner::named_account("claude-acp", "account-1", &stored, Some("One@Example.Test"));
+    assert_eq!(turn.provider, "claude");
+    assert_eq!(turn.harness, "claude-acp");
+    assert_eq!(turn.account, "account-1");
+    assert_eq!(turn.aliases, ["account-1", "personal", "one@example.test"]);
+    // An account of another provider lends its label to no turn, and one
+    // nothing is stored of goes by its id alone.
+    for unnamed in ["account-3", "account-9"] {
+        let turn = Inner::named_account("claude-acp", unnamed, &stored, None);
+        assert_eq!(turn.aliases, [unnamed]);
+    }
+}
+
+#[test]
 fn normalize_available_commands_bounds_entries_and_descriptions() {
     let long_desc = "x".repeat(250);
     let mut commands = vec![

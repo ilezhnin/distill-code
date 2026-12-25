@@ -34,6 +34,7 @@
     "restarting": "Restarting…",
     "rollback": "Roll back to {{version}}",
     "rollingBack": "Rolling back…",
+    "rollbackKeepsData": "After a rollback, data saved since the upgrade stays on disk and is not shown in the older version.",
     "uninstall": "Uninstall",
     "uninstalling": "Uninstalling…",
     "uninstallKeepsData": "Uninstalling removes the plugin and keeps its data.",
@@ -95,6 +96,7 @@
     "actionFailed": "Did not run"
   },
   "notifications": {
-    "sendFailed": "A plugin could not send its message."
+    "sendFailed": "A plugin could not send its message.",
+    "submitRefused": "A message a plugin wrote for you was not sent. Its text is still in the message box."
   }
 }

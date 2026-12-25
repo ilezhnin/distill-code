@@ -34,6 +34,7 @@
     "restarting": "Reiniciando…",
     "rollback": "Volver a la versión {{version}}",
     "rollingBack": "Volviendo a la versión anterior…",
+    "rollbackKeepsData": "Al volver a la versión anterior, los datos guardados desde la actualización siguen en el disco y no se muestran en esa versión.",
     "uninstall": "Desinstalar",
     "uninstalling": "Desinstalando…",
     "uninstallKeepsData": "Al desinstalar se quita el complemento y se conservan sus datos.",
@@ -95,6 +96,7 @@
     "actionFailed": "No se ejecutó"
   },
   "notifications": {
-    "sendFailed": "Un plugin no pudo enviar su mensaje."
+    "sendFailed": "Un plugin no pudo enviar su mensaje.",
+    "submitRefused": "Un mensaje que un plugin escribió por ti no se envió. Su texto sigue en el cuadro de mensaje."
   }
 }

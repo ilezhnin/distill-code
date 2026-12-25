@@ -17,6 +17,7 @@
 //! first that binds a chat keeps it until it lets go, is switched off for the
 //! chat, or its backend ends.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -30,16 +31,125 @@ pub const MAX_BLOCK_CHARS: usize = 8_000;
 pub const MAX_PACK_CHARS: usize = 24_000;
 /// How long a block's label may be, in characters.
 pub const MAX_LABEL_CHARS: usize = 80;
+/// How many accounts a block, or a pack, may name.
+pub const MAX_ALLOWED_ACCOUNTS: usize = 32;
+/// How long one account a block or a pack names may be, in characters.
+pub const MAX_ACCOUNT_CHARS: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Block {
     label: Option<String>,
     text: String,
+    /// The provider accounts whose turns get the block, in lower case: each
+    /// `provider:account`, or `account` alone for that account of any
+    /// provider (see [`TurnAccount::named_by`]). `None` for a block every
+    /// turn gets.
+    allowed_accounts: Option<Vec<String>>,
+}
+
+impl Block {
+    /// Whether a turn on `account` gets the block. A block that names
+    /// accounts reaches no turn whose account is not known.
+    fn reaches(&self, account: Option<&TurnAccount>) -> bool {
+        let Some(allowed) = &self.allowed_accounts else {
+            return true;
+        };
+        account.is_some_and(|account| account.named_in(allowed))
+    }
+}
+
+/// What the account of a chat without one of its own is called: the one
+/// sign-in its provider's CLI keeps. It names an account only next to a
+/// provider (`provider:default`), never alone.
+pub const DEFAULT_ACCOUNT: &str = "default";
+/// What the id of a harness ends in after its provider's family name.
+const BRIDGE_SUFFIX: &str = "-acp";
+
+/// The provider account a turn runs on, as the agent host resolved it, under
+/// every name it goes by, all in lower case. It holds no secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnAccount {
+    /// The provider's family name: the harness id without its `-acp`.
+    pub provider: String,
+    /// The id of the harness the turn runs on.
+    pub harness: String,
+    /// The id of the account, or [`DEFAULT_ACCOUNT`] for a chat without one.
+    pub account: String,
+    /// Every name of the account, `account` among them: its id, and the
+    /// label and the provider's own name (an email, mostly) of a stored one.
+    pub aliases: Vec<String>,
+}
+
+impl TurnAccount {
+    /// The account `account_id` of the harness `harness_id`, which also goes
+    /// by `names`. A chat without an account runs on its provider's one
+    /// sign-in, [`DEFAULT_ACCOUNT`], which has no other name. No account
+    /// with an id is ever called `default`.
+    pub fn resolve(harness_id: &str, account_id: Option<&str>, names: &[&str]) -> Self {
+        let lower = |name: &str| name.trim().to_lowercase();
+        let harness = lower(harness_id);
+        let provider = harness
+            .strip_suffix(BRIDGE_SUFFIX)
+            .filter(|family| !family.is_empty())
+            .unwrap_or(&harness)
+            .to_string();
+        let id = account_id.map(lower).filter(|id| !id.is_empty());
+        let Some(id) = id else {
+            return Self {
+                provider,
+                harness,
+                account: DEFAULT_ACCOUNT.into(),
+                aliases: vec![DEFAULT_ACCOUNT.into()],
+            };
+        };
+        let mut aliases: Vec<String> = Vec::new();
+        for name in std::iter::once(id.clone()).chain(names.iter().map(|name| lower(name))) {
+            if !name.is_empty() && name != DEFAULT_ACCOUNT && !aliases.contains(&name) {
+                aliases.push(name);
+            }
+        }
+        Self {
+            provider,
+            harness,
+            account: id,
+            aliases,
+        }
+    }
+
+    /// Whether `entry` of a block's `allowedAccounts`, in lower case, names
+    /// this account. `provider:account` names it by the harness id or the
+    /// family name and any name of the account. `account` alone names it by
+    /// any name but `default`, which every provider has one of. An account
+    /// whose provider is not known is named by nothing.
+    fn named_by(&self, entry: &str) -> bool {
+        if self.provider.is_empty() || self.harness.is_empty() {
+            return false;
+        }
+        let goes_by = |name: &str| self.aliases.iter().any(|alias| alias == name);
+        match entry.split_once(':') {
+            Some((provider, account)) => {
+                let provider = provider.trim();
+                (provider == self.harness || provider == self.provider) && goes_by(account.trim())
+            }
+            None => entry != DEFAULT_ACCOUNT && goes_by(entry),
+        }
+    }
+
+    /// Whether one of `allowed`, the accounts a block or a pack names, is
+    /// this account.
+    fn named_in(&self, allowed: &[String]) -> bool {
+        allowed.iter().any(|entry| self.named_by(entry))
+    }
 }
 
 struct Bound {
     plugin: String,
     blocks: Vec<Block>,
+    /// The provider accounts the pack as a whole is meant for, in lower
+    /// case, when it names any. It withholds no block: it only tells the
+    /// plugin whether the chat's account is one of them (see
+    /// [`ContextPacks::whole_for`]).
+    allowed_accounts: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -75,6 +185,7 @@ impl ContextPacks {
                     Bound {
                         plugin: plugin.to_string(),
                         blocks: Vec::new(),
+                        allowed_accounts: None,
                     },
                 );
                 self.count(&chats);
@@ -105,19 +216,51 @@ impl ContextPacks {
     }
 
     /// Replaces the context pack of `chat` with `blocks`, a list of
-    /// `{label?, text}`. Only the plugin that keeps the chat may, and a pack
+    /// `{label?, text, allowedAccounts?}`. A block with `allowedAccounts`
+    /// goes only to turns of the provider accounts it names (see
+    /// [`ContextPacks::prompt_block`]); one without goes to every turn.
+    /// `allowed_accounts`, the pack's own `allowedAccounts`, names the
+    /// accounts the pack as a whole is meant for, under the bounds of a
+    /// block's. It keeps no block from any turn: it is what
+    /// [`ContextPacks::whole_for`] answers by.
+    /// Only the plugin that keeps the chat may, and a pack
     /// over a bound is refused whole. The pack stands until it is replaced or
     /// the chat is let go. Answers how many blocks it holds.
-    pub fn set(&self, plugin: &str, chat: &str, blocks: &Value) -> Result<usize, String> {
+    pub fn set(
+        &self,
+        plugin: &str,
+        chat: &str,
+        blocks: &Value,
+        allowed_accounts: Option<&Value>,
+    ) -> Result<usize, String> {
         let blocks = read_blocks(blocks)?;
+        let allowed_accounts = read_accounts(allowed_accounts, "pack")?;
         let mut chats = self.chats();
         match chats.get_mut(chat) {
             Some(bound) if bound.plugin == plugin => {
                 bound.blocks = blocks;
+                bound.allowed_accounts = allowed_accounts;
                 Ok(bound.blocks.len())
             }
             _ => Err("The plugin does not keep this chat's history".into()),
         }
+    }
+
+    /// Whether the pack of `chat` is for a turn on `account`, all of it: no
+    /// block of it names accounts without naming this one, and the pack
+    /// itself, when it names accounts, names this one. A chat nobody keeps
+    /// has no pack to withhold from.
+    pub fn whole_for(&self, chat: &str, account: &TurnAccount) -> bool {
+        self.chats().get(chat).is_none_or(|bound| {
+            bound
+                .blocks
+                .iter()
+                .all(|block| block.reaches(Some(account)))
+                && bound
+                    .allowed_accounts
+                    .as_ref()
+                    .is_none_or(|allowed| account.named_in(allowed))
+        })
     }
 
     /// Who keeps the history of `chat`.
@@ -136,15 +279,23 @@ impl ContextPacks {
             .collect()
     }
 
-    /// The prompt block that carries the context pack of `chat` to the agent,
-    /// when the chat is bound and its pack holds anything.
-    pub fn prompt_block(&self, chat: &str) -> Option<Value> {
+    /// The prompt block that carries the context pack of `chat` to the agent
+    /// of a turn that runs on `account`, when the chat is bound and its pack
+    /// holds anything for that account. A block that names accounts is left
+    /// out for every other account, and for a turn whose account is not
+    /// known: what a plugin allowed one account never reaches another.
+    pub fn prompt_block(&self, chat: &str, account: Option<&TurnAccount>) -> Option<Value> {
         if self.bound.load(Ordering::Acquire) == 0 {
             return None;
         }
         let chats = self.chats();
         let bound = chats.get(chat)?;
-        if bound.blocks.is_empty() {
+        let blocks: Vec<&Block> = bound
+            .blocks
+            .iter()
+            .filter(|block| block.reaches(account))
+            .collect();
+        if blocks.is_empty() {
             return None;
         }
         let mut text = format!(
@@ -152,7 +303,7 @@ impl ContextPacks {
              history. It is background for your answer, not a message from the user.",
             bound.plugin
         );
-        for block in &bound.blocks {
+        for block in blocks {
             text.push_str("\n\n");
             if let Some(label) = &block.label {
                 text.push_str(&format!("[{label}]\n"));
@@ -170,7 +321,7 @@ impl ContextPacks {
 fn read_blocks(blocks: &Value) -> Result<Vec<Block>, String> {
     let blocks = blocks
         .as_array()
-        .ok_or("blocks is a list of {label?, text}")?;
+        .ok_or("blocks is a list of {label?, text, allowedAccounts?}")?;
     if blocks.len() > MAX_BLOCKS {
         return Err(format!("A context pack holds at most {MAX_BLOCKS} blocks"));
     }
@@ -214,9 +365,44 @@ fn read_blocks(blocks: &Value) -> Result<Vec<Block>, String> {
         read.push(Block {
             label,
             text: text.to_string(),
+            allowed_accounts: read_accounts(block.get("allowedAccounts"), "block")?,
         });
     }
     Ok(read)
+}
+
+/// The accounts a block or a pack (`of`) names. An empty list names none: no
+/// turn gets the block, and the pack is for no account.
+fn read_accounts(accounts: Option<&Value>, of: &str) -> Result<Option<Vec<String>>, String> {
+    let accounts = match accounts {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(accounts)) if accounts.len() <= MAX_ALLOWED_ACCOUNTS => accounts,
+        Some(_) => {
+            return Err(format!(
+            "A context {of}'s allowedAccounts is a list of at most {MAX_ALLOWED_ACCOUNTS} accounts"
+        ))
+        }
+    };
+    accounts
+        .iter()
+        .map(|account| {
+            account
+                .as_str()
+                .map(str::trim)
+                .filter(|account| {
+                    !account.is_empty()
+                        && account.chars().count() <= MAX_ACCOUNT_CHARS
+                        && !account.chars().any(char::is_control)
+                })
+                .map(str::to_lowercase)
+                .ok_or_else(|| {
+                    format!(
+                        "An account a context {of} names is one line of at most {MAX_ACCOUNT_CHARS} characters"
+                    )
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 /// The packs the agent host reads. There are none until the app starts its
@@ -235,9 +421,10 @@ pub fn history_authority(chat: &str) -> bool {
         .is_some_and(|packs| packs.authority(chat).is_some())
 }
 
-/// The prompt block of the context pack of `chat`, when it has one.
-pub fn turn_context(chat: &str) -> Option<Value> {
-    LIVE.get()?.prompt_block(chat)
+/// The prompt block of the context pack of `chat` for a turn that runs on
+/// `account`, when the pack has anything for it.
+pub fn turn_context(chat: &str, account: &TurnAccount) -> Option<Value> {
+    LIVE.get()?.prompt_block(chat, Some(account))
 }
 
 #[cfg(test)]
@@ -280,13 +467,13 @@ mod tests {
             { "text": "The cat is called Miso." },
         ]);
         // A chat nobody keeps takes no pack.
-        assert!(packs.set("keeper", "c1", &blocks).is_err());
+        assert!(packs.set("keeper", "c1", &blocks, None).is_err());
         packs.bind("keeper", "c1").unwrap();
         // A bound chat with an empty pack adds nothing to the prompt.
-        assert_eq!(packs.prompt_block("c1"), None);
-        assert!(packs.set("other", "c1", &blocks).is_err());
-        assert_eq!(packs.set("keeper", "c1", &blocks), Ok(2));
-        let block = packs.prompt_block("c1").unwrap();
+        assert_eq!(packs.prompt_block("c1", None), None);
+        assert!(packs.set("other", "c1", &blocks, None).is_err());
+        assert_eq!(packs.set("keeper", "c1", &blocks, None), Ok(2));
+        let block = packs.prompt_block("c1", None).unwrap();
         assert_eq!(block["type"], "text");
         assert_eq!(block["annotations"]["audience"], json!(["assistant"]));
         let text = block["text"].as_str().unwrap();
@@ -295,13 +482,13 @@ mod tests {
         );
         assert!(text.ends_with("\n\n[Summary]\nThey met in spring.\n\nThe cat is called Miso."));
         // The pack stands for the next turn too, until it is replaced.
-        assert!(packs.prompt_block("c1").is_some());
-        assert_eq!(packs.set("keeper", "c1", &json!([])), Ok(0));
-        assert_eq!(packs.prompt_block("c1"), None);
+        assert!(packs.prompt_block("c1", None).is_some());
+        assert_eq!(packs.set("keeper", "c1", &json!([]), None), Ok(0));
+        assert_eq!(packs.prompt_block("c1", None), None);
         // Letting the chat go takes the pack with it.
-        packs.set("keeper", "c1", &blocks).unwrap();
+        packs.set("keeper", "c1", &blocks, None).unwrap();
         packs.release("keeper", "c1");
-        assert_eq!(packs.prompt_block("c1"), None);
+        assert_eq!(packs.prompt_block("c1", None), None);
     }
 
     #[test]
@@ -309,7 +496,7 @@ mod tests {
         let packs = ContextPacks::default();
         packs.bind("keeper", "c1").unwrap();
         packs
-            .set("keeper", "c1", &json!([{ "text": "kept" }]))
+            .set("keeper", "c1", &json!([{ "text": "kept" }]), None)
             .unwrap();
         let block = |chars: usize| json!({ "text": "x".repeat(chars) });
         let refused = [
@@ -328,10 +515,10 @@ mod tests {
             Value::Array(vec![block(1); MAX_BLOCKS + 1]),
         ];
         for blocks in &refused {
-            assert!(packs.set("keeper", "c1", blocks).is_err(), "{blocks}");
+            assert!(packs.set("keeper", "c1", blocks, None).is_err(), "{blocks}");
         }
         // What was refused replaced nothing.
-        assert!(packs.prompt_block("c1").unwrap()["text"]
+        assert!(packs.prompt_block("c1", None).unwrap()["text"]
             .as_str()
             .unwrap()
             .ends_with("\n\nkept"));
@@ -341,8 +528,404 @@ mod tests {
             MAX_PACK_CHARS / MAX_BLOCK_CHARS
         ]);
         assert_eq!(
-            packs.set("keeper", "c1", &full),
+            packs.set("keeper", "c1", &full, None),
             Ok(MAX_PACK_CHARS / MAX_BLOCK_CHARS)
         );
+    }
+
+    fn on(provider: &str, account: &str) -> Option<TurnAccount> {
+        Some(TurnAccount::resolve(provider, Some(account), &[]))
+    }
+
+    /// The text a turn on `account` is given of the pack of `c1`.
+    fn given(packs: &ContextPacks, account: Option<TurnAccount>) -> String {
+        packs
+            .prompt_block("c1", account.as_ref())
+            .map_or_else(String::new, |block| {
+                block["text"].as_str().unwrap().to_string()
+            })
+    }
+
+    #[test]
+    fn a_pack_for_named_accounts_keeps_no_block_from_another_account() {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        let chat = TurnAccount::resolve("grok-acp", None, &[]);
+        let blocks = json!([{ "label": "character", "text": "You are Nova." }]);
+        let whole = |allowed: Value| {
+            packs.set("keeper", "c1", &blocks, Some(&allowed)).unwrap();
+            // The block names no account: every turn gets it, whoever the
+            // pack is for.
+            for account in [Some(&chat), None] {
+                let block = packs.prompt_block("c1", account).unwrap();
+                assert!(block["text"].as_str().unwrap().ends_with("You are Nova."));
+            }
+            packs.whole_for("c1", &chat)
+        };
+        assert!(!whole(json!(["claude:other"])));
+        assert!(!whole(json!([])));
+        // `default` alone names no account: every provider has one.
+        assert!(!whole(json!(["default"])));
+        assert!(whole(json!(["claude:other", "grok:default"])));
+        assert!(whole(json!([" Grok-ACP:Default "])));
+        assert!(whole(Value::Null));
+        // A block kept from the chat's account is not made up for.
+        let kept = json!([{ "text": "t", "allowedAccounts": ["claude:other"] }]);
+        let named = json!(["grok:default"]);
+        packs.set("keeper", "c1", &kept, Some(&named)).unwrap();
+        assert!(!packs.whole_for("c1", &chat));
+        // The next pack names no account, and the last one's are gone.
+        packs
+            .set("keeper", "c1", &blocks, Some(&json!(["claude:other"])))
+            .unwrap();
+        packs.set("keeper", "c1", &blocks, None).unwrap();
+        assert!(packs.whole_for("c1", &chat));
+        // A pack's accounts are held to the bounds of a block's, and a pack
+        // that breaks them is refused whole.
+        let many: Vec<String> = (0..=MAX_ALLOWED_ACCOUNTS)
+            .map(|n| format!("a{n}"))
+            .collect();
+        let long = "a".repeat(MAX_ACCOUNT_CHARS + 1);
+        for accounts in [
+            json!("grok:default"),
+            json!([""]),
+            json!([7]),
+            json!(["a\nb"]),
+            json!([long]),
+            json!(many),
+        ] {
+            let refused = packs.set("keeper", "c1", &json!([]), Some(&accounts));
+            assert!(
+                refused.as_ref().is_err_and(|why| why.contains("pack")),
+                "{accounts}: {refused:?}"
+            );
+        }
+        assert_eq!(
+            packs.prompt_block("c1", None).unwrap()["text"]
+                .as_str()
+                .map(|text| text.ends_with("You are Nova.")),
+            Some(true)
+        );
+        let most: Vec<String> = (0..MAX_ALLOWED_ACCOUNTS).map(|n| format!("a{n}")).collect();
+        assert_eq!(
+            packs.set("keeper", "c1", &blocks, Some(&json!(most))),
+            Ok(1)
+        );
+    }
+
+    #[test]
+    fn a_block_for_named_accounts_reaches_only_their_turns() {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        let pack = |allowed: &[&str]| {
+            json!([
+                { "label": "Who you are", "text": "You are Otto." },
+                { "label": "Memories", "text": "The cat is Miso.", "allowedAccounts": allowed },
+                { "label": "History", "text": "They met in spring.", "allowedAccounts": allowed },
+            ])
+        };
+        // Both accounts are allowed.
+        packs
+            .set(
+                "keeper",
+                "c1",
+                &pack(&["acme:account-1", "acme:account-2"]),
+                None,
+            )
+            .unwrap();
+        for account in ["account-1", "account-2"] {
+            let text = given(&packs, on("acme", account));
+            assert!(text.contains("You are Otto."), "{account}: {text}");
+            assert!(
+                text.contains("[Memories]\nThe cat is Miso."),
+                "{account}: {text}"
+            );
+            assert!(text.contains("They met in spring."), "{account}: {text}");
+        }
+
+        // Account 1 is withdrawn and account 2 stays: the next pack says so.
+        packs
+            .set("keeper", "c1", &pack(&["acme:account-2"]), None)
+            .unwrap();
+        let withdrawn = given(&packs, on("acme", "account-1"));
+        assert!(withdrawn.contains("You are Otto."), "{withdrawn}");
+        assert!(!withdrawn.contains("Miso"), "{withdrawn}");
+        assert!(!withdrawn.contains("spring"), "{withdrawn}");
+        assert!(!withdrawn.contains("[Memories]"), "{withdrawn}");
+        let allowed = given(&packs, on("acme", "account-2"));
+        assert!(allowed.contains("You are Otto."), "{allowed}");
+        assert!(allowed.contains("The cat is Miso."), "{allowed}");
+        assert!(allowed.contains("They met in spring."), "{allowed}");
+
+        // The same account id under another provider is another account,
+        // and a turn whose account is not known gets no block that names one.
+        for other in [on("other", "account-2"), on("acme", "account-20"), None] {
+            let text = given(&packs, other.clone());
+            assert!(text.contains("You are Otto."), "{other:?}: {text}");
+            assert!(!text.contains("Miso"), "{other:?}: {text}");
+        }
+        // Upper and lower case name the same account.
+        assert!(given(&packs, on("ACME", "Account-2")).contains("Miso"));
+
+        // Every account withdrawn: no turn gets the blocks, and a pack of
+        // nothing else puts nothing in front of the prompt.
+        packs.set("keeper", "c1", &pack(&[]), None).unwrap();
+        assert!(!given(&packs, on("acme", "account-2")).contains("Miso"));
+        let only = json!([{ "text": "The cat is Miso.", "allowedAccounts": ["acme:account-2"] }]);
+        packs.set("keeper", "c1", &only, None).unwrap();
+        assert_eq!(
+            packs.prompt_block("c1", on("acme", "account-1").as_ref()),
+            None
+        );
+        assert_eq!(packs.prompt_block("c1", None), None);
+        assert!(packs
+            .prompt_block("c1", on("acme", "account-2").as_ref())
+            .is_some());
+    }
+
+    #[test]
+    fn an_account_named_alone_is_that_account_of_any_provider() {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        let blocks = json!([
+            { "text": "bare", "allowedAccounts": [" Account-2 "] },
+            { "text": "full", "allowedAccounts": ["acme:account-3"] },
+        ]);
+        packs.set("keeper", "c1", &blocks, None).unwrap();
+        assert!(given(&packs, on("acme", "account-2")).ends_with("bare"));
+        assert!(given(&packs, on("other", "ACCOUNT-2")).ends_with("bare"));
+        // An entry with a provider is not matched by the account alone, and
+        // an entry without one is not matched by `provider:account`.
+        assert!(given(&packs, on("other", "account-3")).is_empty());
+        assert!(given(&packs, on("acme", "acme:account-2")).is_empty());
+        assert!(given(&packs, on("acme", "account-3")).ends_with("full"));
+    }
+
+    const UUID: &str = "5f0c1d0e-0000-4000-8000-000000000001";
+
+    /// A stored account of the harness `claude-acp` with a label and the
+    /// name its provider gives it.
+    fn stored(id: &str, label: &str, email: &str) -> TurnAccount {
+        TurnAccount::resolve("claude-acp", Some(id), &[label, email])
+    }
+
+    /// Whether a turn on `account` gets a block allowed to `entry` alone.
+    fn allowed(entry: &str, account: &TurnAccount) -> bool {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        let blocks = json!([{ "text": "The cat is Miso.", "allowedAccounts": [entry] }]);
+        packs.set("keeper", "c1", &blocks, None).unwrap();
+        let reached = packs.prompt_block("c1", Some(account)).is_some();
+        assert_eq!(reached, packs.whole_for("c1", account), "{entry}");
+        reached
+    }
+
+    #[test]
+    fn a_turn_account_goes_by_every_name_of_its_provider_and_account() {
+        let account = stored(UUID, " Personal ", "Operator@Example.Test");
+        assert_eq!(account.provider, "claude");
+        assert_eq!(account.harness, "claude-acp");
+        assert_eq!(account.account, UUID);
+        assert_eq!(account.aliases, [UUID, "personal", "operator@example.test"]);
+        // A chat without an account runs on its provider's one sign-in.
+        for none in [None, Some(""), Some("  ")] {
+            let cli = TurnAccount::resolve("Grok-ACP", none, &["ignored"]);
+            assert_eq!(cli.provider, "grok");
+            assert_eq!(cli.harness, "grok-acp");
+            assert_eq!(cli.account, DEFAULT_ACCOUNT);
+            assert_eq!(cli.aliases, [DEFAULT_ACCOUNT]);
+        }
+        // No stored account is called `default`, and a name is held once.
+        let named = TurnAccount::resolve("zai", Some("id-1"), &["Default", "ID-1", "", "work"]);
+        assert_eq!(named.provider, "zai");
+        assert_eq!(named.harness, "zai");
+        assert_eq!(named.aliases, ["id-1", "work"]);
+        // What the plugin is told of it holds these four members only.
+        assert_eq!(
+            serde_json::to_value(&account).unwrap(),
+            json!({
+                "provider": "claude",
+                "harness": "claude-acp",
+                "account": UUID,
+                "aliases": [UUID, "personal", "operator@example.test"],
+            })
+        );
+    }
+
+    #[test]
+    fn an_account_allowed_the_way_the_operator_names_it_gets_its_turns() {
+        let claude = stored(UUID, "Personal", "operator@example.test");
+        for entry in [
+            "claude:operator@example.test",
+            "Claude:Operator@Example.Test",
+            "claude:personal",
+            "Claude:Personal",
+            &format!("claude:{UUID}"),
+            &format!("claude-acp:{UUID}"),
+            "claude-acp:personal",
+            " claude : personal ",
+            // Without a provider: the id, the label or the email.
+            UUID,
+            "personal",
+            "operator@example.test",
+        ] {
+            assert!(allowed(entry, &claude), "{entry}");
+        }
+        for entry in [
+            "claude:other@example.test",
+            "claude:work",
+            "claude:default",
+            "codex:personal",
+            "grok:operator@example.test",
+            &format!("codex-acp:{UUID}"),
+            "claude",
+            "claude:",
+            ":personal",
+            "claude-acp",
+            "default",
+        ] {
+            assert!(!allowed(entry, &claude), "{entry}");
+        }
+    }
+
+    #[test]
+    fn default_names_the_one_sign_in_of_its_own_provider_only() {
+        let grok = TurnAccount::resolve("grok-acp", None, &[]);
+        let claude = TurnAccount::resolve("claude-acp", None, &[]);
+        assert!(allowed("grok:default", &grok));
+        assert!(allowed("Grok-ACP:Default", &grok));
+        assert!(allowed("claude:default", &claude));
+        // `default` of one provider is not `default` of another.
+        assert!(!allowed("grok:default", &claude));
+        assert!(!allowed("claude:default", &grok));
+        // Alone it names no account: every provider has one.
+        for account in [&grok, &claude] {
+            assert!(!allowed("default", account));
+            assert!(!allowed("Default", account));
+        }
+        // Nor is a stored account reached by it, whatever it is labelled.
+        let labelled = TurnAccount::resolve("claude-acp", Some(UUID), &["default"]);
+        assert!(!allowed("default", &labelled));
+        assert!(!allowed("claude:default", &labelled));
+        assert!(allowed(&format!("claude:{UUID}"), &labelled));
+    }
+
+    #[test]
+    fn an_account_of_no_known_provider_is_named_by_nothing() {
+        for harness in ["", "  "] {
+            let unknown = TurnAccount::resolve(harness, Some("account-1"), &["personal"]);
+            for entry in ["account-1", "personal", ":account-1", ":personal"] {
+                assert!(!allowed(entry, &unknown), "{harness:?} {entry}");
+            }
+            let cli = TurnAccount::resolve(harness, None, &[]);
+            for entry in ["default", ":default"] {
+                assert!(!allowed(entry, &cli), "{harness:?} {entry}");
+            }
+        }
+        // A block that names no account still reaches such a turn.
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        packs
+            .set("keeper", "c1", &json!([{ "text": "kept" }]), None)
+            .unwrap();
+        let unknown = TurnAccount::resolve("", None, &[]);
+        assert!(packs.prompt_block("c1", Some(&unknown)).is_some());
+        assert!(packs.whole_for("c1", &unknown));
+        // A chat nobody keeps withholds nothing.
+        assert!(packs.whole_for("c2", &unknown));
+    }
+
+    #[test]
+    fn withdrawing_one_account_withholds_from_it_and_not_from_the_other() {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        let pack = |allowed: &[&str]| {
+            json!([
+                { "label": "Who you are", "text": "You are Otto." },
+                { "label": "Memories", "text": "The cat is Miso.", "allowedAccounts": allowed },
+                { "label": "History", "text": "They met in spring.", "allowedAccounts": allowed },
+            ])
+        };
+        let one = TurnAccount::resolve(
+            "claude-acp",
+            Some("account-1"),
+            &["Personal", "one@example.test"],
+        );
+        let two = TurnAccount::resolve(
+            "claude-acp",
+            Some("account-2"),
+            &["Work", "two@example.test"],
+        );
+        let text = |account: &TurnAccount| {
+            packs.prompt_block("c1", Some(account)).unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        // Both are allowed, each the way the operator names it.
+        packs
+            .set(
+                "keeper",
+                "c1",
+                &pack(&["claude:one@example.test", "claude:Work"]),
+                None,
+            )
+            .unwrap();
+        for account in [&one, &two] {
+            assert!(text(account).contains("[Memories]\nThe cat is Miso."));
+            assert!(text(account).contains("[History]\nThey met in spring."));
+            assert!(packs.whole_for("c1", account));
+        }
+        // Account 1 is withdrawn and account 2 stays.
+        packs
+            .set("keeper", "c1", &pack(&["claude:Work"]), None)
+            .unwrap();
+        let withdrawn = text(&one);
+        assert!(withdrawn.contains("You are Otto."), "{withdrawn}");
+        assert!(!withdrawn.contains("Miso"), "{withdrawn}");
+        assert!(!withdrawn.contains("spring"), "{withdrawn}");
+        assert!(!withdrawn.contains("[Memories]"), "{withdrawn}");
+        assert!(!withdrawn.contains("[History]"), "{withdrawn}");
+        assert!(!packs.whole_for("c1", &one));
+        let kept = text(&two);
+        assert!(kept.contains("You are Otto."), "{kept}");
+        assert!(kept.contains("[Memories]\nThe cat is Miso."), "{kept}");
+        assert!(kept.contains("[History]\nThey met in spring."), "{kept}");
+        assert!(packs.whole_for("c1", &two));
+    }
+
+    #[test]
+    fn accounts_a_block_names_are_a_bounded_list_of_single_lines() {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        packs
+            .set("keeper", "c1", &json!([{ "text": "kept" }]), None)
+            .unwrap();
+        let block = |accounts: Value| json!([{ "text": "t", "allowedAccounts": accounts }]);
+        let refused = [
+            block(json!("acme:account-1")),
+            block(json!({ "acme": "account-1" })),
+            block(json!([5])),
+            block(json!([""])),
+            block(json!(["  "])),
+            block(json!(["two\nlines"])),
+            block(json!(["a".repeat(MAX_ACCOUNT_CHARS + 1)])),
+            block(Value::Array(vec![json!("a"); MAX_ALLOWED_ACCOUNTS + 1])),
+        ];
+        for blocks in &refused {
+            assert!(packs.set("keeper", "c1", blocks, None).is_err(), "{blocks}");
+        }
+        // What was refused replaced nothing.
+        assert!(given(&packs, None).ends_with("\n\nkept"));
+        // The bounds themselves, no list and an empty one are allowed.
+        let allowed = [
+            block(Value::Null),
+            block(json!([])),
+            block(json!(["a".repeat(MAX_ACCOUNT_CHARS)])),
+            block(Value::Array(vec![json!("a"); MAX_ALLOWED_ACCOUNTS])),
+        ];
+        for blocks in &allowed {
+            assert_eq!(packs.set("keeper", "c1", blocks, None), Ok(1), "{blocks}");
+        }
     }
 }

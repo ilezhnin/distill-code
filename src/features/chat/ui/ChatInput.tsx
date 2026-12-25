@@ -27,7 +27,7 @@ import {
 import { eventMatchesShortcutCommand } from "@/features/shortcuts/lib/shortcutRegistry";
 import {
   onPluginDraftSet,
-  onPluginOperatorSubmit,
+  onPluginSubmissionOutcome,
   syncPluginDraft,
 } from "@/features/plugins/api/plugins";
 import { cn } from "@/shared/lib/cn";
@@ -360,10 +360,13 @@ export function ChatInput({
     null,
   );
   const operatorDraftRevisionRef = useRef(0);
+  // This mounted box, as the host counts it: the same chat may be open in
+  // another view, and the chat's box is closed only when the last one left.
+  const [pluginDraftViewId] = useState(() => crypto.randomUUID());
   const noteOperatorDraftChange = useCallback(() => {
     pluginCaptureRef.current = null;
     if (!pluginDraftSessionId) return;
-    void syncPluginDraft(pluginDraftSessionId, true)
+    void syncPluginDraft(pluginDraftSessionId, pluginDraftViewId, true)
       .then((revision) => {
         if (typeof revision === "number") {
           operatorDraftRevisionRef.current = Math.max(
@@ -375,7 +378,7 @@ export function ChatInput({
       .catch((error) => {
         console.error("Failed to tell plugins of a changed draft:", error);
       });
-  }, [pluginDraftSessionId]);
+  }, [pluginDraftSessionId, pluginDraftViewId]);
   const setText = useCallback(
     (value: string) => {
       textRef.current = value;
@@ -415,23 +418,33 @@ export function ChatInput({
             : " ";
         show(`${held.base}${joined}${dictated.text}`);
       }),
-      onPluginOperatorSubmit((dictated) => {
-        if (dictated.sessionId !== pluginDraftSessionId) return;
-        // What was sent leaves the box. What the operator wrote stays.
-        const held = pluginCaptureRef.current;
-        if (held?.capture === dictated.capture) show(held.base);
-      }),
     ]).catch((error) => {
       console.error("Failed to listen for dictation:", error);
       return [];
     });
+    const stopOutcomes = onPluginSubmissionOutcome(
+      ({ submitted, accepted }) => {
+        if (submitted.sessionId !== pluginDraftSessionId) return;
+        const held = pluginCaptureRef.current;
+        if (held?.capture !== submitted.capture) return;
+        // What was sent leaves the box. What the operator wrote stays, and so
+        // does dictation the app did not send: it is theirs to send or drop.
+        if (accepted) show(held.base);
+        else pluginCaptureRef.current = null;
+      },
+    );
     return () => {
+      stopOutcomes();
       void listening.then((stops) => {
         for (const stop of stops) stop();
       });
-      void syncPluginDraft(pluginDraftSessionId, false).catch(() => undefined);
+      void syncPluginDraft(
+        pluginDraftSessionId,
+        pluginDraftViewId,
+        false,
+      ).catch(() => undefined);
     };
-  }, [noteOperatorDraftChange, pluginDraftSessionId]);
+  }, [noteOperatorDraftChange, pluginDraftSessionId, pluginDraftViewId]);
   const [isCompact, setIsCompact] = useState(false);
   const [attachmentWorkCount, setAttachmentWorkCount] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);

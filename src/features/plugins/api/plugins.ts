@@ -183,6 +183,13 @@ export interface PluginChatSend {
   text: string;
 }
 
+/**
+ * Marks a prompt as a turn a plugin asked for. The agent host reads it where
+ * the turn starts: such a turn does not start after the operator's Stop, and
+ * its start does not end one.
+ */
+export const PLUGIN_TURN_PROMPT_METADATA = { flockPluginTurn: true } as const;
+
 export const PLUGIN_STATE_EVENT = "plugin-state-changed";
 export const PLUGIN_DRAFT_SET_EVENT = "plugin-draft-set";
 export const PLUGIN_OPERATOR_SUBMIT_EVENT = "plugin-operator-submit";
@@ -255,10 +262,19 @@ export function onPluginStateChanged(
 /**
  * Tells the host that the operator changed the text of a chat's message box,
  * or that the box came on screen (`open`) or left it. Text a plugin took
- * down before is refused from then on.
+ * down before is refused from then on. `viewId` names the mounted box: a
+ * chat open in two views stays open for plugins until both have left.
  */
-export function syncPluginDraft(sessionId: string, open: boolean) {
-  return invoke<number | null>("plugin_sync_draft", { sessionId, open });
+export function syncPluginDraft(
+  sessionId: string,
+  viewId: string,
+  open: boolean,
+) {
+  return invoke<number | null>("plugin_sync_draft", {
+    sessionId,
+    viewId,
+    open,
+  });
 }
 
 export function onPluginDraftSet(callback: (written: PluginDraftText) => void) {
@@ -273,6 +289,35 @@ export function onPluginOperatorSubmit(
   return listen<PluginDraftText>(PLUGIN_OPERATOR_SUBMIT_EVENT, (event) =>
     callback(event.payload),
   );
+}
+
+/** What became of a message a plugin submitted as the operator's own. */
+export interface PluginSubmissionOutcome {
+  submitted: PluginDraftText;
+  /** Whether the app sent it. `false` when the app refused the send. */
+  accepted: boolean;
+}
+
+const submissionOutcomeListeners = new Set<
+  (outcome: PluginSubmissionOutcome) => void
+>();
+
+/**
+ * Says what became of a message a plugin submitted. The chat that sends it
+ * says so, and the message box hears it: sent text leaves the box, refused
+ * text stays there.
+ */
+export function reportPluginSubmission(outcome: PluginSubmissionOutcome) {
+  for (const listener of [...submissionOutcomeListeners]) listener(outcome);
+}
+
+export function onPluginSubmissionOutcome(
+  callback: (outcome: PluginSubmissionOutcome) => void,
+) {
+  submissionOutcomeListeners.add(callback);
+  return () => {
+    submissionOutcomeListeners.delete(callback);
+  };
 }
 
 export function onPluginNotification(

@@ -17,7 +17,7 @@
 use semver::Version;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -25,8 +25,9 @@ use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+use super::broker;
 use super::chat_feed::{self, ChatFeed};
-use super::context::ContextPacks;
+use super::context::{ContextPacks, TurnAccount};
 use super::drafts::Drafts;
 use super::manifest::{Host, Manifest};
 use super::package::MANIFEST;
@@ -86,6 +87,9 @@ const MAX_PILL_TEXT_CHARS: usize = 120;
 const MAX_MESSAGE_CHARS: usize = 32_000;
 const MAX_NOTICE_TITLE_CHARS: usize = 80;
 const MAX_NOTICE_TEXT_CHARS: usize = 300;
+/// How many notices one plugin may show within [`NOTICE_WINDOW`].
+const MAX_NOTICES: usize = 5;
+const NOTICE_WINDOW: Duration = Duration::from_secs(10);
 /// The turns `chat.turns` answers when the call names no number.
 const DEFAULT_TURNS: usize = 20;
 /// The most fields a command's form has, and characters of its group's name.
@@ -101,6 +105,10 @@ pub trait Chats: Send + Sync + 'static {
     fn eligible(&self, chat: &str) -> Wait<Result<(), String>>;
     /// The stored updates of `chat`, oldest first.
     fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>>;
+    /// The provider account the turns of `chat` run on now, under every name
+    /// it goes by; none for a chat that does not exist. It reads only, and
+    /// holds no secret.
+    fn account(&self, chat: &str) -> Wait<Result<Option<TurnAccount>, String>>;
     /// Hands the app a turn to start in `chat` that is not the operator's
     /// own. It does not wait for the turn: it answers whether the app took
     /// it, or why not.
@@ -478,6 +486,29 @@ impl Plugin {
     }
 }
 
+/// When one plugin last showed notices: no more than [`MAX_NOTICES`] within
+/// any [`NOTICE_WINDOW`], so a plugin cannot bury the operator in toasts.
+#[derive(Default)]
+struct NoticeWindow(VecDeque<Instant>);
+
+impl NoticeWindow {
+    /// Whether a notice may be shown at `now`. One that may is counted.
+    fn admit(&mut self, now: Instant) -> bool {
+        while self
+            .0
+            .front()
+            .is_some_and(|shown| now.duration_since(*shown) >= NOTICE_WINDOW)
+        {
+            self.0.pop_front();
+        }
+        if self.0.len() >= MAX_NOTICES {
+            return false;
+        }
+        self.0.push_back(now);
+        true
+    }
+}
+
 struct Inner {
     config: Config,
     /// Held by whatever changes what is installed or running.
@@ -486,9 +517,8 @@ struct Inner {
     feed: Arc<ChatFeed>,
     context: Arc<ContextPacks>,
     drafts: Arc<Drafts>,
-    /// The chats in which the operator stopped a turn and has not gone on.
-    /// Each plugin's authority is held to it, also one that is loaded anew.
-    stopped: StateLock<BTreeSet<String>>,
+    /// When each plugin last showed notices.
+    notices: StateLock<BTreeMap<String, NoticeWindow>>,
     chats: Arc<dyn Chats>,
     changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
 }
@@ -528,6 +558,26 @@ fn invalid(message: impl Into<String>) -> Value {
 /// plugin's author.
 fn refused((code, message): (&str, &str)) -> Value {
     protocol::error_with_data(-32000, message, json!({ "code": code }))
+}
+
+/// Why a `what` (a turn or a message) of a chat's history was not answered.
+/// One that is too long for an answer is refused by a code, and `chat.turns`
+/// names the turn, so a plugin asks for the turns before it.
+fn unread_error(unread: chat_feed::Unread, what: &str) -> Value {
+    match unread {
+        chat_feed::Unread::Missing => failed(format!("The chat has no such {what}")),
+        chat_feed::Unread::TooLong(turn) => {
+            let mut data = json!({ "code": broker::TOO_LONG });
+            if let Some(turn) = turn {
+                data["turn"] = turn.into();
+            }
+            protocol::error_with_data(
+                -32000,
+                format!("The {what} is too long for one answer"),
+                data,
+            )
+        }
+    }
 }
 
 /// The member `name` of a call's params: a text of 1 to `limit` characters.
@@ -648,7 +698,7 @@ impl PluginManager {
             feed,
             context,
             drafts,
-            stopped: StateLock::new(BTreeSet::new()),
+            notices: StateLock::new(BTreeMap::new()),
             chats,
             changed,
         });
@@ -1150,18 +1200,30 @@ impl Inner {
     }
 
     /// Carries out `context.bind`, `context.release` and `context.set` for
-    /// `plugin` in `chat`.
+    /// `plugin` in `chat`, whose turns run on `account` now, when that is
+    /// known. Binding answers that account, and a pack whether it is for a
+    /// turn on it (`matchedCurrentAccount`): no block of it is withheld from
+    /// that account, and the accounts the pack itself names
+    /// (`allowedAccounts` next to `blocks`), when it names any, include it.
+    /// A plugin can tell the operator at once that the accounts they allowed
+    /// are not the chat's, also while it has no block to keep from anyone.
     fn keep_history(
         &self,
         method: &str,
         plugin: &str,
         chat: &str,
         params: &Map<String, Value>,
+        account: Option<&TurnAccount>,
     ) -> Result<Value, Value> {
         let answer = match method {
             "context.bind" => {
                 self.context.bind(plugin, chat).map_err(failed)?;
-                json!({ "bound": true })
+                let mut answer = json!({ "bound": true });
+                if let Some(account) = account {
+                    answer["provider"] = json!(account.provider);
+                    answer["account"] = json!(account.account);
+                }
+                answer
             }
             "context.release" => {
                 self.context.release(plugin, chat);
@@ -1169,29 +1231,30 @@ impl Inner {
             }
             _ => {
                 let blocks = params.get("blocks").unwrap_or(&Value::Null);
-                let held = self.context.set(plugin, chat, blocks).map_err(invalid)?;
-                return Ok(json!({ "blocks": held }));
+                let held = self
+                    .context
+                    .set(plugin, chat, blocks, params.get("allowedAccounts"))
+                    .map_err(invalid)?;
+                let mut answer = json!({ "stored": true, "blocks": held });
+                if let Some(account) = account {
+                    answer["matchedCurrentAccount"] = json!(self.context.whole_for(chat, account));
+                    answer["currentProvider"] = json!(account.provider);
+                    answer["currentAccount"] = json!(account.account);
+                }
+                return Ok(answer);
             }
         };
         self.emit();
         Ok(answer)
     }
 
-    /// The operator stopped a turn in `chat` (`stopped`), or a turn starts
-    /// there: every plugin that is on for the chat is held to it. Called from
-    /// the agent host's taps, which do not wait.
+    /// The operator stopped a turn in `chat` (`stopped`), or went on there
+    /// with a turn of their own: every plugin that is on for the chat is held
+    /// to it. The feed keeps which chats are stopped and tells of a change.
+    /// A turn a plugin asked for (`chat.send`) is not the operator going on:
+    /// the agent host marks it where it starts, and the feed tells nothing.
+    /// Called from the agent host's taps, which do not wait.
     fn operator_turn(self: &Arc<Self>, chat: &str, stopped: bool) {
-        {
-            let mut known = self.stopped.lock().unwrap_or_else(PoisonError::into_inner);
-            let changed = if stopped {
-                known.insert(chat.to_string())
-            } else {
-                known.remove(chat)
-            };
-            if !changed {
-                return;
-            }
-        }
         let authorities: Vec<Arc<Mutex<Authority>>> = self
             .plugins()
             .values()
@@ -1231,10 +1294,7 @@ impl Inner {
     }
 
     fn is_stopped(&self, chat: &str) -> bool {
-        self.stopped
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(chat)
+        self.feed.stopped(chat)
     }
 
     /// Carries out `chat.setDraft` and `chat.submitAsOperator` of `capture`
@@ -1309,6 +1369,19 @@ impl Inner {
             Some("error") => "error",
             _ => return Err(invalid("tone is neutral or error")),
         };
+        let admitted = self
+            .notices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(plugin.to_string())
+            .or_default()
+            .admit(Instant::now());
+        if !admitted {
+            return Err(refused((
+                "rate_limited",
+                "The plugin shows notices too fast: at most 5 in 10 seconds",
+            )));
+        }
         let name = self
             .plugins()
             .get(&plugin.to_string())
@@ -1328,7 +1401,8 @@ impl Inner {
     }
 
     /// Carries out `chat.send`: hands the app a turn of the plugin's own to
-    /// start in `chat`. Not after the operator's Stop.
+    /// start in `chat`. Not after the operator's Stop: a turn accepted here
+    /// that the operator stops the chat before is refused where it starts.
     fn send_turn(&self, chat: &str, params: &Map<String, Value>) -> Result<Value, Value> {
         if self.is_stopped(chat) {
             return Err(refused(super::types::Refusal::Stopped.text()));
@@ -1347,6 +1421,8 @@ impl Inner {
             sealed: flag("sealed")?,
             ephemeral: flag("ephemeral")?,
         };
+        // The app marks the turn as a plugin's own. Where it starts, the
+        // agent host asks once more whether the operator stopped the chat.
         self.chats.send(chat, turn).map_err(failed)?;
         Ok(json!({ "accepted": true }))
     }
@@ -1817,6 +1893,16 @@ impl Service for Served {
         method: &'static str,
         params: &Map<String, Value>,
     ) -> Wait<Result<Value, Value>> {
+        if matches!(method, "context.bind" | "context.set") {
+            // The account the chat's turns run on, for the answer.
+            let inner = self.inner.clone();
+            let chat = params.get("chat").and_then(Value::as_str).map(String::from);
+            return Box::pin(async move {
+                let chat = chat.ok_or_else(|| invalid("The call names no chat"))?;
+                let account = inner.chats.account(&chat).await.map_err(failed)?;
+                serde_json::to_value(account).map_err(|error| failed(error.to_string()))
+            });
+        }
         if !matches!(method, "chat.readTurn" | "chat.readMessage" | "chat.turns") {
             return Box::pin(std::future::ready(Ok(Value::Null)));
         }
@@ -1846,7 +1932,7 @@ impl Service for Served {
                 };
                 let events = inner.chats.events(chat).await.map_err(failed)?;
                 return chat_feed::read_turns(&inner.feed, chat, &events, limit, before)
-                    .ok_or_else(|| failed("The chat has no such turn"));
+                    .map_err(|unread| unread_error(unread, "turn"));
             }
             let events = inner.chats.events(chat).await.map_err(failed)?;
             if method == "chat.readMessage" {
@@ -1855,7 +1941,7 @@ impl Service for Served {
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid("The call names no message"))?;
                 return chat_feed::read_message(&events, message)
-                    .ok_or_else(|| failed("The chat has no such message"));
+                    .map_err(|unread| unread_error(unread, "message"));
             }
             let turn = match params.get("turn") {
                 None => None,
@@ -1863,7 +1949,7 @@ impl Service for Served {
                 Some(_) => return Err(invalid("turn is the id of a turn")),
             };
             chat_feed::read_turn(&inner.feed, chat, &events, turn)
-                .ok_or_else(|| failed("The chat has no such turn"))
+                .map_err(|unread| unread_error(unread, "turn"))
         })
     }
 
@@ -1899,7 +1985,10 @@ impl Service for Served {
             "chat.send" => self.inner.send_turn(chat()?, &params),
             "ui.setState" => self.inner.set_pill(&self.plugin, &params),
             "context.bind" | "context.release" | "context.set" => {
-                self.inner.keep_history(method, &plugin, chat()?, &params)
+                let account: Option<TurnAccount> =
+                    serde_json::from_value(prepared).map_err(|error| failed(error.to_string()))?;
+                self.inner
+                    .keep_history(method, &plugin, chat()?, &params, account.as_ref())
             }
             _ => Err(failed("This host cannot carry the method out")),
         }
@@ -1908,7 +1997,7 @@ impl Service for Served {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::super::chat_feed::tests::update;
+    use super::super::chat_feed::tests::{long_chat, update};
     use super::super::package::fixture;
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -2055,9 +2144,16 @@ lines.on('line', async (line) => {
     struct TestChats {
         shown: StateLock<Vec<Shown>>,
         sent: StateLock<Vec<(String, SentTurn)>>,
+        /// The account of each chat that has a known one.
+        accounts: StateLock<std::collections::HashMap<String, TurnAccount>>,
     }
 
     impl Chats for TestChats {
+        fn account(&self, chat: &str) -> Wait<Result<Option<TurnAccount>, String>> {
+            let account = self.accounts.lock().unwrap().get(chat).cloned();
+            Box::pin(std::future::ready(Ok(account)))
+        }
+
         fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String> {
             if turn.sealed {
                 return Err("No sealed turn here".into());
@@ -2076,6 +2172,16 @@ lines.on('line', async (line) => {
         }
 
         fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>> {
+            // A chat named `long-TURNS-BYTES` has that many turns, each with
+            // a reply that long.
+            let long = chat.strip_prefix("long-").and_then(|size| {
+                let (turns, bytes) = size.split_once('-')?;
+                Some((turns.parse().ok()?, bytes.parse().ok()?))
+            });
+            if let Some((turns, bytes)) = long {
+                let events = long_chat(chat, turns, &"x".repeat(bytes));
+                return Box::pin(std::future::ready(Ok(events)));
+            }
             let events = vec![
                 update(chat, "user_message_chunk", "r1", "question"),
                 update(chat, "agent_thought_chunk", "r1", "secret reasoning"),
@@ -2581,11 +2687,242 @@ lines.on('line', async (line) => {
 
     /// What the host answers the backend's call of `method` in the chat `c1`.
     async fn called(host: &Host, method: &str, params: Value) -> Value {
+        called_in(host, "c1", method, params).await
+    }
+
+    /// The same in the chat `chat`.
+    async fn called_in(host: &Host, chat: &str, method: &str, params: Value) -> Value {
         let args = json!({ "method": method, "params": params });
         host.manager
-            .invoke_with("echo", "call", "c1", None, args.as_object().cloned())
+            .invoke_with("echo", "call", chat, None, args.as_object().cloned())
             .await
             .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pack_names_the_accounts_it_is_for_without_withholding_a_block() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+        manager.install(&file, answer(true)).await.unwrap();
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+        let account = TurnAccount::resolve("grok-acp", None, &[]);
+        host.chats
+            .accounts
+            .lock()
+            .unwrap()
+            .insert("c1".into(), account.clone());
+        assert_eq!(
+            called(&host, "context.bind", json!({})).await,
+            json!({ "bound": true, "provider": "grok", "account": "default" })
+        );
+        // The pack holds one block every turn gets, and names the accounts
+        // the operator allowed the rest for.
+        let pack = |allowed: &[&str]| {
+            json!({
+                "blocks": [{ "label": "character", "text": "You are Nova." }],
+                "allowedAccounts": allowed,
+            })
+        };
+        let answered = |matched: bool| {
+            json!({ "stored": true, "blocks": 1, "matchedCurrentAccount": matched,
+                "currentProvider": "grok", "currentAccount": "default" })
+        };
+        let given = || {
+            let block = manager
+                .inner
+                .context
+                .prompt_block("c1", Some(&account))
+                .unwrap();
+            block["text"].as_str().unwrap().to_string()
+        };
+        // Another account is allowed: the answer says so, and the block that
+        // names no account still reaches the chat's turns.
+        for allowed in [&["claude:other"][..], &[]] {
+            assert_eq!(
+                called(&host, "context.set", pack(allowed)).await,
+                answered(false),
+                "{allowed:?}"
+            );
+            assert!(
+                given().ends_with("[character]\nYou are Nova."),
+                "{}",
+                given()
+            );
+        }
+        // The chat's account is among the allowed ones.
+        for allowed in [&["claude:other", "grok:default"][..], &["Grok-ACP:Default"]] {
+            assert_eq!(
+                called(&host, "context.set", pack(allowed)).await,
+                answered(true),
+                "{allowed:?}"
+            );
+            assert!(
+                given().ends_with("[character]\nYou are Nova."),
+                "{}",
+                given()
+            );
+        }
+        // A block withheld from the chat's account is not made up for by the
+        // pack naming that account.
+        let withheld = json!({
+            "blocks": [
+                { "text": "You are Nova." },
+                { "text": "The cat is Miso.", "allowedAccounts": ["claude:other"] },
+            ],
+            "allowedAccounts": ["grok:default"],
+        });
+        assert_eq!(
+            called(&host, "context.set", withheld).await["matchedCurrentAccount"],
+            false
+        );
+        // The next pack names no account: what the last one named is gone.
+        assert_eq!(
+            called(&host, "context.set", json!({ "blocks": [{ "text": "t" }] })).await,
+            answered(true)
+        );
+        // The accounts of a pack are held to what those of a block are.
+        let many: Vec<String> = (0..33).map(|n| format!("grok:a{n}")).collect();
+        for accounts in [
+            json!("grok:default"),
+            json!([""]),
+            json!(["a\nb"]),
+            json!(many),
+        ] {
+            let pack = json!({ "blocks": [{ "text": "t" }], "allowedAccounts": accounts });
+            let refused = called(&host, "context.set", pack).await;
+            assert_eq!(refused["error"]["code"], -32602, "{accounts}: {refused}");
+            let why = refused["error"]["message"].as_str().unwrap();
+            assert!(why.contains("pack"), "{accounts}: {why}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keeping_a_chat_answers_the_account_its_turns_run_on() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+        manager.install(&file, answer(true)).await.unwrap();
+        for chat in ["c1", "c2"] {
+            manager.set_chat_enabled("echo", chat, true).await.unwrap();
+        }
+        let uuid = "5f0c1d0e-0000-4000-8000-000000000001";
+        host.chats.accounts.lock().unwrap().insert(
+            "c1".into(),
+            TurnAccount::resolve(
+                "claude-acp",
+                Some(uuid),
+                &["Personal", "operator@example.test"],
+            ),
+        );
+        assert_eq!(
+            called(&host, "context.bind", json!({})).await,
+            json!({ "bound": true, "provider": "claude", "account": uuid })
+        );
+        let pack = |allowed: &[&str]| {
+            json!({ "blocks": [
+                { "text": "You are Otto." },
+                { "text": "The cat is Miso.", "allowedAccounts": allowed },
+            ] })
+        };
+        // Allowed the way the operator names it: the chat's account matches.
+        for allowed in ["claude:operator@example.test", "Claude:Personal"] {
+            assert_eq!(
+                called(&host, "context.set", pack(&[allowed])).await,
+                json!({ "stored": true, "blocks": 2, "matchedCurrentAccount": true,
+                    "currentProvider": "claude", "currentAccount": uuid }),
+                "{allowed}"
+            );
+        }
+        // Another account is allowed: the plugin can say so at once. The
+        // answer names the chat's account by its id, never by its email.
+        for allowed in [&["claude:other@example.test", "codex:personal"][..], &[]] {
+            assert_eq!(
+                called(&host, "context.set", pack(allowed)).await,
+                json!({ "stored": true, "blocks": 2, "matchedCurrentAccount": false,
+                    "currentProvider": "claude", "currentAccount": uuid }),
+                "{allowed:?}"
+            );
+        }
+        // A pack that names no account is every account's.
+        assert_eq!(
+            called(&host, "context.set", json!({ "blocks": [{ "text": "t" }] })).await,
+            json!({ "stored": true, "blocks": 1, "matchedCurrentAccount": true,
+                "currentProvider": "claude", "currentAccount": uuid })
+        );
+        // A chat whose account is not known answers without one.
+        assert_eq!(
+            called_in(&host, "c2", "context.bind", json!({})).await,
+            json!({ "bound": true })
+        );
+        assert_eq!(
+            called_in(&host, "c2", "context.set", pack(&["claude:personal"])).await,
+            json!({ "stored": true, "blocks": 2 })
+        );
+        assert_eq!(
+            called(&host, "context.release", json!({})).await,
+            json!({ "bound": false })
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_long_history_is_read_in_pages_and_an_answer_too_long_is_an_error() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+        manager.install(&file, answer(true)).await.unwrap();
+
+        // Long chats are read to their first turn, a page at a time.
+        for (chat, turns) in [("long-50-6000", 50), ("long-200-6000", 200)] {
+            manager.set_chat_enabled("echo", chat, true).await.unwrap();
+            let (mut read, mut before) = (0, Value::Null);
+            loop {
+                let page = called_in(
+                    &host,
+                    chat,
+                    "chat.turns",
+                    json!({ "limit": 50, "before": before }),
+                )
+                .await;
+                let got = page["turns"]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("{chat}: {page}"));
+                assert!(!got.is_empty(), "{chat}: {page}");
+                assert!(page.to_string().len() <= 200 * 1024, "{chat}");
+                read += got.len();
+                before = got[0]["turn"].clone();
+                if page["more"] != true {
+                    break;
+                }
+            }
+            assert_eq!(read, turns, "{chat}");
+        }
+
+        // One message that no line holds: each way to read it says so, and
+        // the backend goes on.
+        let chat = "long-1-270000";
+        manager.set_chat_enabled("echo", chat, true).await.unwrap();
+        // The message action that may read its message reads it and its turn.
+        let read = manager
+            .invoke_with("echo", "read", chat, Some("a-r1"), None)
+            .await
+            .unwrap();
+        assert_eq!(read["read"]["error"]["code"], "too_long", "{read}");
+        assert_eq!(read["turn"]["error"]["code"], "too_long", "{read}");
+        let turns = called_in(&host, chat, "chat.turns", json!({})).await;
+        assert_eq!(turns["error"]["code"], "too_long", "{turns}");
+        // The page names the turn, so the turns before it can be asked for.
+        assert_eq!(turns["error"]["turn"], "r1", "{turns}");
+        assert_eq!(manager.get("echo").unwrap().status, PluginStatus::Enabled);
+        let short = called_in(&host, "long-50-6000", "chat.turns", json!({ "limit": 1 })).await;
+        assert_eq!(short["turns"].as_array().map(Vec::len), Some(1), "{short}");
+        // It is the process that was started first: it still knows its calls.
+        let seen = manager
+            .invoke_with("echo", "seen", "long-50-6000", None, None)
+            .await
+            .unwrap();
+        assert_eq!(seen["invoked"][0]["chat"], "long-50-6000", "{seen}");
+        manager.shutdown().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2651,7 +2988,7 @@ lines.on('line', async (line) => {
         let dictated = json!({ "capture": "k1", "revision": null, "text": "Hello" });
         let closed = called(&host, "chat.setDraft", dictated.clone()).await;
         assert_eq!(closed["error"]["code"], "draft_not_open");
-        host.drafts.operator_changed("c1");
+        host.drafts.operator_changed("c1", "main", "v1");
         let first = called(&host, "chat.setDraft", dictated).await;
         let revision = first["revision"].as_u64().unwrap();
         let second = called(
@@ -2662,7 +2999,7 @@ lines.on('line', async (line) => {
         .await;
         let revision = second["revision"].as_u64().unwrap();
         // The operator typed: what was heard before is late.
-        host.drafts.operator_changed("c1");
+        host.drafts.operator_changed("c1", "main", "v1");
         let late = called(
             &host,
             "chat.submitAsOperator",
@@ -2703,6 +3040,14 @@ lines.on('line', async (line) => {
         assert_eq!(shown, json!({ "shown": true }));
         let long = called(&host, "notify.show", json!({ "text": "a".repeat(301) })).await;
         assert_eq!(long["error"]["code"], protocol::INVALID_PARAMS, "{long}");
+        // No more than a handful at once: the next one is refused, and what
+        // was refused is not shown.
+        for _ in 1..MAX_NOTICES {
+            let again = called(&host, "notify.show", json!({ "text": "Again" })).await;
+            assert_eq!(again, json!({ "shown": true }));
+        }
+        let flood = called(&host, "notify.show", json!({ "text": "Once more" })).await;
+        assert_eq!(flood["error"]["code"], "rate_limited", "{flood}");
 
         // A turn of the plugin's own, and none the app cannot run.
         let sent = called(&host, "chat.send", json!({ "text": "Good morning" })).await;
@@ -2731,6 +3076,11 @@ lines.on('line', async (line) => {
         )
         .await;
         assert!(submitted["revision"].is_u64(), "{submitted}");
+        // The plugin's own turn, asked for before the Stop, starts only now.
+        // It is not the operator going on: the Stop stands.
+        host.feed.own_turn_started("c1", "p1");
+        let stopped = called(&host, "chat.send", json!({ "text": "And again" })).await;
+        assert_eq!(stopped["error"]["code"], "stopped", "{stopped}");
         // The operator's next turn starts: the plugin may send again.
         host.feed.turn_started("c1", "r3");
         let sent = called(&host, "chat.send", json!({ "text": "Welcome back" })).await;
@@ -2746,6 +3096,10 @@ lines.on('line', async (line) => {
             .collect();
         assert_eq!(sent, ["c1:Good morning", "c1:Welcome back"]);
         let shown = host.chats.shown.lock().unwrap().clone();
+        let notices =
+            |shown: &Shown| matches!(shown, Shown::Notice { text, .. } if text == "Again");
+        assert_eq!(shown.iter().filter(|shown| notices(shown)).count(), 4);
+        let shown: Vec<Shown> = shown.into_iter().filter(|shown| !notices(shown)).collect();
         assert_eq!(shown.len(), 4, "{shown:?}");
         assert!(matches!(&shown[0], Shown::Draft { chat, capture, text, .. }
             if chat == "c1" && capture == "k1" && text == "Hello"));
@@ -2763,6 +3117,102 @@ lines.on('line', async (line) => {
         );
         assert!(matches!(&shown[3], Shown::Submit { capture, text, .. }
             if capture == "k2" && text == "Go on"));
+        manager.shutdown().await;
+    }
+
+    #[test]
+    fn a_plugin_shows_a_handful_of_notices_in_a_window_and_no_more() {
+        let start = Instant::now();
+        let mut window = NoticeWindow::default();
+        for shown in 0..MAX_NOTICES {
+            assert!(window.admit(start + Duration::from_millis(shown as u64)));
+        }
+        // The window is full: nothing more, however often it is asked.
+        let late = start + NOTICE_WINDOW - Duration::from_millis(1);
+        assert!(!window.admit(late));
+        assert!(!window.admit(late));
+        // The first notice leaves the window: one more fits, and only one.
+        assert!(window.admit(start + NOTICE_WINDOW));
+        assert!(!window.admit(start + NOTICE_WINDOW));
+        // Long after, the window is empty again.
+        let later = start + NOTICE_WINDOW * 3;
+        for _ in 0..MAX_NOTICES {
+            assert!(window.admit(later));
+        }
+        assert!(!window.admit(later));
+    }
+
+    /// A Stop the operator pressed stands when a plugin's own turn starts
+    /// after it, and ends with the operator's next turn. No backend runs.
+    #[tokio::test]
+    async fn only_an_operators_turn_ends_the_operators_stop() {
+        let host = host();
+        let inner = &host.manager.inner;
+        let params = json!({ "text": "Good morning" });
+        let params = params.as_object().unwrap();
+
+        // The plugin's turn is on its way to the window when Stop is pressed.
+        assert_eq!(
+            inner.send_turn("c1", params),
+            Ok(json!({ "accepted": true }))
+        );
+        host.feed.turn_stopping("c1", "r1");
+        assert!(inner.is_stopped("c1"));
+        // It starts: the Stop stands, and the plugin starts nothing new.
+        host.feed.own_turn_started("c1", "p1");
+        assert!(inner.is_stopped("c1"));
+        let refused = inner.send_turn("c1", params).unwrap_err();
+        assert_eq!(refused["data"]["code"], "stopped", "{refused}");
+        // The operator's turn ends the Stop, whatever the plugin asked for.
+        host.feed.turn_started("c1", "r2");
+        assert!(!inner.is_stopped("c1"));
+
+        // A turn the app did not take changes nothing about the next Stop.
+        let sealed = json!({ "text": "x", "sealed": true });
+        assert!(inner.send_turn("c1", sealed.as_object().unwrap()).is_err());
+        host.feed.turn_stopping("c1", "r2");
+        host.feed.turn_started("c1", "r3");
+        assert!(!inner.is_stopped("c1"));
+        assert_eq!(host.chats.sent.lock().unwrap().len(), 1);
+    }
+
+    /// The race of the preparation window: a plugin's turn is accepted while
+    /// the operator's own turn is still being prepared, the operator's turn
+    /// starts and is stopped, and only then the plugin's turn gets through.
+    /// It is asked about the Stop again where it would start, and starting
+    /// it would not end the Stop either. A backend runs to hold the rights.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugins_turn_on_its_way_neither_starts_after_a_stop_nor_ends_it() {
+        let host = host();
+        let manager = &host.manager;
+        let file = package(host.root.path(), "1.0.0", 1);
+        manager.install(&file, answer(true)).await.unwrap();
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+        let inner = &manager.inner;
+
+        // Accepted: nothing is stopped yet.
+        let sent = called(&host, "chat.send", json!({ "text": "Good morning" })).await;
+        assert_eq!(sent, json!({ "accepted": true }));
+        // The operator's turn was prepared first: it starts, and is stopped.
+        host.feed.turn_started("c1", "r1");
+        host.feed.turn_stopping("c1", "r1");
+        // Where the plugin's turn would start now, the host says no.
+        assert!(host.feed.stopped("c1"));
+        assert!(inner.is_stopped("c1"));
+        // A turn of the plugin's that did start would not end the Stop: the
+        // plugin still starts nothing.
+        host.feed.own_turn_started("c1", "p1");
+        assert!(inner.is_stopped("c1"), "a plugin's turn ended the Stop");
+        let refused = called(&host, "chat.send", json!({ "text": "And again" })).await;
+        assert_eq!(refused["error"]["code"], "stopped", "{refused}");
+
+        // The operator goes on: the Stop is over at once, for the host and
+        // for the plugin's rights, also with a plugin's turn started before.
+        host.feed.turn_started("c1", "r2");
+        assert!(!inner.is_stopped("c1"));
+        let sent = called(&host, "chat.send", json!({ "text": "Welcome back" })).await;
+        assert_eq!(sent, json!({ "accepted": true }));
+        assert_eq!(host.chats.sent.lock().unwrap().len(), 2);
         manager.shutdown().await;
     }
 

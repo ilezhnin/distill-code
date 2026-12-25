@@ -3,6 +3,7 @@ use super::*;
 use crate::services::agent_host::transcript_import::{
     carried_text, single_line, ESCAPED_LINES_NOTE,
 };
+use crate::services::plugin_host::context::TurnAccount;
 
 impl Inner {
     /// The text of a prompt block the user can see: a text block addressed to
@@ -251,10 +252,62 @@ impl Inner {
         Value::Array(blocks)
     }
 
-    /// What the plugin that keeps a chat's history supplies for its turns,
-    /// when a plugin keeps it and supplied anything.
-    pub(super) fn plugin_context(session_id: &str) -> Option<Value> {
-        crate::services::plugin_host::context::turn_context(session_id)
+    /// What the plugin that keeps a chat's history supplies for a turn that
+    /// runs on `account`, when a plugin keeps the chat and supplied anything
+    /// for that account. A block the plugin allowed to named accounts only
+    /// is left out for every other account.
+    pub(super) fn plugin_context(session_id: &str, account: &TurnAccount) -> Option<Value> {
+        crate::services::plugin_host::context::turn_context(session_id, account)
+    }
+
+    /// The account the turns of a chat on `harness_id` and `account_id` run
+    /// on, under every name it goes by: the harness id and its provider's
+    /// family name, and the account's id, its label and what its provider
+    /// calls it (an email, mostly). A chat without an account runs on its
+    /// provider's one sign-in. Reads the account store and the last known
+    /// account status only.
+    pub async fn turn_account(&self, harness_id: &str, account_id: Option<&str>) -> TurnAccount {
+        let id = account_id.map(str::trim).filter(|id| !id.is_empty());
+        let Some(id) = id else {
+            return TurnAccount::resolve(harness_id, None, &[]);
+        };
+        // An account whose names cannot be read still goes by its id: a
+        // block allowed by label or email is withheld, never handed over.
+        let stored = provider_accounts::snapshot(&self.app).unwrap_or_else(|error| {
+            log::warn!("[agent-host] The names of the turn's account were not read: {error}");
+            Default::default()
+        });
+        let named =
+            crate::services::provider_account_status::account_label(&self.app, harness_id, id)
+                .await;
+        Self::named_account(harness_id, id, &stored, named.as_deref())
+    }
+
+    /// [`Inner::turn_account`] from what is stored: the label of the account
+    /// `id` of `harness_id` in `stored`, and `named`, what its provider
+    /// calls it. An account of another provider lends no name.
+    pub(super) fn named_account(
+        harness_id: &str,
+        id: &str,
+        stored: &provider_accounts::ProviderAccountsSnapshot,
+        named: Option<&str>,
+    ) -> TurnAccount {
+        let label = stored
+            .accounts
+            .iter()
+            .find(|account| account.id == id && account.provider_id == harness_id)
+            .map(|account| account.label.as_str());
+        let names: Vec<&str> = label.into_iter().chain(named).collect();
+        TurnAccount::resolve(harness_id, Some(id), &names)
+    }
+
+    /// Takes the mark of a turn a plugin asked for (`chat.send`) out of a
+    /// prompt's `_meta`, so it never reaches the bridge or the stored
+    /// transcript. Whether the prompt carried it.
+    pub(super) fn take_plugin_turn(meta: &mut Value) -> bool {
+        meta.as_object_mut()
+            .and_then(|meta| meta.remove("flockPluginTurn"))
+            .is_some_and(|mark| mark == true)
     }
 
     /// The transcript a session owes the agent it moved to, when it owes one.

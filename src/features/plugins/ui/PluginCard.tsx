@@ -198,6 +198,14 @@ export function PluginCard({
               {t("card.uninstallKeepsData")}
             </span>
           </div>
+          {plugin.previousVersion ? (
+            <p
+              data-slot="plugin-rollback-note"
+              className="text-xs text-muted-foreground"
+            >
+              {t("card.rollbackKeepsData")}
+            </p>
+          ) : null}
 
           {failure ? (
             <Alert variant="destructive" role="alert">

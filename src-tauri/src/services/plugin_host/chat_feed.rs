@@ -19,11 +19,12 @@
 //! before the first `text.delta`, which starts after the marker.
 
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::broker::MAX_LINE_BYTES;
 use super::markers::{self, Annotation, Lead};
 use super::supervisor::Order;
 
@@ -112,7 +113,8 @@ struct State {
 }
 
 /// Told of a chat whose turn the operator stopped (`true`) and of a chat in
-/// which a turn starts (`false`), whoever hears that chat.
+/// which the operator went on (`false`), whoever hears that chat. It is told
+/// when that changes, not of every turn.
 pub type Watcher = Box<dyn Fn(&str, bool) + Send + Sync>;
 
 #[derive(Default)]
@@ -120,6 +122,10 @@ pub struct ChatFeed {
     /// How many subscriptions there are.
     subscriptions: AtomicUsize,
     state: Mutex<State>,
+    /// The chats in which the operator stopped a turn and has not gone on.
+    /// Only a turn of the operator's own ends a Stop: a turn a plugin asked
+    /// for neither starts after one nor ends one.
+    stopped: Mutex<BTreeSet<String>>,
     watcher: OnceLock<Watcher>,
 }
 
@@ -129,8 +135,8 @@ impl ChatFeed {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `watcher` learns of every Stop and of every turn that starts. The
-    /// first one stays.
+    /// `watcher` learns of every Stop and of the operator going on after
+    /// one. The first one stays.
     pub fn watch(&self, watcher: Watcher) {
         let _ = self.watcher.set(watcher);
     }
@@ -320,11 +326,45 @@ impl ChatFeed {
         Self::send(state, chat, "text.delta", members);
     }
 
-    /// The turn `turn` of `chat` began.
-    pub fn turn_started(&self, chat: &str, turn: &str) {
-        if let Some(watcher) = self.watcher.get() {
-            watcher(chat, false);
+    /// Whether the operator stopped a turn in `chat` and has not gone on.
+    pub fn stopped(&self, chat: &str) -> bool {
+        self.stopped
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(chat)
+    }
+
+    /// Keeps whether `chat` is stopped and tells the watcher of a change.
+    fn set_stopped(&self, chat: &str, stopped: bool) {
+        let changed = {
+            let mut known = self.stopped.lock().unwrap_or_else(PoisonError::into_inner);
+            if stopped {
+                known.insert(chat.to_string())
+            } else {
+                known.remove(chat)
+            }
+        };
+        if changed {
+            if let Some(watcher) = self.watcher.get() {
+                watcher(chat, stopped);
+            }
         }
+    }
+
+    /// The turn `turn` of `chat` began, and it is the operator's own: they
+    /// went on, so a Stop they pressed before is over.
+    pub fn turn_started(&self, chat: &str, turn: &str) {
+        self.set_stopped(chat, false);
+        self.running(chat, turn);
+    }
+
+    /// The turn `turn` of `chat` began, and a plugin asked for it
+    /// (`chat.send`). It is not the operator going on: a Stop stands.
+    pub fn own_turn_started(&self, chat: &str, turn: &str) {
+        self.running(chat, turn);
+    }
+
+    fn running(&self, chat: &str, turn: &str) {
         if self.unheard() {
             return;
         }
@@ -338,9 +378,7 @@ impl ChatFeed {
     /// The Stop itself and the agent's cancelled answer both say so: it is
     /// told once, and not for a turn that is over.
     pub fn turn_stopping(&self, chat: &str, turn: &str) {
-        if let Some(watcher) = self.watcher.get() {
-            watcher(chat, true);
-        }
+        self.set_stopped(chat, true);
         if self.unheard() {
             return;
         }
@@ -446,8 +484,19 @@ struct Message {
     text: String,
 }
 
-/// The messages of a chat's stored updates, oldest first. Reasoning and tool
-/// calls are left out.
+/// Whether a stored piece of a prompt is the operator's own words: one
+/// addressed to nobody in particular, or to the user among others. What the
+/// app tells the agent alone (its instructions for the session, a context
+/// pack) is stored as a piece of the prompt too, addressed to the assistant.
+fn said_by_operator(content: &Value) -> bool {
+    content
+        .pointer("/annotations/audience")
+        .and_then(Value::as_array)
+        .is_none_or(|audience| audience.iter().any(|entry| entry == "user"))
+}
+
+/// The messages of a chat's stored updates, oldest first. Reasoning, tool
+/// calls and what the app told the agent alone are left out.
 fn messages(events: &[Value]) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
     for event in events {
@@ -459,6 +508,9 @@ fn messages(events: &[Value]) -> Vec<Message> {
         };
         let stamp = &update["_meta"]["distill"];
         if stamp["evidenceOnly"] == true {
+            continue;
+        }
+        if role == "user" && !said_by_operator(&update["content"]) {
             continue;
         }
         let id = if role == "user" {
@@ -519,19 +571,53 @@ fn epoch_ms(created: Option<&str>) -> i64 {
         .map_or(0, |created| created.timestamp_millis().max(0))
 }
 
+/// Why a chat's stored text was not answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// The chat has no such turn or message.
+    Missing,
+    /// What was asked for does not fit one answer. For `chat.turns` it names
+    /// the turn that is too long, so the turns before it can be asked for.
+    TooLong(Option<String>),
+}
+
+/// The most bytes one turn or one message takes as it is written to the
+/// backend. The line it is answered in holds [`MAX_LINE_BYTES`]; the rest is
+/// for the frame around it.
+pub const MAX_READ_BYTES: usize = MAX_LINE_BYTES - 4 * 1024;
+
+/// How many bytes `read` takes as it is written to the backend: its text as
+/// JSON writes it, which is longer than the text where it has to be escaped.
+fn written(read: &Value) -> usize {
+    // A value of maps with text keys is always written.
+    serde_json::to_string(read).map_or(usize::MAX, |line| line.len())
+}
+
+fn fitting(read: Value) -> Result<Value, Unread> {
+    if written(&read) > MAX_READ_BYTES {
+        return Err(Unread::TooLong(None));
+    }
+    Ok(read)
+}
+
 /// The turn `turn` of `chat`, or its newest one, out of the chat's stored
 /// `events`: `{lineage, turn, ordinal, startedAt, outcome, messages}`.
 /// `lineage` is the chat the turn was written in. `ordinal` counts the chat's
 /// turns from 1. `startedAt` is in milliseconds since 1970. `outcome` is
 /// `unknown` for a turn this feed did not see end and `running` for one that
 /// has not ended. Each message is `{id, author, revision, text}`: the author
-/// is `operator` or `companion`, and the stored text has revision 1.
+/// is `operator` or `companion`, and the stored text has revision 1. A turn
+/// that does not fit one answer is refused whole.
 pub fn read_turn(
     feed: &ChatFeed,
     chat: &str,
     events: &[Value],
     turn: Option<&str>,
-) -> Option<Value> {
+) -> Result<Value, Unread> {
+    fitting(turn_json(feed, chat, events, turn).ok_or(Unread::Missing)?)
+}
+
+fn turn_json(feed: &ChatFeed, chat: &str, events: &[Value], turn: Option<&str>) -> Option<Value> {
     let messages = messages(events);
     let mut turns: Vec<&str> = Vec::new();
     for message in &messages {
@@ -580,21 +666,24 @@ pub fn read_turn(
 
 /// The most turns one `chat.turns` answers.
 pub const MAX_TURNS: usize = 50;
-/// The most UTF-8 bytes of message text one `chat.turns` answers.
-const MAX_TURNS_BYTES: usize = 256 * 1024;
+/// The most bytes one `chat.turns` answer takes as it is written to the
+/// backend, well inside the line it is answered in.
+pub const MAX_TURNS_REPLY_BYTES: usize = 200 * 1024;
 
 /// The stored turns of `chat`, oldest first: at most `limit` of them, the
 /// newest ones, or the newest before the turn `before`. Each is what
 /// [`read_turn`] answers. `more` says that older turns were left out, by the
-/// count or because the text of those answered would pass the size limit.
-/// `None` when the chat has no turn `before`.
+/// count or because the answer would pass [`MAX_TURNS_REPLY_BYTES`] with
+/// them: the next page is asked for with `before`, the first turn of this
+/// one. `Missing` when the chat has no turn `before`. `TooLong` names the
+/// newest turn asked for when that one alone does not fit an answer.
 pub fn read_turns(
     feed: &ChatFeed,
     chat: &str,
     events: &[Value],
     limit: usize,
     before: Option<&str>,
-) -> Option<Value> {
+) -> Result<Value, Unread> {
     let mut ids: Vec<&str> = Vec::new();
     for event in events {
         if let Some(turn) = event["update"]["_meta"]["distill"]["runId"].as_str() {
@@ -604,27 +693,30 @@ pub fn read_turns(
         }
     }
     if let Some(before) = before {
-        let end = ids.iter().position(|known| *known == before)?;
+        let end = ids
+            .iter()
+            .position(|known| *known == before)
+            .ok_or(Unread::Missing)?;
         ids.truncate(end);
     }
     let mut turns = Vec::new();
-    let mut bytes = 0;
+    // What the answer takes around its turns, and a comma after each.
+    let mut bytes = written(&json!({ "turns": [], "more": false }));
     let mut more = false;
     for id in ids.iter().rev() {
         // A turn without a message, such as one of tool calls only, is none.
-        let Some(turn) = read_turn(feed, chat, events, Some(id)) else {
+        let Some(turn) = turn_json(feed, chat, events, Some(id)) else {
             continue;
         };
-        let size: usize = turn["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|message| message["text"].as_str().map_or(0, str::len))
-            .sum();
-        // The newest turn is answered whatever its size.
-        if turns.len() >= limit.clamp(1, MAX_TURNS)
-            || (!turns.is_empty() && bytes + size > MAX_TURNS_BYTES)
-        {
+        if turns.len() >= limit.clamp(1, MAX_TURNS) {
+            more = true;
+            break;
+        }
+        let size = written(&turn) + 1;
+        if bytes + size > MAX_TURNS_REPLY_BYTES {
+            if turns.is_empty() {
+                return Err(Unread::TooLong(Some((*id).to_string())));
+            }
             more = true;
             break;
         }
@@ -632,16 +724,20 @@ pub fn read_turns(
         turns.push(turn);
     }
     turns.reverse();
-    Some(json!({ "turns": turns, "more": more }))
+    Ok(json!({ "turns": turns, "more": more }))
 }
 
-/// The message `message` out of a chat's stored `events`, with its turn.
-pub fn read_message(events: &[Value], message: &str) -> Option<Value> {
+/// The message `message` out of a chat's stored `events`, with its turn. A
+/// message that does not fit one answer is refused.
+pub fn read_message(events: &[Value], message: &str) -> Result<Value, Unread> {
     let messages = messages(events);
-    let found = messages.iter().find(|known| known.id == message)?;
+    let found = messages
+        .iter()
+        .find(|known| known.id == message)
+        .ok_or(Unread::Missing)?;
     let mut read = message_json(found);
     read["turn"] = found.turn.as_str().into();
-    Some(read)
+    fitting(read)
 }
 
 /// The feed the agent host's taps reach. There is none until the app starts
@@ -664,6 +760,19 @@ pub fn tap_turn_started(chat: &str, turn: &str) {
     if let Some(feed) = LIVE.get() {
         feed.turn_started(chat, turn);
     }
+}
+
+/// A turn a plugin asked for starts in `chat`.
+pub fn tap_own_turn_started(chat: &str, turn: &str) {
+    if let Some(feed) = LIVE.get() {
+        feed.own_turn_started(chat, turn);
+    }
+}
+
+/// Whether the operator stopped a turn in `chat` and has not gone on. The
+/// agent host asks where a turn a plugin asked for is about to start.
+pub fn stopped(chat: &str) -> bool {
+    LIVE.get().is_some_and(|feed| feed.stopped(chat))
 }
 
 pub fn tap_turn_stopping(chat: &str, turn: &str) {
@@ -698,6 +807,167 @@ pub mod tests {
                 } },
             },
         })
+    }
+
+    /// The stored updates of a chat of `turns` turns: a short question and
+    /// `reply` as the answer of each.
+    pub fn long_chat(chat: &str, turns: usize, reply: &str) -> Vec<Value> {
+        (1..=turns)
+            .flat_map(|turn| {
+                let turn = format!("r{turn}");
+                [
+                    update(chat, "user_message_chunk", &turn, "question"),
+                    update(chat, "agent_message_chunk", &turn, reply),
+                ]
+            })
+            .collect()
+    }
+
+    /// Reads `events` page by page, newest first, the way a plugin does.
+    /// Answers the ids of the turns read, oldest first, and the longest page
+    /// as it is written to the backend.
+    fn paged(events: &[Value], limit: usize) -> (Vec<String>, usize) {
+        let feed = ChatFeed::default();
+        let (mut read, mut longest, mut before) = (Vec::new(), 0, None::<String>);
+        loop {
+            let page = read_turns(&feed, "c1", events, limit, before.as_deref()).unwrap();
+            longest = longest.max(serde_json::to_string(&page).unwrap().len());
+            let turns = page["turns"].as_array().unwrap();
+            assert!(!turns.is_empty(), "a page with more to come holds a turn");
+            let ids: Vec<String> = turns
+                .iter()
+                .map(|turn| turn["turn"].as_str().unwrap().to_string())
+                .collect();
+            before = ids.first().cloned();
+            read.splice(0..0, ids);
+            if page["more"] != true {
+                return (read, longest);
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_chat_is_read_in_pages_that_each_fit_one_line() {
+        let expected =
+            |turns: usize| -> Vec<String> { (1..=turns).map(|turn| format!("r{turn}")).collect() };
+        for turns in [50, 200] {
+            let events = long_chat("c1", turns, &"x".repeat(6000));
+            let (read, longest) = paged(&events, MAX_TURNS);
+            assert_eq!(read, expected(turns), "{turns} turns");
+            assert!(longest <= MAX_TURNS_REPLY_BYTES, "{turns} turns: {longest}");
+        }
+    }
+
+    #[test]
+    fn a_turn_or_a_message_no_answer_holds_is_refused_and_can_be_passed_over() {
+        let feed = ChatFeed::default();
+        // 270 KB in one reply, between two turns that are short.
+        let mut events = long_chat("c1", 1, "short");
+        events.extend([
+            update("c1", "user_message_chunk", "big", "question"),
+            update("c1", "agent_message_chunk", "big", &"x".repeat(270_000)),
+            update("c1", "user_message_chunk", "r3", "question"),
+            update("c1", "agent_message_chunk", "r3", "short"),
+        ]);
+        assert_eq!(read_message(&events, "a-big"), Err(Unread::TooLong(None)));
+        assert_eq!(
+            read_turn(&feed, "c1", &events, Some("big")),
+            Err(Unread::TooLong(None))
+        );
+        // What is short is read as before, and what is not there is missing.
+        assert_eq!(read_message(&events, "u-big").unwrap()["text"], "question");
+        assert_eq!(read_message(&events, "nope"), Err(Unread::Missing));
+        assert_eq!(
+            read_turn(&feed, "c1", &events, Some("nope")),
+            Err(Unread::Missing)
+        );
+        assert_eq!(
+            read_turns(&feed, "c1", &events, 50, Some("nope")),
+            Err(Unread::Missing)
+        );
+
+        // The pages stop before the long turn, name it, and go on behind it.
+        let newest = read_turns(&feed, "c1", &events, 50, None).unwrap();
+        assert_eq!(newest["turns"].as_array().unwrap().len(), 1);
+        assert_eq!(newest["turns"][0]["turn"], "r3");
+        assert_eq!(newest["more"], true);
+        assert_eq!(
+            read_turns(&feed, "c1", &events, 50, Some("r3")),
+            Err(Unread::TooLong(Some("big".into())))
+        );
+        let oldest = read_turns(&feed, "c1", &events, 50, Some("big")).unwrap();
+        assert_eq!(oldest["turns"][0]["turn"], "r1");
+        assert_eq!(oldest["more"], false);
+
+        // Text of the longest size that fits is answered, escaped or not.
+        for (unit, written) in [("x", 1), ("\"", 2)] {
+            let frame = written_len(&[update("c1", "agent_message_chunk", "r1", "")]);
+            let fits = (MAX_READ_BYTES - frame) / written;
+            let events = [update(
+                "c1",
+                "agent_message_chunk",
+                "r1",
+                &unit.repeat(fits),
+            )];
+            let read = read_message(&events, "a-r1").unwrap();
+            assert!(serde_json::to_string(&read).unwrap().len() <= MAX_READ_BYTES);
+            let events = [update(
+                "c1",
+                "agent_message_chunk",
+                "r1",
+                &unit.repeat(fits + 1),
+            )];
+            assert_eq!(read_message(&events, "a-r1"), Err(Unread::TooLong(None)));
+        }
+    }
+
+    /// How long the message `a-r1` of `events` is as it is written.
+    fn written_len(events: &[Value]) -> usize {
+        serde_json::to_string(&read_message(events, "a-r1").unwrap())
+            .unwrap()
+            .len()
+    }
+
+    #[test]
+    fn only_a_turn_of_the_operators_own_ends_a_stop() {
+        let feed = ChatFeed::default();
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let record = told.clone();
+        feed.watch(Box::new(move |chat, stopped| {
+            record.lock().unwrap().push((chat.to_string(), stopped));
+        }));
+        assert!(!feed.stopped("c1"));
+        // A turn that starts where nothing was stopped changes nothing.
+        feed.turn_started("c1", "r1");
+        feed.turn_stopping("c1", "r1");
+        // The Stop itself and the agent's cancelled answer both say so.
+        feed.turn_stopping("c1", "r1");
+        assert!(feed.stopped("c1"));
+        assert!(!feed.stopped("c2"));
+        // A plugin's turn starts: the Stop stands, however many of them.
+        feed.own_turn_started("c1", "p1");
+        feed.own_turn_started("c1", "p2");
+        assert!(feed.stopped("c1"));
+        // The operator's next turn ends it, also right after a plugin's.
+        feed.turn_started("c1", "r2");
+        assert!(!feed.stopped("c1"));
+        feed.own_turn_started("c1", "p3");
+        assert!(!feed.stopped("c1"));
+        assert_eq!(
+            *told.lock().unwrap(),
+            [("c1".to_string(), true), ("c1".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn text_that_json_writes_longer_still_fits_one_line() {
+        // A quote is written as two bytes, a control character as six.
+        for reply in ["\"".repeat(6000), "\u{1}".repeat(6000), "\n\\".repeat(3000)] {
+            let events = long_chat("c1", 50, &reply);
+            let (read, longest) = paged(&events, MAX_TURNS);
+            assert_eq!(read.len(), 50);
+            assert!(longest <= MAX_TURNS_REPLY_BYTES, "{longest}");
+        }
     }
 
     fn heard(orders: &mut UnboundedReceiver<Order>) -> Vec<(String, Value)> {
@@ -1013,14 +1283,77 @@ pub mod tests {
         assert_eq!(first["ordinal"], 1);
         assert_eq!(first["messages"][1]["text"], "first answer");
         assert!(!first.to_string().contains("secret reasoning"));
-        assert_eq!(read_turn(&feed, "c1", &events, Some("r9")), None);
-        assert_eq!(read_turn(&feed, "c1", &[], None), None);
+        assert_eq!(
+            read_turn(&feed, "c1", &events, Some("r9")),
+            Err(Unread::Missing)
+        );
+        assert_eq!(read_turn(&feed, "c1", &[], None), Err(Unread::Missing));
 
         let message = read_message(&events, "a-r1").unwrap();
         assert_eq!(
             (message["text"].as_str(), message["turn"].as_str()),
             (Some("first answer"), Some("r1"))
         );
-        assert_eq!(read_message(&events, "a-r9"), None);
+        assert_eq!(read_message(&events, "a-r9"), Err(Unread::Missing));
+    }
+    #[test]
+    fn what_the_app_told_the_agent_alone_is_not_read_as_the_operators_words() {
+        let feed = ChatFeed::default();
+        let addressed = |turn: &str, text: &str, audience: Value| {
+            let mut update = update("c1", "user_message_chunk", turn, text);
+            update["update"]["content"]["annotations"] = json!({ "audience": audience });
+            update
+        };
+        let preamble = "p".repeat(7800);
+        let said = "Hello there, FIRSTPROMPT";
+        assert_eq!(said.chars().count(), 24);
+        let events = vec![
+            addressed("r1", &preamble, json!(["assistant"])),
+            update("c1", "user_message_chunk", "r1", said),
+            update("c1", "agent_message_chunk", "r1", "reply"),
+        ];
+        let operator = json!({ "id": "u-r1", "author": "operator", "revision": 1, "text": said });
+        let companion =
+            json!({ "id": "a-r1", "author": "companion", "revision": 1, "text": "reply" });
+
+        let turn = read_turn(&feed, "c1", &events, Some("r1")).unwrap();
+        assert_eq!(turn["messages"], json!([operator, companion]));
+        let page = read_turns(&feed, "c1", &events, 50, None).unwrap();
+        assert_eq!(page["turns"].as_array().unwrap().len(), 1);
+        assert_eq!(page["turns"][0]["messages"], json!([operator, companion]));
+        let message = read_message(&events, "u-r1").unwrap();
+        assert_eq!(message["text"], said);
+        for read in [&turn, &page, &message] {
+            assert!(!read.to_string().contains("ppp"), "{read}");
+        }
+
+        // What is addressed to the user, among others or alone, is theirs.
+        let events = vec![
+            addressed("r1", "one ", json!(["user"])),
+            addressed("r1", "two ", json!(["assistant", "user"])),
+            update("c1", "user_message_chunk", "r1", "three"),
+        ];
+        assert_eq!(
+            read_message(&events, "u-r1").unwrap()["text"],
+            "one two three"
+        );
+        assert_eq!(
+            read_turn(&feed, "c1", &events, None).unwrap()["messages"][0]["text"],
+            "one two three"
+        );
+
+        // A turn of nothing but the app's own instructions holds no message.
+        let events = vec![
+            update("c1", "user_message_chunk", "r1", "question"),
+            addressed("r2", &preamble, json!(["assistant"])),
+        ];
+        assert_eq!(read_message(&events, "u-r2"), Err(Unread::Missing));
+        assert_eq!(
+            read_turn(&feed, "c1", &events, Some("r2")),
+            Err(Unread::Missing)
+        );
+        assert_eq!(read_turn(&feed, "c1", &events, None).unwrap()["turn"], "r1");
+        let page = read_turns(&feed, "c1", &events, 50, None).unwrap();
+        assert_eq!(page["turns"].as_array().unwrap().len(), 1);
     }
 }

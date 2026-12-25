@@ -90,6 +90,9 @@ impl Inner {
         // single leading-`/` text block on a harness that parses native slash
         // commands.
         let had_native_marker = Self::take_native_command(&mut meta).is_some();
+        // A turn a plugin asked for (`chat.send`), marked by the window that
+        // sends it. The mark is stripped like the one above.
+        let plugin_asked = Self::take_plugin_turn(&mut meta);
         let native_command = had_native_marker
             && !steer
             && task_admission.is_none()
@@ -167,6 +170,17 @@ impl Inner {
         // `run_prompt` drains before a turn it ran ends.
         self.drain_bridge_events().await?;
         check_owned_deadline(ids.owned_deadline)?;
+        // A plugin's turn was accepted when nothing was stopped, and then
+        // waited: for its preparation in the window, or behind the turn the
+        // operator stopped meanwhile. This is the last look before it is
+        // claimed and sent, so it never starts after the operator's Stop.
+        if plugin_asked && chat_feed::stopped(&session_id) {
+            return Err(protocol::error_with_data(
+                -32000,
+                "The operator stopped this chat, so the plugin's turn was not started",
+                json!({ "kind": "operator_stopped" }),
+            ));
+        }
         // The bridge session the prompt goes to is the one the runtime names
         // in the very lock the run is registered in. `attach_session` released
         // its own lock before returning, and a `reopen_on_model` that took it
@@ -294,13 +308,22 @@ impl Inner {
         // A plugin that keeps this chat's history says what the agent is told
         // of it. A native command takes no block in front of it.
         if !native_command {
-            owed.extend(Self::plugin_context(&session_id));
+            let account = self
+                .turn_account(&current.harness, current.account_id.as_deref())
+                .await;
+            owed.extend(Self::plugin_context(&session_id, &account));
         }
         let sent = Self::envelope(&current.harness, prompt, owed, native_command);
         // The run a subscribed plugin is told about. A steered message that
         // is sent after this one is a run of its own.
         let mut plugin_turn = ids.run_id.clone();
-        chat_feed::tap_turn_started(&session_id, &plugin_turn);
+        // Only the operator going on ends their Stop: a turn a plugin asked
+        // for starts without touching it.
+        if plugin_asked {
+            chat_feed::tap_own_turn_started(&session_id, &plugin_turn);
+        } else {
+            chat_feed::tap_turn_started(&session_id, &plugin_turn);
+        }
         let mut result = self
             .run_prompt_with_admission(
                 &bridge,

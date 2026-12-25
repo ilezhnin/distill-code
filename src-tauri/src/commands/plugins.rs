@@ -17,7 +17,7 @@ use tokio::sync::OnceCell;
 use crate::services::agent_host::AgentHost;
 use crate::services::managed_node::managed_node_bin_dir;
 use crate::services::plugin_host::chat_feed::{self, ChatFeed};
-use crate::services::plugin_host::context::{self, ContextPacks};
+use crate::services::plugin_host::context::{self, ContextPacks, TurnAccount};
 use crate::services::plugin_host::drafts::Drafts;
 use crate::services::plugin_host::manager::{
     Chats, Config, Confirm, InstallQuestion, PluginHostSnapshot, PluginInfo, PluginManager,
@@ -117,6 +117,12 @@ impl PluginHost {
         }
     }
 
+    /// The page of the window `window` loads anew, or the window is gone:
+    /// the message boxes it showed are off screen, though none said so.
+    pub fn window_left(&self, window: &str) {
+        self.drafts.window_left(window);
+    }
+
     /// Stops every backend, at app exit. A host that never opened has none.
     pub async fn shutdown(&self) {
         if let Some(Ok(manager)) = self.manager.get() {
@@ -163,6 +169,20 @@ impl Chats for AppChats {
             // The chat's messages and tool calls. Reasoning and tool output
             // are left in the database.
             host.store.list_carryover_events(&chat).await
+        })
+    }
+
+    fn account(&self, chat: &str) -> Wait<Result<Option<TurnAccount>, String>> {
+        let (app, chat) = (self.app.clone(), chat.to_string());
+        Box::pin(async move {
+            let host = app.state::<AgentHost>().get_or_start(&app).await?;
+            let Some(record) = host.store.get_session(&chat).await? else {
+                return Ok(None);
+            };
+            let account = host
+                .turn_account(&record.harness, record.account_id.as_deref())
+                .await;
+            Ok(Some(account))
         })
     }
 
@@ -428,19 +448,25 @@ pub async fn plugin_set_setting(
         .map_err(|error| error.to_string())
 }
 
-/// The operator changed the text of a chat's message box, or the box came on
-/// screen (`open`) or left it. A capture that wrote there is over: what it
-/// heard before is refused. Answers the text's new revision.
+/// The operator changed the text of a chat's message box in the view
+/// `view_id`, or the box came on screen there (`open`) or left it. A change
+/// ends the capture that wrote there: what it heard before is refused. A
+/// chat open in several views stays open until the last of them leaves. A
+/// view belongs to the window that names it, and goes with that window's
+/// page (see [`PluginHost::window_left`]). Answers the text's new revision.
 #[tauri::command]
 pub fn plugin_sync_draft(
+    webview: tauri::Webview,
     host: State<'_, PluginHost>,
     session_id: String,
+    view_id: String,
     open: bool,
 ) -> Option<u64> {
+    let window = webview.label();
     if open {
-        Some(host.drafts.operator_changed(&session_id))
+        Some(host.drafts.operator_changed(&session_id, window, &view_id))
     } else {
-        host.drafts.closed(&session_id);
+        host.drafts.closed(&session_id, window, &view_id);
         None
     }
 }

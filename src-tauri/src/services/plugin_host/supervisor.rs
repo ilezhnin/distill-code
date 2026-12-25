@@ -498,9 +498,20 @@ impl Running {
                             }
                             Ok((call, line)) => {
                                 let deadline = tokio::time::Instant::now() + limit;
-                                waiting.insert(call, Waiting { method, deadline, answer });
-                                if let Err(failure) = self.send(line).await {
-                                    break failure;
+                                match self.send(line).await {
+                                    Ok(()) => {
+                                        waiting.insert(call, Waiting { method, deadline, answer });
+                                    }
+                                    // The host's own line was too long: the
+                                    // backend did nothing wrong and goes on.
+                                    Err(Failure::TooLong) => {
+                                        self.broker.forget(call);
+                                        let _ = answer.send(Err(Failure::TooLong));
+                                    }
+                                    Err(failure) => {
+                                        waiting.insert(call, Waiting { method, deadline, answer });
+                                        break failure;
+                                    }
                                 }
                             }
                         }
@@ -513,8 +524,12 @@ impl Running {
                         // A refusal means the plugin may not hear this any
                         // more: it was switched off for the chat meanwhile.
                         if let Ok(line) = line {
-                            if let Err(failure) = self.send(line).await {
-                                break failure;
+                            match self.send(line).await {
+                                Ok(()) => {}
+                                Err(Failure::TooLong) => log::warn!(
+                                    "[plugin-host] {method} was too long for one message and was not told"
+                                ),
+                                Err(failure) => break failure,
                             }
                         }
                     }
@@ -528,8 +543,14 @@ impl Running {
                         })
                     };
                     if let Some(reply) = reply {
-                        if let Err(failure) = self.send(reply).await {
-                            break failure;
+                        match self.send(reply).await {
+                            Ok(()) => {}
+                            // The broker answers within the limit. A line it
+                            // did not bound is not the backend's fault.
+                            Err(Failure::TooLong) => log::error!(
+                                "[plugin-host] an answer was too long for one message and was not sent"
+                            ),
+                            Err(failure) => break failure,
                         }
                     }
                 }

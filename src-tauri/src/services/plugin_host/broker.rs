@@ -111,6 +111,23 @@ pub enum Event {
     Broken,
 }
 
+/// The error a plugin reads by, in `data.code`, when the answer to its call
+/// does not fit one line.
+pub const TOO_LONG: &str = "too_long";
+
+/// The answer to the call `id` when what the host has to say does not fit one
+/// line of [`MAX_LINE_BYTES`].
+fn too_long(id: Value) -> String {
+    protocol::error_response(
+        id,
+        protocol::error_with_data(
+            -32000,
+            "The answer is too long for one message",
+            json!({ "code": TOO_LONG }),
+        ),
+    )
+}
+
 fn refused(refusal: Refusal) -> Event {
     Event::Refused {
         refusal,
@@ -263,13 +280,27 @@ impl Broker {
         }
         self.received.remove(&call.id);
         let id = Value::from(call.id);
-        Some(match authority.confirm(&call.admission) {
-            Err(refusal) => refusal.reply(id),
+        let line = match authority.confirm(&call.admission) {
+            Err(refusal) => refusal.reply(id.clone()),
             Ok(()) => match apply(call.params) {
-                Ok(result) => protocol::response(id, result),
-                Err(error) => protocol::error_response(id, error),
+                Ok(result) => protocol::response(id.clone(), result),
+                Err(error) => protocol::error_response(id.clone(), error),
             },
+        };
+        // An answer no line holds is an error the plugin can act on. Written
+        // as it is, it would not be sent, and the backend would be ended for
+        // what the host itself did.
+        Some(if line.len() > MAX_LINE_BYTES {
+            too_long(id)
+        } else {
+            line
         })
+    }
+
+    /// The host did not write the call `call` to the plugin: no answer to it
+    /// is awaited.
+    pub fn forget(&mut self, call: u64) {
+        self.sent.remove(&call);
     }
 
     /// Makes a call to the plugin: its number and the line to write.
@@ -418,6 +449,45 @@ mod tests {
 
     fn untouched(_: Map<String, Value>) -> Result<Value, Value> {
         panic!("a call without rights took effect")
+    }
+
+    #[test]
+    fn an_answer_no_line_holds_is_an_error_the_plugin_reads() {
+        let (mut broker, authority) = open();
+        let bytes = request("big", "ui.setState", json!({ "chat": "c1", "on": true }));
+        // The frame around the text is what takes the line over its limit.
+        for text in [
+            "x".repeat(MAX_LINE_BYTES - 10),
+            "\"".repeat(MAX_LINE_BYTES / 2),
+        ] {
+            let call = admitted(&mut broker, &authority, &bytes);
+            let reply = broker
+                .finish(call, &authority, |_| Ok(json!({ "text": text })))
+                .unwrap();
+            assert!(reply.len() <= MAX_LINE_BYTES, "{}", reply.len());
+            let reply: Value = reply.parse().unwrap();
+            assert_eq!(reply["id"], "big");
+            assert_eq!(reply["error"]["code"], -32000);
+            assert_eq!(reply["error"]["data"]["code"], TOO_LONG);
+        }
+        // An error of the app that long is cut the same way.
+        let call = admitted(&mut broker, &authority, &bytes);
+        let error = json!({ "code": 1, "message": "m".repeat(MAX_LINE_BYTES) });
+        let reply = broker.finish(call, &authority, |_| Err(error)).unwrap();
+        let reply: Value = reply.parse().unwrap();
+        assert_eq!(reply["error"]["data"]["code"], TOO_LONG);
+        // What fits is written as it is.
+        let call = admitted(&mut broker, &authority, &bytes);
+        let text = "x".repeat(MAX_LINE_BYTES - 100);
+        let reply = broker
+            .finish(call, &authority, |_| Ok(json!({ "text": text })))
+            .unwrap();
+        assert!(reply.len() <= MAX_LINE_BYTES);
+        let reply: Value = reply.parse().unwrap();
+        assert_eq!(
+            reply["result"]["text"].as_str().map(str::len),
+            Some(MAX_LINE_BYTES - 100)
+        );
     }
 
     #[test]
