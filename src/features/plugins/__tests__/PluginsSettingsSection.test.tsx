@@ -1,8 +1,15 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import * as api from "../api/plugins";
-import { resetPluginStore } from "../stores/pluginStore";
+import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
 import { PluginsSettingsSection } from "../ui/PluginsSettingsSection";
 import {
   loadPluginStrings,
@@ -11,6 +18,20 @@ import {
 } from "./pluginFixtures";
 
 const dialog = vi.hoisted(() => ({ open: vi.fn() }));
+/** What the page told the drop target. Its own tests cover the rest of it. */
+const drop = vi.hoisted(() => ({
+  isOver: false,
+  options: null as null | {
+    onDropPaths: (paths: string[]) => void;
+    onDropFiles: (files: File[]) => void;
+  },
+}));
+vi.mock("@/features/chat/hooks/useAttachmentDropTarget", () => ({
+  useAttachmentDropTarget: (options: NonNullable<typeof drop.options>) => {
+    drop.options = options;
+    return { isAttachmentDragOver: drop.isOver };
+  },
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 
 vi.mock("../api/plugins", async (importOriginal) => ({
@@ -31,203 +52,410 @@ function renderWith(plugins: api.PluginInfo[]) {
   return renderWithProviders(<PluginsSettingsSection />);
 }
 
+/** Opens a plugin's page from the list. */
+async function openDetail(name = "Sample Plugin") {
+  fireEvent.click(
+    await screen.findByRole("button", { name: `Configure ${name}` }),
+  );
+}
+
+/** Chooses an entry of the menu behind the three dots. */
+async function choose(entry: string, name = "Sample Plugin") {
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: `More actions for ${name}` }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: entry }));
+}
+
+const withSettings = (overrides: Partial<api.PluginInfo> = {}) =>
+  samplePlugin({
+    description: "Does a thing.",
+    contributions: {
+      ...samplePlugin().contributions,
+      settings: [
+        { key: "auto", type: "boolean", label: "Start by itself" },
+        {
+          key: "engine",
+          type: "select",
+          label: "Engine",
+          group: "Engines",
+          default: "nano",
+          options: [
+            { value: "nano", label: "Nano" },
+            { value: "large", label: "Large" },
+          ],
+        },
+        {
+          key: "speed",
+          type: "number",
+          label: "Speed",
+          group: "Engines",
+          default: 1,
+          min: 1,
+          max: 4,
+          visibleWhen: { key: "engine", is: ["nano"] },
+        },
+        {
+          key: "host",
+          type: "string",
+          label: "Address",
+          group: "Remote",
+          visibleWhen: { key: "engine", is: ["large"] },
+        },
+      ],
+      commands: [{ id: "list", label: "List things" }],
+    },
+    ...overrides,
+  });
+
 describe("PluginsSettingsSection", () => {
   beforeEach(() => {
     loadPluginStrings();
     vi.clearAllMocks();
     resetPluginStore();
+    drop.isOver = false;
   });
 
-  it("says so when nothing is installed", async () => {
-    renderWith([]);
-    expect(
-      await screen.findByText(/No plugins are installed/),
-    ).toBeInTheDocument();
-  });
-
-  it("shows why the list could not be read and tries again", async () => {
-    vi.mocked(api.listPlugins).mockRejectedValueOnce("registry is locked");
-    renderWithProviders(<PluginsSettingsSection />);
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
-      "Flock could not read the list of plugins.",
-    );
-    expect(alert).toHaveTextContent("registry is locked");
-
-    vi.mocked(api.listPlugins).mockResolvedValue(sampleSnapshot());
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-
-    expect(await screen.findByText("Sample Plugin")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("shows a plugin's id, version, status and what it asks for", async () => {
-    renderWith([
-      samplePlugin({ permissions: ["chat.send", "network", "future.thing"] }),
-    ]);
-
-    expect(await screen.findByText("Sample Plugin")).toBeInTheDocument();
-    expect(
-      screen.getByText("sample-plugin · version 1.2.0"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("On")).toBeInTheDocument();
-    expect(
-      screen.getByText("Send messages in chats where it is on"),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/^Use the network/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/^future\.thing \(a permission/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Uninstalling removes the plugin and keeps its data."),
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ["disabled", "Off"],
-    ["crashed", "Stopped working"],
-    ["tampered", "Files changed"],
-    ["incompatible", "Not compatible"],
-    ["migration-failed", "Update failed"],
-  ] as const)("labels a %s plugin", async (status, label) => {
-    renderWith([samplePlugin({ status, statusDetail: "host detail" })]);
-    expect(await screen.findByText(label)).toBeInTheDocument();
-  });
-
-  it("offers Restart only for a crashed plugin and Rollback only with an earlier version", async () => {
-    renderWith([
-      samplePlugin(),
-      samplePlugin({
-        id: "other-plugin",
-        name: "Other Plugin",
-        status: "crashed",
-        previousVersion: "0.9.0",
-      }),
-    ]);
-    await screen.findByText("Other Plugin");
-
-    expect(screen.getAllByRole("button", { name: "Restart" })).toHaveLength(1);
-    expect(
-      screen.getAllByRole("button", { name: "Roll back to 0.9.0" }),
-    ).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Uninstall" })).toHaveLength(
-      2,
-    );
-  });
-
-  it("installs the chosen file and shows a refusal in place", async () => {
-    renderWith([]);
-    await screen.findByText(/No plugins are installed/);
-    dialog.open.mockResolvedValue("C:/packages/sample.zip");
-    vi.mocked(api.installPluginPackage).mockRejectedValue(
-      "plugin.json: missing id",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Install from file" }));
-
-    const alert = await screen.findByRole("alert");
-    expect(api.installPluginPackage).toHaveBeenCalledWith(
-      "C:/packages/sample.zip",
-    );
-    expect(alert).toHaveTextContent("The plugin was not installed.");
-    expect(alert).toHaveTextContent("plugin.json: missing id");
-  });
-
-  it("installs nothing when no file is chosen", async () => {
-    renderWith([]);
-    await screen.findByText(/No plugins are installed/);
-    dialog.open.mockResolvedValue(null);
-
-    fireEvent.click(screen.getByRole("button", { name: "Install from file" }));
-
-    await waitFor(() => expect(dialog.open).toHaveBeenCalled());
-    expect(api.installPluginPackage).not.toHaveBeenCalled();
-  });
-
-  it("keeps the switch off and says why when turning on is refused", async () => {
-    renderWith([samplePlugin({ status: "tampered" })]);
-    vi.mocked(api.setPluginEnabled).mockRejectedValue(
-      "the package was changed after install",
-    );
-
-    const toggle = await screen.findByRole("switch", {
-      name: "Turn on Sample Plugin",
-    });
-    fireEvent.click(toggle);
-
-    await waitFor(() =>
+  describe("the list", () => {
+    it("says so when nothing is installed", async () => {
+      renderWith([]);
+      expect(await screen.findByText("No plugins yet")).toBeInTheDocument();
       expect(
-        screen.getByText("Sample Plugin was not turned on."),
-      ).toBeInTheDocument(),
-    );
-    expect(
-      screen.getByText("the package was changed after install"),
-    ).toBeInTheDocument();
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-  });
-
-  it("asks before uninstalling and says the data is kept", async () => {
-    renderWith([samplePlugin()]);
-    vi.mocked(api.uninstallPlugin).mockResolvedValue(undefined);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Uninstall" }));
-    expect(api.uninstallPlugin).not.toHaveBeenCalled();
-
-    const confirm = await screen.findByRole("dialog");
-    expect(confirm).toHaveTextContent(
-      "Its data and settings stay on this computer",
-    );
-    fireEvent.click(
-      within(confirm).getByRole("button", { name: "Uninstall, keep data" }),
-    );
-
-    await waitFor(() =>
-      expect(api.uninstallPlugin).toHaveBeenCalledWith("sample-plugin"),
-    );
-    await waitFor(() =>
-      expect(screen.queryByText("Sample Plugin")).not.toBeInTheDocument(),
-    );
-  });
-
-  it("builds the settings form from the manifest and saves through the host", async () => {
-    const plugin = samplePlugin({
-      contributions: {
-        ...samplePlugin().contributions,
-        settings: [
-          { key: "auto", type: "boolean", label: "Start by itself" },
-          {
-            key: "speed",
-            type: "number",
-            label: "Speed",
-            default: 1,
-            min: 1,
-            max: 4,
-          },
-        ],
-      },
-    });
-    renderWith([plugin]);
-    vi.mocked(api.setPluginSetting).mockResolvedValue({
-      ...plugin,
-      settingsValues: { auto: true },
+        screen.getByRole("button", { name: "Install from file" }),
+      ).toBeInTheDocument();
     });
 
-    const auto = await screen.findByRole("switch", { name: "Start by itself" });
-    expect(auto).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(auto);
-    expect(api.setPluginSetting).toHaveBeenCalledWith(
-      "sample-plugin",
-      "auto",
-      true,
-    );
-    await waitFor(() => expect(auto).toHaveAttribute("aria-checked", "true"));
+    it("shows why the list could not be read and tries again", async () => {
+      vi.mocked(api.listPlugins).mockRejectedValueOnce("registry is locked");
+      renderWithProviders(<PluginsSettingsSection />);
 
-    const speed = screen.getByRole("spinbutton", { name: "Speed" });
-    expect(speed).toHaveValue(1);
-    fireEvent.change(speed, { target: { value: "9" } });
-    fireEvent.blur(speed);
-    expect(await screen.findByText("Enter 4 or less.")).toBeInTheDocument();
-    expect(api.setPluginSetting).toHaveBeenCalledTimes(1);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(
+        "Flock could not read the list of plugins.",
+      );
+      expect(alert).toHaveTextContent("registry is locked");
+
+      vi.mocked(api.listPlugins).mockResolvedValue(sampleSnapshot());
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+      expect(await screen.findByText("Sample Plugin")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("names each plugin in a row, and nothing of what it can do", async () => {
+      renderWith([withSettings()]);
+      const row = await screen.findByRole("button", {
+        name: "Configure Sample Plugin",
+      });
+      expect(row).toHaveTextContent("Sample Plugin1.2.0Does a thing.");
+      for (const text of [
+        "Start by itself",
+        "List things",
+        "Sending messages",
+        "On",
+      ]) {
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+      }
+      // The row and the switch stand side by side, and are all there is.
+      const toggle = screen.getByRole("switch", {
+        name: "Turn off Sample Plugin",
+      });
+      expect(row).not.toContainElement(toggle);
+      const item = row.closest("li") as HTMLElement;
+      expect(
+        item.querySelectorAll("button, a, input, [role=button], [tabindex]"),
+      ).toHaveLength(2);
+      expect(row.querySelector(".lucide-chevron-right")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+    });
+
+    it.each([
+      ["crashed", "Stopped working"],
+      ["tampered", "Files changed"],
+      ["incompatible", "Not compatible"],
+      ["migration-failed", "Update failed"],
+    ] as const)("marks a %s plugin", async (status, label) => {
+      renderWith([samplePlugin({ status, statusDetail: "host detail" })]);
+      expect(await screen.findByText(label)).toBeInTheDocument();
+      expect(screen.queryByText("host detail")).not.toBeInTheDocument();
+    });
+
+    it("puts first what needs attention, then what is on", async () => {
+      renderWith(
+        (
+          [
+            ["Birch", "disabled"],
+            ["Cedar", "enabled"],
+            ["Alder", "enabled"],
+            ["Yew", "crashed"],
+            ["Ash", "disabled"],
+          ] as const
+        ).map(([name, status]) => samplePlugin({ id: name, name, status })),
+      );
+      await screen.findByText("Yew");
+      const rows = screen.getAllByRole("button", { name: /^Configure / });
+      expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(
+        ["Yew", "Alder", "Cedar", "Ash", "Birch"].map(
+          (name) => `Configure ${name}`,
+        ),
+      );
+    });
+
+    it("keeps the switch off and says why when turning on is refused", async () => {
+      renderWith([samplePlugin({ status: "tampered" })]);
+      vi.mocked(api.setPluginEnabled).mockRejectedValue(
+        "the package was changed after install",
+      );
+      const toggle = await screen.findByRole("switch", {
+        name: "Turn on Sample Plugin",
+      });
+      fireEvent.click(toggle);
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Sample Plugin was not turned on.");
+      expect(alert).toHaveTextContent("the package was changed after install");
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+      fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("installing", () => {
+    it("asks for a package, and opens the plugin it was", async () => {
+      renderWith([]);
+      await screen.findByText("No plugins yet");
+      dialog.open.mockResolvedValue("C:/packages/sample.flockplugin");
+      vi.mocked(api.installPluginPackage).mockRejectedValueOnce(
+        "plugin.json: missing id",
+      );
+      const install = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Install from file" }),
+        );
+      install();
+
+      const alert = await screen.findByRole("alert");
+      expect(dialog.open).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filters: [{ name: "Flock plugin", extensions: ["flockplugin"] }],
+        }),
+      );
+      expect(api.installPluginPackage).toHaveBeenCalledWith(
+        "C:/packages/sample.flockplugin",
+      );
+      expect(alert).toHaveTextContent("The plugin was not installed.");
+      expect(alert).toHaveTextContent("plugin.json: missing id");
+
+      vi.mocked(api.installPluginPackage).mockResolvedValueOnce(samplePlugin());
+      install();
+      expect(
+        await screen.findByRole("button", { name: "Back to plugins" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("installs nothing when no file is chosen", async () => {
+      renderWith([]);
+      await screen.findByText("No plugins yet");
+      dialog.open.mockResolvedValue(null);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Install from file" }),
+      );
+      await waitFor(() => expect(dialog.open).toHaveBeenCalled());
+      expect(api.installPluginPackage).not.toHaveBeenCalled();
+    });
+
+    it("takes one dropped package and refuses anything else", async () => {
+      renderWith([samplePlugin()]);
+      await screen.findByText("Sample Plugin");
+      const refusal = "Drop one .flockplugin file.";
+      for (const paths of [
+        ["C:/a.flockplugin", "C:/b.flockplugin"],
+        ["C:/a.zip"],
+        ["C:/flockplugin"],
+      ]) {
+        act(() => drop.options?.onDropPaths(paths));
+        expect(screen.getByRole("alert")).toHaveTextContent(refusal);
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      }
+      act(() => drop.options?.onDropFiles([new File([], "a.flockplugin")]));
+      expect(screen.getByRole("alert")).toHaveTextContent(refusal);
+      expect(api.installPluginPackage).not.toHaveBeenCalled();
+
+      vi.mocked(api.installPluginPackage).mockResolvedValue(
+        samplePlugin({ id: "new-plugin", name: "New Plugin" }),
+      );
+      await act(async () => drop.options?.onDropPaths(["C:/New.FlockPlugin"]));
+      expect(api.installPluginPackage).toHaveBeenCalledExactlyOnceWith(
+        "C:/New.FlockPlugin",
+      );
+      expect(
+        screen.getByRole("heading", { name: "New Plugin" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("says where to drop while a file is over the page", async () => {
+      drop.isOver = true;
+      renderWith([samplePlugin()]);
+      expect(await screen.findByText("Drop to install")).toBeInTheDocument();
+    });
+  });
+
+  describe("one plugin", () => {
+    it("opens from its row, and gives the focus back to it", async () => {
+      renderWith([withSettings(), samplePlugin({ id: "b", name: "Other" })]);
+      await openDetail();
+      const back = screen.getByRole("button", { name: "Back to plugins" });
+      expect(back).toHaveFocus();
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Settings",
+        "Actions",
+        "Permissions & info",
+      ]);
+      fireEvent.click(back);
+      expect(
+        screen.getByRole("button", { name: "Configure Sample Plugin" }),
+      ).toHaveFocus();
+    });
+
+    it("shows permissions by who sees to them, without a lone tab", async () => {
+      renderWith([
+        samplePlugin({
+          permissions: ["chat.send", "network", "future.thing"],
+          previousVersion: "1.1.0",
+        }),
+      ]);
+      await openDetail();
+      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+      const section = (title: string) =>
+        within(
+          screen
+            .getByRole("heading", { name: title })
+            .closest("section") as HTMLElement,
+        );
+      const enforced = section("Allowed by you, enforced by Flock");
+      expect(enforced.getByText("Sending messages")).toBeInTheDocument();
+      expect(enforced.queryByText("Network")).not.toBeInTheDocument();
+      const stated = section("Stated by the author, not checked by Flock");
+      expect(stated.getByText("Network")).toBeInTheDocument();
+      expect(
+        stated.getByText(/^future\.thing \(a permission/),
+      ).toBeInTheDocument();
+      const about = section("About");
+      for (const fact of ["sample-plugin", "1.2.0", "1.1.0"]) {
+        expect(about.getByText(fact)).toBeInTheDocument();
+      }
+    });
+
+    it("restarts a crashed plugin from its alert", async () => {
+      renderWith([samplePlugin({ status: "crashed", statusDetail: "exit 3" })]);
+      vi.mocked(api.restartPlugin).mockResolvedValue(samplePlugin());
+      await openDetail();
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("exit 3");
+      fireEvent.click(within(alert).getByRole("button", { name: "Restart" }));
+      expect(api.restartPlugin).toHaveBeenCalledWith("sample-plugin");
+      await waitFor(() =>
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+      );
+    });
+
+    it("asks before a rollback and before uninstalling", async () => {
+      const plugin = samplePlugin({ previousVersion: "0.9.0" });
+      renderWith([plugin]);
+      vi.mocked(api.rollbackPlugin).mockResolvedValue({
+        ...plugin,
+        version: "0.9.0",
+        previousVersion: undefined,
+      });
+      vi.mocked(api.uninstallPlugin).mockResolvedValue(undefined);
+      await openDetail();
+
+      await choose("Roll back to 0.9.0");
+      expect(api.rollbackPlugin).not.toHaveBeenCalled();
+      const asked = await screen.findByRole("dialog");
+      expect(asked).toHaveTextContent("Data saved since the upgrade");
+      fireEvent.click(within(asked).getByRole("button", { name: "Roll back" }));
+      expect(api.rollbackPlugin).toHaveBeenCalledWith("sample-plugin");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+
+      await choose("Uninstall");
+      expect(api.uninstallPlugin).not.toHaveBeenCalled();
+      const confirm = await screen.findByRole("dialog");
+      expect(confirm).toHaveTextContent(
+        "Its data and settings stay on this computer",
+      );
+      fireEvent.click(
+        within(confirm).getByRole("button", { name: "Uninstall, keep data" }),
+      );
+      expect(api.uninstallPlugin).toHaveBeenCalledWith("sample-plugin");
+      // It is gone, so the list is shown again.
+      expect(await screen.findByText("No plugins yet")).toBeInTheDocument();
+    });
+
+    it("saves a setting through the host, under its heading", async () => {
+      const plugin = withSettings();
+      renderWith([plugin]);
+      vi.mocked(api.setPluginSetting).mockResolvedValue({
+        ...plugin,
+        settingsValues: { auto: true },
+      });
+      await openDetail();
+
+      const auto = screen.getByRole("switch", { name: "Start by itself" });
+      expect(auto).toHaveAttribute("aria-checked", "false");
+      fireEvent.click(auto);
+      expect(api.setPluginSetting).toHaveBeenCalledWith(
+        "sample-plugin",
+        "auto",
+        true,
+      );
+      await waitFor(() => expect(auto).toHaveAttribute("aria-checked", "true"));
+
+      const engines = screen
+        .getByRole("heading", { name: "Engines" })
+        .closest("section") as HTMLElement;
+      const speed = within(engines).getByRole("spinbutton", { name: "Speed" });
+      expect(speed).toHaveValue(1);
+      fireEvent.change(speed, { target: { value: "9" } });
+      fireEvent.blur(speed);
+      expect(await screen.findByText("Enter 4 or less.")).toBeInTheDocument();
+      expect(api.setPluginSetting).toHaveBeenCalledTimes(1);
+    });
+
+    it("hides what does not apply and keeps its value", async () => {
+      const values = { engine: "nano", speed: 3, host: "box:1" };
+      renderWith([withSettings({ settingsValues: values })]);
+      await openDetail();
+      expect(screen.getByRole("spinbutton", { name: "Speed" })).toHaveValue(3);
+      // All of "Remote" is hidden, so its heading is as well.
+      expect(screen.queryByText("Remote")).not.toBeInTheDocument();
+
+      const show = (engine: string) =>
+        act(() =>
+          usePluginStore.getState().applySnapshot(
+            sampleSnapshot({
+              plugins: [
+                withSettings({ settingsValues: { ...values, engine } }),
+              ],
+            }),
+          ),
+        );
+      show("large");
+      expect(screen.queryByText("Speed")).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue(
+        "box:1",
+      );
+      show("nano");
+      expect(screen.getByRole("spinbutton", { name: "Speed" })).toHaveValue(3);
+      expect(api.setPluginSetting).not.toHaveBeenCalled();
+    });
   });
 });

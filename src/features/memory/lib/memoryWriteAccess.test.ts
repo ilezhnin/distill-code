@@ -122,6 +122,7 @@ describe("a chat whose history a plugin keeps", () => {
         plugins: [],
         chatEnabled: {},
         statusPills: [],
+        messageActionStates: [],
         historyAuthorities: { "kept-chat": "some-plugin" },
       });
       expect(sessionMemoryWriteAccess("kept-chat")).toEqual({
@@ -136,6 +137,7 @@ describe("a chat whose history a plugin keeps", () => {
         plugins: [],
         chatEnabled: {},
         statusPills: [],
+        messageActionStates: [],
         historyAuthorities: {},
       });
       expect(sessionMemoryWriteAccess("kept-chat")).toEqual({ allowed: true });

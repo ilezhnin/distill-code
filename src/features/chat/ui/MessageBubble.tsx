@@ -93,6 +93,7 @@ import { ConductorDigestCard } from "@/features/conductor/ui/ConductorDigestCard
 import { useConductorTranscript } from "@/features/conductor/ConductorTranscriptContext";
 import { TurnAgentFooter } from "@/features/conductor/ui/TurnAgentFooter";
 import { WorkerBriefHeader } from "@/features/conductor/ui/WorkerBriefHeader";
+import { useMessageActionLive } from "@/features/plugins/stores/pluginStore";
 
 const automationStateRenderer: CustomRenderer = {
   language: [GOAL_STATE_FENCE, LOOP_STATE_FENCE],
@@ -801,6 +802,11 @@ export const MessageBubble = memo(function MessageBubble({
   const { updateRowState } = useTranscriptRowStateAdapter();
   // A bubble drawn outside a transcript row belongs to no chat.
   const transcriptSessionId = useOptionalTranscriptRowStateContext()?.sessionId;
+  // What a plugin runs on this message, so that its stop stays in sight.
+  const isPluginActionLive = useMessageActionLive(
+    transcriptSessionId,
+    actionMessageId,
+  );
   const hadPathNoticeRef = useRef(false);
   const hadCopyConfirmationRef = useRef(false);
 
@@ -929,7 +935,8 @@ export const MessageBubble = memo(function MessageBubble({
     !fragmentRole || fragmentRole === "start" || fragmentRole === "single";
   const canHostMessageActions =
     !fragmentRole || fragmentRole === "end" || fragmentRole === "single";
-  const showMessageActions = !isStreaming && canHostMessageActions;
+  const showMessageActions =
+    canHostMessageActions && (!isStreaming || isPluginActionLive);
   // In-harness subagents of this turn. They have no session and no graph node,
   // so they are read straight off the tool calls; `renderingContext` is the
   // whole assistant message even when this bubble renders only its answer.
@@ -960,7 +967,7 @@ export const MessageBubble = memo(function MessageBubble({
   const shouldReserveMessageActionSpace =
     showMessageActions || (!isUser && isStreaming && canHostMessageActions);
   const messageActionsArePersistentlyVisible =
-    actionsAlwaysVisible || isCopyConfirmed;
+    actionsAlwaysVisible || isCopyConfirmed || isPluginActionLive;
   const outerSpacingClassName =
     fragmentRole === "start"
       ? "pt-1 pb-0"
@@ -1316,6 +1323,7 @@ export const MessageBubble = memo(function MessageBubble({
               )}
             >
               <MessageBubbleActions
+                isArriving={Boolean(isStreaming)}
                 isUser={isUser}
                 messageId={actionMessageId}
                 sessionId={transcriptSessionId}

@@ -51,6 +51,7 @@ export type DesignSystemSection =
   | "component-progress"
   | "component-radio-group"
   | "component-resizable-handle"
+  | "component-row-button"
   | "component-scroll-area"
   | "component-searchable-select"
   | "component-search-bar"
@@ -118,6 +119,7 @@ export const DESIGN_SYSTEM_COMPONENT_SECTIONS: Array<{
   { id: "component-popover", label: "Popover" },
   { id: "component-progress", label: "Progress" },
   { id: "component-radio-group", label: "Radio Group" },
+  { id: "component-row-button", label: "Row Button" },
   { id: "component-scroll-area", label: "Scroll Area" },
   { id: "component-search-bar", label: "Search Bar" },
   { id: "component-separator", label: "Separator" },

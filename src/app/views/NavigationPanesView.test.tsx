@@ -174,6 +174,7 @@ describe("NavigationPanesView roles and plugin pages", () => {
     ],
     chatEnabled: {},
     statusPills: [],
+    messageActionStates: [],
     historyAuthorities: {},
   });
 

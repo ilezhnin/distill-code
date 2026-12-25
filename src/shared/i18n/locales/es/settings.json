@@ -313,7 +313,7 @@
     "compaction": "Compactación",
     "connections": "Conexiones",
     "doctor": "Diagnóstico",
-    "extensions": "Plugins y MCP",
+    "extensions": "MCP y conexiones",
     "general": "General",
     "notifications": "Notificaciones",
     "providers": "Proveedores de IA",
@@ -326,7 +326,7 @@
     "system": "Sistema",
     "updates": "Actualizaciones",
     "memory": "Memoria",
-    "plugins": "Plugins de Flock"
+    "plugins": "Complementos"
   },
   "navigationLabel": "Navegación de configuración",
   "notifications": {
@@ -934,8 +934,8 @@
     "cancel": "Cancelar"
   },
   "mcpManager": {
-    "title": "Plugins y MCP",
-    "descriptionText": "Conecta servicios integrados y administra servidores MCP externos.",
+    "title": "MCP y conexiones",
+    "descriptionText": "Conecta servicios integrados y gestiona los servidores MCP de tus proveedores de IA.",
     "add": "Añadir MCP",
     "refresh": "Actualizar",
     "installed": "MCP externos ({{count}})",

@@ -1,0 +1,111 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type {
+  PluginCommandDescriptor,
+  PluginInfo,
+  PluginSettingValue,
+} from "../api/plugins";
+import {
+  commandArgs,
+  formatCommandResult,
+  initialValues,
+  type FormValues,
+} from "../lib/commandForm";
+import {
+  usePluginStore,
+  type PluginCommandOutcome,
+} from "../stores/pluginStore";
+
+/** How far the operator's last try to run a command got. */
+export type PluginCommandRun =
+  | { state: "invalid"; key: string; message: string }
+  /** The form is right, but there is nowhere to run it now. */
+  | { state: "refused" }
+  | { state: "running" }
+  | { state: "done"; outcome: PluginCommandOutcome };
+
+/**
+ * A command's form and its run, for whatever draws them. `fixedArgs` are sent
+ * as they are and their fields are left out of the form.
+ */
+export function usePluginCommandRun({
+  plugin,
+  command,
+  fixedArgs,
+  onSucceeded,
+}: {
+  plugin: PluginInfo;
+  command: PluginCommandDescriptor;
+  fixedArgs?: Readonly<Record<string, PluginSettingValue>>;
+  onSucceeded?: (result: unknown) => void;
+}) {
+  const { t } = useTranslation("plugins");
+  const fields = (command.fields ?? []).filter(
+    (field) => !fixedArgs || !(field.key in fixedArgs),
+  );
+  const [values, setValues] = useState<FormValues>(() => initialValues(fields));
+  const [run, setRun] = useState<PluginCommandRun | null>(null);
+  const runCommand = usePluginStore((state) => state.runCommand);
+
+  const change = (key: string, value: PluginSettingValue) => {
+    setValues((current) => ({ ...current, [key]: value }));
+    if (run?.state === "invalid" || run?.state === "refused") setRun(null);
+  };
+
+  /**
+   * Runs it in the chat `sessionId`, on the plugin itself when that is empty,
+   * and not at all when it is `null`. A wrong field is told of first.
+   */
+  const start = async (sessionId: string | null) => {
+    const built = commandArgs(fields, values);
+    if (!built.ok) {
+      const { field } = built;
+      let message = t("commands.required", { field: field.label });
+      if (built.reason === "number") {
+        message = t("settingsForm.notANumber");
+        const number = Number(values[field.key]);
+        if (field.type === "number" && Number.isFinite(number)) {
+          if (field.min !== undefined && number < field.min) {
+            message = t("settingsForm.belowMin", { min: field.min });
+          } else if (field.max !== undefined && number > field.max) {
+            message = t("settingsForm.aboveMax", { max: field.max });
+          }
+        }
+      }
+      setRun({ state: "invalid", key: field.key, message });
+      return;
+    }
+    if (sessionId === null) {
+      setRun({ state: "refused" });
+      return;
+    }
+    setRun({ state: "running" });
+    const args = { ...built.args, ...fixedArgs };
+    const outcome = await runCommand({
+      pluginId: plugin.id,
+      actionId: command.id,
+      sessionId,
+      ...(Object.keys(args).length > 0 ? { args } : {}),
+    });
+    setRun({ state: "done", outcome });
+    if (outcome.ok) onSucceeded?.(outcome.result);
+  };
+
+  const outcome = run?.state === "done" ? run.outcome : null;
+  let problem: string | null = null;
+  if (run?.state === "invalid") problem = run.message;
+  if (outcome && !outcome.ok) {
+    problem = outcome.message ?? t("commands.failed");
+  }
+  const answer = outcome?.ok
+    ? {
+        text: formatCommandResult(outcome.result, {
+          yes: t("commands.yes"),
+          no: t("commands.no"),
+          nothing: t("commands.nothing"),
+        }),
+      }
+    : null;
+
+  return { fields, values, change, run, problem, answer, start };
+}

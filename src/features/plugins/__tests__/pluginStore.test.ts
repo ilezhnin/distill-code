@@ -4,6 +4,7 @@ import {
   resetPluginStore,
   startPluginStateSync,
   usePluginStore,
+  pluginActionKey,
 } from "../stores/pluginStore";
 import { samplePlugin, sampleSnapshot } from "./pluginFixtures";
 
@@ -55,7 +56,9 @@ describe("pluginStore", () => {
 
   it("adds an installed plugin and keeps a refused install's reason", async () => {
     vi.mocked(api.installPluginPackage).mockResolvedValueOnce(samplePlugin());
-    await expect(state().install("C:/packages/sample.zip")).resolves.toBe(true);
+    await expect(state().install("C:/packages/sample.zip")).resolves.toBe(
+      "sample-plugin",
+    );
     expect(api.installPluginPackage).toHaveBeenCalledWith(
       "C:/packages/sample.zip",
     );
@@ -64,7 +67,7 @@ describe("pluginStore", () => {
     vi.mocked(api.installPluginPackage).mockRejectedValueOnce(
       new Error("plugin.json: missing id"),
     );
-    await expect(state().install("C:/packages/bad.zip")).resolves.toBe(false);
+    await expect(state().install("C:/packages/bad.zip")).resolves.toBeNull();
     expect(state().installFailure).toEqual({
       message: "plugin.json: missing id",
     });
@@ -215,25 +218,133 @@ describe("pluginStore", () => {
     });
   });
 
-  it("records which action failed and on which message", async () => {
-    state().applySnapshot(sampleSnapshot());
-    vi.mocked(api.invokePluginAction).mockRejectedValue(undefined);
-
-    await expect(
-      state().invokeAction({
-        pluginId: "sample-plugin",
-        actionId: "inspect",
-        sessionId: "chat-1",
-        messageId: "message-7",
-      }),
-    ).resolves.toBe(false);
-
-    expect(state().failures["sample-plugin"]).toEqual({
-      operation: "action",
-      message: null,
-      sessionId: "chat-1",
+  describe("message actions", () => {
+    const target = {
+      pluginId: "sample-plugin",
       actionId: "inspect",
+      sessionId: "chat-1",
       messageId: "message-7",
+    };
+    const key = pluginActionKey(target);
+    const running = (generation: number) =>
+      sampleSnapshot({
+        messageActionStates: [{ ...target, generation, active: true }],
+      });
+    /** Leaves each call of the host open, to be answered in any order. */
+    const holdCalls = () => {
+      const calls: { answer: () => void; refuse: (why: string) => void }[] = [];
+      vi.mocked(api.invokePluginAction).mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            calls.push({ answer: () => resolve(null), refuse: reject });
+          }),
+      );
+      return calls;
+    };
+
+    it("records which click was refused and on which message", async () => {
+      state().applySnapshot(sampleSnapshot());
+      vi.mocked(api.invokePluginAction).mockRejectedValue(undefined);
+
+      await expect(state().invokeAction(target)).resolves.toBe(false);
+      expect(state().actionFailures).toEqual({
+        [key]: { message: null, stop: undefined },
+      });
+      // It is not the plugin's failure, and holds up nothing else of it.
+      expect(state().failures).toEqual({});
+
+      vi.mocked(api.invokePluginAction).mockResolvedValue(null);
+      await expect(state().invokeAction(target)).resolves.toBe(true);
+      expect(state().actionFailures).toEqual({});
+      expect(state().pendingActions).toEqual({});
+    });
+
+    it("waits for no other operation of the plugin", async () => {
+      const calls = holdCalls();
+      state().applySnapshot(sampleSnapshot());
+      const command = state().runCommand({
+        pluginId: "sample-plugin",
+        actionId: "slow",
+        sessionId: "",
+      });
+      const first = state().invokeAction({ ...target, on: true });
+      const other = state().invokeAction({
+        ...target,
+        messageId: "message-8",
+        on: true,
+      });
+      const stop = state().invokeAction({
+        ...target,
+        on: false,
+        generation: 17,
+      });
+      expect(api.invokePluginAction).toHaveBeenCalledTimes(4);
+      expect(state().pending).toEqual({ "sample-plugin": "command" });
+      expect(state().pendingActions[key]).toEqual({ stop: 17 });
+      for (const call of calls) call.answer();
+      await Promise.all([command, first, other, stop]);
+      expect(state().pending).toEqual({});
+      expect(state().pendingActions).toEqual({});
+    });
+
+    it("shows only the outcome of the newest click", async () => {
+      const calls = holdCalls();
+      state().applySnapshot(sampleSnapshot());
+      const first = state().invokeAction({ ...target, on: true });
+      state().applySnapshot(running(17));
+      const stop = state().invokeAction({
+        ...target,
+        on: false,
+        generation: 17,
+      });
+      calls[1].answer();
+      await stop;
+      state().applySnapshot(sampleSnapshot());
+      const second = state().invokeAction({ ...target, on: true });
+      // The first start answers late. It is not the second one's answer.
+      calls[0].refuse("Stopped");
+      await expect(first).resolves.toBe(false);
+      expect(state().actionFailures).toEqual({});
+      expect(state().pendingActions).toEqual({ [key]: "start" });
+      calls[2].answer();
+      await second;
+      expect(state().pendingActions).toEqual({});
+    });
+
+    it("keeps a refused stop only while its run is the one shown", async () => {
+      vi.mocked(api.invokePluginAction).mockRejectedValue("Not now");
+      const stop = () =>
+        state().invokeAction({ ...target, on: false, generation: 17 });
+
+      state().applySnapshot(running(17));
+      await stop();
+      expect(state().actionFailures[key]).toEqual({
+        message: "Not now",
+        stop: 17,
+      });
+      state().applySnapshot(running(17));
+      expect(state().actionFailures).toHaveProperty([key]);
+      state().applySnapshot(running(18));
+      expect(state().actionFailures).toEqual({});
+
+      // Over before the refusal came: nothing is left to stop.
+      await stop();
+      expect(state().actionFailures).toEqual({});
+    });
+
+    it("keeps why a start failed until the action runs again", async () => {
+      vi.mocked(api.invokePluginAction).mockRejectedValue("No engine");
+      // The refusal may come before the news that the run is over.
+      state().applySnapshot(running(17));
+      await state().invokeAction({ ...target, on: true });
+      state().applySnapshot(sampleSnapshot());
+      expect(state().actionFailures[key]?.message).toBe("No engine");
+      state().applySnapshot(running(18));
+      expect(state().actionFailures).toEqual({});
+
+      await state().invokeAction({ ...target, messageId: "m", on: true });
+      state().applySnapshot(sampleSnapshot({ plugins: [] }));
+      expect(state().actionFailures).toEqual({});
     });
   });
 

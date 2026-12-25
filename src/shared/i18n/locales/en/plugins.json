@@ -1,18 +1,21 @@
 {
   "page": {
     "title": "Plugins",
-    "description": "Plugins add controls and features to Flock. Each one runs as its own program and can do only what it was allowed.",
+    "description": "Plugins add features to Flock. Each one runs as its own program and can do only what you allowed.",
     "install": "Install from file",
     "installing": "Installing…",
     "installFailed": "The plugin was not installed.",
     "loadFailed": "Flock could not read the list of plugins.",
     "retry": "Try again",
     "loading": "Loading plugins…",
-    "empty": "No plugins are installed. Choose Install from file to add one."
+    "empty": "Install a .flockplugin file to add features to Flock.",
+    "dropHint": "You can also drop a .flockplugin file here.",
+    "dropNow": "Drop to install",
+    "dropRefused": "Drop one .flockplugin file.",
+    "fileType": "Flock plugin",
+    "emptyTitle": "No plugins yet"
   },
   "status": {
-    "enabled": "On",
-    "disabled": "Off",
     "crashed": "Stopped working",
     "tampered": "Files changed",
     "incompatible": "Not compatible",
@@ -25,20 +28,26 @@
     "migrationFailed": "The plugin could not bring its data up to its new version. Roll back to the earlier version to keep using it."
   },
   "card": {
-    "identity": "{{id}} · version {{version}}",
     "enable": "Turn on {{name}}",
     "disable": "Turn off {{name}}",
-    "permissionsTitle": "This plugin asks to:",
     "noPermissions": "This plugin asks for no permissions.",
     "restart": "Restart",
     "restarting": "Restarting…",
     "rollback": "Roll back to {{version}}",
     "rollingBack": "Rolling back…",
-    "rollbackKeepsData": "After a rollback, data saved since the upgrade stays on disk and is not shown in the older version.",
     "uninstall": "Uninstall",
     "uninstalling": "Uninstalling…",
-    "uninstallKeepsData": "Uninstalling removes the plugin and keeps its data.",
     "dismiss": "Dismiss"
+  },
+  "detail": {
+    "open": "Configure {{name}}",
+    "back": "Back to plugins",
+    "more": "More actions for {{name}}",
+    "settings": "Settings",
+    "actions": "Actions",
+    "info": "Permissions & info",
+    "off": "{{name}} is off. Turn it on to run its actions.",
+    "turnOn": "Turn on"
   },
   "uninstallDialog": {
     "title": "Uninstall {{name}}?",
@@ -46,18 +55,57 @@
     "cancel": "Cancel",
     "confirm": "Uninstall, keep data"
   },
+  "rollbackDialog": {
+    "title": "Roll back to {{version}}?",
+    "description": "Data saved since the upgrade stays on this computer but is not shown in the older version.",
+    "cancel": "Cancel",
+    "confirm": "Roll back"
+  },
   "permissions": {
-    "ui": "Add its own controls to Flock",
-    "chatEvents": "Follow the text of replies as they arrive in chats where it is on",
-    "chatMessage": "Read a message you run one of its actions on",
-    "chatInput": "Read and change the text in the message box",
-    "chatHistory": "Read earlier messages in chats where it is on",
-    "chatSend": "Send messages in chats where it is on",
-    "notify": "Show notifications",
-    "deviceAudio": "Use the microphone and speakers (stated by its author, not checked by Flock)",
-    "network": "Use the network (stated by its author, not checked by Flock)",
-    "processSpawn": "Start other programs (stated by its author, not checked by Flock)",
-    "background": "Keep running in the background (stated by its author, not checked by Flock)",
+    "ui": {
+      "title": "Controls in Flock",
+      "detail": "Adds its own buttons and pages."
+    },
+    "chatEvents": {
+      "title": "Replies as they arrive",
+      "detail": "Only in chats where you switched it on."
+    },
+    "chatMessage": {
+      "title": "A message you pick",
+      "detail": "Once for each click on one of its message buttons, in any chat."
+    },
+    "chatInput": {
+      "title": "The message box",
+      "detail": "Reads and changes your draft, only in chats where it is on."
+    },
+    "chatHistory": {
+      "title": "Earlier messages",
+      "detail": "Only in chats where you switched it on."
+    },
+    "chatSend": {
+      "title": "Sending messages",
+      "detail": "Only in chats where you switched it on."
+    },
+    "notify": {
+      "title": "Notifications",
+      "detail": "Shows short notices in Flock."
+    },
+    "deviceAudio": {
+      "title": "Microphone and speakers",
+      "detail": "Uses the sound devices of this computer."
+    },
+    "network": {
+      "title": "Network",
+      "detail": "Connects to other computers."
+    },
+    "processSpawn": {
+      "title": "Other programs",
+      "detail": "Starts programs on this computer."
+    },
+    "background": {
+      "title": "Background work",
+      "detail": "Keeps running when no chat uses it."
+    },
     "unknown": "{{name}} (a permission this version of Flock does not know)"
   },
   "failure": {
@@ -67,7 +115,6 @@
     "restart": "{{name}} did not restart.",
     "uninstall": "{{name}} was not uninstalled.",
     "chatToggle": "{{name}} was not switched for the chat.",
-    "action": "{{name}} did not run the action.",
     "setting": "The setting of {{name}} was not saved."
   },
   "settingsForm": {
@@ -76,9 +123,6 @@
     "aboveMax": "Enter {{max}} or less."
   },
   "commands": {
-    "title": "Actions",
-    "inChat": "An action runs in the chat that is open.",
-    "noChat": "Open a chat to run these actions.",
     "running": "Running…",
     "run": "Run {{label}}",
     "more": "More actions",
@@ -89,7 +133,28 @@
     "emptyResult": "Done.",
     "yes": "Yes",
     "no": "No",
-    "nothing": "Nothing"
+    "nothing": "Nothing",
+    "search": "Search actions",
+    "noMatch": "No action matches.",
+    "cancel": "Cancel",
+    "close": "Close",
+    "again": "Run again",
+    "runsInChat": "Runs in \"{{chat}}\".",
+    "runsWithoutChat": "Runs on the plugin, not in a chat.",
+    "needsChatMark": "Needs a chat",
+    "needsChat": "This needs a chat. Open one, turn on {{name}} there, then run this again.",
+    "offInChat": "{{name}} is off in \"{{chat}}\".",
+    "turnOnHere": "Turn on in this chat"
+  },
+  "info": {
+    "enforced": "Allowed by you, enforced by Flock",
+    "stated": "Stated by the author, not checked by Flock",
+    "about": "About",
+    "id": "ID",
+    "version": "Version",
+    "previous": "Kept for rollback",
+    "data": "Data",
+    "dataKept": "Stays on this computer when you uninstall the plugin."
   },
   "contributions": {
     "toggleFailed": "Not switched",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { cn } from "@/shared/lib/cn";
 import { Input } from "@/shared/ui/input";
 import {
   Select,
@@ -9,12 +10,17 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import { SettingsRow } from "@/shared/ui/settings-row";
+import {
+  SettingsSection,
+  SettingsSections,
+} from "@/shared/ui/settings-section";
 import { Switch } from "@/shared/ui/switch";
 import type {
   PluginInfo,
   PluginSettingField,
   PluginSettingValue,
 } from "../api/plugins";
+import { grouped, settingValues, visibleSettings } from "../lib/pluginRules";
 import { usePluginStore } from "../stores/pluginStore";
 
 interface FieldProps<Field extends PluginSettingField> {
@@ -69,7 +75,12 @@ function TextSettingField({
   };
 
   return (
-    <div className="flex w-56 flex-col gap-1">
+    <div
+      className={cn(
+        "flex flex-col gap-1",
+        field.type === "number" ? "w-24" : "w-56",
+      )}
+    >
       <Input
         type={field.type === "number" ? "number" : "text"}
         aria-labelledby={labelId}
@@ -95,74 +106,93 @@ function TextSettingField({
   );
 }
 
-/**
- * A plugin's settings, built from the fields its manifest lists. Each change
- * goes to the host, and the form shows a new value once the host has kept it.
- */
-export function PluginSettingsForm({ plugin }: { plugin: PluginInfo }) {
+function SettingField({
+  plugin,
+  field,
+  value,
+}: {
+  plugin: PluginInfo;
+  field: PluginSettingField;
+  value: PluginSettingValue | undefined;
+}) {
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
   const setSetting = usePluginStore((state) => state.setSetting);
-  const fields = plugin.contributions.settings;
-
-  if (fields.length === 0) return null;
+  const commit = (next: PluginSettingValue) =>
+    void setSetting(plugin.id, field.key, next);
 
   return (
-    <div data-slot="plugin-settings-form">
-      {fields.map((field) => {
-        const value = plugin.settingsValues[field.key] ?? field.default;
-        const commit = (next: PluginSettingValue) =>
-          void setSetting(plugin.id, field.key, next);
-
+    <SettingsRow
+      density="compact"
+      label={field.label}
+      description={field.description}
+      action={({ labelId }) => {
+        if (field.type === "boolean") {
+          return (
+            <Switch
+              aria-labelledby={labelId}
+              checked={value === true}
+              disabled={busy}
+              onCheckedChange={commit}
+            />
+          );
+        }
+        if (field.type === "select") {
+          return (
+            <Select
+              value={typeof value === "string" ? value : undefined}
+              disabled={busy}
+              onValueChange={commit}
+            >
+              <SelectTrigger size="sm" aria-labelledby={labelId}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {field.options.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          );
+        }
         return (
-          <SettingsRow
-            key={field.key}
-            density="compact"
-            label={field.label}
-            description={field.description}
-            action={({ labelId }) => {
-              if (field.type === "boolean") {
-                return (
-                  <Switch
-                    aria-labelledby={labelId}
-                    checked={value === true}
-                    disabled={busy}
-                    onCheckedChange={commit}
-                  />
-                );
-              }
-              if (field.type === "select") {
-                return (
-                  <Select
-                    value={typeof value === "string" ? value : undefined}
-                    disabled={busy}
-                    onValueChange={commit}
-                  >
-                    <SelectTrigger size="sm" aria-labelledby={labelId}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {field.options.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                );
-              }
-              return (
-                <TextSettingField
-                  field={field}
-                  value={value}
-                  disabled={busy}
-                  labelId={labelId}
-                  onCommit={commit}
-                />
-              );
-            }}
+          <TextSettingField
+            field={field}
+            value={value}
+            disabled={busy}
+            labelId={labelId}
+            onCommit={commit}
           />
         );
-      })}
-    </div>
+      }}
+    />
+  );
+}
+
+/**
+ * A plugin's settings under the headings its manifest names, without those
+ * that do not apply as the others stand. Each change goes to the host, and
+ * the form shows a new value once the host has kept it.
+ */
+export function PluginSettingsForm({ plugin }: { plugin: PluginInfo }) {
+  const values = settingValues(plugin);
+  const shown = visibleSettings(plugin.contributions.settings, values);
+
+  return (
+    <SettingsSections data-slot="plugin-settings-form">
+      {grouped(shown).map((group) => (
+        <SettingsSection key={group.name ?? ""} title={group.name}>
+          {group.entries.map((field) => (
+            <SettingField
+              key={field.key}
+              plugin={plugin}
+              field={field}
+              value={values[field.key]}
+            />
+          ))}
+        </SettingsSection>
+      ))}
+    </SettingsSections>
   );
 }

@@ -313,7 +313,7 @@
     "compaction": "Compaction",
     "connections": "Connections",
     "doctor": "Doctor",
-    "extensions": "Plugins & MCP",
+    "extensions": "MCP & connections",
     "general": "General",
     "notifications": "Notifications",
     "providers": "AI providers",
@@ -326,7 +326,7 @@
     "system": "System",
     "updates": "Updates",
     "memory": "Memory",
-    "plugins": "Flock plugins"
+    "plugins": "Plugins"
   },
   "navigationLabel": "Settings navigation",
   "notifications": {
@@ -934,8 +934,8 @@
     "cancel": "Cancel"
   },
   "mcpManager": {
-    "title": "Plugins & MCP",
-    "descriptionText": "Connect built-in services and manage external MCP servers.",
+    "title": "MCP & connections",
+    "descriptionText": "Connect built-in services and manage the MCP servers your AI providers use.",
     "add": "Add MCP",
     "refresh": "Refresh",
     "installed": "External MCP ({{count}})",

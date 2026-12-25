@@ -4,7 +4,14 @@ import {
   IconChevronDown,
   IconSparkles,
 } from "@tabler/icons-react";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import {
+  ChevronRight,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  X,
+} from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { useTheme } from "@/shared/theme/ThemeProvider";
@@ -151,6 +158,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/shared/ui/resizable";
+import { RowButton, type RowButtonVariant } from "@/shared/ui/row-button";
 import { ScrollArea } from "@/shared/ui/scroll-area";
 import { SearchBar } from "@/shared/ui/SearchBar";
 import { Separator } from "@/shared/ui/separator";
@@ -1062,6 +1070,66 @@ function getSwitchTokenDetails({
             },
           ],
   };
+}
+
+function getRowButtonTokenDetails({
+  variant,
+  selected,
+  disabled,
+  hasDescription,
+}: {
+  variant: RowButtonVariant;
+  selected: boolean;
+  disabled: boolean;
+  hasDescription: boolean;
+}): {
+  colorRows: TokenColorRow[];
+  textRows: TokenTextRow[];
+} {
+  const opacitySuffix = disabled
+    ? variant === "field"
+      ? " / 70%"
+      : " / 50%"
+    : "";
+  const state = disabled ? "Disabled" : selected ? "Selected" : "Default";
+  const colorRows: TokenColorRow[] = [
+    {
+      anatomy: "Row",
+      state,
+      background: selected ? "--muted" : "transparent",
+      border: variant === "field" ? "--border" : undefined,
+    },
+    {
+      anatomy: "Label",
+      state,
+      textIcon: `--foreground${opacitySuffix}`,
+    },
+  ];
+  const textRows: TokenTextRow[] = [
+    { anatomy: "Label", size: "text-sm", weight: "font-normal" },
+  ];
+
+  if (!disabled) {
+    colorRows.push({
+      anatomy: "Row",
+      state: "Hover",
+      background: variant === "field" ? "--accent" : "--muted",
+    });
+  }
+  if (hasDescription) {
+    colorRows.push({
+      anatomy: "Description",
+      state,
+      textIcon: `--muted-foreground${opacitySuffix}`,
+    });
+    textRows.push({
+      anatomy: "Description",
+      size: "text-xs",
+      weight: "font-normal",
+    });
+  }
+
+  return { colorRows, textRows };
 }
 
 function getAccordionTokenDetails({
@@ -4717,6 +4785,106 @@ function SettingsSectionPage() {
   return <GenericComponentPage name="Settings Section" />;
 }
 
+const rowButtonVariantOptions: { value: RowButtonVariant; label: string }[] = [
+  { value: "list", label: "List" },
+  { value: "menu", label: "Menu" },
+  { value: "field", label: "Field" },
+];
+
+function RowButtonPage() {
+  const [variant, setVariant] = useState<RowButtonVariant>("list");
+  const [selected, setSelected] = useState(false);
+  const [disabled, setDisabled] = useState(false);
+  const [hasDescription, setHasDescription] = useState(true);
+  const [hasTrailing, setHasTrailing] = useState(true);
+  const tokenDetails = getRowButtonTokenDetails({
+    variant,
+    selected,
+    disabled,
+    hasDescription,
+  });
+
+  return (
+    <>
+      <PageIntro
+        title="Row Button"
+        description="A whole row that is one button: a leading icon, one or two lines, and a decorative trailing mark. Other controls stand beside it, never inside it."
+      />
+      <ComponentSpec name="Row Button" />
+
+      <ComponentPlayground
+        description="Compare the row recipes for page lists, popover options, and field-style triggers."
+        preview={
+          <div className="w-80 max-w-full">
+            <RowButton
+              variant={variant}
+              selected={selected}
+              disabled={disabled}
+              icon={<Settings className="size-4 text-muted-foreground" />}
+              label="Row label"
+              description={
+                hasDescription ? "One line about the row" : undefined
+              }
+              trailing={
+                hasTrailing ? (
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground"
+                  />
+                ) : undefined
+              }
+            />
+          </div>
+        }
+        controls={[
+          {
+            id: "row-button-variant",
+            label: "Variant",
+            type: "select",
+            value: variant,
+            options: rowButtonVariantOptions,
+            onChange: (value) => setVariant(value as RowButtonVariant),
+          },
+          {
+            id: "row-button-selected",
+            label: "Selected",
+            type: "switch",
+            checked: selected,
+            onChange: setSelected,
+          },
+          {
+            id: "row-button-disabled",
+            label: "Disabled",
+            type: "switch",
+            checked: disabled,
+            onChange: setDisabled,
+          },
+          {
+            id: "row-button-description",
+            label: "Description",
+            type: "switch",
+            checked: hasDescription,
+            onChange: setHasDescription,
+          },
+          {
+            id: "row-button-trailing",
+            label: "Trailing",
+            type: "switch",
+            checked: hasTrailing,
+            onChange: setHasTrailing,
+          },
+        ]}
+        details={
+          <ComponentTokenDetails
+            colorRows={tokenDetails.colorRows}
+            textRows={tokenDetails.textRows}
+          />
+        }
+      />
+    </>
+  );
+}
+
 function SettingsRowPage() {
   return <GenericComponentPage name="Settings Row" />;
 }
@@ -5598,6 +5766,8 @@ function renderSection(section: DesignSystemSection) {
       return <RadioGroupPage />;
     case "component-resizable-handle":
       return <ResizableHandlePage />;
+    case "component-row-button":
+      return <RowButtonPage />;
     case "component-scroll-area":
       return <ScrollAreaPage />;
     case "component-search-bar":

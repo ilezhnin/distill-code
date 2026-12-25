@@ -9,6 +9,8 @@ import { Button } from "@/shared/ui/button";
 import { PluginMessageActions } from "@/features/plugins/contributions/PluginMessageActions";
 
 interface MessageBubbleActionsProps {
+  /** The reply still arrives: only what a plugin runs on it is offered. */
+  isArriving?: boolean;
   isUser: boolean;
   messageId: string;
   /** The chat the message is in. Absent outside a chat, as in a preview. */
@@ -28,6 +30,7 @@ interface MessageBubbleActionsProps {
 }
 
 export function MessageBubbleActions({
+  isArriving = false,
   isUser,
   messageId,
   sessionId,
@@ -52,7 +55,7 @@ export function MessageBubbleActions({
   // well as the user's; a message with nothing but images or tool calls has
   // no text to put in the composer.
   const editAction =
-    onEditMessage && textContent ? (
+    onEditMessage && textContent && !isArriving ? (
       <MessageAction
         size="icon-xs"
         variant="ghost"
@@ -89,7 +92,7 @@ export function MessageBubbleActions({
   return (
     <MessageActions className="gap-0 pt-0">
       {isUser && timestamp}
-      {textContent && (
+      {textContent && !isArriving && (
         <MessageAction
           size="icon-xs"
           variant="ghost"
@@ -164,7 +167,7 @@ export function MessageBubbleActions({
           </PopoverContent>
         </Popover>
       ) : null}
-      {!isUser && onRetryMessage && (
+      {!isUser && onRetryMessage && !isArriving && (
         <MessageAction
           size="icon-xs"
           variant="ghost"
@@ -180,10 +183,11 @@ export function MessageBubbleActions({
           sessionId={sessionId}
           messageId={messageId}
           messageRole={isUser ? "user" : "assistant"}
+          onlyActive={isArriving}
         />
       ) : null}
       {editAction}
-      {onRemoveMessage && (
+      {onRemoveMessage && !isArriving && (
         <MessageAction
           size="icon-xs"
           variant="ghost"
@@ -195,7 +199,7 @@ export function MessageBubbleActions({
           <Trash2 className="size-3.5" />
         </MessageAction>
       )}
-      {!isUser && timestamp}
+      {!isUser && !isArriving && timestamp}
     </MessageActions>
   );
 }

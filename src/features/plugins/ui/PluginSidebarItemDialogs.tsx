@@ -17,7 +17,7 @@ import {
   DEFAULT_ITEM_ARG,
   type PluginSidebarItem,
 } from "../lib/sidebarViewItems";
-import { PluginCommandRow } from "./PluginCommands";
+import { PluginCommandRow } from "./PluginCommandRow";
 
 /** The plugin's commands with the given ids, in the order they are named. */
 function commandsOf(
@@ -64,8 +64,6 @@ export function PluginSidebarCreateDialog({
             <PluginCommandRow
               plugin={plugin}
               command={{ ...command, description: undefined }}
-              sessionId={null}
-              chatless
               onSucceeded={() => {
                 onCreated();
                 onOpenChange(false);
@@ -135,8 +133,6 @@ export function PluginSidebarConfigureDialog({
                           key={`${item.id}/${command.id}`}
                           plugin={plugin}
                           command={command}
-                          sessionId={null}
-                          chatless
                           fixedArgs={
                             command.fields?.some(
                               (field) => field.key === itemArg,

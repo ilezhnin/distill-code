@@ -10,8 +10,9 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import type { FunctionComponent } from "react";
-import type { PluginContributionIcon } from "../api/plugins";
+import type { ComponentType, FunctionComponent } from "react";
+import { StopCircleFilledIcon } from "@/shared/ui/icons/StopCircleFilledIcon";
+import type { PluginActiveIcon, PluginContributionIcon } from "../api/plugins";
 
 const ICONS: Record<PluginContributionIcon, LucideIcon> = {
   audio: AudioLines,
@@ -38,6 +39,25 @@ export function ContributionIcon({
 }) {
   const Icon = (icon && ICONS[icon]) || Puzzle;
   return <Icon aria-hidden="true" className={className} />;
+}
+
+const ACTIVE_ICONS: Record<
+  PluginActiveIcon,
+  ComponentType<{ className?: string }>
+> = {
+  stop: StopCircleFilledIcon,
+};
+
+/** What an action shows while it runs: the stop mark unless it names another. */
+export function ActiveContributionIcon({
+  icon = "stop",
+  className,
+}: {
+  icon?: PluginActiveIcon;
+  className?: string;
+}) {
+  const Icon = ACTIVE_ICONS[icon];
+  return <Icon className={className} />;
 }
 
 type IconComponent = FunctionComponent<{ className?: string }>;

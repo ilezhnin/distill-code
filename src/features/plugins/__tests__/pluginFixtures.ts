@@ -38,6 +38,7 @@ export function sampleSnapshot(
     plugins: [samplePlugin()],
     chatEnabled: { "chat-1": ["sample-plugin"] },
     statusPills: [],
+    messageActionStates: [],
     historyAuthorities: {},
     ...overrides,
   };

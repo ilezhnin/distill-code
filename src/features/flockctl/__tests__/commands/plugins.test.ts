@@ -48,6 +48,7 @@ function snapshot(
     plugins: [plugin()],
     chatEnabled: { "chat-1": ["sample-plugin"], "chat-2": ["other-plugin"] },
     statusPills: [],
+    messageActionStates: [],
     historyAuthorities: {},
     ...overrides,
   };

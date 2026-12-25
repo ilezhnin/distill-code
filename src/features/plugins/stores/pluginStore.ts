@@ -11,6 +11,7 @@ import {
   setPluginSetting,
   uninstallPlugin,
   type PluginActionInvocation,
+  type PluginActiveMessageAction,
   type PluginActiveStatusPill,
   type PluginHostSnapshot,
   type PluginInfo,
@@ -25,43 +26,55 @@ export type PluginOperation =
   | "restart"
   | "uninstall"
   | "chatToggle"
-  | "action"
+  | "command"
   | "setting";
 
 /** A refused or failed operation, kept until the next try or dismissal. */
 export interface PluginFailure {
-  operation: PluginOperation;
+  /** A command's outcome belongs to the form it was run from. */
+  operation: Exclude<PluginOperation, "command">;
   /** The host's own words, when it gave any. */
   message: string | null;
   /** The chat the operation was for, when it was for one. */
   sessionId?: string;
-  /** The contributed action and the message it was run on. */
-  actionId?: string;
-  messageId?: string;
 }
 
-/** How a command the operator ran from the plugin's card ended. */
+/** What the operator last asked of one action on one message. */
+export type PluginPendingAction = "start" | { stop: number };
+
+/** Why an action was not started, or its run `stop` not stopped. */
+export interface PluginActionFailure {
+  /** The host's own words, when it gave any. */
+  message: string | null;
+  stop?: number;
+}
+
+/** How a command the operator ran ended. */
 export type PluginCommandOutcome =
   | { ok: true; result: unknown }
   /** The host's own words, when it gave any. */
   | { ok: false; message: string | null };
 
-type PluginFailureScope = Pick<
-  PluginFailure,
-  "sessionId" | "actionId" | "messageId"
->;
+type PluginFailureScope = Pick<PluginFailure, "sessionId">;
 
 export type PluginLoadState = "idle" | "loading" | "ready" | "error";
 
 export const NO_PLUGINS: readonly PluginInfo[] = [];
 export const NO_PLUGIN_IDS: readonly string[] = [];
 export const NO_STATUS_PILLS: readonly PluginActiveStatusPill[] = [];
+export const NO_ACTION_STATES: readonly PluginActiveMessageAction[] = [];
 
 interface PluginStoreState {
   plugins: readonly PluginInfo[];
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Readonly<Record<string, readonly string[]>>;
   statusPills: readonly PluginActiveStatusPill[];
+  /** The message actions that run, or that ended with an error. */
+  messageActionStates: readonly PluginActiveMessageAction[];
+  /** Action key to what was asked of it and is not answered yet. */
+  pendingActions: Readonly<Record<string, PluginPendingAction>>;
+  /** Action key to its last refused click. */
+  actionFailures: Readonly<Record<string, PluginActionFailure>>;
   /** Session id to the id of the plugin that keeps that chat's history. */
   historyAuthorities: Readonly<Record<string, string>>;
   loadState: PluginLoadState;
@@ -79,7 +92,8 @@ interface PluginStoreActions {
   load: () => Promise<boolean>;
   /** Takes the host's state whole. Nothing the host left out survives. */
   applySnapshot: (snapshot: PluginHostSnapshot) => void;
-  install: (packagePath: string) => Promise<boolean>;
+  /** The id of the plugin that was installed, or `null` when none was. */
+  install: (packagePath: string) => Promise<string | null>;
   setEnabled: (pluginId: string, enabled: boolean) => Promise<boolean>;
   rollback: (pluginId: string) => Promise<boolean>;
   restart: (pluginId: string) => Promise<boolean>;
@@ -89,7 +103,13 @@ interface PluginStoreActions {
     sessionId: string,
     enabled: boolean,
   ) => Promise<boolean>;
-  invokeAction: (invocation: PluginActionInvocation) => Promise<boolean>;
+  /**
+   * Runs or stops an action on a message. It waits for no other operation of
+   * the plugin, so a busy plugin can always be stopped.
+   */
+  invokeAction: (
+    invocation: PluginActionInvocation & { messageId: string },
+  ) => Promise<boolean>;
   /**
    * Runs a declared command and hands back what the plugin answered. The
    * outcome is the caller's to show: it is not kept as the plugin's failure.
@@ -112,6 +132,9 @@ const INITIAL_STATE: PluginStoreState = {
   plugins: NO_PLUGINS,
   chatEnabled: {},
   statusPills: NO_STATUS_PILLS,
+  messageActionStates: NO_ACTION_STATES,
+  pendingActions: {},
+  actionFailures: {},
   historyAuthorities: {},
   loadState: "idle",
   loadError: null,
@@ -149,7 +172,71 @@ function replacePlugin(
     : [...plugins, plugin];
 }
 
+type ActionTarget = Pick<
+  PluginActiveMessageAction,
+  "pluginId" | "actionId" | "sessionId" | "messageId"
+>;
+
+/** Names one action of one plugin on one message. */
+export function pluginActionKey(target: ActionTarget): string {
+  const { pluginId, actionId, sessionId, messageId } = target;
+  return JSON.stringify([pluginId, actionId, sessionId, messageId]);
+}
+
+/** The run of an action the host shows on a message, when it shows one. */
+export function shownActionOf(
+  state: Pick<PluginStoreState, "messageActionStates">,
+  target: ActionTarget,
+): PluginActiveMessageAction | undefined {
+  return state.messageActionStates.find(
+    (shown) =>
+      shown.messageId === target.messageId &&
+      shown.actionId === target.actionId &&
+      shown.pluginId === target.pluginId &&
+      shown.sessionId === target.sessionId,
+  );
+}
+
+/**
+ * The refused clicks that still say something. A stop's does while its run
+ * is shown, and a start's until a later run begins.
+ */
+function standingFailures(
+  state: PluginStoreState,
+  snapshot: PluginHostSnapshot,
+): Record<string, PluginActionFailure> {
+  const known = new Set(snapshot.plugins.map((plugin) => plugin.id));
+  const runs = (shown: readonly PluginActiveMessageAction[]) =>
+    new Map(
+      shown
+        .filter((entry) => entry.active)
+        .map((entry) => [pluginActionKey(entry), entry.generation]),
+    );
+  const before = runs(state.messageActionStates);
+  const now = runs(snapshot.messageActionStates);
+  return Object.fromEntries(
+    Object.entries(state.actionFailures).filter(([key, { stop }]) => {
+      if (!known.has(JSON.parse(key)[0])) return false;
+      const run = now.get(key);
+      return stop === undefined
+        ? run === undefined || run === before.get(key)
+        : run === stop;
+    }),
+  );
+}
+
+/**
+ * The list as it was when nothing in it changed, so a run that starts or
+ * stops redraws its own message and not every one on screen.
+ */
+function kept<T>(before: readonly T[], after: readonly T[]): readonly T[] {
+  return JSON.stringify(before) === JSON.stringify(after) ? before : after;
+}
+
 export const usePluginStore = create<PluginStore>((set, get) => {
+  /** The newest click of each action key. Only its outcome is shown. */
+  const newestClick = new Map<string, symbol>();
+
   /**
    * Runs one operation on a plugin. Nothing is shown as done before the host
    * says so: a failure leaves the state as it was and is kept for the plugin's
@@ -157,7 +244,7 @@ export const usePluginStore = create<PluginStore>((set, get) => {
    */
   async function run<T>(
     pluginId: string,
-    operation: PluginOperation,
+    operation: PluginFailure["operation"],
     call: () => Promise<T>,
     apply: (state: PluginStoreState, result: T) => Partial<PluginStoreState>,
     scope: PluginFailureScope = {},
@@ -208,6 +295,7 @@ export const usePluginStore = create<PluginStore>((set, get) => {
           plugins: NO_PLUGINS,
           chatEnabled: {},
           statusPills: NO_STATUS_PILLS,
+          messageActionStates: NO_ACTION_STATES,
           historyAuthorities: {},
           loadState: "error",
           loadError: pluginErrorText(error),
@@ -219,9 +307,11 @@ export const usePluginStore = create<PluginStore>((set, get) => {
     applySnapshot: (snapshot) => {
       const known = new Set(snapshot.plugins.map((plugin) => plugin.id));
       set((state) => ({
-        plugins: snapshot.plugins,
+        plugins: kept(state.plugins, snapshot.plugins),
         chatEnabled: snapshot.chatEnabled,
         statusPills: snapshot.statusPills,
+        messageActionStates: snapshot.messageActionStates,
+        actionFailures: standingFailures(state, snapshot),
         historyAuthorities: snapshot.historyAuthorities,
         loadState: "ready",
         loadError: null,
@@ -232,18 +322,18 @@ export const usePluginStore = create<PluginStore>((set, get) => {
     },
 
     install: async (packagePath) => {
-      if (get().installing) return false;
+      if (get().installing) return null;
       set({ installing: true, installFailure: null });
       try {
         const plugin = await installPluginPackage(packagePath);
         set((state) => ({ ...applyPlugin(state, plugin), installing: false }));
-        return true;
+        return plugin.id;
       } catch (error) {
         set({
           installing: false,
           installFailure: { message: pluginErrorText(error) },
         });
-        return false;
+        return null;
       }
     },
 
@@ -276,6 +366,9 @@ export const usePluginStore = create<PluginStore>((set, get) => {
           ),
           statusPills: state.statusPills.filter(
             (pill) => pill.pluginId !== pluginId,
+          ),
+          messageActionStates: state.messageActionStates.filter(
+            (shown) => shown.pluginId !== pluginId,
           ),
           historyAuthorities: Object.fromEntries(
             Object.entries(state.historyAuthorities).filter(
@@ -311,24 +404,48 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         { sessionId },
       ),
 
-    invokeAction: (invocation) =>
-      run(
-        invocation.pluginId,
-        "action",
-        () => invokePluginAction(invocation),
-        () => ({}),
-        {
-          sessionId: invocation.sessionId,
-          actionId: invocation.actionId,
-          messageId: invocation.messageId,
+    invokeAction: async (invocation) => {
+      const key = pluginActionKey(invocation);
+      const stop = invocation.on === false ? invocation.generation : undefined;
+      const click = Symbol(key);
+      newestClick.set(key, click);
+      set((state) => ({
+        pendingActions: {
+          ...state.pendingActions,
+          [key]: stop === undefined ? "start" : { stop },
         },
-      ),
+        actionFailures: without(state.actionFailures, key),
+      }));
+      let failure: PluginActionFailure | null = null;
+      try {
+        await invokePluginAction(invocation);
+      } catch (error) {
+        failure = { message: pluginErrorText(error), stop };
+      }
+      if (newestClick.get(key) === click) {
+        newestClick.delete(key);
+        set((state) => {
+          const shown = shownActionOf(state, invocation);
+          // The run may have ended by itself while its stop was refused.
+          const over =
+            stop !== undefined && !(shown?.active && shown.generation === stop);
+          return {
+            pendingActions: without(state.pendingActions, key),
+            actionFailures:
+              failure && !over
+                ? { ...state.actionFailures, [key]: failure }
+                : state.actionFailures,
+          };
+        });
+      }
+      return failure === null;
+    },
 
     runCommand: async (invocation) => {
       const { pluginId } = invocation;
       if (get().pending[pluginId]) return { ok: false, message: null };
       set((state) => ({
-        pending: { ...state.pending, [pluginId]: "action" },
+        pending: { ...state.pending, [pluginId]: "command" },
       }));
       try {
         return { ok: true, result: await invokePluginAction(invocation) };
@@ -357,6 +474,24 @@ export const usePluginStore = create<PluginStore>((set, get) => {
 /** Puts the store back to its first state. For tests. */
 export function resetPluginStore() {
   usePluginStore.setState(INITIAL_STATE);
+}
+
+/** Whether an action of a plugin runs, or has failed, on the message. */
+export function useMessageActionLive(
+  sessionId: string | undefined,
+  messageId: string,
+): boolean {
+  return usePluginStore(
+    (state) =>
+      state.messageActionStates.some(
+        (shown) =>
+          shown.sessionId === sessionId && shown.messageId === messageId,
+      ) ||
+      Object.keys(state.actionFailures).some((key) => {
+        const [, , failedIn, failedOn] = JSON.parse(key);
+        return failedIn === sessionId && failedOn === messageId;
+      }),
+  );
 }
 
 /** The id of the plugin that keeps the chat's history, when one does. */

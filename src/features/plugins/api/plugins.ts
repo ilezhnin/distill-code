@@ -30,6 +30,9 @@ export type PluginContributionIcon =
   | "sparkles"
   | "volume";
 
+/** Icons an action may show while it runs. */
+export type PluginActiveIcon = "stop";
+
 /** A switch the plugin adds to the chat composer toolbar. */
 export interface PluginChatToolbarToggleDescriptor {
   id: string;
@@ -45,6 +48,11 @@ export interface PluginMessageActionDescriptor {
   icon?: PluginContributionIcon;
   /** Whose messages get the action. Absent means both. */
   roles?: ("user" | "assistant")[];
+  /** The button's name while the action runs. With it a click also stops. */
+  activeLabel?: string;
+  activeIcon?: PluginActiveIcon;
+  /** Offered only in chats the plugin is switched on for. */
+  requiresChatOn?: boolean;
 }
 
 /** A status pill the plugin may show in a chat. */
@@ -56,10 +64,23 @@ export interface PluginStatusPillDescriptor {
 
 export type PluginSettingValue = string | number | boolean;
 
+/** Holds when the field `key` has one of these values. */
+export interface PluginRule {
+  key: string;
+  is: PluginSettingValue[];
+}
+
 interface PluginSettingFieldBase {
   key: string;
   label: string;
   description?: string;
+  /** The heading a setting is listed under. */
+  group?: string;
+  /**
+   * When a setting is shown. Its value is kept and sent to the plugin either
+   * way.
+   */
+  visibleWhen?: PluginRule;
 }
 
 /** One field of a plugin's settings form, as its manifest describes it. */
@@ -97,6 +118,8 @@ export interface PluginCommandDescriptor {
   group?: string;
   /** Rarely needed: listed under "More actions". */
   advanced?: boolean;
+  /** Acts on a chat the plugin is on for: always, or as the form stands. */
+  requiresChatOn?: true | PluginRule;
 }
 
 /** One tab of the dialog that configures an item of a sidebar view. */
@@ -173,12 +196,25 @@ export interface PluginActiveStatusPill {
   tone?: "neutral" | "error";
 }
 
+/** A message action that runs, or that ended with an error. */
+export interface PluginActiveMessageAction {
+  pluginId: string;
+  actionId: string;
+  sessionId: string;
+  messageId: string;
+  /** The run this entry shows, as the host numbered it. Stop sends it back. */
+  generation: number;
+  active: boolean;
+  error?: string;
+}
+
 /** Everything the renderer shows about plugins. */
 export interface PluginHostSnapshot {
   plugins: PluginInfo[];
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Record<string, string[]>;
   statusPills: PluginActiveStatusPill[];
+  messageActionStates: PluginActiveMessageAction[];
   /**
    * Session id to the id of the plugin that keeps that chat's history. Such a
    * chat writes nothing to the operator's memory.
@@ -194,6 +230,10 @@ export interface PluginActionInvocation {
   messageId?: string;
   /** The object a command takes. */
   args?: Record<string, unknown>;
+  /** Start or stop, for an action that can do both. */
+  on?: boolean;
+  /** The run to stop, as the entry its button was drawn from names it. */
+  generation?: number;
 }
 
 /** Text a plugin wrote for one chat's message box. */

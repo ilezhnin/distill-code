@@ -1,5 +1,9 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  useChatSessionStore,
+  type ChatSession,
+} from "@/features/chat/stores/chatSessionStore";
 import { renderWithProviders } from "@/test/render";
 import * as api from "../api/plugins";
 import { PluginChatToolbarToggles } from "../contributions/PluginChatToolbarToggles";
@@ -20,6 +24,11 @@ vi.mock("../api/plugins", async (importOriginal) => ({
 
 const apply = (snapshot: api.PluginHostSnapshot) =>
   act(() => usePluginStore.getState().applySnapshot(snapshot));
+
+const names = () =>
+  screen
+    .getAllByRole("button")
+    .map((button) => button.getAttribute("aria-label"));
 
 /** A second plugin with its own descriptors, to show nothing is hard-wired. */
 const otherPlugin = () =>
@@ -122,40 +131,234 @@ describe("plugin contributions", () => {
   });
 
   describe("PluginMessageActions", () => {
-    it("offers actions of plugins that are on for the chat, by role", () => {
-      renderWithProviders(
-        <PluginMessageActions
-          sessionId="chat-1"
-          messageId="message-1"
-          messageRole="user"
-        />,
-      );
-      apply(
-        sampleSnapshot({
-          plugins: [samplePlugin(), otherPlugin()],
-          chatEnabled: { "chat-1": ["sample-plugin", "other-plugin"] },
-        }),
-      );
-
-      // "Inspect reply" is declared for the assistant's messages only.
-      expect(
-        screen.queryByRole("button", { name: "Inspect reply" }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Stamp message" }),
-      ).toBeInTheDocument();
-    });
-
-    it("offers nothing from a plugin that is off for the chat", () => {
-      const { container } = renderWithProviders(
+    it("offers a running plugin's actions in any chat, by role", () => {
+      const { rerender } = renderWithProviders(
         <PluginMessageActions
           sessionId="chat-9"
           messageId="message-1"
           messageRole="assistant"
         />,
       );
-      apply(sampleSnapshot());
+      apply(
+        sampleSnapshot({
+          plugins: [
+            samplePlugin(),
+            samplePlugin({
+              id: "other-plugin",
+              contributions: {
+                ...otherPlugin().contributions,
+                messageActions: [
+                  { id: "stamp", label: "Stamp message", requiresChatOn: true },
+                ],
+              },
+            }),
+            samplePlugin({
+              id: "off-plugin",
+              status: "disabled",
+              contributions: {
+                ...samplePlugin().contributions,
+                messageActions: [{ id: "x", label: "Off action" }],
+              },
+            }),
+          ],
+          chatEnabled: { "chat-1": ["other-plugin"] },
+        }),
+      );
+
+      // On for no chat here, and offered. The other one asks to be on.
+      expect(names()).toEqual(["Inspect reply"]);
+      rerender(
+        <PluginMessageActions
+          sessionId="chat-1"
+          messageId="message-1"
+          messageRole="assistant"
+        />,
+      );
+      expect(names()).toEqual(["Inspect reply", "Stamp message"]);
+      // "Inspect reply" is declared for the assistant's messages only.
+      rerender(
+        <PluginMessageActions
+          sessionId="chat-1"
+          messageId="message-1"
+          messageRole="user"
+        />,
+      );
+      expect(names()).toEqual(["Stamp message"]);
+    });
+
+    it("offers nothing in a chat a task or a benchmark owns", () => {
+      const { sessions } = useChatSessionStore.getState();
+      useChatSessionStore.setState({
+        sessions: [
+          {
+            id: "owned-chat",
+            title: "Owned",
+            executionOwner: { kind: "task", id: "t-1" },
+          } as ChatSession,
+        ],
+      });
+      const { container } = renderWithProviders(
+        <PluginMessageActions
+          sessionId="owned-chat"
+          messageId="message-1"
+          messageRole="assistant"
+        />,
+      );
+      apply(
+        sampleSnapshot({ chatEnabled: { "owned-chat": ["sample-plugin"] } }),
+      );
       expect(container).toBeEmptyDOMElement();
+      act(() => useChatSessionStore.setState({ sessions }));
+    });
+
+    describe("an action that starts and stops", () => {
+      const target = {
+        pluginId: "sample-plugin",
+        actionId: "read",
+        sessionId: "chat-9",
+        messageId: "message-1",
+      };
+      const reader = () =>
+        samplePlugin({
+          contributions: {
+            ...samplePlugin().contributions,
+            messageActions: [
+              {
+                id: "read",
+                label: "Read aloud",
+                icon: "volume",
+                activeLabel: "Stop reading aloud",
+                activeIcon: "stop",
+              },
+            ],
+          },
+        });
+      const shows = (
+        ...states: Partial<api.PluginActiveMessageAction>[]
+      ): void =>
+        apply(
+          sampleSnapshot({
+            plugins: [reader()],
+            chatEnabled: {},
+            messageActionStates: states.map((state) => ({
+              ...target,
+              generation: 17,
+              active: true,
+              ...state,
+            })),
+          }),
+        );
+      const draw = (onlyActive = false) =>
+        renderWithProviders(
+          <PluginMessageActions
+            sessionId="chat-9"
+            messageId="message-1"
+            messageRole="assistant"
+            onlyActive={onlyActive}
+          />,
+        );
+
+      it("is one button in every state, and keeps the focus", async () => {
+        vi.mocked(api.invokePluginAction).mockResolvedValue(null);
+        draw();
+        shows();
+        const button = screen.getByRole("button", { name: "Read aloud" });
+        expect(button).not.toHaveAttribute("title");
+        button.focus();
+        fireEvent.click(button);
+        expect(api.invokePluginAction).toHaveBeenLastCalledWith({
+          ...target,
+          on: true,
+        });
+        expect(button).toHaveAttribute("aria-busy", "true");
+        expect(button).toBeEnabled();
+        // A second click while it starts asks for nothing.
+        fireEvent.click(button);
+        expect(api.invokePluginAction).toHaveBeenCalledTimes(1);
+
+        // The host has not said that it runs, so no stop is offered yet.
+        await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
+        expect(names()).toEqual(["Read aloud"]);
+        shows({});
+        expect(names()).toEqual(["Stop reading aloud"]);
+        expect(screen.getByRole("button")).toBe(button);
+        expect(button).toHaveFocus();
+        expect(button).toHaveClass("rounded-full");
+
+        fireEvent.click(button);
+        expect(api.invokePluginAction).toHaveBeenLastCalledWith({
+          ...target,
+          on: false,
+          generation: 17,
+        });
+        await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
+        shows();
+        expect(names()).toEqual(["Read aloud"]);
+        expect(screen.getByRole("button")).toBe(button);
+        expect(button).toHaveFocus();
+      });
+
+      it("stops while its start is open and the plugin is busy", () => {
+        vi.mocked(api.invokePluginAction).mockReturnValue(
+          new Promise(() => undefined),
+        );
+        draw();
+        shows();
+        fireEvent.click(screen.getByRole("button"));
+        act(() =>
+          usePluginStore.setState({ pending: { "sample-plugin": "command" } }),
+        );
+        shows({ generation: 17 });
+        fireEvent.click(screen.getByRole("button"));
+        expect(api.invokePluginAction).toHaveBeenLastCalledWith({
+          ...target,
+          on: false,
+          generation: 17,
+        });
+        expect(screen.getByRole("button")).toHaveAttribute("aria-busy", "true");
+
+        // Another run took its place, and the first stop is not answered. The
+        // next click means the run that is shown now.
+        shows({ generation: 18 });
+        expect(screen.getByRole("button")).not.toHaveAttribute("aria-busy");
+        fireEvent.click(screen.getByRole("button"));
+        expect(api.invokePluginAction).toHaveBeenLastCalledWith({
+          ...target,
+          on: false,
+          generation: 18,
+        });
+        expect(api.invokePluginAction).toHaveBeenCalledTimes(3);
+      });
+
+      it("says why it failed, by the button that failed", async () => {
+        draw();
+        shows({ active: false, error: "The engine stopped" });
+        expect(names()).toEqual(["Read aloud"]);
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "The engine stopped",
+        );
+        shows({});
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+        vi.mocked(api.invokePluginAction).mockRejectedValue("Not now");
+        fireEvent.click(screen.getByRole("button"));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Not now");
+        expect(names()).toEqual(["Stop reading aloud"]);
+        shows();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      });
+
+      it("shows of a reply that still arrives only what runs", () => {
+        const { container } = draw(true);
+        shows();
+        expect(container).toBeEmptyDOMElement();
+        shows({ active: false, error: "The engine stopped" });
+        expect(container).toBeEmptyDOMElement();
+        shows({});
+        expect(names()).toEqual(["Stop reading aloud"]);
+        shows({ messageId: "message-2" }, { sessionId: "chat-2" });
+        expect(container).toBeEmptyDOMElement();
+      });
     });
 
     it("asks the host to run the action and shows a refusal by its message", async () => {

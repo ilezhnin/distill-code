@@ -1,18 +1,21 @@
 {
   "page": {
     "title": "Complementos",
-    "description": "Los complementos añaden controles y funciones a Flock. Cada uno se ejecuta como un programa propio y solo puede hacer lo que se le permitió.",
+    "description": "Los complementos añaden funciones a Flock. Cada uno se ejecuta como un programa propio y solo puede hacer lo que permitiste.",
     "install": "Instalar desde un archivo",
     "installing": "Instalando…",
     "installFailed": "El complemento no se instaló.",
     "loadFailed": "Flock no pudo leer la lista de complementos.",
     "retry": "Reintentar",
     "loading": "Cargando complementos…",
-    "empty": "No hay complementos instalados. Elige Instalar desde un archivo para añadir uno."
+    "empty": "Instala un archivo .flockplugin para añadir funciones a Flock.",
+    "dropHint": "También puedes soltar aquí un archivo .flockplugin.",
+    "dropNow": "Suelta para instalar",
+    "dropRefused": "Suelta un solo archivo .flockplugin.",
+    "fileType": "Complemento de Flock",
+    "emptyTitle": "Aún no hay complementos"
   },
   "status": {
-    "enabled": "Activado",
-    "disabled": "Desactivado",
     "crashed": "Dejó de funcionar",
     "tampered": "Archivos modificados",
     "incompatible": "No compatible",
@@ -25,20 +28,26 @@
     "migrationFailed": "El complemento no pudo adaptar sus datos a su nueva versión. Vuelve a la versión anterior para seguir usándolo."
   },
   "card": {
-    "identity": "{{id}} · versión {{version}}",
     "enable": "Activar {{name}}",
     "disable": "Desactivar {{name}}",
-    "permissionsTitle": "Este complemento pide:",
     "noPermissions": "Este complemento no pide ningún permiso.",
     "restart": "Reiniciar",
     "restarting": "Reiniciando…",
     "rollback": "Volver a la versión {{version}}",
     "rollingBack": "Volviendo a la versión anterior…",
-    "rollbackKeepsData": "Al volver a la versión anterior, los datos guardados desde la actualización siguen en el disco y no se muestran en esa versión.",
     "uninstall": "Desinstalar",
     "uninstalling": "Desinstalando…",
-    "uninstallKeepsData": "Al desinstalar se quita el complemento y se conservan sus datos.",
     "dismiss": "Descartar"
+  },
+  "detail": {
+    "open": "Configurar {{name}}",
+    "back": "Volver a los complementos",
+    "more": "Más acciones de {{name}}",
+    "settings": "Ajustes",
+    "actions": "Acciones",
+    "info": "Permisos e información",
+    "off": "{{name}} está desactivado. Actívalo para usar sus acciones.",
+    "turnOn": "Activar"
   },
   "uninstallDialog": {
     "title": "¿Desinstalar {{name}}?",
@@ -46,18 +55,57 @@
     "cancel": "Cancelar",
     "confirm": "Desinstalar y conservar los datos"
   },
+  "rollbackDialog": {
+    "title": "¿Volver a la versión {{version}}?",
+    "description": "Los datos guardados desde la actualización siguen en este equipo, pero la versión anterior no los muestra.",
+    "cancel": "Cancelar",
+    "confirm": "Volver"
+  },
   "permissions": {
-    "ui": "Añadir sus propios controles a Flock",
-    "chatEvents": "Seguir el texto de las respuestas a medida que llegan en los chats donde está activado",
-    "chatMessage": "Leer un mensaje sobre el que ejecutas una de sus acciones",
-    "chatInput": "Leer y cambiar el texto del cuadro de mensaje",
-    "chatHistory": "Leer mensajes anteriores en los chats donde está activado",
-    "chatSend": "Enviar mensajes en los chats donde está activado",
-    "notify": "Mostrar notificaciones",
-    "deviceAudio": "Usar el micrófono y los altavoces (lo declara su autor, Flock no lo comprueba)",
-    "network": "Usar la red (lo declara su autor, Flock no lo comprueba)",
-    "processSpawn": "Iniciar otros programas (lo declara su autor, Flock no lo comprueba)",
-    "background": "Seguir ejecutándose en segundo plano (lo declara su autor, Flock no lo comprueba)",
+    "ui": {
+      "title": "Controles en Flock",
+      "detail": "Añade sus propios botones y páginas."
+    },
+    "chatEvents": {
+      "title": "Respuestas según llegan",
+      "detail": "Solo en los chats donde lo activaste."
+    },
+    "chatMessage": {
+      "title": "Un mensaje que eliges",
+      "detail": "Una vez por cada clic en uno de sus botones de mensaje, en cualquier chat."
+    },
+    "chatInput": {
+      "title": "El cuadro de mensaje",
+      "detail": "Lee y cambia tu borrador, solo en los chats donde está activado."
+    },
+    "chatHistory": {
+      "title": "Mensajes anteriores",
+      "detail": "Solo en los chats donde lo activaste."
+    },
+    "chatSend": {
+      "title": "Envío de mensajes",
+      "detail": "Solo en los chats donde lo activaste."
+    },
+    "notify": {
+      "title": "Notificaciones",
+      "detail": "Muestra avisos breves en Flock."
+    },
+    "deviceAudio": {
+      "title": "Micrófono y altavoces",
+      "detail": "Usa los dispositivos de sonido de este equipo."
+    },
+    "network": {
+      "title": "Red",
+      "detail": "Se conecta a otros equipos."
+    },
+    "processSpawn": {
+      "title": "Otros programas",
+      "detail": "Inicia programas en este equipo."
+    },
+    "background": {
+      "title": "Trabajo en segundo plano",
+      "detail": "Sigue en marcha cuando ningún chat lo usa."
+    },
     "unknown": "{{name}} (un permiso que esta versión de Flock no conoce)"
   },
   "failure": {
@@ -67,7 +115,6 @@
     "restart": "{{name}} no se reinició.",
     "uninstall": "{{name}} no se desinstaló.",
     "chatToggle": "{{name}} no se cambió para el chat.",
-    "action": "{{name}} no ejecutó la acción.",
     "setting": "El ajuste de {{name}} no se guardó."
   },
   "settingsForm": {
@@ -76,9 +123,6 @@
     "aboveMax": "Introduce {{max}} o menos."
   },
   "commands": {
-    "title": "Acciones",
-    "inChat": "Una acción se ejecuta en el chat que está abierto.",
-    "noChat": "Abre un chat para ejecutar estas acciones.",
     "running": "Ejecutando…",
     "run": "Ejecutar {{label}}",
     "more": "Más acciones",
@@ -89,7 +133,28 @@
     "emptyResult": "Hecho.",
     "yes": "Sí",
     "no": "No",
-    "nothing": "Nada"
+    "nothing": "Nada",
+    "search": "Buscar acciones",
+    "noMatch": "Ninguna acción coincide.",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "again": "Ejecutar de nuevo",
+    "runsInChat": "Se ejecuta en \"{{chat}}\".",
+    "runsWithoutChat": "Se ejecuta en el complemento, no en un chat.",
+    "needsChatMark": "Necesita un chat",
+    "needsChat": "Esto necesita un chat. Abre uno, activa {{name}} en él y vuelve a ejecutarlo.",
+    "offInChat": "{{name}} está desactivado en \"{{chat}}\".",
+    "turnOnHere": "Activar en este chat"
+  },
+  "info": {
+    "enforced": "Permitido por ti, controlado por Flock",
+    "stated": "Declarado por el autor, no verificado por Flock",
+    "about": "Acerca de",
+    "id": "ID",
+    "version": "Versión",
+    "previous": "Guardada para volver atrás",
+    "data": "Datos",
+    "dataKept": "Permanece en este equipo al desinstalar el complemento."
   },
   "contributions": {
     "toggleFailed": "No se cambió",

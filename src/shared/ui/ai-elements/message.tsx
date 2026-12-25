@@ -54,18 +54,32 @@ export const MessageActions = ({
 export type MessageActionProps = ComponentProps<typeof Button> & {
   tooltip?: string;
   label?: string;
+  /** Draws the action as running: a bright glyph with a round hover. */
+  active?: boolean;
 };
 
 export const MessageAction = ({
   tooltip,
   children,
   label,
+  active = false,
+  className,
   variant = "ghost",
   size = "icon-sm",
   ...props
 }: MessageActionProps) => {
   const button = (
-    <Button size={size} type="button" variant={variant} {...props}>
+    <Button
+      size={size}
+      type="button"
+      variant={variant}
+      className={
+        active
+          ? cn("rounded-full text-foreground hover:bg-accent", className)
+          : className
+      }
+      {...props}
+    >
       {children}
       <span className="sr-only">{label || tooltip}</span>
     </Button>
