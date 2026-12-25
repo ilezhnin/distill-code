@@ -1,0 +1,199 @@
+// What a companion is and knows, as this plugin reads it, and the context pack
+// that the host puts before each prompt of a chat the companion keeps.
+//
+// The host refuses a pack that is over one of its bounds as a whole, so the
+// character and the marker of the reply go first and the history gets the room
+// that is left. A length in JavaScript is never less than the characters that
+// the host counts, and neither are the bytes.
+//
+// The host does not say which provider account a chat uses. So a pack holds
+// memories and history only once the operator has allowed an account to receive
+// them. Until then it holds the character alone.
+
+import { CompanionHistory } from "../src/history/companion-history.mjs";
+import { personaFingerprint } from "../src/identity/identity.mjs";
+import { findSecret } from "../src/memory/secrets.mjs";
+import {
+  intentDirective,
+  scoresOf,
+  selectIntent,
+} from "../src/traits/traits.mjs";
+
+/** The host's bounds: blocks of a pack, and characters of a block, of all. */
+export const MAX_BLOCKS = 8;
+export const MAX_BLOCK_CHARS = 8000;
+export const MAX_PACK_CHARS = 24_000;
+
+/** A block ends at a line when it is this full, or else inside of one. */
+const FULL_ENOUGH = 6000;
+
+const HERE = { provider: "here", account: "here" };
+
+/** The companion bound to a chat, or undefined. */
+export function companionOf(store, chat) {
+  return store.index.chats.find((bound) => bound.chat === chat)?.companion;
+}
+
+export function profileOf(store, id) {
+  return store.index.profiles.find((profile) => profile.id === id);
+}
+
+/** Whether the operator has allowed any account to receive the context. */
+export const isShared = (store, id) =>
+  store.index.companions.find((one) => one.id === id).disclosures.length > 0;
+
+/** @param {CompanionHistory} history */
+function read(history, limit) {
+  const id = history.toJSON().companion;
+  const persona = {
+    locator: "here",
+    fingerprint: personaFingerprint({ name: "", instructions: "" }),
+  };
+  const { text, items, omitted } = history.context({
+    companions: [{ id, persona, disclosures: [HERE] }],
+    personas: [persona],
+    ...HERE,
+    limit,
+  });
+  return { entries: withTexts(text, items), omitted };
+}
+
+/**
+ * The memories and the messages that are in use, each with its text. Only a
+ * context tells them, because the history withholds more than the book knows.
+ * This one has no limit and is for this plugin alone.
+ */
+export const inUse = (history) =>
+  read(history, Number.MAX_SAFE_INTEGER).entries;
+
+/** Joins every line of a context with the item it comes from. */
+export function withTexts(text, items) {
+  const lines = text.split("\n");
+  return items.map((item, place) => {
+    const record = JSON.parse(lines[place]);
+    return { item, line: lines[place], said: record.memory ?? record.text };
+  });
+}
+
+export const placeOf = ({ lineage, turn, messageId }) => ({
+  lineage,
+  turn,
+  messageId,
+});
+
+/** Takes the lines with a secret out and names them, without their text. */
+export function withoutSecrets(entries) {
+  const told = [];
+  const withheld = [];
+  for (const entry of entries) {
+    const secret = findSecret(entry.said);
+    if (!secret) told.push(entry);
+    else if ("memory" in entry.item) {
+      withheld.push({ memory: entry.item.memory, secret });
+    } else withheld.push({ ...placeOf(entry.item), secret });
+  }
+  return { told, withheld };
+}
+
+export function usedMemories(history) {
+  return new Set(
+    inUse(history).flatMap(({ item }) =>
+      "memory" in item ? [item.memory] : [],
+    ),
+  );
+}
+
+export const traitsOf = (store, id) =>
+  scoresOf(store.autonomy(id).traits, usedMemories(store.history(id)));
+
+/** Who speaks, for whoever builds the prompt. */
+export function characterOf(store, id, requested) {
+  const { role, style, boundaries } = profileOf(store, id);
+  const scores = traitsOf(store, id);
+  const intent = selectIntent({ scores, requested });
+  return {
+    role,
+    style,
+    boundaries,
+    traits: scores.map(({ trait, score }) => ({ trait, score })),
+    intent,
+    directive: intentDirective(intent),
+  };
+}
+
+function describeCharacter(name, { role, style, boundaries, traits }) {
+  const leaning = traits.filter(({ score }) => score !== 0);
+  return [
+    `You are ${name}.`,
+    role && `Role: ${role}`,
+    style && `Style: ${style}`,
+    boundaries.length > 0 && "Boundaries:",
+    ...boundaries.map((one) => `- ${one}`),
+    leaning.length > 0 &&
+      `Traits from -100 to 100: ${leaning.map(({ trait, score }) => `${trait} ${score}`).join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Cuts a text into blocks, between two lines where that wastes little room. */
+function toBlocks(label, text) {
+  const blocks = [];
+  for (let rest = text; rest.length > 0; ) {
+    let end = rest.length;
+    if (end > MAX_BLOCK_CHARS) {
+      end = rest.lastIndexOf("\n", MAX_BLOCK_CHARS - 1) + 1;
+      if (end < FULL_ENOUGH) {
+        end = MAX_BLOCK_CHARS;
+        // Not between the two halves of one character.
+        if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end -= 1;
+      }
+    }
+    const part = rest.slice(0, end).trim();
+    // The host refuses a block without a text.
+    if (part !== "") blocks.push(part);
+    rest = rest.slice(end);
+  }
+  return blocks.map((part, place) => ({
+    label: place === 0 ? label : `${label}, part ${place + 1}`,
+    text: part,
+  }));
+}
+
+const linesOf = (entries) => entries.map(({ line }) => `${line}\n`).join("");
+
+/**
+ * The pack of a companion as `context.set` takes it, and what is not in it:
+ * `withheld` names lines with a secret, `omitted` counts what had no room.
+ * @param {import("./store.mjs").CompanionStore} store
+ * @param {string} id
+ * @param {{ contextBytes: number }} settings
+ */
+export function buildPack(store, id, { contextBytes }) {
+  const character = characterOf(store, id);
+  const { name } = profileOf(store, id);
+  const blocks = [
+    { label: "Who you are", text: describeCharacter(name, character) },
+    { label: "How to begin your reply", text: character.directive },
+  ];
+  if (!isShared(store, id)) {
+    return { blocks, shared: false, withheld: [], omitted: null };
+  }
+  const taken = blocks.reduce((sum, { text }) => sum + text.length, 0);
+  const limit = Math.min(contextBytes, MAX_PACK_CHARS - taken);
+  const { entries, omitted } = read(store.history(id), limit);
+  const { told, withheld } = withoutSecrets(entries);
+  const [memories, messages] = [true, false].map((wanted) =>
+    told.filter(({ item }) => "memory" in item === wanted),
+  );
+  return {
+    blocks: [
+      ...blocks,
+      ...toBlocks("What you remember, one record in a line", linesOf(memories)),
+      ...toBlocks("Recent conversation, oldest first", linesOf(messages)),
+    ],
+    shared: true,
+    withheld,
+    omitted,
+  };
+}

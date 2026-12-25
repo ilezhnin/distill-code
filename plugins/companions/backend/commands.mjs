@@ -4,7 +4,8 @@
 //
 // A command is `run(context, args, chat)`. It works on the companion that
 // `args.companion` names, or else on the one bound to `chat`. It saves before it
-// answers, and one that is refused has saved nothing.
+// answers, and one that is refused has saved nothing. What a form of the app sends
+// is brought into that shape first, see forms.mjs.
 //
 // Autonomous work, which is sleep and initiative, goes in two steps, because the
 // plugin starts no model: one command takes the room in the budget and returns
@@ -84,12 +85,23 @@ import {
 } from "../src/sleep/sleep.mjs";
 import {
   addDrift,
-  intentDirective,
   resetTrait,
-  scoresOf,
   selectIntent,
   setTrait,
 } from "../src/traits/traits.mjs";
+import {
+  buildPack,
+  characterOf,
+  companionOf,
+  inUse,
+  placeOf,
+  profileOf,
+  traitsOf,
+  usedMemories,
+  withoutSecrets,
+  withTexts,
+} from "./context-pack.mjs";
+import { fromForm } from "./forms.mjs";
 
 const MAX_NAME = 80;
 const MAX_MEMORY = 4000;
@@ -112,15 +124,23 @@ const MESSAGES = {
 
 /** A refusal. `details` names arguments and ids, never what was said. */
 export class CommandError extends Error {
-  constructor(code, details = {}) {
-    super(MESSAGES[code]);
+  constructor(code, details = {}, message = MESSAGES[code]) {
+    super(message);
     this.name = "CommandError";
     this.code = code;
     this.details = details;
   }
 }
 
-const invalid = (argument) => new CommandError("invalid_params", { argument });
+/** The operator reads this under the form, so it says which argument it is. */
+export const invalid = (argument) =>
+  new CommandError(
+    "invalid_params",
+    { argument },
+    /^[A-Za-z]{1,40}$/.test(argument)
+      ? `"${argument}" is missing or not valid.`
+      : undefined,
+  );
 
 /** An unknown argument is refused: a misspelt one would be ignored in silence. */
 function readArgs(args, required, optional = []) {
@@ -167,15 +187,6 @@ function readPersonas(value) {
   }));
 }
 
-/** The companion bound to a chat, or undefined. */
-export function companionOf(store, chat) {
-  return store.index.chats.find((bound) => bound.chat === chat)?.companion;
-}
-
-export function profileOf(store, id) {
-  return store.index.profiles.find((profile) => profile.id === id);
-}
-
 function pick(store, args, chat) {
   const id = args.companion ?? companionOf(store, chat);
   if (id === undefined) throw new CommandError("companion_required");
@@ -184,43 +195,6 @@ function pick(store, args, chat) {
 }
 
 const bookOf = (history) => MemoryBook.open(history.toJSON().memories);
-
-const HERE = { provider: "here", account: "here" };
-
-/**
- * The memories and the messages that are in use, each with its text. Only a
- * context tells them, because the history withholds more than the book knows.
- * This one has no limit, is for nobody but this file and never leaves it.
- */
-function inUse(history) {
-  const id = history.toJSON().companion;
-  const persona = {
-    locator: "here",
-    fingerprint: personaFingerprint({ name: "", instructions: "" }),
-  };
-  const { text, items } = history.context({
-    companions: [{ id, persona, disclosures: [HERE] }],
-    personas: [persona],
-    ...HERE,
-    limit: Number.MAX_SAFE_INTEGER,
-  });
-  return withTexts(text, items);
-}
-
-/** Joins every line of a context with the item it comes from. */
-function withTexts(text, items) {
-  const lines = text.split("\n");
-  return items.map((item, place) => {
-    const record = JSON.parse(lines[place]);
-    return { item, line: lines[place], said: record.memory ?? record.text };
-  });
-}
-
-const placeOf = ({ lineage, turn, messageId }) => ({
-  lineage,
-  turn,
-  messageId,
-});
 
 /** Letters and digits only, as the memory book compares two statements. */
 const wording = (text) =>
@@ -250,14 +224,6 @@ function describe(memory, used) {
   return isStale ? { ...memory, status: "stale" } : memory;
 }
 
-function usedMemories(history) {
-  return new Set(
-    inUse(history).flatMap(({ item }) =>
-      "memory" in item ? [item.memory] : [],
-    ),
-  );
-}
-
 /** What is in use, as sleep reads it. */
 const readable = (history) =>
   inUse(history).map(({ item, line, said }) => ({
@@ -265,24 +231,6 @@ const readable = (history) =>
     author: JSON.parse(line).author,
     text: said,
   }));
-
-const traitsOf = (store, id) =>
-  scoresOf(store.autonomy(id).traits, usedMemories(store.history(id)));
-
-/** Who speaks, for whoever builds the prompt. */
-function characterOf(store, id, requested) {
-  const { role, style, boundaries } = profileOf(store, id);
-  const scores = traitsOf(store, id);
-  const intent = selectIntent({ scores, requested });
-  return {
-    role,
-    style,
-    boundaries,
-    traits: scores.map(({ trait, score }) => ({ trait, score })),
-    intent,
-    directive: intentDirective(intent),
-  };
-}
 
 const exchangesOf = (store, id) => store.history(id).toJSON().ledger.exchanges;
 
@@ -573,21 +521,36 @@ const COMMANDS = {
     };
   },
 
-  /** Links the persona at `args.persona`, binds `chat`, or does both. */
+  /**
+   * Links the persona at `args.persona`, binds `chat`, or does both. The app
+   * sends the open chat with every command. So a command that names a persona
+   * leaves that chat alone unless `bindChat` asks for it, and the members of a
+   * council can all be set up from one chat.
+   */
   "companion-bind"({ store }, args, chat) {
-    readArgs(args, ["companion"], ["persona", "personas"]);
+    readArgs(args, ["companion"], ["persona", "personas", "bindChat"]);
+    const { persona: locator, bindChat = locator === undefined } = args;
+    if (typeof bindChat !== "boolean") throw invalid("bindChat");
     const id = pick(store, args, chat);
     let { companions, chats } = store.index;
-    if (args.persona === undefined && chat === undefined) {
+    if (locator === undefined && !(bindChat && chat !== undefined)) {
       throw invalid("persona");
     }
-    if (args.persona !== undefined) {
+    if (bindChat && chat === undefined) {
+      throw new CommandError(
+        "invalid_params",
+        { argument: "bindChat" },
+        "No chat is open. Open one, or link the persona without a chat.",
+      );
+    }
+    if (locator !== undefined) {
+      if (args.personas === undefined) throw invalid("personaInstructions");
       const personas = readPersonas(args.personas);
-      const persona = personas.find(({ locator }) => locator === args.persona);
+      const persona = personas.find((one) => one.locator === locator);
       if (!persona) throw invalid("persona");
       companions = linkPersona(companions, { id, persona, personas });
     }
-    if (chat !== undefined) {
+    if (bindChat) {
       const bound = companionOf(store, chat);
       if (bound !== undefined && bound !== id) {
         throw new CommandError("chat_taken", { companion: bound });
@@ -595,7 +558,11 @@ const COMMANDS = {
       if (bound === undefined) chats = [...chats, { chat, companion: id }];
     }
     store.saveIndex({ companions, chats });
-    return { companion: id };
+    return {
+      companion: id,
+      persona: companions.find((one) => one.id === id).persona?.locator ?? null,
+      inThisChat: chat !== undefined && companionOf(store, chat) === id,
+    };
   },
 
   /** `release` says what: the "chat" of this command or the "persona". */
@@ -727,9 +694,20 @@ const COMMANDS = {
 
   /**
    * What this provider account would be told now. A line with a secret in it is
-   * left out and named in `withheld`.
+   * left out and named in `withheld`. When no account is named, it is what the
+   * app puts before the messages of a chat with this companion.
    */
   "context-preview"({ store, settings, limits }, args, chat) {
+    if (args.account === undefined && args.provider === undefined) {
+      readArgs(args, [], ["companion"]);
+      const id = pick(store, args, chat);
+      const { name } = profileOf(store, id);
+      const { blocks, ...rest } = buildPack(store, id, settings);
+      const text = blocks
+        .map(({ label, text: said }) => `[${label}]\n${said}`)
+        .join("\n\n");
+      return { companion: id, name, text, ...rest };
+    }
     readArgs(
       args,
       ["personas", "provider", "account"],
@@ -747,15 +725,7 @@ const COMMANDS = {
       account: args.account,
       limit,
     });
-    const told = [];
-    const withheld = [];
-    for (const entry of withTexts(text, items)) {
-      const secret = findSecret(entry.said);
-      if (!secret) told.push(entry);
-      else if ("memory" in entry.item) {
-        withheld.push({ memory: entry.item.memory, secret });
-      } else withheld.push({ ...placeOf(entry.item), secret });
-    }
+    const { told, withheld } = withoutSecrets(withTexts(text, items));
     return {
       companion: id,
       name: profileOf(store, id).name,
@@ -1167,7 +1137,8 @@ const COMMANDS = {
  */
 export function runCommand(context, name, args, chat) {
   if (!Object.hasOwn(COMMANDS, name)) throw new CommandError("unknown_command");
-  return COMMANDS[name](context, args, chat);
+  const given = fromForm(context.store, args, CommandError);
+  return COMMANDS[name](context, given, chat);
 }
 
 export const COMMAND_IDS = Object.keys(COMMANDS);

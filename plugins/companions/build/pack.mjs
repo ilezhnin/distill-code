@@ -1,10 +1,12 @@
 // Builds companions-<version>.flockplugin: a zip with plugin.json, the modules
 // that the backend runs, and SHA256SUMS over them.
 //
-//   node build/pack.mjs <folder outside the plugin> [--version 0.2.0]
+//   node build/pack.mjs <folder outside the plugin> [--version 0.1.0]
 //
 // Without a version the package has the one of plugin.json. A named one is
-// written into the packed manifest and nowhere else.
+// written into the packed manifest and nowhere else. A version before 0.2.0 also
+// asks for no more than it did then: the code is the same and finds out from its
+// manifest what it may ask the host for.
 //
 // Only modules get in. Tests and the local logs that Git ignores are left out,
 // and any other file, such as data, a log or a key, stops the build: nobody meant
@@ -48,6 +50,15 @@ const DISCLAIMER = "This is text only and knows\n// nothing of a voice.";
 const HOME = /[a-z]:[\\/]+users[\\/]|\/(?:home|Users)\/\w/i;
 
 const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
+/** What plugin.json says since 0.2.0, and an older version does not have. */
+const SINCE_0_2 = {
+  // A host of API 1.0 refuses a manifest with these members or permissions.
+  members: ["name", "description"],
+  permissions: ["chat.history:read", "chat.send", "notify"],
+  commands: ["history-import"],
+  fields: ["deliver"],
+};
 
 const sha256 = (content) => createHash("sha256").update(content).digest("hex");
 
@@ -152,13 +163,46 @@ export function build(files) {
   return { zip, manifest: verify(zip) };
 }
 
+function asBefore(manifest, version) {
+  const { members, permissions, commands, fields } = SINCE_0_2;
+  const { contributes } = manifest;
+  const older = {
+    ...manifest,
+    version,
+    permissions: manifest.permissions.filter(
+      (name) => !permissions.includes(name),
+    ),
+    contributes: {
+      ...contributes,
+      command: contributes.command
+        .filter(({ id }) => !commands.includes(id))
+        .map((command) =>
+          command.fields
+            ? {
+                ...command,
+                fields: command.fields.filter(
+                  ({ key }) => !fields.includes(key),
+                ),
+              }
+            : command,
+        ),
+    },
+  };
+  return Object.fromEntries(
+    Object.entries(older).filter(([name]) => !members.includes(name)),
+  );
+}
+
 /** The same files, with another version in the manifest. */
 function withVersion(files, version) {
   if (version === undefined) return files;
   if (!VERSION.test(version)) throw new Error("A version looks like 0.2.0.");
   return files.map(([name, content]) => {
     if (name !== MANIFEST) return [name, content];
-    const manifest = { ...JSON.parse(content.toString("utf8")), version };
+    const current = JSON.parse(content.toString("utf8"));
+    const manifest = version.startsWith("0.1.")
+      ? asBefore(current, version)
+      : { ...current, version };
     return [name, Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`)];
   });
 }
@@ -195,7 +239,7 @@ if (import.meta.main) {
   );
   if (!isKnown || positionals.length !== 1 || version === true) {
     console.error(
-      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.2.0]",
+      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.1.0]",
     );
     process.exitCode = 2;
   } else {

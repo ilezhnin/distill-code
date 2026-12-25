@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { TestHost } from "../build/test-host.mjs";
 import { COMMAND_IDS } from "./commands.mjs";
+import { HOST_COMMAND_IDS } from "./outreach.mjs";
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
 const TEMPORARY = mkdtempSync(join(tmpdir(), "companions-backend-"));
@@ -67,7 +68,12 @@ async function bind(host) {
   });
   await host.command(
     "companion-bind",
-    { companion, persona: "persona-mira", personas: PERSONAS },
+    {
+      companion,
+      persona: "persona-mira",
+      personas: PERSONAS,
+      bindChat: true,
+    },
     CHAT,
   );
   await host.command("account-allow", ACCOUNT, CHAT);
@@ -581,7 +587,7 @@ describe("the host's own protocol", () => {
     };
     assert.deepEqual(await host.call("initialize", hello), {
       id: "companions",
-      version: "0.1.0",
+      version: "0.2.0",
       hostApi: "^1.0",
     });
     assert.deepEqual(await host.call("activate", {}), { active: true });
@@ -740,7 +746,7 @@ describe("the life of the process", () => {
     );
     assert.deepEqual(await host.call("initialize"), {
       id: "companions",
-      version: "0.1.0",
+      version: "0.2.0",
       hostApi: "^1.0",
     });
     assert.deepEqual(await host.call("ping"), { active: false });
@@ -839,7 +845,9 @@ describe("the life of the process", () => {
       ({ params: { tone } }) => tone === "error",
     );
     assert.equal(params.contribution, "status");
-    assert.match(params.text, /not_available/);
+    assert.equal(params.text, "The companion could not save the last turn");
+    // The host's word goes to whoever runs the plugin by hand.
+    assert.match(host.stderr, /not_available/);
     await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
     assert.equal(host.calls.at(-1).params.tone, "neutral");
   });
@@ -865,7 +873,7 @@ describe("the life of the process", () => {
     assert.doesNotMatch(readFileSync(file, "utf8"), /annotations|emotion/);
 
     await host.endTurn(CHAT, withReply({ mood: "warm" }));
-    assert.equal(status().text, "A turn was not saved: invalid_input");
+    assert.equal(status().text, "The companion could not save the last turn");
   });
 
   it("keeps nothing of a chat without a companion", async () => {
@@ -880,7 +888,7 @@ describe("the life of the process", () => {
     const manifest = JSON.parse(readFileSync(join(PLUGIN, "plugin.json")));
     assert.deepEqual(
       manifest.contributes.command.map(({ id }) => id),
-      COMMAND_IDS,
+      [...COMMAND_IDS, ...HOST_COMMAND_IDS],
     );
   });
 });

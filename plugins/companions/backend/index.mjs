@@ -10,13 +10,23 @@
 //   plugin -> host   chat.subscribe { chat }, chat.unsubscribe { chat },
 //                    chat.readTurn { chat, turn },
 //                    ui.setState { contribution, chat, visible, text, tone }
+//   since API 1.2    context.bind { chat }, context.release { chat },
+//                    context.set { chat, blocks: [{ label, text }] },
+//                    chat.turns { chat, limit, before }, chat.send { chat, text },
+//                    notify.show { text }
 //
 // The feed says that a turn ended, and not what was said in it. So the plugin
 // answers the event and then reads the whole turn, as an exchange of the ledger.
 // A replayed event reads it again, and the ledger holds it once.
 //
-// Everything but that read is done before the next message is looked at. What
-// goes wrong in it shows in the chat's status, because nobody waits for it.
+// Under API 1.2 the plugin keeps the history of every chat that is on and has a
+// companion. It binds the chat and hands the host a context pack, which stands
+// before each prompt until another one replaces it. So whatever changes what the
+// companion knows or is, sends a new pack. An older host is asked for none of it.
+//
+// Everything but that read, the packs and the few commands that need the host is
+// done before the next message is looked at. What goes wrong there shows in the
+// chat's status, because nobody waits for it.
 //
 // Nothing that was said goes into an error or to stderr.
 //
@@ -26,7 +36,14 @@
 import { readFileSync } from "node:fs";
 
 import { stopInitiative } from "../src/initiative/initiative.mjs";
-import { companionOf, profileOf, runCommand } from "./commands.mjs";
+import { runCommand } from "./commands.mjs";
+import {
+  buildPack,
+  companionOf,
+  isShared,
+  profileOf,
+} from "./context-pack.mjs";
+import { reachOut, toExchange } from "./outreach.mjs";
 import { CompanionStore } from "./store.mjs";
 
 /** The host stops a backend that sends a longer line. */
@@ -181,6 +198,30 @@ const shown = new Map();
 /** Turns are read one at a time: the host limits the open calls. */
 let reading = Promise.resolve();
 
+/** The host API that both sides speak, as [major, minor]. */
+let api = [1, 0];
+/** The chats whose feed the host has opened, so they are on. */
+const open = new Set();
+/** The chats this plugin keeps, each with the pack that the host has. */
+const kept = new Map();
+/** The chats whose pack is being brought up to date, and whether to go on. */
+const updating = new Map();
+/** The chats whose history the host did not let the plugin keep. */
+const contextFailed = new Set();
+
+/** Whether the host has what a permission of API 1.2 opens. */
+const offers = (permission) =>
+  api[0] === 1 && api[1] >= 2 && manifest.permissions.includes(permission);
+const KEEP = "chat.history:read";
+
+function readApi(value = "1.0") {
+  const [, major, minor] = /^(\d+)\.(\d+)$/.exec(value) ?? [];
+  if (major === undefined) {
+    throw new RpcError("invalid_params", { field: "hostApi" });
+  }
+  return [Number(major), Number(minor)];
+}
+
 function active() {
   if (!store) throw new RpcError("not_active");
   return store;
@@ -201,11 +242,83 @@ function showCompanion(chat) {
   // The host's answer can come after deactivate.
   if (!store) return;
   const id = companionOf(store, chat);
-  const profile = id && profileOf(store, id);
-  showStatus(
-    chat,
-    profile ? { visible: true, text: profile.name, tone: "neutral" } : HIDDEN,
-  );
+  if (!id) return showStatus(chat, HIDDEN);
+  const { name } = profileOf(store, id);
+  if (contextFailed.has(chat)) {
+    return showStatus(chat, {
+      visible: true,
+      text: `${name} cannot add its memories to this chat`,
+      tone: "error",
+    });
+  }
+  const text =
+    offers(KEEP) && !isShared(store, id)
+      ? `${name}: allow an account to share memories`
+      : name;
+  showStatus(chat, { visible: true, text, tone: "neutral" });
+}
+
+/** Whether the plugin is to keep the history of a chat now. */
+const wantsContext = (chat) =>
+  store !== null &&
+  open.has(chat) &&
+  wantsFeed(chat) &&
+  companionOf(store, chat) !== undefined;
+
+/** One step toward the pack that is wanted. Without a step left it is false. */
+async function stepContext(chat) {
+  if (!wantsContext(chat)) {
+    contextFailed.delete(chat);
+    if (!kept.delete(chat)) return false;
+    // The host lets go by itself of a chat that was switched off, and says so.
+    await call("context.release", { chat }).catch(() => {});
+    return true;
+  }
+  if (!kept.has(chat)) {
+    await call("context.bind", { chat });
+    kept.set(chat, null);
+    return true;
+  }
+  const { blocks } = buildPack(store, companionOf(store, chat), settings);
+  const pack = JSON.stringify(blocks);
+  if (kept.get(chat) === pack) return false;
+  await call("context.set", { chat, blocks });
+  // It can have been let go of while the host answered.
+  if (kept.has(chat)) kept.set(chat, pack);
+  return true;
+}
+
+/** Brings what the host has for a chat in line, one call after the other. */
+async function updateContext(chat) {
+  if (!offers(KEEP)) return;
+  if (updating.has(chat)) {
+    updating.set(chat, true);
+    return;
+  }
+  do {
+    updating.set(chat, false);
+    try {
+      while (await stepContext(chat));
+      if (contextFailed.delete(chat)) showCompanion(chat);
+    } catch (error) {
+      note("the context was not taken:", refusalOf(error));
+      // The host still has the old pack, which can hold what was forgotten.
+      if (kept.delete(chat)) {
+        await call("context.release", { chat }).catch(() => {});
+      }
+      // Off in the meantime is no failure, and neither is a plugin that ended.
+      if (wantsContext(chat)) {
+        contextFailed.add(chat);
+        showCompanion(chat);
+      }
+    }
+  } while (updating.get(chat));
+  updating.delete(chat);
+}
+
+/** A companion can be in several chats, and only a changed pack is sent. */
+function updateContexts() {
+  for (const chat of new Set([...open, ...kept.keys()])) updateContext(chat);
 }
 
 /** The switch decides. A chat whose switch was not told counts when bound. */
@@ -227,7 +340,10 @@ function subscribe() {
     const isCurrent = () => subscribed.get(chat) === feed;
     call("chat.subscribe", { chat }).then(
       () => {
-        if (isCurrent()) showCompanion(chat);
+        if (!isCurrent()) return;
+        open.add(chat);
+        showCompanion(chat);
+        updateContext(chat);
       },
       (error) => {
         if (isCurrent()) subscribed.delete(chat);
@@ -237,8 +353,15 @@ function subscribe() {
   }
 }
 
+/** The feed of a chat is over, and with it what the plugin keeps of the chat. */
+function closeFeed(chat) {
+  open.delete(chat);
+  updateContext(chat);
+  return subscribed.delete(chat);
+}
+
 function unsubscribe(chat) {
-  if (!subscribed.delete(chat)) return;
+  if (!closeFeed(chat)) return;
   call("chat.unsubscribe", { chat }).catch((error) =>
     note("chat.unsubscribe refused:", refusalOf(error)),
   );
@@ -247,6 +370,7 @@ function unsubscribe(chat) {
 /** Brings the feed and the status of a chat in line with what is wanted. */
 function follow(chat) {
   subscribe();
+  updateContexts();
   if (chat === undefined) return;
   if (wantsFeed(chat)) return showCompanion(chat);
   showStatus(chat, HIDDEN);
@@ -284,15 +408,10 @@ function readTurn(chat, turn) {
     try {
       const exchange = await call("chat.readTurn", { chat, turn });
       if (!isCurrent()) return;
-      // Annotations are for whoever shows the reply. The ledger keeps what was said.
-      const messages = exchange.messages.map(
-        ({ annotations: _, ...message }) => message,
-      );
-      const history = store
-        .history(companion)
-        .record([{ ...exchange, messages }]);
+      const history = store.history(companion).record([toExchange(exchange)]);
       store.saveHistory(companion, history);
       showCompanion(chat);
+      updateContexts();
     } catch (error) {
       if (!isCurrent()) return;
       const code = OWN_ERRORS.includes(error?.name)
@@ -301,7 +420,10 @@ function readTurn(chat, turn) {
       note("a turn was not recorded:", code);
       showStatus(chat, {
         visible: true,
-        text: `A turn was not saved: ${code}`,
+        text:
+          code === "store_failed"
+            ? "The last turn was not saved: the plugin cannot write its files"
+            : "The companion could not save the last turn",
         tone: "error",
       });
     }
@@ -338,12 +460,13 @@ const EVENTS = {
   },
 
   "feed.closed"(chat) {
-    subscribed.delete(chat);
+    closeFeed(chat);
   },
 };
 
 const METHODS = {
-  initialize({ dataDir, settings: given }) {
+  initialize({ hostApi: agreed, dataDir, settings: given }) {
+    api = readApi(agreed);
     named = { dataDir, settings: given };
     const { id, version, hostApi } = manifest;
     return { id, version, hostApi };
@@ -381,6 +504,7 @@ const METHODS = {
       throw new RpcError("invalid_params", { field: "value" });
     }
     settings = readSettings({ ...settings, [key]: value });
+    updateContexts();
     return {};
   },
 
@@ -390,7 +514,7 @@ const METHODS = {
     const chat = readText(params, "chat");
     endGrant(chat);
     switches.delete(chat);
-    subscribed.delete(chat);
+    closeFeed(chat);
     shown.delete(chat);
     return {};
   },
@@ -402,18 +526,19 @@ const METHODS = {
     if (!isObject(args))
       throw new RpcError("invalid_params", { field: "args" });
     if (chat !== undefined) readText(params, "chat");
-    const limits = contextBytes;
-    const result =
-      command === SWITCH
-        ? switchChat(params)
-        : runCommand(
-            { store, settings, limits, now: Date.now() },
-            command,
-            args,
-            chat,
-          );
+    if (command === SWITCH) {
+      const result = switchChat(params);
+      setImmediate(() => store && follow(chat));
+      return result;
+    }
+    const context = { store, settings, limits: contextBytes, now: Date.now() };
+    const run = (given) => runCommand(context, command, given, chat);
+    const outreach = { store, run, offers, call, codeOf: refusalOf };
+    const result = reachOut(outreach, command, args, chat) ?? run(args);
     // After the answer: the host may take no call while it waits for that.
-    setImmediate(() => store && follow(chat));
+    const goOn = () => setImmediate(() => store && follow(chat));
+    if (result instanceof Promise) return result.finally(goOn);
+    goOn();
     return result;
   },
 
@@ -466,13 +591,17 @@ function receive(line) {
     return;
   }
   if (!isId(id)) return note("a request had no usable id");
-  let outcome;
   try {
-    outcome = { result: handle(method, params) };
+    const result = handle(method, params);
+    if (!(result instanceof Promise)) return answer(id, { result });
+    // A command that waits for the host. Later messages do not wait for it.
+    result.then(
+      (value) => answer(id, { result: value }),
+      (error) => answer(id, { error: toError(error) }),
+    );
   } catch (error) {
-    outcome = { error: toError(error) };
+    answer(id, { error: toError(error) });
   }
-  answer(id, outcome);
 }
 
 let rest = "";

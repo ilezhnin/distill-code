@@ -32,7 +32,7 @@ const manifest = JSON.parse(readFileSync(join(PLUGIN, "plugin.json"), "utf8"));
 describe("the package", () => {
   it("has the modules, the manifest and their sums, and nothing else", () => {
     const { path } = pack(TEMPORARY);
-    assert.equal(path, join(TEMPORARY, "companions-0.1.0.flockplugin"));
+    assert.equal(path, join(TEMPORARY, "companions-0.2.0.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
     assert.deepEqual(
@@ -40,7 +40,10 @@ describe("the package", () => {
       [
         "SHA256SUMS",
         "backend/commands.mjs",
+        "backend/context-pack.mjs",
+        "backend/forms.mjs",
         "backend/index.mjs",
+        "backend/outreach.mjs",
         "backend/store.mjs",
         "plugin.json",
         "src/budget/budget.mjs",
@@ -63,19 +66,45 @@ describe("the package", () => {
   });
 
   it("takes another version when it is asked for one", () => {
-    const { path } = pack(TEMPORARY, { version: "0.2.0" });
-    assert.equal(path, join(TEMPORARY, "companions-0.2.0.flockplugin"));
+    const { path } = pack(TEMPORARY, { version: "0.3.0" });
+    assert.equal(path, join(TEMPORARY, "companions-0.3.0.flockplugin"));
     const packed = verify(readFileSync(path));
-    assert.deepEqual(packed, { ...manifest, version: "0.2.0" });
+    assert.deepEqual(packed, { ...manifest, version: "0.3.0" });
     const script = join(PLUGIN, "build", "pack.mjs");
     const run = (...args) =>
       spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
-    const { status, stdout } = run(TEMPORARY, "--version", "0.2.0");
+    const { status, stdout } = run(TEMPORARY, "--version", "0.1.0");
     assert.equal(status, 0);
-    assert.match(stdout, /companions-0\.2\.0\.flockplugin/);
+    assert.match(stdout, /companions-0\.1\.0\.flockplugin/);
     assert.throws(() => pack(TEMPORARY, { version: "../1" }), /looks like/);
     assert.equal(run(TEMPORARY, "--version").status, 2);
     assert.equal(run(TEMPORARY, "--other").status, 2);
+  });
+
+  it("asks as 0.1.0 for no more than 0.1.0 did", () => {
+    const { path } = pack(TEMPORARY, { version: "0.1.0" });
+    const bytes = readFileSync(path);
+    const old = verify(bytes);
+    assert.equal(old.version, "0.1.0");
+    assert.deepEqual(old.permissions, ["ui", "chat.events:text"]);
+    // A host of API 1.0 refuses a member that it does not know.
+    assert.deepEqual(Object.keys(old), [
+      "id",
+      "version",
+      "hostApi",
+      "minApp",
+      "dataSchema",
+      "backend",
+      "permissions",
+      "contributes",
+      "activation",
+    ]);
+    const commands = old.contributes.command;
+    assert.equal(commands.length, manifest.contributes.command.length - 1);
+    assert.doesNotMatch(JSON.stringify(old), /history-import|deliver/);
+    assert.deepEqual(old.dataSchema, manifest.dataSchema);
+    pack(TEMPORARY, { version: "0.1.0" });
+    assert.deepEqual(readFileSync(path), bytes);
   });
 
   it("is the same every time", () => {

@@ -1,0 +1,134 @@
+// The app shows a command as a form, and a form has texts, numbers, choices and
+// switches only. This turns what was typed there into the arguments a command
+// takes: a companion can be named instead of given by its id, and a list or an
+// object is put together from plain fields. Those fields have names of their own,
+// because the host holds an argument to the type of the field with its name. An
+// argument that already has its own shape passes as it is.
+
+const MESSAGES = {
+  ambiguous_companion:
+    "More than one companion has this name. Use its ID instead.",
+  account_required:
+    "A member has no allowed provider account. Allow one for it first.",
+  account_ambiguous:
+    "A member has several allowed accounts. Write it as Name @ provider/account.",
+};
+
+/** @type {[target: string, fields: Record<string, string>][]} */
+const AMOUNTS = [
+  ["usage", { usedTokens: "tokens", usedCostMicroUsd: "costMicroUsd" }],
+  ["maximum", { maxTokens: "tokens", maxCostMicroUsd: "costMicroUsd" }],
+  ["limits", { rounds: "rounds", minutes: "minutes" }],
+];
+
+const refuse = (Refused, code) => new Refused(code, {}, MESSAGES[code]);
+
+const parts = (text, separator) =>
+  text
+    .split(separator)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+
+/** The id of a companion that is named. What nobody is called stays as it is. */
+function idOf(store, value, Refused) {
+  if (typeof value !== "string") return value;
+  const { profiles } = store.index;
+  if (profiles.some(({ id }) => id === value)) return value;
+  const wanted = value.trim().toLowerCase();
+  const found = profiles.filter(({ name }) => name.toLowerCase() === wanted);
+  if (found.length > 1) throw refuse(Refused, "ambiguous_companion");
+  return found[0]?.id ?? value;
+}
+
+/** "Mira, Otto @ provider/account", each with its one allowed account. */
+function membersOf(store, text, Refused) {
+  return parts(text, ",").map((member) => {
+    const [name, account] = member.split(/\s@\s/);
+    const companion = idOf(store, name, Refused);
+    const known = store.index.companions.find(({ id }) => id === companion);
+    if (!known) throw new Refused("unknown_companion");
+    const allowed = known.disclosures.filter(
+      (one) =>
+        account === undefined ||
+        `${one.provider}/${one.account}` === account.trim(),
+    );
+    if (allowed.length === 0) throw refuse(Refused, "account_required");
+    if (allowed.length > 1) throw refuse(Refused, "account_ambiguous");
+    return { companion, ...allowed[0] };
+  });
+}
+
+/**
+ * The arguments of a command, whatever way they were given. An argument that is
+ * given in both ways is refused.
+ * @param {import("./store.mjs").CompanionStore} store
+ * @param {Record<string, unknown>} args
+ * @param {typeof import("./commands.mjs").CommandError} Refused What it throws.
+ */
+export function fromForm(store, args, Refused) {
+  const next = { ...args };
+  const put = (field, target, value) => {
+    if (args[target] !== undefined) {
+      throw new Refused("invalid_params", { argument: field });
+    }
+    delete next[field];
+    next[target] = value;
+  };
+  for (const [target, fields] of AMOUNTS) {
+    const given = Object.keys(fields).filter((field) => field in args);
+    const value = given.map((field) => [fields[field], args[field]]);
+    for (const field of given) put(field, target, Object.fromEntries(value));
+  }
+  const { answerText, dissent, summary, personaInstructions } = args;
+  if (answerText !== undefined) {
+    put("answerText", "answer", {
+      text: answerText,
+      ...(dissent !== undefined && { dissent }),
+    });
+    delete next.dissent;
+    // Nobody said what it used, which is not the same as nothing.
+    next.usage ??= {};
+  }
+  if (summary !== undefined) {
+    put("summary", "result", { summaries: [summary], drift: [] });
+    next.usage ??= {};
+  }
+  if (personaInstructions !== undefined) {
+    // A form links a persona under its name, and so finds it again by that.
+    const linked = store.index.companions.flatMap(({ persona }) =>
+      persona ? [persona.locator] : [],
+    );
+    const locators = args.persona === undefined ? linked : [args.persona];
+    const personas = locators.map((locator) => ({
+      locator,
+      name: locator,
+      instructions: personaInstructions,
+    }));
+    put("personaInstructions", "personas", personas);
+  }
+  if (typeof args.boundaryList === "string") {
+    put("boundaryList", "boundaries", parts(args.boundaryList, ";"));
+  }
+  if (typeof args.quietTimes === "string") {
+    const [start, end] = parts(args.quietTimes, "-");
+    const isOff = args.quietTimes.trim().toLowerCase() === "off";
+    put("quietTimes", "quietHours", isOff ? null : { start, end });
+  }
+  if (typeof args.memberNames === "string") {
+    put("memberNames", "members", membersOf(store, args.memberNames, Refused));
+  }
+  if (typeof args.sharedWith === "string") {
+    const names = parts(args.sharedWith, ",");
+    put(
+      "sharedWith",
+      "to",
+      names.map((name) => idOf(store, name, Refused)),
+    );
+  }
+  for (const field of ["companion", "to"]) {
+    if (typeof args[field] === "string") {
+      next[field] = idOf(store, args[field], Refused);
+    }
+  }
+  return next;
+}

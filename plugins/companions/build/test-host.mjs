@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -15,12 +16,46 @@ const TO_HOST = [
   "chat.unsubscribe",
   "chat.readTurn",
 ];
+/** What a host of API 1.2 also takes, with the permission each one needs. */
+const SINCE_1_2 = {
+  "context.bind": "chat.history:read",
+  "context.set": "chat.history:read",
+  "context.release": "chat.history:read",
+  "chat.turns": "chat.history:read",
+  "chat.send": "chat.send",
+  "notify.show": "notify",
+};
 /** What the host tells without an id, and the plugin never answers. */
 const NOTICES = ["chat.event", "settings.changed", "chat.revoked"];
 const STATE = ["contribution", "chat", "visible", "text", "tone"];
 const CLAIMS = ["pluginId", "plugin", "principal", "origin", "epoch"];
 
+/** The host's own check of a pack, in `plugin_host/context.rs`. */
+function checkBlocks(blocks) {
+  const lengthOf = (text) => [...text].length;
+  assert.ok(Array.isArray(blocks) && blocks.length <= 8);
+  let spent = 0;
+  for (const { label, text, ...rest } of blocks) {
+    assert.deepEqual(rest, {});
+    assert.ok(text.trim() !== "" && lengthOf(text) <= 8000);
+    assert.ok(label.trim() !== "" && lengthOf(label) <= 80);
+    assert.doesNotMatch(label, /\p{Cc}/u);
+    spent += lengthOf(text);
+  }
+  assert.ok(spent <= 24_000, `${spent} characters`);
+}
+
 export class TestHost {
+  /** The version the host agreed to. */
+  hostApi = "1.0";
+  /** The context pack of every chat that is bound, by chat. */
+  packs = new Map();
+  /** The chats that another plugin keeps. */
+  taken = new Set();
+  /** Refuses every new pack, as a host does with one over a bound. */
+  refusesPacks = false;
+  /** The chats in which the operator pressed Stop. */
+  stopped = new Set();
   /** Chats that the plugin is switched on for. */
   chats = new Set();
   /** What chat.readTurn returns, by turn. */
@@ -35,6 +70,9 @@ export class TestHost {
 
   /** @param {string} plugin The folder of the plugin or of its package. */
   constructor(plugin) {
+    this.permissions = JSON.parse(
+      readFileSync(join(plugin, "plugin.json"), "utf8"),
+    ).permissions;
     this.process = spawn(
       process.execPath,
       [join(plugin, "backend", "index.mjs")],
@@ -54,9 +92,10 @@ export class TestHost {
   }
 
   /** The handshake of the app's supervisor: `activate` names nothing. */
-  static async start(plugin, dataDir, settings) {
+  static async start(plugin, dataDir, settings, hostApi = "1.0") {
     const host = new TestHost(plugin);
-    await host.call("initialize", { hostApi: "1.0", dataDir, settings });
+    host.hostApi = hostApi;
+    await host.call("initialize", { hostApi, dataDir, settings });
     await host.call("activate", {});
     return host;
   }
@@ -116,6 +155,15 @@ export class TestHost {
     throw new Error(`The call was not made. ${JSON.stringify(this.calls)}`);
   }
 
+  /** Switches the plugin off for a chat, in the order of the app's host. */
+  async switchOff(chat) {
+    this.event("feed.closed", chat);
+    this.packs.delete(chat);
+    await this.call("command.invoke", { command: "enabled", chat, on: false });
+    this.chats.delete(chat);
+    this.notify("chat.revoked", { chat });
+  }
+
   /** Delivers the end of a turn and waits until the plugin is done with it. */
   async endTurn(chat, exchange) {
     this.turns.set(exchange.turn, exchange);
@@ -168,13 +216,18 @@ export class TestHost {
       return resolve(message);
     }
     assert.deepEqual(outcome, {});
-    assert.ok(TO_HOST.includes(method), method);
+    const permission = SINCE_1_2[method];
+    if (permission) {
+      assert.equal(this.hostApi, "1.2", method);
+      assert.ok(this.permissions.includes(permission), method);
+    } else assert.ok(TO_HOST.includes(method), method);
     assert.ok(CLAIMS.every((claim) => !(claim in params)));
     this.calls.push({ method, params });
     if (method === "ui.setState") {
       assert.deepEqual(Object.keys(params), STATE);
       assert.equal(typeof params.visible, "boolean");
       assert.equal(typeof params.text, "string");
+      assert.ok([...params.text].length <= 120, params.text);
       assert.ok(["neutral", "error"].includes(params.tone));
     }
     await this.gate;
@@ -184,7 +237,42 @@ export class TestHost {
         id,
         error: { code: -32000, message: "Refused", data: { code } },
       });
+    if (method === "notify.show") {
+      assert.deepEqual(Object.keys(params), ["text"]);
+      assert.match(params.text, /^[^\p{Cc}]{1,300}$/u);
+      return this.write({ jsonrpc: "2.0", id, result: { shown: true } });
+    }
     if (!this.chats.has(params.chat)) return refuse("chat_not_enabled");
+    // The app's host gives these refusals no code of their own.
+    const fail = (message) =>
+      this.write({ jsonrpc: "2.0", id, error: { code: -32000, message } });
+    if (method === "context.bind") {
+      if (this.taken.has(params.chat)) {
+        return fail("Another plugin keeps this chat's history");
+      }
+      if (!this.packs.has(params.chat)) this.packs.set(params.chat, []);
+    }
+    if (method === "context.release") this.packs.delete(params.chat);
+    if (method === "context.set") {
+      checkBlocks(params.blocks);
+      if (this.refusesPacks) return fail("The pack is not taken");
+      if (!this.packs.has(params.chat)) {
+        return fail("The plugin does not keep this chat's history");
+      }
+      this.packs.set(params.chat, params.blocks);
+    }
+    if (method === "chat.send" && this.stopped.has(params.chat)) {
+      return refuse("stopped");
+    }
+    if (method === "chat.turns") {
+      const all = [...this.turns.values()];
+      const end = params.before
+        ? all.findIndex(({ turn }) => turn === params.before)
+        : all.length;
+      const start = Math.max(0, end - params.limit);
+      const result = { turns: all.slice(start, end), more: start > 0 };
+      return this.write({ jsonrpc: "2.0", id, result });
+    }
     if (method !== "chat.readTurn") {
       return this.write({ jsonrpc: "2.0", id, result: {} });
     }
