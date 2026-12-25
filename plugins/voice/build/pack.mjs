@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.1.1]
+//   node build/pack.mjs OUT_DIR [--version 0.2.0]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -59,12 +59,39 @@ const LIBRARY_FILES = [
   ["backend/src/library/wav.mjs", "src/library/wav.mjs"],
 ];
 
-/** plugin.json describes the first one. The others differ from it as told. */
+/** Cloned voices and dictation. */
+const EXPRESSIVE_FILES = [
+  ["backend/commands.mjs"],
+  ["backend/expressive.mjs"],
+  ["backend/stt-adapter.mjs"],
+  ["backend/stt_worker.py"],
+  ["backend/tts-clone-adapter.mjs"],
+  ["backend/tts_clone_worker.py"],
+  ["backend/src/capture/capture.mjs", "src/capture/capture.mjs"],
+];
+
+/** What plugin.json says since 0.2.0, and an older release does not have. */
+const EXPRESSIVE_PARTS = {
+  contributions: ["command"],
+  ids: ["dictation"],
+  settings: ["engine", "device", "dictation", "recognizer"],
+};
+
+/** plugin.json describes the last one. An older one lacks the parts `without`. */
 export const RELEASES = {
-  "0.1.0": { dataSchema: 1, files: FILES },
-  "0.1.1": { dataSchema: 2, files: [...FILES, ...LIBRARY_FILES] },
+  "0.1.0": { dataSchema: 1, files: FILES, without: EXPRESSIVE_PARTS },
+  "0.1.1": {
+    dataSchema: 2,
+    files: [...FILES, ...LIBRARY_FILES],
+    without: EXPRESSIVE_PARTS,
+  },
+  "0.2.0": {
+    dataSchema: 2,
+    files: [...FILES, ...LIBRARY_FILES, ...EXPRESSIVE_FILES],
+  },
 };
 const FIRST = "0.1.0";
+const LAST = "0.2.0";
 
 /**
  * The files whose imports lead out of backend/ while in the repository, and how
@@ -73,6 +100,7 @@ const FIRST = "0.1.0";
 const MOVED = new Map([
   ["backend/speech.mjs", 2],
   ["backend/library.mjs", 2],
+  ["backend/expressive.mjs", 2],
 ]);
 
 const PRIVATE = [
@@ -81,7 +109,7 @@ const PRIVATE = [
   [/(^|\/)(?<!^backend\/src\/)library\//i, "private data"],
   [/^backend\/src\/library\/.*(?<!\.mjs)$/i, "private data"],
   [
-    /\.(log|wav|mp3|ogg|flac|onnx|npz|db|sqlite|env|pem|key|bak|tmp)$/i,
+    /\.(log|wav|mp3|ogg|flac|onnx|npz|safetensors|pth?|bin|gguf|exe|dll|db|sqlite|env|pem|key|bak|tmp)$/i,
     "a private or generated file",
   ],
   [/\.test\.mjs$|(^|\/)testing\//i, "a test"],
@@ -189,18 +217,34 @@ function moveImports(path, data) {
   return Buffer.from(text);
 }
 
-/** plugin.json of a release. That of the first one is taken as it is. */
+/** plugin.json of a release. That of the last one is taken as it is. */
 function describeRelease(data, version) {
   const manifest = readManifest(data);
-  const { dataSchema } = RELEASES[version];
   check(
-    manifest.version === FIRST &&
-      manifest.dataSchema === RELEASES[FIRST].dataSchema,
-    `plugin.json does not describe ${FIRST}.`,
+    manifest.version === LAST &&
+      manifest.dataSchema === RELEASES[LAST].dataSchema,
+    `plugin.json does not describe ${LAST}.`,
   );
-  if (version === FIRST) return data;
+  const { dataSchema, without } = RELEASES[version];
+  if (!without) return data;
+  const contributes = {};
+  for (const [kind, entries] of Object.entries(manifest.contributes)) {
+    if (without.contributions.includes(kind)) continue;
+    contributes[kind] = entries
+      .filter(({ id }) => !without.ids.includes(id))
+      .map(({ fields, ...entry }) =>
+        fields
+          ? {
+              ...entry,
+              fields: fields.filter(
+                ({ key }) => !without.settings.includes(key),
+              ),
+            }
+          : entry,
+      );
+  }
   return Buffer.from(
-    `${JSON.stringify({ ...manifest, version, dataSchema }, null, 2)}\n`,
+    `${JSON.stringify({ ...manifest, version, dataSchema, contributes }, null, 2)}\n`,
   );
 }
 

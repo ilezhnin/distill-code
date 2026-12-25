@@ -115,7 +115,7 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.1.0",
+      version: "0.2.0",
       hostApi: "^1.0",
     });
     assert.equal(await host.request("ping"), null);

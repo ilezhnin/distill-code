@@ -1,9 +1,9 @@
 {
   "id": "voice",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "hostApi": "^1.0",
   "minApp": "0.6.2",
-  "dataSchema": 1,
+  "dataSchema": 2,
   "backend": { "kind": "node", "entry": "backend/index.mjs" },
   "permissions": [
     "ui",
@@ -42,7 +42,35 @@
         "label": "Voice",
         "icon": "volume",
         "optional": true
+      },
+      {
+        "id": "dictation",
+        "label": "Dictation",
+        "icon": "audio",
+        "optional": true
       }
+    ],
+    "command": [
+      { "id": "speaker-add", "label": "Add speaker", "optional": true },
+      { "id": "speaker-list", "label": "Show speakers", "optional": true },
+      {
+        "id": "speaker-bind",
+        "label": "Choose who speaks in this chat",
+        "optional": true
+      },
+      { "id": "clip-import", "label": "Add recording", "optional": true },
+      {
+        "id": "clip-purge",
+        "label": "Delete recording for good",
+        "optional": true
+      },
+      {
+        "id": "emotion-resolve",
+        "label": "Check the recording for an emotion",
+        "optional": true
+      },
+      { "id": "dictation-start", "label": "Start dictation", "optional": true },
+      { "id": "dictation-stop", "label": "Finish dictation", "optional": true }
     ],
     "settings.schema": [
       {
@@ -79,6 +107,45 @@
             "options": [
               { "value": "live", "label": "Everything, live" },
               { "value": "answer", "label": "The final answer only" }
+            ]
+          },
+          {
+            "key": "engine",
+            "label": "Speech engine",
+            "description": "Built-in voices, or a voice cloned from the recordings of a speaker.",
+            "type": "select",
+            "default": "nano",
+            "options": [
+              { "value": "nano", "label": "Built-in voices" },
+              { "value": "voxcpm2", "label": "Cloned voice, VoxCPM2" },
+              { "value": "chatterbox", "label": "Cloned voice, Chatterbox" }
+            ]
+          },
+          {
+            "key": "device",
+            "label": "Cloned voices run on",
+            "type": "select",
+            "default": "cuda",
+            "options": [
+              { "value": "cuda", "label": "NVIDIA graphics card" },
+              { "value": "cpu", "label": "Processor, slow" }
+            ]
+          },
+          {
+            "key": "dictation",
+            "label": "Dictation",
+            "description": "Let Voice listen to the microphone when you start dictation.",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "recognizer",
+            "label": "Speech recognition",
+            "type": "select",
+            "default": "gigaam",
+            "options": [
+              { "value": "gigaam", "label": "GigaAM-v4" },
+              { "value": "whisper", "label": "Whisper" }
             ]
           }
         ]

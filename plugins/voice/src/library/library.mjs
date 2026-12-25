@@ -77,6 +77,11 @@ export class SpeakerLibrary {
     return structuredClone(this.#state.speakers);
   }
 
+  /** @returns {Record<string, string>} The id of the speaker by persona. */
+  get bindings() {
+    return structuredClone(this.#state.speakerBindings);
+  }
+
   /** The speaker that a persona is bound to, or null. */
   speakerOf(persona) {
     const { speakerBindings, speakers } = this.#state;

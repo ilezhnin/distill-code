@@ -5,6 +5,11 @@
 // One chat has the floor. A chat gets it when a reply of it begins while nobody
 // is speaking, and the Speak action always gets it. A reply that begins
 // meanwhile in another chat stays silent, and the status of that chat says so.
+//
+// How a segment is spoken is decided when it opens, before there is any text of
+// it: a built-in voice needs no more than the settings, and a cloned one the
+// recording for the emotion that the segment is annotated with. Without a
+// recording that may be used the segment is not spoken.
 
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -25,6 +30,15 @@ const BUSY = {
   visible: true,
   text: "Another chat is being spoken",
   tone: "neutral",
+};
+const LISTENING = { visible: true, text: "Listening", tone: "neutral" };
+const WRITING = { visible: true, text: "Writing it down", tone: "neutral" };
+/** What the status of dictation shows. A failure shows its error. */
+const DICTATION = {
+  listening: LISTENING,
+  hearing: LISTENING,
+  writing: WRITING,
+  idle: HIDDEN,
 };
 
 /** From the first absolute path to the end, with what leads up to it. */
@@ -53,6 +67,23 @@ function checkSegment({ segment }) {
   );
 }
 
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** The emotion a segment is annotated with. Other annotations are not for Voice. */
+function readEmotion({ annotations = [] }) {
+  check(
+    Array.isArray(annotations) && annotations.every(isObject),
+    "annotations must be a list of keys and values",
+  );
+  const emotions = annotations.filter(({ key }) => key === "emotion");
+  check(emotions.length <= 1, "a segment has one emotion at most");
+  if (emotions.length === 0) return "neutral";
+  const [{ value }] = emotions;
+  check(typeof value === "string", "an emotion must be a text");
+  return value;
+}
+
 function readFolder(path, name) {
   check(typeof path === "string" && isAbsolute(path), `${name} must be a path`);
   const isFolder = statSync(path, { throwIfNoEntry: false })?.isDirectory();
@@ -63,11 +94,16 @@ function readFolder(path, name) {
 /**
  * @param {object} options
  * @param {object} options.manifest The content of plugin.json.
- * @param {(options: { baseDir: string }) => { check(): void, close(): Promise<void> } & import("../src/playback/playback.mjs").Engine} options.createEngine
- *   `check` throws a `VoiceError` when the engine cannot work.
+ * @param {(options: { baseDir: string, engine?: string, device?: string }) => object} options.createEngine
+ *   Makes `NanoEngine`, `CloneEngine` or one like them, as the settings `engine`
+ *   and `device` say. `check` throws a `VoiceError` when it cannot work.
  * @param {(options: { baseDir: string }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} options.createSink
  * @param {typeof import("./library.mjs")} [options.library] Keeps the data
  *   since dataSchema 2. Voice of schema 1 saves nothing and has none.
+ * @param {typeof import("./expressive.mjs")} [options.expressive] Cloned voices
+ *   and dictation, which exist since 0.2.0. It needs `library`.
+ * @param {(options: { baseDir: string, recognizer: string }) => { close(): Promise<void> } & import("../src/capture/capture.mjs").Input} [options.createInput]
+ *   Goes with `expressive`.
  * @param {(code: string) => void} options.log
  * @param {(code: number) => void} options.exit Called when all is released.
  */
@@ -78,6 +114,8 @@ export function runBackend({
   createEngine,
   createSink,
   library,
+  expressive,
+  createInput,
   log,
   exit,
 }) {
@@ -87,44 +125,60 @@ export function runBackend({
   /** What `initialize` named, for whatever `activate` leaves out. */
   let named = {};
 
+  /** Whether the message of an error is made for the operator. */
+  const isKnown = (error) =>
+    error instanceof VoiceError ||
+    (expressive !== undefined && error instanceof expressive.CaptureError);
+
   // --- status -----------------------------------------------------------------
 
-  /** What each chat shows, and what it still has to be told. */
-  const shown = new Map();
-  const untold = new Map();
-  let telling = false;
+  /** A contribution to the status of each chat. */
+  function createPill(contribution) {
+    /** What each chat shows, and what it still has to be told. */
+    const shown = new Map();
+    const untold = new Map();
+    let telling = false;
 
-  /** One call at a time, and only the newest state of a chat. */
-  async function tell() {
-    if (telling) return;
-    telling = true;
-    for (const [chat, state] of untold) {
-      untold.delete(chat);
-      try {
-        await host.call("ui.setState", {
-          contribution: "speech",
-          chat,
-          ...state,
-        });
-      } catch (error) {
-        log(`ui.setState ${error.code}`);
+    /** One call at a time, and only the newest state of a chat. */
+    async function tell() {
+      if (telling) return;
+      telling = true;
+      for (const [chat, state] of untold) {
+        untold.delete(chat);
+        try {
+          await host.call("ui.setState", { contribution, chat, ...state });
+        } catch (error) {
+          log(`ui.setState ${error.code}`);
+        }
       }
+      telling = false;
     }
-    telling = false;
+
+    return {
+      get: (chat) => shown.get(chat) ?? HIDDEN,
+      show(chat, state) {
+        if (isDeepStrictEqual(shown.get(chat) ?? HIDDEN, state)) return;
+        shown.set(chat, state);
+        untold.set(chat, state);
+        void tell();
+      },
+      /** The host clears the status itself, and refuses calls for this chat. */
+      forget(chat) {
+        shown.delete(chat);
+        untold.delete(chat);
+      },
+    };
   }
 
-  function show(chat, state) {
-    if (isDeepStrictEqual(shown.get(chat) ?? HIDDEN, state)) return;
-    shown.set(chat, state);
-    untold.set(chat, state);
-    void tell();
-  }
+  const speechPill = createPill("speech");
+  const dictationPill = createPill("dictation");
+  const { show } = speechPill;
 
-  function showError(chat, error) {
-    const known = error instanceof VoiceError;
-    log(`speech ${known ? error.code : (error?.name ?? "failed")}`);
+  function showError(chat, error, { pill = speechPill, what = "speech" } = {}) {
+    const known = isKnown(error);
+    log(`${what} ${known ? error.code : (error?.name ?? "failed")}`);
     const text = known ? withoutPath(error.message) : "Speech failed";
-    show(chat, { visible: true, text, tone: "error" });
+    pill.show(chat, { visible: true, text, tone: "error" });
   }
 
   function onChange({ chat, state, error }) {
@@ -134,7 +188,7 @@ export function runBackend({
     else if (["spoken", "interrupted", "cancelled"].includes(state)) {
       const { utterances } = active.queue.snapshot();
       const goesOn = utterances.some((utterance) => utterance.chat === chat);
-      if (!goesOn && shown.get(chat) === SPEAKING) show(chat, HIDDEN);
+      if (!goesOn && speechPill.get(chat) === SPEAKING) show(chat, HIDDEN);
     }
   }
 
@@ -183,16 +237,30 @@ export function runBackend({
     return turns.get(key);
   }
 
-  const voice = () => {
-    const { voice: name, speed } = active.settings;
-    return { name, speed };
-  };
+  /**
+   * Everything the engine is told beside the text. Throws a `VoiceError` when
+   * the chat has no voice for this emotion.
+   */
+  function voiceFor(chat, emotion) {
+    const { engine, settings, speakers } = active;
+    const voice = { name: settings.voice, speed: settings.speed };
+    // A built-in voice has no recordings, so it speaks every emotion alike.
+    if (!engine.capabilities?.clones) return { voice };
+    const { resolveClip, resolveSpeech } = expressive;
+    const { cause, unknownLabel, request } = fromLibrary(() =>
+      resolveSpeech(resolveClip, speakers, chat, emotion),
+    );
+    if (unknownLabel) log("emotion unknown-label");
+    if (cause) log(`emotion ${cause}`);
+    return { voice, ...request };
+  }
 
   function openSegment(params) {
     readIds(params, "chat", "turn", "message");
     checkSegment(params);
     // Without it a replay could pass for a live turn and be heard.
     check(typeof params.replay === "boolean", "replay must be true or false");
+    const emotion = readEmotion(params);
     if (params.replay) return;
     const turn = turnOf(params);
     const { message } = params;
@@ -201,13 +269,18 @@ export function runBackend({
     const entry = { bytes: 0, output: null, parts: [] };
     turn.segments.set(key, entry);
     if (turn.live) {
-      takeFloor(turn.chat);
-      entry.output = turn.speech.openSegment({
-        message,
-        voice: voice(),
-      });
+      const hasFloor = takeFloor(turn.chat);
+      let voice;
+      try {
+        voice = voiceFor(turn.chat, emotion);
+      } catch (error) {
+        closeSegment(entry); // What comes of it is not spoken.
+        if (hasFloor) showError(turn.chat, error);
+        return;
+      }
+      entry.output = turn.speech.openSegment({ message, voice });
     } else {
-      turn.answer = { message, entry };
+      turn.answer = { message, entry, emotion };
     }
   }
 
@@ -278,16 +351,24 @@ export function runBackend({
     const turn = active.turns.get(key);
     if (!turn) return;
     active.turns.delete(key);
-    if (shown.get(turn.chat) === BUSY) show(turn.chat, HIDDEN);
+    if (speechPill.get(turn.chat) === BUSY) show(turn.chat, HIDDEN);
     if (outcome === "cancelled" || turn.stopped) return turn.speech.stop();
     for (const entry of turn.segments.values()) closeSegment(entry);
     const { answer, chat } = turn;
     if (!answer || outcome !== "completed" || !takeFloor(chat)) return;
-    speakWhole(turn.speech, answer.message, Buffer.concat(answer.entry.parts));
+    let voice;
+    try {
+      voice = voiceFor(chat, answer.emotion);
+    } catch (error) {
+      showError(chat, error);
+      return;
+    }
+    const bytes = Buffer.concat(answer.entry.parts);
+    speakWhole(turn.speech, answer.message, voice, bytes);
   }
 
-  function speakWhole(speech, message, bytes) {
-    const segment = speech.openSegment({ message, voice: voice() });
+  function speakWhole(speech, message, voice, bytes) {
+    const segment = speech.openSegment({ message, voice });
     segment.write(bytes);
     segment.close();
   }
@@ -299,9 +380,9 @@ export function runBackend({
     const { chat } = params;
     if (active.reading?.chat === chat) active.reading = null;
     for (const [key, turn] of turns) if (turn.chat === chat) turns.delete(key);
-    // The host clears the status itself, and refuses calls for this chat.
-    shown.delete(chat);
-    untold.delete(chat);
+    active.dictation?.leaveChat(chat);
+    speechPill.forget(chat);
+    dictationPill.forget(chat);
     return queue.snapshot().chat === chat ? queue.switchChat(null) : undefined;
   }
 
@@ -310,6 +391,8 @@ export function runBackend({
   async function speakMessage(params, signal) {
     readIds(params, "chat", "message");
     const { chat, message } = params;
+    // The operator is in this chat, so nothing is dictated in another one.
+    active.dictation?.switchChat(chat);
     try {
       active.engine.check();
     } catch (error) {
@@ -328,6 +411,7 @@ export function runBackend({
     if (typeof answer?.text !== "string") {
       throw new VoiceError("host_answer", "The host sent no message text");
     }
+    const voice = voiceFor(chat, "neutral");
     const { queue } = active;
     // Neither promise is waited for: `interrupted` reports a failed stop.
     queue.stop().catch(() => {});
@@ -338,7 +422,7 @@ export function runBackend({
       grammar: GRAMMAR,
       maxLength: MAX_SENTENCE,
     });
-    speakWhole(speech, message, Buffer.from(answer.text));
+    speakWhole(speech, message, voice, Buffer.from(answer.text));
     // What the queue still ends counts here too, so ask for this message only.
     const speaks = queue
       .snapshot()
@@ -359,7 +443,57 @@ export function runBackend({
     const { chat, on } = params;
     check(typeof on === "boolean", "on must be true or false");
     if (!on) return leaveChat(params);
+    active.dictation?.switchChat(chat);
     await host.call("chat.subscribe", { chat });
+  }
+
+  /** A refusal of dictation is one of Voice. */
+  async function fromDictation(use) {
+    try {
+      return await use();
+    } catch (error) {
+      if (!isKnown(error)) throw error;
+      throw new VoiceError(error.code, withoutPath(error.message));
+    }
+  }
+
+  async function startDictation(params, signal) {
+    readIds(params, "chat");
+    const { chat, args = {} } = params;
+    check(isObject(args), "args must be an object");
+    const { mode = "push-to-talk", send = false, ...rest } = args;
+    check(Object.keys(rest).length === 0, "args hold an unknown name");
+    check(typeof send === "boolean", "send must be true or false");
+    // Without it the host refuses the text, after the operator has spoken.
+    if (!manifest.permissions.includes("chat.input")) {
+      const text = "Dictation needs a newer version of Flock";
+      throw new VoiceError("host_too_old", text);
+    }
+    const { dictation } = active;
+    await fromDictation(() => dictation.start({ chat, mode, send }));
+    if (signal.aborted && dictation.chat === chat) dictation.cancel();
+  }
+
+  function stopDictation(params) {
+    readIds(params, "chat");
+    const { chat } = params;
+    return fromDictation(() => active.dictation.stop({ chat }));
+  }
+
+  async function useLibrary(params) {
+    readIds(params, "chat");
+    const { command, chat, args } = params;
+    const { LIBRARY_COMMANDS, resolveClip } = expressive;
+    const { engine, queue, speakers } = active;
+    const answer = fromLibrary(() =>
+      LIBRARY_COMMANDS[command]({ speakers, chat, resolveClip }, args),
+    );
+    if (command === "clip-purge" && engine.capabilities?.clones) {
+      // The process may still hold what it made of the recording.
+      queue.stop().catch(() => {});
+      await engine.forget();
+    }
+    return answer;
   }
 
   /** A command is named after its contribution in plugin.json. */
@@ -368,12 +502,76 @@ export function runBackend({
     stop: stopSpeaking,
     "speak-replies": switchChat,
   };
+  if (expressive) {
+    COMMANDS["dictation-start"] = startDictation;
+    COMMANDS["dictation-stop"] = stopDictation;
+    for (const name of Object.keys(expressive.LIBRARY_COMMANDS)) {
+      COMMANDS[name] = useLibrary;
+    }
+  }
 
   function invoke(params, signal) {
     if (!Object.hasOwn(COMMANDS, params.command)) {
       throw new VoiceError("invalid_params", "Voice has no such command");
     }
     return COMMANDS[params.command](params, signal);
+  }
+
+  // --- settings ---------------------------------------------------------------
+
+  /** Ends a process that is not needed any more. Nobody waits for it. */
+  const drop = (part) =>
+    part.close().catch((error) => log(`close ${error?.code ?? "failed"}`));
+
+  const makeEngine = ({ engine, device }, baseDir) =>
+    createEngine({ baseDir, engine, device });
+
+  function changeSetting({ key, value }) {
+    const before = active.settings;
+    const settings = readSettings(manifest, { ...before, [key]: value });
+    active.settings = settings;
+    const changed = (name) => settings[name] !== before[name];
+    if (
+      changed("engine") ||
+      (changed("device") && active.engine.capabilities?.clones)
+    ) {
+      // Two engines at once may not fit into the memory, and what waits was
+      // made for the old one.
+      active.queue.stop().catch(() => {});
+      void drop(active.engine);
+      active.engine = makeEngine(settings, active.baseDir);
+    }
+    if (!active.dictation) return;
+    if (changed("dictation") && !settings.dictation) active.dictation.cancel();
+    if (changed("recognizer")) {
+      active.dictation.cancel();
+      void drop(active.input);
+      const { recognizer } = settings;
+      active.input = createInput({ baseDir: active.baseDir, recognizer });
+    }
+  }
+
+  /** Dictation speaks to whatever input the settings name by then. */
+  function createDictation(state) {
+    return new expressive.Dictation({
+      input: { listen: (options) => state.input.listen(options) },
+      queue: {
+        stop() {
+          // A message that is still being fetched must not begin either.
+          state.reading = null;
+          return state.queue.stop();
+        },
+      },
+      host: {
+        setDraft: (dictated) => host.call("chat.setDraft", dictated),
+        submit: (dictated) => host.call("chat.submitAsOperator", dictated),
+      },
+      isEnabled: () => state.settings.dictation === true,
+      onChange({ chat, state: now, error }) {
+        if (now !== "failed") dictationPill.show(chat, DICTATION[now]);
+        else showError(chat, error, { pill: dictationPill, what: "dictation" });
+      },
+    });
   }
 
   // --- lifecycle --------------------------------------------------------------
@@ -424,16 +622,33 @@ export function runBackend({
     const speakers =
       library && fromLibrary(() => library.SpeakerLibrary.open(data));
     const read = readSettings(manifest, settings ?? speakers?.settings);
-    const engine = createEngine({ baseDir });
+    const engine = makeEngine(read, baseDir);
     const sink = createSink({ baseDir });
-    active = {
+    const state = {
       settings: read,
+      baseDir,
+      speakers,
       engine,
       sink,
-      queue: new SpeechQueue({ engine, sink, onChange }),
+      queue: new SpeechQueue({
+        // What `voiceFor` returned goes to the engine beside the text.
+        engine: {
+          synthesize: ({ text, voice }, options) =>
+            state.engine.synthesize({ text, ...voice }, options),
+        },
+        sink,
+        onChange,
+      }),
       turns: new Map(),
       reading: null,
+      input: null,
+      dictation: null,
     };
+    if (expressive) {
+      state.input = createInput({ baseDir, recognizer: read.recognizer });
+      state.dictation = createDictation(state);
+    }
+    active = state;
     try {
       engine.check();
       return { engine: { ready: true } };
@@ -449,14 +664,15 @@ export function runBackend({
   /** Ends the sound first, then the processes that make it. */
   async function release() {
     if (!active) return;
-    const { queue, engine, sink } = active;
+    const { queue, engine, sink, input, dictation } = active;
+    dictation?.cancel();
     active = null;
     try {
       await queue.close();
     } catch (error) {
       log(`stop ${error?.code ?? "failed"}`); // Closing the sink ends its process.
     }
-    await Promise.all([engine.close(), sink.close()]);
+    await Promise.all([engine.close(), sink.close(), input?.close()]);
   }
 
   function end() {
@@ -493,12 +709,7 @@ export function runBackend({
     "history.changed": () => null,
   };
   const SERVED = {
-    "settings.changed": ({ key, value }) => {
-      active.settings = readSettings(manifest, {
-        ...active.settings,
-        [key]: value,
-      });
-    },
+    "settings.changed": changeSetting,
     "command.invoke": invoke,
     "chat.revoked": leaveChat,
     "chat.event": (params) => {

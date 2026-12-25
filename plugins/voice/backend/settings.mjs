@@ -4,6 +4,7 @@
 import { VoiceError } from "./errors.mjs";
 
 function fits(field, value) {
+  if (field.type === "boolean") return typeof value === "boolean";
   if (field.type === "number") {
     return (
       Number.isFinite(value) &&

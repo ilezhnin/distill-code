@@ -102,10 +102,10 @@ describe("the package of 0.1.1", () => {
     assert.notEqual(first.path, path);
   });
 
-  it("differs in its manifest by version and data schema only", () => {
+  it("differs from 0.1.0 in its manifest by version and data schema only", () => {
     const manifest = JSON.parse(files.get("plugin.json"));
-    const source = JSON.parse(readFileSync(join(VOICE, "plugin.json"), "utf8"));
-    assert.deepEqual(manifest, { ...source, version: "0.1.1", dataSchema: 2 });
+    const first = JSON.parse(pack({ outDir }).files.get("plugin.json"));
+    assert.deepEqual(manifest, { ...first, version: "0.1.1", dataSchema: 2 });
   });
 
   it("has the same bytes each time", () => {
@@ -135,6 +135,66 @@ describe("the package of 0.1.1", () => {
     assert.deepEqual(state.settings, settings);
     const { engine } = await host.request("activate");
     assert.equal(engine.code, "runtime_missing");
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
+    const left = readdirSync(root, { recursive: true, withFileTypes: true });
+    assert.equal(left.filter((entry) => entry.isFile()).length, files.size);
+  });
+});
+
+describe("the package of 0.2.0", () => {
+  const outDir = join(temp, "out");
+  const { path, files, sha256 } = pack({ outDir, version: "0.2.0" });
+
+  it("adds cloned voices and dictation to 0.1.1, and nothing else", () => {
+    assert.match(path, /voice-0\.2\.0\.flockplugin$/);
+    const older = pack({ outDir, version: "0.1.1" });
+    const names = [...files.keys()];
+    assert.deepEqual(
+      names.filter((name) => !older.files.has(name)),
+      [
+        "backend/commands.mjs",
+        "backend/expressive.mjs",
+        "backend/src/capture/capture.mjs",
+        "backend/stt-adapter.mjs",
+        "backend/stt_worker.py",
+        "backend/tts-clone-adapter.mjs",
+        "backend/tts_clone_worker.py",
+      ],
+    );
+    for (const name of older.files.keys()) assert.ok(files.has(name), name);
+  });
+
+  it("has the plugin.json of this folder, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "plugin.json"));
+    assert.deepEqual(files.get("plugin.json"), source);
+    const again = pack({ outDir: join(temp, "again"), version: "0.2.0" });
+    assert.equal(again.sha256, sha256);
+  });
+
+  it("runs its commands from where it is unpacked", async () => {
+    const root = join(temp, "unpacked-3");
+    for (const [name, data] of files) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), data);
+    }
+    const dataDir = join(temp, "schema-2");
+    mkdirSync(dataDir);
+    const { host, exited } = startBackend(join(root, "backend", "index.mjs"));
+    const { version } = await host.request("initialize", { dataDir });
+    assert.equal(version, "0.2.0");
+    const settings = { engine: "voxcpm2" };
+    const { engine } = await host.request("activate", { settings });
+    assert.equal(engine.code, "runtime_missing");
+    assert.match(engine.message, /VoxCPM2/);
+    const run = (command, args) =>
+      host.request("command.invoke", { command, chat: "c1", args });
+    const { speaker } = await run("speaker-add", { name: "Мира" });
+    const { speakers } = await run("speaker-list");
+    assert.deepEqual(speakers, [{ id: speaker, name: "Мира", clips: [] }]);
+    await assert.rejects(run("dictation-start"), {
+      data: { code: "host_too_old" },
+    });
     await host.request("deactivate");
     assert.equal(await exited, 0);
     const left = readdirSync(root, { recursive: true, withFileTypes: true });
@@ -177,6 +237,12 @@ describe("the builder refuses", () => {
     "backend/src/filter/verification.log",
     "backend/voice.wav",
     "backend/model.onnx",
+    "backend/model.safetensors",
+    "backend/ve.pt",
+    "backend/audiovae.pth",
+    "backend/ggml-small.bin",
+    "backend/whisper-cli.exe",
+    "backend/src/capture/data/a.txt",
     "backend/.env",
     "backend/rpc.test.mjs",
     "backend/testing/host.mjs",
@@ -210,17 +276,17 @@ describe("the builder refuses", () => {
   });
 
   it("a version that is not planned", () => {
-    for (const version of ["0.1.2", "", "toString"])
+    for (const version of ["0.1.2", "0.3.0", "", "toString"])
       assert.throws(
         () => pack({ outDir, version }),
         refused(/There is no version/),
       );
   });
 
-  it("a manifest that is not the one of 0.1.0", () => {
+  it("a manifest that is not the one of the last version", () => {
     const root = copy("other-manifest");
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
-    const other = text.replace('"dataSchema": 1', '"dataSchema": 2');
+    const other = text.replace('"dataSchema": 2', '"dataSchema": 1');
     writeFileSync(join(root, "plugin.json"), other);
     assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
   });
@@ -273,8 +339,9 @@ describe("the manifest", () => {
   const read = (value) => readManifest(Buffer.from(JSON.stringify(value)));
   const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
 
-  it("asks for what Voice 0.1.0 needs", () => {
-    const { contributes, ...rest } = read(manifest);
+  it("of 0.1.0 asks for what that version needs", () => {
+    const { files } = pack({ outDir: join(temp, "first") });
+    const { contributes, ...rest } = readManifest(files.get("plugin.json"));
     assert.deepEqual(rest, {
       id: "voice",
       version: "0.1.0",
@@ -306,6 +373,16 @@ describe("the manifest", () => {
       fields.map(({ key }) => key),
       ["voice", "speed", "speakMode"],
     );
+  });
+
+  it("of 0.2.0 asks for no more rights", () => {
+    const { contributes, version, dataSchema, permissions } = read(manifest);
+    assert.deepEqual([version, dataSchema], ["0.2.0", 2]);
+    const { files } = pack({ outDir: join(temp, "first") });
+    const first = readManifest(files.get("plugin.json"));
+    assert.deepEqual(permissions, first.permissions);
+    // An app without commands still takes the plugin.
+    assert.ok(contributes.command.every(({ optional }) => optional));
   });
 
   for (const [name, change] of Object.entries({
