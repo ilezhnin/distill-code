@@ -1,5 +1,7 @@
 import {
   SeasonalAtmosphere,
+  SeasonalChatAtmosphere,
+  type SeasonalShellView,
   SeasonalVisualRuntime,
 } from "@/shared/seasonal/visuals/runtime";
 import { useBenchmarkProgress } from "@/features/benchmarks/hooks/useBenchmarks";
@@ -82,6 +84,15 @@ function findFirstFocusable(
     }
   }
   return null;
+}
+
+/** The chat view without an open session is Home. */
+function seasonalShellView({
+  activeView,
+  activeSessionId,
+}: ComponentProps<typeof NavigationPanesView>): SeasonalShellView {
+  if (activeView === "chat" && activeSessionId) return "chat";
+  return activeView === "chat" || activeView === "home" ? "home" : "page";
 }
 
 function BenchmarkNavigationPanes(
@@ -169,7 +180,9 @@ export function AppShellLayout({
   const shellStyle = {
     "--project-tint": projectTint ?? "transparent",
     "--app-sidebar-outer-width": `${sidebarOuterWidth}px`,
+    "--app-sidebar-outer-height": `${sidebarOuterHeight}px`,
   } as CSSProperties;
+  const seasonalView = seasonalShellView(navigationPanes);
   useFocusRegion(
     useMemo(
       () => ({
@@ -223,7 +236,7 @@ export function AppShellLayout({
       />
 
       <div className="app-zoom-scope relative flex min-h-0 flex-1">
-        <SeasonalAtmosphere />
+        <SeasonalAtmosphere view={seasonalView} />
         {/*
           This slot owns the sidebar/content gap. The panel is right-aligned
           inside the slot, so animating the slot width moves the panel and main
@@ -387,11 +400,14 @@ export function AppShellLayout({
           className={
             contentUnderSidebar
               ? "absolute inset-0 z-0 min-h-0 min-w-0"
-              : "min-h-0 min-w-0 flex-1 overflow-hidden"
+              : // The chat's seasonal rim rises into the clip margin.
+                "min-h-0 min-w-0 flex-1 overflow-clip [overflow-clip-margin:6px]"
           }
         >
           {children}
         </main>
+        {/* After the chat, because it is anchored to the chat's panel. */}
+        <SeasonalChatAtmosphere open={seasonalView === "chat"} />
       </div>
 
       <StatusBar />

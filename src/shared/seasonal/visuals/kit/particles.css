@@ -1,0 +1,406 @@
+/*
+ * Particles. The keyframes hold plain percentages and degrees: a particle's
+ * box is a tenth of its path, sized by container units, so the distance
+ * follows the surface while the keyframes stay constant for the compositor.
+ * The box takes part in the size of the particle's layer, hence the tenth.
+ * Static opacity sits on the drawing, never on a group of moving layers.
+ */
+.kit-particles {
+  --mirror-x: 1;
+  --mirror-y: 1;
+  /* Every field falls to the right. The others are the same field mirrored,
+     and kit-face turns the drawing back. */
+  scale: var(--mirror-x) var(--mirror-y);
+}
+.kit-particles[data-blow="left"] {
+  --mirror-x: -1;
+  --kit-center: calc(100cqw - var(--seasonal-column-center, 50cqw));
+}
+.kit-particles[data-motion="rise"] {
+  --mirror-y: -1;
+}
+
+/* A part of one layer that feels the wind together. It shows and hides as a
+   whole: a wind with nothing to carry would wake the main thread. */
+.kit-wind {
+  --depth: 1;
+  /* Narrow margins get narrow motion, so nothing is blown into the text. */
+  --kit-room: min(var(--kit-before), var(--kit-after));
+  --kit-push: min(var(--gust) * var(--depth), var(--kit-room) * 0.16);
+  --kit-swing: min(var(--sway) * var(--depth), var(--kit-room) * 0.07);
+  --kit-lane: min(var(--lean) * 120cqh, var(--kit-room) * 0.36);
+  --gap: 14px;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.kit-wind[data-depth="far"] {
+  --depth: 0.5;
+}
+.kit-wind[data-depth="near"] {
+  --depth: 1.6;
+}
+/* Without margins there is only the quiet field behind the text. */
+[data-seasonal-shell]:not([data-seasonal-shell="home"]) .kit-wind {
+  --kit-room: 40cqw;
+}
+@container kit (width < 960px) {
+  .kit-wind {
+    --kit-room: 40cqw;
+  }
+}
+
+/* The box: a tenth of the lean wide and a tenth of the way down high. */
+.kit-path {
+  --arc: 0px;
+  --range: 0px;
+  --way: var(--kit-lane);
+  /* How far it strays against the wind, corners of a turned drawing included,
+     and what is left of the strip once the wind and its size fit in as well. */
+  --reach: calc(var(--kit-swing) + var(--arc) + var(--size) * 0.2 + var(--gap));
+  --free: calc(
+    var(--kit-before) -
+    var(--reach) -
+    var(--kit-push) -
+    var(--size)
+  );
+  --over: calc(
+    var(--size) *
+    1.25 +
+    var(--kit-push) *
+    0.5 +
+    var(--kit-swing) +
+    8px
+  );
+  position: absolute;
+  top: calc(var(--over) * -1);
+  left: calc(var(--from) + var(--x) * var(--span));
+  display: block;
+  width: calc(var(--way) / 10);
+  height: calc((100cqh + var(--over) * 2 - var(--size)) / 10);
+  translate: calc(var(--y) * 800%) calc(var(--y) * 1000%);
+  transform-origin: calc(var(--size) / 2) calc(var(--size) / 2);
+}
+/* The ways fan out: steep beside the text, with the full lean away from it.
+   Parallel ones would leave a bare wedge along the column. */
+.kit-path[data-zone="left"] {
+  --way: calc(var(--kit-lane) * (1 - 0.75 * var(--x)));
+  --last: calc(var(--free) - var(--range) * 0.3);
+  --from: min(0px, var(--last));
+  --span: calc(var(--last) - var(--kit-lane) * 0.25 - var(--from));
+}
+.kit-path[data-zone="right"] {
+  --way: calc(var(--kit-lane) * (0.25 + 0.75 * var(--x)));
+  --near: calc(var(--reach) + var(--range) * 0.5);
+  --from: calc(100cqw - var(--kit-after) + var(--near));
+  --span: calc(var(--kit-after) - var(--near));
+}
+/* The quiet ones reach a little past the column, where the others thin out. */
+.kit-path[data-zone="column"] {
+  --aside: min(var(--kit-room) * 0.15, 90px);
+  --from: calc(var(--kit-center) - var(--span) / 2 - var(--kit-lane) / 2);
+  --span: calc(var(--kit-column) + var(--aside) * 2);
+}
+.kit-path[data-zone="surface"] {
+  --from: calc(var(--kit-lane) * -0.75);
+  --span: calc(100cqw + var(--kit-lane) * 0.4);
+}
+.kit-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: var(--size);
+  height: var(--size);
+  /* A lower intensity dims every particle and leaves some of them out. Few may be on
+     their way out: a half transparent leaf looks like a stain. */
+  opacity: calc(
+    var(--opacity) *
+    var(--kit-present) *
+    clamp(0, (0.5 + 0.7 * var(--seasonal-intensity, 1) - var(--rank)) * 60, 1)
+  );
+  rotate: var(--tilt);
+  scale: var(--mirror-x) var(--mirror-y);
+}
+.kit-face > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.kit-dot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(
+    closest-side,
+    var(--color) 0%,
+    color-mix(in srgb, var(--color) 96%, transparent) 38%,
+    color-mix(in srgb, var(--color) 74%, transparent) 58%,
+    color-mix(in srgb, var(--color) 30%, transparent) 78%,
+    transparent 100%
+  );
+}
+.kit-dot-glow {
+  background: radial-gradient(
+    closest-side,
+    var(--core) 0%,
+    var(--core) 13%,
+    color-mix(in srgb, var(--halo) 78%, transparent) 24%,
+    color-mix(in srgb, var(--halo) 38%, transparent) 42%,
+    color-mix(in srgb, var(--halo) 13%, transparent) 66%,
+    transparent 100%
+  );
+}
+
+/* On Home the sidebar covers a part of the left margin. The strip begins beside it,
+   or ends there in a mirrored field: nothing passes behind the sidebar, which lets
+   colours through as stains, and both sides of the text get the same. */
+[data-seasonal-shell="home"]
+  .kit-particles:not([data-blow])
+  > .kit-wind
+  > .kit-path[data-zone="left"] {
+  --from: min(var(--seasonal-column-start), var(--last));
+}
+[data-seasonal-shell="home"]
+  .kit-particles[data-blow]
+  > .kit-wind
+  > .kit-path[data-zone="right"] {
+  --span: calc(
+    var(--kit-after) -
+    var(--near) -
+    var(--seasonal-column-start) -
+    var(--kit-lane) -
+    var(--kit-push)
+  );
+}
+
+/* Rising particles burn out on the way, each at its own height. */
+[data-motion="rise"] > .kit-wind > .kit-path {
+  height: calc(10cqh * var(--life) * (0.72 + var(--vary) * 0.5));
+}
+
+/* Drifting: a tenth of the zone wide and of the climb high. */
+[data-motion="drift"] > .kit-wind {
+  --kit-lane: 0px;
+}
+[data-motion="drift"] > .kit-wind > .kit-path {
+  top: calc(var(--y) * 92cqh);
+  left: var(--from);
+  width: calc(var(--span) / 10);
+  height: 0.9cqh;
+  translate: calc(var(--x) * 1000%) calc(var(--x) * 600%);
+}
+[data-motion="drift"] > .kit-wind > .kit-path[data-zone="surface"] {
+  --from: calc(var(--size) * -2 - var(--kit-push));
+  --span: calc(100cqw + var(--size) * 4 + var(--kit-push));
+}
+/* A leaf that slides down along the panel's edge would be cut in half all the way. So
+   what falls in the margins falls almost straight, starts inside the panel and ends
+   before the scrollbar. Only a gust still blows one over the edge. */
+:is([data-motion="fall"], [data-motion="rise"])
+  > .kit-wind[data-zone="margins"] {
+  --kit-push: min(var(--gust) * var(--depth), var(--kit-room) * 0.08);
+  --kit-swing: min(var(--sway) * var(--depth), var(--kit-room) * 0.04);
+  --kit-lane: min(var(--lean) * 120cqh, var(--kit-room) * 0.2);
+}
+:is([data-motion="fall"], [data-motion="rise"])
+  > .kit-wind
+  > .kit-path[data-zone="left"] {
+  --from: calc(var(--kit-swing) + var(--arc));
+}
+:is([data-motion="fall"], [data-motion="rise"])
+  > .kit-wind
+  > .kit-path[data-zone="right"] {
+  --blown: 0px;
+  --span: max(
+    0px,
+    var(--kit-after) -
+    var(--near) -
+    var(--kit-lane) -
+    var(--blown) -
+    var(--size) -
+    14px
+  );
+}
+/* A narrow margin has no room for the gust either. */
+@container kit (width < 1580px) {
+  :is([data-motion="fall"], [data-motion="rise"])
+    > .kit-wind[data-zone="margins"] {
+    --kit-lane: min(var(--lean) * 120cqh, var(--kit-room) * 0.14);
+  }
+  :is([data-motion="fall"], [data-motion="rise"])
+    > .kit-wind
+    > .kit-path[data-zone="right"] {
+    --blown: calc(var(--kit-push) + var(--kit-swing) + var(--arc));
+  }
+}
+/* Places that stay put: the box is how far a hovering particle wanders. */
+:is([data-motion="hover"], [data-motion="twinkle"], [data-motion="still"])
+  > .kit-wind {
+  --kit-lane: 0px;
+}
+:is([data-motion="twinkle"], [data-motion="still"]) > .kit-wind {
+  --kit-push: 0px;
+  --kit-swing: 0px;
+}
+:is([data-motion="hover"], [data-motion="twinkle"], [data-motion="still"])
+  > .kit-wind
+  > .kit-path {
+  top: calc(var(--y) * (100cqh - var(--size) - var(--range)));
+  width: var(--range);
+  height: calc(var(--range) * 0.8);
+  translate: none;
+}
+[data-motion="hover"] > .kit-wind > .kit-path {
+  --range: min(
+    var(--sway) *
+    var(--depth) *
+    (3 + var(--vary) * 2),
+    var(--kit-room) *
+    0.3
+  );
+}
+
+/* A swinging thing hangs from a point above it, so each swing is an arc: high
+   at both ends, low and fast in the middle, and tilted with it. */
+.kit-path:is([data-turn="flutter"], [data-turn="rock"]) {
+  --arc: calc(var(--kit-swing) * 1.5);
+  transform-origin: calc(var(--size) / 2)
+    calc(
+      var(--size) /
+      2 -
+      var(--mirror-y) *
+      var(--kit-swing) *
+      (1.4 + var(--vary) * 1.2)
+    );
+}
+.kit-path[data-turn="flutter"] {
+  transform: rotateY(var(--face));
+}
+.kit-path[data-faces] {
+  transform-style: preserve-3d;
+}
+.kit-path[data-faces] > .kit-face {
+  backface-visibility: hidden;
+}
+.kit-path[data-faces] > .kit-face + .kit-face {
+  transform: rotateY(180deg) scaleX(-1);
+}
+
+[data-seasonal-shell]:not([data-seasonal-shell="home"])
+  .kit-wind[data-zone="margins"] {
+  display: none;
+}
+/* Fewer particles on a smaller surface: by its width whole groups go, by its
+   height a share of every group. The margins shrink faster than the window. */
+@container kit (width < 1940px) {
+  .kit-wind[data-zone="margins"][data-wide="5"] {
+    display: none;
+  }
+}
+@container kit (width < 1700px) {
+  .kit-wind[data-zone="margins"][data-wide="4"],
+  .kit-wind[data-zone="surface"][data-wide="5"] {
+    display: none;
+  }
+}
+@container kit (width < 1460px) {
+  .kit-wind[data-zone="margins"][data-wide="3"] {
+    display: none;
+  }
+}
+@container kit (width < 1220px) {
+  .kit-wind[data-zone="margins"][data-wide="2"],
+  .kit-wind[data-zone="surface"][data-wide="4"] {
+    display: none;
+  }
+}
+@container kit (width < 960px) {
+  .kit-wind[data-zone="margins"] {
+    display: none;
+  }
+}
+@container kit (width < 760px) {
+  .kit-wind[data-zone="surface"][data-wide="3"] {
+    display: none;
+  }
+}
+@container kit (height < 1160px) {
+  .kit-path[data-tall="4"] {
+    display: none;
+  }
+}
+@container kit (height < 820px) {
+  .kit-path[data-tall="3"] {
+    display: none;
+  }
+}
+@container kit (height < 480px) {
+  .kit-path[data-tall="2"] {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kit-path {
+    --go: none;
+    --turning: none;
+    --glinting: none;
+    animation:
+      var(--go) var(--path-time, 1s) linear var(--path-delay, 0s) infinite,
+      var(--turning) var(--turn-time, 1s) ease-in-out var(--turn-delay, 0s)
+      infinite,
+      var(--glinting) var(--glint-time, 1s) ease-in-out var(--glint-delay, 0s)
+      infinite;
+  }
+  :is([data-motion="fall"], [data-motion="rise"]) > .kit-wind > .kit-path {
+    --go: kit-fall;
+  }
+  [data-motion="drift"] > .kit-wind > .kit-path {
+    --go: kit-cross;
+  }
+  [data-motion="hover"] > .kit-wind > .kit-path {
+    --go: kit-wander;
+  }
+  .kit-path[data-turn="flutter"] {
+    --turning: kit-flutter;
+  }
+  .kit-path[data-turn="rock"] {
+    --turning: kit-rock;
+  }
+  .kit-path[data-turn="spin"] {
+    --turning: kit-spin;
+  }
+  .kit-path[data-glint] {
+    --glinting: kit-glint;
+  }
+  [data-motion="rise"] > .kit-wind > .kit-path,
+  [data-motion="drift"] > .kit-wind > .kit-path:not([data-zone="surface"]) {
+    --glinting: kit-life;
+    --glint-time: var(--path-time);
+    --glint-delay: var(--path-delay);
+  }
+  .kit-path[data-reverse] {
+    animation-direction: normal, reverse, normal;
+  }
+  [data-motion]:not([data-motion="still"], [data-motion="twinkle"])
+    > .kit-wind {
+    animation:
+      kit-gust var(--gust-time) var(--gust-delay) infinite,
+      kit-sway var(--sway-time) var(--sway-delay) infinite;
+  }
+  /* The strip beside a chat is too narrow for a wind. */
+  [data-seasonal-shell="chat"] [data-motion] > .kit-wind {
+    animation: none;
+  }
+}
+
+/* The other paths are in baked.css. This one has its number of turns from
+   SWINGS in field.ts. */
+@keyframes kit-spin {
+  to {
+    rotate: 14400deg;
+  }
+}

@@ -123,7 +123,8 @@ function disposition(
     return "leave";
   const waves = getWaveEngineState();
   if (node.managedBy === "wave") {
-    if (!isWorkerReleased(node, waves.waves)) return "defer";
+    if (!isWorkerReleased(node, waves.waves, graph.getReport(runId)))
+      return "defer";
   } else {
     const report = graph.getReport(runId);
     // Its parent answers a question in that same chat.
@@ -159,7 +160,10 @@ function disposition(
     waves.waves.some(
       (wave) =>
         wave.conductorSessionId === id ||
-        (isWaveLive(wave) && wave.steps.some((step) => step.sessionId === id)),
+        // The release rule above has judged a wave worker by its own wave.
+        (isWaveLive(wave) &&
+          !(node.managedBy === "wave" && wave.waveId === node.waveId) &&
+          wave.steps.some((step) => step.sessionId === id)),
     ) ||
     hasUnarchivedDescendant(id) ||
     Object.values(getCronJobs()).some(

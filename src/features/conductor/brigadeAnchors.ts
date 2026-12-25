@@ -18,6 +18,37 @@ export const NO_BRIGADE_NODES: readonly SessionNode[] = Object.freeze([]);
 export const EMPTY_BRIGADE_NODES_BY_MESSAGE_ID: BrigadeNodesByMessageId =
   new Map<string, readonly SessionNode[]>();
 
+// Grouping runs on every streamed token, and all messages but the streaming
+// one are the same objects each time.
+const callIdsByMessage = new WeakMap<Message, readonly string[]>();
+
+function toolCallIdsOf(message: Message): readonly string[] {
+  let ids = callIdsByMessage.get(message);
+  if (!ids) {
+    ids = message.content.flatMap((block) =>
+      block.type === "toolRequest" ? block.id : [],
+    );
+    callIdsByMessage.set(message, ids);
+  }
+  return ids;
+}
+
+/** The message that made each of the calls the nodes were started by. */
+function hostIdsByToolCall(
+  nodes: readonly SessionNode[],
+  messages: readonly Message[],
+): ReadonlyMap<string, string> {
+  const hostIds = new Map<string, string>();
+  const wanted = new Set(nodes.flatMap((node) => node.anchorToolCallIds ?? []));
+  if (wanted.size === 0) return hostIds;
+  for (const message of messages) {
+    for (const id of toolCallIdsOf(message)) {
+      if (wanted.has(id)) hostIds.set(id, message.id);
+    }
+  }
+  return hostIds;
+}
+
 /**
  * Assign every brigade child to the message whose chip row owns it.
  *
@@ -30,6 +61,8 @@ export const EMPTY_BRIGADE_NODES_BY_MESSAGE_ID: BrigadeNodesByMessageId =
  * An anchor may name a reply by an id its agent gave it
  * (`MessageMetadata.agentMessageIds`): a wave planned while replies went by
  * those ids is anchored under one, and stays on the reply that planned it.
+ *
+ * An agent that a harness runs is anchored by the call that started it.
  */
 export function groupBrigadeNodesByHostMessage(
   nodes: readonly SessionNode[],
@@ -45,14 +78,19 @@ export function groupBrigadeNodesByHostMessage(
     }
   }
 
+  const hostIdByToolCall = hostIdsByToolCall(nodes, messages);
+
   let fallbackHostId: string | null | undefined;
   const grouped = new Map<string, SessionNode[]>();
 
   for (const node of nodes) {
     let hostId: string | null;
+    const callId = node.anchorToolCallIds?.find((id) =>
+      hostIdByToolCall.has(id),
+    );
     const anchored = node.anchorMessageId
       ? hostIdByAnchor.get(node.anchorMessageId)
-      : undefined;
+      : callId && hostIdByToolCall.get(callId);
     if (anchored) {
       hostId = anchored;
     } else {

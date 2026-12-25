@@ -1,0 +1,348 @@
+/*
+ * The paper of the occasion: ivory letters, slate violet iron and stone, leaf green,
+ * and as the small saturated group cranberry, rose and honey. The light is that of
+ * the blue hour, so nothing that is far away or in shade is pink.
+ */
+.valentines-paper {
+  display: contents;
+  border-radius: inherit;
+}
+.valentines-paper,
+.valentines-puppets {
+  --ink: oklch(0.36 0.085 305);
+  --glow: oklch(0.86 0.13 72);
+  --tone-thread-lit: oklch(0.66 0.13 10);
+  /* The three faces of the pillar box that show, and the hole of its slot. */
+  --tone-box-left-lit: oklch(0.67 0.17 19);
+  --tone-box-left-shade: oklch(0.58 0.165 17);
+  --tone-box-left-edge: oklch(0.88 0.075 24);
+  --tone-box-front-lit: oklch(0.59 0.165 17);
+  --tone-box-front-shade: oklch(0.5 0.15 14);
+  --tone-box-front-edge: oklch(0.78 0.11 22);
+  --tone-box-right-lit: oklch(0.52 0.15 18);
+  --tone-box-right-shade: oklch(0.385 0.118 9);
+  --tone-box-right-edge: oklch(0.6 0.13 16);
+  --tone-hollow-lit: oklch(0.27 0.07 6);
+  --tone-hollow-shade: oklch(0.33 0.08 8);
+  --tone-cranberry-lit: oklch(0.62 0.17 17);
+  --tone-cranberry-shade: oklch(0.45 0.14 12);
+  --tone-cranberry-edge: oklch(0.88 0.07 22);
+  --tone-rose-deep-lit: oklch(0.62 0.16 8);
+  --tone-rose-deep-shade: oklch(0.5 0.145 5);
+  --tone-rose-deep-edge: oklch(0.84 0.09 12);
+  --tone-rose-lit: oklch(0.74 0.135 8);
+  --tone-rose-shade: oklch(0.63 0.15 5);
+  --tone-rose-edge: oklch(0.92 0.05 14);
+  --tone-blush-lit: oklch(0.87 0.075 12);
+  --tone-blush-shade: oklch(0.76 0.115 8);
+  --tone-blush-edge: oklch(0.97 0.02 20);
+  --tone-cranberry-back-lit: oklch(0.52 0.14 12);
+  --tone-cranberry-back-shade: oklch(0.4 0.12 9);
+  --tone-cranberry-back-edge: oklch(0.74 0.09 18);
+  --tone-rose-back-lit: oklch(0.62 0.13 6);
+  --tone-rose-back-shade: oklch(0.52 0.13 3);
+  --tone-rose-back-edge: oklch(0.82 0.08 10);
+  --tone-blush-back-lit: oklch(0.76 0.1 9);
+  --tone-blush-back-shade: oklch(0.66 0.115 5);
+  --tone-blush-back-edge: oklch(0.9 0.05 14);
+  --tone-ribbon-lit: oklch(0.7 0.145 12);
+  --tone-ribbon-shade: oklch(0.6 0.155 8);
+  --tone-ribbon-edge: oklch(0.9 0.055 16);
+  --tone-ribbon-back-lit: oklch(0.55 0.14 8);
+  --tone-ribbon-back-shade: oklch(0.48 0.13 5);
+  --tone-ribbon-back-edge: oklch(0.74 0.09 12);
+  --tone-far-heart-lit: oklch(0.8 0.09 8);
+  --tone-far-heart-shade: oklch(0.76 0.1 4);
+  --tone-ivory-lit: oklch(0.995 0.01 84);
+  --tone-ivory-shade: oklch(0.91 0.034 62);
+  --tone-ivory-edge: oklch(1 0 0);
+  --tone-ivory-back-lit: oklch(0.95 0.026 70);
+  --tone-ivory-back-shade: oklch(0.86 0.042 55);
+  --tone-ivory-back-edge: oklch(1 0 0);
+  --tone-air-lit: oklch(0.6 0.095 248);
+  --tone-air-shade: oklch(0.49 0.095 254);
+  --tone-air-edge: oklch(0.84 0.05 245);
+  --tone-leaf-lit: oklch(0.63 0.088 158);
+  --tone-leaf-shade: oklch(0.47 0.08 164);
+  --tone-leaf-edge: oklch(0.87 0.06 152);
+  --tone-stem-lit: oklch(0.5 0.075 160);
+  --tone-stem-shade: oklch(0.44 0.07 164);
+  --tone-iron-lit: oklch(0.52 0.06 292);
+  --tone-iron-shade: oklch(0.38 0.065 296);
+  --tone-iron-edge: oklch(0.8 0.045 290);
+  --tone-honey-lit: oklch(0.92 0.115 90);
+  --tone-honey-shade: oklch(0.79 0.145 72);
+  --tone-honey-edge: oklch(0.985 0.05 95);
+  --tone-brass-lit: oklch(0.8 0.13 80);
+  --tone-brass-shade: oklch(0.64 0.13 62);
+  --tone-brass-edge: oklch(0.95 0.07 92);
+  --tone-glass-lit: oklch(0.975 0.085 96);
+  --tone-glass-shade: oklch(0.83 0.15 66);
+  --tone-window-lit: oklch(0.96 0.1 92);
+  --tone-window-shade: oklch(0.9 0.13 80);
+  --tone-core-lit: oklch(0.99 0.05 98);
+  --tone-core-shade: oklch(0.95 0.1 90);
+  --tone-far-lit: oklch(0.885 0.075 30);
+  --tone-far-shade: oklch(0.8 0.075 312);
+  --tone-far-edge: oklch(0.98 0.02 40);
+  --tone-bed-lit: oklch(0.8 0.06 20);
+  --tone-bed-shade: oklch(0.74 0.06 298);
+  --tone-bed-edge: oklch(0.92 0.03 300);
+  --tone-cobble1-lit: oklch(0.93 0.05 48);
+  --tone-cobble1-shade: oklch(0.86 0.045 298);
+  --tone-cobble1-edge: oklch(1 0 0);
+  --tone-cobble2-lit: oklch(0.9 0.055 38);
+  --tone-cobble2-shade: oklch(0.82 0.052 296);
+  --tone-cobble2-edge: oklch(1 0 0);
+  --tone-cobble3-lit: oklch(0.955 0.04 60);
+  --tone-cobble3-shade: oklch(0.9 0.034 300);
+  --tone-cobble3-edge: oklch(1 0 0);
+  /* Trims: lace that has to show on a white panel, the houses of the sidebar, the
+     mat of the avatar, and the roofs in the window's own corner. */
+  --tone-lace-lit: oklch(0.945 0.038 16);
+  --tone-lace-shade: oklch(0.86 0.07 9);
+  --tone-lace-edge: oklch(1 0 0);
+  --tone-wall-slate-lit: oklch(0.82 0.045 292);
+  --tone-wall-slate-shade: oklch(0.72 0.06 296);
+  --tone-wall-slate-edge: oklch(0.96 0.015 290);
+  --tone-wall-dusk-lit: oklch(0.88 0.06 18);
+  --tone-wall-dusk-shade: oklch(0.78 0.085 8);
+  --tone-wall-dusk-edge: oklch(0.985 0.012 30);
+  --tone-wall-plum-lit: oklch(0.74 0.075 330);
+  --tone-wall-plum-shade: oklch(0.62 0.09 322);
+  --tone-wall-plum-edge: oklch(0.92 0.03 330);
+  --tone-tile-lit: oklch(0.58 0.075 302);
+  --tone-tile-shade: oklch(0.45 0.08 300);
+  --tone-tile-edge: oklch(0.82 0.045 300);
+  --tone-mat-lit: oklch(0.97 0.022 26);
+  --tone-mat-shade: oklch(0.88 0.055 8);
+  --tone-mat-edge: oklch(1 0 0);
+  --tone-roof-far-lit: oklch(0.915 0.032 296);
+  --tone-roof-far-shade: oklch(0.945 0.02 270);
+  --tone-roof-far-edge: oklch(0.99 0.005 290);
+  --tone-roof-middle-lit: oklch(0.87 0.045 302);
+  --tone-roof-middle-shade: oklch(0.915 0.03 290);
+  --tone-roof-middle-edge: oklch(0.985 0.008 300);
+  --tone-roof-near-lit: oklch(0.8 0.062 312);
+  --tone-roof-near-shade: oklch(0.86 0.045 304);
+  --tone-roof-near-edge: oklch(0.97 0.015 310);
+  --valentines-tint: oklch(0.93 0.055 14 / 0.8);
+  --valentines-line: oklch(0.72 0.13 12 / 0.9);
+  /* The scenes: writing paper that shows on white, its back, an envelope and what it
+     is lined with. */
+  --tone-sheet-lit: oklch(0.945 0.042 46);
+  --tone-sheet-shade: oklch(0.81 0.08 26);
+  --tone-sheet-edge: oklch(1 0 0);
+  --tone-sheet-back-lit: oklch(0.78 0.115 9);
+  --tone-sheet-back-shade: oklch(0.65 0.14 5);
+  --tone-sheet-back-edge: oklch(0.95 0.03 18);
+  --tone-pocket-lit: oklch(0.93 0.05 54);
+  --tone-pocket-shade: oklch(0.81 0.082 34);
+  --tone-pocket-edge: oklch(1 0 0);
+  --tone-lining-lit: oklch(0.73 0.12 8);
+  --tone-lining-shade: oklch(0.62 0.135 5);
+  --tone-lining-edge: oklch(0.92 0.045 14);
+  --tone-snail-lit: oklch(0.905 0.068 74);
+  --tone-snail-shade: oklch(0.75 0.1 48);
+  --tone-snail-edge: oklch(0.985 0.03 85);
+  --tone-stalk-lit: oklch(0.76 0.105 52);
+  --tone-pupil-lit: oklch(0.42 0.075 305);
+  --tone-pupil-shade: oklch(0.36 0.07 302);
+  --tone-violet-lit: oklch(0.71 0.105 302);
+  --tone-violet-shade: oklch(0.54 0.13 298);
+  --tone-violet-edge: oklch(0.9 0.05 302);
+  /* The lamp, from its flame outwards. */
+  --valentines-flame: oklch(0.955 0.1 94);
+  --valentines-honey: oklch(0.92 0.12 82);
+  --valentines-rose: oklch(0.875 0.105 40);
+  --valentines-raspberry: oklch(0.88 0.08 354);
+  --valentines-violet: oklch(0.895 0.062 302);
+  /* What the heart in the bow throws on the wall, and the light of the small lamps. */
+  --valentines-cast: oklch(0.85 0.105 42);
+  --valentines-halo: oklch(0.9 0.12 80);
+}
+:is([data-theme="dark"], .dark) :is(.valentines-paper, .valentines-puppets) {
+  --ink: rgb(6 6 18);
+  --glow: oklch(0.8 0.14 66 / 0.75);
+  --tone-thread-lit: oklch(0.7 0.1 10);
+  --tone-box-left-lit: oklch(0.61 0.15 19);
+  --tone-box-left-shade: oklch(0.52 0.145 17);
+  --tone-box-left-edge: oklch(0.79 0.1 26);
+  --tone-box-front-lit: oklch(0.53 0.145 17);
+  --tone-box-front-shade: oklch(0.42 0.125 13);
+  --tone-box-front-edge: oklch(0.68 0.12 22);
+  --tone-box-right-lit: oklch(0.64 0.175 34);
+  --tone-box-right-shade: oklch(0.32 0.09 9);
+  --tone-box-right-edge: oklch(0.52 0.11 16);
+  --tone-hollow-lit: oklch(0.17 0.045 5);
+  --tone-hollow-shade: oklch(0.22 0.06 8);
+  --tone-cranberry-lit: oklch(0.63 0.145 17);
+  --tone-cranberry-shade: oklch(0.46 0.12 12);
+  --tone-cranberry-edge: oklch(0.85 0.07 22);
+  --tone-rose-deep-lit: oklch(0.59 0.14 8);
+  --tone-rose-deep-shade: oklch(0.45 0.12 4);
+  --tone-rose-deep-edge: oklch(0.78 0.09 12);
+  --tone-rose-lit: oklch(0.72 0.125 9);
+  --tone-rose-shade: oklch(0.57 0.13 5);
+  --tone-rose-edge: oklch(0.88 0.06 14);
+  --tone-blush-lit: oklch(0.86 0.07 14);
+  --tone-blush-shade: oklch(0.7 0.105 8);
+  --tone-blush-edge: oklch(0.95 0.025 20);
+  --tone-cranberry-back-lit: oklch(0.48 0.115 13);
+  --tone-cranberry-back-shade: oklch(0.36 0.095 9);
+  --tone-cranberry-back-edge: oklch(0.66 0.09 18);
+  --tone-rose-back-lit: oklch(0.55 0.105 7);
+  --tone-rose-back-shade: oklch(0.43 0.1 2);
+  --tone-rose-back-edge: oklch(0.72 0.08 12);
+  --tone-blush-back-lit: oklch(0.68 0.08 10);
+  --tone-blush-back-shade: oklch(0.54 0.09 4);
+  --tone-blush-back-edge: oklch(0.82 0.05 14);
+  --tone-ribbon-lit: oklch(0.7 0.125 12);
+  --tone-ribbon-shade: oklch(0.57 0.13 8);
+  --tone-ribbon-edge: oklch(0.86 0.06 16);
+  --tone-ribbon-back-lit: oklch(0.5 0.11 8);
+  --tone-ribbon-back-shade: oklch(0.41 0.1 4);
+  --tone-ribbon-back-edge: oklch(0.66 0.085 12);
+  --tone-far-heart-lit: oklch(0.72 0.08 8);
+  --tone-far-heart-shade: oklch(0.64 0.09 4);
+  --tone-ivory-lit: oklch(0.96 0.022 80);
+  --tone-ivory-shade: oklch(0.78 0.045 48);
+  --tone-ivory-edge: oklch(0.995 0.008 85);
+  --tone-ivory-back-lit: oklch(0.86 0.034 62);
+  --tone-ivory-back-shade: oklch(0.7 0.05 42);
+  --tone-ivory-back-edge: oklch(0.97 0.015 85);
+  --tone-air-lit: oklch(0.6 0.085 246);
+  --tone-air-shade: oklch(0.48 0.085 252);
+  --tone-air-edge: oklch(0.78 0.05 244);
+  --tone-leaf-lit: oklch(0.59 0.075 162);
+  --tone-leaf-shade: oklch(0.42 0.062 170);
+  --tone-leaf-edge: oklch(0.78 0.065 156);
+  --tone-stem-lit: oklch(0.48 0.06 165);
+  --tone-stem-shade: oklch(0.42 0.055 168);
+  --tone-iron-lit: oklch(0.53 0.05 288);
+  --tone-iron-shade: oklch(0.37 0.05 292);
+  --tone-iron-edge: oklch(0.73 0.05 286);
+  --tone-honey-lit: oklch(0.93 0.1 90);
+  --tone-honey-shade: oklch(0.77 0.135 70);
+  --tone-honey-edge: oklch(0.98 0.05 95);
+  --tone-brass-lit: oklch(0.9 0.11 88);
+  --tone-brass-shade: oklch(0.72 0.13 68);
+  --tone-brass-edge: oklch(0.98 0.05 95);
+  --tone-glass-lit: oklch(0.97 0.075 95);
+  --tone-glass-shade: oklch(0.8 0.145 64);
+  --tone-window-lit: oklch(0.94 0.1 90);
+  --tone-window-shade: oklch(0.84 0.135 74);
+  --tone-core-lit: oklch(0.99 0.04 98);
+  --tone-core-shade: oklch(0.94 0.09 88);
+  --tone-far-lit: oklch(0.56 0.1 18);
+  --tone-far-shade: oklch(0.37 0.075 322);
+  --tone-far-edge: oklch(0.68 0.09 30);
+  --tone-bed-lit: oklch(0.36 0.06 5);
+  --tone-bed-shade: oklch(0.245 0.04 280);
+  --tone-bed-edge: oklch(0.46 0.05 290);
+  --tone-cobble1-lit: oklch(0.61 0.085 38);
+  --tone-cobble1-shade: oklch(0.365 0.05 288);
+  --tone-cobble1-edge: oklch(0.66 0.055 300);
+  --tone-cobble2-lit: oklch(0.55 0.085 22);
+  --tone-cobble2-shade: oklch(0.33 0.05 284);
+  --tone-cobble2-edge: oklch(0.6 0.055 296);
+  --tone-cobble3-lit: oklch(0.67 0.08 52);
+  --tone-cobble3-shade: oklch(0.41 0.05 292);
+  --tone-cobble3-edge: oklch(0.72 0.05 300);
+  --tone-sheet-lit: oklch(0.965 0.02 80);
+  --tone-sheet-shade: oklch(0.8 0.045 48);
+  --tone-sheet-edge: oklch(0.995 0.008 85);
+  --tone-sheet-back-lit: oklch(0.84 0.075 14);
+  --tone-sheet-back-shade: oklch(0.69 0.1 8);
+  --tone-sheet-back-edge: oklch(0.95 0.025 20);
+  --tone-pocket-lit: oklch(0.91 0.032 66);
+  --tone-pocket-shade: oklch(0.73 0.055 42);
+  --tone-pocket-edge: oklch(0.99 0.01 85);
+  --tone-lining-lit: oklch(0.6 0.115 9);
+  --tone-lining-shade: oklch(0.47 0.11 5);
+  --tone-lining-edge: oklch(0.8 0.07 14);
+  --tone-snail-lit: oklch(0.89 0.06 74);
+  --tone-snail-shade: oklch(0.69 0.088 46);
+  --tone-snail-edge: oklch(0.98 0.03 85);
+  --tone-stalk-lit: oklch(0.86 0.068 68);
+  --tone-violet-lit: oklch(0.67 0.1 302);
+  --tone-violet-shade: oklch(0.48 0.11 296);
+  --tone-violet-edge: oklch(0.84 0.06 304);
+  --tone-lace-lit: oklch(0.93 0.028 50);
+  --tone-lace-shade: oklch(0.76 0.055 26);
+  --tone-lace-edge: oklch(0.99 0.01 80);
+  --tone-wall-slate-lit: oklch(0.45 0.05 290);
+  --tone-wall-slate-shade: oklch(0.36 0.05 292);
+  --tone-wall-slate-edge: oklch(0.62 0.05 290);
+  --tone-wall-dusk-lit: oklch(0.56 0.085 8);
+  --tone-wall-dusk-shade: oklch(0.43 0.08 0);
+  --tone-wall-dusk-edge: oklch(0.74 0.07 14);
+  --tone-wall-plum-lit: oklch(0.48 0.085 330);
+  --tone-wall-plum-shade: oklch(0.37 0.08 322);
+  --tone-wall-plum-edge: oklch(0.66 0.07 335);
+  --tone-tile-lit: oklch(0.36 0.05 298);
+  --tone-tile-shade: oklch(0.27 0.045 294);
+  --tone-tile-edge: oklch(0.6 0.055 300);
+  --tone-mat-lit: oklch(0.42 0.05 320);
+  --tone-mat-shade: oklch(0.33 0.05 318);
+  --tone-mat-edge: oklch(0.58 0.05 325);
+  --tone-roof-far-lit: oklch(0.27 0.045 284);
+  --tone-roof-far-shade: oklch(0.225 0.035 262);
+  --tone-roof-far-edge: oklch(0.38 0.045 284);
+  --tone-roof-middle-lit: oklch(0.325 0.058 296);
+  --tone-roof-middle-shade: oklch(0.26 0.045 280);
+  --tone-roof-middle-edge: oklch(0.45 0.055 298);
+  --tone-roof-near-lit: oklch(0.385 0.07 312);
+  --tone-roof-near-shade: oklch(0.295 0.055 296);
+  --tone-roof-near-edge: oklch(0.54 0.065 316);
+  --tone-pupil-lit: oklch(0.2 0.035 292);
+  --tone-pupil-shade: oklch(0.17 0.03 290);
+  --valentines-tint: oklch(0.52 0.135 8 / 0.42);
+  --valentines-line: oklch(0.76 0.13 16 / 0.85);
+  --valentines-flame: oklch(0.87 0.15 80 / 0.8);
+  --valentines-honey: oklch(0.84 0.155 70);
+  --valentines-rose: oklch(0.62 0.19 24);
+  --valentines-raspberry: oklch(0.44 0.155 356);
+  --valentines-violet: oklch(0.36 0.12 300);
+  --valentines-cast: oklch(0.8 0.13 45);
+  --valentines-halo: oklch(0.8 0.14 68 / 0.8);
+}
+
+/* The kit mixes the fill from the two inner hues, which here are the ground itself. */
+.valentines-paper .kit-lamp-pattern {
+  fill: var(--valentines-cast);
+  opacity: 0.8;
+}
+:is([data-theme="dark"], .dark) .valentines-paper .kit-lamp-pattern {
+  opacity: 0.24;
+}
+
+/* The box of the Stand at the right end of the sidebar's edge, for the light around its
+   lamp. As a kit-answer it goes with it where the sidebar is too narrow. */
+.valentines-answer {
+  position: absolute;
+  inset-block: 0;
+}
+
+/* Puppets are small and light, and stand on white: a firmer outline. */
+.valentines-puppets .kit-paper {
+  --kit-contact: 54%;
+}
+
+/* On Home the first 50px under the top bar lie in haze, however small the window and
+   the drawing are. The plane hangs lower there. */
+.valentines-flight {
+  position: absolute;
+  inset: 0;
+}
+[data-seasonal-shell="home"] .valentines-flight {
+  top: calc(50px - 26 * var(--kit-unit));
+}
+
+/* A narrow cut shows only while the strip has no room for the whole drawing, which
+   needs 145px. kit-spare is the strip without the 88px of the narrow one. */
+@container kit-spare (width > 57px) {
+  .valentines-narrow .kit-piece {
+    display: none;
+  }
+}

@@ -181,7 +181,7 @@ describe("useCompletionNotifications", () => {
     if (soundEnabled) {
       expect(clips).toEqual([
         expect.objectContaining({
-          url: expect.stringContaining("winter.wav"),
+          url: expect.stringContaining("christmas-and-new-year.wav"),
           volume: 0.5,
         }),
       ]);
@@ -252,12 +252,8 @@ describe("useCompletionNotifications", () => {
     setRuntime("s1", runtime("streaming"));
     setRuntime("s1", runtime("idle"));
 
-    const cue =
-      id === "winter-wonderland" || id === "christmas-and-new-year"
-        ? "winter"
-        : id;
     expect(clips).toHaveLength(1);
-    expect(clips[0]?.url).toMatch(new RegExp(`/${cue}\\.wav$`));
+    expect(clips[0]?.url).toMatch(new RegExp(`/${id}\\.wav$`));
     expect(play).toHaveBeenCalledTimes(1);
     expect(mocks.playNotificationSound).not.toHaveBeenCalled();
     expect(mocks.showCompletionNotificationToast).toHaveBeenCalledTimes(1);
@@ -434,7 +430,7 @@ describe("useCompletionNotifications", () => {
     expect(mocks.playNotificationSound).not.toHaveBeenCalled();
   });
 
-  it("hands the host one winter cue at the set volume for a Dec 23 background completion", async () => {
+  it("hands the host one Christmas cue at the set volume for a Dec 23 background completion", async () => {
     await useDecemberNotificationSettings(true);
     serveCues();
     const { clips } = captureAudio();
@@ -454,8 +450,8 @@ describe("useCompletionNotifications", () => {
       sound: null,
       cue: { wav: expect.any(Uint8Array), volume: 0.5 },
     });
-    const winter = await readFile(`${AUDIO_DIR}/winter.wav`);
-    expect(winter.equals(args.cue.wav)).toBe(true);
+    const christmas = await readFile(`${AUDIO_DIR}/christmas-and-new-year.wav`);
+    expect(christmas.equals(args.cue.wav)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mocks.invoke).toHaveBeenCalledTimes(1);
     // The window is behind others: the host plays the cue, because only it

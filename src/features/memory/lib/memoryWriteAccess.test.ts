@@ -9,7 +9,13 @@ import { describe, expect, it } from "vitest";
 
 import type { SessionNode } from "@/features/conductor/types";
 
-import { decideMemoryWrite } from "./memoryWriteAccess";
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
+
+import {
+  decideMemoryWrite,
+  sessionMemoryWriteAccess,
+} from "./memoryWriteAccess";
 
 const granted = (personaId: string | undefined) => personaId === "p-granted";
 
@@ -71,5 +77,36 @@ describe("decideMemoryWrite", () => {
     expect(
       decideMemoryWrite(node({ role: "plain-chat" }), granted, true),
     ).toEqual({ allowed: false, denial: "wave-child" });
+  });
+});
+
+describe("sessionMemoryWriteAccess", () => {
+  it("refuses an agent that works inside another chat, which has no node", () => {
+    const chat = {
+      title: "A chat",
+      createdAt: "2026-12-24T20:00:00.000Z",
+      updatedAt: "2026-12-24T20:00:00.000Z",
+      messageCount: 1,
+    };
+    useChatSessionStore.setState({
+      sessions: [
+        { ...chat, id: "chat" },
+        {
+          ...chat,
+          id: "agent-chat",
+          harnessAgent: parseHarnessAgent({
+            rootSessionId: "chat",
+            parentSessionId: "chat",
+            agentId: "a1b2",
+            state: "completed",
+          }),
+        },
+      ],
+    });
+    expect(sessionMemoryWriteAccess("chat")).toEqual({ allowed: true });
+    expect(sessionMemoryWriteAccess("agent-chat")).toEqual({
+      allowed: false,
+      denial: "worker",
+    });
   });
 });

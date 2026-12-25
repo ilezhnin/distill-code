@@ -57,4 +57,40 @@ describe("groupBrigadeNodesByHostMessage", () => {
       "new-wave-child",
     ]);
   });
+
+  it("keeps an agent a harness runs on the reply whose call started it", () => {
+    const calling = (id: string, callId: string): Message => ({
+      ...reply(id),
+      content: [
+        {
+          type: "toolRequest",
+          id: callId,
+          name: "Agent",
+          arguments: {},
+          status: "completed",
+        },
+      ],
+    });
+    const agent = (sessionId: string, anchorToolCallIds: string[]) => ({
+      ...child(sessionId, ""),
+      managedBy: "harness" as const,
+      anchorMessageId: undefined,
+      anchorToolCallIds,
+    });
+
+    const grouped = groupBrigadeNodesByHostMessage(
+      [
+        agent("lead", ["call-1"]),
+        // Started by the lead: this transcript never saw its call.
+        agent("helper", ["call-of-the-lead", "call-1"]),
+        agent("other", ["call-2"]),
+      ],
+      [calling("reply-1", "call-1"), calling("reply-2", "call-2")],
+    );
+
+    const shown = (id: string) =>
+      grouped.get(id)?.map((node) => node.sessionId);
+    expect(shown("reply-1")).toEqual(["lead", "helper"]);
+    expect(shown("reply-2")).toEqual(["other"]);
+  });
 });

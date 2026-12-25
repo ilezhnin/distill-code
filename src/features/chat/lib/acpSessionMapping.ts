@@ -82,6 +82,7 @@ function mapAcpSessionToChatSession(
     ...(session.activeRunId !== undefined
       ? { activeRunId: session.activeRunId }
       : {}),
+    ...(session.harnessAgent ? { harnessAgent: session.harnessAgent } : {}),
   });
 }
 
@@ -108,7 +109,21 @@ function sameChatSessionField(
       right.workspaceAttachments,
     );
   }
+  if (key === "harnessAgent") {
+    return sameHarnessAgent(left.harnessAgent, right.harnessAgent);
+  }
   return left[key] === right[key];
+}
+
+function sameHarnessAgent(
+  left: ChatSession["harnessAgent"],
+  right: ChatSession["harnessAgent"],
+): boolean {
+  if (!left || !right) return left === right;
+  // Every row is read by one schema, so both have the same fields.
+  return (Object.keys(left) as (keyof typeof left)[]).every(
+    (key) => left[key] === right[key],
+  );
 }
 
 /**
@@ -118,9 +133,10 @@ function sameChatSessionField(
  * on every window focus). Handing those out replaces `sessions` and every
  * session object in it, so every list subscriber re-renders and every `useMemo`
  * keyed on a session recomputes — for data that is almost always identical.
- * Two fields are rebuilt by the mapping itself and so are compared by value:
- * `executionTarget` (built per row from the host's provider/model) and
- * `workspaceAttachments` (normalized into new objects on every backfill).
+ * Three fields are rebuilt by the mapping itself and so are compared by value:
+ * `executionTarget` (built per row from the host's provider/model),
+ * `workspaceAttachments` (normalized into new objects on every backfill) and
+ * `harnessAgent` (read anew from every row).
  */
 function sameChatSession(left: ChatSession, right: ChatSession): boolean {
   const leftKeys = Object.keys(left) as (keyof ChatSession)[];

@@ -15,6 +15,7 @@ import {
   createWaveState,
   type WavePhase,
   withWavePhase,
+  withWaveStepPhase,
 } from "@/features/conductor/waveEngine";
 import {
   emptyWaveEngineState,
@@ -150,21 +151,47 @@ function waveWorker(
     .patchNode(id, { managedBy: "wave", waveId, ...node });
 }
 
-/** A wave the engine still keeps. Accepted and revised ones leave its store. */
-function keepWave(waveId: string, phase: WavePhase) {
-  const wave = createWaveState({
+/**
+ * A wave the engine still keeps, with `workers` as the sessions of its steps.
+ * Accepted and revised ones leave its store.
+ */
+function keepWave(
+  waveId: string,
+  phase: WavePhase,
+  workers: readonly string[] = [],
+) {
+  let wave = createWaveState({
     waveId,
     conductorSessionId: "parent",
     planMessageId: "request",
     createdAt: finishedAt,
-    steps: [],
+    steps: workers.map((id) => ({ role: "scout", subtask: id, access: [] })),
+  });
+  workers.forEach((id, stepIndex) => {
+    wave = withWaveStepPhase(wave, stepIndex, {
+      phase: "spawned",
+      sessionId: id,
+      runId: `run-${id}`,
+    });
   });
   setWaveEngineState(
     withWave(getWaveEngineState(), withWavePhase(wave, phase)),
   );
 }
 
+/** A worker whose stored report was read from the report block it sent. */
+function reportedWorker(
+  id: string,
+  waveId: string,
+  report: Partial<StructuredReport> = {},
+  enroll = true,
+) {
+  waveWorker(id, waveId, {}, enroll);
+  setReport(id, { fromReportBlock: true, ...report });
+}
+
 const archivedIds = () => archive.mock.calls.map(([candidate]) => candidate.id);
+const targetIds = () => job().cleanupTargets?.map(({ sessionId }) => sessionId);
 const later = new Date(finishedAt + 60_000).toISOString();
 
 /** The host's row of a chat that got a message after its run had ended. */
@@ -317,6 +344,121 @@ describe("built-in child cleanup", () => {
     await executeCronJob(job().id);
     expect(archivedIds()).toEqual(["one", "two"]);
     expect(job().status).toBe("completed");
+  });
+
+  it("archives a worker of a live wave on the report block it sent, and no other before the wave closes", async () => {
+    const workers = ["one", "two", "silent", "spoken", "standIn"];
+    keepWave("live", "running", workers);
+    reportedWorker("one", "live");
+    waveWorker("two", "live", { status: "running" });
+    // Its run ended, and no report is stored for it.
+    waveWorker("silent", "live", { runId: "run-without-report" });
+    scheduleChildCleanup("silent");
+    // Its last words are stored as its report. A report that was stored
+    // before the app recorded report blocks reads the same.
+    waveWorker("spoken", "live");
+    // The app wrote this one's report, and a block is quoted in it.
+    reportedWorker("standIn", "live", { synthesized: true });
+
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["one"]);
+    expect(targetIds()).toEqual(["two", "silent", "spoken", "standIn"]);
+
+    // It was woken after all, and sent its report block.
+    setReport("spoken", { summary: "Green", fromReportBlock: true });
+    archive.mockClear();
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["spoken"]);
+    expect(targetIds()).toEqual(["two", "silent", "standIn"]);
+
+    keepWave("live", "needsOperator", workers);
+    archive.mockClear();
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["silent", "standIn"]);
+    expect(job()).toMatchObject({
+      status: "active",
+      cleanupTargets: [{ sessionId: "two" }],
+    });
+  });
+
+  it("keeps a worker whose report is blocked or asks for the operator until its wave closes", async () => {
+    const workers = ["blocked", "asking", "one"];
+    keepWave("live", "awaitingVerdict", workers);
+    reportedWorker("blocked", "live", {
+      status: "blocked",
+      needsOperator: true,
+    });
+    reportedWorker("asking", "live", { needsOperator: true });
+    reportedWorker("one", "live");
+
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["one"]);
+    expect(job().status).toBe("active");
+    expect(targetIds()).toEqual(["blocked", "asking"]);
+
+    keepWave("live", "needsOperator", workers);
+    archive.mockClear();
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["blocked", "asking"]);
+    expect(job().status).toBe("completed");
+  });
+
+  it("keeps a reported worker of a live wave that has work in the background", async () => {
+    keepWave("live", "running", ["monitored", "one"]);
+    // A monitor job it owns will wake it again.
+    reportedWorker("monitored", "live");
+    useMonitorJobStore.setState({ liveOwnerIds: new Set(["monitored"]) });
+    reportedWorker("one", "live");
+
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["one"]);
+    expect(job().status).toBe("active");
+    expect(targetIds()).toEqual(["monitored"]);
+  });
+
+  it("leaves a reported worker of a live wave the operator came back to", async () => {
+    keepWave("live", "running", ["answered", "one"]);
+    reportedWorker("answered", "live");
+    reportedWorker("one", "live");
+    mocks.info.mockImplementation((id: string) =>
+      id === "answered" ? messagedLater(id) : { ...session(id), sessionId: id },
+    );
+    mocks.history.mockImplementation(async (id: string) =>
+      lateMessage(id, "Please try the other approach"),
+    );
+
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["one"]);
+    // Left for good: the chat is no longer a target of the job.
+    expect(job()).toMatchObject({ status: "completed", cleanupTargets: [] });
+  });
+
+  it("enrols the workers of a live wave from history by the same rule", async () => {
+    const workers = ["one", "asking", "silent", "spoken", "working"];
+    keepWave("live", "running", workers);
+    reportedWorker("one", "live", {}, false);
+    reportedWorker("asking", "live", { needsOperator: true }, false);
+    waveWorker("silent", "live", { runId: "run-without-report" }, false);
+    waveWorker("spoken", "live", {}, false);
+    waveWorker("working", "live", { status: "running" }, false);
+
+    await restoreAndStartCronScheduler();
+    await vi.waitFor(() =>
+      expect(Object.values(getCronJobs())).toHaveLength(1),
+    );
+    // Let the scan finish with every other candidate it may have found.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(targetIds()).toEqual(["one"]);
+
+    // The wave closes: the next scan releases the rest that have ended.
+    keepWave("live", "needsOperator", workers);
+    stopCronSchedulerForTests();
+    await restoreAndStartCronScheduler();
+    await vi.waitFor(() =>
+      expect(targetIds()).toEqual(["one", "asking", "silent", "spoken"]),
+    );
+    await executeCronJob(job().id);
+    expect(archivedIds()).toEqual(["one", "asking", "silent", "spoken"]);
   });
 
   it("keeps a worker the operator came back to, not one the app woke", async () => {

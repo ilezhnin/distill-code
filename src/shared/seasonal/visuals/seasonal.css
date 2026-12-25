@@ -1,10 +1,12 @@
+/* The places themes draw in. theme.ts holds the contract for their art. */
 .seasonal-atmosphere,
 .seasonal-ornament,
-.seasonal-scene-anchor {
+.seasonal-composer-ledge {
   pointer-events: none;
   user-select: none;
 }
 .seasonal-atmosphere,
+.seasonal-surface-art,
 .seasonal-scene-anchor {
   position: absolute;
 }
@@ -14,20 +16,135 @@
   /* Clip transformed artwork, shadows and descendants to the allocated space. */
   contain: paint;
 }
+.seasonal-surface-art {
+  display: block;
+  inset: 0;
+  border-radius: inherit;
+  contain: paint;
+}
+
+/* A hidden window pauses every animation in the art and reduced motion takes them
+   away, so no theme has to. What is left is the art's own style. */
+/* biome-ignore-start lint/complexity/noImportantStyles: it wins over the animation shorthands of every theme */
+.seasonal-layer *,
+.seasonal-layer *::before,
+.seasonal-layer *::after {
+  animation-play-state: var(--seasonal-play-state) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-layer *,
+  .seasonal-layer *::before,
+  .seasonal-layer *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: the rules above */
+
+/* Hand-over. The old and the new art share one place, which keeps its size, and
+   only opacity moves. FADE_OUT_MS in runtime.tsx unmounts what has faded out. */
+:is([data-seasonal-fade], [data-seasonal-chat-atmosphere]) {
+  transition: opacity 700ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+[data-seasonal-fade="out"] {
+  opacity: 0;
+  transition-duration: 250ms;
+  transition-timing-function: ease-out;
+}
+@starting-style {
+  :is([data-seasonal-fade="in"], [data-seasonal-chat-atmosphere]) {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-seasonal-fade], [data-seasonal-chat-atmosphere]) {
+    transition: none;
+  }
+}
+
 .seasonal-atmosphere {
   inset: 0;
   overflow: hidden;
   contain: strict;
 }
-.app-zoom-scope:has(> .seasonal-atmosphere) {
+.app-zoom-scope:has(
+    > .seasonal-atmosphere,
+    > .seasonal-chat-stage:not([hidden])
+  ) {
   isolation: isolate;
 }
-.app-zoom-scope > .seasonal-atmosphere {
+.app-zoom-scope > :is(.seasonal-atmosphere, .seasonal-chat-stage) {
   z-index: -1;
+}
+/* It takes the place of the panel it is anchored to, card included. Without a chat
+   it has no size. */
+.seasonal-chat-stage {
+  position: absolute;
+  top: anchor(top, 0);
+  left: anchor(left, 0);
+  width: anchor-size(width, 0);
+  height: anchor-size(height, 0);
+  overflow: hidden;
+  position-anchor: --seasonal-chat;
+  contain: strict;
+  container: seasonal-chat / size;
+  background: var(--color-card);
+  border-radius: var(--radius-md);
+}
+/* What the window itself shows behind the shell's art, as a background: canvas,
+   dots and project tint from index.html and .bg-dot-grid. The dots stay in line
+   with those in the top bar at every zoom, and the tint changes together with
+   .bg-dot-grid. It is not inherited, or every drawing would follow the change. */
+@property --seasonal-tint {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.seasonal-atmosphere[data-seasonal-shell]::after {
+  --seasonal-tint: color-mix(
+    in oklab,
+    var(--project-tint, transparent) 25%,
+    var(--canvas-base)
+  );
+  --seasonal-dot: calc(var(--dot-size) / var(--goose-content-zoom, 1));
+  --seasonal-dots: calc(var(--dot-spacing) / var(--goose-content-zoom, 1));
+  --seasonal-backdrop:
+    linear-gradient(var(--seasonal-tint), var(--seasonal-tint)),
+    radial-gradient(
+      circle,
+      var(--dot-color-base) var(--seasonal-dot),
+      transparent var(--seasonal-dot)
+    )
+    0 calc(var(--spacing-app-top-bar) / var(--goose-content-zoom, 1) * -1) /
+    var(--seasonal-dots) var(--seasonal-dots),
+    var(--canvas-base);
+  transition: --seasonal-tint 240ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-atmosphere[data-seasonal-shell]::after {
+    transition: none;
+  }
+}
+/* The top bar above the shell's art has the same backdrop and no edge. What falls
+   or hangs from there fades in below it instead of being cut off. The fade is
+   eased, because the end of a straight one shows as a line. */
+.seasonal-atmosphere[data-seasonal-shell]::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 56px;
+  content: "";
+  background: var(--seasonal-backdrop);
+  mask-image: linear-gradient(
+    #000,
+    rgb(0 0 0 / 0.84) 25%,
+    rgb(0 0 0 / 0.5) 50%,
+    rgb(0 0 0 / 0.16) 75%,
+    transparent
+  );
 }
 /* Both transcript implementations paint the same card color over the chat
    background. Expose the atmosphere while keeping scroll content above it. */
-[data-seasonal-chat]:has(> [data-seasonal-chat-atmosphere])
+.app-zoom-scope:has(> .seasonal-chat-stage:not([hidden])) [data-seasonal-chat]
   > div
   > :is(
     [data-testid="message-timeline-surface"],
@@ -35,59 +152,116 @@
   ) {
   background-color: transparent;
 }
-/* The ledges are in flow, outside both transcript viewports and the editor.
-   Theme artwork cannot extend these bounds. */
-.seasonal-ornament[data-seasonal-slot="ledge"],
-.seasonal-ornament[data-seasonal-slot="composer"] {
-  flex: none;
-  height: 7px;
-  margin-inline: 10px;
+.app-zoom-scope:has(> .seasonal-chat-stage:not([hidden]))
+  [data-seasonal-chat].bg-card {
+  background-color: transparent;
 }
-/* A rim is in flow above its surface and ends exactly on the surface's edge.
-   The art is 1px taller than the slot and stands on y=8, so its base fills the
-   last row outside the surface at every display scale and the rest is clipped.
-   The 12px inset starts the artwork where the rounded corner has levelled out. */
+[data-seasonal-chat] {
+  container: seasonal-chat / size;
+  anchor-name: --seasonal-chat;
+}
+
+/* A rim takes 8px above its surface and ends exactly on the surface's edge. Its
+   box reaches 10px further up, over the gutter and the empty foot of the top
+   bar, and clips there. The art is 9px tall and stands on y=8, so its base fills
+   the last row outside the surface at every display scale and the rest is
+   clipped. The 12px inset starts it where the rounded corner has levelled out. */
 .seasonal-ornament:is(
     [data-seasonal-slot="sidebar-rim"],
     [data-seasonal-slot="chat-rim"]
   ) {
   z-index: 1;
   flex: none;
-  height: 8px;
-  margin: 0 12px;
+  height: 18px;
+  margin: -10px 12px 0;
+}
+:is([data-seasonal-slot="sidebar-rim"], [data-seasonal-slot="chat-rim"])
+  > .seasonal-surface-art {
+  inset: 10px 0 auto;
+  height: 9px;
+  contain: none;
 }
 /* Hanging art has its own 17px inside the panel. The transcript starts below
    it, so neither the art nor a fade ever touches a line of text. */
 .seasonal-ornament[data-seasonal-slot="chat-hang"] {
   flex: none;
   height: 17px;
-  padding-inline: 12px;
 }
-[data-seasonal-chat] {
-  container: seasonal-chat / size;
+[data-seasonal-slot="chat-hang"] > .seasonal-surface-art {
+  inset-inline: 12px;
 }
-[data-seasonal-chat] > .seasonal-ornament[data-seasonal-slot="ledge"] {
-  width: min(38%, 260px);
+/* The controls that float over the transcript move down with it. */
+[data-seasonal-slot="chat-hang"] ~ [data-chat-overlay] {
+  margin-top: 17px;
 }
+
+/* The composer's trim stands on its top edge, in flow and outside the editor. Its box
+   is 9px like that of a rim. Above it is room for a wing of 25px, or the art of a
+   scene, whichever is there. */
 .seasonal-composer-ledge {
   display: block;
   container: seasonal-composer / inline-size;
 }
-.seasonal-surface-art {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  contain: paint;
+.seasonal-ornament[data-seasonal-slot="composer"] {
+  flex: none;
+  height: 26px;
+  margin-inline: 10px;
 }
-:is([data-seasonal-slot="sidebar-rim"], [data-seasonal-slot="chat-rim"])
-  > .seasonal-surface-art {
-  height: 9px;
+[data-seasonal-slot="composer"]:not(:has(> .seasonal-surface-art)) {
+  height: 0;
 }
 [data-seasonal-slot="composer"] > .seasonal-surface-art {
-  position: absolute;
-  inset: auto 0 0;
-  height: 7px;
+  top: auto;
+  height: 9px;
+  contain: none;
 }
+/* Hanging art starts on the composer's outline and drops 8px into its empty top
+   padding (at least 12px), clear of the editor. */
+.seasonal-composer-ledge:has(> [data-seasonal-slot="composer-hang"]) {
+  position: relative;
+  z-index: 11;
+  min-height: 1px;
+}
+.seasonal-ornament[data-seasonal-slot="composer-hang"] {
+  position: absolute;
+  inset: calc(100% - 1px) 10px auto;
+  height: 9px;
+}
+
+/* Rare scenes play above the left end of the composer's edge. */
+.seasonal-scene-anchor {
+  display: none;
+  inset: 0 auto 0 0;
+  width: min(100%, 360px);
+  contain: paint;
+  /* Inherited visibility changes leave the geometry alone. This transition is
+     what tells the scene director about them. */
+  transition: visibility 1ms;
+}
+/* No scene pops. One animation fades it in and out, because two of them on one
+   element never run on the compositor. The scene is gone before its duration
+   ends: the timer that removes it starts a little before the first frame. */
+.seasonal-scene {
+  display: block;
+  height: 100%;
+  animation: seasonal-scene var(--seasonal-scene-duration) ease-in-out both;
+  animation-play-state: var(--seasonal-play-state);
+}
+.seasonal-scene[data-seasonal-fade="out"] {
+  animation: none;
+}
+@keyframes seasonal-scene {
+  0%,
+  99%,
+  100% {
+    opacity: 0;
+  }
+  4%,
+  95% {
+    opacity: 1;
+  }
+}
+
 /* The avatar host clips to its own rounded corners. Frames follow that radius,
    and corner glyphs stay clear of the curve. */
 .seasonal-ornament[data-seasonal-slot="avatar"] {
@@ -98,21 +272,21 @@
 [data-role="assistant-persona-avatar"]:has(> [data-seasonal-slot="avatar"]) {
   position: relative;
 }
-.seasonal-ornament:is(
-    [data-seasonal-slot="toast"],
-    [data-seasonal-slot="toast-rim"],
-    [data-seasonal-slot="toast-emblem"]
-  ) {
+
+.seasonal-ornament[data-seasonal-slot^="toast-"] {
   display: none;
 }
-/* Sonner's styled toast reserves 16px of interior padding above its content. */
+/* The toast is a stacking context, so this lies on its background and under its
+   text. The offset parent is the padding box: -1px takes in the border. */
 [data-sonner-toast][data-styled="true"]
-  .seasonal-ornament[data-seasonal-slot="toast"] {
+  .seasonal-ornament[data-seasonal-slot="toast-card"] {
   position: absolute;
-  inset: 1px 13px auto;
-  height: 7px;
+  inset: -1px;
+  z-index: -1;
+  display: block;
+  border-radius: inherit;
 }
-/* The offset parent is the padding box, so this bottom covers the 1px border. */
+/* From here the same bottom covers the 1px border. */
 [data-sonner-toast][data-styled="true"]
   .seasonal-ornament[data-seasonal-slot="toast-rim"] {
   position: absolute;
@@ -120,13 +294,10 @@
   height: 9px;
 }
 [data-sonner-toast][data-styled="true"]:not(:focus-visible)
-  .seasonal-ornament:is(
-    [data-seasonal-slot="toast"],
-    [data-seasonal-slot="toast-rim"]
-  ) {
+  .seasonal-ornament[data-seasonal-slot="toast-rim"] {
   display: block;
 }
-/* A leading column of the toast's flex row, clear of the text and actions. */
+/* A leading column of the toast's flex row, with 9px of air before the title. */
 [data-sonner-toast][data-styled="true"]
   .seasonal-ornament[data-seasonal-slot="toast-emblem"] {
   display: block;
@@ -134,20 +305,9 @@
   flex: none;
   width: 28px;
   height: 28px;
-  margin-inline: -4px 2px;
+  margin-inline: -4px 3px;
 }
-.seasonal-scene-anchor {
-  display: none;
-  inset: 0 auto 0 0;
-  width: min(100%, 360px);
-  contain: paint;
-  /* Inherited visibility changes leave the geometry alone. This transition is
-     what tells the scene director about them. */
-  transition: visibility 1ms;
-}
-[data-seasonal-slot="composer"]:not(:has(> .seasonal-surface-art)) {
-  height: 0;
-}
+
 /* Scenes are drawn for at least 240px, plus the ledge's 10px side margins.
    A narrower composer has no anchor, so the director waits for a wider one. */
 @media (prefers-reduced-motion: no-preference) {
@@ -161,19 +321,12 @@
     }
   }
 }
+/* A low panel needs its height for the text. */
 @container seasonal-chat (height < 360px) {
-  .seasonal-ornament[data-seasonal-slot="chat-hang"] {
-    display: none;
-  }
-  .seasonal-composer-ledge
-    > [data-seasonal-slot="composer"]:has(> .seasonal-scene-anchor) {
-    height: 7px;
-  }
-  .seasonal-composer-ledge
-    > [data-seasonal-slot="composer"]:not(:has(> .seasonal-surface-art)) {
-    height: 0;
-  }
-  .seasonal-scene-anchor {
+  .seasonal-ornament:is(
+      [data-seasonal-slot="chat-hang"],
+      [data-seasonal-slot="composer"]
+    ) {
     display: none;
   }
 }

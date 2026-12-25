@@ -117,6 +117,20 @@ export function formatBrigadeChipReason(
     : reason;
 }
 
+/**
+ * Why an agent that a harness ran is gone, when its record holds no reason of
+ * its own: its harness ended it with what ran it.
+ */
+function harnessEndReason(
+  { managedBy, status }: SessionNode,
+  t: (key: string) => string,
+): string | undefined {
+  if (managedBy !== "harness") return undefined;
+  if (status === "stopped") return t("conductor.chip.harnessStopped");
+  if (status === "cancelled") return t("conductor.chip.harnessInterrupted");
+  return undefined;
+}
+
 const WAIT_LINES = {
   quota: "conductor.chip.quotaWait",
   rate_limit: "conductor.chip.rateLimitWait",
@@ -254,7 +268,8 @@ export function useBrigadeChipSummary(
   return {
     status: facts.status,
     summaryLabel,
-    reasonLabel: formatBrigadeChipReason(facts.reason, t),
+    reasonLabel:
+      formatBrigadeChipReason(facts.reason, t) ?? harnessEndReason(node, t),
   };
 }
 

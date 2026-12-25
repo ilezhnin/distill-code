@@ -1,0 +1,3076 @@
+/* Generated from scripts/seasonal-scenes/scores/tanabata. Do not edit:
+   change it there and run pnpm generate:seasonal-scenes. */
+
+/* magpie-bridge: magpie-bridge.mjs */
+.tanabata-magpie-bridge-bank-left {
+  animation: tanabata-magpie-bridge-bank-left-move 15.4s linear both;
+}
+.tanabata-magpie-bridge-bank-right {
+  animation: tanabata-magpie-bridge-bank-right-move 15.4s linear both;
+}
+.tanabata-magpie-bridge-wave-far {
+  animation:
+    tanabata-magpie-bridge-wave-far-move 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-wave-far-rise 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-glow {
+  left: 135px;
+  top: 13.6px;
+  animation:
+    tanabata-magpie-bridge-glow-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-glow-show 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-gold {
+  animation:
+    tanabata-magpie-bridge-gold-move 15.4s linear both,
+    tanabata-magpie-bridge-gold-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-gold-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-ice {
+  animation:
+    tanabata-magpie-bridge-ice-move 15.4s linear both,
+    tanabata-magpie-bridge-ice-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-ice-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-a {
+  animation:
+    tanabata-magpie-bridge-a-move 15.4s linear both,
+    tanabata-magpie-bridge-a-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-a-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-a-tail {
+  left: -5.2px;
+  top: 0.4px;
+  animation: tanabata-magpie-bridge-a-tail-turn 15.4s
+    cubic-bezier(0.333, 0.667, 0.667, 1) both;
+}
+.tanabata-magpie-bridge-a-head {
+  left: 4px;
+  top: -1.6px;
+  animation: tanabata-magpie-bridge-a-head-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-a-wing {
+  left: 0.6px;
+  top: -1.2px;
+  animation: tanabata-magpie-bridge-a-wing-size 15.4s linear both;
+}
+.tanabata-magpie-bridge-e {
+  animation:
+    tanabata-magpie-bridge-e-move 15.4s linear both,
+    tanabata-magpie-bridge-e-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-e-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-e-tail {
+  left: -5.2px;
+  top: 0.4px;
+  animation: tanabata-magpie-bridge-e-tail-turn 15.4s linear both;
+}
+.tanabata-magpie-bridge-e-head {
+  left: 4px;
+  top: -1.6px;
+  animation: tanabata-magpie-bridge-e-head-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-e-wing {
+  left: 0.6px;
+  top: -1.2px;
+  animation: tanabata-magpie-bridge-e-wing-size 15.4s linear both;
+}
+.tanabata-magpie-bridge-b {
+  animation:
+    tanabata-magpie-bridge-b-move 15.4s linear both,
+    tanabata-magpie-bridge-b-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-b-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-b-tail {
+  left: -5.2px;
+  top: 0.4px;
+  animation: tanabata-magpie-bridge-b-tail-turn 15.4s
+    cubic-bezier(0.333, 0.667, 0.667, 1) both;
+}
+.tanabata-magpie-bridge-b-head {
+  left: 4px;
+  top: -1.6px;
+  animation: tanabata-magpie-bridge-b-head-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-b-wing {
+  left: 0.6px;
+  top: -1.2px;
+  animation: tanabata-magpie-bridge-b-wing-size 15.4s linear both;
+}
+.tanabata-magpie-bridge-d {
+  animation:
+    tanabata-magpie-bridge-d-move 15.4s linear both,
+    tanabata-magpie-bridge-d-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-d-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-d-tail {
+  left: -5.2px;
+  top: 0.4px;
+  animation: tanabata-magpie-bridge-d-tail-turn 15.4s
+    cubic-bezier(0.333, 0.667, 0.667, 1) both;
+}
+.tanabata-magpie-bridge-d-head {
+  left: 4px;
+  top: -1.6px;
+  animation: tanabata-magpie-bridge-d-head-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-d-wing {
+  left: 0.6px;
+  top: -1.2px;
+  animation: tanabata-magpie-bridge-d-wing-size 15.4s linear both;
+}
+.tanabata-magpie-bridge-c {
+  animation:
+    tanabata-magpie-bridge-c-move 15.4s linear both,
+    tanabata-magpie-bridge-c-turn 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-magpie-bridge-c-size 15.4s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-magpie-bridge-c-tail {
+  left: -5.2px;
+  top: 0.4px;
+  animation: tanabata-magpie-bridge-c-tail-turn 15.4s linear both;
+}
+.tanabata-magpie-bridge-c-head {
+  left: 4px;
+  top: -1.6px;
+  animation: tanabata-magpie-bridge-c-head-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-c-eye {
+  left: 2.6px;
+  top: -1.8px;
+  animation: tanabata-magpie-bridge-c-eye-size 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-c-wing {
+  left: 0.6px;
+  top: -1.2px;
+  animation: tanabata-magpie-bridge-c-wing-size 15.4s linear both;
+}
+.tanabata-magpie-bridge-wave-near {
+  animation:
+    tanabata-magpie-bridge-wave-near-move 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-wave-near-rise 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-spark-a {
+  animation:
+    tanabata-magpie-bridge-spark-a-move 15.4s linear both,
+    tanabata-magpie-bridge-spark-a-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-spark-a-size 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-spark-a-show 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-spark-b {
+  animation:
+    tanabata-magpie-bridge-spark-b-move 15.4s linear both,
+    tanabata-magpie-bridge-spark-b-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-spark-b-size 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-spark-b-show 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-magpie-bridge-spark-c {
+  animation:
+    tanabata-magpie-bridge-spark-c-move 15.4s linear both,
+    tanabata-magpie-bridge-spark-c-turn 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-spark-c-size 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-magpie-bridge-spark-c-show 15.4s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-bank-left-move {
+  0% { translate: 0 12px; }
+  1.62% { translate: 0 12px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  5.19% { translate: 0 0; }
+  89.94% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  95.45% { translate: 0 12px; }
+  100% { translate: 0 12px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-bank-right-move {
+  0% { translate: 0 12px; }
+  2.27% { translate: 0 12px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  5.84% { translate: 0 0; }
+  94.81% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  98.7% { translate: 0 12px; }
+  100% { translate: 0 12px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-wave-far-move {
+  0% { translate: 0 0; }
+  25% { translate: 5px 0; }
+  50% { translate: -3px 0; }
+  75% { translate: 4px 0; }
+  100% { translate: -2px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-wave-far-rise {
+  0% { transform: translateY(14px); }
+  1.62% { transform: translateY(14px); animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  6.17% { transform: translateY(0); }
+  16.88% { transform: translateY(1.2px); }
+  29.87% { transform: translateY(0); }
+  44.16% { transform: translateY(1.2px); }
+  58.44% { transform: translateY(0); }
+  74.03% { transform: translateY(1.2px); }
+  88.64% { transform: translateY(0); }
+  95.13% { transform: translateY(14px); animation-timing-function: linear; }
+  100% { transform: translateY(14px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-glow-size {
+  0% { scale: 0.3; }
+  70.78% { scale: 0.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.32% { scale: 1; }
+  77.92% { scale: 0.92; }
+  80.84% { scale: 1.04; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.09% { scale: 1.12; }
+  90.91% { scale: 0.6; animation-timing-function: linear; }
+  100% { scale: 0.6; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-glow-show {
+  0% { opacity: 0; }
+  70.78% { opacity: 0; }
+  74.03% { opacity: 1; }
+  82.79% { opacity: 1; }
+  90.26% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-gold-move {
+  0% { translate: 66px 54px; }
+  5.52% { translate: 66px 54px; }
+  5.94% { translate: 66.37px 44.83px; }
+  6.36% { translate: 66.74px 36.92px; }
+  6.78% { translate: 67.11px 30.27px; }
+  7.2% { translate: 67.48px 24.9px; }
+  7.62% { translate: 67.85px 20.78px; }
+  8.04% { translate: 68.22px 17.94px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  8.77% { translate: 68.86px 16px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  9.53% { translate: 69.53px 18.04px; }
+  9.96% { translate: 69.91px 21.04px; }
+  10.06% { translate: 70px 22px; }
+  12.66% { translate: 70px 22px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  13.64% { translate: 70px 18.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  14.61% { translate: 70px 22px; }
+  15.58% { translate: 70px 22px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  16.69% { translate: 70px 17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  17.79% { translate: 70px 22px; }
+  56.82% { translate: 70px 22px; }
+  57.14% { translate: 73.33px 17.87px; }
+  57.47% { translate: 76.66px 14.73px; }
+  57.79% { translate: 79.99px 12.58px; }
+  58.12% { translate: 83.32px 11.42px; }
+  58.33% { translate: 85.54px 11.2px; }
+  58.64% { translate: 88.71px 11.65px; }
+  58.95% { translate: 91.89px 13px; }
+  59.16% { translate: 94px 14.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.74% { translate: 94px 17px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.04% { translate: 94px 14.4px; }
+  61.45% { translate: 98.09px 11.28px; }
+  61.87% { translate: 102.18px 9.29px; }
+  62.29% { translate: 106.27px 8.44px; }
+  62.39% { translate: 107.29px 8.4px; }
+  62.78% { translate: 111.18px 8.91px; }
+  63.18% { translate: 115.06px 10.45px; }
+  63.38% { translate: 117px 11.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.96% { translate: 117px 14.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  65.26% { translate: 117px 11.6px; }
+  65.69% { translate: 119.15px 8.82px; }
+  66.13% { translate: 121.3px 7.16px; }
+  66.56% { translate: 123.44px 6.6px; }
+  66.97% { translate: 125.51px 7.11px; }
+  67.39% { translate: 127.57px 8.65px; }
+  67.6% { translate: 128.6px 9.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.18% { translate: 128.6px 12.4px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  68.96% { translate: 128.6px 10.35px; }
+  69.16% { translate: 128.6px 9.67px; }
+  69.55% { translate: 128.85px 9.1px; }
+  70.57% { translate: 130.52px 9.76px; }
+  70.78% { translate: 130.6px 9.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.59% { translate: 130px 9.55px; }
+  71.69% { translate: 130px 9.49px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  73.38% { translate: 130.02px 8.6px; }
+  80.84% { translate: 130.2px 8.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  81.26% { translate: 129.07px 11.64px; }
+  81.88% { translate: 128.68px 12px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  82.79% { translate: 128.6px 10.88px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  84.09% { translate: 128.6px 8.8px; }
+  85.06% { translate: 128.6px 8.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.61% { translate: 139px 8.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.16% { translate: 127px 7px; }
+  100% { translate: 127px 7px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-gold-turn {
+  0% { rotate: 0deg; }
+  10.39% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.36% { rotate: 14deg; }
+  12.66% { rotate: 14deg; }
+  19.81% { rotate: 10deg; }
+  22.08% { rotate: -6deg; }
+  29.87% { rotate: -6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.17% { rotate: 12deg; }
+  55.52% { rotate: 6deg; }
+  56.82% { rotate: 0deg; animation-timing-function: linear; }
+  59.16% { rotate: 90deg; animation-timing-function: steps(1, end); }
+  59.22% { rotate: 0deg; }
+  61.04% { rotate: 0deg; animation-timing-function: linear; }
+  63.38% { rotate: 90deg; animation-timing-function: steps(1, end); }
+  63.44% { rotate: 0deg; }
+  65.26% { rotate: 0deg; animation-timing-function: linear; }
+  67.6% { rotate: 90deg; animation-timing-function: steps(1, end); }
+  67.66% { rotate: 0deg; }
+  69.35% { rotate: 0deg; }
+  70.78% { rotate: 16deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.69% { rotate: 11deg; }
+  85.06% { rotate: 11deg; }
+  94.16% { rotate: 360deg; animation-timing-function: linear; }
+  100% { rotate: 360deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-gold-size {
+  0% { scale: 1; }
+  10.06% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  10.58% { scale: 1.2 0.78; }
+  11.75% { scale: 0.94 1.08; }
+  12.92% { scale: 1; }
+  14.61% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.13% { scale: 1.2 0.78; }
+  16.3% { scale: 0.94 1.08; }
+  17.47% { scale: 1; }
+  17.79% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.31% { scale: 1.2 0.78; }
+  19.48% { scale: 0.94 1.08; }
+  20.65% { scale: 1; }
+  55.52% { scale: 1; }
+  56.69% { scale: 1.14 0.84; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.47% { scale: 0.9 1.14; }
+  59.16% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.68% { scale: 1.2 0.78; }
+  59.74% { scale: 1; }
+  60.91% { scale: 1.14 0.84; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.69% { scale: 0.9 1.14; }
+  63.38% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.9% { scale: 1.2 0.78; }
+  63.96% { scale: 1; }
+  65.13% { scale: 1.14 0.84; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65.91% { scale: 0.9 1.14; }
+  67.6% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.12% { scale: 1.2 0.78; }
+  69.29% { scale: 0.94 1.08; }
+  70.45% { scale: 1; }
+  70.78% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.36% { scale: 0.88 1.08; }
+  73.38% { scale: 1.06; }
+  80.84% { scale: 1.06; }
+  85.06% { scale: 1; }
+  90.91% { scale: 0.72; }
+  95.45% { scale: 0.6; animation-timing-function: linear; }
+  100% { scale: 0.6; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-ice-move {
+  0% { translate: 222px 54px; }
+  6.43% { translate: 222px 54px; }
+  6.85% { translate: 221.63px 44.83px; }
+  7.27% { translate: 221.26px 36.92px; }
+  7.69% { translate: 220.89px 30.27px; }
+  8.11% { translate: 220.52px 24.9px; }
+  8.53% { translate: 220.15px 20.78px; }
+  8.95% { translate: 219.78px 17.94px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  9.68% { translate: 219.14px 16px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  10.44% { translate: 218.47px 18.04px; }
+  10.87% { translate: 218.09px 21.04px; }
+  10.97% { translate: 218px 22px; }
+  13.57% { translate: 218px 22px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  14.55% { translate: 218px 18.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  15.52% { translate: 218px 22px; }
+  16.49% { translate: 218px 22px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  17.6% { translate: 218px 17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  18.7% { translate: 218px 22px; }
+  57.73% { translate: 218px 22px; }
+  58.05% { translate: 214.67px 17.87px; }
+  58.38% { translate: 211.34px 14.73px; }
+  58.7% { translate: 208.01px 12.58px; }
+  59.02% { translate: 204.68px 11.42px; }
+  59.24% { translate: 202.46px 11.2px; }
+  59.55% { translate: 199.29px 11.65px; }
+  59.86% { translate: 196.11px 13px; }
+  60.06% { translate: 194px 14.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.65% { translate: 194px 17px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.95% { translate: 194px 14.4px; }
+  62.36% { translate: 189.91px 11.28px; }
+  62.78% { translate: 185.82px 9.29px; }
+  63.2% { translate: 181.73px 8.44px; }
+  63.3% { translate: 180.71px 8.4px; }
+  63.69% { translate: 176.82px 8.91px; }
+  64.09% { translate: 172.94px 10.45px; }
+  64.29% { translate: 171px 11.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.87% { translate: 171px 14.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.17% { translate: 171px 11.6px; }
+  66.6% { translate: 165.52px 8.82px; }
+  67.03% { translate: 160.04px 7.16px; }
+  67.47% { translate: 154.56px 6.6px; }
+  67.88% { translate: 149.29px 7.11px; }
+  68.3% { translate: 144.03px 8.65px; }
+  68.51% { translate: 141.4px 9.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.09% { translate: 141.4px 12.4px; }
+  69.16% { translate: 141.4px 12.37px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  69.86% { translate: 140.64px 10.41px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  70.45% { translate: 139.58px 9.1px; }
+  70.78% { translate: 139.4px 9.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.59% { translate: 140px 9.55px; }
+  71.69% { translate: 140px 9.49px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  73.38% { translate: 139.98px 8.6px; }
+  80.84% { translate: 139.8px 8.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  81.26% { translate: 140.93px 11.64px; }
+  81.88% { translate: 141.32px 12px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  82.79% { translate: 141.4px 10.88px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  84.09% { translate: 141.4px 8.8px; }
+  85.06% { translate: 141.4px 8.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.61% { translate: 131px 8.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.16% { translate: 143px 7px; }
+  100% { translate: 143px 7px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-ice-turn {
+  0% { rotate: 0deg; }
+  10.39% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.36% { rotate: -14deg; }
+  13.57% { rotate: -14deg; }
+  19.81% { rotate: -10deg; }
+  22.08% { rotate: 6deg; }
+  29.87% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.17% { rotate: -12deg; }
+  55.52% { rotate: -6deg; }
+  57.73% { rotate: 0deg; animation-timing-function: linear; }
+  60.06% { rotate: -90deg; animation-timing-function: steps(1, end); }
+  60.13% { rotate: 0deg; }
+  61.95% { rotate: 0deg; animation-timing-function: linear; }
+  64.29% { rotate: -90deg; animation-timing-function: steps(1, end); }
+  64.35% { rotate: 0deg; }
+  66.17% { rotate: 0deg; animation-timing-function: linear; }
+  68.51% { rotate: -90deg; animation-timing-function: steps(1, end); }
+  68.57% { rotate: 0deg; }
+  69.35% { rotate: 0deg; }
+  70.78% { rotate: -16deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.69% { rotate: -11deg; }
+  85.06% { rotate: -11deg; }
+  94.16% { rotate: -360deg; animation-timing-function: linear; }
+  100% { rotate: -360deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-ice-size {
+  0% { scale: 1; }
+  10.97% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.49% { scale: 1.2 0.78; }
+  12.66% { scale: 0.94 1.08; }
+  13.83% { scale: 1; }
+  15.52% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  16.04% { scale: 1.2 0.78; }
+  17.21% { scale: 0.94 1.08; }
+  18.38% { scale: 1; }
+  18.7% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.22% { scale: 1.2 0.78; }
+  20.39% { scale: 0.94 1.08; }
+  21.56% { scale: 1; }
+  56.43% { scale: 1; }
+  57.6% { scale: 1.14 0.84; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.38% { scale: 0.9 1.14; }
+  60.06% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.58% { scale: 1.2 0.78; }
+  60.65% { scale: 1; }
+  61.82% { scale: 1.14 0.84; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.6% { scale: 0.9 1.14; }
+  64.29% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.81% { scale: 1.2 0.78; }
+  64.87% { scale: 1; }
+  66.04% { scale: 1.14 0.84; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.82% { scale: 0.9 1.14; }
+  68.51% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.03% { scale: 1.2 0.78; }
+  70.19% { scale: 0.94 1.08; }
+  70.78% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.36% { scale: 0.88 1.08; }
+  73.38% { scale: 1.06; }
+  80.84% { scale: 1.06; }
+  85.06% { scale: 1; }
+  90.91% { scale: 0.72; }
+  95.45% { scale: 0.6; animation-timing-function: linear; }
+  100% { scale: 0.6; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-a-move {
+  0% { translate: 46px 54px; }
+  11.36% { translate: 46px 54px; }
+  11.47% { translate: 46.11px 47.5px; }
+  11.58% { translate: 46.27px 41.83px; }
+  11.69% { translate: 46.47px 37.05px; }
+  11.8% { translate: 46.71px 33.11px; }
+  11.9% { translate: 47.01px 29.89px; }
+  12.01% { translate: 47.35px 27.28px; }
+  12.12% { translate: 47.74px 25.14px; }
+  12.34% { translate: 48.68px 21.95px; }
+  12.55% { translate: 49.84px 19.76px; }
+  12.88% { translate: 52.01px 17.62px; }
+  13.31% { translate: 55.71px 16.03px; }
+  13.74% { translate: 60.31px 15.24px; }
+  14.39% { translate: 68.43px 14.82px; }
+  14.61% { translate: 71.28px 14.8px; }
+  15.24% { translate: 79.23px 15.27px; }
+  15.77% { translate: 84.8px 16.26px; }
+  16.29% { translate: 89.04px 17.78px; }
+  16.82% { translate: 91.92px 19.4px; }
+  17.35% { translate: 93.55px 20.62px; }
+  17.66% { translate: 94px 21.07px; }
+  17.87% { translate: 96.1px 21.26px; }
+  18.18% { translate: 97.53px 21.4px; }
+  18.78% { translate: 98.28px 21.71px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  19.48% { translate: 98.4px 23.92px; }
+  19.61% { translate: 98.38px 25px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  21.56% { translate: 97.03px 23.8px; }
+  21.75% { translate: 97px 23.81px; }
+  25.32% { translate: 97px 24.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.03% { translate: 97px 23.8px; }
+  49.68% { translate: 97px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.52% { translate: 95.6px 24.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { translate: 95.9px 24.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.18% { translate: 94.3px 22.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55% { translate: 95px 23.8px; }
+  59.16% { translate: 95px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.74% { translate: 95px 26.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.04% { translate: 95px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.82% { translate: 95px 22.3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  63.38% { translate: 95px 23.8px; }
+  72.08% { translate: 95px 23.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.03% { translate: 95px 22.8px; }
+  81.49% { translate: 95px 22.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.79% { translate: 95px 25.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.87% { translate: 95px 23.8px; }
+  85.84% { translate: 95px 23.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.01% { translate: 97px 25.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.7% { translate: 90px 18.8px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.66% { translate: 48px 54px; }
+  100% { translate: 48px 54px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-a-turn {
+  0% { rotate: -26deg; }
+  11.36% { rotate: -26deg; }
+  14.61% { rotate: -6deg; }
+  18.05% { rotate: -20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.48% { rotate: 5deg; }
+  21.43% { rotate: 0deg; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.45% { rotate: -3deg; }
+  52.27% { rotate: -2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.44% { rotate: 3deg; }
+  55.26% { rotate: 0deg; }
+  85.84% { rotate: 0deg; }
+  87.14% { rotate: -10deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.66% { rotate: 34deg; animation-timing-function: linear; }
+  100% { rotate: 34deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-a-size {
+  0% { scale: 1; }
+  71.43% { scale: 1; }
+  73.7% { scale: 1.05 1.1; }
+  81.36% { scale: 1.05 1.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: 1.02 0.9; }
+  84.74% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-a-tail-turn {
+  0% { rotate: 0deg; animation-timing-function: linear; }
+  11.47% { rotate: -1.1deg; animation-timing-function: linear; }
+  12.12% { rotate: -21deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  12.55% { rotate: -22.9deg; animation-timing-function: linear; }
+  13.64% { rotate: 1.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  14.5% { rotate: 3.2deg; }
+  15.58% { rotate: 2.9deg; }
+  17.1% { rotate: 6.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  18.07% { rotate: -0.5deg; }
+  18.51% { rotate: -16.8deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  19.05% { rotate: -5.6deg; }
+  20.02% { rotate: 10.4deg; animation-timing-function: linear; }
+  21.32% { rotate: -3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  23.59% { rotate: 1deg; animation-timing-function: linear; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.43% { rotate: 2.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.27% { rotate: -0.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.03% { rotate: -3.8deg; }
+  54.76% { rotate: 2.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.93% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  59.96% { rotate: 3.2deg; }
+  61.69% { rotate: -3.6deg; }
+  63.42% { rotate: 2.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.07% { rotate: 0deg; animation-timing-function: linear; }
+  81.71% { rotate: 0.9deg; }
+  82.68% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.96% { rotate: -0.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  86.8% { rotate: 7.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.99% { rotate: -10.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.5% { rotate: 1.9deg; animation-timing-function: linear; }
+  91.13% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  92.42% { rotate: 12.1deg; animation-timing-function: linear; }
+  92.97% { rotate: 21.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  93.61% { rotate: 8.4deg; }
+  94.59% { rotate: -6.2deg; }
+  96.32% { rotate: 1.5deg; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-a-head-turn {
+  0% { rotate: 8deg; }
+  11.36% { rotate: 8deg; }
+  18.83% { rotate: -8deg; }
+  20.78% { rotate: 0deg; }
+  27.6% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  28.25% { rotate: 26deg; }
+  30.84% { rotate: 26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.49% { rotate: -14deg; }
+  34.74% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.39% { rotate: -30deg; }
+  38.31% { rotate: -34deg; }
+  47.08% { rotate: -26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.68% { rotate: -8deg; }
+  52.92% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { rotate: -16deg; }
+  55.52% { rotate: 0deg; }
+  57.86% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.16% { rotate: -20deg; }
+  61.04% { rotate: -20deg; }
+  62.34% { rotate: 0deg; }
+  70.78% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.56% { rotate: -16deg; }
+  81.49% { rotate: -16deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.27% { rotate: 8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.09% { rotate: -20deg; }
+  85.52% { rotate: -20deg; }
+  87.14% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-a-wing-size {
+  0% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  11.04% { scale: 1 0.94; }
+  11.39% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  11.41% { scale: 1 -0.28; }
+  11.72% { scale: 1 -0.78; }
+  12.15% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  12.18% { scale: 1 0.28; }
+  12.66% { scale: 1 0.94; }
+  13.01% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  13.03% { scale: 1 -0.28; }
+  13.34% { scale: 1 -0.78; }
+  13.78% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  13.8% { scale: 1 0.28; }
+  14.29% { scale: 1 0.94; }
+  14.63% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  14.66% { scale: 1 -0.28; }
+  14.97% { scale: 1 -0.78; }
+  15.4% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  15.43% { scale: 1 0.28; }
+  15.91% { scale: 1 0.94; }
+  16.26% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  16.28% { scale: 1 -0.28; }
+  16.59% { scale: 1 -0.78; }
+  17.02% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  17.05% { scale: 1 0.28; }
+  17.53% { scale: 1 0.94; }
+  17.88% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  17.9% { scale: 1 -0.28; }
+  18.21% { scale: 1 -0.78; }
+  18.65% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  18.67% { scale: 1 0.28; }
+  19.16% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.13% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  22.4% { scale: 1 0.12; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.97% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.87% { scale: 1 0.14; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.68% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.32% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.23% { scale: 1 -0.3; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { scale: 1 0.6; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.92% { scale: 1 0.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.61% { scale: 1 -0.1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.52% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  59.16% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.74% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.1% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  81.49% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: 1 -0.24; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.42% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85.52% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85.84% { scale: 1 0.94; }
+  86.15% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  86.17% { scale: 1 -0.28; }
+  86.44% { scale: 1 -0.78; }
+  86.82% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  86.85% { scale: 1 0.28; }
+  87.27% { scale: 1 0.94; }
+  87.58% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  87.6% { scale: 1 -0.28; }
+  87.87% { scale: 1 -0.78; }
+  88.25% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  88.28% { scale: 1 0.28; }
+  88.7% { scale: 1 0.94; }
+  89% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  89.03% { scale: 1 -0.28; }
+  89.3% { scale: 1 -0.78; }
+  89.68% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  89.71% { scale: 1 0.28; }
+  90.13% { scale: 1 0.94; }
+  90.43% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  90.46% { scale: 1 -0.28; }
+  90.73% { scale: 1 -0.78; }
+  91.11% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  91.13% { scale: 1 0.28; }
+  91.56% { scale: 1 0.94; }
+  91.86% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  91.89% { scale: 1 -0.28; }
+  92.16% { scale: 1 -0.78; }
+  92.54% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  92.56% { scale: 1 0.28; }
+  92.99% { scale: 1 0.94; }
+  100% { scale: 1 0.94; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-e-move {
+  0% { translate: 242px 54px; }
+  13.31% { translate: 242px 54px; }
+  13.42% { translate: 241.89px 47.5px; }
+  13.53% { translate: 241.73px 41.83px; }
+  13.64% { translate: 241.53px 37.05px; }
+  13.74% { translate: 241.29px 33.11px; }
+  13.85% { translate: 240.99px 29.89px; }
+  13.96% { translate: 240.65px 27.28px; }
+  14.07% { translate: 240.26px 25.14px; }
+  14.29% { translate: 239.32px 21.95px; }
+  14.5% { translate: 238.16px 19.76px; }
+  14.83% { translate: 235.99px 17.62px; }
+  15.26% { translate: 232.29px 16.03px; }
+  15.69% { translate: 227.69px 15.24px; }
+  16.34% { translate: 219.57px 14.82px; }
+  16.56% { translate: 216.72px 14.8px; }
+  17.19% { translate: 208.77px 15.27px; }
+  17.72% { translate: 203.2px 16.26px; }
+  18.24% { translate: 198.96px 17.78px; }
+  18.77% { translate: 196.08px 19.4px; }
+  19.29% { translate: 194.45px 20.62px; }
+  19.61% { translate: 194px 21.07px; }
+  19.82% { translate: 191.9px 21.26px; }
+  20.13% { translate: 190.47px 21.4px; }
+  20.73% { translate: 189.72px 21.71px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  21.43% { translate: 189.6px 23.92px; }
+  21.56% { translate: 189.62px 25px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  23.51% { translate: 190.97px 23.8px; }
+  23.7% { translate: 191px 23.81px; }
+  27.27% { translate: 191px 24.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.03% { translate: 191px 23.8px; }
+  49.68% { translate: 191px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.52% { translate: 192.4px 24.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { translate: 192.1px 24.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.18% { translate: 193.7px 22.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55% { translate: 193px 23.8px; }
+  60.06% { translate: 193px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.65% { translate: 193px 26.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.95% { translate: 193px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.73% { translate: 193px 22.3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  64.29% { translate: 193px 23.8px; }
+  72.08% { translate: 193px 23.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.03% { translate: 193px 22.8px; }
+  81.49% { translate: 193px 22.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.79% { translate: 193px 25.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.87% { translate: 193px 23.8px; }
+  86.36% { translate: 193px 23.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.53% { translate: 191px 25.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  89.22% { translate: 198px 18.8px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  93.18% { translate: 240px 54px; }
+  100% { translate: 240px 54px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-e-turn {
+  0% { rotate: 26deg; }
+  13.31% { rotate: 26deg; }
+  16.56% { rotate: 6deg; }
+  20% { rotate: 20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  21.43% { rotate: -5deg; }
+  23.38% { rotate: 0deg; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.45% { rotate: 3deg; }
+  52.27% { rotate: 2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.44% { rotate: -3deg; }
+  55.26% { rotate: 0deg; }
+  86.36% { rotate: 0deg; }
+  87.66% { rotate: 10deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  93.18% { rotate: -34deg; animation-timing-function: linear; }
+  100% { rotate: -34deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-e-size {
+  0% { scale: -1 1; }
+  71.43% { scale: -1 1; }
+  73.7% { scale: -1.05 1.1; }
+  81.36% { scale: -1.05 1.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: -1.02 0.9; }
+  84.74% { scale: -1 1; animation-timing-function: linear; }
+  100% { scale: -1 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-e-tail-turn {
+  0% { rotate: 0deg; }
+  13.42% { rotate: -1.1deg; }
+  14.07% { rotate: -21deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  14.5% { rotate: -22.9deg; }
+  15.58% { rotate: 1.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  16.45% { rotate: 3.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  17.53% { rotate: 2.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  19.05% { rotate: 6.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  20.02% { rotate: -0.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  20.45% { rotate: -16.8deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  21% { rotate: -5.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  21.97% { rotate: 10.4deg; }
+  23.27% { rotate: -3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.54% { rotate: 1deg; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.43% { rotate: 2.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.27% { rotate: -0.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.03% { rotate: -3.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  54.76% { rotate: 2.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.93% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  60.93% { rotate: 2.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  62.55% { rotate: -3.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  64.39% { rotate: 2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.05% { rotate: 0deg; }
+  81.71% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  82.68% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.96% { rotate: -0.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  87.34% { rotate: 7.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  88.53% { rotate: -10.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.94% { rotate: 1.7deg; }
+  91.67% { rotate: 1.2deg; }
+  92.86% { rotate: 11.1deg; }
+  93.51% { rotate: 21.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.81% { rotate: -5.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  96.75% { rotate: 1.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  100% { rotate: 0.1deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-e-head-turn {
+  0% { rotate: 8deg; }
+  13.31% { rotate: 8deg; }
+  20.78% { rotate: -8deg; }
+  22.73% { rotate: 0deg; }
+  27.6% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  28.25% { rotate: 26deg; }
+  30.84% { rotate: 26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.49% { rotate: -14deg; }
+  34.74% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.39% { rotate: -20deg; }
+  38.31% { rotate: -24deg; }
+  47.08% { rotate: -26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.68% { rotate: -8deg; }
+  52.92% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { rotate: -16deg; }
+  55.52% { rotate: 0deg; }
+  58.77% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.06% { rotate: -20deg; }
+  61.95% { rotate: -20deg; }
+  63.25% { rotate: 0deg; }
+  70.78% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.56% { rotate: -16deg; }
+  81.49% { rotate: -16deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.27% { rotate: 8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.09% { rotate: -20deg; }
+  86.04% { rotate: -20deg; }
+  87.66% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-e-wing-size {
+  0% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  12.99% { scale: 1 0.94; }
+  13.33% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  13.36% { scale: 1 -0.28; }
+  13.67% { scale: 1 -0.78; }
+  14.1% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  14.13% { scale: 1 0.28; }
+  14.61% { scale: 1 0.94; }
+  14.96% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  14.98% { scale: 1 -0.28; }
+  15.29% { scale: 1 -0.78; }
+  15.72% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  15.75% { scale: 1 0.28; }
+  16.23% { scale: 1 0.94; }
+  16.58% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  16.61% { scale: 1 -0.28; }
+  16.92% { scale: 1 -0.78; }
+  17.35% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  17.37% { scale: 1 0.28; }
+  17.86% { scale: 1 0.94; }
+  18.2% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  18.23% { scale: 1 -0.28; }
+  18.54% { scale: 1 -0.78; }
+  18.97% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  19% { scale: 1 0.28; }
+  19.48% { scale: 1 0.94; }
+  19.83% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  19.85% { scale: 1 -0.28; }
+  20.16% { scale: 1 -0.78; }
+  20.59% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  20.62% { scale: 1 0.28; }
+  21.1% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  22.08% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.35% { scale: 1 0.12; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  27.92% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.82% { scale: 1 0.14; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.68% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.32% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.23% { scale: 1 -0.3; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { scale: 1 0.6; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.92% { scale: 1 0.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.61% { scale: 1 -0.1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.52% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  60.06% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.65% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  62.01% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  81.49% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: 1 -0.24; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.42% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.04% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.36% { scale: 1 0.94; }
+  86.67% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  86.69% { scale: 1 -0.28; }
+  86.96% { scale: 1 -0.78; }
+  87.34% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  87.37% { scale: 1 0.28; }
+  87.79% { scale: 1 0.94; }
+  88.1% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  88.12% { scale: 1 -0.28; }
+  88.39% { scale: 1 -0.78; }
+  88.77% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  88.8% { scale: 1 0.28; }
+  89.22% { scale: 1 0.94; }
+  89.52% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  89.55% { scale: 1 -0.28; }
+  89.82% { scale: 1 -0.78; }
+  90.2% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  90.23% { scale: 1 0.28; }
+  90.65% { scale: 1 0.94; }
+  90.95% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  90.98% { scale: 1 -0.28; }
+  91.25% { scale: 1 -0.78; }
+  91.63% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  91.65% { scale: 1 0.28; }
+  92.08% { scale: 1 0.94; }
+  92.38% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  92.41% { scale: 1 -0.28; }
+  92.68% { scale: 1 -0.78; }
+  93.06% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  93.08% { scale: 1 0.28; }
+  93.51% { scale: 1 0.94; }
+  100% { scale: 1 0.94; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-b-move {
+  0% { translate: 44px 54px; }
+  15.26% { translate: 44px 54px; }
+  15.37% { translate: 44.17px 47.04px; }
+  15.48% { translate: 44.41px 40.96px; }
+  15.58% { translate: 44.72px 35.84px; }
+  15.69% { translate: 45.1px 31.61px; }
+  15.8% { translate: 45.55px 28.17px; }
+  15.91% { translate: 46.08px 25.37px; }
+  16.02% { translate: 46.68px 23.08px; }
+  16.23% { translate: 48.13px 19.66px; }
+  16.45% { translate: 49.92px 17.31px; }
+  16.77% { translate: 53.26px 15.02px; }
+  17.1% { translate: 57.41px 13.65px; }
+  17.42% { translate: 62.36px 12.82px; }
+  17.86% { translate: 70.05px 12.24px; }
+  18.51% { translate: 82.98px 12px; }
+  19.03% { translate: 93.3px 12.34px; }
+  19.45% { translate: 100.61px 12.99px; }
+  19.87% { translate: 106.69px 14.02px; }
+  20.3% { translate: 111.4px 15.31px; }
+  20.72% { translate: 114.79px 16.6px; }
+  21.14% { translate: 116.95px 17.62px; }
+  21.56% { translate: 118px 18.27px; }
+  21.77% { translate: 120.1px 18.46px; }
+  22.08% { translate: 121.53px 18.6px; }
+  22.68% { translate: 122.28px 18.91px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  23.38% { translate: 122.4px 21.12px; }
+  23.51% { translate: 122.38px 22.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.45% { translate: 121.03px 21px; }
+  25.65% { translate: 121px 21.01px; }
+  29.22% { translate: 121px 21.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  39.94% { translate: 121px 21.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  40.71% { translate: 121px 24px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  41.75% { translate: 121px 23.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  43.57% { translate: 121px 21px; }
+  49.03% { translate: 121px 21px; }
+  49.68% { translate: 121px 21px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.52% { translate: 118.2px 22.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { translate: 118.8px 22.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.18% { translate: 115.6px 19px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55% { translate: 117px 21px; }
+  63.38% { translate: 117px 21px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.96% { translate: 117px 23.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  65.26% { translate: 117px 21px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.04% { translate: 117px 19.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  67.6% { translate: 117px 21px; }
+  72.08% { translate: 117px 21px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.03% { translate: 117px 20px; }
+  81.49% { translate: 117px 20px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.79% { translate: 117px 22.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.87% { translate: 117px 21px; }
+  85.06% { translate: 117px 21px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.23% { translate: 119px 22.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.92% { translate: 112px 16px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  91.88% { translate: 46px 54px; }
+  100% { translate: 46px 54px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-b-turn {
+  0% { rotate: -26deg; }
+  15.26% { rotate: -26deg; }
+  18.51% { rotate: -6deg; }
+  21.95% { rotate: -20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  23.38% { rotate: 5deg; }
+  25.32% { rotate: 0deg; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.45% { rotate: -9deg; }
+  52.27% { rotate: -6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.44% { rotate: 7deg; }
+  55.26% { rotate: 0deg; }
+  85.06% { rotate: 0deg; }
+  86.36% { rotate: -10deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  91.88% { rotate: 34deg; animation-timing-function: linear; }
+  100% { rotate: 34deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-b-size {
+  0% { scale: 1; }
+  71.43% { scale: 1; }
+  73.7% { scale: 1.05 1.1; }
+  81.36% { scale: 1.05 1.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: 1.02 0.9; }
+  84.74% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-b-tail-turn {
+  0% { rotate: 0deg; animation-timing-function: linear; }
+  15.37% { rotate: -1.1deg; animation-timing-function: linear; }
+  16.02% { rotate: -21.4deg; animation-timing-function: linear; }
+  16.34% { rotate: -23.9deg; animation-timing-function: linear; }
+  16.77% { rotate: -15.4deg; }
+  17.97% { rotate: 5.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.37% { rotate: 2.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  21% { rotate: 6.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  21.97% { rotate: -0.4deg; }
+  22.4% { rotate: -16.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  22.94% { rotate: -5.7deg; }
+  23.92% { rotate: 10.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.32% { rotate: -3.4deg; }
+  27.71% { rotate: 0.7deg; animation-timing-function: linear; }
+  40.15% { rotate: 1.1deg; }
+  41.02% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.83% { rotate: -1.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.22% { rotate: 8.3deg; }
+  51.84% { rotate: -3.9deg; animation-timing-function: linear; }
+  52.27% { rotate: -1.4deg; }
+  52.71% { rotate: -11.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.11% { rotate: 6.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.98% { rotate: 4.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.39% { rotate: -1.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.53% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.39% { rotate: 2.2deg; }
+  65.91% { rotate: -3.6deg; }
+  67.64% { rotate: 2.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.24% { rotate: -0.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  81.82% { rotate: 1.6deg; animation-timing-function: linear; }
+  82.68% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.96% { rotate: -0.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.15% { rotate: 7.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.12% { rotate: -10.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  88.85% { rotate: 1.9deg; animation-timing-function: linear; }
+  90.26% { rotate: 1.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  91.45% { rotate: 13.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  92.21% { rotate: 24.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  92.64% { rotate: 14.4deg; }
+  93.72% { rotate: -7.1deg; }
+  95.45% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-b-head-turn {
+  0% { rotate: 8deg; }
+  15.26% { rotate: 8deg; }
+  22.73% { rotate: -8deg; }
+  24.68% { rotate: 0deg; }
+  27.6% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  28.25% { rotate: 26deg; }
+  30.84% { rotate: 26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.49% { rotate: -14deg; }
+  34.74% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.39% { rotate: -30deg; }
+  38.31% { rotate: -34deg; }
+  47.08% { rotate: -26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.68% { rotate: -8deg; }
+  52.92% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { rotate: -16deg; }
+  55.52% { rotate: 0deg; }
+  62.08% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.38% { rotate: -20deg; }
+  65.26% { rotate: -20deg; }
+  66.56% { rotate: 0deg; }
+  70.78% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.56% { rotate: -16deg; }
+  81.49% { rotate: -16deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.27% { rotate: 8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.09% { rotate: -20deg; }
+  84.74% { rotate: -20deg; }
+  86.36% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-b-wing-size {
+  0% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  14.94% { scale: 1 0.94; }
+  15.28% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  15.31% { scale: 1 -0.28; }
+  15.62% { scale: 1 -0.78; }
+  16.05% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  16.08% { scale: 1 0.28; }
+  16.56% { scale: 1 0.94; }
+  16.9% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  16.93% { scale: 1 -0.28; }
+  17.24% { scale: 1 -0.78; }
+  17.67% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  17.7% { scale: 1 0.28; }
+  18.18% { scale: 1 0.94; }
+  18.53% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  18.55% { scale: 1 -0.28; }
+  18.86% { scale: 1 -0.78; }
+  19.3% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  19.32% { scale: 1 0.28; }
+  19.81% { scale: 1 0.94; }
+  20.15% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  20.18% { scale: 1 -0.28; }
+  20.49% { scale: 1 -0.78; }
+  20.92% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  20.95% { scale: 1 0.28; }
+  21.43% { scale: 1 0.94; }
+  21.77% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  21.8% { scale: 1 -0.28; }
+  22.11% { scale: 1 -0.78; }
+  22.54% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  22.57% { scale: 1 0.28; }
+  23.05% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  24.03% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  26.3% { scale: 1 0.12; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.87% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  33.77% { scale: 1 0.14; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.68% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.32% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.23% { scale: 1 -0.3; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { scale: 1 0.6; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.92% { scale: 1 0.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.61% { scale: 1 -0.1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.52% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  63.38% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.96% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  65.32% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  81.49% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: 1 -0.24; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.42% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.74% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85.06% { scale: 1 0.94; }
+  85.37% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  85.39% { scale: 1 -0.28; }
+  85.66% { scale: 1 -0.78; }
+  86.04% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  86.07% { scale: 1 0.28; }
+  86.49% { scale: 1 0.94; }
+  86.8% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  86.82% { scale: 1 -0.28; }
+  87.09% { scale: 1 -0.78; }
+  87.47% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  87.5% { scale: 1 0.28; }
+  87.92% { scale: 1 0.94; }
+  88.23% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  88.25% { scale: 1 -0.28; }
+  88.52% { scale: 1 -0.78; }
+  88.9% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  88.93% { scale: 1 0.28; }
+  89.35% { scale: 1 0.94; }
+  89.65% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  89.68% { scale: 1 -0.28; }
+  89.95% { scale: 1 -0.78; }
+  90.33% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  90.36% { scale: 1 0.28; }
+  90.78% { scale: 1 0.94; }
+  91.08% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  91.11% { scale: 1 -0.28; }
+  91.38% { scale: 1 -0.78; }
+  91.76% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  91.78% { scale: 1 0.28; }
+  92.21% { scale: 1 0.94; }
+  100% { scale: 1 0.94; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-d-move {
+  0% { translate: 246px 54px; }
+  16.88% { translate: 246px 54px; }
+  16.99% { translate: 245.82px 47.04px; }
+  17.1% { translate: 245.58px 40.96px; }
+  17.21% { translate: 245.26px 35.84px; }
+  17.32% { translate: 244.87px 31.61px; }
+  17.42% { translate: 244.41px 28.17px; }
+  17.53% { translate: 243.86px 25.37px; }
+  17.64% { translate: 243.24px 23.08px; }
+  17.86% { translate: 241.75px 19.66px; }
+  18.07% { translate: 239.92px 17.31px; }
+  18.4% { translate: 236.49px 15.02px; }
+  18.72% { translate: 232.23px 13.65px; }
+  19.05% { translate: 227.14px 12.82px; }
+  19.48% { translate: 219.25px 12.24px; }
+  20.13% { translate: 205.97px 12px; }
+  20.66% { translate: 195.37px 12.34px; }
+  21.08% { translate: 187.86px 12.99px; }
+  21.5% { translate: 181.62px 14.02px; }
+  21.92% { translate: 176.77px 15.31px; }
+  22.34% { translate: 173.3px 16.6px; }
+  22.76% { translate: 171.08px 17.62px; }
+  23.18% { translate: 170px 18.27px; }
+  23.39% { translate: 167.9px 18.46px; }
+  23.7% { translate: 166.47px 18.6px; }
+  24.3% { translate: 165.72px 18.91px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  25% { translate: 165.6px 21.12px; }
+  25.13% { translate: 165.62px 22.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  27.08% { translate: 166.97px 21px; }
+  27.27% { translate: 167px 21.01px; }
+  30.84% { translate: 167px 21.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.27% { translate: 167px 21.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.05% { translate: 167px 24px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  44.09% { translate: 167px 23.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  45.91% { translate: 167px 21px; }
+  49.03% { translate: 167px 21px; }
+  49.68% { translate: 167px 21px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.52% { translate: 169.8px 22.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { translate: 169.2px 22.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.18% { translate: 172.4px 19px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55% { translate: 171px 21px; }
+  64.29% { translate: 171px 21px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.87% { translate: 171px 23.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.17% { translate: 171px 21px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.95% { translate: 171px 19.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  68.51% { translate: 171px 21px; }
+  72.08% { translate: 171px 21px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.03% { translate: 171px 20px; }
+  81.49% { translate: 171px 20px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.79% { translate: 171px 22.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.87% { translate: 171px 21px; }
+  85.39% { translate: 171px 21px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.56% { translate: 169px 22.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.25% { translate: 176px 16px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.21% { translate: 244px 54px; }
+  100% { translate: 244px 54px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-d-turn {
+  0% { rotate: 26deg; }
+  16.88% { rotate: 26deg; }
+  20.13% { rotate: 6deg; }
+  23.57% { rotate: 20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25% { rotate: -5deg; }
+  26.95% { rotate: 0deg; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.45% { rotate: 9deg; }
+  52.27% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.44% { rotate: -7deg; }
+  55.26% { rotate: 0deg; }
+  85.39% { rotate: 0deg; }
+  86.69% { rotate: 10deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.21% { rotate: -34deg; animation-timing-function: linear; }
+  100% { rotate: -34deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-d-size {
+  0% { scale: -1 1; }
+  71.43% { scale: -1 1; }
+  73.7% { scale: -1.05 1.1; }
+  81.36% { scale: -1.05 1.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: -1.02 0.9; }
+  84.74% { scale: -1 1; animation-timing-function: linear; }
+  100% { scale: -1 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-d-tail-turn {
+  0% { rotate: 0deg; animation-timing-function: linear; }
+  16.99% { rotate: -1.1deg; animation-timing-function: linear; }
+  17.64% { rotate: -21.4deg; animation-timing-function: linear; }
+  17.97% { rotate: -23.9deg; animation-timing-function: linear; }
+  18.4% { rotate: -15.2deg; }
+  19.59% { rotate: 5.3deg; }
+  20.89% { rotate: 2.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  22.62% { rotate: 6.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  23.59% { rotate: -0.4deg; }
+  24.03% { rotate: -16.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  24.57% { rotate: -5.7deg; }
+  25.54% { rotate: 10.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  26.95% { rotate: -3.4deg; }
+  29.33% { rotate: 0.7deg; animation-timing-function: linear; }
+  42.42% { rotate: 0.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.4% { rotate: 2.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.21% { rotate: -1deg; }
+  49.68% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.22% { rotate: 8.3deg; }
+  51.84% { rotate: -3.9deg; animation-timing-function: linear; }
+  52.27% { rotate: -1.4deg; }
+  52.71% { rotate: -11.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.11% { rotate: 6.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.98% { rotate: 4.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.39% { rotate: -1.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.15% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  65.15% { rotate: 2.9deg; }
+  66.77% { rotate: -3.8deg; }
+  68.61% { rotate: 2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.35% { rotate: -0.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  81.82% { rotate: 1.6deg; animation-timing-function: linear; }
+  82.68% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.96% { rotate: -0.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  86.26% { rotate: 7.6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.12% { rotate: -6.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.77% { rotate: -9.8deg; }
+  89.39% { rotate: 1.6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.69% { rotate: 1.8deg; animation-timing-function: linear; }
+  91.67% { rotate: 11.6deg; animation-timing-function: linear; }
+  92.21% { rotate: 19.2deg; }
+  92.53% { rotate: 24.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  92.97% { rotate: 14.4deg; }
+  94.05% { rotate: -7.2deg; }
+  95.78% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  100% { rotate: -0.1deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-d-head-turn {
+  0% { rotate: 8deg; }
+  16.88% { rotate: 8deg; }
+  24.35% { rotate: -8deg; }
+  26.3% { rotate: 0deg; }
+  27.6% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  28.25% { rotate: 26deg; }
+  30.84% { rotate: 26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.49% { rotate: -14deg; }
+  34.74% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.39% { rotate: -20deg; }
+  38.31% { rotate: -24deg; }
+  47.08% { rotate: -26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.68% { rotate: -8deg; }
+  52.92% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { rotate: -16deg; }
+  55.52% { rotate: 0deg; }
+  62.99% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.29% { rotate: -20deg; }
+  66.17% { rotate: -20deg; }
+  67.47% { rotate: 0deg; }
+  70.78% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.56% { rotate: -16deg; }
+  81.49% { rotate: -16deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.27% { rotate: 8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.09% { rotate: -20deg; }
+  85.06% { rotate: -20deg; }
+  86.69% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-d-wing-size {
+  0% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  16.56% { scale: 1 0.94; }
+  16.9% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  16.93% { scale: 1 -0.28; }
+  17.24% { scale: 1 -0.78; }
+  17.67% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  17.7% { scale: 1 0.28; }
+  18.18% { scale: 1 0.94; }
+  18.53% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  18.55% { scale: 1 -0.28; }
+  18.86% { scale: 1 -0.78; }
+  19.3% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  19.32% { scale: 1 0.28; }
+  19.81% { scale: 1 0.94; }
+  20.15% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  20.18% { scale: 1 -0.28; }
+  20.49% { scale: 1 -0.78; }
+  20.92% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  20.95% { scale: 1 0.28; }
+  21.43% { scale: 1 0.94; }
+  21.77% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  21.8% { scale: 1 -0.28; }
+  22.11% { scale: 1 -0.78; }
+  22.54% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  22.57% { scale: 1 0.28; }
+  23.05% { scale: 1 0.94; }
+  23.4% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  23.42% { scale: 1 -0.28; }
+  23.73% { scale: 1 -0.78; }
+  24.17% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  24.19% { scale: 1 0.28; }
+  24.68% { scale: 1 0.94; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.65% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  27.92% { scale: 1 0.12; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.49% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  35.39% { scale: 1 0.14; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.68% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.32% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.23% { scale: 1 -0.3; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.27% { scale: 1 0.6; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.92% { scale: 1 0.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.57% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  54.61% { scale: 1 -0.1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.52% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  64.29% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.87% { scale: 1 0.42; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.23% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  81.49% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.4% { scale: 1 -0.24; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.42% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85.06% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85.39% { scale: 1 0.94; }
+  85.69% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  85.72% { scale: 1 -0.28; }
+  85.99% { scale: 1 -0.78; }
+  86.37% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  86.39% { scale: 1 0.28; }
+  86.82% { scale: 1 0.94; }
+  87.12% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  87.15% { scale: 1 -0.28; }
+  87.42% { scale: 1 -0.78; }
+  87.8% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  87.82% { scale: 1 0.28; }
+  88.25% { scale: 1 0.94; }
+  88.55% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  88.58% { scale: 1 -0.28; }
+  88.85% { scale: 1 -0.78; }
+  89.23% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  89.25% { scale: 1 0.28; }
+  89.68% { scale: 1 0.94; }
+  89.98% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  90% { scale: 1 -0.28; }
+  90.28% { scale: 1 -0.78; }
+  90.65% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  90.68% { scale: 1 0.28; }
+  91.1% { scale: 1 0.94; }
+  91.41% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  91.43% { scale: 1 -0.28; }
+  91.7% { scale: 1 -0.78; }
+  92.08% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  92.11% { scale: 1 0.28; }
+  92.53% { scale: 1 0.94; }
+  100% { scale: 1 0.94; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-move {
+  0% { translate: 44px 54px; }
+  35.39% { translate: 44px 54px; }
+  35.5% { translate: 44.02px 45.51px; }
+  35.61% { translate: 44.06px 38.43px; }
+  35.71% { translate: 44.15px 32.8px; }
+  35.82% { translate: 44.27px 28.42px; }
+  35.93% { translate: 44.44px 25.03px; }
+  36.04% { translate: 44.65px 22.4px; }
+  36.15% { translate: 44.92px 20.35px; }
+  36.36% { translate: 45.63px 17.42px; }
+  36.58% { translate: 46.63px 15.54px; }
+  36.9% { translate: 48.91px 13.86px; }
+  37.12% { translate: 51.16px 13.21px; }
+  37.34% { translate: 54.32px 12.8px; }
+  37.45% { translate: 56.39px 12.66px; }
+  37.55% { translate: 58.91px 12.56px; }
+  37.66% { translate: 62px 12.48px; }
+  37.99% { translate: 68.17px 12.4px; }
+  41.56% { translate: 136px 11.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.51% { translate: 163px 11.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  46.75% { translate: 145px 11.2px; }
+  46.95% { translate: 144.91px 11.9px; }
+  47.73% { translate: 144px 12px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  49.46% { translate: 143.42px 14.02px; }
+  49.68% { translate: 143.4px 14.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.58% { translate: 143.4px 14.4px; }
+  50.71% { translate: 143.4px 14.35px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.23% { translate: 145.3px 13.55px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.62% { translate: 142.7px 13.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52.01% { translate: 145.3px 13.52px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  52.21% { translate: 144px 14.01px; }
+  52.31% { translate: 143.05px 14.38px; }
+  52.4% { translate: 142.7px 14.85px; }
+  52.61% { translate: 143.13px 16.36px; }
+  52.71% { translate: 143.57px 17.5px; }
+  52.82% { translate: 143.88px 19.04px; }
+  52.92% { translate: 144px 21.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.22% { translate: 144px 18.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.84% { translate: 144px 19.6px; }
+  67.6% { translate: 144px 19.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.18% { translate: 144px 22.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  69.55% { translate: 144px 18.9px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  70.97% { translate: 144px 19.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  71.62% { translate: 144px 20.1px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.08% { translate: 144px 19.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.03% { translate: 144px 18.4px; }
+  80.84% { translate: 144px 18.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.75% { translate: 144px 22.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  83.57% { translate: 144px 19px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.87% { translate: 144px 19.6px; }
+  89.94% { translate: 144px 19.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  91.04% { translate: 141px 21.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  92.86% { translate: 156px 13.4px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  96.23% { translate: 238px 54px; }
+  100% { translate: 238px 54px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-turn {
+  0% { rotate: -34deg; }
+  35.39% { rotate: -34deg; }
+  37.99% { rotate: -8deg; }
+  41.23% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  42.4% { rotate: -28deg; }
+  44.48% { rotate: -25deg; }
+  46.75% { rotate: -4deg; }
+  47.73% { rotate: 0deg; }
+  49.68% { rotate: 10deg; }
+  50.3% { rotate: 17deg; }
+  50.8% { rotate: -9deg; }
+  51.3% { rotate: 17deg; }
+  51.8% { rotate: -9deg; }
+  52.29% { rotate: 17deg; }
+  52.92% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.7% { rotate: -6deg; }
+  55.52% { rotate: 0deg; }
+  89.94% { rotate: 0deg; }
+  91.23% { rotate: -14deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  96.23% { rotate: 30deg; animation-timing-function: linear; }
+  100% { rotate: 30deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-size {
+  0% { scale: 1; }
+  47.73% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.68% { scale: 0.9 1.1; }
+  52.4% { scale: 0.88 1.12; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.05% { scale: 1.12 0.84; }
+  54.35% { scale: 0.96 1.06; }
+  55.65% { scale: 1; }
+  70.78% { scale: 1; }
+  73.38% { scale: 1.09 1.14; }
+  80.71% { scale: 1.13 1.18; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.75% { scale: 1.04 0.84; }
+  83.57% { scale: 0.98 1.04; }
+  84.87% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-tail-turn {
+  0% { rotate: 0deg; }
+  35.5% { rotate: -1.2deg; }
+  36.15% { rotate: -23.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.58% { rotate: -25.6deg; }
+  37.01% { rotate: -15deg; }
+  37.66% { rotate: 5.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  38.2% { rotate: 9.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.72% { rotate: -4.3deg; }
+  41.23% { rotate: -0.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  41.56% { rotate: 23.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  42.1% { rotate: 11.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.07% { rotate: -5.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  44.7% { rotate: -1deg; }
+  45.78% { rotate: -12.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  47.29% { rotate: 3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.13% { rotate: -3.6deg; }
+  49.89% { rotate: 1.2deg; }
+  50.32% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.76% { rotate: 22.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  51.08% { rotate: -1.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.3% { rotate: -16.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  51.62% { rotate: 2.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.84% { rotate: 8.7deg; }
+  51.95% { rotate: 3.7deg; }
+  52.16% { rotate: -14deg; }
+  52.27% { rotate: -16.8deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  52.6% { rotate: -2.1deg; }
+  52.81% { rotate: 11.6deg; }
+  53.03% { rotate: 20.2deg; }
+  53.25% { rotate: 20.8deg; }
+  54.22% { rotate: -6.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.87% { rotate: -8.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  56.28% { rotate: 3.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.55% { rotate: 0deg; }
+  67.75% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.61% { rotate: 2.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  69.81% { rotate: -3.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.75% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.46% { rotate: -0.1deg; }
+  80.95% { rotate: 0.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.93% { rotate: 3.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  83.55% { rotate: -3.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.39% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  90.04% { rotate: 0.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  91.02% { rotate: 10deg; }
+  91.77% { rotate: -7.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  92.32% { rotate: -7.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  95.78% { rotate: 1.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  96.32% { rotate: -2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  97.51% { rotate: 2.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  99.78% { rotate: 0.2deg; }
+  100% { rotate: 0.3deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-head-turn {
+  0% { rotate: 10deg; }
+  35.39% { rotate: 10deg; }
+  39.29% { rotate: 0deg; }
+  43.18% { rotate: 12deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.43% { rotate: 30deg; }
+  47.73% { rotate: 34deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50% { rotate: 6deg; }
+  52.92% { rotate: 10deg; }
+  53.9% { rotate: 0deg; }
+  56.17% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.82% { rotate: -22deg; }
+  59.09% { rotate: -22deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.74% { rotate: 0deg; }
+  66.56% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.34% { rotate: -24deg; }
+  70.78% { rotate: -24deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.56% { rotate: -32deg; }
+  78.57% { rotate: -32deg; }
+  78.95% { rotate: -29deg; }
+  79.27% { rotate: -35deg; }
+  79.58% { rotate: -29deg; }
+  79.9% { rotate: -35deg; }
+  80.21% { rotate: -29deg; }
+  80.53% { rotate: -35deg; }
+  80.84% { rotate: -34deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.62% { rotate: 16deg; }
+  83.57% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.36% { rotate: -26deg; }
+  88.31% { rotate: -26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.83% { rotate: 18deg; }
+  90.91% { rotate: -4deg; animation-timing-function: linear; }
+  100% { rotate: -4deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-eye-size {
+  0% { scale: 1; }
+  57.6% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.92% { scale: 1.1 0.15; }
+  58.25% { scale: 1.1 0.15; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.77% { scale: 1; }
+  71.43% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  72.21% { scale: 1.4; }
+  80.52% { scale: 1.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.17% { scale: 1.2 0.12; }
+  83.18% { scale: 1.2 0.12; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.96% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-c-wing-size {
+  0% { scale: 1 0.62; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  35.06% { scale: 1 0.62; }
+  35.26% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  35.29% { scale: 1 -0.28; }
+  35.55% { scale: 1 -0.95; }
+  35.91% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  35.94% { scale: 1 0.28; }
+  36.22% { scale: 1 0.62; }
+  36.42% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  36.44% { scale: 1 -0.28; }
+  36.7% { scale: 1 -0.95; }
+  37.06% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  37.09% { scale: 1 0.28; }
+  37.37% { scale: 1 0.62; }
+  37.57% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  37.59% { scale: 1 -0.28; }
+  37.85% { scale: 1 -0.95; }
+  38.21% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  38.24% { scale: 1 0.28; }
+  38.52% { scale: 1 0.62; }
+  38.72% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  38.74% { scale: 1 -0.28; }
+  39% { scale: 1 -0.95; }
+  39.36% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  39.39% { scale: 1 0.28; }
+  39.67% { scale: 1 0.62; }
+  39.87% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  39.89% { scale: 1 -0.28; }
+  40.15% { scale: 1 -0.95; }
+  40.51% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  40.54% { scale: 1 0.28; }
+  40.82% { scale: 1 0.62; }
+  41.02% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  41.05% { scale: 1 -0.28; }
+  41.3% { scale: 1 -0.95; }
+  41.67% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  41.69% { scale: 1 0.28; }
+  41.97% { scale: 1 0.62; }
+  42.17% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  42.2% { scale: 1 -0.28; }
+  42.46% { scale: 1 -0.95; }
+  42.82% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  42.84% { scale: 1 0.28; }
+  43.12% { scale: 1 0.62; }
+  43.32% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  43.35% { scale: 1 -0.28; }
+  43.61% { scale: 1 -0.95; }
+  43.97% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  43.99% { scale: 1 0.28; }
+  44.27% { scale: 1 0.62; }
+  44.47% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  44.5% { scale: 1 -0.28; }
+  44.76% { scale: 1 -0.95; }
+  45.12% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  45.15% { scale: 1 0.28; }
+  45.43% { scale: 1 0.62; }
+  45.62% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  45.65% { scale: 1 -0.28; }
+  45.91% { scale: 1 -0.95; }
+  46.27% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  46.3% { scale: 1 0.28; }
+  46.58% { scale: 1 0.62; }
+  46.78% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  46.8% { scale: 1 -0.28; }
+  47.06% { scale: 1 -0.95; }
+  47.42% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  47.45% { scale: 1 0.28; }
+  47.73% { scale: 1 0.62; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.03% { scale: 1 0.8; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.58% { scale: 1 0.74; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.71% { scale: 1 0.62; }
+  50.84% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  50.86% { scale: 1 -0.28; }
+  51.02% { scale: 1 -0.95; }
+  51.25% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  51.28% { scale: 1 0.28; }
+  51.45% { scale: 1 0.62; }
+  51.57% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  51.6% { scale: 1 -0.28; }
+  51.76% { scale: 1 -0.95; }
+  51.99% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  52.01% { scale: 1 0.28; }
+  52.19% { scale: 1 0.62; }
+  52.31% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  52.33% { scale: 1 -0.28; }
+  52.5% { scale: 1 -0.95; }
+  52.72% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  52.75% { scale: 1 0.28; }
+  52.92% { scale: 1 0.62; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.7% { scale: 1 0.7; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.52% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  67.6% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.18% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  69.68% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  80.84% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.69% { scale: 1 -0.36; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  83.83% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.61% { scale: 1 0.2; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  90% { scale: 1 0.62; }
+  90.18% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  90.2% { scale: 1 -0.28; }
+  90.44% { scale: 1 -0.95; }
+  90.76% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  90.79% { scale: 1 0.28; }
+  91.04% { scale: 1 0.62; }
+  91.22% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  91.24% { scale: 1 -0.28; }
+  91.48% { scale: 1 -0.95; }
+  91.8% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  91.83% { scale: 1 0.28; }
+  92.08% { scale: 1 0.62; }
+  92.26% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  92.28% { scale: 1 -0.28; }
+  92.51% { scale: 1 -0.95; }
+  92.84% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  92.87% { scale: 1 0.28; }
+  93.12% { scale: 1 0.62; }
+  93.3% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  93.32% { scale: 1 -0.28; }
+  93.55% { scale: 1 -0.95; }
+  93.88% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  93.9% { scale: 1 0.28; }
+  94.16% { scale: 1 0.62; }
+  94.33% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  94.36% { scale: 1 -0.28; }
+  94.59% { scale: 1 -0.95; }
+  94.92% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  94.94% { scale: 1 0.28; }
+  95.19% { scale: 1 0.62; }
+  95.37% { scale: 1 0.28; animation-timing-function: steps(1, end); }
+  95.4% { scale: 1 -0.28; }
+  95.63% { scale: 1 -0.95; }
+  95.96% { scale: 1 -0.28; animation-timing-function: steps(1, end); }
+  95.98% { scale: 1 0.28; }
+  96.23% { scale: 1 0.62; }
+  100% { scale: 1 0.62; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-wave-near-move {
+  0% { translate: 0 0; }
+  25% { translate: -5px 0; }
+  50% { translate: 3px 0; }
+  75% { translate: -4px 0; }
+  100% { translate: 2px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-wave-near-rise {
+  0% { transform: translateY(14px); }
+  1.62% { transform: translateY(14px); animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  6.17% { transform: translateY(0); }
+  16.88% { transform: translateY(-1px); }
+  29.87% { transform: translateY(0); }
+  44.16% { transform: translateY(-1px); }
+  58.44% { transform: translateY(0); }
+  74.03% { transform: translateY(-1px); }
+  88.64% { transform: translateY(0); }
+  95.13% { transform: translateY(14px); animation-timing-function: linear; }
+  100% { transform: translateY(14px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-a-move {
+  0% { translate: 121px 12px; }
+  73.05% { translate: 121px 12px; }
+  73.91% { translate: 120.92px 8.94px; }
+  74.87% { translate: 120.7px 7.05px; }
+  76.36% { translate: 120.04px 5.77px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  81.49% { translate: 118px 5px; }
+  100% { translate: 118px 5px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-a-turn {
+  0% { rotate: 0deg; }
+  73.05% { rotate: 0deg; }
+  81.49% { rotate: 60deg; animation-timing-function: linear; }
+  100% { rotate: 60deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-a-size {
+  0% { scale: 0.2; }
+  73.05% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.65% { scale: 1; }
+  81.49% { scale: 0.3; animation-timing-function: linear; }
+  100% { scale: 0.3; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-a-show {
+  0% { opacity: 0; }
+  73.05% { opacity: 0; }
+  74.35% { opacity: 1; }
+  78.25% { opacity: 1; }
+  81.49% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-b-move {
+  0% { translate: 151px 9.6px; }
+  75.65% { translate: 151px 9.6px; }
+  76.5% { translate: 151.14px 6.54px; }
+  77.47% { translate: 151.51px 4.65px; }
+  78.96% { translate: 152.6px 3.37px; }
+  81.74% { translate: 155.17px 2.69px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  84.09% { translate: 156px 2.6px; }
+  100% { translate: 156px 2.6px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-b-turn {
+  0% { rotate: 0deg; }
+  75.65% { rotate: 0deg; }
+  84.09% { rotate: 60deg; animation-timing-function: linear; }
+  100% { rotate: 60deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-b-size {
+  0% { scale: 0.2; }
+  75.65% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.25% { scale: 1; }
+  84.09% { scale: 0.3; animation-timing-function: linear; }
+  100% { scale: 0.3; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-b-show {
+  0% { opacity: 0; }
+  75.65% { opacity: 0; }
+  76.95% { opacity: 1; }
+  80.84% { opacity: 1; }
+  84.09% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-c-move {
+  0% { translate: 134.6px 8px; }
+  78.25% { translate: 134.6px 8px; }
+  79.1% { translate: 134.55px 4.94px; }
+  80.06% { translate: 134.4px 3.05px; }
+  81.67% { translate: 133.92px 1.72px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  86.69% { translate: 132.6px 1px; }
+  100% { translate: 132.6px 1px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-c-turn {
+  0% { rotate: 0deg; }
+  78.25% { rotate: 0deg; }
+  86.69% { rotate: 60deg; animation-timing-function: linear; }
+  100% { rotate: 60deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-c-size {
+  0% { scale: 0.2; }
+  78.25% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  80.84% { scale: 1; }
+  86.69% { scale: 0.3; animation-timing-function: linear; }
+  100% { scale: 0.3; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-magpie-bridge-spark-c-show {
+  0% { opacity: 0; }
+  78.25% { opacity: 0; }
+  79.55% { opacity: 1; }
+  83.44% { opacity: 1; }
+  86.69% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+
+/* wish-on-wind: wish-on-wind.mjs */
+.tanabata-wish-on-wind-gap {
+  left: 199px;
+  top: 9.6px;
+  animation:
+    tanabata-wish-on-wind-gap-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-gap-show 13.6s steps(1, end) both;
+}
+.tanabata-wish-on-wind-star-0 {
+  left: 168px;
+  top: 11.4px;
+  animation:
+    tanabata-wish-on-wind-star-0-move 13.6s linear both,
+    tanabata-wish-on-wind-star-0-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-star-0-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-star-1 {
+  left: 183.5px;
+  top: 10px;
+  animation:
+    tanabata-wish-on-wind-star-1-move 13.6s linear both,
+    tanabata-wish-on-wind-star-1-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-star-1-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-star-3 {
+  left: 214.5px;
+  top: 10px;
+  animation:
+    tanabata-wish-on-wind-star-3-move 13.6s linear both,
+    tanabata-wish-on-wind-star-3-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-star-3-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-star-4 {
+  left: 230px;
+  top: 11.4px;
+  animation:
+    tanabata-wish-on-wind-star-4-move 13.6s linear both,
+    tanabata-wish-on-wind-star-4-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-star-4-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-burst {
+  left: 199px;
+  top: 9.6px;
+  animation:
+    tanabata-wish-on-wind-burst-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-burst-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-burst-show 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-star-2 {
+  left: 199px;
+  top: 9.6px;
+  animation:
+    tanabata-wish-on-wind-star-2-move 13.6s linear both,
+    tanabata-wish-on-wind-star-2-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-star-2-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-star-2-show 13.6s steps(1, end) both;
+}
+.tanabata-wish-on-wind-cane {
+  left: 43px;
+  top: 44px;
+  animation:
+    tanabata-wish-on-wind-cane-move 13.6s linear both,
+    tanabata-wish-on-wind-cane-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-thread-a {
+  left: 27px;
+  top: -38.6px;
+  animation: tanabata-wish-on-wind-thread-a-turn 13.6s linear both;
+}
+.tanabata-wish-on-wind-tag-a {
+  top: 4px;
+  animation: tanabata-wish-on-wind-tag-a-turn 13.6s
+    cubic-bezier(0.333, 0.667, 0.667, 1) both;
+}
+.tanabata-wish-on-wind-thread {
+  left: 51px;
+  top: -38.2px;
+  animation: tanabata-wish-on-wind-thread-turn 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-wish-on-wind-tag-b {
+  top: 4px;
+  animation:
+    tanabata-wish-on-wind-tag-b-turn 13.6s linear both,
+    tanabata-wish-on-wind-tag-b-show 13.6s steps(1, end) both;
+}
+.tanabata-wish-on-wind-thread-c {
+  left: 72px;
+  top: -32.4px;
+  animation: tanabata-wish-on-wind-thread-c-turn 13.6s
+    cubic-bezier(0.333, 0.667, 0.667, 1) both;
+}
+.tanabata-wish-on-wind-tag-c {
+  top: 3px;
+  animation: tanabata-wish-on-wind-tag-c-turn 13.6s
+    cubic-bezier(0.333, 0.667, 0.667, 1) both;
+}
+.tanabata-wish-on-wind-gust {
+  animation:
+    tanabata-wish-on-wind-gust-move 13.6s linear both,
+    tanabata-wish-on-wind-gust-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-gust-show 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-gust-low {
+  animation:
+    tanabata-wish-on-wind-gust-low-move 13.6s linear both,
+    tanabata-wish-on-wind-gust-low-size 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    tanabata-wish-on-wind-gust-low-show 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-wish-on-wind-leaf-a {
+  animation:
+    tanabata-wish-on-wind-leaf-a-move 13.6s linear both,
+    tanabata-wish-on-wind-leaf-a-turn 13.6s linear both,
+    tanabata-wish-on-wind-leaf-a-show 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-leaf-b {
+  animation:
+    tanabata-wish-on-wind-leaf-b-move 13.6s linear both,
+    tanabata-wish-on-wind-leaf-b-turn 13.6s linear both,
+    tanabata-wish-on-wind-leaf-b-show 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.tanabata-wish-on-wind-wish {
+  animation:
+    tanabata-wish-on-wind-wish-move 13.6s linear both,
+    tanabata-wish-on-wind-wish-turn 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-wish-size 13.6s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    tanabata-wish-on-wind-wish-show 13.6s steps(1, end) both;
+}
+.tanabata-wish-on-wind-wish-top {
+  top: -1.5px;
+  animation: tanabata-wish-on-wind-wish-top-turn 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.tanabata-wish-on-wind-wish-foot {
+  top: 1.5px;
+  animation: tanabata-wish-on-wind-wish-foot-turn 13.6s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gap-size {
+  0% { scale: 0.01; }
+  10.07% { scale: 0.01; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.25% { scale: 1.35; }
+  12.72% { scale: 0.9; }
+  14.12% { scale: 1; }
+  52.21% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.31% { scale: 1.3; }
+  55.15% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.25% { scale: 1.24; }
+  58.09% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gap-show {
+  0% { opacity: 1; }
+  83.09% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-0-move {
+  0% { translate: 0 0; }
+  84.41% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.15% { translate: -1.7px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.5% { translate: 0.4px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.19% { translate: 0 0; }
+  90.07% { translate: 0 0; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.03% { translate: 0 -2.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  92.28% { translate: 0 0.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  93.46% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-0-turn {
+  0% { rotate: -70deg; }
+  7.72% { rotate: -70deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.03% { rotate: 0deg; }
+  84.41% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.29% { rotate: -24deg; }
+  88.82% { rotate: 0deg; }
+  90.07% { rotate: 0deg; }
+  91.54% { rotate: 16deg; }
+  93.46% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-0-size {
+  0% { scale: 0.01; }
+  7.72% { scale: 0.01; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  8.9% { scale: 1.35; }
+  10.37% { scale: 0.9; }
+  11.76% { scale: 1; }
+  84.41% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.15% { scale: 1.42; }
+  87.06% { scale: 0.9; }
+  88.46% { scale: 1; }
+  90.07% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  90.96% { scale: 1.24; }
+  93.01% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-1-move {
+  0% { translate: 0 0; }
+  83.75% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.49% { translate: -3.4px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.84% { translate: 0.8px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  88.53% { translate: 0 0; }
+  90.81% { translate: 0 0; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.76% { translate: 0 -2.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  93.01% { translate: 0 0.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.19% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-1-turn {
+  0% { rotate: -70deg; }
+  8.9% { rotate: -70deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  12.21% { rotate: 0deg; }
+  83.75% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.63% { rotate: -24deg; }
+  88.16% { rotate: 0deg; }
+  90.81% { rotate: 0deg; }
+  92.28% { rotate: 16deg; }
+  94.19% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-1-size {
+  0% { scale: 0.01; }
+  8.9% { scale: 0.01; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  10.07% { scale: 1.35; }
+  11.54% { scale: 0.9; }
+  12.94% { scale: 1; }
+  83.75% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.49% { scale: 1.42; }
+  86.4% { scale: 0.9; }
+  87.79% { scale: 1; }
+  90.81% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  91.69% { scale: 1.24; }
+  93.75% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-3-move {
+  0% { translate: 0 0; }
+  83.75% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.49% { translate: 3.4px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.84% { translate: -0.8px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  88.53% { translate: 0 0; }
+  92.28% { translate: 0 0; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  93.24% { translate: 0 -2.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  94.49% { translate: 0 0.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  95.66% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-3-turn {
+  0% { rotate: -70deg; }
+  11.25% { rotate: -70deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  14.56% { rotate: 0deg; }
+  83.75% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.63% { rotate: 24deg; }
+  88.16% { rotate: 0deg; }
+  92.28% { rotate: 0deg; }
+  93.75% { rotate: 16deg; }
+  95.66% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-3-size {
+  0% { scale: 0.01; }
+  11.25% { scale: 0.01; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  12.43% { scale: 1.35; }
+  13.9% { scale: 0.9; }
+  15.29% { scale: 1; }
+  83.75% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.49% { scale: 1.42; }
+  86.4% { scale: 0.9; }
+  87.79% { scale: 1; }
+  92.28% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  93.16% { scale: 1.24; }
+  95.22% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-4-move {
+  0% { translate: 0 0; }
+  84.41% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.15% { translate: 1.7px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.5% { translate: -0.4px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.19% { translate: 0 0; }
+  93.01% { translate: 0 0; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  93.97% { translate: 0 -2.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  95.22% { translate: 0 0.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  96.4% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-4-turn {
+  0% { rotate: -70deg; }
+  12.43% { rotate: -70deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.74% { rotate: 0deg; }
+  84.41% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.29% { rotate: 24deg; }
+  88.82% { rotate: 0deg; }
+  93.01% { rotate: 0deg; }
+  94.49% { rotate: 16deg; }
+  96.4% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-4-size {
+  0% { scale: 0.01; }
+  12.43% { scale: 0.01; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  13.6% { scale: 1.35; }
+  15.07% { scale: 0.9; }
+  16.47% { scale: 1; }
+  84.41% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.15% { scale: 1.42; }
+  87.06% { scale: 0.9; }
+  88.46% { scale: 1; }
+  93.01% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  93.9% { scale: 1.24; }
+  95.96% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-burst-turn {
+  0% { rotate: 0deg; }
+  83.09% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.5% { rotate: 26deg; animation-timing-function: linear; }
+  100% { rotate: 26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-burst-size {
+  0% { scale: 0.3; }
+  83.09% { scale: 0.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.76% { scale: 0.96; animation-timing-function: linear; }
+  100% { scale: 0.96; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-burst-show {
+  0% { opacity: 0; animation-timing-function: steps(1, end); }
+  83.09% { opacity: 1; }
+  84.56% { opacity: 1; }
+  87.5% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-2-move {
+  0% { translate: 0 0; }
+  91.54% { translate: 0 0; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  92.5% { translate: 0 -2.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  93.75% { translate: 0 0.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.93% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-2-turn {
+  0% { rotate: -160deg; }
+  82.87% { rotate: -160deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.4% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-2-size {
+  0% { scale: 0.1; }
+  82.87% { scale: 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.04% { scale: 1.75; }
+  85.74% { scale: 0.86; }
+  87.21% { scale: 1.1; }
+  88.53% { scale: 1; }
+  91.54% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  92.43% { scale: 1.3; }
+  94.49% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-star-2-show {
+  0% { opacity: 0; }
+  82.87% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-cane-move {
+  0% { translate: 0 66px; }
+  0.74% { translate: 0 66px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  11.76% { translate: 0 0; }
+  90.07% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  97.06% { translate: 0 66px; }
+  100% { translate: 0 66px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-cane-turn {
+  0% { rotate: -26deg; }
+  0.74% { rotate: -26deg; }
+  12.13% { rotate: 2.2deg; }
+  14.71% { rotate: -0.7deg; }
+  16.91% { rotate: 0deg; }
+  17.28% { rotate: 0deg; }
+  20.59% { rotate: 3.4deg; }
+  23.16% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  25.74% { rotate: 5.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  26.62% { rotate: -1.6deg; }
+  28.82% { rotate: 1.6deg; }
+  31.25% { rotate: -0.7deg; }
+  33.82% { rotate: 0deg; }
+  70.59% { rotate: 0deg; }
+  74.26% { rotate: 4deg; }
+  79.41% { rotate: 1deg; }
+  83.82% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.93% { rotate: -1.4deg; }
+  87.13% { rotate: 1.6deg; }
+  89.71% { rotate: 0deg; }
+  90.07% { rotate: 0deg; }
+  97.06% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-thread-a-turn {
+  0% { rotate: 26deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  6.86% { rotate: 13.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  13.85% { rotate: -1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  17.03% { rotate: 0.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  18.01% { rotate: -10.7deg; }
+  18.87% { rotate: -37.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.73% { rotate: -43.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  21.08% { rotate: -32.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  22.92% { rotate: -62.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.26% { rotate: -32.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  25.12% { rotate: -50.1deg; }
+  25.61% { rotate: -61.3deg; }
+  25.74% { rotate: -62.7deg; }
+  28.06% { rotate: -13.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  29.78% { rotate: 2.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  31.5% { rotate: -2.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33.58% { rotate: 1.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.24% { rotate: -0.3deg; }
+  70.83% { rotate: -0.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  71.45% { rotate: -14deg; }
+  72.18% { rotate: -38.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  72.92% { rotate: -48deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.51% { rotate: -31.3deg; }
+  76.23% { rotate: -31.9deg; }
+  78.19% { rotate: -20.3deg; }
+  79.9% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  80.76% { rotate: 2.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  82.48% { rotate: -2.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.56% { rotate: 0.8deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.03% { rotate: -2.9deg; }
+  86.52% { rotate: -17.6deg; }
+  87.13% { rotate: -38.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.62% { rotate: -41.6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.99% { rotate: -29.7deg; }
+  88.36% { rotate: -6.7deg; }
+  88.85% { rotate: 28.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  89.46% { rotate: 49.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  90.2% { rotate: 18.3deg; }
+  90.81% { rotate: -25.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.42% { rotate: -43.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  92.03% { rotate: -24.4deg; }
+  92.77% { rotate: 16.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  93.63% { rotate: 35.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  94.24% { rotate: 24.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  95.47% { rotate: 3.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  96.2% { rotate: 15.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  97.55% { rotate: 33.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  99.14% { rotate: 22.1deg; }
+  100% { rotate: 24.8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-tag-a-turn {
+  0% { rotate: 0deg; }
+  7.11% { rotate: 4deg; }
+  14.83% { rotate: -0.5deg; animation-timing-function: linear; }
+  17.28% { rotate: -0.1deg; }
+  17.77% { rotate: 15.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  18.26% { rotate: 3.4deg; }
+  19% { rotate: -9.1deg; animation-timing-function: linear; }
+  20.1% { rotate: 5.8deg; animation-timing-function: linear; }
+  20.59% { rotate: 6.8deg; }
+  21.45% { rotate: -1.2deg; }
+  22.06% { rotate: 3.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  23.04% { rotate: -13.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  23.53% { rotate: -0.6deg; }
+  24.26% { rotate: 18.1deg; animation-timing-function: linear; }
+  24.51% { rotate: 10.9deg; animation-timing-function: linear; }
+  25% { rotate: -11.1deg; }
+  25.37% { rotate: -17.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  25.74% { rotate: -9.9deg; }
+  26.23% { rotate: 8.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  27.57% { rotate: -11.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  28.8% { rotate: 6.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  30.51% { rotate: -3.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.35% { rotate: 0.3deg; animation-timing-function: linear; }
+  70.59% { rotate: 0deg; }
+  71.08% { rotate: 15.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  71.57% { rotate: 4.5deg; }
+  72.3% { rotate: -9.4deg; animation-timing-function: linear; }
+  73.41% { rotate: 5.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75% { rotate: -3.7deg; }
+  76.47% { rotate: 1.4deg; }
+  78.19% { rotate: -3.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  80.88% { rotate: -0.1deg; animation-timing-function: linear; }
+  85.29% { rotate: -0.5deg; animation-timing-function: linear; }
+  85.66% { rotate: 0.7deg; animation-timing-function: linear; }
+  85.78% { rotate: 14.2deg; }
+  86.03% { rotate: 22.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  86.4% { rotate: 10.9deg; }
+  87.62% { rotate: -19.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.22% { rotate: 17.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  91.05% { rotate: -13deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  93.01% { rotate: 1.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.73% { rotate: -17.2deg; animation-timing-function: linear; }
+  95.96% { rotate: -3.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  98.77% { rotate: 0.5deg; animation-timing-function: linear; }
+  100% { rotate: -0.3deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-thread-turn {
+  0% { rotate: 0deg; }
+  17.28% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.85% { rotate: -49deg; }
+  21.03% { rotate: -64deg; }
+  22.21% { rotate: -79deg; }
+  23.38% { rotate: -61deg; }
+  24.56% { rotate: -79deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  25.74% { rotate: -84deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  26.47% { rotate: 52deg; }
+  28.68% { rotate: -26deg; }
+  31.25% { rotate: 12deg; }
+  33.82% { rotate: 0deg; }
+  70.59% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.53% { rotate: -40deg; }
+  76.47% { rotate: -30deg; }
+  80.15% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-tag-b-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  7.11% { rotate: 4.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  14.71% { rotate: -0.5deg; }
+  17.28% { rotate: 0deg; }
+  17.4% { rotate: 11deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  17.77% { rotate: 23deg; }
+  18.01% { rotate: 15.2deg; }
+  18.5% { rotate: -9.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19% { rotate: -14.4deg; }
+  19.73% { rotate: 3.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  20.59% { rotate: 9.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  21.32% { rotate: -4.7deg; }
+  22.06% { rotate: 4.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  23.04% { rotate: -11.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.14% { rotate: 16.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.12% { rotate: -12.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  25.74% { rotate: -3.9deg; }
+  25.86% { rotate: -76.9deg; }
+  25.98% { rotate: -90.8deg; }
+  26.1% { rotate: -77.8deg; }
+  26.23% { rotate: -52.7deg; }
+  26.47% { rotate: 6.4deg; }
+  26.59% { rotate: 32.6deg; }
+  26.72% { rotate: 52.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  26.96% { rotate: 71.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  27.45% { rotate: 37.8deg; }
+  27.7% { rotate: 9.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  28.31% { rotate: -26.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  28.8% { rotate: -13.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  29.53% { rotate: 6.7deg; }
+  30.39% { rotate: -9.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.74% { rotate: 7.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.33% { rotate: -0.7deg; }
+  70.59% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  71.08% { rotate: 17.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  71.45% { rotate: 8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  72.18% { rotate: -11.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  73.41% { rotate: 5.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.63% { rotate: -4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  76.35% { rotate: 1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.55% { rotate: -2.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  80.88% { rotate: -0.1deg; }
+  85.17% { rotate: -0.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.13% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  91.18% { rotate: -1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  94.73% { rotate: -11.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  98.53% { rotate: 0.2deg; }
+  100% { rotate: 0.2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-tag-b-show {
+  0% { opacity: 1; }
+  25.74% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-thread-c-turn {
+  0% { rotate: 26deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  7.23% { rotate: 12deg; }
+  13.48% { rotate: -1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  16.91% { rotate: 0.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  18.5% { rotate: -2.8deg; animation-timing-function: linear; }
+  18.87% { rotate: -12deg; animation-timing-function: linear; }
+  19.61% { rotate: -38.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.34% { rotate: -44.6deg; animation-timing-function: linear; }
+  21.32% { rotate: -30.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  22.92% { rotate: -52.5deg; }
+  23.65% { rotate: -61.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  24.26% { rotate: -47.7deg; }
+  25% { rotate: -31.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  25.61% { rotate: -48.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  26.23% { rotate: -55deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  27.82% { rotate: -34.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  30.51% { rotate: 5.1deg; }
+  32.23% { rotate: -1.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33.95% { rotate: 1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.73% { rotate: -0.1deg; animation-timing-function: linear; }
+  71.69% { rotate: -1.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  72.18% { rotate: -12.2deg; animation-timing-function: linear; }
+  72.92% { rotate: -40.1deg; }
+  73.53% { rotate: -49.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75% { rotate: -31.7deg; }
+  76.47% { rotate: -34deg; }
+  78.8% { rotate: -22.7deg; animation-timing-function: linear; }
+  79.66% { rotate: -12.2deg; }
+  81.25% { rotate: 2.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.09% { rotate: -1.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.64% { rotate: 1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.13% { rotate: -11.8deg; animation-timing-function: linear; }
+  87.75% { rotate: -38.3deg; }
+  88.24% { rotate: -45.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  88.73% { rotate: -28.7deg; animation-timing-function: linear; }
+  89.58% { rotate: 32.7deg; }
+  90.07% { rotate: 48.6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  90.81% { rotate: 20.3deg; animation-timing-function: linear; }
+  91.42% { rotate: -21.8deg; }
+  92.03% { rotate: -37.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  92.52% { rotate: -23.6deg; animation-timing-function: linear; }
+  93.38% { rotate: 19.6deg; }
+  94% { rotate: 32deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  95.59% { rotate: 7.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  97.18% { rotate: 31.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  99.14% { rotate: 23.3deg; animation-timing-function: linear; }
+  100% { rotate: 26.7deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-tag-c-turn {
+  0% { rotate: 0deg; }
+  6.99% { rotate: 4deg; }
+  14.95% { rotate: -0.2deg; animation-timing-function: linear; }
+  18.14% { rotate: 0.1deg; }
+  18.63% { rotate: 15.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  19.12% { rotate: 3.9deg; }
+  19.85% { rotate: -10.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  21.08% { rotate: 6.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  21.94% { rotate: 0.3deg; animation-timing-function: linear; }
+  22.3% { rotate: -1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  23.04% { rotate: 3deg; animation-timing-function: linear; }
+  23.77% { rotate: -12.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  24.26% { rotate: -6deg; animation-timing-function: linear; }
+  24.88% { rotate: 16.1deg; animation-timing-function: linear; }
+  25.12% { rotate: 17.2deg; animation-timing-function: linear; }
+  25.37% { rotate: 10.1deg; animation-timing-function: linear; }
+  25.74% { rotate: -8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  27.08% { rotate: 4.2deg; animation-timing-function: linear; }
+  28.06% { rotate: -9.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.78% { rotate: 4deg; }
+  31.37% { rotate: -1.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33.09% { rotate: 0.2deg; animation-timing-function: linear; }
+  71.45% { rotate: 0.1deg; }
+  71.94% { rotate: 15.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  73.04% { rotate: -10.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.51% { rotate: 5deg; }
+  75.86% { rotate: -3.4deg; }
+  77.33% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.29% { rotate: -2.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.07% { rotate: 0.4deg; }
+  85.29% { rotate: -0.7deg; animation-timing-function: linear; }
+  86.52% { rotate: 2deg; }
+  86.89% { rotate: 21.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.25% { rotate: 9.4deg; }
+  88.24% { rotate: -18.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  89.46% { rotate: 6.5deg; }
+  90.07% { rotate: 16.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  92.03% { rotate: -15.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  93.63% { rotate: -1.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  95.34% { rotate: -12.6deg; }
+  97.18% { rotate: -0.4deg; animation-timing-function: linear; }
+  100% { rotate: -0.2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gust-move {
+  0% { translate: 66px 14px; }
+  17.28% { translate: 66px 14px; }
+  18.85% { translate: 84.13px 13.26px; }
+  21.03% { translate: 109.24px 11.23px; }
+  21.88% { translate: 119px 11px; }
+  23.21% { translate: 134.34px 11.71px; }
+  25.5% { translate: 160.84px 14.61px; }
+  26.47% { translate: 172px 15px; }
+  100% { translate: 172px 15px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gust-size {
+  0% { scale: 0.3 1; }
+  17.28% { scale: 0.3 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.96% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  26.47% { scale: 0.5 0.9; animation-timing-function: linear; }
+  100% { scale: 0.5 0.9; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gust-show {
+  0% { opacity: 0; }
+  17.28% { opacity: 0; }
+  19.58% { opacity: 0.95; }
+  22.79% { opacity: 0.9; }
+  26.47% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gust-low-move {
+  0% { translate: 96px 22px; }
+  70.96% { translate: 96px 22px; }
+  72.38% { translate: 116.82px 21.22px; }
+  74.29% { translate: 144.59px 19.21px; }
+  75% { translate: 155px 19px; }
+  76.23% { translate: 172.88px 19.78px; }
+  78.19% { translate: 201.48px 22.6px; }
+  79.04% { translate: 214px 23px; }
+  100% { translate: 214px 23px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gust-low-size {
+  0% { scale: 0.3 1; }
+  70.96% { scale: 0.3 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.19% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  79.04% { scale: 0.5 0.9; animation-timing-function: linear; }
+  100% { scale: 0.5 0.9; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-gust-low-show {
+  0% { opacity: 0; }
+  70.96% { opacity: 0; }
+  72.98% { opacity: 0.95; }
+  75.81% { opacity: 0.9; }
+  79.04% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-leaf-a-move {
+  0% { translate: 34px 26px; }
+  16.54% { translate: 34px 26px; }
+  16.66% { translate: 36.51px 22.64px; }
+  16.78% { translate: 39.01px 19.74px; }
+  16.9% { translate: 41.52px 17.34px; }
+  17.02% { translate: 44.03px 15.39px; }
+  17.25% { translate: 49.04px 12.58px; }
+  17.61% { translate: 56.56px 10.08px; }
+  18.08% { translate: 66.59px 8.39px; }
+  18.91% { translate: 84.14px 7.25px; }
+  19.85% { translate: 104.2px 7px; }
+  20.58% { translate: 119.69px 7.66px; }
+  21.31% { translate: 135.18px 9.48px; }
+  22.41% { translate: 158.42px 12.86px; }
+  23.14% { translate: 173.92px 13.9px; }
+  23.38% { translate: 179.08px 14px; }
+  24.1% { translate: 194.32px 13.13px; }
+  24.7% { translate: 207.03px 11.29px; }
+  26.26% { translate: 240.05px 3.71px; }
+  26.86% { translate: 252.76px 1.87px; }
+  27.57% { translate: 268px 1px; animation-timing-function: steps(1, end); }
+  27.72% { translate: 34px 26px; }
+  70.59% { translate: 34px 26px; }
+  70.71% { translate: 36.81px 22.27px; }
+  70.83% { translate: 39.62px 19.12px; }
+  70.95% { translate: 42.42px 16.59px; }
+  71.06% { translate: 45.23px 14.6px; }
+  71.3% { translate: 50.85px 11.83px; }
+  71.54% { translate: 56.46px 10.11px; }
+  71.9% { translate: 64.89px 8.59px; }
+  72.49% { translate: 78.93px 7.45px; }
+  73.57% { translate: 104.2px 7px; }
+  74.3% { translate: 121.48px 7.81px; }
+  75.03% { translate: 138.76px 10.04px; }
+  75.89% { translate: 158.92px 12.92px; }
+  76.62% { translate: 176.2px 13.95px; }
+  76.74% { translate: 179.08px 14px; }
+  77.35% { translate: 193.42px 13.22px; }
+  77.96% { translate: 207.76px 11.15px; }
+  79.3% { translate: 239.32px 3.85px; }
+  79.91% { translate: 253.66px 1.78px; }
+  80.51% { translate: 268px 1px; }
+  100% { translate: 268px 1px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-leaf-a-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  16.54% { rotate: 0deg; }
+  27.57% { rotate: 500deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  70.59% { rotate: 0deg; }
+  80.51% { rotate: 500deg; }
+  100% { rotate: 500deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-leaf-a-show {
+  0% { opacity: 0; }
+  16.54% { opacity: 0; }
+  18.01% { opacity: 1; }
+  25.37% { opacity: 1; }
+  27.21% { opacity: 0; }
+  70.59% { opacity: 0; }
+  72.06% { opacity: 1; }
+  78.31% { opacity: 1; }
+  80.15% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-leaf-b-move {
+  0% { translate: 34px 26px; }
+  18.6% { translate: 34px 26px; }
+  18.84% { translate: 39.01px 22.38px; }
+  19.08% { translate: 44.03px 19.86px; }
+  19.43% { translate: 51.55px 17.65px; }
+  19.9% { translate: 61.58px 16.2px; }
+  20.85% { translate: 81.64px 15.2px; }
+  21.91% { translate: 104.2px 15px; }
+  22.76% { translate: 122.27px 14.24px; }
+  24.59% { translate: 161.01px 9.76px; }
+  25.44% { translate: 179.08px 9px; }
+  29.63% { translate: 268px 9px; animation-timing-function: steps(1, end); }
+  29.78% { translate: 34px 26px; }
+  72.65% { translate: 34px 26px; }
+  72.89% { translate: 39.62px 22.02px; }
+  73.12% { translate: 45.23px 19.4px; }
+  73.48% { translate: 53.66px 17.24px; }
+  73.96% { translate: 64.89px 15.92px; }
+  74.91% { translate: 87.35px 15.1px; }
+  75.62% { translate: 104.2px 15px; }
+  76.36% { translate: 121.48px 14.31px; }
+  78.07% { translate: 161.8px 9.69px; }
+  78.8% { translate: 179.08px 9px; }
+  82.57% { translate: 268px 9px; }
+  100% { translate: 268px 9px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-leaf-b-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  18.6% { rotate: 0deg; }
+  29.63% { rotate: 500deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.65% { rotate: 0deg; }
+  82.57% { rotate: 500deg; }
+  100% { rotate: 500deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-leaf-b-show {
+  0% { opacity: 0; }
+  18.6% { opacity: 0; }
+  20.07% { opacity: 1; }
+  27.43% { opacity: 1; }
+  29.26% { opacity: 0; }
+  72.65% { opacity: 0; }
+  74.12% { opacity: 1; }
+  80.37% { opacity: 1; }
+  82.21% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-wish-move {
+  0% { translate: 108.38px 12.6px; }
+  25.74% { translate: 108.38px 12.6px; }
+  25.86% { translate: 113.97px 11.54px; }
+  25.98% { translate: 118.67px 10.66px; }
+  26.1% { translate: 122.47px 9.95px; }
+  26.23% { translate: 125.47px 9.4px; }
+  26.35% { translate: 127.81px 8.98px; }
+  26.47% { translate: 129.65px 8.65px; }
+  26.72% { translate: 132.26px 8.19px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  27.94% { translate: 136.62px 7.45px; }
+  28.68% { translate: 136.99px 7.4px; }
+  28.82% { translate: 137px 7.42px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  32.72% { translate: 148px 10.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  36.4% { translate: 134px 16.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  40.07% { translate: 149px 21.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  43.01% { translate: 141px 27px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  43.92% { translate: 142.38px 27.66px; }
+  44.26% { translate: 142.89px 28.65px; }
+  44.49% { translate: 143px 30px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.22% { translate: 143px 29.1px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  46.25% { translate: 143px 30px; }
+  49.63% { translate: 143px 30px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.81% { translate: 143px 27.4px; }
+  56.62% { translate: 143px 27.4px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.79% { translate: 143px 30px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  59.56% { translate: 143px 27.6px; }
+  60.29% { translate: 143px 27.6px; }
+  60.66% { translate: 143.54px 23.52px; }
+  61.02% { translate: 144.07px 20.29px; }
+  61.38% { translate: 144.61px 17.9px; }
+  61.74% { translate: 145.15px 16.35px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  62.22% { translate: 145.86px 15.6px; }
+  62.69% { translate: 146.56px 16.31px; }
+  63.16% { translate: 147.26px 18.44px; }
+  63.63% { translate: 147.95px 22px; }
+  64.1% { translate: 148.65px 26.98px; }
+  64.34% { translate: 149px 30px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65% { translate: 149px 28.8px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  65.96% { translate: 149px 30px; }
+  71.32% { translate: 149px 30px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  72.43% { translate: 149px 28.9px; }
+  73.39% { translate: 148.34px 27.09px; }
+  74.12% { translate: 147.39px 26.6px; }
+  74.85% { translate: 147px 26.91px; }
+  75% { translate: 148.53px 27.2px; }
+  75.48% { translate: 153.58px 22.43px; }
+  75.97% { translate: 158.64px 18.84px; }
+  76.45% { translate: 163.69px 16.42px; }
+  76.94% { translate: 168.74px 15.18px; }
+  77.06% { translate: 170px 15.05px; }
+  77.21% { translate: 172.29px 15px; }
+  77.33% { translate: 174.14px 13.24px; }
+  77.44% { translate: 176px 11.91px; }
+  77.68% { translate: 179.71px 10.3px; }
+  78.04% { translate: 185.29px 9.25px; }
+  78.88% { translate: 198.29px 8.63px; }
+  79.12% { translate: 202px 8.6px; }
+  79.19% { translate: 204.21px 8.6px; }
+  79.26% { translate: 206.01px 8.6px; }
+  79.39% { translate: 208.15px 8.61px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  80% { translate: 211.55px 8.73px; }
+  80.74% { translate: 212px 8.89px; }
+  80.88% { translate: 211.78px 8.9px; }
+  81.12% { translate: 210.76px 9.14px; }
+  81.71% { translate: 206.07px 11.08px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  82.06% { translate: 205px 11.6px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  83.09% { translate: 199px 9.6px; }
+  100% { translate: 199px 9.6px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-wish-turn {
+  0% { rotate: -82.4deg; }
+  25.74% { rotate: -82.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  28.31% { rotate: -144.4deg; }
+  32.72% { rotate: -240deg; }
+  36.4% { rotate: -298deg; }
+  40.07% { rotate: -244deg; }
+  43.01% { rotate: -286deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  44.49% { rotate: -270deg; }
+  49.63% { rotate: -270deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.81% { rotate: -291deg; }
+  56.62% { rotate: -291deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.79% { rotate: -270deg; }
+  59.71% { rotate: -270deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.18% { rotate: -254deg; }
+  63.24% { rotate: -280deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  64.34% { rotate: -270deg; }
+  74.63% { rotate: -270deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  76.18% { rotate: -232deg; animation-timing-function: linear; }
+  79.12% { rotate: -170deg; }
+  81.32% { rotate: 20deg; animation-timing-function: linear; }
+  83.09% { rotate: 90deg; animation-timing-function: linear; }
+  100% { rotate: 90deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-wish-size {
+  0% { scale: 1; }
+  25.74% { scale: 1; }
+  27.35% { scale: 0.36 1; }
+  29.12% { scale: 1; }
+  30.88% { scale: 0.5 1; }
+  32.72% { scale: 1; }
+  44.49% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45% { scale: 0.84 1.06; }
+  46.69% { scale: 1; }
+  64.34% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.85% { scale: 0.8 1.08; }
+  66.69% { scale: 1; }
+  74.78% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.59% { scale: 0.86 1.2; }
+  77.5% { scale: 1; }
+  78.82% { scale: 0.4 1; }
+  80.15% { scale: 1; }
+  81.32% { scale: 0.7 0.9; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  83.09% { scale: 0.16 0.2; animation-timing-function: linear; }
+  100% { scale: 0.16 0.2; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-wish-show {
+  0% { opacity: 0; }
+  25.74% { opacity: 1; }
+  83.09% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-wish-top-turn {
+  0% { rotate: 0deg; }
+  25.74% { rotate: 0deg; }
+  26.1% { rotate: 0deg; }
+  27.54% { rotate: 26deg; }
+  28.98% { rotate: -26deg; }
+  30.42% { rotate: 26deg; }
+  31.86% { rotate: -26deg; }
+  33.3% { rotate: 26deg; }
+  34.74% { rotate: -26deg; }
+  36.18% { rotate: 26deg; }
+  37.62% { rotate: -26deg; }
+  39.06% { rotate: 21.7deg; }
+  40.5% { rotate: -14.4deg; }
+  41.94% { rotate: 7.2deg; }
+  43.38% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.22% { rotate: -9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  46.4% { rotate: 0deg; }
+  48.75% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.93% { rotate: -52deg; }
+  53.68% { rotate: -48deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.56% { rotate: -68deg; }
+  56.47% { rotate: -64deg; }
+  57.79% { rotate: 4deg; }
+  59.56% { rotate: 40deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.81% { rotate: -34deg; }
+  61.91% { rotate: 24deg; }
+  62.94% { rotate: -26deg; }
+  64.34% { rotate: -12deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.85% { rotate: 8deg; }
+  65.81% { rotate: -4deg; }
+  66.99% { rotate: 0deg; }
+  70.44% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.32% { rotate: -46deg; }
+  71.91% { rotate: -42deg; }
+  73.97% { rotate: 52deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.59% { rotate: -30deg; }
+  77.21% { rotate: 22deg; }
+  78.68% { rotate: -20deg; }
+  80.29% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes tanabata-wish-on-wind-wish-foot-turn {
+  0% { rotate: 0deg; }
+  25.74% { rotate: 0deg; }
+  26.62% { rotate: 0deg; }
+  28.05% { rotate: -30deg; }
+  29.47% { rotate: 30deg; }
+  30.9% { rotate: -30deg; }
+  32.33% { rotate: 30deg; }
+  33.76% { rotate: -30deg; }
+  35.18% { rotate: 30deg; }
+  36.61% { rotate: -30deg; }
+  38.04% { rotate: 30deg; }
+  39.47% { rotate: -25deg; }
+  40.89% { rotate: 16.7deg; }
+  42.32% { rotate: -8.3deg; }
+  43.75% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.37% { rotate: 12deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  46.69% { rotate: 0deg; }
+  49.63% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.81% { rotate: 21deg; }
+  56.62% { rotate: 21deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.79% { rotate: 0deg; }
+  59.56% { rotate: -40deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.96% { rotate: 36deg; }
+  62.06% { rotate: -22deg; }
+  63.09% { rotate: 24deg; }
+  64.34% { rotate: 12deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.93% { rotate: -8deg; }
+  66.1% { rotate: 0deg; }
+  71.91% { rotate: 0deg; }
+  74.12% { rotate: -54deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.74% { rotate: 34deg; }
+  77.35% { rotate: -24deg; }
+  78.82% { rotate: 18deg; }
+  80.44% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}

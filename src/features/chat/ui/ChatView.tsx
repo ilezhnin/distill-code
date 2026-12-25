@@ -22,14 +22,12 @@ import { WorkspaceSetupChoice } from "./WorkspaceSetupChoice";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import { ChatAutomationIndicator } from "./ChatAutomationIndicator";
 import { PluginStatusPills } from "@/features/plugins/contributions/PluginStatusPills";
-import {
-  SeasonalAtmosphere,
-  SeasonalOrnament,
-} from "@/shared/seasonal/visuals/runtime";
+import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
 import { ChatInput } from "./ChatInput";
 import { BackgroundTasksPanel } from "./BackgroundTasksPanel";
 import { OwnedTaskLauncher } from "./OwnedTaskLauncher";
 import { Button } from "@/shared/ui/button";
+import { HarnessAgentFooter } from "./HarnessAgentFooter";
 import { LoadingFlock } from "./LoadingFlock";
 import { toolCallLabel } from "./ToolCallAdapter";
 import { ChatLoadingSkeleton } from "./ChatLoadingSkeleton";
@@ -118,6 +116,7 @@ import {
   EMPTY_BRIGADE_NODES_BY_MESSAGE_ID,
   groupBrigadeNodesByHostMessage,
 } from "@/features/conductor/brigadeAnchors";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import {
   collectWavePlanSteps,
@@ -129,6 +128,7 @@ import type { WorkerBrief } from "@/features/conductor/ConductorTranscriptContex
 import { stopOrchestratorSession } from "@/features/conductor/orchestratorControls";
 import { OPERATOR_STOP_REASON } from "@/features/conductor/waveStop";
 import { footerAgentNodes } from "@/features/conductor/sessionVisibility";
+import { useParentChat } from "@/features/conductor/useParentChat";
 import {
   brigadeWaitIndicator,
   withLiveJobStatus,
@@ -137,7 +137,6 @@ import { monitorJobsFor } from "@/features/conductor/monitorJobs";
 import { useMonitorJobStore } from "@/features/conductor/monitorJobStore";
 import { cronJobsForSessions, useCronStore } from "@/features/cron/cronStore";
 import { BrigadeWaitIndicator } from "@/features/conductor/ui/BrigadeWaitIndicator";
-import { ConductorBackBanner } from "@/features/conductor/ui/ConductorBackBanner";
 
 /**
  * Whether two chip groupings say the same thing. Node arrays come straight from
@@ -317,7 +316,7 @@ export function ChatView({
   ]);
   const workspaceRepository = useWorkspaceRepository();
   const effectiveSession = controller.session ?? activeSession ?? null;
-  const conductorNode = useConductorGraphStore(
+  const conductorNode = useAgentNodeStore(
     (state) =>
       state.nodesById[sessionId] ??
       (effectiveSession?.id
@@ -327,7 +326,7 @@ export function ChatView({
         ? state.nodesById[effectiveSession.clientSessionId]
         : undefined),
   );
-  const graphChildren = useConductorGraphStore(
+  const graphChildren = useAgentNodeStore(
     useShallow((state) =>
       footerAgentNodes(state.nodesById, conductorNode, [
         sessionId,
@@ -375,14 +374,9 @@ export function ChatView({
   const conductorReportsByRunId = useConductorGraphStore(
     (state) => state.reportsByRunId,
   );
-  // The chat that started this one, when this chat is an agent of another.
-  // Read for the way back (the banner over the transcript) and for the header
-  // over the brief, which names it.
-  const parentConductor = useConductorGraphStore((state) =>
-    conductorNode?.parentSessionId
-      ? state.nodesById[conductorNode.parentSessionId]
-      : undefined,
-  );
+  // The chat that started this one, when this chat is an agent of another: the
+  // header over the brief names it and leads back to it.
+  const parentConductor = useParentChat(conductorNode?.parentSessionId);
   const isConductorChat = conductorNode?.role === "conductor";
   // Any session that has agents under it shows them, not only the two roles
   // that were expected to. A worker that spawned its own subagents is the
@@ -900,10 +894,14 @@ export function ChatView({
         : undefined,
     [briefMessageId, conductorNode, handleOpenParent, parentConductor],
   );
+  // Nobody types into an owned task's chat, or into the one of an agent that
+  // works inside another chat: a footer of its own says what can be done.
+  const harnessAgent = effectiveSession?.harnessAgent;
+  const hasComposer = !effectiveSession?.executionOwner && !harnessAgent;
   // The same answer `BrigadeWaitIndicator` reaches above the composer, which
   // only a chat with a composer draws.
   const workingListedBelow =
-    !effectiveSession?.executionOwner &&
+    hasComposer &&
     brigadeWaitIndicator({
       chatState: controller.chatState,
       children: conductorChildren,
@@ -1211,6 +1209,17 @@ export function ChatView({
         t("benchmarks:readOnlyTranscript")
       )}
     </div>
+  ) : effectiveSession && harnessAgent ? (
+    <HarnessAgentFooter
+      key={effectiveSession.id}
+      name={effectiveSession.title}
+      harnessId={effectiveSession.executionTarget?.harnessId}
+      agent={harnessAgent}
+      onOpenChat={onSelectSession}
+      onFork={
+        onForkChat ? () => void onForkChat(effectiveSession.id) : undefined
+      }
+    />
   ) : (
     <div className="px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-inline)]">
       <div
@@ -1441,9 +1450,13 @@ export function ChatView({
         ) : null}
       </AnimatePresence>
       <p className="text-sm font-normal text-foreground">
-        {isConductorChat
-          ? t("conductor.emptyState")
-          : t("emptyState.startAConversation")}
+        {harnessAgent
+          ? t(
+              `harnessAgent.silent.${harnessAgent.state === "running" ? "works" : "worked"}`,
+            )
+          : isConductorChat
+            ? t("conductor.emptyState")
+            : t("emptyState.startAConversation")}
       </p>
     </div>
   );
@@ -1462,21 +1475,13 @@ export function ChatView({
       onChangeFolder={onTimelineChangeFolder}
       onOpenContextPanel={handleOpenContextPanel}
       onForkFromMessage={onForkChat ? handleForkFromMessage : undefined}
-      onEditMessage={
-        effectiveSession?.executionOwner ? undefined : handleEditMessage
-      }
-      onEditMessagePart={
-        effectiveSession?.executionOwner ? undefined : handleEditMessagePart
-      }
+      onEditMessage={hasComposer ? handleEditMessage : undefined}
+      onEditMessagePart={hasComposer ? handleEditMessagePart : undefined}
       onRemoveMessage={
-        effectiveSession?.executionOwner || showIndicator
-          ? undefined
-          : handleRemoveMessage
+        hasComposer && !showIndicator ? handleRemoveMessage : undefined
       }
       onRemoveMessagePart={
-        effectiveSession?.executionOwner || showIndicator
-          ? undefined
-          : handleRemoveMessagePart
+        hasComposer && !showIndicator ? handleRemoveMessagePart : undefined
       }
       showPlaceholder={showTimelineLoading}
       placeholder={conversationPlaceholder}
@@ -1533,8 +1538,9 @@ export function ChatView({
             // @container: the chat row is a size container so the viewer/
             // conversation min-width floors (cqw units) resolve against the
             // row's actual width — sidebar occlusion included — not the
-            // viewport.
-            "@container h-full min-h-0 min-w-0 overflow-hidden px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-bottom)] pt-[var(--spacing-app-panel-gutter-top)]",
+            // viewport. The seasonal rim rises into the clip margins of this
+            // row and of the chat column.
+            "@container h-full min-h-0 min-w-0 overflow-clip [overflow-clip-margin:6px] px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-bottom)] pt-[var(--spacing-app-panel-gutter-top)]",
             !composerHandoffActive && "page-transition",
             // Agent-builder sessions lay out as a two-column grid so the chat can
             // slide in/out and the builder can be resized via the grid template.
@@ -1564,17 +1570,18 @@ export function ChatView({
             ref={chatColumnRef}
             data-chat-column
             className={cn(
-              "relative flex min-h-0 min-w-0 flex-col overflow-hidden",
+              "relative flex min-h-0 min-w-0 flex-col overflow-clip [overflow-clip-margin:10px]",
               !isAgentBuilderSession &&
                 !isViewerChatCollapsed &&
                 "h-full flex-1",
               isViewerChatCollapsed && "hidden",
               isAgentBuilderSession && "agent-builder-column-enter",
               // While editing an agent the chat lives in a grid track that can
-              // animate to zero width; clip its contents so the slide reads
-              // cleanly. Kept mounted (not unmounted) so composer draft/focus
-              // state survives the collapse/expand toggle.
-              isAgentBuilderSession && "overflow-hidden",
+              // animate to zero width; clip its contents, without the margin
+              // for the rim, so the slide reads cleanly. Kept mounted (not
+              // unmounted) so composer draft/focus state survives the
+              // collapse/expand toggle.
+              isAgentBuilderChatCollapsed && "overflow-hidden",
             )}
             // `inert` (vs aria-hidden) removes the collapsed chat from the tab
             // order, pointer events, and the a11y tree in one step, so keyboard
@@ -1607,7 +1614,6 @@ export function ChatView({
                 terminal.visible && !terminal.isFloating && "min-h-[280px]",
               )}
             >
-              <SeasonalAtmosphere chat />
               <SeasonalOrnament slot="chat-hang" />
               {isAgentBuilderSession || isSidePanelOpen ? (
                 <button
@@ -1623,6 +1629,7 @@ export function ChatView({
                       : t("artifactViewer.hideChat")
                   }
                   onClick={toggleSessionChat}
+                  data-chat-overlay="right"
                   className="absolute right-3 top-3 z-30 inline-flex size-7 items-center justify-center rounded-full bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <IconLayoutSidebarLeftCollapse
@@ -1639,14 +1646,11 @@ export function ChatView({
                   </Badge>
                 </div>
               ) : null}
-              {parentConductor ? (
-                <ConductorBackBanner
-                  conductorName={parentConductor.displayName}
-                  onBack={() => onSelectSession?.(parentConductor.sessionId)}
-                />
-              ) : null}
               {search.isOpen ? (
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4 sm:justify-end sm:px-[var(--chat-transcript-inline-padding)]">
+                <div
+                  data-chat-overlay="right"
+                  className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4 sm:justify-end sm:px-[var(--chat-transcript-inline-padding)]"
+                >
                   <ChatSearchBar
                     query={search.query}
                     totalMatches={search.matchCount}

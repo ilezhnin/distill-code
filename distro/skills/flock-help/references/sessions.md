@@ -43,6 +43,33 @@ it ends.
 Verify specifics against `LAWS/CHAT.md`, `src/features/chat/ui/ChatInput.tsx`
 and `src/features/chat/lib/selfStartedTurnQueue.ts`.
 
+## Agents a harness starts by itself
+
+Inside a chat, the harness can start agents of its own: subagents, and
+workflows of many at a time. Each gets its own chat in Flock, under the chat
+that started it in the sidebar: its task, its steps and its replies, live
+while it works and kept afterwards. Agents that an agent started hang under
+that agent. The message that started them carries their chips, and a chip
+opens the agent's chat. This holds for Claude Code, Codex, Grok, Antigravity,
+Kimi Code and Z.ai. Other harnesses show such an agent as a step of the chat.
+
+Codex encrypts what its agents are told, so the chat of a Codex agent shows
+only what the agent did and said; a command appears there once it has ended.
+
+Such an agent works inside the session of the other chat, so nothing can be
+sent to its own chat. The panel at the bottom of it says what can be done
+instead: write to the chat that started it, which can pass the message on or
+stop the agent; stop the whole workflow, when the agent is part of one of
+Claude Code's (a single agent of a workflow takes no messages and cannot be
+stopped alone); or continue the agent's conversation in a new chat.
+
+Thirty minutes after an agent ended, its chat moves to the archive; the chip
+still opens it. Agents that ran before Flock kept them appear when the chat
+that started them is opened, if the harness still has its records of them.
+Verify specifics against
+`src-tauri/src/services/agent_host/router/harness_agents.rs` and
+`src/features/chat/ui/HarnessAgentFooter.tsx`.
+
 ## Computer use
 
 A chat can let its agent operate Windows apps in the background — find a

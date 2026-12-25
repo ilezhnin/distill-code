@@ -1,0 +1,586 @@
+/*
+ * The paper of the first of April: mint for the land, cream and brown card for what
+ * somebody built on it, and plum, coral and lemon as the small saturated group.
+ */
+.fools-paper {
+  border-radius: inherit;
+  --ink: oklch(0.4 0.1 335);
+  --glow: oklch(0.86 0.15 78);
+  --tone-thread-lit: oklch(0.6 0.06 345);
+  --tone-grass-lit: oklch(0.87 0.07 168);
+  --tone-grass-shade: oklch(0.77 0.092 176);
+  --tone-grass-edge: oklch(0.98 0.025 165);
+  --tone-meadow-lit: oklch(0.77 0.092 172);
+  --tone-meadow-shade: oklch(0.67 0.098 181);
+  --tone-meadow-edge: oklch(0.94 0.05 168);
+  --tone-blade-lit: oklch(0.67 0.11 168);
+  --tone-blade-shade: oklch(0.52 0.095 178);
+  --tone-blade-edge: oklch(0.87 0.08 162);
+  --tone-plum-lit: oklch(0.55 0.15 348);
+  --tone-plum-shade: oklch(0.39 0.125 340);
+  --tone-plum-edge: oklch(0.82 0.1 352);
+  --tone-coral-lit: oklch(0.73 0.155 31);
+  --tone-coral-shade: oklch(0.59 0.16 26);
+  --tone-coral-edge: oklch(0.94 0.055 45);
+  --tone-lemon-lit: oklch(0.93 0.15 101);
+  --tone-lemon-shade: oklch(0.82 0.155 86);
+  --tone-lemon-edge: oklch(0.99 0.06 104);
+  --tone-cream-lit: oklch(0.985 0.016 90);
+  --tone-cream-shade: oklch(0.89 0.045 72);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-smoke-lit: oklch(0.92 0.05 8);
+  --tone-smoke-shade: oklch(0.8 0.09 352);
+  --tone-smoke-edge: oklch(1 0 0);
+  --tone-haze-lit: oklch(0.81 0.08 346);
+  --tone-haze-shade: oklch(0.69 0.095 336);
+  --tone-haze-edge: oklch(0.94 0.035 350);
+  --tone-card-lit: oklch(0.74 0.07 70);
+  --tone-card-shade: oklch(0.58 0.07 58);
+  --tone-card-edge: oklch(0.92 0.05 80);
+  --tone-daisy-lit: oklch(1 0 0);
+  --tone-daisy-shade: oklch(0.88 0.045 338);
+  --tone-daisy-edge: oklch(1 0 0);
+  --tone-wood-lit: oklch(0.67 0.075 62);
+  --tone-wood-shade: oklch(0.52 0.07 52);
+  --tone-wood-edge: oklch(0.88 0.055 76);
+  --tone-mat-lit: oklch(0.95 0.035 172);
+  --tone-mat-shade: oklch(0.86 0.055 176);
+  --tone-mat-edge: oklch(1 0 0);
+  /* The backs of the confetti, which show while it turns over. */
+  --tone-lemon-back-lit: oklch(0.87 0.135 96);
+  --tone-lemon-back-shade: oklch(0.76 0.14 82);
+  --tone-lemon-back-edge: oklch(0.97 0.06 102);
+  --tone-coral-back-lit: oklch(0.67 0.145 28);
+  --tone-coral-back-shade: oklch(0.54 0.14 24);
+  --tone-coral-back-edge: oklch(0.88 0.07 40);
+  --tone-mint-lit: oklch(0.79 0.1 172);
+  --tone-mint-shade: oklch(0.67 0.105 181);
+  --tone-mint-edge: oklch(0.95 0.045 168);
+  --tone-mint-back-lit: oklch(0.7 0.095 178);
+  --tone-mint-back-shade: oklch(0.59 0.092 186);
+  --tone-mint-back-edge: oklch(0.88 0.06 172);
+  --tone-cream-back-lit: oklch(0.92 0.035 82);
+  --tone-cream-back-shade: oklch(0.83 0.05 68);
+  --tone-cream-back-edge: oklch(0.99 0.01 88);
+  --tone-plum-back-lit: oklch(0.48 0.13 344);
+  --tone-plum-back-shade: oklch(0.36 0.11 338);
+  --tone-plum-back-edge: oklch(0.74 0.09 350);
+  --fools-far-lemon: oklch(0.84 0.14 88);
+  --fools-far-coral: oklch(0.74 0.13 28);
+  --fools-far-mint: oklch(0.76 0.09 176);
+  /* The light in the lamp and in the window. */
+  --tone-shine-lit: oklch(0.985 0.07 102);
+  --tone-shine-shade: oklch(0.87 0.16 82);
+  /* The light on the wall, from its middle outwards, and what the fish takes out. */
+  --fools-core: oklch(0.95 0.14 98);
+  --fools-rim: oklch(0.83 0.135 42);
+  --fools-air: oklch(0.95 0.13 98);
+  --fools-ray: oklch(0.92 0.115 82);
+  --fools-orange: oklch(0.9 0.1 66);
+  --fools-coral: oklch(0.92 0.06 25);
+  --fools-plum: oklch(0.955 0.024 330);
+  --fools-whale: oklch(0.54 0.125 341);
+  --fools-tint: oklch(0.93 0.07 78 / 0.8);
+  --fools-toast-line: oklch(0.74 0.14 40);
+  --fools-spot: 0.78;
+}
+:is([data-theme="dark"], .dark) .fools-paper {
+  --ink: rgb(9 6 18);
+  --glow: oklch(0.86 0.15 80 / 0.8);
+  --tone-thread-lit: oklch(0.74 0.05 340);
+  --tone-grass-lit: oklch(0.6 0.08 176);
+  --tone-grass-shade: oklch(0.45 0.068 187);
+  --tone-grass-edge: oklch(0.79 0.075 170);
+  --tone-meadow-lit: oklch(0.71 0.08 172);
+  --tone-meadow-shade: oklch(0.55 0.075 181);
+  --tone-meadow-edge: oklch(0.89 0.06 166);
+  --tone-blade-lit: oklch(0.75 0.1 166);
+  --tone-blade-shade: oklch(0.51 0.085 178);
+  --tone-blade-edge: oklch(0.89 0.07 160);
+  --tone-plum-lit: oklch(0.6 0.14 348);
+  --tone-plum-shade: oklch(0.41 0.115 340);
+  --tone-plum-edge: oklch(0.8 0.11 352);
+  --tone-coral-lit: oklch(0.79 0.135 33);
+  --tone-coral-shade: oklch(0.63 0.15 28);
+  --tone-coral-edge: oklch(0.94 0.055 48);
+  --tone-lemon-lit: oklch(0.93 0.13 102);
+  --tone-lemon-shade: oklch(0.8 0.145 88);
+  --tone-lemon-edge: oklch(0.985 0.06 104);
+  --tone-cream-lit: oklch(0.95 0.022 88);
+  --tone-cream-shade: oklch(0.79 0.045 62);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-smoke-lit: oklch(0.82 0.08 356);
+  --tone-smoke-shade: oklch(0.62 0.105 344);
+  --tone-smoke-edge: oklch(0.94 0.045 10);
+  --tone-haze-lit: oklch(0.6 0.1 342);
+  --tone-haze-shade: oklch(0.44 0.09 330);
+  --tone-haze-edge: oklch(0.75 0.085 346);
+  --tone-card-lit: oklch(0.68 0.062 68);
+  --tone-card-shade: oklch(0.49 0.056 56);
+  --tone-card-edge: oklch(0.85 0.055 78);
+  --tone-daisy-lit: oklch(0.975 0.012 90);
+  --tone-daisy-shade: oklch(0.79 0.045 335);
+  --tone-daisy-edge: oklch(1 0 0);
+  --tone-wood-lit: oklch(0.56 0.06 58);
+  --tone-wood-shade: oklch(0.4 0.05 48);
+  --tone-wood-edge: oklch(0.75 0.055 70);
+  --tone-mat-lit: oklch(0.44 0.055 188);
+  --tone-mat-shade: oklch(0.33 0.045 197);
+  --tone-mat-edge: oklch(0.68 0.06 176);
+  --tone-lemon-back-lit: oklch(0.8 0.125 92);
+  --tone-lemon-back-shade: oklch(0.65 0.125 78);
+  --tone-lemon-back-edge: oklch(0.92 0.08 98);
+  --tone-coral-back-lit: oklch(0.65 0.135 30);
+  --tone-coral-back-shade: oklch(0.5 0.13 26);
+  --tone-coral-back-edge: oklch(0.82 0.08 42);
+  --tone-mint-lit: oklch(0.8 0.085 170);
+  --tone-mint-shade: oklch(0.62 0.082 180);
+  --tone-mint-edge: oklch(0.94 0.045 165);
+  --tone-mint-back-lit: oklch(0.63 0.08 178);
+  --tone-mint-back-shade: oklch(0.48 0.072 187);
+  --tone-mint-back-edge: oklch(0.8 0.065 170);
+  --tone-cream-back-lit: oklch(0.79 0.035 78);
+  --tone-cream-back-shade: oklch(0.63 0.045 62);
+  --tone-cream-back-edge: oklch(0.92 0.02 86);
+  --tone-plum-back-lit: oklch(0.5 0.12 344);
+  --tone-plum-back-shade: oklch(0.36 0.1 338);
+  --tone-plum-back-edge: oklch(0.68 0.1 350);
+  --fools-far-lemon: oklch(0.9 0.12 96);
+  --fools-far-coral: oklch(0.76 0.13 32);
+  --fools-far-mint: oklch(0.8 0.085 172);
+  --tone-shine-lit: oklch(0.99 0.055 104);
+  --tone-shine-shade: oklch(0.88 0.155 84);
+  --fools-core: oklch(0.91 0.15 92);
+  --fools-rim: oklch(0.68 0.19 33);
+  --fools-air: oklch(0.86 0.165 80);
+  --fools-ray: oklch(0.72 0.18 46);
+  --fools-orange: oklch(0.62 0.185 40);
+  --fools-coral: oklch(0.5 0.18 4);
+  --fools-plum: oklch(0.37 0.12 322);
+  --fools-whale: oklch(0.26 0.1 323);
+  --fools-tint: oklch(0.46 0.11 22 / 0.6);
+  --fools-toast-line: oklch(0.82 0.14 60);
+  --fools-spot: 0.86;
+}
+
+/* The corner under the sidebar is far from any lamp: quieter card, and in the dark
+   scheme a meadow that sinks into the night. */
+.fools-corner {
+  --tone-dusk-lit: oklch(0.935 0.028 176);
+  --tone-dusk-shade: oklch(0.89 0.042 184);
+  --tone-dusk-edge: oklch(0.985 0.012 170);
+  --tone-card-lit: oklch(0.86 0.045 65);
+  --tone-card-shade: oklch(0.76 0.055 50);
+  --tone-card-edge: oklch(0.96 0.03 80);
+  --tone-wood-lit: oklch(0.79 0.05 55);
+  --tone-wood-shade: oklch(0.68 0.055 45);
+  --tone-wood-edge: oklch(0.93 0.035 75);
+}
+:is([data-theme="dark"], .dark) .fools-corner {
+  --tone-dusk-lit: oklch(0.29 0.034 212);
+  --tone-dusk-shade: oklch(0.23 0.03 226);
+  --tone-dusk-edge: oklch(0.4 0.04 200);
+  --tone-card-lit: oklch(0.47 0.055 45);
+  --tone-card-shade: oklch(0.34 0.055 30);
+  --tone-card-edge: oklch(0.62 0.07 50);
+  --tone-wood-lit: oklch(0.4 0.05 35);
+  --tone-wood-shade: oklch(0.28 0.045 20);
+  --tone-wood-edge: oklch(0.52 0.05 45);
+  --tone-meadow-lit: oklch(0.4 0.05 190);
+  --tone-meadow-shade: oklch(0.28 0.045 205);
+  --tone-meadow-edge: oklch(0.52 0.055 180);
+}
+
+/* The round spot that the lamp throws on the wall, and the shadow in it. Its edge is
+   as soft as the lamp is near. */
+.fools-spot {
+  position: absolute;
+  width: calc(284 * var(--kit-unit, 1px));
+  aspect-ratio: 0.93;
+  translate: -50% -50%;
+  rotate: 44deg;
+  background: radial-gradient(
+    closest-side,
+    var(--fools-core) 0%,
+    color-mix(in oklab, var(--fools-core) 88%, var(--fools-rim)) 46%,
+    color-mix(in oklab, var(--fools-core) 55%, var(--fools-rim)) 68%,
+    color-mix(in srgb, var(--fools-rim) 86%, transparent) 80%,
+    color-mix(in srgb, var(--fools-rim) 50%, transparent) 88%,
+    color-mix(in srgb, var(--fools-rim) 17%, transparent) 95%,
+    transparent 100%
+  );
+  opacity: var(--fools-spot);
+}
+.fools-beam {
+  opacity: 0.72;
+  filter: blur(calc(2.5 * var(--kit-unit, 1px)));
+}
+/* Solid, because its parts lie over each other. */
+.fools-whale {
+  fill: var(--fools-whale);
+  filter: blur(calc(2 * var(--kit-unit, 1px)));
+}
+/* Toasts land in this corner, so the hill keeps to the left of them where the margin
+   is wide enough. The box is the piece itself. */
+.fools-ceiling {
+  position: absolute;
+  inset: 0;
+  translate: calc(-1 * min(366px, var(--kit-across) - var(--kit-drawn) + 12px));
+}
+.fools-ceiling[data-low] {
+  translate: calc(-1 * min(366px, var(--kit-across) - var(--kit-drawn) + 12px))
+    62px;
+}
+/* The lamp and all that belongs to it. On Home the land begins before it. */
+.fools-wall {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: calc(440 * var(--kit-unit, 1px));
+}
+.fools-wall > svg,
+.fools-ceiling > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* These two reach out of their piece, so they are as large as they are drawn. */
+.fools-ceiling > .fools-hill,
+.fools-wall > .fools-land {
+  inset: auto auto 0 0;
+  width: calc(var(--kit-wide) * var(--kit-unit, 1px));
+  height: calc(var(--kit-high) * var(--kit-unit, 1px));
+}
+.fools-wall > .fools-land {
+  left: calc(-58 * var(--kit-unit, 1px));
+}
+/* The fish on its line and its shadow feel the same wind at the same moment, so both
+   lists of keyframes turn round at the same percentages. The shadow is further from
+   the lamp and goes a longer way: it swims. */
+.fools-shadow,
+.fools-line,
+[data-alive] > :is(.fools-flukes, .fools-jets) {
+  animation-duration: 76s;
+  animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
+  animation-delay: -23s;
+  animation-iteration-count: infinite;
+}
+.fools-screen,
+.fools-shadow,
+.fools-line {
+  position: absolute;
+}
+/* The box around the middle of the whale. */
+.fools-shadow {
+  top: calc(-92 * var(--kit-unit, 1px));
+  left: calc(-130 * var(--kit-unit, 1px));
+  width: calc(260 * var(--kit-unit, 1px));
+  height: calc(184 * var(--kit-unit, 1px));
+  animation-name: fools-shadow;
+}
+[data-alive] > .fools-flukes {
+  animation-name: fools-flukes;
+}
+[data-alive] > .fools-jets {
+  animation-name: fools-jets;
+}
+.fools-line {
+  animation-name: fools-swing;
+}
+.fools-line > .kit-paper {
+  position: absolute;
+  top: 0;
+  left: calc(var(--kit-left) * var(--kit-unit, 1px));
+}
+/* The same joke in small on the composer's edge, for windows without room for the big
+   one. The spot and the shadow are the big ones at another size. */
+.fools-little {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 214px;
+  height: 26px;
+}
+.fools-little > .fools-spot {
+  /* No lamp lights the panel behind it. */
+  opacity: 1;
+}
+.fools-little > .kit-paper {
+  position: absolute;
+  inset: 0;
+}
+
+@keyframes fools-swing {
+  0%,
+  100% {
+    rotate: 4.2deg;
+  }
+  6.4% {
+    rotate: -4.4deg;
+  }
+  12.8% {
+    rotate: 3.6deg;
+  }
+  19.2% {
+    rotate: -4deg;
+  }
+  25.4% {
+    rotate: 4.6deg;
+  }
+  32% {
+    rotate: -8.2deg;
+  }
+  38.2% {
+    rotate: 6deg;
+  }
+  44.4% {
+    rotate: -4.8deg;
+  }
+  50.8% {
+    rotate: 3.4deg;
+  }
+  57.2% {
+    rotate: -3.8deg;
+  }
+  63.4% {
+    rotate: 4.4deg;
+  }
+  69.8% {
+    rotate: -3.6deg;
+  }
+  76% {
+    rotate: 3.8deg;
+  }
+  82.4% {
+    rotate: -7deg;
+  }
+  88.4% {
+    rotate: 5.2deg;
+  }
+  94.4% {
+    rotate: -4deg;
+  }
+}
+@keyframes fools-shadow {
+  0%,
+  100% {
+    translate: -3.36% 0.6%;
+    rotate: 2.31deg;
+  }
+  6.4% {
+    translate: 3.52% -1.6%;
+    rotate: -2.42deg;
+  }
+  12.8% {
+    translate: -2.88% 0.8%;
+    rotate: 1.98deg;
+  }
+  19.2% {
+    translate: 3.2% -1.2%;
+    rotate: -2.2deg;
+  }
+  25.4% {
+    translate: -3.68% 1%;
+    rotate: 2.53deg;
+  }
+  32% {
+    translate: 6.56% -2.2%;
+    rotate: -4.51deg;
+  }
+  38.2% {
+    translate: -4.8% 0.6%;
+    rotate: 3.3deg;
+  }
+  44.4% {
+    translate: 3.84% -1.4%;
+    rotate: -2.64deg;
+  }
+  50.8% {
+    translate: -2.72% 1%;
+    rotate: 1.87deg;
+  }
+  57.2% {
+    translate: 3.04% -1%;
+    rotate: -2.09deg;
+  }
+  63.4% {
+    translate: -3.52% 0.8%;
+    rotate: 2.42deg;
+  }
+  69.8% {
+    translate: 2.88% -1.4%;
+    rotate: -1.98deg;
+  }
+  76% {
+    translate: -3.04% 0.8%;
+    rotate: 2.09deg;
+  }
+  82.4% {
+    translate: 5.6% -2%;
+    rotate: -3.85deg;
+  }
+  88.4% {
+    translate: -4.16% 0.8%;
+    rotate: 2.86deg;
+  }
+  94.4% {
+    translate: 3.2% -1.2%;
+    rotate: -2.2deg;
+  }
+}
+
+/* The flukes trail behind the body in every swing. Once in the loop, while the paper
+   fish hangs almost still, they beat twice and the whale blows. */
+@keyframes fools-flukes {
+  0%,
+  100% {
+    rotate: -1deg;
+  }
+  3.7% {
+    rotate: 5deg;
+  }
+  10.1% {
+    rotate: -5deg;
+  }
+  16.5% {
+    rotate: 5deg;
+  }
+  22.7% {
+    rotate: -5deg;
+  }
+  29.2% {
+    rotate: 7deg;
+  }
+  35.6% {
+    rotate: -8deg;
+  }
+  41.6% {
+    rotate: 5deg;
+  }
+  44.8% {
+    rotate: -2deg;
+  }
+  45.5% {
+    rotate: 18deg;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.5, 1);
+  }
+  46% {
+    rotate: -14deg;
+  }
+  46.7% {
+    rotate: 17deg;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.5, 1);
+  }
+  47.2% {
+    rotate: -15deg;
+  }
+  48.2% {
+    rotate: 6deg;
+  }
+  49.4% {
+    rotate: -3deg;
+  }
+  54.4% {
+    rotate: 4deg;
+  }
+  60.7% {
+    rotate: -5deg;
+  }
+  67% {
+    rotate: 5deg;
+  }
+  73.3% {
+    rotate: -5deg;
+  }
+  79.7% {
+    rotate: 7deg;
+  }
+  85.7% {
+    rotate: -8deg;
+  }
+  91.8% {
+    rotate: 6deg;
+  }
+}
+@keyframes fools-jets {
+  0%,
+  45.5%,
+  51.6%,
+  100% {
+    scale: 1 1;
+  }
+  46.5%,
+  47.15% {
+    scale: 0.35 0.04;
+    animation-timing-function: cubic-bezier(0.1, 0.8, 0.3, 1);
+  }
+  47.65% {
+    scale: 1.04 1.36;
+  }
+  48.2% {
+    scale: 0.98 1.2;
+  }
+  48.9% {
+    scale: 1.02 1.28;
+  }
+  49.7% {
+    scale: 1 1.2;
+  }
+}
+
+/* A puff comes out of the chimney, sinks down the wind and is gone. Three ways make
+   one loop. */
+.fools-puff {
+  position: absolute;
+  width: calc(36 * var(--kit-unit, 1px));
+  height: calc(28 * var(--kit-unit, 1px));
+  margin: calc(-14 * var(--kit-unit, 1px)) 0 0 calc(-18 * var(--kit-unit, 1px));
+  /* Where it rests without motion. */
+  translate: calc(var(--fools-way) * 60% - 2%)
+    calc(var(--fools-way) * 300% + 5%);
+  scale: calc(0.4 + var(--fools-way) * 0.62);
+  animation: fools-puff 48s linear calc(var(--fools-way) * -16s) infinite;
+}
+/* biome-ignore format: one pose a line */
+@keyframes fools-puff {
+  0% { translate: 0.0% -44.0%; scale: 0.270; opacity: 1; }
+  3.33% { translate: -3.4% -2.2%; scale: 0.380; }
+  8% { translate: -0.6% 49.6%; scale: 0.483; }
+  13.33% { translate: 11.6% 105.8%; scale: 0.582; }
+  19.33% { translate: 29.5% 166.8%; scale: 0.682; }
+  26.67% { translate: 49.6% 239.4%; scale: 0.794; opacity: 1; }
+  33.27% { translate: 69.8% 303.4%; scale: 0.889; opacity: 0; }
+  33.33% { translate: 0.0% -44.0%; scale: 0.270; opacity: 1; }
+  36.67% { translate: 5.3% -2.2%; scale: 0.380; }
+  41.33% { translate: 12.6% 49.6%; scale: 0.483; }
+  46.67% { translate: 19.7% 105.8%; scale: 0.582; }
+  52.67% { translate: 31.1% 166.8%; scale: 0.682; }
+  60% { translate: 54.8% 239.4%; scale: 0.794; opacity: 1; }
+  66.6% { translate: 81.7% 303.4%; scale: 0.889; opacity: 0; }
+  66.67% { translate: 0.0% -44.0%; scale: 0.270; opacity: 1; }
+  70% { translate: -0.9% -2.2%; scale: 0.380; }
+  74.67% { translate: 2.3% 49.6%; scale: 0.483; }
+  80% { translate: 11.2% 105.8%; scale: 0.582; }
+  86% { translate: 24.6% 166.8%; scale: 0.682; }
+  93.33% { translate: 41.8% 239.4%; scale: 0.794; opacity: 1; }
+  99.93% { translate: 59.8% 303.4%; scale: 0.889; opacity: 0; }
+  100% { translate: 0.0% -44.0%; scale: 0.270; opacity: 1; }
+}
+
+/* What falls up leaves by the upper edge as the rest does by the lower one, and stays
+   paper all the way. */
+.fools-paper [data-motion="rise"] > .kit-wind > .kit-path {
+  --glinting: none;
+  height: calc((100cqh + var(--over) * 2 - var(--size)) / 10);
+}
+
+/* Confetti that hangs still would cover the lamp or the hill for good, so it
+   lies behind them. */
+@media (prefers-reduced-motion: reduce) {
+  .fools-paper {
+    isolation: isolate;
+  }
+  .fools-paper > .kit-particles {
+    z-index: -1;
+  }
+}

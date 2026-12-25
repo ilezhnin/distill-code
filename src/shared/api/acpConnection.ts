@@ -11,6 +11,7 @@ import {
   createWebSocketStream,
   type WebSocketStream,
 } from "./createWebSocketStream";
+import { HARNESS_AGENTS_METHOD, parseHarnessAgentRows } from "./harnessAgents";
 import { HostClient } from "./hostClient";
 import {
   HOST_MESSAGE_USAGE_METHOD,
@@ -39,6 +40,8 @@ export interface AcpNotificationHandler {
   handleMessageUsageNotification(
     notification: HostMessageUsageNotification,
   ): Promise<void>;
+  /** The rows of chats whose agents work inside another chat's session. */
+  handleHarnessAgentRows(rows: readonly unknown[]): void;
   /**
    * Optional. Called for an answer the operator would want to know about — a
    * request the app could only cancel. Nothing about the transport depends on
@@ -49,6 +52,11 @@ export interface AcpNotificationHandler {
 
 export function setNotificationHandler(handler: AcpNotificationHandler): void {
   notificationHandler = handler;
+}
+
+/** Agent rows the host sent, pushed or beside the transcript it loaded. */
+export function deliverHarnessAgentRows(rows: readonly unknown[]): void {
+  notificationHandler?.handleHarnessAgentRows(rows);
 }
 
 /** Agent-controlled text, made safe for one log line and one transcript row. */
@@ -121,6 +129,8 @@ function createClientCallbacks(): () => Client {
       if (method === HOST_MESSAGE_USAGE_METHOD) {
         const notification = parseHostMessageUsage(params);
         await notificationHandler?.handleMessageUsageNotification(notification);
+      } else if (method === HARNESS_AGENTS_METHOD) {
+        deliverHarnessAgentRows(parseHarnessAgentRows(params));
       }
     },
   });

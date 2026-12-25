@@ -159,6 +159,30 @@ describe("session workspace cleanup", () => {
     });
   });
 
+  it("does not take an agent that works inside a chat for another user of its folder", async () => {
+    const row = {
+      title: "A chat",
+      updatedAt: "2026-07-10T00:00:00.000Z",
+      createdAt: "2026-07-10T00:00:00.000Z",
+      messageCount: 1,
+      workingDir: "/repo-worktrees/chat",
+    };
+    mocks.acpListSessionsPage.mockResolvedValue({
+      sessions: [
+        { ...row, sessionId: "chat" },
+        {
+          ...row,
+          sessionId: "agent-chat",
+          harnessAgent: { rootSessionId: "chat", parentSessionId: "chat" },
+        },
+      ],
+      nextCursor: null,
+    });
+
+    const sessions = await loadAllSessionsForWorkspaceCleanup();
+    expect(sessions.map((session) => session.id)).toEqual(["chat"]);
+  });
+
   it("plans only Flock-managed cleanup targets", () => {
     const managed = makeManagedWorktree();
     const selected: WorkspaceAttachment = {

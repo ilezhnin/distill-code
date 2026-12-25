@@ -1,0 +1,555 @@
+/*
+ * Earth Day. Cut paper of the first warm week: leaves against a low sun, and a slab of
+ * shore with all its layers. The tones are those of kit/paper, --earth-* the lights.
+ */
+.earth-paper,
+.earth-puppets {
+  --ink: oklch(0.33 0.07 192);
+  --glow: oklch(0.93 0.19 112);
+  --tone-sun-lit: oklch(0.99 0.07 102);
+  --tone-sun-shade: oklch(0.885 0.17 94);
+  --tone-sun-edge: oklch(1 0 0);
+  --tone-year-lit: oklch(1 0.02 100);
+  --tone-year-shade: oklch(0.97 0.09 98);
+  /* The sun through the leaves in front of it: their veins, then the paper itself. */
+  --tone-vein-lit: oklch(1 0.09 102);
+  --tone-vein-shade: oklch(0.96 0.17 110 / 0);
+  --tone-glass-lit: oklch(0.97 0.16 106 / 0.95);
+  --tone-glass-shade: oklch(0.92 0.2 116 / 0);
+  /* The spots it throws on the wall, and the rays of the pin. */
+  --tone-spot-lit: oklch(0.95 0.15 100 / 0.95);
+  --tone-spot-shade: oklch(0.97 0.13 104 / 0.55);
+  --tone-ray-lit: oklch(0.85 0.17 88);
+  --tone-ray-shade: oklch(0.8 0.17 80);
+  /* Three sheets of leaves, from the sun to the corner. */
+  --tone-lime-lit: oklch(0.91 0.19 117);
+  --tone-lime-shade: oklch(0.72 0.18 136);
+  --tone-lime-edge: oklch(0.98 0.1 112);
+  --tone-lime-fold-lit: oklch(0.86 0.2 122);
+  --tone-lime-fold-shade: oklch(0.63 0.165 141);
+  --tone-lime-fold-edge: oklch(0.95 0.12 116);
+  --tone-leaf-lit: oklch(0.79 0.18 134);
+  --tone-leaf-shade: oklch(0.56 0.135 156);
+  --tone-leaf-edge: oklch(0.94 0.12 124);
+  --tone-leaf-fold-lit: oklch(0.68 0.17 140);
+  --tone-leaf-fold-shade: oklch(0.46 0.11 162);
+  --tone-leaf-fold-edge: oklch(0.86 0.12 132);
+  --tone-teal-lit: oklch(0.64 0.12 168);
+  --tone-teal-shade: oklch(0.47 0.085 205);
+  --tone-teal-edge: oklch(0.88 0.08 168);
+  --tone-teal-fold-lit: oklch(0.53 0.105 174);
+  --tone-teal-fold-shade: oklch(0.38 0.075 215);
+  --tone-teal-fold-edge: oklch(0.78 0.08 176);
+  /* The slab of shore: what grows, the layers of the ground, the sea. */
+  --tone-turf-lit: oklch(0.8 0.16 132);
+  --tone-turf-shade: oklch(0.6 0.135 148);
+  --tone-turf-edge: oklch(0.94 0.11 122);
+  --tone-fern-lit: oklch(0.7 0.14 148);
+  --tone-fern-shade: oklch(0.52 0.11 162);
+  --tone-fern-edge: oklch(0.9 0.1 140);
+  --tone-stem-lit: oklch(0.78 0.15 132);
+  --tone-stem-shade: oklch(0.56 0.12 150);
+  --tone-stem-edge: oklch(0.93 0.1 124);
+  --tone-sprout-lit: oklch(0.88 0.19 120);
+  --tone-sprout-shade: oklch(0.68 0.175 134);
+  --tone-sprout-edge: oklch(0.98 0.1 114);
+  --tone-humus-lit: oklch(0.55 0.065 55);
+  --tone-humus-shade: oklch(0.44 0.055 45);
+  --tone-humus-edge: oklch(0.76 0.07 66);
+  --tone-clay-lit: oklch(0.76 0.115 50);
+  --tone-clay-shade: oklch(0.66 0.12 38);
+  --tone-clay-edge: oklch(0.92 0.06 62);
+  --tone-sand-lit: oklch(0.93 0.07 86);
+  --tone-sand-shade: oklch(0.83 0.095 76);
+  --tone-sand-edge: oklch(0.99 0.03 90);
+  --tone-beach-lit: oklch(0.985 0.035 90);
+  --tone-beach-shade: oklch(0.93 0.065 82);
+  --tone-beach-edge: oklch(1 0 0);
+  --tone-track-lit: oklch(0.72 0.09 66);
+  --tone-track-shade: oklch(0.66 0.09 60);
+  --tone-rock-lit: oklch(0.8 0.045 215);
+  --tone-rock-shade: oklch(0.7 0.06 228);
+  --tone-rock-edge: oklch(0.94 0.025 210);
+  --tone-stone-lit: oklch(0.88 0.03 215);
+  --tone-stone-shade: oklch(0.62 0.05 228);
+  --tone-stone-edge: oklch(0.99 0.01 210);
+  --tone-root-lit: oklch(0.96 0.035 88);
+  --tone-hair-lit: oklch(0.7 0.075 62);
+  --tone-shell-lit: oklch(0.95 0.045 58);
+  --tone-shell-shade: oklch(0.79 0.1 34);
+  --tone-shell-edge: oklch(1 0 0);
+  --tone-foam-lit: oklch(1 0 0);
+  --tone-foam-shade: oklch(0.97 0.02 210);
+  --tone-foam-edge: oklch(1 0 0);
+  --tone-sea-far-lit: oklch(0.82 0.085 208);
+  --tone-sea-far-shade: oklch(0.74 0.105 220);
+  --tone-sea-far-edge: oklch(1 0 0);
+  --tone-sea-lit: oklch(0.74 0.11 218);
+  --tone-sea-shade: oklch(0.64 0.12 230);
+  --tone-sea-edge: oklch(0.98 0.02 210);
+  --tone-sea-near-lit: oklch(0.63 0.115 228);
+  --tone-sea-near-shade: oklch(0.54 0.115 240);
+  --tone-sea-near-edge: oklch(0.92 0.045 215);
+  --tone-bark-lit: oklch(0.52 0.06 78);
+  --tone-bark-shade: oklch(0.38 0.05 60);
+  --tone-bark-edge: oklch(0.78 0.08 90);
+  --tone-young-lit: oklch(0.84 0.18 124);
+  --tone-young-shade: oklch(0.66 0.16 138);
+  --tone-young-edge: oklch(0.96 0.1 116);
+  --tone-young-back-lit: oklch(0.72 0.14 146);
+  --tone-young-back-shade: oklch(0.58 0.12 156);
+  --tone-young-back-edge: oklch(0.9 0.09 136);
+  --tone-stalk-lit: oklch(0.97 0.025 80);
+  --tone-stalk-shade: oklch(0.84 0.05 66);
+  --tone-stalk-edge: oklch(1 0 0);
+  --tone-cap-lit: oklch(0.72 0.135 42);
+  --tone-cap-shade: oklch(0.56 0.13 32);
+  --tone-cap-edge: oklch(0.92 0.07 60);
+  --tone-dew-lit: oklch(0.86 0.07 210);
+  --tone-dew-shade: oklch(0.7 0.11 222);
+  --tone-dew-edge: oklch(1 0 0);
+  --tone-emblem-lit: oklch(0.76 0.18 134);
+  --tone-emblem-shade: oklch(0.55 0.145 150);
+  --tone-emblem-edge: oklch(0.95 0.1 120);
+  --tone-mat-lit: oklch(0.93 0.055 142);
+  --tone-mat-shade: oklch(0.86 0.075 152);
+  --tone-mat-edge: oklch(1 0 0);
+  --tone-shell-back-lit: oklch(0.66 0.12 168);
+  --tone-shell-back-shade: oklch(0.47 0.095 188);
+  --tone-shell-back-edge: oklch(0.9 0.09 160);
+  --tone-scute-lit: oklch(0.8 0.13 158);
+  --tone-scute-shade: oklch(0.6 0.115 176);
+  --tone-scute-edge: oklch(0.95 0.07 150);
+  --tone-skin-lit: oklch(0.88 0.14 126);
+  --tone-skin-shade: oklch(0.7 0.145 140);
+  --tone-skin-edge: oklch(0.97 0.08 118);
+  --tone-fin-lit: oklch(0.7 0.13 142);
+  --tone-fin-shade: oklch(0.55 0.115 156);
+  --tone-fin-edge: oklch(0.86 0.1 134);
+  --tone-nut-lit: oklch(0.56 0.08 62);
+  --tone-nut-shade: oklch(0.42 0.07 54);
+  --tone-nut-edge: oklch(0.8 0.08 78);
+  --tone-key-lit: oklch(0.82 0.13 88);
+  --tone-key-shade: oklch(0.64 0.125 70);
+  --tone-key-edge: oklch(0.97 0.06 96);
+  --tone-key-back-lit: oklch(0.74 0.12 80);
+  --tone-key-back-shade: oklch(0.57 0.11 64);
+  --tone-key-back-edge: oklch(0.9 0.08 90);
+  /* The lamp, from its core outwards. */
+  --earth-core: oklch(0.95 0.14 97);
+  --earth-lime: oklch(0.92 0.16 120);
+  --earth-green: oklch(0.86 0.13 148);
+  --earth-blue: oklch(0.88 0.08 200);
+  --earth-glare: oklch(0.99 0.1 104 / 0.55);
+  --earth-haze: oklch(0.92 0.085 142);
+  --earth-patch: oklch(0.96 0.15 110);
+  --earth-veil: oklch(1 0 0 / 0.35);
+  --earth-tint: oklch(0.94 0.1 116 / 0.75);
+  --earth-line: oklch(0.7 0.16 132 / 0.9);
+}
+:is([data-theme="dark"], .dark) :is(.earth-paper, .earth-puppets) {
+  --ink: oklch(0.15 0.035 225);
+  --glow: oklch(0.88 0.19 116);
+  --tone-sun-lit: oklch(0.985 0.07 101);
+  --tone-sun-shade: oklch(0.87 0.17 89);
+  --tone-sun-edge: oklch(1 0 0);
+  --tone-year-lit: oklch(1 0 0);
+  --tone-year-shade: oklch(0.99 0.05 100);
+  --tone-vein-lit: oklch(1 0.09 102);
+  --tone-vein-shade: oklch(0.93 0.19 112 / 0);
+  --tone-glass-lit: oklch(0.96 0.17 106 / 0.95);
+  --tone-glass-shade: oklch(0.88 0.21 116 / 0);
+  --tone-spot-lit: oklch(0.94 0.17 102 / 0.56);
+  --tone-spot-shade: oklch(0.86 0.18 110 / 0.16);
+  --tone-ray-lit: oklch(0.94 0.14 96);
+  --tone-ray-shade: oklch(0.86 0.17 88);
+  --tone-lime-lit: oklch(0.89 0.19 118);
+  --tone-lime-shade: oklch(0.56 0.14 142);
+  --tone-lime-edge: oklch(0.96 0.12 112);
+  --tone-lime-fold-lit: oklch(0.81 0.2 124);
+  --tone-lime-fold-shade: oklch(0.46 0.12 148);
+  --tone-lime-fold-edge: oklch(0.9 0.14 118);
+  --tone-leaf-lit: oklch(0.74 0.18 134);
+  --tone-leaf-shade: oklch(0.42 0.095 162);
+  --tone-leaf-edge: oklch(0.88 0.14 126);
+  --tone-leaf-fold-lit: oklch(0.6 0.155 141);
+  --tone-leaf-fold-shade: oklch(0.34 0.075 170);
+  --tone-leaf-fold-edge: oklch(0.76 0.13 134);
+  --tone-teal-lit: oklch(0.55 0.11 166);
+  --tone-teal-shade: oklch(0.36 0.065 212);
+  --tone-teal-edge: oklch(0.74 0.09 168);
+  --tone-teal-fold-lit: oklch(0.44 0.09 174);
+  --tone-teal-fold-shade: oklch(0.29 0.052 220);
+  --tone-teal-fold-edge: oklch(0.6 0.08 180);
+  --tone-turf-lit: oklch(0.62 0.135 138);
+  --tone-turf-shade: oklch(0.43 0.1 154);
+  --tone-turf-edge: oklch(0.82 0.13 126);
+  --tone-fern-lit: oklch(0.54 0.11 154);
+  --tone-fern-shade: oklch(0.37 0.075 172);
+  --tone-fern-edge: oklch(0.73 0.1 146);
+  --tone-stem-lit: oklch(0.66 0.13 138);
+  --tone-stem-shade: oklch(0.43 0.09 158);
+  --tone-stem-edge: oklch(0.82 0.12 128);
+  --tone-sprout-lit: oklch(0.88 0.19 120);
+  --tone-sprout-shade: oklch(0.64 0.165 136);
+  --tone-sprout-edge: oklch(0.96 0.12 112);
+  --tone-humus-lit: oklch(0.42 0.05 56);
+  --tone-humus-shade: oklch(0.31 0.04 45);
+  --tone-humus-edge: oklch(0.6 0.065 66);
+  --tone-clay-lit: oklch(0.56 0.095 48);
+  --tone-clay-shade: oklch(0.45 0.09 36);
+  --tone-clay-edge: oklch(0.74 0.09 60);
+  --tone-sand-lit: oklch(0.83 0.08 82);
+  --tone-sand-shade: oklch(0.65 0.09 66);
+  --tone-sand-edge: oklch(0.92 0.06 90);
+  --tone-beach-lit: oklch(0.93 0.055 88);
+  --tone-beach-shade: oklch(0.82 0.08 78);
+  --tone-beach-edge: oklch(0.98 0.035 94);
+  --tone-track-lit: oklch(0.5 0.065 62);
+  --tone-track-shade: oklch(0.44 0.06 56);
+  --tone-rock-lit: oklch(0.44 0.045 226);
+  --tone-rock-shade: oklch(0.36 0.045 234);
+  --tone-rock-edge: oklch(0.62 0.05 218);
+  --tone-stone-lit: oklch(0.6 0.04 220);
+  --tone-stone-shade: oklch(0.42 0.045 232);
+  --tone-stone-edge: oklch(0.8 0.035 212);
+  --tone-root-lit: oklch(0.86 0.05 86);
+  --tone-hair-lit: oklch(0.8 0.05 80);
+  --tone-shell-lit: oklch(0.9 0.045 66);
+  --tone-shell-shade: oklch(0.7 0.075 40);
+  --tone-shell-edge: oklch(0.98 0.02 80);
+  --tone-foam-lit: oklch(0.95 0.02 205);
+  --tone-foam-shade: oklch(0.88 0.03 210);
+  --tone-foam-edge: oklch(0.95 0.02 205);
+  --tone-sea-far-lit: oklch(0.62 0.095 212);
+  --tone-sea-far-shade: oklch(0.5 0.095 226);
+  --tone-sea-far-edge: oklch(0.93 0.035 205);
+  --tone-sea-lit: oklch(0.54 0.105 222);
+  --tone-sea-shade: oklch(0.42 0.095 234);
+  --tone-sea-edge: oklch(0.86 0.055 210);
+  --tone-sea-near-lit: oklch(0.45 0.095 230);
+  --tone-sea-near-shade: oklch(0.35 0.08 240);
+  --tone-sea-near-edge: oklch(0.76 0.075 214);
+  --tone-bark-lit: oklch(0.44 0.05 80);
+  --tone-bark-shade: oklch(0.3 0.035 70);
+  --tone-bark-edge: oklch(0.68 0.08 96);
+  --tone-young-lit: oklch(0.8 0.17 126);
+  --tone-young-shade: oklch(0.58 0.14 142);
+  --tone-young-edge: oklch(0.94 0.12 116);
+  --tone-young-back-lit: oklch(0.58 0.12 150);
+  --tone-young-back-shade: oklch(0.43 0.09 162);
+  --tone-young-back-edge: oklch(0.76 0.1 142);
+  --tone-stalk-lit: oklch(0.92 0.03 80);
+  --tone-stalk-shade: oklch(0.72 0.05 66);
+  --tone-stalk-edge: oklch(1 0 0);
+  --tone-cap-lit: oklch(0.7 0.13 44);
+  --tone-cap-shade: oklch(0.52 0.12 32);
+  --tone-cap-edge: oklch(0.88 0.08 60);
+  --tone-dew-lit: oklch(0.88 0.05 210);
+  --tone-dew-shade: oklch(0.62 0.1 222);
+  --tone-dew-edge: oklch(1 0 0);
+  --tone-emblem-lit: oklch(0.76 0.18 132);
+  --tone-emblem-shade: oklch(0.5 0.13 150);
+  --tone-emblem-edge: oklch(0.94 0.12 118);
+  --tone-mat-lit: oklch(0.42 0.065 168);
+  --tone-mat-shade: oklch(0.32 0.05 182);
+  --tone-mat-edge: oklch(0.6 0.08 158);
+  --tone-shell-back-lit: oklch(0.6 0.115 168);
+  --tone-shell-back-shade: oklch(0.4 0.08 192);
+  --tone-shell-back-edge: oklch(0.86 0.1 158);
+  --tone-scute-lit: oklch(0.76 0.13 156);
+  --tone-scute-shade: oklch(0.54 0.11 176);
+  --tone-scute-edge: oklch(0.92 0.09 146);
+  --tone-skin-lit: oklch(0.89 0.14 124);
+  --tone-skin-shade: oklch(0.68 0.145 140);
+  --tone-skin-edge: oklch(0.97 0.08 118);
+  --tone-fin-lit: oklch(0.62 0.125 144);
+  --tone-fin-shade: oklch(0.45 0.1 158);
+  --tone-fin-edge: oklch(0.8 0.1 136);
+  --tone-nut-lit: oklch(0.56 0.085 62);
+  --tone-nut-shade: oklch(0.4 0.065 54);
+  --tone-nut-edge: oklch(0.78 0.09 80);
+  --tone-key-lit: oklch(0.88 0.115 98);
+  --tone-key-shade: oklch(0.68 0.12 80);
+  --tone-key-edge: oklch(0.97 0.07 102);
+  --tone-key-back-lit: oklch(0.68 0.1 86);
+  --tone-key-back-shade: oklch(0.51 0.09 70);
+  --tone-key-back-edge: oklch(0.82 0.08 92);
+  --earth-core: oklch(0.86 0.17 92);
+  --earth-lime: oklch(0.62 0.16 126);
+  --earth-green: oklch(0.45 0.095 164);
+  --earth-blue: oklch(0.4 0.085 226);
+  --earth-glare: oklch(0.985 0.1 102);
+  --earth-haze: oklch(0.45 0.095 164);
+  --earth-patch: oklch(0.7 0.17 126);
+  --earth-veil: oklch(0.27 0.045 222 / 0.5);
+  --earth-tint: oklch(0.44 0.08 172 / 0.4);
+  --earth-line: oklch(0.85 0.18 116 / 0.8);
+}
+.earth-paper {
+  display: contents;
+  border-radius: inherit;
+}
+.earth-sheet {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+/* The land may begin left of its piece. */
+.earth-land {
+  position: absolute;
+  top: 0;
+  left: calc(var(--earth-from) * var(--kit-unit));
+  display: block;
+}
+/* On Home the hill runs out below the sidebar. A long sidebar leaves no room for that and
+   would cut it: there the hill has a round end and all of the shore moves to the right.
+   The free height is measured on the strip, because further in cqh means the strip. */
+@property --earth-free {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.earth-paper .kit-spare {
+  --earth-free: calc(100cqh - var(--app-sidebar-outer-height, 0px) - 8px);
+}
+.earth-shore {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.earth-shore-home {
+  --earth-room: calc((var(--earth-free) - 150 * var(--kit-unit)) * 999);
+  translate: clamp(0px, -1 * var(--earth-room), 60 * var(--kit-unit));
+}
+.earth-land-home {
+  max-height: max(0px, var(--earth-room));
+  overflow: clip;
+}
+.earth-land-mound {
+  max-height: max(0px, -1 * var(--earth-room));
+  overflow: clip;
+}
+/* The hill reaches over the gutter up to the chat panel. Without a sidebar there is
+   none. */
+.earth-paper .earth-corner {
+  overflow: visible;
+}
+.earth-hillside {
+  --earth-strip: var(--app-sidebar-outer-width, 0px);
+  display: flex;
+  justify-content: flex-end;
+  width: calc(var(--earth-strip) + min(var(--earth-strip), 12px));
+  overflow: clip;
+}
+.earth-hillside-meets {
+  display: none;
+}
+/* From this width on the shore in the panel is as large as the hill beside it. */
+@media (width >= 2340px) {
+  .earth-hillside-meets {
+    display: flex;
+  }
+  .earth-hillside-ends {
+    display: none;
+  }
+}
+.earth-hillside > svg {
+  flex: none;
+}
+.earth-sheet > svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* The top of Home fades in over the same height for a small tree as for a large one. */
+.earth-tree,
+.earth-tree > svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.earth-tree-shell {
+  translate: 0 calc(44px - 44 * var(--kit-unit));
+}
+/* Spots of sun are soft. */
+.earth-dapple > svg {
+  filter: blur(calc(1.6 * var(--kit-unit)));
+}
+/* A panel that is wide enough shows the real sun below its edge. */
+.earth-crown {
+  display: none;
+}
+@container kit-rim (width >= 1187px) {
+  .earth-dawn {
+    display: none;
+  }
+  .earth-crown {
+    display: block;
+  }
+}
+/* The nut comes straight down, and the wing goes round it as a blade seen a little from
+   above. */
+.earth-whirl,
+.earth-blade {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.earth-whirl svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.earth-blade {
+  transform: rotateX(-36deg) rotateY(-24deg) rotateX(62deg);
+}
+.earth-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--earth-veil);
+  border-radius: inherit;
+}
+
+/* One slow wind for the whole picture. Its swells reach the light twigs first. */
+@property --earth-lean {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --earth-slide {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.earth-sheet-near {
+  --earth-lean: 1.3deg;
+  transform-origin: 78% -4%;
+}
+.earth-sheet-middle {
+  --earth-lean: 1.7deg;
+  transform-origin: 74% -4%;
+}
+.earth-sheet-far {
+  --earth-lean: 2.1deg;
+  transform-origin: 70% -4%;
+}
+.earth-ferns {
+  --earth-lean: 1.6deg;
+  transform-origin: 6% 50%;
+}
+.earth-frond {
+  --earth-lean: 2.2deg;
+  transform-origin: 29% 54%;
+}
+.earth-seedling {
+  --earth-lean: 2.6deg;
+  transform-origin: 21.6% 48.4%;
+}
+.earth-dapple-far {
+  --earth-slide: -11px;
+}
+.earth-dapple-middle {
+  --earth-slide: -6px;
+}
+.earth-wave-1 {
+  --earth-slide: -7px;
+}
+.earth-wave-2 {
+  --earth-slide: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .earth-sheet-near {
+    animation: earth-sway 59s var(--seasonal-ease-breath) -21s infinite;
+  }
+  .earth-sheet-middle {
+    animation: earth-sway 59s var(--seasonal-ease-breath) -20.3s infinite;
+  }
+  .earth-sheet-far {
+    animation: earth-sway 59s var(--seasonal-ease-breath) -19.4s infinite;
+  }
+  /* The light goes with the sheet that throws it, and fades as its gaps close. */
+  .earth-dapple-far {
+    animation:
+      earth-slide 59s var(--seasonal-ease-breath) -19.4s infinite,
+      earth-close 47s var(--seasonal-ease-breath) -8s infinite;
+  }
+  .earth-dapple-middle {
+    animation:
+      earth-slide 59s var(--seasonal-ease-breath) -20.3s infinite,
+      earth-close 53s var(--seasonal-ease-breath) -26s infinite;
+  }
+  .earth-ferns {
+    animation: earth-sway 67s var(--seasonal-ease-breath) -9s infinite;
+  }
+  .earth-frond {
+    animation: earth-sway 53s var(--seasonal-ease-breath) -31s infinite;
+  }
+  .earth-seedling {
+    animation: earth-sway 61s var(--seasonal-ease-breath) -42s infinite;
+  }
+  .earth-wave-1 {
+    animation: earth-slide 47s var(--seasonal-ease-breath) -5s infinite;
+  }
+  .earth-wave-2 {
+    animation: earth-slide 43s var(--seasonal-ease-breath) -17s infinite;
+  }
+  .earth-blade {
+    animation: earth-whirl 40s linear infinite;
+  }
+}
+@keyframes earth-whirl {
+  from {
+    transform: rotateX(-36deg) rotateY(0deg) rotateX(62deg);
+  }
+  to {
+    transform: rotateX(-36deg) rotateY(10080deg) rotateX(62deg);
+  }
+}
+@keyframes earth-sway {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: var(--earth-lean);
+  }
+}
+@keyframes earth-slide {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: var(--earth-slide) 1px;
+  }
+}
+@keyframes earth-close {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* The sea runs on past the end of the stage. It thins out there instead of ending as a
+   wall. */
+.earth-puppets {
+  mask-image: linear-gradient(
+    90deg,
+    #000 74%,
+    rgb(0 0 0 / 0.84) 80%,
+    rgb(0 0 0 / 0.5) 86%,
+    rgb(0 0 0 / 0.16) 92%,
+    transparent 98%
+  );
+}
+.earth-pupil {
+  fill: oklch(0.24 0.035 215);
+}
+.earth-glint {
+  fill: #fff;
+}

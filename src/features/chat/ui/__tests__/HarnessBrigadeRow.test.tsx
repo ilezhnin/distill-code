@@ -5,6 +5,9 @@ import {
   selectHarnessBrigade,
   subagentUsageFromResult,
 } from "@/features/chat/lib/harnessBrigade";
+import { ConductorTranscriptProvider } from "@/features/conductor/ConductorTranscriptContext";
+import type { SessionNode } from "@/features/conductor/types";
+import { CODEX_SUBAGENT_ACTIVITY } from "@/shared/api/acpToolCallIdentity";
 import type { MessageContent } from "@/shared/types/messages";
 
 import { HarnessBrigadeRow, harnessChipWords } from "../HarnessBrigadeRow";
@@ -13,6 +16,22 @@ const START = Date.UTC(2026, 10, 14, 18, 0, 0);
 
 const t = (key: string, options?: Record<string, unknown>) =>
   options?.count !== undefined ? `${options.count} tools` : key;
+
+/** A call of `toolName` that is over. */
+function call(
+  id: string,
+  toolName: string,
+  args: Record<string, unknown>,
+): MessageContent {
+  return {
+    type: "toolRequest",
+    id,
+    name: toolName,
+    toolName,
+    arguments: args,
+    status: "completed",
+  };
+}
 
 /** One Claude Code `Agent` call, and its result when it has one. */
 function agentCall(
@@ -177,5 +196,71 @@ describe("in-harness subagent chips", () => {
     );
     // The tooltip keeps both, whatever the chip had room for.
     expect(chip).toHaveAttribute("title", "Fix sandbox tests\nfork");
+  });
+
+  it("leaves an agent that has a chat of its own to the chip that opens it", () => {
+    const helper = "12345678-1234-4234-8234-123456789abc";
+    const entries = selectHarnessBrigade({
+      content: [
+        ...agentCall("kept", { description: "Fix sandbox tests" }),
+        ...agentCall("not-kept", { description: "Map the router" }),
+        // Codex names the thread of an agent, not one call of its own.
+        call("noted", CODEX_SUBAGENT_ACTIVITY, {
+          activityKind: "completed",
+          agentThreadId: "thread-1",
+          agentPath: "/root/scout",
+        }),
+        // Later calls to an agent an earlier turn started.
+        call("sent", "send_message", {
+          Recipient: helper,
+          Message: "Also the tests",
+        }),
+        call("killed", "manage_subagents", {
+          Action: "kill",
+          ConversationIds: [helper],
+        }),
+      ].map((block) =>
+        block.type === "toolRequest" && block.id === "sent"
+          ? { ...block, subagentAgentName: "Verifier" }
+          : block,
+      ),
+      turnFinished: false,
+    });
+    expect(entries).toHaveLength(5);
+    const agent = {
+      sessionId: "agent-chat",
+      managedBy: "harness",
+      anchorToolCallIds: ["kept", "not-kept-by-its-own-call"],
+    } as unknown as SessionNode;
+    render(
+      <ConductorTranscriptProvider
+        value={{
+          enabled: true,
+          children: [
+            agent,
+            { ...agent, anchorToolCallIds: [], harnessAgentId: "thread-1" },
+            { ...agent, anchorToolCallIds: [], harnessAgentId: helper },
+          ],
+          reportsByRunId: {},
+          brigadeNodesByMessageId: new Map(),
+          wavePlanStepsByMessageId: new Map(),
+        }}
+      >
+        <HarnessBrigadeRow entries={entries} />
+      </ConductorTranscriptProvider>,
+    );
+    expect(screen.getByTestId("conductor-agent-chip")).toHaveTextContent(
+      "Map the router",
+    );
+  });
+
+  it("takes the report of a subagent to the one that started it for no agent", () => {
+    const report = call("sent", "send_message", {
+      Recipient: "12345678-1234-4234-8234-123456789abc",
+      Message: "The parser is in src/parser.ts",
+    });
+    expect(
+      selectHarnessBrigade({ content: [report], turnFinished: true }),
+    ).toEqual([]);
   });
 });

@@ -907,7 +907,7 @@ impl SessionStore {
         Ok(Self { pool })
     }
 
-    fn row_to_session(row: &sqlx::sqlite::SqliteRow) -> SessionRecord {
+    pub(super) fn row_to_session(row: &sqlx::sqlite::SqliteRow) -> SessionRecord {
         let snapshot: Option<String> = row.get("snapshot_json");
         let snapshot = snapshot
             .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
@@ -1008,7 +1008,7 @@ impl SessionStore {
         Ok(())
     }
 
-    fn insert_session_query(
+    pub(super) fn insert_session_query(
         record: &SessionRecord,
     ) -> sqlx::query::Query<'_, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'_>> {
         let snapshot = record.snapshot.as_ref().map(|value| value.to_string());
@@ -2236,9 +2236,10 @@ impl SessionStore {
         Ok(())
     }
 
-    /// Delete a session and its events together. One transaction: the schema
-    /// has no cascade, so a crash or an error between the two statements would
-    /// leave the events behind as rows no session ever reads, lists or
+    /// Delete a session and its events together, with the chats of the agents
+    /// that ran inside it (see [`super::harness_agents`]). One transaction: the
+    /// schema has no cascade, so a crash or an error between the statements
+    /// would leave the events behind as rows no session ever reads, lists or
     /// reclaims.
     pub async fn delete_session(&self, id: &str) -> Result<(), String> {
         let mut tx = self
@@ -2252,16 +2253,29 @@ impl SessionStore {
             .execute(&mut *tx)
             .await
             .map_err(|error| db_error("failed to record scratch retirement", error))?;
-        sqlx::query("DELETE FROM session_events WHERE session_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| db_error("failed to delete session events", error))?;
-        sqlx::query("DELETE FROM sessions WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| db_error("failed to delete session", error))?;
+        let mut chats = Self::harness_agent_chats_under(&mut tx, id).await?;
+        chats.push(id.to_string());
+        let chats = Value::from(chats).to_string();
+        for (what, delete) in [
+            (
+                "failed to forget the agents of a deleted chat",
+                "UPDATE harness_agents SET removed = 1 WHERE session_id IN (SELECT value FROM json_each(?))",
+            ),
+            (
+                "failed to delete session events",
+                "DELETE FROM session_events WHERE session_id IN (SELECT value FROM json_each(?))",
+            ),
+            (
+                "failed to delete session",
+                "DELETE FROM sessions WHERE id IN (SELECT value FROM json_each(?))",
+            ),
+        ] {
+            sqlx::query(delete)
+                .bind(&chats)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| db_error(what, error))?;
+        }
         tx.commit()
             .await
             .map_err(|error| db_error("failed to commit the session delete", error))?;

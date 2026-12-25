@@ -43,6 +43,11 @@ fn profile(root: &Path) -> PathBuf {
     root.join("provider-accounts").join(ACCOUNT_ID)
 }
 
+/// Where the CLI keeps its conversations.
+pub(super) fn home(root: &Path) -> PathBuf {
+    profile(root).join(".gemini/antigravity-cli")
+}
+
 /// Only the chat bridge runs tools. Login, usage and credential renewal do
 /// not require the monitor sidecar or change the provider's hook file.
 pub(super) fn scope(root: &Path, env: &mut SpawnEnv) -> Result<(), String> {

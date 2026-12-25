@@ -615,6 +615,8 @@ export function ContextPanel({
         (candidate) =>
           candidate.id !== sessionId &&
           !candidate.archivedAt &&
+          // An agent inside a chat works in that chat's folder.
+          !candidate.harnessAgent &&
           getWorkspaceAttachments(candidate).some(
             (attachment) =>
               attachment.source !== "excluded" &&

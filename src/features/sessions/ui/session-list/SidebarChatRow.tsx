@@ -70,6 +70,7 @@ import {
 import { SidebarLeadingIcon } from "./SidebarLeadingIcon";
 import { SidebarUnreadDot } from "./SidebarUnreadDot";
 import { SidebarChildWorkDot } from "./SidebarChildWorkDot";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { workingChildCountForSession } from "@/features/conductor/brigadeActivity";
 import { liveMonitorJobCount } from "@/features/conductor/monitorJobs";
@@ -87,18 +88,15 @@ import { SidebarChatPreview } from "./SidebarChatPreview";
 
 const NO_TREE_GUIDES: readonly boolean[] = [];
 
-// A child can start waiting on a job without a graph change. Subscribe to
-// both inputs, but let React compare only this row's count on either change.
+// A child can start waiting on a job while its node stays as it is. Subscribe
+// to both inputs, but let React compare only this row's count on either change.
 function subscribeToChildWork(notify: () => void) {
-  const stopGraph = useConductorGraphStore.subscribe(
-    (state) => state.nodesById,
-    notify,
-  );
+  const stopNodes = useAgentNodeStore.subscribe(notify);
   const stopJobs = useMonitorJobStore.subscribe((state, previous) => {
     if (state.liveOwnerIds !== previous.liveOwnerIds) notify();
   });
   return () => {
-    stopGraph();
+    stopNodes();
     stopJobs();
   };
 }
@@ -298,7 +296,7 @@ export function SidebarChatRow({
     subscribeToChildWork,
     () =>
       workingChildCountForSession(
-        useConductorGraphStore.getState().nodesById,
+        useAgentNodeStore.getState().nodesById,
         id,
         [clientSessionId],
         useMonitorJobStore.getState().liveOwnerIds,

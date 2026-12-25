@@ -929,6 +929,7 @@ pub struct Inner {
     /// host session id: the turns the Kimi ACP adapter never forwards (see
     /// `kimi_relay`). Taken before `sessions` whenever both are held.
     kimi_follows: Mutex<HashMap<String, super::kimi_relay::KimiFollow>>,
+    harness_follows: harness_agents::HarnessFollows,
     /// One lock per session so an explicit configuration and a prompt
     /// arriving together never race to attach twice; the
     /// second caller waits and then takes the already-attached fast path.
@@ -1253,6 +1254,7 @@ impl app_sign_in::RenewalIo for AppRenewal<'_> {
 mod bridges;
 mod events;
 mod frontend;
+mod harness_agents;
 mod inventory;
 mod kimi_follow;
 mod moves;

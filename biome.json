@@ -47,6 +47,13 @@
   },
   "overrides": [
     {
+      "includes": ["scripts/seasonal-scenes/**"],
+      "formatter": { "lineWidth": 120 },
+      "linter": {
+        "rules": { "performance": { "noAccumulatingSpread": "off" } }
+      }
+    },
+    {
       "includes": ["src/shared/styles/globals.css"],
       "linter": {
         "rules": {

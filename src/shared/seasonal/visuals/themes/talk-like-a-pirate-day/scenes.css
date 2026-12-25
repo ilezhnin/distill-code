@@ -1,0 +1,2245 @@
+/* Generated from scripts/seasonal-scenes/scores/talk-like-a-pirate-day. Do not edit:
+   change it there and run pnpm generate:seasonal-scenes. */
+
+/* treasure: buried-treasure.mjs */
+.pirate-treasure-set {
+  animation:
+    pirate-treasure-set-move 14s linear both,
+    pirate-treasure-set-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-crown {
+  left: 207px;
+  top: 12.6px;
+  animation: pirate-treasure-crown-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-treasure-heap {
+  left: 115px;
+  top: 31px;
+  animation: pirate-treasure-heap-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-treasure-cross {
+  left: 154px;
+  top: 30px;
+  animation:
+    pirate-treasure-cross-move 14s linear both,
+    pirate-treasure-cross-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-shovel {
+  animation:
+    pirate-treasure-shovel-move 14s linear both,
+    pirate-treasure-shovel-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-treasure-shovel-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-bow {
+  top: -15.5px;
+  animation: pirate-treasure-bow-turn 14s linear both;
+}
+.pirate-treasure-box-back {
+  left: 154px;
+  top: 31px;
+  animation:
+    pirate-treasure-box-back-move 14s linear both,
+    pirate-treasure-box-back-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-treasure-box-back-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-gleam {
+  top: -8px;
+  animation:
+    pirate-treasure-gleam-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-treasure-gleam-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-treasure-gleam-show 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-spark-a {
+  left: -6px;
+  top: -9px;
+  animation:
+    pirate-treasure-spark-a-move 14s linear both,
+    pirate-treasure-spark-a-turn 14s linear both,
+    pirate-treasure-spark-a-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-spark-b {
+  left: 5px;
+  top: -9px;
+  animation:
+    pirate-treasure-spark-b-move 14s linear both,
+    pirate-treasure-spark-b-turn 14s linear both,
+    pirate-treasure-spark-b-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-spark-c {
+  top: -10px;
+  animation:
+    pirate-treasure-spark-c-move 14s linear both,
+    pirate-treasure-spark-c-turn 14s linear both,
+    pirate-treasure-spark-c-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-small {
+  animation:
+    pirate-treasure-small-move 14s linear both,
+    pirate-treasure-small-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-treasure-small-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-ribbon {
+  top: -8.4px;
+  animation: pirate-treasure-ribbon-turn 14s linear both;
+}
+.pirate-treasure-box {
+  left: 154px;
+  top: 31px;
+  animation:
+    pirate-treasure-box-move 14s linear both,
+    pirate-treasure-box-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-treasure-box-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-lid {
+  left: 10.6px;
+  top: -8.4px;
+  animation: pirate-treasure-lid-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-treasure-sand-a {
+  animation:
+    pirate-treasure-sand-a-move 14s linear both,
+    pirate-treasure-sand-a-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-sand-b {
+  animation:
+    pirate-treasure-sand-b-move 14s linear both,
+    pirate-treasure-sand-b-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-sand-c {
+  animation:
+    pirate-treasure-sand-c-move 14s linear both,
+    pirate-treasure-sand-c-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-sand-d {
+  animation:
+    pirate-treasure-sand-d-move 14s linear both,
+    pirate-treasure-sand-d-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-sand-e {
+  animation:
+    pirate-treasure-sand-e-move 14s linear both,
+    pirate-treasure-sand-e-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-treasure-sand-f {
+  animation:
+    pirate-treasure-sand-f-move 14s linear both,
+    pirate-treasure-sand-f-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-set-move {
+  0% { translate: 0 34px; }
+  0.86% { translate: 0 34px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4% { translate: 0 -2.72px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  5.71% { translate: 0 1.02px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.29% { translate: 0 0; }
+  92.14% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  93% { translate: 0 -1.7px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  95.14% { translate: 0 34px; }
+  100% { translate: 0 34px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-set-size {
+  0% { scale: 1 0; }
+  0.86% { scale: 1 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4% { scale: 1 1.08; }
+  5.71% { scale: 1 0.97; }
+  7.29% { scale: 1; }
+  92.14% { scale: 1; }
+  93% { scale: 1 1.05; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  95.14% { scale: 1 0; animation-timing-function: linear; }
+  100% { scale: 1 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-crown-turn {
+  0% { rotate: 0deg; }
+  8.57% { rotate: 0deg; }
+  18.57% { rotate: 4deg; }
+  31.43% { rotate: -3deg; }
+  44.29% { rotate: 3deg; }
+  48.86% { rotate: 0deg; }
+  49% { rotate: 0deg; }
+  50.32% { rotate: 9.6deg; }
+  51.64% { rotate: -8.3deg; }
+  52.96% { rotate: 6.9deg; }
+  54.29% { rotate: -5.5deg; }
+  55.61% { rotate: 4.1deg; }
+  56.93% { rotate: -2.8deg; }
+  58.25% { rotate: 1.4deg; }
+  59.57% { rotate: 0deg; }
+  71.43% { rotate: 3deg; }
+  84.29% { rotate: -3deg; }
+  92.14% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-heap-size {
+  0% { scale: 0; }
+  33.93% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.07% { scale: 0.7 0.55; }
+  39.79% { scale: 0.7 0.55; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  41.93% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-cross-move {
+  0% { translate: 0 20px; }
+  4.29% { translate: 0 20px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  7.14% { translate: 0 -1.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  8.93% { translate: 0 0; }
+  30.21% { translate: 0 0; }
+  30.36% { translate: 0 0; }
+  30.69% { translate: 1.32px -3.67px; }
+  31.02% { translate: 2.64px -6.39px; }
+  31.36% { translate: 3.96px -8.15px; }
+  31.69% { translate: 5.28px -8.95px; }
+  31.8% { translate: 5.72px -9px; }
+  32.15% { translate: 7.13px -8.45px; }
+  32.51% { translate: 8.54px -6.81px; }
+  32.87% { translate: 9.95px -4.08px; }
+  33.22% { translate: 11.36px -0.25px; }
+  33.58% { translate: 12.77px 4.67px; }
+  33.93% { translate: 14.18px 10.69px; }
+  34.29% { translate: 15.59px 17.8px; }
+  34.64% { translate: 17px 26px; }
+  100% { translate: 17px 26px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-cross-turn {
+  0% { rotate: -8deg; }
+  4.29% { rotate: -8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  7.14% { rotate: 5deg; }
+  9.29% { rotate: 0deg; }
+  30.21% { rotate: 0deg; animation-timing-function: linear; }
+  34.64% { rotate: 230deg; animation-timing-function: linear; }
+  100% { rotate: 230deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-shovel-move {
+  0% { translate: 50px 64px; }
+  5.71% { translate: 50px 64px; }
+  6.06% { translate: 50.48px 55.11px; }
+  6.41% { translate: 51.56px 47.36px; }
+  6.76% { translate: 53.32px 40.74px; }
+  7.1% { translate: 55.78px 35.25px; }
+  7.45% { translate: 58.83px 30.9px; }
+  7.8% { translate: 62.17px 27.69px; }
+  8.15% { translate: 65.35px 25.61px; }
+  8.5% { translate: 68.01px 24.66px; }
+  8.61% { translate: 68.75px 24.6px; }
+  8.84% { translate: 69.97px 25.14px; }
+  9.07% { translate: 70.89px 26.62px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  9.64% { translate: 72px 29.6px; }
+  10.98% { translate: 72px 29.6px; }
+  11.42% { translate: 76.81px 27.25px; }
+  11.87% { translate: 81.63px 26.24px; }
+  11.98% { translate: 82.83px 26.2px; }
+  12.42% { translate: 87.65px 26.87px; }
+  12.87% { translate: 92.46px 28.89px; }
+  12.98% { translate: 93.67px 29.6px; }
+  14.31% { translate: 93.67px 29.6px; }
+  14.75% { translate: 98.48px 27.25px; }
+  15.2% { translate: 103.3px 26.24px; }
+  15.31% { translate: 104.5px 26.2px; }
+  15.75% { translate: 109.31px 26.87px; }
+  16.2% { translate: 114.13px 28.89px; }
+  16.31% { translate: 115.33px 29.6px; }
+  17.64% { translate: 115.33px 29.6px; }
+  18.09% { translate: 120.15px 27.25px; }
+  18.53% { translate: 124.96px 26.24px; }
+  18.64% { translate: 126.17px 26.2px; }
+  19.09% { translate: 130.98px 26.87px; }
+  19.53% { translate: 135.8px 28.89px; }
+  19.64% { translate: 137px 29.6px; }
+  27.5% { translate: 137px 29.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.36% { translate: 134px 26.2px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  30.36% { translate: 145px 34.2px; }
+  31.5% { translate: 145px 34.2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33.07% { translate: 138px 27.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  33.36% { translate: 137px 29.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  35.21% { translate: 134px 26.2px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  36.21% { translate: 145px 35px; }
+  37.36% { translate: 145px 35px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.93% { translate: 138px 27.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  39.21% { translate: 137px 29.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  41.07% { translate: 134px 26.2px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  42.07% { translate: 145px 34.6px; }
+  42.19% { translate: 142.84px 32.78px; }
+  42.3% { translate: 141.59px 31.14px; }
+  42.53% { translate: 140.53px 28.46px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.21% { translate: 140px 25px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  44.5% { translate: 138.5px 29.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  45.79% { translate: 137px 29.6px; }
+  49.29% { translate: 137px 29.6px; }
+  49.85% { translate: 133.88px 27.09px; }
+  50.42% { translate: 130.75px 25.91px; }
+  50.64% { translate: 129.5px 25.8px; }
+  51.21% { translate: 126.38px 26.46px; }
+  51.77% { translate: 123.25px 28.44px; }
+  52% { translate: 122px 29.6px; }
+  79.07% { translate: 122px 29.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  80.07% { translate: 122px 26px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  81.07% { translate: 122px 29.6px; }
+  81.36% { translate: 122px 29.6px; }
+  83% { translate: 122px 29.6px; }
+  83.56% { translate: 116.55px 27.21px; }
+  84.12% { translate: 111.09px 26.23px; }
+  84.23% { translate: 110px 26.2px; }
+  84.79% { translate: 104.55px 26.9px; }
+  85.35% { translate: 99.09px 29.01px; }
+  85.46% { translate: 98px 29.6px; }
+  87.11% { translate: 98px 29.6px; }
+  87.67% { translate: 92.55px 27.21px; }
+  88.23% { translate: 87.09px 26.23px; }
+  88.34% { translate: 86px 26.2px; }
+  88.9% { translate: 80.55px 26.9px; }
+  89.46% { translate: 75.09px 29.01px; }
+  89.57% { translate: 74px 29.6px; }
+  90.07% { translate: 74px 29.6px; }
+  90.42% { translate: 71.87px 26.55px; }
+  90.76% { translate: 69.74px 24.91px; }
+  90.99% { translate: 68.33px 24.6px; }
+  91.34% { translate: 66.2px 25.3px; }
+  91.68% { translate: 64.07px 27.42px; }
+  92.03% { translate: 61.94px 30.94px; }
+  92.38% { translate: 59.81px 35.87px; }
+  92.72% { translate: 57.68px 42.21px; }
+  93.07% { translate: 55.55px 49.96px; }
+  93.41% { translate: 53.42px 59.11px; }
+  93.64% { translate: 52px 66px; }
+  100% { translate: 52px 66px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-shovel-turn {
+  0% { rotate: -20deg; }
+  5.71% { rotate: -20deg; }
+  9.64% { rotate: 0deg; }
+  10.31% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  10.98% { rotate: -9deg; }
+  12.98% { rotate: 9deg; }
+  13.64% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  14.31% { rotate: -9deg; }
+  16.31% { rotate: 9deg; }
+  16.98% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  17.64% { rotate: -9deg; }
+  19.64% { rotate: 9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.79% { rotate: 0deg; }
+  21.21% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  22.79% { rotate: 17deg; }
+  26.07% { rotate: 17deg; }
+  27.14% { rotate: 0deg; }
+  27.5% { rotate: 0deg; }
+  29.36% { rotate: -20deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  30.36% { rotate: 17deg; }
+  31.5% { rotate: 20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33.07% { rotate: -30deg; }
+  33.36% { rotate: 0deg; }
+  35.21% { rotate: -20deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  36.21% { rotate: 17deg; }
+  37.36% { rotate: 20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.93% { rotate: -30deg; }
+  39.21% { rotate: 0deg; }
+  41.07% { rotate: -20deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  42.07% { rotate: 17deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.07% { rotate: -9deg; }
+  43.21% { rotate: 0deg; }
+  43.54% { rotate: 7.5deg; }
+  43.86% { rotate: -7deg; }
+  44.18% { rotate: 6.5deg; }
+  44.5% { rotate: -6deg; }
+  44.82% { rotate: 5.5deg; }
+  45.14% { rotate: -5deg; }
+  45.46% { rotate: 4.5deg; }
+  45.79% { rotate: -4deg; }
+  46.11% { rotate: 3.5deg; }
+  46.43% { rotate: -3deg; }
+  46.75% { rotate: 2.5deg; }
+  47.07% { rotate: -2deg; }
+  47.39% { rotate: 1.5deg; }
+  47.71% { rotate: -1deg; }
+  48.04% { rotate: 0.5deg; }
+  48.36% { rotate: 0deg; }
+  49.14% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.29% { rotate: -22deg; }
+  52% { rotate: -13deg; }
+  53.86% { rotate: -9deg; }
+  54.57% { rotate: -9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.71% { rotate: -14deg; }
+  57.5% { rotate: -14deg; }
+  58.93% { rotate: -4deg; }
+  59.36% { rotate: -4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.5% { rotate: -17deg; }
+  63.64% { rotate: -11deg; }
+  66.14% { rotate: -11deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.57% { rotate: 12deg; }
+  71% { rotate: 12deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  72.57% { rotate: -8deg; }
+  75.29% { rotate: 0deg; }
+  75.36% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  76.79% { rotate: 15deg; }
+  78.64% { rotate: 15deg; }
+  80.07% { rotate: 0deg; }
+  81.36% { rotate: 0deg; }
+  82.18% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  83% { rotate: 10deg; }
+  85.46% { rotate: -10deg; }
+  86.29% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  87.11% { rotate: 10deg; }
+  89.57% { rotate: -10deg; }
+  90.07% { rotate: 0deg; }
+  93.64% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-shovel-size {
+  0% { scale: 1; }
+  9.64% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  10.31% { scale: 1.08 0.92; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  10.98% { scale: 0.952 1.048; }
+  12.98% { scale: 0.976 1.024; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  13.64% { scale: 1.08 0.92; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  14.31% { scale: 0.952 1.048; }
+  16.31% { scale: 0.976 1.024; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  16.98% { scale: 1.08 0.92; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  17.64% { scale: 0.952 1.048; }
+  19.64% { scale: 0.976 1.024; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.21% { scale: 1.08 0.92; }
+  21.36% { scale: 0.976 1.024; }
+  22.5% { scale: 1; }
+  42.07% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  42.57% { scale: 1.08 0.9; }
+  43.64% { scale: 1; }
+  59.21% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.07% { scale: 0.94 1.05; }
+  62.79% { scale: 1; }
+  81.36% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.18% { scale: 1.08 0.92; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  83% { scale: 0.952 1.048; }
+  85.46% { scale: 0.976 1.024; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.29% { scale: 1.08 0.92; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  87.11% { scale: 0.952 1.048; }
+  89.57% { scale: 0.976 1.024; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  90.14% { scale: 1.08 0.92; }
+  91.29% { scale: 0.976 1.024; }
+  92.43% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-bow-turn {
+  0% { rotate: 20deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  6.55% { rotate: 21.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  7.98% { rotate: 24.5deg; }
+  9.17% { rotate: 12.7deg; }
+  10.48% { rotate: -2.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  11.19% { rotate: 3.4deg; }
+  12.14% { rotate: 23.3deg; }
+  12.62% { rotate: 24.5deg; }
+  13.33% { rotate: 14deg; }
+  13.93% { rotate: -8.7deg; }
+  14.17% { rotate: -11.3deg; }
+  14.64% { rotate: -4.1deg; }
+  15.36% { rotate: 23.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.95% { rotate: 28.9deg; }
+  16.67% { rotate: 14.2deg; }
+  17.26% { rotate: -10.5deg; }
+  17.5% { rotate: -12.9deg; }
+  17.98% { rotate: -4.6deg; }
+  18.69% { rotate: 24.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.29% { rotate: 29.3deg; }
+  19.88% { rotate: 20deg; }
+  20.48% { rotate: -7.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  20.95% { rotate: -15.4deg; }
+  21.19% { rotate: -13.2deg; }
+  21.43% { rotate: -15.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  22.38% { rotate: -2.7deg; }
+  23.45% { rotate: -20.8deg; }
+  24.05% { rotate: -22.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  25.71% { rotate: -15.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  26.43% { rotate: -14.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  27.38% { rotate: -10deg; }
+  28.57% { rotate: 7.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  30% { rotate: 14.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  30.36% { rotate: 5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  30.71% { rotate: 14.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  31.19% { rotate: 0.7deg; }
+  31.43% { rotate: -10.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.79% { rotate: -0.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  32.38% { rotate: -10.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  32.74% { rotate: -0.2deg; }
+  33.1% { rotate: 18.3deg; }
+  33.33% { rotate: 5.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.93% { rotate: 28.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  35.12% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  35.95% { rotate: 9.6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  36.19% { rotate: 6deg; }
+  36.43% { rotate: 16.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  36.67% { rotate: 20deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  37.02% { rotate: 8.9deg; }
+  37.26% { rotate: -3.5deg; }
+  37.38% { rotate: -6.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  37.62% { rotate: 1.6deg; }
+  38.1% { rotate: -12.6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  38.57% { rotate: -3.6deg; }
+  38.93% { rotate: 16.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  39.17% { rotate: 4.8deg; }
+  39.52% { rotate: 24.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.88% { rotate: 28.9deg; }
+  40.24% { rotate: 19.9deg; }
+  40.71% { rotate: 2.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  41.19% { rotate: -1.8deg; }
+  41.9% { rotate: 9.7deg; }
+  42.02% { rotate: 7deg; }
+  42.14% { rotate: 16.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  42.38% { rotate: 32.9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  42.86% { rotate: 15.6deg; }
+  43.1% { rotate: 3.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.33% { rotate: -12.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.57% { rotate: -16.7deg; }
+  43.81% { rotate: -3.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  44.17% { rotate: -12.8deg; }
+  44.29% { rotate: -7.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  44.52% { rotate: 2.6deg; }
+  44.76% { rotate: -6.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  45.12% { rotate: 5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  45.48% { rotate: -4.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  45.83% { rotate: 2.8deg; }
+  46.07% { rotate: -4deg; }
+  46.43% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  46.79% { rotate: -2.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  47.14% { rotate: 1.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  47.5% { rotate: -0.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  48.57% { rotate: 0.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  49.17% { rotate: 1.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.52% { rotate: 10.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  50.36% { rotate: 4.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.79% { rotate: 11.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  52.86% { rotate: 9.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  54.17% { rotate: 11.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.71% { rotate: 10.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.5% { rotate: 14.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  59.29% { rotate: 7.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  59.64% { rotate: 11.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.48% { rotate: 8.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  61.9% { rotate: 19.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  64.17% { rotate: 10.4deg; }
+  66.07% { rotate: 11deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.43% { rotate: -0.2deg; }
+  67.14% { rotate: 0.4deg; }
+  68.33% { rotate: -16.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  70.48% { rotate: -10.5deg; }
+  70.95% { rotate: -11.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  71.43% { rotate: -3.4deg; }
+  72.02% { rotate: -3.6deg; }
+  73.1% { rotate: 10.6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  74.88% { rotate: 1.2deg; }
+  75.36% { rotate: -0.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.95% { rotate: -7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  77.98% { rotate: -18deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  80.12% { rotate: -7.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  82.02% { rotate: 2.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  83.33% { rotate: -7.9deg; }
+  84.17% { rotate: -22.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  84.76% { rotate: -21.6deg; }
+  86.07% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  86.67% { rotate: 12.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.14% { rotate: 2.3deg; }
+  87.5% { rotate: -6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  88.45% { rotate: -28.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.76% { rotate: -7.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  90.48% { rotate: 7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  91.9% { rotate: -10.1deg; }
+  93.81% { rotate: 2.6deg; }
+  94.17% { rotate: 13.6deg; }
+  94.64% { rotate: 30.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  95.12% { rotate: 35.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  96.67% { rotate: 22.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  98.57% { rotate: 26.7deg; }
+  100% { rotate: 25.6deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-box-back-move {
+  0% { translate: 0 26px; }
+  48.71% { translate: 0 26px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.86% { translate: 0 20px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.19% { translate: 0 -4px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  52.14% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-box-back-turn {
+  0% { rotate: 0deg; }
+  48.86% { rotate: -7deg; }
+  51% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.43% { rotate: 0deg; }
+  53.86% { rotate: 0deg; }
+  54.3% { rotate: 1.3deg; }
+  54.75% { rotate: -2.5deg; }
+  55.19% { rotate: 3.4deg; }
+  55.63% { rotate: -3.4deg; }
+  56.08% { rotate: 3.4deg; }
+  56.52% { rotate: -3.4deg; }
+  56.97% { rotate: 2.5deg; }
+  57.41% { rotate: -1.3deg; }
+  57.86% { rotate: 0deg; }
+  59.07% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.79% { rotate: -3deg; }
+  61.36% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-box-back-size {
+  0% { scale: 1; }
+  52% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.57% { scale: 1.12 0.86; }
+  54% { scale: 0.97 1.04; }
+  55.29% { scale: 1; }
+  88.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.57% { scale: 1.05 0.93; }
+  90% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-gleam-turn {
+  0% { rotate: 0deg; }
+  59.21% { rotate: -3deg; }
+  69.21% { rotate: 3deg; }
+  79.21% { rotate: -3deg; }
+  88.14% { rotate: 2deg; animation-timing-function: linear; }
+  100% { rotate: 2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-gleam-size {
+  0% { scale: 0.4 0; }
+  59.07% { scale: 0.4 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.07% { scale: 1.06 1.1; }
+  63.5% { scale: 1; }
+  71.36% { scale: 1.05 0.93; }
+  79.21% { scale: 1; }
+  86.71% { scale: 1.04 0.95; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  88.14% { scale: 0.5 0; animation-timing-function: linear; }
+  100% { scale: 0.5 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-gleam-show {
+  0% { opacity: 0; }
+  59.07% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.07% { opacity: 1; }
+  87% { opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  88.14% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-a-move {
+  0% { translate: 0 6px; }
+  60.07% { translate: 0 6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.79% { translate: 0 -13px; }
+  100% { translate: 0 -13px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-a-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  60.07% { rotate: 0deg; }
+  70.79% { rotate: 80deg; }
+  100% { rotate: 80deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-a-size {
+  0% { scale: 0; }
+  60.07% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.21% { scale: 1; }
+  66.5% { scale: 0.8; }
+  70.79% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-b-move {
+  0% { translate: 0 6px; }
+  61.64% { translate: 0 6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  72.36% { translate: 0 -9px; }
+  100% { translate: 0 -9px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-b-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.64% { rotate: 0deg; }
+  72.36% { rotate: 80deg; }
+  100% { rotate: 80deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-b-size {
+  0% { scale: 0; }
+  61.64% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.79% { scale: 1; }
+  68.07% { scale: 0.8; }
+  72.36% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-c-move {
+  0% { translate: 0 6px; }
+  72.79% { translate: 0 6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.5% { translate: 0 -12px; }
+  100% { translate: 0 -12px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-c-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.79% { rotate: 0deg; }
+  83.5% { rotate: 80deg; }
+  100% { rotate: 80deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-spark-c-size {
+  0% { scale: 0; }
+  72.79% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.93% { scale: 1; }
+  79.21% { scale: 0.8; }
+  83.5% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-small-move {
+  0% { translate: 154px 69.6px; }
+  53.14% { translate: 154px 69.6px; animation-timing-function: steps(1, end); }
+  53.29% { translate: 154px 38.6px; }
+  64.57% { translate: 154px 38.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65.71% { translate: 154px 27.6px; }
+  69.29% { translate: 154px 27.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70% { translate: 154px 38.6px; }
+  70.14% { translate: 154px 38.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71% { translate: 154px 32px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  71.71% { translate: 154px 34px; }
+  71.86% { translate: 153.27px 33.8px; }
+  72.1% { translate: 152.06px 29.16px; }
+  72.33% { translate: 150.85px 25.36px; }
+  72.57% { translate: 149.64px 22.4px; }
+  72.81% { translate: 148.42px 20.29px; }
+  73.05% { translate: 147.21px 19.02px; }
+  73.29% { translate: 146px 18.6px; }
+  73.62% { translate: 144.29px 19.11px; }
+  73.96% { translate: 142.57px 20.62px; }
+  74.3% { translate: 140.86px 23.15px; }
+  74.63% { translate: 139.14px 26.68px; }
+  74.86% { translate: 138px 29.6px; }
+  78.5% { translate: 138px 29.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  79.14% { translate: 138px 26.2px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  79.79% { translate: 138px 29.6px; }
+  80.07% { translate: 138px 29.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  80.64% { translate: 138px 27px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  81.21% { translate: 138px 29.6px; }
+  82.07% { translate: 138px 29.6px; }
+  82.81% { translate: 138px 29.6px; }
+  83.04% { translate: 135.6px 27.04px; }
+  83.26% { translate: 133.2px 25.76px; }
+  83.37% { translate: 132px 25.6px; }
+  83.59% { translate: 129.6px 26.24px; }
+  83.82% { translate: 127.2px 28.16px; }
+  83.93% { translate: 126px 29.6px; }
+  84.67% { translate: 126px 29.6px; }
+  84.89% { translate: 123.6px 27.04px; }
+  85.12% { translate: 121.2px 25.76px; }
+  85.23% { translate: 120px 25.6px; }
+  85.45% { translate: 117.6px 26.24px; }
+  85.67% { translate: 115.2px 28.16px; }
+  85.79% { translate: 114px 29.6px; }
+  86.53% { translate: 114px 29.6px; }
+  86.75% { translate: 111.6px 27.04px; }
+  86.97% { translate: 109.2px 25.76px; }
+  87.09% { translate: 108px 25.6px; }
+  87.31% { translate: 105.6px 26.24px; }
+  87.53% { translate: 103.2px 28.16px; }
+  87.64% { translate: 102px 29.6px; }
+  88.39% { translate: 102px 29.6px; }
+  88.61% { translate: 99.6px 27.04px; }
+  88.83% { translate: 97.2px 25.76px; }
+  88.94% { translate: 96px 25.6px; }
+  89.17% { translate: 93.6px 26.24px; }
+  89.39% { translate: 91.2px 28.16px; }
+  89.5% { translate: 90px 29.6px; }
+  90.24% { translate: 90px 29.6px; }
+  90.47% { translate: 87.6px 27.04px; }
+  90.69% { translate: 85.2px 25.76px; }
+  90.8% { translate: 84px 25.6px; }
+  91.02% { translate: 81.6px 26.24px; }
+  91.25% { translate: 79.2px 28.16px; }
+  91.36% { translate: 78px 29.6px; }
+  91.79% { translate: 78px 29.6px; }
+  92.1% { translate: 75.79px 26.55px; }
+  92.42% { translate: 73.58px 24.91px; }
+  92.63% { translate: 72.11px 24.6px; }
+  92.86% { translate: 70.5px 24.97px; }
+  93.09% { translate: 68.89px 26.1px; }
+  93.32% { translate: 67.28px 27.97px; }
+  93.55% { translate: 65.67px 30.58px; }
+  93.78% { translate: 64.05px 33.95px; }
+  94.01% { translate: 62.44px 38.06px; }
+  94.24% { translate: 60.83px 42.93px; }
+  94.47% { translate: 59.22px 48.54px; }
+  94.7% { translate: 57.61px 54.89px; }
+  94.93% { translate: 56px 62px; }
+  100% { translate: 56px 62px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-small-turn {
+  0% { rotate: 0deg; }
+  65.86% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.57% { rotate: -15deg; }
+  69.14% { rotate: -15deg; }
+  69.86% { rotate: 0deg; }
+  71.71% { rotate: 0deg; }
+  74.64% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.93% { rotate: -16deg; }
+  78.07% { rotate: -16deg; }
+  78.79% { rotate: 0deg; }
+  82.07% { rotate: 0deg; }
+  82.44% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  82.81% { rotate: 12deg; }
+  83.93% { rotate: -12deg; }
+  84.3% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  84.67% { rotate: 12deg; }
+  85.79% { rotate: -12deg; }
+  86.16% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.53% { rotate: 12deg; }
+  87.64% { rotate: -12deg; }
+  88.01% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  88.39% { rotate: 12deg; }
+  89.5% { rotate: -12deg; }
+  89.87% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.24% { rotate: 12deg; }
+  91.36% { rotate: -12deg; }
+  92.21% { rotate: 0deg; }
+  94.93% { rotate: -40deg; animation-timing-function: linear; }
+  100% { rotate: -40deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-small-size {
+  0% { scale: 1; }
+  74.71% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.29% { scale: 1.18 0.82; }
+  76.43% { scale: 0.94 1.06; }
+  77.43% { scale: 1; }
+  82.07% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.44% { scale: 1.14 0.86; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  82.81% { scale: 0.916 1.084; }
+  83.93% { scale: 0.958 1.042; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  84.3% { scale: 1.14 0.86; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  84.67% { scale: 0.916 1.084; }
+  85.79% { scale: 0.958 1.042; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.16% { scale: 1.14 0.86; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.53% { scale: 0.916 1.084; }
+  87.64% { scale: 0.958 1.042; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.01% { scale: 1.14 0.86; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  88.39% { scale: 0.916 1.084; }
+  89.5% { scale: 0.958 1.042; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  89.87% { scale: 1.14 0.86; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.24% { scale: 0.916 1.084; }
+  91.36% { scale: 0.958 1.042; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  91.93% { scale: 1.14 0.86; }
+  93.07% { scale: 0.958 1.042; }
+  94.21% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-ribbon-turn {
+  0% { rotate: 0deg; }
+  65.83% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.19% { rotate: 9.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  67.26% { rotate: 15.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.1% { rotate: 16.6deg; }
+  69.29% { rotate: 13.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  69.76% { rotate: 5.9deg; }
+  70.24% { rotate: 6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  71.31% { rotate: -3.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  72.02% { rotate: -2.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.17% { rotate: -10.2deg; }
+  74.64% { rotate: -12.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  75.12% { rotate: -2.1deg; }
+  75.95% { rotate: 18.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  76.55% { rotate: 19.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.21% { rotate: 14.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  78.81% { rotate: 6.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  80.24% { rotate: -2.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.02% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  82.74% { rotate: -5deg; }
+  82.86% { rotate: -10deg; }
+  83.21% { rotate: -9.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  83.81% { rotate: -18.9deg; }
+  84.17% { rotate: -28.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.64% { rotate: -9.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.12% { rotate: 4.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  85.6% { rotate: -9.9deg; }
+  85.95% { rotate: -27.4deg; }
+  86.07% { rotate: -30.9deg; }
+  86.43% { rotate: -16deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.9% { rotate: 3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  87.38% { rotate: -4.4deg; }
+  87.86% { rotate: -27.6deg; }
+  87.98% { rotate: -28.6deg; }
+  88.21% { rotate: -18.2deg; }
+  88.45% { rotate: -11.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  88.93% { rotate: 3.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  89.4% { rotate: -12deg; }
+  89.76% { rotate: -28.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  90.24% { rotate: -15.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  90.71% { rotate: 2.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  91.67% { rotate: -22.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  92.5% { rotate: 4.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  93.69% { rotate: -6.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  94.4% { rotate: 4deg; }
+  94.88% { rotate: 17.1deg; }
+  95.48% { rotate: 49.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  95.83% { rotate: 54.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  96.79% { rotate: 35.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  97.38% { rotate: 36.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  98.57% { rotate: 41.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  100% { rotate: 39.7deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-box-move {
+  0% { translate: 0 26px; }
+  48.71% { translate: 0 26px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.86% { translate: 0 20px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.19% { translate: 0 -4px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  52.14% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-box-turn {
+  0% { rotate: 0deg; }
+  48.86% { rotate: -7deg; }
+  51% { rotate: 6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.43% { rotate: 0deg; }
+  53.86% { rotate: 0deg; }
+  54.3% { rotate: 1.3deg; }
+  54.75% { rotate: -2.5deg; }
+  55.19% { rotate: 3.4deg; }
+  55.63% { rotate: -3.4deg; }
+  56.08% { rotate: 3.4deg; }
+  56.52% { rotate: -3.4deg; }
+  56.97% { rotate: 2.5deg; }
+  57.41% { rotate: -1.3deg; }
+  57.86% { rotate: 0deg; }
+  59.07% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.79% { rotate: -3deg; }
+  61.36% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-box-size {
+  0% { scale: 1; }
+  52% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.57% { scale: 1.12 0.86; }
+  54% { scale: 0.97 1.04; }
+  55.29% { scale: 1; }
+  88.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.57% { scale: 1.05 0.93; }
+  90% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-lid-turn {
+  0% { rotate: 0deg; }
+  54% { rotate: 4deg; }
+  54.43% { rotate: 5.9deg; }
+  54.86% { rotate: 0.3deg; }
+  55.29% { rotate: 9deg; }
+  55.71% { rotate: -1deg; }
+  56.14% { rotate: 9deg; }
+  56.57% { rotate: -1deg; }
+  57% { rotate: 9deg; }
+  57.43% { rotate: 1.2deg; }
+  57.86% { rotate: 4deg; }
+  58.14% { rotate: 0deg; }
+  58.79% { rotate: 0deg; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  60.79% { rotate: 46deg; }
+  63.5% { rotate: 42deg; }
+  86.71% { rotate: 42deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  88.29% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  88.86% { rotate: 6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  89.43% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-a-move {
+  0% { translate: 143px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.79% { translate: 143px 0; }
+  35.21% { translate: 117px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.64% { translate: 143px 0; }
+  41.07% { translate: 117px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.36% { translate: 146px 0; }
+  45.21% { translate: 135px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49% { translate: 154px 0; }
+  54.21% { translate: 129.6px 0; }
+  100% { translate: 129.6px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-a-rise {
+  0% { transform: translateY(40px); }
+  31.43% { transform: translateY(40px); }
+  31.79% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.26% { transform: translateY(17px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  35.21% { transform: translateY(40px); }
+  37.29% { transform: translateY(40px); }
+  37.64% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.14% { transform: translateY(15px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.07% { transform: translateY(40px); }
+  42% { transform: translateY(40px); }
+  42.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.41% { transform: translateY(24.8px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.21% { transform: translateY(40px); }
+  48.64% { transform: translateY(40px); }
+  49% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.32% { transform: translateY(12px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-b-move {
+  0% { translate: 145px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.93% { translate: 145px 0; }
+  35.43% { translate: 124px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.79% { translate: 145px 0; }
+  41.29% { translate: 124px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.36% { translate: 148px 0; }
+  45.21% { translate: 155px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.09% { translate: 158.8px 0; }
+  54.21% { translate: 175.6px 0; }
+  100% { translate: 175.6px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-b-rise {
+  0% { transform: translateY(40px); }
+  31.57% { transform: translateY(40px); }
+  31.93% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.38% { transform: translateY(20px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  35.43% { transform: translateY(40px); }
+  37.43% { transform: translateY(40px); }
+  37.79% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.27% { transform: translateY(18px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.29% { transform: translateY(40px); }
+  42% { transform: translateY(40px); }
+  42.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.35% { transform: translateY(26px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.21% { transform: translateY(40px); }
+  48.73% { transform: translateY(40px); }
+  49.09% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.32% { transform: translateY(15px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-c-move {
+  0% { translate: 141px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  32.07% { translate: 141px 0; }
+  35.64% { translate: 110px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.93% { translate: 141px 0; }
+  41.5% { translate: 110px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.36% { translate: 144px 0; }
+  45.21% { translate: 135px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.17% { translate: 149.2px 0; }
+  54.21% { translate: 126.8px 0; }
+  100% { translate: 126.8px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-c-rise {
+  0% { transform: translateY(40px); }
+  31.71% { transform: translateY(40px); }
+  32.07% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.63% { transform: translateY(15px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  35.64% { transform: translateY(40px); }
+  37.57% { transform: translateY(40px); }
+  37.93% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.51% { transform: translateY(13px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.5% { transform: translateY(40px); }
+  42% { transform: translateY(40px); }
+  42.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.44% { transform: translateY(24px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.21% { transform: translateY(40px); }
+  48.81% { transform: translateY(40px); }
+  49.17% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.44% { transform: translateY(10px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-d-move {
+  0% { translate: 144px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  32.21% { translate: 144px 0; }
+  35.86% { translate: 129px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  38.07% { translate: 144px 0; }
+  41.71% { translate: 129px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.36% { translate: 147px 0; }
+  45.21% { translate: 155px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.26% { translate: 156.4px 0; }
+  54.21% { translate: 173.6px 0; }
+  100% { translate: 173.6px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-d-rise {
+  0% { transform: translateY(40px); }
+  31.86% { transform: translateY(40px); }
+  32.21% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.67% { transform: translateY(22px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  35.86% { transform: translateY(40px); }
+  37.71% { transform: translateY(40px); }
+  38.07% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.58% { transform: translateY(20px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.71% { transform: translateY(40px); }
+  42% { transform: translateY(40px); }
+  42.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.3% { transform: translateY(26.8px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.21% { transform: translateY(40px); }
+  48.9% { transform: translateY(40px); }
+  49.26% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.38% { transform: translateY(17px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-e-move {
+  0% { translate: 142px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  32.36% { translate: 142px 0; }
+  36.07% { translate: 114px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  38.21% { translate: 142px 0; }
+  41.93% { translate: 114px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.36% { translate: 145px 0; }
+  45.21% { translate: 135px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.34% { translate: 151.6px 0; }
+  54.21% { translate: 128.4px 0; }
+  100% { translate: 128.4px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-e-rise {
+  0% { transform: translateY(40px); }
+  32% { transform: translateY(40px); }
+  32.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.93% { transform: translateY(18.5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  36.07% { transform: translateY(40px); }
+  37.86% { transform: translateY(40px); }
+  38.21% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.82% { transform: translateY(16.5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.93% { transform: translateY(40px); }
+  42% { transform: translateY(40px); }
+  42.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.38% { transform: translateY(25.4px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.21% { transform: translateY(40px); }
+  48.99% { transform: translateY(40px); }
+  49.34% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.49% { transform: translateY(13.5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-f-move {
+  0% { translate: 146px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  32.5% { translate: 146px 0; }
+  36.29% { translate: 133px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  38.36% { translate: 146px 0; }
+  42.14% { translate: 133px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.36% { translate: 149px 0; }
+  45.21% { translate: 155px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.43% { translate: 161.2px 0; }
+  54.21% { translate: 172px 0; }
+  100% { translate: 172px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-treasure-sand-f-rise {
+  0% { transform: translateY(40px); }
+  32.14% { transform: translateY(40px); }
+  32.5% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  33.96% { transform: translateY(23.5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  36.29% { transform: translateY(40px); }
+  38% { transform: translateY(40px); }
+  38.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.89% { transform: translateY(21.5px); }
+  42% { transform: translateY(40px); }
+  42.36% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.25% { transform: translateY(27.4px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.21% { transform: translateY(40px); }
+  49.07% { transform: translateY(40px); }
+  49.43% { transform: translateY(30px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.45% { transform: translateY(18.5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+
+/* kraken: kraken-courtesy.mjs */
+.pirate-kraken-set {
+  animation:
+    pirate-kraken-set-move 14s linear both,
+    pirate-kraken-set-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-far {
+  animation: pirate-kraken-far-move 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-near {
+  animation: pirate-kraken-near-move 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-1 {
+  left: 128px;
+  animation:
+    pirate-kraken-arm-1-move 14s linear both,
+    pirate-kraken-arm-1-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-arm-2 {
+  top: -8px;
+  animation: pirate-kraken-arm-2-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-3 {
+  top: -7.8px;
+  animation: pirate-kraken-arm-3-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-4 {
+  top: -7.4px;
+  animation: pirate-kraken-arm-4-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-5 {
+  top: -7px;
+  animation: pirate-kraken-arm-5-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-6 {
+  top: -6.6px;
+  animation: pirate-kraken-arm-6-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-7 {
+  top: -6.2px;
+  animation: pirate-kraken-arm-7-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-8 {
+  top: -5.6px;
+  animation: pirate-kraken-arm-8-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-arm-9 {
+  top: -5px;
+  animation: pirate-kraken-arm-9-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-boat {
+  animation:
+    pirate-kraken-boat-move 14s linear both,
+    pirate-kraken-boat-turn 14s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+.pirate-kraken-sail {
+  left: -1px;
+  top: -17px;
+  animation: pirate-kraken-sail-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.pirate-kraken-pennant {
+  left: -12.6px;
+  top: -10.8px;
+  animation: pirate-kraken-pennant-turn 14s cubic-bezier(0.333, 0.667, 0.667, 1)
+    both;
+}
+.pirate-kraken-hat {
+  animation:
+    pirate-kraken-hat-move 14s linear both,
+    pirate-kraken-hat-turn 14s linear both;
+}
+.pirate-kraken-feather {
+  left: -2.2px;
+  top: -4.4px;
+  animation: pirate-kraken-feather-turn 14s cubic-bezier(0.333, 0.667, 0.667, 1)
+    both;
+}
+.pirate-kraken-bubble-a {
+  left: 124px;
+  top: 29.5px;
+  animation:
+    pirate-kraken-bubble-a-move 14s linear both,
+    pirate-kraken-bubble-a-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-kraken-bubble-a-show 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-bubble-b {
+  left: 131.5px;
+  top: 29px;
+  animation:
+    pirate-kraken-bubble-b-move 14s linear both,
+    pirate-kraken-bubble-b-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-kraken-bubble-b-show 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-bubble-c {
+  left: 127.5px;
+  top: 28.6px;
+  animation:
+    pirate-kraken-bubble-c-move 14s linear both,
+    pirate-kraken-bubble-c-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    pirate-kraken-bubble-c-show 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-drop-a {
+  animation:
+    pirate-kraken-drop-a-move 14s linear both,
+    pirate-kraken-drop-a-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-drop-b {
+  animation:
+    pirate-kraken-drop-b-move 14s linear both,
+    pirate-kraken-drop-b-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-drop-c {
+  animation:
+    pirate-kraken-drop-c-move 14s linear both,
+    pirate-kraken-drop-c-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-drop-d {
+  animation:
+    pirate-kraken-drop-d-move 14s linear both,
+    pirate-kraken-drop-d-rise 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.pirate-kraken-drip-a {
+  animation: pirate-kraken-drip-a-move 14s linear both;
+}
+.pirate-kraken-drip-b {
+  animation: pirate-kraken-drip-b-move 14s linear both;
+}
+.pirate-kraken-drip-c {
+  animation: pirate-kraken-drip-c-move 14s linear both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-set-move {
+  0% { translate: 0 34px; }
+  0.86% { translate: 0 34px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4% { translate: 0 -1.02px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  5.71% { translate: 0 0.68px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.29% { translate: 0 0; }
+  91.71% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  92.57% { translate: 0 -0.68px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.71% { translate: 0 34px; }
+  100% { translate: 0 34px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-set-size {
+  0% { scale: 1 0; }
+  0.86% { scale: 1 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4% { scale: 1 1.03; }
+  5.71% { scale: 1 0.98; }
+  7.29% { scale: 1; }
+  91.71% { scale: 1; }
+  92.57% { scale: 1 1.02; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.71% { scale: 1 0; animation-timing-function: linear; }
+  100% { scale: 1 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-far-move {
+  0% { translate: 3px 0; }
+  24.29% { translate: -3px 0; }
+  50% { translate: 3px 0; }
+  75% { translate: -3px 0; }
+  100% { translate: 3px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-near-move {
+  0% { translate: -4px 0; }
+  21.43% { translate: 4px 0; }
+  45.71% { translate: -4px 0; }
+  70.71% { translate: 4px 0; }
+  100% { translate: -4px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-1-move {
+  0% { translate: 0 100px; }
+  36.79% { translate: 0 100px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { translate: 0 63px; }
+  40.79% { translate: 0 63px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  41.93% { translate: 0 62px; }
+  42.86% { translate: 0 62px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  47.29% { translate: 0 43px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  50.36% { translate: 0 42px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.93% { translate: 0 43px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { translate: 0 42px; }
+  58.21% { translate: 0 42px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.5% { translate: 0 41px; }
+  65.36% { translate: 0 41px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  68.07% { translate: 0 36px; }
+  69% { translate: 0 36px; }
+  70.71% { translate: 0 36px; }
+  71.57% { translate: 0 36px; }
+  72.36% { translate: 0 36px; }
+  73.57% { translate: 0 36px; }
+  74.5% { translate: 0 36px; }
+  75.29% { translate: 0 36px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  78.71% { translate: 0 63px; }
+  80.86% { translate: 0 63px; }
+  83.21% { translate: 0 63px; }
+  85.57% { translate: 0 63px; }
+  87.14% { translate: 0 63px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  91.86% { translate: 0 104px; }
+  100% { translate: 0 104px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-1-turn {
+  0% { rotate: 0deg; }
+  36.79% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: 0deg; }
+  40.79% { rotate: 0deg; }
+  41.93% { rotate: 2deg; }
+  42.86% { rotate: 2deg; }
+  47.29% { rotate: 3.6deg; }
+  50.36% { rotate: 0.4deg; }
+  53.93% { rotate: 2.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: 0.3deg; }
+  58.21% { rotate: -0.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.5% { rotate: 10deg; }
+  65.36% { rotate: 10.1deg; }
+  68.07% { rotate: -17deg; }
+  69% { rotate: -15.8deg; }
+  70.71% { rotate: -15.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -15.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -15.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -15.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -15.5deg; }
+  75.29% { rotate: -15.8deg; }
+  78.71% { rotate: 6deg; }
+  80.86% { rotate: 1deg; }
+  83.21% { rotate: 1deg; }
+  85.57% { rotate: 1deg; }
+  87.14% { rotate: 1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  91.86% { rotate: 2deg; animation-timing-function: linear; }
+  100% { rotate: 2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-2-turn {
+  0% { rotate: 0deg; }
+  36.79% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: 0deg; }
+  40.79% { rotate: 0deg; }
+  41.93% { rotate: 0deg; }
+  42.86% { rotate: 0deg; }
+  47.5% { rotate: 3.3deg; }
+  50.5% { rotate: 1.8deg; }
+  54.07% { rotate: 2.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -6.9deg; }
+  58.21% { rotate: -7.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.59% { rotate: 7.1deg; }
+  65.36% { rotate: 7deg; }
+  68.07% { rotate: -5.3deg; }
+  69% { rotate: -5.2deg; }
+  70.71% { rotate: -5.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -4.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -5.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -4.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -5.2deg; }
+  75.29% { rotate: -5.2deg; }
+  78.86% { rotate: 3deg; }
+  81.17% { rotate: 0deg; }
+  83.53% { rotate: 0deg; }
+  85.89% { rotate: 0deg; }
+  87.46% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92% { rotate: 2deg; animation-timing-function: linear; }
+  100% { rotate: 2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-3-turn {
+  0% { rotate: 0deg; }
+  36.79% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: 0deg; }
+  40.79% { rotate: 0deg; }
+  41.93% { rotate: 0deg; }
+  42.86% { rotate: 0deg; }
+  47.71% { rotate: -6.1deg; }
+  50.64% { rotate: -5.9deg; }
+  54.21% { rotate: -6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -19.7deg; }
+  58.21% { rotate: -20.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.67% { rotate: -4.6deg; }
+  65.36% { rotate: -4.8deg; }
+  68.07% { rotate: -7.7deg; }
+  69% { rotate: -8.7deg; }
+  70.71% { rotate: -8.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -7.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -8.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -7.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -8.9deg; }
+  75.29% { rotate: -8.7deg; }
+  79% { rotate: 0deg; }
+  81.49% { rotate: 1deg; }
+  83.84% { rotate: -1deg; }
+  86.2% { rotate: 1deg; }
+  87.77% { rotate: -0.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.14% { rotate: 2deg; animation-timing-function: linear; }
+  100% { rotate: 2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-4-turn {
+  0% { rotate: -2deg; }
+  36.79% { rotate: -2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: -2deg; }
+  40.79% { rotate: -2deg; }
+  41.93% { rotate: 4deg; }
+  42.86% { rotate: 4deg; }
+  47.93% { rotate: -18.8deg; }
+  50.79% { rotate: -17.2deg; }
+  54.36% { rotate: -18.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -33.1deg; }
+  58.21% { rotate: -33.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.76% { rotate: -19.4deg; }
+  65.36% { rotate: -19.8deg; }
+  68.07% { rotate: -14.5deg; }
+  69% { rotate: -16.3deg; }
+  70.71% { rotate: -16.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -15.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -16.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -15.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -16.7deg; }
+  75.29% { rotate: -16.3deg; }
+  79.14% { rotate: -4deg; }
+  81.8% { rotate: 3deg; }
+  84.16% { rotate: -3deg; }
+  86.51% { rotate: 3deg; }
+  88.09% { rotate: -2.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.29% { rotate: 4deg; animation-timing-function: linear; }
+  100% { rotate: 4deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-5-turn {
+  0% { rotate: -8deg; }
+  36.79% { rotate: -8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: -8deg; }
+  40.79% { rotate: -8deg; }
+  41.93% { rotate: 6deg; }
+  42.86% { rotate: 6deg; }
+  48.14% { rotate: -28.6deg; }
+  50.93% { rotate: -26deg; }
+  54.5% { rotate: -27.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -44.4deg; }
+  58.21% { rotate: -44.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.84% { rotate: -30.9deg; }
+  65.36% { rotate: -31.4deg; }
+  68.07% { rotate: -17.8deg; }
+  69% { rotate: -19.9deg; }
+  70.71% { rotate: -19.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -19.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -20.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -19.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -20.4deg; }
+  75.29% { rotate: -19.9deg; }
+  79.29% { rotate: -10deg; }
+  82.11% { rotate: 7deg; }
+  84.47% { rotate: -7deg; }
+  86.83% { rotate: 7deg; }
+  88.4% { rotate: -4.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.43% { rotate: 6deg; animation-timing-function: linear; }
+  100% { rotate: 6deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-6-turn {
+  0% { rotate: -22deg; }
+  36.79% { rotate: -22deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: -22deg; }
+  40.79% { rotate: -22deg; }
+  41.93% { rotate: -6deg; }
+  42.86% { rotate: -6deg; }
+  48.36% { rotate: -28.2deg; }
+  51.07% { rotate: -25.2deg; }
+  54.64% { rotate: -27.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -43.5deg; }
+  58.21% { rotate: -43.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.93% { rotate: -31.3deg; }
+  65.36% { rotate: -31.8deg; }
+  68.07% { rotate: -13.8deg; }
+  69% { rotate: -15.8deg; }
+  70.71% { rotate: -15.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -15.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -16.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -15.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -16.3deg; }
+  75.29% { rotate: -15.8deg; }
+  79.43% { rotate: -18deg; }
+  82.43% { rotate: 12deg; }
+  84.79% { rotate: -12deg; }
+  87.14% { rotate: 12deg; }
+  88.71% { rotate: -8.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.57% { rotate: 10deg; animation-timing-function: linear; }
+  100% { rotate: 10deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-7-turn {
+  0% { rotate: -44deg; }
+  36.79% { rotate: -44deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: -44deg; }
+  40.79% { rotate: -44deg; }
+  41.93% { rotate: -26deg; }
+  42.86% { rotate: -26deg; }
+  48.57% { rotate: -23.3deg; }
+  51.21% { rotate: -20.7deg; }
+  54.79% { rotate: -22.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -32.2deg; }
+  58.21% { rotate: -31.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.01% { rotate: -26.3deg; }
+  65.36% { rotate: -26.8deg; }
+  68.07% { rotate: -8.2deg; }
+  69% { rotate: -9.8deg; }
+  70.71% { rotate: -9.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -9.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -10.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -9.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -10.1deg; }
+  75.29% { rotate: -9.8deg; }
+  79.57% { rotate: -26deg; }
+  82.74% { rotate: 17deg; }
+  85.1% { rotate: -17deg; }
+  87.46% { rotate: 17deg; }
+  89.03% { rotate: -11.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.71% { rotate: 18deg; animation-timing-function: linear; }
+  100% { rotate: 18deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-8-turn {
+  0% { rotate: -54deg; }
+  36.79% { rotate: -54deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: -54deg; }
+  40.79% { rotate: -54deg; }
+  41.93% { rotate: -40deg; }
+  42.86% { rotate: -40deg; }
+  48.79% { rotate: -17.4deg; }
+  51.36% { rotate: -15.5deg; }
+  54.93% { rotate: -16.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -20deg; }
+  58.21% { rotate: -19.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.1% { rotate: -19.7deg; }
+  65.36% { rotate: -20deg; }
+  68.07% { rotate: -2.8deg; }
+  69% { rotate: -3.8deg; }
+  70.71% { rotate: -3.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -3.6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -4.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -3.6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -4.1deg; }
+  75.29% { rotate: -3.8deg; }
+  79.71% { rotate: -30deg; }
+  83.06% { rotate: 21deg; }
+  85.41% { rotate: -21deg; }
+  87.77% { rotate: 21deg; }
+  89.34% { rotate: -14.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.86% { rotate: 26deg; animation-timing-function: linear; }
+  100% { rotate: 26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-arm-9-turn {
+  0% { rotate: -52deg; }
+  36.79% { rotate: -52deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.79% { rotate: -52deg; }
+  40.79% { rotate: -52deg; }
+  41.93% { rotate: -40deg; }
+  42.86% { rotate: -40deg; }
+  49% { rotate: -11.7deg; }
+  51.5% { rotate: -10.8deg; }
+  55.07% { rotate: -11.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  56.36% { rotate: -10.7deg; }
+  58.21% { rotate: -10.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.19% { rotate: -12.9deg; }
+  65.36% { rotate: -13.1deg; }
+  68.07% { rotate: -1.4deg; }
+  69% { rotate: -1.9deg; }
+  70.71% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.57% { rotate: -1.8deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.36% { rotate: -2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.57% { rotate: -1.8deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.5% { rotate: -2deg; }
+  75.29% { rotate: -1.9deg; }
+  79.86% { rotate: -28deg; }
+  83.37% { rotate: 22deg; }
+  85.73% { rotate: -22deg; }
+  88.09% { rotate: 22deg; }
+  89.66% { rotate: -15.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  93% { rotate: 30deg; animation-timing-function: linear; }
+  100% { rotate: 30deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-boat-move {
+  0% { translate: 66px 29.5px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  8.33% { translate: 66px 29.15px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  10.24% { translate: 67.98px 28.8px; }
+  11.19% { translate: 70.68px 28.88px; }
+  13.81% { translate: 81.32px 29.58px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  16.43% { translate: 86px 30.18px; }
+  16.67% { translate: 89.06px 30.19px; }
+  16.9% { translate: 91.14px 30.2px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  18.1% { translate: 94.52px 30.11px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  20% { translate: 95.02px 29.62px; }
+  22.74% { translate: 95.85px 28.88px; }
+  25.36% { translate: 96.88px 28.98px; }
+  33.1% { translate: 97px 30.86px; }
+  33.57% { translate: 97px 30.79px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  34.4% { translate: 93.89px 30.55px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.62% { translate: 93.5px 30.11px; }
+  37.86% { translate: 90.26px 29.37px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  40% { translate: 86px 28.87px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  61.31% { translate: 86.19px 28.9px; }
+  62.62% { translate: 87.67px 29.22px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.02% { translate: 89px 29.86px; }
+  68.69% { translate: 89px 29.94px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.64% { translate: 89px 31.4px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  71.31% { translate: 89px 30px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  72.02% { translate: 89px 30.28px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  72.74% { translate: 89px 31.29px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  73.93% { translate: 89px 29.98px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.52% { translate: 89px 31.29px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  76.55% { translate: 89px 29.77px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.93% { translate: 89px 27.1px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  81.31% { translate: 89px 29.46px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.19% { translate: 89.09px 30.06px; }
+  88.81% { translate: 90.1px 29.31px; }
+  90.71% { translate: 91.94px 28.86px; }
+  92.14% { translate: 94.38px 28.82px; }
+  93.21% { translate: 97.23px 28.98px; }
+  94.05% { translate: 100.45px 29.2px; }
+  94.76% { translate: 104px 29.42px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  99.88% { translate: 104px 30.04px; }
+  100% { translate: 104px 30.02px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-boat-turn {
+  0% { rotate: -7deg; animation-timing-function: linear; }
+  2.14% { rotate: -7deg; }
+  5.71% { rotate: 4.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  15.48% { rotate: -2.5deg; animation-timing-function: linear; }
+  16.43% { rotate: -1.7deg; }
+  18.57% { rotate: 10.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  24.17% { rotate: 2.8deg; }
+  30.95% { rotate: 8.6deg; animation-timing-function: linear; }
+  33.93% { rotate: 2.8deg; }
+  36.31% { rotate: -4.9deg; }
+  40.6% { rotate: -7.6deg; }
+  45% { rotate: -6deg; }
+  45.6% { rotate: -4.5deg; animation-timing-function: linear; }
+  46.07% { rotate: -6.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  46.67% { rotate: -4.1deg; }
+  47.26% { rotate: -6deg; animation-timing-function: linear; }
+  47.74% { rotate: -3.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  48.33% { rotate: -6.5deg; }
+  48.93% { rotate: -4.6deg; animation-timing-function: linear; }
+  49.4% { rotate: -6.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  50% { rotate: -4.3deg; }
+  50.6% { rotate: -6.4deg; animation-timing-function: linear; }
+  51.07% { rotate: -4.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.67% { rotate: -7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  52.26% { rotate: -4.9deg; }
+  53.93% { rotate: -6.1deg; animation-timing-function: linear; }
+  56.55% { rotate: -9deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  64.4% { rotate: -3.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  76.79% { rotate: 0.3deg; animation-timing-function: linear; }
+  81.19% { rotate: -1.9deg; }
+  82.74% { rotate: 8.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  84.05% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.88% { rotate: 9.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.67% { rotate: 2.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  96.07% { rotate: -4.2deg; animation-timing-function: linear; }
+  100% { rotate: -1.2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-sail-size {
+  0% { scale: 1; }
+  16.07% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  17.64% { scale: 1.36 1.02; }
+  21.07% { scale: 0.96 1; }
+  29.64% { scale: 0.96 1; }
+  33.57% { scale: 0.6 0.98; }
+  37.64% { scale: 0.6 0.98; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.93% { scale: 0.44 0.97; }
+  61.07% { scale: 0.44 0.97; }
+  64.64% { scale: 0.7 0.98; }
+  71.14% { scale: 0.7 0.98; }
+  76.57% { scale: 0.76 0.98; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  78.43% { scale: 1.2 1.01; }
+  81.57% { scale: 1; }
+  87.14% { scale: 1; }
+  91.71% { scale: 1.2 1; animation-timing-function: linear; }
+  100% { scale: 1.2 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-pennant-turn {
+  0% { rotate: 0deg; animation-timing-function: linear; }
+  0.95% { rotate: -1deg; animation-timing-function: linear; }
+  1.67% { rotate: -22.2deg; animation-timing-function: linear; }
+  2.02% { rotate: -23.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  3.93% { rotate: 5.5deg; }
+  5.71% { rotate: 0.5deg; animation-timing-function: linear; }
+  9.64% { rotate: 0.4deg; animation-timing-function: linear; }
+  16.43% { rotate: -0.3deg; }
+  17.02% { rotate: -10.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  18.33% { rotate: 3deg; }
+  24.05% { rotate: 0.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.12% { rotate: -3.3deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  27.02% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  30.6% { rotate: 0.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.86% { rotate: 2.1deg; animation-timing-function: linear; }
+  33.93% { rotate: -0.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  34.64% { rotate: 5.8deg; }
+  36.19% { rotate: -2deg; animation-timing-function: linear; }
+  37.98% { rotate: 1.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.29% { rotate: -3.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  40.95% { rotate: 0.4deg; }
+  44.4% { rotate: -0.5deg; animation-timing-function: linear; }
+  45% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.6% { rotate: -1.7deg; }
+  46.07% { rotate: 2.1deg; }
+  46.67% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47.26% { rotate: 1.4deg; }
+  47.74% { rotate: -2.3deg; }
+  48.33% { rotate: 1.8deg; }
+  48.93% { rotate: -1.5deg; animation-timing-function: linear; }
+  49.4% { rotate: 2.2deg; }
+  50% { rotate: -1.9deg; }
+  50.6% { rotate: 1.6deg; animation-timing-function: linear; }
+  51.07% { rotate: -2.2deg; }
+  51.67% { rotate: 2.1deg; }
+  52.26% { rotate: -1.5deg; }
+  52.86% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.76% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.71% { rotate: 2.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.62% { rotate: -0.4deg; animation-timing-function: linear; }
+  62.98% { rotate: -0.4deg; }
+  68.93% { rotate: 1deg; animation-timing-function: linear; }
+  69.64% { rotate: 2.6deg; }
+  71.07% { rotate: -5.1deg; }
+  72.86% { rotate: 4.7deg; }
+  74.05% { rotate: -5.5deg; animation-timing-function: linear; }
+  75% { rotate: 4.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  76.9% { rotate: -4.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  78.45% { rotate: 1.1deg; }
+  81.19% { rotate: 2.2deg; }
+  81.79% { rotate: -10deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  82.74% { rotate: 1.5deg; }
+  83.57% { rotate: 12.7deg; animation-timing-function: linear; }
+  84.29% { rotate: 0.6deg; }
+  84.88% { rotate: -13.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.55% { rotate: 12.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  87.98% { rotate: -5.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  89.88% { rotate: 2.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  93.1% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  94.52% { rotate: 18.1deg; }
+  95% { rotate: 25deg; animation-timing-function: linear; }
+  95.36% { rotate: 16.9deg; }
+  96.55% { rotate: -9.5deg; animation-timing-function: linear; }
+  97.86% { rotate: 3.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  100% { rotate: -0.9deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-hat-move {
+  0% { translate: 62.94px 12.75px; }
+  2.14% { translate: 62.94px 12.75px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  5.24% { translate: 66.47px 12.48px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  8.21% { translate: 65.21px 12.17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  9.76% { translate: 65.9px 11.83px; }
+  10.71% { translate: 67.7px 11.86px; }
+  11.79% { translate: 71.16px 12.05px; }
+  13.81% { translate: 79.34px 12.66px; }
+  14.88% { translate: 82.42px 12.97px; }
+  15.95% { translate: 84.14px 13.17px; }
+  16.43% { translate: 84.5px 13.21px; }
+  16.55% { translate: 87.36px 13.16px; }
+  16.67% { translate: 89.57px 13.17px; }
+  16.79% { translate: 91.24px 13.2px; }
+  17.02% { translate: 93.46px 13.24px; }
+  17.38% { translate: 95.25px 13.27px; }
+  17.62% { translate: 95.92px 13.26px; }
+  17.86% { translate: 101.58px 12.54px; }
+  17.98% { translate: 103.95px 12.18px; }
+  18.1% { translate: 105.82px 11.85px; }
+  18.33% { translate: 108.43px 11.25px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  19.52% { translate: 112.56px 9.86px; }
+  20.24% { translate: 112.96px 10.28px; }
+  20.71% { translate: 113.07px 11.09px; }
+  21.07% { translate: 114.21px 11.97px; }
+  21.43% { translate: 116.85px 13.09px; }
+  21.9% { translate: 121.58px 14.94px; }
+  22.26% { translate: 124.03px 16.61px; }
+  22.62% { translate: 124.98px 18.51px; }
+  23.1% { translate: 124.51px 21.41px; }
+  23.81% { translate: 122.54px 26.55px; }
+  24.29% { translate: 122px 30.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.24% { translate: 122px 32.46px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  26.55% { translate: 122px 29.91px; }
+  28.1% { translate: 122px 30.94px; }
+  28.57% { translate: 122px 32.2px; }
+  28.93% { translate: 122px 34.04px; }
+  29.17% { translate: 122px 36px; }
+  29.4% { translate: 122px 38.92px; }
+  29.52% { translate: 122px 40.94px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  29.76% { translate: 122px 43.5px; }
+  56.67% { translate: 122px 43.5px; }
+  56.79% { translate: 111.94px 44.27px; }
+  58.21% { translate: 111.95px 45.15px; }
+  58.33% { translate: 109.72px 42.71px; }
+  58.45% { translate: 108.03px 39.99px; }
+  58.57% { translate: 106.87px 37.23px; }
+  58.69% { translate: 106.16px 34.61px; }
+  58.81% { translate: 105.8px 32.22px; }
+  59.05% { translate: 105.72px 28.25px; }
+  59.29% { translate: 106.07px 25.28px; }
+  59.64% { translate: 106.79px 22.2px; }
+  60.12% { translate: 107.64px 19.71px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  62.02% { translate: 108.98px 16.74px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  65.36% { translate: 109.01px 17.43px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  66.19% { translate: 104.2px 15.33px; }
+  66.55% { translate: 99.64px 13.7px; }
+  66.9% { translate: 94.69px 12.39px; }
+  67.14% { translate: 91.91px 11.88px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  68.1% { translate: 87.27px 11.5px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  68.57% { translate: 87.21px 13.18px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  69.17% { translate: 87.24px 14.48px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  70.12% { translate: 87.75px 13.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.9% { translate: 88.06px 13px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.26% { translate: 88.07px 14.28px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  73.21% { translate: 88.11px 13.35px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  74.05% { translate: 88.21px 12.96px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  74.4% { translate: 88.27px 14.22px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  76.19% { translate: 88.24px 12.94px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  76.79% { translate: 88.1px 11.59px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  77.86% { translate: 87.81px 10.1px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  79.4% { translate: 87.49px 10.47px; }
+  80.95% { translate: 87.42px 12.34px; }
+  81.19% { translate: 87.43px 12.46px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  81.79% { translate: 90.23px 12.63px; }
+  82.62% { translate: 90.56px 12.91px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  83.69% { translate: 88.24px 13.09px; }
+  84.29% { translate: 88.39px 13.16px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  85.71% { translate: 90.94px 13.22px; }
+  86.79% { translate: 88.91px 12.9px; }
+  90.6% { translate: 90.09px 11.93px; }
+  91.9% { translate: 91.69px 11.92px; }
+  93.1% { translate: 94.44px 12.1px; }
+  93.93% { translate: 97.44px 12.32px; }
+  94.76% { translate: 101.55px 12.57px; }
+  98.33% { translate: 102.33px 13.25px; }
+  100% { translate: 102.65px 13.04px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-hat-turn {
+  0% { rotate: -7deg; }
+  2.14% { rotate: -7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  5.71% { rotate: 4.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  15.48% { rotate: -2.5deg; }
+  16.43% { rotate: -1.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  17.26% { rotate: 9.6deg; }
+  17.62% { rotate: 10.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.81% { rotate: -37.8deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  21.07% { rotate: -8.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  22.62% { rotate: 29.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.17% { rotate: -9.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  24.4% { rotate: -4.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  26.31% { rotate: 6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  27.62% { rotate: -3.7deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.52% { rotate: 27.7deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  41.43% { rotate: 23.6deg; }
+  50.48% { rotate: 2.5deg; }
+  58.33% { rotate: -0.9deg; }
+  58.93% { rotate: -15.9deg; }
+  59.29% { rotate: -15.6deg; }
+  60.24% { rotate: 10.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  60.71% { rotate: 13.2deg; }
+  61.9% { rotate: -2.6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  63.57% { rotate: 1.3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  65.83% { rotate: -3.7deg; }
+  66.31% { rotate: -16.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  67.26% { rotate: -35.1deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  68.21% { rotate: -11.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  68.81% { rotate: 5.2deg; }
+  69.52% { rotate: -2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.26% { rotate: -0.1deg; }
+  81.19% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  82.74% { rotate: 8.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  84.05% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.88% { rotate: 9.4deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.67% { rotate: 2.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  96.07% { rotate: -4.2deg; }
+  100% { rotate: -1.2deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-feather-turn {
+  0% { rotate: 0deg; animation-timing-function: linear; }
+  0.95% { rotate: -1.4deg; animation-timing-function: linear; }
+  1.55% { rotate: -25.5deg; }
+  1.9% { rotate: -28.8deg; animation-timing-function: linear; }
+  3.21% { rotate: 1.6deg; }
+  3.81% { rotate: 2.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  5% { rotate: -0.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  6.9% { rotate: 0.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  13.93% { rotate: -4.3deg; animation-timing-function: linear; }
+  16.43% { rotate: -1.1deg; }
+  17.14% { rotate: -21.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  17.62% { rotate: -10.7deg; }
+  17.86% { rotate: 22.5deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  18.21% { rotate: 10.4deg; }
+  18.93% { rotate: -23.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  19.4% { rotate: -11.4deg; }
+  20.24% { rotate: 6.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  20.71% { rotate: -4.2deg; }
+  21.67% { rotate: -21deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  22.26% { rotate: -10.6deg; animation-timing-function: linear; }
+  23.33% { rotate: 20.6deg; animation-timing-function: linear; }
+  23.69% { rotate: 22.5deg; animation-timing-function: linear; }
+  24.05% { rotate: 13.8deg; animation-timing-function: linear; }
+  24.29% { rotate: 5.9deg; }
+  24.76% { rotate: -14.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  25.83% { rotate: 4.8deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  27.62% { rotate: -0.3deg; }
+  28.69% { rotate: -9.3deg; animation-timing-function: linear; }
+  29.76% { rotate: 6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  31.19% { rotate: -2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  34.76% { rotate: 0.2deg; animation-timing-function: linear; }
+  56.67% { rotate: 0deg; }
+  57.38% { rotate: 8.3deg; animation-timing-function: linear; }
+  58.21% { rotate: -2.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  58.81% { rotate: 7.4deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  59.88% { rotate: -37.5deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  60.48% { rotate: -13.6deg; }
+  61.31% { rotate: 19.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  61.79% { rotate: 8.3deg; }
+  62.74% { rotate: -9.7deg; animation-timing-function: linear; }
+  63.81% { rotate: 3.9deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  65.6% { rotate: -0.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  66.07% { rotate: 11.2deg; }
+  66.79% { rotate: 29.5deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  68.33% { rotate: -23.8deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  69.4% { rotate: 22.2deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  69.76% { rotate: 11.4deg; }
+  70.6% { rotate: -12.1deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  71.67% { rotate: 4.2deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  73.81% { rotate: -2.4deg; }
+  75% { rotate: 2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.62% { rotate: -1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.19% { rotate: 0.6deg; }
+  81.79% { rotate: -12deg; animation-timing-function: linear; }
+  83.21% { rotate: 11.3deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  84.17% { rotate: -2.3deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  84.64% { rotate: -14.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.07% { rotate: 9.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.9% { rotate: 4.2deg; }
+  87.86% { rotate: -4.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  89.52% { rotate: 0.6deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  93.21% { rotate: -2.3deg; animation-timing-function: linear; }
+  94.52% { rotate: 8.8deg; }
+  95% { rotate: 12.6deg; animation-timing-function: linear; }
+  95.83% { rotate: -4.1deg; animation-timing-function: linear; }
+  96.31% { rotate: -5.2deg; }
+  97.62% { rotate: 1.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  99.4% { rotate: -0.3deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-a-move {
+  0% { translate: 0 6px; }
+  32.5% { translate: 0 6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  34.21% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  36.07% { translate: 0 -2px; }
+  100% { translate: 0 -2px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-a-size {
+  0% { scale: 0.2; }
+  32.5% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  34.07% { scale: 1; }
+  35.5% { scale: 1.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.07% { scale: 1.5; animation-timing-function: linear; }
+  100% { scale: 1.5; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-a-show {
+  0% { opacity: 0; }
+  32.5% { opacity: 0; }
+  32.93% { opacity: 1; }
+  35.5% { opacity: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.07% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-b-move {
+  0% { translate: 0 6px; }
+  33.93% { translate: 0 6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.64% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.5% { translate: 0 -3px; }
+  100% { translate: 0 -3px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-b-size {
+  0% { scale: 0.2; }
+  33.93% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.5% { scale: 1; }
+  36.93% { scale: 1.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.5% { scale: 1.5; animation-timing-function: linear; }
+  100% { scale: 1.5; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-b-show {
+  0% { opacity: 0; }
+  33.93% { opacity: 0; }
+  34.36% { opacity: 1; }
+  36.93% { opacity: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.5% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-c-move {
+  0% { translate: 0 6px; }
+  35.21% { translate: 0 6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.93% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  38.79% { translate: 0 -3.4px; }
+  100% { translate: 0 -3.4px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-c-size {
+  0% { scale: 0.2; }
+  35.21% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.79% { scale: 1; }
+  38.21% { scale: 1.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.79% { scale: 1.5; animation-timing-function: linear; }
+  100% { scale: 1.5; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-bubble-c-show {
+  0% { opacity: 0; }
+  35.21% { opacity: 0; }
+  35.64% { opacity: 1; }
+  38.21% { opacity: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  38.79% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-a-move {
+  0% { translate: 119px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.29% { translate: 119px 0; }
+  28.21% { translate: 112px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.21% { translate: 122px 0; }
+  41.79% { translate: 113px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  56.07% { translate: 109px 0; }
+  59.64% { translate: 102px 0; }
+  100% { translate: 102px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-a-rise {
+  0% { transform: translateY(40px); }
+  23.93% { transform: translateY(40px); }
+  24.29% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  25.91% { transform: translateY(22px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  28.21% { transform: translateY(40px); }
+  36.86% { transform: translateY(40px); }
+  37.21% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.2% { transform: translateY(18px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.79% { transform: translateY(40px); }
+  55.71% { transform: translateY(40px); }
+  56.07% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.52% { transform: translateY(23px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  59.64% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-b-move {
+  0% { translate: 124px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.5% { translate: 124px 0; }
+  29% { translate: 129px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.43% { translate: 133px 0; }
+  42.64% { translate: 141px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  56.29% { translate: 114px 0; }
+  60.5% { translate: 119px 0; }
+  100% { translate: 119px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-b-rise {
+  0% { transform: translateY(40px); }
+  24.14% { transform: translateY(40px); }
+  24.5% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  26.44% { transform: translateY(19px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  29% { transform: translateY(40px); }
+  37.07% { transform: translateY(40px); }
+  37.43% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.75% { transform: translateY(15px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  42.64% { transform: translateY(40px); }
+  55.93% { transform: translateY(40px); }
+  56.29% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  58.08% { transform: translateY(20px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  60.5% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-c-move {
+  0% { translate: 121px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.64% { translate: 121px 0; }
+  27.86% { translate: 117px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.64% { translate: 125px 0; }
+  41.43% { translate: 118px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  56.21% { translate: 111px 0; }
+  59.21% { translate: 107px 0; }
+  100% { translate: 107px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-c-rise {
+  0% { transform: translateY(40px); }
+  24.29% { transform: translateY(40px); }
+  24.64% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  25.89% { transform: translateY(25px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  27.86% { transform: translateY(40px); }
+  37.29% { transform: translateY(40px); }
+  37.64% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.18% { transform: translateY(23px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.43% { transform: translateY(40px); }
+  55.86% { transform: translateY(40px); }
+  56.21% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.34% { transform: translateY(26px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  59.21% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-d-move {
+  0% { translate: 125px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  24.43% { translate: 125px 0; }
+  28% { translate: 134px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  37.5% { translate: 131px 0; }
+  41.64% { translate: 137px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  56.5% { translate: 116px 0; }
+  59.93% { translate: 124px 0; }
+  100% { translate: 124px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drop-d-rise {
+  0% { transform: translateY(40px); }
+  24.07% { transform: translateY(40px); }
+  24.43% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  25.81% { transform: translateY(25px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  28% { transform: translateY(40px); }
+  37.14% { transform: translateY(40px); }
+  37.5% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.22% { transform: translateY(22px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  41.64% { transform: translateY(40px); }
+  56.14% { transform: translateY(40px); }
+  56.5% { transform: translateY(31px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.83% { transform: translateY(25px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  59.93% { transform: translateY(40px); animation-timing-function: linear; }
+  100% { transform: translateY(40px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drip-a-move {
+  0% { translate: 104.72px 44px; }
+  61.07% { translate: 104.72px 44px; animation-timing-function: steps(1, end); }
+  61.21% { translate: 104.72px 17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  63.79% { translate: 104.72px 40px; }
+  100% { translate: 104.72px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drip-b-move {
+  0% { translate: 112.02px 44px; }
+  62.5% { translate: 112.02px 44px; animation-timing-function: steps(1, end); }
+  62.64% { translate: 112.02px 17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  65.21% { translate: 112.02px 40px; }
+  100% { translate: 112.02px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes pirate-kraken-drip-c-move {
+  0% { translate: 108.01px 44px; }
+  64.5% { translate: 108.01px 44px; animation-timing-function: steps(1, end); }
+  64.64% { translate: 108.01px 17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  67.21% { translate: 108.01px 40px; }
+  100% { translate: 108.01px 40px; }
+}

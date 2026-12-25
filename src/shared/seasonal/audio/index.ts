@@ -6,17 +6,51 @@ import {
 } from "@/shared/notifications/notificationSounds";
 import type { SeasonalSnapshot } from "..";
 import type { SeasonalEventId } from "../calendar";
-import { additionalCues } from "./events";
+import aprilFools from "./april-fools.wav";
+import christmasAndNewYear from "./christmas-and-new-year.wav";
+import cosmonauticsDay from "./cosmonautics-day.wav";
+import earthDay from "./earth-day.wav";
+import easter from "./easter.wav";
+import flockAnniversary from "./flock-anniversary.wav";
+import flockLanternFestival from "./flock-lantern-festival.wav";
+import fridayThe13th from "./friday-the-13th.wav";
 import halloween from "./halloween.wav";
+import harvest from "./harvest.wav";
+import lunarNewYear from "./lunar-new-year.wav";
+import perseids from "./perseids.wav";
+import programmersDay from "./programmers-day.wav";
+import saintPatrick from "./saint-patrick.wav";
 import sakura from "./sakura.wav";
-import winter from "./winter.wav";
+import springFestival from "./spring-festival.wav";
+import summerSolstice from "./summer-solstice.wav";
+import talkLikeAPirateDay from "./talk-like-a-pirate-day.wav";
+import tanabata from "./tanabata.wav";
+import valentines from "./valentines.wav";
+import winterWonderland from "./winter-wonderland.wav";
 
+/** Every occasion's cue. `README.md` credits the tunes and the recordings. */
 const completionCues: Readonly<Record<SeasonalEventId, string>> = {
-  ...additionalCues,
-  "winter-wonderland": winter,
-  "christmas-and-new-year": winter,
-  halloween,
+  "winter-wonderland": winterWonderland,
+  valentines,
+  "saint-patrick": saintPatrick,
   sakura,
+  "spring-festival": springFestival,
+  "summer-solstice": summerSolstice,
+  tanabata,
+  perseids,
+  harvest,
+  halloween,
+  "flock-lantern-festival": flockLanternFestival,
+  "christmas-and-new-year": christmasAndNewYear,
+  "lunar-new-year": lunarNewYear,
+  easter,
+  "april-fools": aprilFools,
+  "cosmonautics-day": cosmonauticsDay,
+  "earth-day": earthDay,
+  "programmers-day": programmersDay,
+  "talk-like-a-pirate-day": talkLikeAPirateDay,
+  "flock-anniversary": flockAnniversary,
+  "friday-the-13th": fridayThe13th,
 };
 
 export function getSeasonalCompletionEvent({

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import type { SessionNode } from "@/features/conductor/types";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 import {
   __resetAllPersonaHandoffs,
   claimPersonaHandoff,
@@ -67,6 +69,30 @@ describe("flockctl session stop", () => {
       "child-1",
       "Stopped by Parent chat: provider out of quota",
     );
+  });
+
+  it("names the chat to ask for an agent that works inside it", async () => {
+    useChatSessionStore.setState({
+      sessions: [
+        {
+          id: "agent-chat",
+          title: "Snow ideas",
+          createdAt: "2026-12-24T20:00:00.000Z",
+          updatedAt: "2026-12-24T20:00:00.000Z",
+          messageCount: 1,
+          harnessAgent: parseHarnessAgent({
+            rootSessionId: "parent-1",
+            parentSessionId: "parent-1",
+            agentId: "a1b2",
+            state: "running",
+          }),
+        },
+      ],
+    });
+    await expect(run({ session_id: "agent-chat" })).rejects.toThrow(
+      'its agent works inside session "parent-1"',
+    );
+    expect(stop).not.toHaveBeenCalled();
   });
 
   it("stops a child that never started because its provider was out of quota", async () => {

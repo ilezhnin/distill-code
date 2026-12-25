@@ -1,0 +1,360 @@
+/*
+ * The paper of the occasion: young grass, egg shell and willow bark. The lantern
+ * and the painted eggs are the small saturated group.
+ */
+.easter-paper {
+  border-radius: inherit;
+  --ink: oklch(0.42 0.085 325);
+  --glow: oklch(0.86 0.13 72);
+  --tone-thread-lit: oklch(0.62 0.05 330);
+  /* The shell of the lantern, the light in its heart, and the cut edge. */
+  --tone-lantern-lit: oklch(0.8 0.145 48);
+  --tone-lantern-shade: oklch(0.62 0.165 8);
+  --tone-lantern-edge: oklch(0.93 0.07 60);
+  --tone-lantern-heart-lit: oklch(0.89 0.13 76);
+  --tone-lantern-heart-shade: oklch(0.8 0.145 52 / 0);
+  --tone-lantern-cut-lit: oklch(0.72 0.17 40);
+  --tone-lantern-cut-shade: oklch(0.6 0.17 18);
+  --tone-spill-lit: oklch(0.92 0.13 84);
+  --tone-spill-shade: oklch(0.84 0.14 60);
+  --tone-light-lit: oklch(0.99 0.07 100);
+  --tone-light-shade: oklch(0.95 0.12 88);
+  --tone-shell-lit: oklch(0.99 0.012 92);
+  --tone-shell-shade: oklch(0.88 0.035 60);
+  --tone-shell-edge: oklch(1 0 0);
+  --tone-yolk-lit: oklch(0.9 0.14 90);
+  --tone-yolk-shade: oklch(0.76 0.15 70);
+  --tone-yolk-edge: oklch(0.97 0.08 98);
+  --tone-rose-lit: oklch(0.7 0.17 5);
+  --tone-rose-shade: oklch(0.5 0.155 355);
+  --tone-rose-edge: oklch(0.88 0.08 10);
+  --tone-sky-lit: oklch(0.78 0.095 212);
+  --tone-sky-shade: oklch(0.56 0.105 228);
+  --tone-sky-edge: oklch(0.93 0.05 205);
+  --tone-violet-lit: oklch(0.7 0.13 303);
+  --tone-violet-shade: oklch(0.49 0.13 298);
+  --tone-violet-edge: oklch(0.88 0.07 305);
+  --tone-butter-lit: oklch(0.94 0.115 98);
+  --tone-butter-shade: oklch(0.82 0.14 82);
+  --tone-butter-edge: oklch(0.98 0.06 100);
+  --tone-grass-lit: oklch(0.8 0.155 128);
+  --tone-grass-shade: oklch(0.6 0.14 138);
+  --tone-grass-edge: oklch(0.95 0.1 118);
+  --tone-grass-far-lit: oklch(0.72 0.115 150);
+  --tone-grass-far-shade: oklch(0.55 0.1 162);
+  --tone-grass-far-edge: oklch(0.9 0.08 140);
+  --tone-mound-lit: oklch(0.86 0.15 116);
+  --tone-mound-shade: oklch(0.68 0.13 140);
+  --tone-mound-edge: oklch(0.97 0.08 112);
+  --tone-mound-far-lit: oklch(0.82 0.13 128);
+  --tone-mound-far-shade: oklch(0.7 0.1 156);
+  --tone-mound-far-edge: oklch(0.95 0.07 130);
+  --tone-bark-lit: oklch(0.6 0.075 40);
+  --tone-bark-shade: oklch(0.42 0.07 28);
+  --tone-bark-edge: oklch(0.82 0.07 58);
+  --tone-silver-lit: oklch(1 0.004 80);
+  --tone-silver-shade: oklch(0.87 0.03 300);
+  --tone-silver-edge: oklch(1 0 0);
+  --tone-fur-lit: oklch(0.93 0.018 300);
+  --tone-fur-shade: oklch(0.7 0.05 296);
+  --tone-ribbon-lit: oklch(0.8 0.13 36);
+  --tone-ribbon-shade: oklch(0.64 0.155 20);
+  --tone-ribbon-edge: oklch(0.94 0.06 50);
+  --tone-straw-lit: oklch(0.89 0.11 98);
+  --tone-straw-shade: oklch(0.74 0.12 88);
+  --tone-straw-edge: oklch(0.97 0.06 100);
+  --tone-dew-lit: oklch(1 0 0);
+  --tone-dew-shade: oklch(0.74 0.1 222 / 0.75);
+  --tone-herb-lit: oklch(0.68 0.13 140);
+  --tone-herb-shade: oklch(0.5 0.11 150);
+  --tone-herb-edge: oklch(0.88 0.1 130);
+  --tone-primrose-lit: oklch(0.985 0.07 106);
+  --tone-primrose-shade: oklch(0.9 0.125 98);
+  --tone-primrose-edge: oklch(1 0.03 104);
+  --tone-petal-lit: oklch(0.965 0.03 8);
+  --tone-petal-shade: oklch(0.845 0.078 6);
+  --tone-petal-edge: oklch(1 0 0);
+  --tone-petal-back-lit: oklch(0.89 0.07 8);
+  --tone-petal-back-shade: oklch(0.77 0.11 4);
+  --tone-petal-back-edge: oklch(0.96 0.04 10);
+  --tone-blush-lit: oklch(0.93 0.05 14);
+  --tone-blush-shade: oklch(0.8 0.108 7);
+  --tone-blush-edge: oklch(0.99 0.015 12);
+  --tone-blush-back-lit: oklch(0.83 0.105 9);
+  --tone-blush-back-shade: oklch(0.7 0.14 4);
+  --tone-blush-back-edge: oklch(0.94 0.055 12);
+  --tone-down-lit: oklch(0.88 0.062 308);
+  --tone-down-shade: oklch(0.77 0.09 302);
+  --tone-down-back-lit: oklch(0.84 0.055 302);
+  --tone-down-back-shade: oklch(0.7 0.075 298);
+  --tone-land-far-lit: oklch(0.925 0.038 160);
+  --tone-land-far-shade: oklch(0.95 0.022 170);
+  --tone-land-far-edge: oklch(0.99 0.01 150);
+  --tone-land-middle-lit: oklch(0.89 0.06 146);
+  --tone-land-middle-shade: oklch(0.92 0.04 156);
+  --tone-land-middle-edge: oklch(0.985 0.015 140);
+  --tone-land-near-lit: oklch(0.84 0.1 132);
+  --tone-land-near-shade: oklch(0.87 0.075 142);
+  --tone-land-near-edge: oklch(0.97 0.05 120);
+  --tone-burrow-lit: oklch(0.44 0.06 40);
+  --tone-burrow-shade: oklch(0.56 0.07 46);
+  --tone-sod-lit: oklch(0.8 0.145 126);
+  --tone-sod-shade: oklch(0.62 0.13 140);
+  --tone-sod-edge: oklch(0.93 0.1 116);
+  --tone-sod-far-lit: oklch(0.8 0.1 140);
+  --tone-sod-far-shade: oklch(0.67 0.095 152);
+  --tone-sod-far-edge: oklch(0.88 0.075 140);
+  /* The puppets of the scenes. */
+  --tone-hare-lit: oklch(0.72 0.085 58);
+  --tone-hare-shade: oklch(0.55 0.09 44);
+  --tone-hare-edge: oklch(0.88 0.07 74);
+  --tone-hare-far-lit: oklch(0.56 0.075 46);
+  --tone-hare-far-shade: oklch(0.45 0.07 38);
+  --tone-hare-far-edge: oklch(0.7 0.06 60);
+  --tone-cream-lit: oklch(0.97 0.025 84);
+  --tone-cream-shade: oklch(0.84 0.05 66);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-ear-lit: oklch(0.82 0.07 24);
+  --tone-ear-shade: oklch(0.7 0.09 18);
+  --tone-soot-lit: oklch(0.36 0.04 36);
+  --tone-soot-shade: oklch(0.26 0.03 30);
+  --tone-crack-lit: oklch(0.32 0.05 250);
+  --tone-crack-shade: oklch(0.32 0.05 250);
+  --tone-nose-lit: oklch(0.6 0.1 14);
+  --tone-nose-shade: oklch(0.44 0.09 12);
+  --tone-earth-lit: oklch(0.6 0.075 48);
+  --tone-earth-shade: oklch(0.44 0.065 38);
+  --tone-earth-edge: oklch(0.8 0.07 66);
+  --tone-earth-crumb-lit: oklch(0.72 0.075 58);
+  --tone-earth-crumb-shade: oklch(0.54 0.075 46);
+  --tone-earth-crumb-edge: oklch(0.86 0.06 74);
+  --tone-chick-lit: oklch(0.94 0.13 102);
+  --tone-chick-shade: oklch(0.82 0.16 82);
+  --tone-chick-edge: oklch(0.99 0.07 106);
+  --tone-down-wing-lit: oklch(0.9 0.15 96);
+  --tone-down-wing-shade: oklch(0.76 0.16 76);
+  --tone-down-wing-edge: oklch(0.98 0.08 104);
+  --tone-beak-lit: oklch(0.75 0.165 56);
+  --tone-beak-shade: oklch(0.61 0.17 42);
+  --tone-beak-edge: oklch(0.9 0.1 70);
+  --tone-beak-far-lit: oklch(0.55 0.15 34);
+  --tone-beak-far-shade: oklch(0.45 0.13 28);
+  --tone-mat-lit: oklch(0.93 0.045 108);
+  --tone-mat-shade: oklch(0.87 0.06 124);
+  --tone-mat-edge: oklch(1 0 0);
+  --easter-tint: oklch(0.93 0.075 60 / 0.75);
+  --easter-line: oklch(0.78 0.13 46 / 0.9);
+  --easter-dawn: oklch(0.92 0.055 40);
+  --easter-core: oklch(0.94 0.1 90);
+  --easter-apricot: oklch(0.89 0.095 62);
+  --easter-rose: oklch(0.89 0.07 12);
+  --easter-lilac: oklch(0.9 0.055 312);
+  /* The small lamp on the composer shines over the puppets too. A pale light would
+   * lie on them like fog, so these are deep and thin. */
+  --easter-halo: oklch(0.72 0.19 20 / 0.3);
+  --easter-ember: oklch(0.76 0.18 55 / 0.42);
+}
+:is([data-theme="dark"], .dark) .easter-paper {
+  --ink: rgb(7 6 17);
+  --glow: oklch(0.8 0.14 66);
+  --tone-thread-lit: oklch(0.72 0.04 320);
+  --tone-lantern-lit: oklch(0.7 0.16 46);
+  --tone-lantern-shade: oklch(0.42 0.125 350);
+  --tone-lantern-edge: oklch(0.8 0.1 40);
+  --tone-lantern-heart-lit: oklch(0.86 0.15 74);
+  --tone-lantern-heart-shade: oklch(0.7 0.16 46 / 0);
+  --tone-lantern-cut-lit: oklch(0.62 0.16 38);
+  --tone-lantern-cut-shade: oklch(0.45 0.13 10);
+  --tone-spill-lit: oklch(0.88 0.15 76);
+  --tone-spill-shade: oklch(0.72 0.17 46);
+  --tone-light-lit: oklch(0.995 0.05 100);
+  --tone-light-shade: oklch(0.93 0.12 84);
+  --tone-shell-lit: oklch(0.96 0.025 88);
+  --tone-shell-shade: oklch(0.72 0.045 48);
+  --tone-shell-edge: oklch(0.995 0.01 90);
+  --tone-yolk-lit: oklch(0.89 0.135 88);
+  --tone-yolk-shade: oklch(0.7 0.135 68);
+  --tone-yolk-edge: oklch(0.96 0.08 96);
+  --tone-rose-lit: oklch(0.66 0.16 6);
+  --tone-rose-shade: oklch(0.42 0.13 355);
+  --tone-rose-edge: oklch(0.82 0.09 12);
+  --tone-sky-lit: oklch(0.7 0.09 212);
+  --tone-sky-shade: oklch(0.44 0.085 232);
+  --tone-sky-edge: oklch(0.86 0.06 205);
+  --tone-violet-lit: oklch(0.63 0.125 303);
+  --tone-violet-shade: oklch(0.41 0.115 298);
+  --tone-violet-edge: oklch(0.8 0.08 305);
+  --tone-butter-lit: oklch(0.88 0.12 92);
+  --tone-butter-shade: oklch(0.65 0.125 70);
+  --tone-butter-edge: oklch(0.96 0.07 98);
+  --tone-grass-lit: oklch(0.62 0.115 134);
+  --tone-grass-shade: oklch(0.4 0.085 148);
+  --tone-grass-edge: oklch(0.82 0.11 118);
+  --tone-grass-far-lit: oklch(0.52 0.08 156);
+  --tone-grass-far-shade: oklch(0.36 0.062 170);
+  --tone-grass-far-edge: oklch(0.7 0.09 130);
+  --tone-mound-lit: oklch(0.58 0.11 118);
+  --tone-mound-shade: oklch(0.33 0.062 162);
+  --tone-mound-edge: oklch(0.78 0.11 104);
+  --tone-mound-far-lit: oklch(0.56 0.1 110);
+  --tone-mound-far-shade: oklch(0.33 0.05 178);
+  --tone-mound-far-edge: oklch(0.72 0.1 100);
+  --tone-bark-lit: oklch(0.52 0.065 42);
+  --tone-bark-shade: oklch(0.33 0.05 24);
+  --tone-bark-edge: oklch(0.72 0.075 56);
+  --tone-silver-lit: oklch(0.985 0.014 84);
+  --tone-silver-shade: oklch(0.78 0.03 330);
+  --tone-silver-edge: oklch(0.99 0.008 80);
+  --tone-fur-lit: oklch(0.86 0.024 50);
+  --tone-fur-shade: oklch(0.55 0.045 310);
+  --tone-ribbon-lit: oklch(0.72 0.135 36);
+  --tone-ribbon-shade: oklch(0.5 0.13 16);
+  --tone-ribbon-edge: oklch(0.88 0.08 50);
+  --tone-straw-lit: oklch(0.76 0.11 88);
+  --tone-straw-shade: oklch(0.54 0.095 74);
+  --tone-straw-edge: oklch(0.9 0.09 94);
+  --tone-dew-lit: oklch(1 0.02 90);
+  --tone-dew-shade: oklch(0.74 0.12 66 / 0.5);
+  --tone-herb-lit: oklch(0.52 0.095 146);
+  --tone-herb-shade: oklch(0.35 0.072 156);
+  --tone-herb-edge: oklch(0.72 0.1 128);
+  --tone-primrose-lit: oklch(0.96 0.085 104);
+  --tone-primrose-shade: oklch(0.82 0.125 92);
+  --tone-primrose-edge: oklch(0.99 0.04 102);
+  --tone-petal-lit: oklch(0.97 0.012 40);
+  --tone-petal-shade: oklch(0.78 0.042 10);
+  --tone-petal-edge: oklch(1 0 0);
+  --tone-petal-back-lit: oklch(0.8 0.065 10);
+  --tone-petal-back-shade: oklch(0.62 0.085 4);
+  --tone-petal-back-edge: oklch(0.86 0.06 12);
+  --tone-blush-lit: oklch(0.92 0.04 16);
+  --tone-blush-shade: oklch(0.72 0.085 8);
+  --tone-blush-edge: oklch(0.96 0.03 14);
+  --tone-blush-back-lit: oklch(0.72 0.095 10);
+  --tone-blush-back-shade: oklch(0.54 0.105 2);
+  --tone-blush-back-edge: oklch(0.8 0.08 12);
+  --tone-down-lit: oklch(0.97 0.014 84);
+  --tone-down-shade: oklch(0.76 0.03 330);
+  --tone-down-back-lit: oklch(0.8 0.025 330);
+  --tone-down-back-shade: oklch(0.62 0.04 320);
+  --tone-land-far-lit: oklch(0.29 0.032 200);
+  --tone-land-far-shade: oklch(0.245 0.03 215);
+  --tone-land-far-edge: oklch(0.4 0.038 180);
+  --tone-land-middle-lit: oklch(0.34 0.045 180);
+  --tone-land-middle-shade: oklch(0.265 0.036 200);
+  --tone-land-middle-edge: oklch(0.48 0.055 160);
+  --tone-land-near-lit: oklch(0.42 0.07 152);
+  --tone-land-near-shade: oklch(0.29 0.045 178);
+  --tone-land-near-edge: oklch(0.6 0.085 134);
+  --tone-burrow-lit: oklch(0.16 0.02 30);
+  --tone-burrow-shade: oklch(0.24 0.035 36);
+  --tone-sod-lit: oklch(0.6 0.115 130);
+  --tone-sod-shade: oklch(0.42 0.085 146);
+  --tone-sod-edge: oklch(0.72 0.115 124);
+  --tone-sod-far-lit: oklch(0.47 0.075 154);
+  --tone-sod-far-shade: oklch(0.36 0.058 170);
+  --tone-sod-far-edge: oklch(0.58 0.08 146);
+  --tone-hare-lit: oklch(0.72 0.085 60);
+  --tone-hare-shade: oklch(0.5 0.082 44);
+  --tone-hare-edge: oklch(0.9 0.075 76);
+  --tone-hare-far-lit: oklch(0.5 0.065 46);
+  --tone-hare-far-shade: oklch(0.38 0.055 38);
+  --tone-hare-far-edge: oklch(0.64 0.06 60);
+  --tone-cream-lit: oklch(0.96 0.03 84);
+  --tone-cream-shade: oklch(0.76 0.055 62);
+  --tone-cream-edge: oklch(0.995 0.01 90);
+  --tone-ear-lit: oklch(0.76 0.075 24);
+  --tone-ear-shade: oklch(0.6 0.085 18);
+  --tone-soot-lit: oklch(0.5 0.05 38);
+  --tone-soot-shade: oklch(0.4 0.045 32);
+  --tone-crack-lit: oklch(0.2 0.045 250);
+  --tone-crack-shade: oklch(0.2 0.045 250);
+  --tone-nose-lit: oklch(0.55 0.1 14);
+  --tone-nose-shade: oklch(0.38 0.08 12);
+  --tone-earth-lit: oklch(0.5 0.065 48);
+  --tone-earth-shade: oklch(0.33 0.05 38);
+  --tone-earth-edge: oklch(0.7 0.075 66);
+  --tone-earth-crumb-lit: oklch(0.6 0.07 58);
+  --tone-earth-crumb-shade: oklch(0.42 0.06 46);
+  --tone-earth-crumb-edge: oklch(0.76 0.065 74);
+  --tone-chick-lit: oklch(0.92 0.135 100);
+  --tone-chick-shade: oklch(0.74 0.15 78);
+  --tone-chick-edge: oklch(0.98 0.08 106);
+  --tone-down-wing-lit: oklch(0.86 0.15 94);
+  --tone-down-wing-shade: oklch(0.67 0.145 72);
+  --tone-down-wing-edge: oklch(0.97 0.09 104);
+  --tone-beak-lit: oklch(0.74 0.165 56);
+  --tone-beak-shade: oklch(0.56 0.16 40);
+  --tone-beak-edge: oklch(0.88 0.11 70);
+  --tone-beak-far-lit: oklch(0.48 0.14 32);
+  --tone-beak-far-shade: oklch(0.36 0.11 26);
+  --tone-mat-lit: oklch(0.42 0.05 158);
+  --tone-mat-shade: oklch(0.33 0.042 176);
+  --tone-mat-edge: oklch(0.6 0.065 140);
+  --easter-tint: oklch(0.41 0.12 12 / 0.72);
+  --easter-line: oklch(0.8 0.13 60 / 0.8);
+  --easter-dawn: oklch(0.42 0.085 330);
+  --easter-core: oklch(0.84 0.15 78);
+  --easter-apricot: oklch(0.6 0.165 46);
+  --easter-rose: oklch(0.45 0.13 4);
+  --easter-lilac: oklch(0.38 0.105 306);
+  --easter-halo: oklch(0.65 0.24 15 / 0.5);
+  --easter-ember: oklch(0.74 0.18 52 / 0.7);
+}
+.easter-spill {
+  filter: blur(2.6px);
+  opacity: 0.75;
+}
+/* Far from the lamp its light lies only as a breath on the edges. The box is
+ * gone, so the pieces inside keep their places. */
+.easter-far {
+  display: contents;
+  --glow: oklch(0.82 0.1 60 / 0.55);
+}
+:is([data-theme="dark"], .dark) .easter-far {
+  --glow: oklch(0.74 0.12 50 / 0.5);
+}
+/* On Home the picture ends at the sidebar's line, and under a short sidebar that
+ * line is in plain view. So the light dies out before it, and the nest stands far
+ * enough from it to keep its outermost blades. */
+.easter-nest {
+  display: contents;
+}
+[data-seasonal-shell="home"] .easter-nest .kit-piece {
+  --aside: calc(22 * var(--kit-unit));
+  translate: var(--aside) 0;
+}
+[data-seasonal-shell="home"]
+  .easter-nest
+  :is(.kit-lamp-still, .kit-lamp-heart) {
+  --room: calc(var(--from-side) + var(--aside));
+  mask-image: linear-gradient(
+    90deg,
+    transparent calc(50% - var(--room)),
+    rgb(0 0 0 / 0.1) calc(50% - var(--room) * 0.88),
+    rgb(0 0 0 / 0.5) calc(50% - var(--room) * 0.6),
+    rgb(0 0 0 / 0.9) calc(50% - var(--room) * 0.32),
+    #000 calc(50% - var(--room) * 0.2)
+  );
+}
+/* There the top bar's fade would turn the upper twig grey. The fade keeps its
+ * height in a small window, so there the smaller piece hangs lower. */
+[data-seasonal-shell="home"] .easter-far .kit-piece {
+  translate: 0 calc(46px - 20 * var(--kit-unit));
+}
+/* The small lantern on the composer shines where the panel has no room for the nest. */
+@container seasonal-chat (width >= 1210px) {
+  .easter-paper .easter-lamplight {
+    display: none;
+  }
+}
+/* A toast is glass, and in the dark the willow would stain it. */
+:is([data-theme="dark"], .dark) .easter-paper > .kit-tint {
+  background-color: color-mix(in srgb, var(--popover) 84%, transparent);
+}
+.easter-pupil {
+  fill: oklch(0.24 0.03 40);
+}
+.easter-glint {
+  fill: #ffffff;
+}

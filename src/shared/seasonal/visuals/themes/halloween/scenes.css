@@ -1,0 +1,2873 @@
+/* Generated from scripts/seasonal-scenes/scores/halloween. Do not edit:
+   change it there and run pnpm generate:seasonal-scenes. */
+
+/* blinking-eyes: blinking-eyes.mjs */
+.halloween-blinking-eyes-thicket {
+  animation: halloween-blinking-eyes-thicket-move 14s linear both;
+}
+.halloween-blinking-eyes-hedge {
+  animation: halloween-blinking-eyes-hedge-move 14s linear both;
+}
+.halloween-blinking-eyes-rustle {
+  left: 144px;
+  top: 20.5px;
+  animation:
+    halloween-blinking-eyes-rustle-move 14s linear both,
+    halloween-blinking-eyes-rustle-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-blinking-eyes-landing {
+  left: 172px;
+  top: 27px;
+  animation:
+    halloween-blinking-eyes-landing-move 14s linear both,
+    halloween-blinking-eyes-landing-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-blinking-eyes-landing-size 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-owl {
+  left: 82px;
+  top: 25.7px;
+  animation:
+    halloween-blinking-eyes-owl-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-blinking-eyes-owl-show 14s steps(1, end) both;
+}
+.halloween-blinking-eyes-owl-look {
+  animation: halloween-blinking-eyes-owl-look-move 14s linear both;
+}
+.halloween-blinking-eyes-sly {
+  left: 113px;
+  top: 25px;
+  animation:
+    halloween-blinking-eyes-sly-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-blinking-eyes-sly-show 14s steps(1, end) both;
+}
+.halloween-blinking-eyes-sly-look {
+  animation: halloween-blinking-eyes-sly-look-move 14s linear both;
+}
+.halloween-blinking-eyes-hunter {
+  left: 144px;
+  top: 26px;
+  animation:
+    halloween-blinking-eyes-hunter-move 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-blinking-eyes-hunter-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-blinking-eyes-hunter-show 14s steps(1, end) both;
+}
+.halloween-blinking-eyes-hunter-look {
+  animation: halloween-blinking-eyes-hunter-look-move 14s linear both;
+}
+.halloween-blinking-eyes-small {
+  left: 206px;
+  top: 26px;
+  animation:
+    halloween-blinking-eyes-small-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-blinking-eyes-small-show 14s steps(1, end) both;
+}
+.halloween-blinking-eyes-small-look {
+  animation: halloween-blinking-eyes-small-look-move 14s
+    cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+.halloween-blinking-eyes-cat {
+  animation:
+    halloween-blinking-eyes-cat-move 14s linear both,
+    halloween-blinking-eyes-cat-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-blinking-eyes-cat-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-blinking-eyes-leg-far {
+  left: -6.5px;
+  top: 0.8px;
+  animation: halloween-blinking-eyes-leg-far-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-leg-near {
+  left: -8.2px;
+  top: 1.2px;
+  animation: halloween-blinking-eyes-leg-near-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-paw-far {
+  left: 8.2px;
+  top: 0.2px;
+  animation: halloween-blinking-eyes-paw-far-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-paw-near {
+  left: 7px;
+  top: 1.4px;
+  animation: halloween-blinking-eyes-paw-near-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-tail {
+  left: -10px;
+  top: -1px;
+  animation: halloween-blinking-eyes-tail-turn 14s linear both;
+}
+.halloween-blinking-eyes-tail-tip {
+  left: -6.6px;
+  top: -0.2px;
+  animation: halloween-blinking-eyes-tail-tip-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-head {
+  left: 10.5px;
+  top: -3.2px;
+  animation: halloween-blinking-eyes-head-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-face {
+  animation:
+    halloween-blinking-eyes-face-move 14s linear both,
+    halloween-blinking-eyes-face-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-blinking-eyes-stare {
+  top: -4.9px;
+  animation: halloween-blinking-eyes-stare-size 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-stare-look {
+  animation: halloween-blinking-eyes-stare-look-move 14s linear both;
+}
+.halloween-blinking-eyes-bat {
+  animation:
+    halloween-blinking-eyes-bat-move 14s linear both,
+    halloween-blinking-eyes-bat-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-blinking-eyes-wing-left {
+  left: -1.6px;
+  top: -1.2px;
+  animation:
+    halloween-blinking-eyes-wing-left-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-blinking-eyes-wing-left-size 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-wing-right {
+  left: 1.6px;
+  top: -1.2px;
+  animation:
+    halloween-blinking-eyes-wing-right-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-blinking-eyes-wing-right-size 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-bat-eyes {
+  top: -2px;
+  animation: halloween-blinking-eyes-bat-eyes-size 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-blinking-eyes-leaf-a {
+  animation:
+    halloween-blinking-eyes-leaf-a-move 14s linear both,
+    halloween-blinking-eyes-leaf-a-turn 14s linear both;
+}
+.halloween-blinking-eyes-leaf-b {
+  animation:
+    halloween-blinking-eyes-leaf-b-move 14s linear both,
+    halloween-blinking-eyes-leaf-b-turn 14s linear both;
+}
+.halloween-blinking-eyes-leaf-c {
+  animation:
+    halloween-blinking-eyes-leaf-c-move 14s linear both,
+    halloween-blinking-eyes-leaf-c-turn 14s linear both;
+}
+.halloween-blinking-eyes-leaf-d {
+  animation:
+    halloween-blinking-eyes-leaf-d-move 14s linear both,
+    halloween-blinking-eyes-leaf-d-turn 14s linear both;
+}
+.halloween-blinking-eyes-leaf-e {
+  animation:
+    halloween-blinking-eyes-leaf-e-move 14s linear both,
+    halloween-blinking-eyes-leaf-e-turn 14s linear both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-thicket-move {
+  0% { translate: 0 26px; }
+  0.57% { translate: 0 26px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  5.14% { translate: 0 -0.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.14% { translate: 0 0; }
+  49.14% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.64% { translate: 0 1.4px; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  52% { translate: 0 0; }
+  90.29% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94% { translate: 0 26px; }
+  100% { translate: 0 26px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-hedge-move {
+  0% { translate: 0 26px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4.29% { translate: 0 -0.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  6.29% { translate: 0 0; }
+  49.14% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.64% { translate: 0 2px; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  52.36% { translate: 0 0; }
+  90.86% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.43% { translate: 0 26px; }
+  100% { translate: 0 26px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-rustle-move {
+  0% { translate: 0 0; }
+  42.14% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  42.64% { translate: 0 -2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  45% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-rustle-turn {
+  0% { rotate: 0deg; }
+  36.07% { rotate: 0deg; }
+  36.65% { rotate: 2.6deg; }
+  37.23% { rotate: -5.2deg; }
+  37.81% { rotate: 7deg; }
+  38.39% { rotate: -7deg; }
+  38.97% { rotate: 7deg; }
+  39.55% { rotate: -7deg; }
+  40.13% { rotate: 7deg; }
+  40.71% { rotate: -7deg; }
+  41.29% { rotate: 0deg; }
+  42.14% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  42.71% { rotate: 14deg; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  45.71% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-landing-move {
+  0% { translate: 0 0; }
+  48.71% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.5% { translate: 0 7px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  52% { translate: 0 5.5px; }
+  100% { translate: 0 5.5px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-landing-turn {
+  0% { rotate: 0deg; }
+  48.79% { rotate: 0deg; }
+  49.14% { rotate: 0deg; }
+  49.81% { rotate: 7.8deg; }
+  50.48% { rotate: -6.7deg; }
+  51.15% { rotate: 5.6deg; }
+  51.82% { rotate: -4.4deg; }
+  52.49% { rotate: 3.3deg; }
+  53.16% { rotate: -2.2deg; }
+  53.83% { rotate: 1.1deg; }
+  54.5% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-landing-size {
+  0% { scale: 1; }
+  48.71% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.5% { scale: 1.1 0.5; }
+  52% { scale: 1.05 0.62; animation-timing-function: linear; }
+  100% { scale: 1.05 0.62; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-owl-size {
+  0% { scale: 1.1 0.08; }
+  6.79% { scale: 1.1 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  7.64% { scale: 1.06; }
+  8.93% { scale: 1; }
+  13.93% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  14.29% { scale: 1.15 0.1; }
+  14.64% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.14% { scale: 1; }
+  32.14% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  32.5% { scale: 1.15 0.1; }
+  32.86% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33.36% { scale: 1; }
+  42.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43% { scale: 1.18; }
+  49.14% { scale: 1.18; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  49.5% { scale: 1.15 0.1; }
+  52.5% { scale: 1.15 0.1; }
+  54.07% { scale: 1.02 0.6; }
+  56.07% { scale: 1.02 0.6; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.79% { scale: 1; }
+  66% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  66.36% { scale: 1.15 0.1; }
+  66.71% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.21% { scale: 1; }
+  72.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73% { scale: 1.14; }
+  78.21% { scale: 1.14; }
+  79.64% { scale: 1; }
+  85.79% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.21% { scale: 1.1 0.12; }
+  86.79% { scale: 1.1 0.12; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.5% { scale: 1; }
+  87.64% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  88.21% { scale: 1.12 0.08; animation-timing-function: linear; }
+  100% { scale: 1.12 0.08; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-owl-show {
+  0% { opacity: 0; }
+  6.79% { opacity: 1; }
+  88.36% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-owl-look-move {
+  0% { translate: 0 0; }
+  8.93% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  9.76% { translate: -1px 0; }
+  12.14% { translate: -1px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  12.86% { translate: 1px 0; }
+  16.43% { translate: 1px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  17.26% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  21.79% { translate: -0.21px 0.06px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  22.74% { translate: -1.05px -0.15px; }
+  24.52% { translate: -0.75px -0.57px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  31.19% { translate: 1.05px -0.68px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  43.57% { translate: 1.05px -0.41px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47.26% { translate: 1.05px -0.17px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.79% { translate: 1.05px -0.65px; }
+  86.07% { translate: 1.05px -0.73px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  87.14% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-sly-size {
+  0% { scale: 1.1 0.08; }
+  9.64% { scale: 1.1 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  10.5% { scale: 1.06; }
+  11.79% { scale: 1; }
+  17.86% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  18.21% { scale: 1.15 0.1; }
+  18.57% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.07% { scale: 1; }
+  37.86% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  38.21% { scale: 1.15 0.1; }
+  38.57% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.07% { scale: 1; }
+  42.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43% { scale: 1.18; }
+  49.14% { scale: 1.18; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  49.5% { scale: 1.15 0.1; }
+  55% { scale: 1.15 0.1; }
+  56.57% { scale: 1.02 0.6; }
+  58.57% { scale: 1.02 0.6; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.29% { scale: 1; }
+  67% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  67.36% { scale: 1.15 0.1; }
+  67.71% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.21% { scale: 1; }
+  72.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73% { scale: 1.14; }
+  78.21% { scale: 1.14; }
+  79.64% { scale: 1; }
+  87.21% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  87.64% { scale: 1.1 0.12; }
+  88.21% { scale: 1.1 0.12; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.93% { scale: 1; }
+  89.07% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  89.64% { scale: 1.12 0.08; animation-timing-function: linear; }
+  100% { scale: 1.12 0.08; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-sly-show {
+  0% { opacity: 0; }
+  9.64% { opacity: 1; }
+  89.79% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-sly-look-move {
+  0% { translate: 0 0; }
+  12.5% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  13.33% { translate: -1px 0; }
+  15.71% { translate: -1px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  16.79% { translate: 0 0; }
+  22.26% { translate: -0.06px 0.02px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  23.33% { translate: -0.9px -0.1px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  28.57% { translate: -0.79px -0.43px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  35.48% { translate: 0.9px -0.5px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  46.9% { translate: 0.9px -0.01px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.29% { translate: 0.9px -0.51px; }
+  86.19% { translate: 0.75px -0.49px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.21% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-hunter-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  32.14% { translate: 0 0; }
+  36.07% { translate: 0 1.7px; animation-timing-function: linear; }
+  36.43% { translate: 0 1.7px; }
+  37.4% { translate: 0.73px 1.7px; }
+  38.37% { translate: -1.1px 1.7px; }
+  39.34% { translate: 1.1px 1.7px; }
+  40.31% { translate: -1.1px 1.7px; }
+  41.29% { translate: 0 1.7px; animation-timing-function: linear; }
+  41.79% { translate: 0 1.7px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  42.29% { translate: 0 -1px; animation-timing-function: linear; }
+  100% { translate: 0 -1px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-hunter-size {
+  0% { scale: 1.1 0.08; }
+  12.14% { scale: 1.1 0.08; }
+  14.29% { scale: 1 0.7; }
+  15.71% { scale: 1; }
+  19.64% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  20% { scale: 1.15 0.1; }
+  20.36% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.86% { scale: 1; }
+  29.29% { scale: 1; }
+  30.71% { scale: 1.06 0.62; }
+  41.14% { scale: 1.06 0.62; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  41.86% { scale: 1.2; animation-timing-function: linear; }
+  100% { scale: 1.2; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-hunter-show {
+  0% { opacity: 0; }
+  12.14% { opacity: 1; }
+  42.29% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-hunter-look-move {
+  0% { translate: 0 0; }
+  14.64% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.6% { translate: 0.9px 0; }
+  17.86% { translate: 0.9px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.81% { translate: 0 0; }
+  21.31% { translate: -0.14px 0.04px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  22.26% { translate: -1.05px -0.14px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  31.07% { translate: -0.94px -0.68px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  37.98% { translate: 1.05px -0.62px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  45.36% { translate: 0.98px -0.03px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  50.83% { translate: -0.19px -0.69px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  55.83% { translate: 0.45px -0.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.69% { translate: 0.35px -0.69px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.98% { translate: 1.05px -0.7px; }
+  86.07% { translate: 1.05px -0.74px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  87.14% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-small-size {
+  0% { scale: 1.1 0.08; }
+  14.64% { scale: 1.1 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.5% { scale: 1.06; }
+  16.79% { scale: 1; }
+  22.14% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  22.5% { scale: 1.15 0.1; }
+  22.86% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  23.36% { scale: 1; }
+  35% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  35.36% { scale: 1.15 0.1; }
+  35.71% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.21% { scale: 1; }
+  42.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43% { scale: 1.18; }
+  49.14% { scale: 1.18; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  49.5% { scale: 1.15 0.1; }
+  57.5% { scale: 1.15 0.1; }
+  59.07% { scale: 1.02 0.6; }
+  61.07% { scale: 1.02 0.6; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.79% { scale: 1; }
+  72.14% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73% { scale: 1.14; }
+  78.21% { scale: 1.14; }
+  79.64% { scale: 1; }
+  88.43% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  88.86% { scale: 1.1 0.12; }
+  89.43% { scale: 1.1 0.12; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  90.14% { scale: 1; }
+  90.29% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.86% { scale: 1.12 0.08; animation-timing-function: linear; }
+  100% { scale: 1.12 0.08; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-small-show {
+  0% { opacity: 0; }
+  14.64% { opacity: 1; }
+  91% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-small-look-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  17.14% { translate: 0 0; }
+  18.1% { translate: 0.8px 0; animation-timing-function: linear; }
+  23.57% { translate: 0.65px 0.02px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  24.52% { translate: -0.7px -0.09px; }
+  44.88% { translate: -0.7px -0.41px; }
+  49.52% { translate: -0.7px -0.17px; }
+  65.12% { translate: -0.52px -0.44px; }
+  68.69% { translate: -0.44px -0.38px; }
+  83.57% { translate: -0.7px -0.46px; animation-timing-function: linear; }
+  86.07% { translate: -0.7px -0.46px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  87.14% { translate: 0.8px 0; animation-timing-function: linear; }
+  100% { translate: 0.8px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-cat-move {
+  0% { translate: 150px 62px; }
+  42% { translate: 150px 62px; animation-timing-function: steps(1, end); }
+  42.14% { translate: 150px 48px; }
+  42.38% { translate: 150.51px 41.49px; }
+  42.62% { translate: 151.73px 35.75px; }
+  42.86% { translate: 153.74px 30.78px; }
+  43.1% { translate: 156.48px 26.57px; }
+  43.33% { translate: 159.52px 23.12px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  44.29% { translate: 166px 17px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.38% { translate: 166.84px 16.03px; }
+  45.71% { translate: 167.38px 15.9px; }
+  46.72% { translate: 168.76px 16.41px; }
+  47.29% { translate: 169px 16.6px; }
+  47.63% { translate: 170.31px 17.35px; }
+  47.98% { translate: 171.63px 19.61px; }
+  48.33% { translate: 172.94px 23.37px; }
+  48.68% { translate: 174.25px 28.64px; }
+  49.03% { translate: 175.56px 35.41px; }
+  49.14% { translate: 176px 38px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  49.37% { translate: 176.45px 39.34px; }
+  49.71% { translate: 176.78px 39.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.29% { translate: 177px 38px; }
+  55.36% { translate: 177px 38px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.79% { translate: 177px 66px; }
+  100% { translate: 177px 66px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-cat-turn {
+  0% { rotate: -58deg; }
+  42.14% { rotate: -58deg; }
+  44.29% { rotate: -6deg; }
+  46.86% { rotate: -2deg; }
+  48.93% { rotate: 74deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.86% { rotate: 92deg; }
+  52% { rotate: 85deg; animation-timing-function: linear; }
+  100% { rotate: 85deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-cat-size {
+  0% { scale: 1; }
+  42.14% { scale: 1.12 0.9; }
+  44.29% { scale: 1; }
+  47.29% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  49.14% { scale: 1.08 0.94; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.57% { scale: 0.9 1.1; }
+  51.29% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leg-far-turn {
+  0% { rotate: -34deg; }
+  42.71% { rotate: -34deg; }
+  44.29% { rotate: -2deg; }
+  47.29% { rotate: 34deg; }
+  49.14% { rotate: 0deg; }
+  51.43% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.07% { rotate: -20deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.93% { rotate: 12deg; }
+  55.36% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leg-near-turn {
+  0% { rotate: -26deg; }
+  42.71% { rotate: -26deg; }
+  44.29% { rotate: 8deg; }
+  47.29% { rotate: 24deg; }
+  49.14% { rotate: -8deg; }
+  50.93% { rotate: -8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  51.57% { rotate: 24deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.43% { rotate: -10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.29% { rotate: 16deg; }
+  55.36% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-paw-far-turn {
+  0% { rotate: -30deg; }
+  42.86% { rotate: -30deg; }
+  44.29% { rotate: -60deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  44.86% { rotate: 18deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.5% { rotate: -46deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  46.07% { rotate: 14deg; }
+  47.29% { rotate: -4deg; }
+  49.14% { rotate: -28deg; animation-timing-function: linear; }
+  100% { rotate: -28deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-paw-near-turn {
+  0% { rotate: -24deg; }
+  42.86% { rotate: -24deg; }
+  43.86% { rotate: -52deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  44.57% { rotate: 26deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.14% { rotate: -40deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  45.71% { rotate: 24deg; }
+  47.29% { rotate: 6deg; }
+  49.14% { rotate: -20deg; animation-timing-function: linear; }
+  100% { rotate: -20deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-tail-turn {
+  0% { rotate: 20deg; }
+  42.14% { rotate: 18.7deg; }
+  43.33% { rotate: -18.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  43.81% { rotate: -21.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  45.6% { rotate: -6.6deg; }
+  46.19% { rotate: 3.5deg; }
+  46.9% { rotate: 22.4deg; }
+  47.26% { rotate: 22.9deg; }
+  47.62% { rotate: 12.8deg; }
+  48.1% { rotate: -7.1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  48.69% { rotate: -13.5deg; }
+  48.93% { rotate: -11deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.4% { rotate: -21.5deg; }
+  51.67% { rotate: 4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  52.86% { rotate: 4.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.45% { rotate: 0deg; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-tail-tip-turn {
+  0% { rotate: 0deg; }
+  44.29% { rotate: 10deg; }
+  49.14% { rotate: -30deg; }
+  52.14% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  52.71% { rotate: 34deg; }
+  53.57% { rotate: 34deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.29% { rotate: -20deg; }
+  55.36% { rotate: -6deg; animation-timing-function: linear; }
+  100% { rotate: -6deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-head-turn {
+  0% { rotate: 24deg; }
+  42.5% { rotate: 24deg; }
+  44.29% { rotate: -14deg; }
+  46.14% { rotate: -14deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.64% { rotate: 22deg; }
+  47.29% { rotate: 22deg; }
+  49.14% { rotate: -14deg; animation-timing-function: linear; }
+  100% { rotate: -14deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-face-move {
+  0% { translate: 172px 54px; }
+  58.57% { translate: 172px 54px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.29% { translate: 172px 32px; }
+  61.07% { translate: 172px 32px; }
+  61.19% { translate: 172px 29.92px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  61.79% { translate: 172px 26px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  62.09% { translate: 170.18px 25.55px; }
+  62.5% { translate: 170px 25.34px; }
+  62.86% { translate: 170px 25.3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  64.29% { translate: 170px 26px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65% { translate: 173.8px 26px; }
+  67.86% { translate: 173.8px 26px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  68.57% { translate: 172px 26px; }
+  69.64% { translate: 172px 26px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.21% { translate: 172px 27.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  72.14% { translate: 172px 26.5px; }
+  84.29% { translate: 172px 26.5px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  85.43% { translate: 172px 25.4px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  89.64% { translate: 172px 56px; }
+  100% { translate: 172px 56px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-face-turn {
+  0% { rotate: 0deg; }
+  61.79% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.5% { rotate: -7deg; }
+  64.29% { rotate: -7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65% { rotate: 7deg; }
+  67.86% { rotate: 7deg; }
+  68.71% { rotate: 0deg; }
+  80.36% { rotate: 0deg; }
+  81.79% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-stare-size {
+  0% { scale: 1.05 0.5; }
+  61.79% { scale: 1.05 0.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.86% { scale: 1; }
+  63.79% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  64.14% { scale: 1.15 0.1; }
+  64.5% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65% { scale: 1; }
+  69.64% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.14% { scale: 1.2; }
+  75.71% { scale: 1.2; }
+  78.21% { scale: 1.05; }
+  79.5% { scale: 1.04 0.48; }
+  84.29% { scale: 1.04 0.48; animation-timing-function: linear; }
+  100% { scale: 1.04 0.48; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-stare-look-move {
+  0% { translate: 0 0; }
+  61.57% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.14% { translate: -1.1px 0; }
+  64% { translate: -1.1px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.64% { translate: 1.1px 0; }
+  67.5% { translate: 1.1px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.57% { translate: 0 0; }
+  72.14% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  72.86% { translate: 0 -1.15px; }
+  78.21% { translate: 0 -1.15px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.07% { translate: 0 0.35px; }
+  100% { translate: 0 0.35px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-bat-move {
+  0% { translate: 45px 54px; }
+  19.05% { translate: 45.01px 53.87px; }
+  19.29% { translate: 45.13px 52.9px; }
+  19.64% { translate: 45.51px 50.01px; }
+  20.12% { translate: 46.36px 44.45px; }
+  20.83% { translate: 48.24px 35.44px; }
+  21.67% { translate: 51.31px 27.32px; }
+  22.26% { translate: 54.31px 21.95px; }
+  22.74% { translate: 57.21px 18.62px; }
+  23.33% { translate: 61.44px 16.01px; }
+  24.05% { translate: 67.18px 14.01px; }
+  25% { translate: 75.14px 12.66px; }
+  25.71% { translate: 80.74px 12.39px; }
+  27.62% { translate: 95.08px 14.94px; }
+  28.33% { translate: 100.99px 14.7px; }
+  30% { translate: 115.78px 12.18px; }
+  30.71% { translate: 122.25px 12.12px; }
+  32.62% { translate: 139.88px 14.52px; }
+  33.45% { translate: 147.35px 14.3px; }
+  34.64% { translate: 157.76px 12.77px; }
+  35.36% { translate: 163px 12.2px; }
+  36.07% { translate: 167.25px 12.46px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  37.74% { translate: 172.03px 13.47px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  38.45% { translate: 170.6px 13.07px; }
+  39.52% { translate: 167.41px 12.32px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  40.12% { translate: 167.08px 12.2px; }
+  40.71% { translate: 168.34px 12.15px; }
+  41.79% { translate: 172.22px 12.55px; }
+  42.38% { translate: 173.91px 13.49px; }
+  42.62% { translate: 174.2px 14.42px; }
+  42.98% { translate: 173.91px 17.22px; }
+  43.33% { translate: 173.07px 19.88px; }
+  44.17% { translate: 170.38px 23.8px; }
+  44.64% { translate: 168.22px 25.23px; }
+  45.12% { translate: 165.26px 25.53px; }
+  45.71% { translate: 160.58px 24.84px; }
+  46.55% { translate: 153.73px 22.72px; }
+  47.14% { translate: 149.42px 20.67px; }
+  48.1% { translate: 142.57px 16px; }
+  48.57% { translate: 140.07px 13.98px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  49.52% { translate: 138.48px 12.23px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  50.48% { translate: 139.52px 12.06px; }
+  51.79% { translate: 143px 12.6px; }
+  52.38% { translate: 145.48px 12.93px; }
+  53.81% { translate: 153.47px 14.26px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  54.88% { translate: 155.99px 14.55px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  55.48% { translate: 154.44px 14.16px; }
+  56.67% { translate: 149.11px 12.91px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.38% { translate: 147.86px 12.35px; }
+  57.98% { translate: 149.15px 12.18px; }
+  58.69% { translate: 152.12px 12.16px; }
+  59.52% { translate: 157.08px 12.28px; }
+  60.6% { translate: 165.05px 12.48px; }
+  60.95% { translate: 168.16px 12.53px; }
+  61.43% { translate: 173.64px 12.57px; }
+  62.5% { translate: 187.51px 12.74px; }
+  62.86% { translate: 191.28px 12.85px; }
+  63.21% { translate: 194px 13px; }
+  63.69% { translate: 196.13px 13.36px; }
+  64.17% { translate: 197.12px 13.89px; }
+  64.76% { translate: 197.08px 14.55px; }
+  65.48% { translate: 195.68px 15.01px; }
+  65.95% { translate: 194.06px 14.87px; }
+  66.43% { translate: 191.08px 14.26px; }
+  67.62% { translate: 181.54px 12.16px; }
+  68.57% { translate: 175.68px 11.57px; }
+  69.17% { translate: 172.86px 11.57px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  69.64% { translate: 172px 11.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.36% { translate: 172px 12.79px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.62% { translate: 172px 12.1px; }
+  84.52% { translate: 172px 11.99px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  85.71% { translate: 172px 11.05px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.86% { translate: 172px 16.69px; }
+  88.33% { translate: 172px 20.14px; }
+  88.69% { translate: 172px 23.76px; }
+  89.05% { translate: 172px 28.66px; }
+  89.29% { translate: 172px 32.94px; }
+  89.52% { translate: 172px 38.35px; }
+  89.64% { translate: 172px 41.6px; }
+  100% { translate: 172px 41.6px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-bat-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  19.52% { rotate: 1.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  25.48% { rotate: 10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  34.4% { rotate: 10.8deg; }
+  39.17% { rotate: -3.6deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  41.9% { rotate: 4.1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  46.55% { rotate: -9.8deg; }
+  51.79% { rotate: 4.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.69% { rotate: 6.4deg; }
+  55.95% { rotate: -6deg; }
+  59.29% { rotate: 8.1deg; }
+  62.14% { rotate: 16.5deg; animation-timing-function: linear; }
+  64.4% { rotate: 0.2deg; }
+  67.14% { rotate: -10.4deg; }
+  70.24% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-wing-left-turn {
+  0% { rotate: 30deg; }
+  18.93% { rotate: 34deg; }
+  19.31% { rotate: -26deg; }
+  19.85% { rotate: 34deg; }
+  20.23% { rotate: -26deg; }
+  20.77% { rotate: 34deg; }
+  21.15% { rotate: -26deg; }
+  21.69% { rotate: 34deg; }
+  22.07% { rotate: -26deg; }
+  22.61% { rotate: 34deg; }
+  22.99% { rotate: -26deg; }
+  23.53% { rotate: 34deg; }
+  23.91% { rotate: -26deg; }
+  24.45% { rotate: 34deg; }
+  24.83% { rotate: -26deg; }
+  25.36% { rotate: 34deg; }
+  25.75% { rotate: -26deg; }
+  26.28% { rotate: 34deg; }
+  26.67% { rotate: -26deg; }
+  27.2% { rotate: 34deg; }
+  27.59% { rotate: -26deg; }
+  28.12% { rotate: 34deg; }
+  28.51% { rotate: -26deg; }
+  29.04% { rotate: 34deg; }
+  29.43% { rotate: -26deg; }
+  29.96% { rotate: 34deg; }
+  30.35% { rotate: -26deg; }
+  30.88% { rotate: 34deg; }
+  31.27% { rotate: -26deg; }
+  31.8% { rotate: 34deg; }
+  32.19% { rotate: -26deg; }
+  32.72% { rotate: 34deg; }
+  33.11% { rotate: -26deg; }
+  33.64% { rotate: 34deg; }
+  34.03% { rotate: -26deg; }
+  34.56% { rotate: 34deg; }
+  34.95% { rotate: -26deg; }
+  35.48% { rotate: 34deg; }
+  35.87% { rotate: -26deg; }
+  36.4% { rotate: 34deg; }
+  36.78% { rotate: -26deg; }
+  37.32% { rotate: 34deg; }
+  37.7% { rotate: -26deg; }
+  38.24% { rotate: 34deg; }
+  38.62% { rotate: -26deg; }
+  39.16% { rotate: 34deg; }
+  39.54% { rotate: -26deg; }
+  40.08% { rotate: 34deg; }
+  40.46% { rotate: -26deg; }
+  41% { rotate: 34deg; }
+  41.38% { rotate: -26deg; }
+  41.92% { rotate: 34deg; }
+  42.3% { rotate: -26deg; }
+  42.84% { rotate: 34deg; }
+  43.22% { rotate: -26deg; }
+  43.75% { rotate: 34deg; }
+  44.14% { rotate: -26deg; }
+  44.67% { rotate: 34deg; }
+  45.06% { rotate: -26deg; }
+  45.59% { rotate: 34deg; }
+  45.98% { rotate: -26deg; }
+  46.51% { rotate: 34deg; }
+  46.9% { rotate: -26deg; }
+  47.43% { rotate: 34deg; }
+  47.82% { rotate: -26deg; }
+  48.35% { rotate: 34deg; }
+  48.74% { rotate: -26deg; }
+  49.27% { rotate: 34deg; }
+  49.66% { rotate: -26deg; }
+  50.19% { rotate: 34deg; }
+  50.58% { rotate: -26deg; }
+  51.11% { rotate: 34deg; }
+  51.5% { rotate: -26deg; }
+  52.03% { rotate: 34deg; }
+  52.42% { rotate: -26deg; }
+  52.95% { rotate: 34deg; }
+  53.34% { rotate: -26deg; }
+  53.87% { rotate: 34deg; }
+  54.26% { rotate: -26deg; }
+  54.79% { rotate: 34deg; }
+  55.17% { rotate: -26deg; }
+  55.71% { rotate: 34deg; }
+  56.09% { rotate: -26deg; }
+  56.63% { rotate: 34deg; }
+  57.01% { rotate: -26deg; }
+  57.55% { rotate: 34deg; }
+  57.93% { rotate: -26deg; }
+  58.47% { rotate: 34deg; }
+  58.85% { rotate: -26deg; }
+  59.39% { rotate: 34deg; }
+  59.77% { rotate: -26deg; }
+  60.31% { rotate: 34deg; }
+  60.69% { rotate: -26deg; }
+  61.22% { rotate: 34deg; }
+  61.61% { rotate: -26deg; }
+  62.14% { rotate: 34deg; }
+  62.53% { rotate: -26deg; }
+  63.06% { rotate: 34deg; }
+  63.45% { rotate: -26deg; }
+  63.98% { rotate: 34deg; }
+  64.37% { rotate: -26deg; }
+  64.9% { rotate: 34deg; }
+  65.29% { rotate: -26deg; }
+  65.82% { rotate: 34deg; }
+  66.21% { rotate: -26deg; }
+  66.74% { rotate: 34deg; }
+  67.13% { rotate: -26deg; }
+  67.66% { rotate: 34deg; }
+  68.05% { rotate: -26deg; }
+  68.58% { rotate: 34deg; }
+  68.97% { rotate: -26deg; }
+  69.5% { rotate: 34deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.64% { rotate: -72deg; animation-timing-function: linear; }
+  100% { rotate: -72deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-wing-left-size {
+  0% { scale: 1; }
+  69.5% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.64% { scale: 0.46 0.5; animation-timing-function: linear; }
+  100% { scale: 0.46 0.5; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-wing-right-turn {
+  0% { rotate: -30deg; }
+  18.93% { rotate: -34deg; }
+  19.31% { rotate: 26deg; }
+  19.85% { rotate: -34deg; }
+  20.23% { rotate: 26deg; }
+  20.77% { rotate: -34deg; }
+  21.15% { rotate: 26deg; }
+  21.69% { rotate: -34deg; }
+  22.07% { rotate: 26deg; }
+  22.61% { rotate: -34deg; }
+  22.99% { rotate: 26deg; }
+  23.53% { rotate: -34deg; }
+  23.91% { rotate: 26deg; }
+  24.45% { rotate: -34deg; }
+  24.83% { rotate: 26deg; }
+  25.36% { rotate: -34deg; }
+  25.75% { rotate: 26deg; }
+  26.28% { rotate: -34deg; }
+  26.67% { rotate: 26deg; }
+  27.2% { rotate: -34deg; }
+  27.59% { rotate: 26deg; }
+  28.12% { rotate: -34deg; }
+  28.51% { rotate: 26deg; }
+  29.04% { rotate: -34deg; }
+  29.43% { rotate: 26deg; }
+  29.96% { rotate: -34deg; }
+  30.35% { rotate: 26deg; }
+  30.88% { rotate: -34deg; }
+  31.27% { rotate: 26deg; }
+  31.8% { rotate: -34deg; }
+  32.19% { rotate: 26deg; }
+  32.72% { rotate: -34deg; }
+  33.11% { rotate: 26deg; }
+  33.64% { rotate: -34deg; }
+  34.03% { rotate: 26deg; }
+  34.56% { rotate: -34deg; }
+  34.95% { rotate: 26deg; }
+  35.48% { rotate: -34deg; }
+  35.87% { rotate: 26deg; }
+  36.4% { rotate: -34deg; }
+  36.78% { rotate: 26deg; }
+  37.32% { rotate: -34deg; }
+  37.7% { rotate: 26deg; }
+  38.24% { rotate: -34deg; }
+  38.62% { rotate: 26deg; }
+  39.16% { rotate: -34deg; }
+  39.54% { rotate: 26deg; }
+  40.08% { rotate: -34deg; }
+  40.46% { rotate: 26deg; }
+  41% { rotate: -34deg; }
+  41.38% { rotate: 26deg; }
+  41.92% { rotate: -34deg; }
+  42.3% { rotate: 26deg; }
+  42.84% { rotate: -34deg; }
+  43.22% { rotate: 26deg; }
+  43.75% { rotate: -34deg; }
+  44.14% { rotate: 26deg; }
+  44.67% { rotate: -34deg; }
+  45.06% { rotate: 26deg; }
+  45.59% { rotate: -34deg; }
+  45.98% { rotate: 26deg; }
+  46.51% { rotate: -34deg; }
+  46.9% { rotate: 26deg; }
+  47.43% { rotate: -34deg; }
+  47.82% { rotate: 26deg; }
+  48.35% { rotate: -34deg; }
+  48.74% { rotate: 26deg; }
+  49.27% { rotate: -34deg; }
+  49.66% { rotate: 26deg; }
+  50.19% { rotate: -34deg; }
+  50.58% { rotate: 26deg; }
+  51.11% { rotate: -34deg; }
+  51.5% { rotate: 26deg; }
+  52.03% { rotate: -34deg; }
+  52.42% { rotate: 26deg; }
+  52.95% { rotate: -34deg; }
+  53.34% { rotate: 26deg; }
+  53.87% { rotate: -34deg; }
+  54.26% { rotate: 26deg; }
+  54.79% { rotate: -34deg; }
+  55.17% { rotate: 26deg; }
+  55.71% { rotate: -34deg; }
+  56.09% { rotate: 26deg; }
+  56.63% { rotate: -34deg; }
+  57.01% { rotate: 26deg; }
+  57.55% { rotate: -34deg; }
+  57.93% { rotate: 26deg; }
+  58.47% { rotate: -34deg; }
+  58.85% { rotate: 26deg; }
+  59.39% { rotate: -34deg; }
+  59.77% { rotate: 26deg; }
+  60.31% { rotate: -34deg; }
+  60.69% { rotate: 26deg; }
+  61.22% { rotate: -34deg; }
+  61.61% { rotate: 26deg; }
+  62.14% { rotate: -34deg; }
+  62.53% { rotate: 26deg; }
+  63.06% { rotate: -34deg; }
+  63.45% { rotate: 26deg; }
+  63.98% { rotate: -34deg; }
+  64.37% { rotate: 26deg; }
+  64.9% { rotate: -34deg; }
+  65.29% { rotate: 26deg; }
+  65.82% { rotate: -34deg; }
+  66.21% { rotate: 26deg; }
+  66.74% { rotate: -34deg; }
+  67.13% { rotate: 26deg; }
+  67.66% { rotate: -34deg; }
+  68.05% { rotate: 26deg; }
+  68.58% { rotate: -34deg; }
+  68.97% { rotate: 26deg; }
+  69.5% { rotate: -34deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.64% { rotate: 72deg; animation-timing-function: linear; }
+  100% { rotate: 72deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-wing-right-size {
+  0% { scale: 1; }
+  69.5% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.64% { scale: 0.46 0.5; animation-timing-function: linear; }
+  100% { scale: 0.46 0.5; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-bat-eyes-size {
+  0% { scale: 1; }
+  31.43% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  31.79% { scale: 1.15 0.1; }
+  32.14% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.64% { scale: 1; }
+  53.57% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.93% { scale: 1.15 0.1; }
+  54.29% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.79% { scale: 1; }
+  74.64% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  75% { scale: 1.15 0.1; }
+  75.36% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.86% { scale: 1; }
+  80.71% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  81.07% { scale: 1.15 0.1; }
+  81.43% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81.93% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-a-move {
+  0% { translate: 146px 40px; }
+  42.14% { translate: 146px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.5% { translate: 146px 32px; }
+  43.07% { translate: 144.6px 26.76px; }
+  43.64% { translate: 143.2px 22.87px; }
+  44.22% { translate: 141.8px 20.32px; }
+  44.79% { translate: 140.4px 19.11px; }
+  45.02% { translate: 139.84px 19px; }
+  45.61% { translate: 138.38px 19.72px; }
+  46.2% { translate: 136.93px 21.88px; }
+  46.79% { translate: 135.48px 25.48px; }
+  47.39% { translate: 134.03px 30.52px; }
+  47.98% { translate: 132.58px 37px; }
+  48.21% { translate: 132px 40px; }
+  48.33% { translate: 133.4px 40px; }
+  48.45% { translate: 136.74px 40px; }
+  48.57% { translate: 142.29px 40px; }
+  48.69% { translate: 149.82px 40px; }
+  48.81% { translate: 158.18px 40px; }
+  48.93% { translate: 165.71px 40px; }
+  49.05% { translate: 171.26px 38.13px; }
+  49.17% { translate: 174.6px 33.87px; }
+  49.29% { translate: 176px 32px; }
+  49.88% { translate: 174.64px 25.28px; }
+  50.47% { translate: 173.29px 19.93px; }
+  51.07% { translate: 171.93px 15.95px; }
+  51.66% { translate: 170.57px 13.34px; }
+  52.25% { translate: 169.21px 12.11px; }
+  52.49% { translate: 168.67px 12px; }
+  53.08% { translate: 167.32px 12.68px; }
+  53.68% { translate: 165.96px 14.73px; }
+  54.27% { translate: 164.61px 18.15px; }
+  54.86% { translate: 163.25px 22.94px; }
+  55.46% { translate: 161.9px 29.09px; }
+  56.05% { translate: 160.54px 36.61px; }
+  56.29% { translate: 160px 40px; }
+  100% { translate: 160px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-a-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.5% { rotate: 0deg; }
+  48.21% { rotate: -300deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.29% { rotate: -300deg; }
+  56.29% { rotate: -700deg; }
+  100% { rotate: -700deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-b-move {
+  0% { translate: 184px 40px; }
+  49.07% { translate: 184px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.43% { translate: 184px 32px; }
+  50.01% { translate: 185.47px 24.67px; }
+  50.6% { translate: 186.94px 18.67px; }
+  51.19% { translate: 188.41px 14px; }
+  51.77% { translate: 189.88px 10.67px; }
+  52.36% { translate: 191.35px 8.67px; }
+  52.94% { translate: 192.82px 8px; }
+  53.52% { translate: 194.27px 8.65px; }
+  54.1% { translate: 195.73px 10.61px; }
+  54.68% { translate: 197.18px 13.88px; }
+  55.26% { translate: 198.64px 18.45px; }
+  55.84% { translate: 200.09px 24.33px; }
+  56.42% { translate: 201.55px 31.51px; }
+  57% { translate: 203px 40px; }
+  100% { translate: 203px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-b-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.14% { rotate: 0deg; }
+  57% { rotate: 420deg; }
+  100% { rotate: 420deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-c-move {
+  0% { translate: 153px 40px; }
+  42.36% { translate: 153px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.71% { translate: 153px 32px; }
+  43.19% { translate: 153.75px 27.63px; }
+  43.66% { translate: 154.49px 24.5px; }
+  44.13% { translate: 155.24px 22.62px; }
+  44.61% { translate: 155.99px 22px; }
+  45.07% { translate: 156.72px 22.6px; }
+  45.53% { translate: 157.45px 24.38px; }
+  45.99% { translate: 158.18px 27.36px; }
+  46.45% { translate: 158.91px 31.52px; }
+  46.91% { translate: 159.64px 36.88px; }
+  47.14% { translate: 160px 40px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  48.19% { translate: 168.58px 40px; }
+  48.54% { translate: 173.54px 40px; }
+  48.77% { translate: 176.12px 40px; }
+  49% { translate: 177.86px 40px; }
+  49.12% { translate: 178.43px 38.13px; }
+  49.24% { translate: 178.8px 33.87px; }
+  49.36% { translate: 179px 32px; }
+  49.83% { translate: 180.02px 26.83px; }
+  50.29% { translate: 181.04px 22.75px; }
+  50.76% { translate: 182.06px 19.76px; }
+  51.23% { translate: 183.08px 17.85px; }
+  51.7% { translate: 184.11px 17.03px; }
+  51.81% { translate: 184.36px 17px; }
+  52.28% { translate: 185.38px 17.54px; }
+  52.75% { translate: 186.4px 19.18px; }
+  53.22% { translate: 187.43px 21.9px; }
+  53.69% { translate: 188.45px 25.71px; }
+  54.15% { translate: 189.47px 30.61px; }
+  54.62% { translate: 190.49px 36.6px; }
+  54.86% { translate: 191px 40px; }
+  100% { translate: 191px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-c-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  42.71% { rotate: 0deg; }
+  47.14% { rotate: 260deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.36% { rotate: 260deg; }
+  54.86% { rotate: 560deg; }
+  100% { rotate: 560deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-d-move {
+  0% { translate: 174px 40px; }
+  49.14% { translate: 174px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.5% { translate: 174px 32px; }
+  50.09% { translate: 171.68px 26.57px; }
+  50.67% { translate: 169.37px 22.47px; }
+  51.26% { translate: 167.05px 19.69px; }
+  51.84% { translate: 164.74px 18.24px; }
+  52.19% { translate: 163.35px 18px; }
+  52.78% { translate: 161.05px 18.65px; }
+  53.36% { translate: 158.75px 20.62px; }
+  53.94% { translate: 156.44px 23.89px; }
+  54.52% { translate: 154.14px 28.46px; }
+  55.11% { translate: 151.84px 34.35px; }
+  55.57% { translate: 150px 40px; }
+  100% { translate: 150px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-d-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.14% { rotate: 0deg; }
+  55.57% { rotate: -380deg; }
+  100% { rotate: -380deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-e-move {
+  0% { translate: 182px 40px; }
+  48.93% { translate: 182px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.29% { translate: 182px 32px; }
+  49.87% { translate: 185.34px 27.57px; }
+  50.45% { translate: 188.68px 24.27px; }
+  51.03% { translate: 192.02px 22.11px; }
+  51.61% { translate: 195.36px 21.09px; }
+  51.85% { translate: 196.69px 21px; }
+  52.43% { translate: 200.02px 21.56px; }
+  53.01% { translate: 203.35px 23.26px; }
+  53.59% { translate: 206.68px 26.08px; }
+  54.17% { translate: 210.01px 30.04px; }
+  54.75% { translate: 213.34px 35.12px; }
+  55.21% { translate: 216px 40px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  56.04% { translate: 213.65px 40px; }
+  56.52% { translate: 210.71px 40px; }
+  56.99% { translate: 206.46px 40px; }
+  57.47% { translate: 200.95px 40px; }
+  58.89% { translate: 181.07px 40px; }
+  59.36% { translate: 175.55px 40px; }
+  59.84% { translate: 171.3px 40px; }
+  60.31% { translate: 168.35px 40px; }
+  60.79% { translate: 166.61px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.14% { translate: 166px 32px; }
+  61.61% { translate: 164.9px 28.3px; }
+  62.07% { translate: 163.79px 25.74px; }
+  62.54% { translate: 162.69px 24.32px; }
+  62.89% { translate: 161.86px 24px; }
+  63.36% { translate: 160.74px 24.58px; }
+  63.83% { translate: 159.63px 26.32px; }
+  64.3% { translate: 158.51px 29.22px; }
+  64.77% { translate: 157.39px 33.29px; }
+  65.24% { translate: 156.28px 38.51px; }
+  65.36% { translate: 156px 40px; }
+  100% { translate: 156px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-blinking-eyes-leaf-e-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  49.14% { rotate: 0deg; }
+  55.21% { rotate: 340deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  61.14% { rotate: 340deg; }
+  65.36% { rotate: 100deg; }
+  100% { rotate: 100deg; }
+}
+
+/* pumpkin-vigil: pumpkin-vigil.mjs */
+.halloween-pumpkin-vigil-light {
+  animation:
+    halloween-pumpkin-vigil-light-move 14.2s linear both,
+    halloween-pumpkin-vigil-light-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-light-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-smoke-a {
+  animation:
+    halloween-pumpkin-vigil-smoke-a-move 14.2s linear both,
+    halloween-pumpkin-vigil-smoke-a-turn 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-smoke-a-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-smoke-a-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-smoke-b {
+  animation:
+    halloween-pumpkin-vigil-smoke-b-move 14.2s linear both,
+    halloween-pumpkin-vigil-smoke-b-turn 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-smoke-b-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-smoke-b-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-smoke-c {
+  animation:
+    halloween-pumpkin-vigil-smoke-c-move 14.2s linear both,
+    halloween-pumpkin-vigil-smoke-c-turn 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-smoke-c-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-smoke-c-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-jack {
+  animation:
+    halloween-pumpkin-vigil-jack-move 14.2s linear both,
+    halloween-pumpkin-vigil-jack-turn 14.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-pumpkin-vigil-jack-size 14.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-pumpkin-vigil-wick {
+  top: -16.2px;
+  animation:
+    halloween-pumpkin-vigil-wick-size 14.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    halloween-pumpkin-vigil-wick-show 14.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-pumpkin-vigil-dusk {
+  animation: halloween-pumpkin-vigil-dusk-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-calm {
+  animation: halloween-pumpkin-vigil-calm-show 14.2s steps(1, end) both;
+}
+.halloween-pumpkin-vigil-calm-fire {
+  animation:
+    halloween-pumpkin-vigil-calm-fire-move 14.2s
+    cubic-bezier(0.16, 0.84, 0.3, 1) both,
+    halloween-pumpkin-vigil-calm-fire-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-itch {
+  animation:
+    halloween-pumpkin-vigil-itch-move 14.2s linear both,
+    halloween-pumpkin-vigil-itch-show 14.2s steps(1, end) both;
+}
+.halloween-pumpkin-vigil-itch-fire {
+  animation: halloween-pumpkin-vigil-itch-fire-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-shock {
+  top: -12.2px;
+  animation:
+    halloween-pumpkin-vigil-shock-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-shock-show 14.2s steps(1, end) both;
+}
+.halloween-pumpkin-vigil-glow-worms {
+  animation:
+    halloween-pumpkin-vigil-glow-worms-move 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-glow-worms-rise 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-glow-worms-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-mouth {
+  top: -5.6px;
+  animation:
+    halloween-pumpkin-vigil-mouth-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-mouth-show 14.2s steps(1, end) both;
+}
+.halloween-pumpkin-vigil-mouth-fire {
+  animation: halloween-pumpkin-vigil-mouth-fire-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-lid {
+  top: -16.4px;
+  animation:
+    halloween-pumpkin-vigil-lid-move 14.2s linear both,
+    halloween-pumpkin-vigil-lid-turn 14.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-pumpkin-vigil-lid-dusk {
+  animation: halloween-pumpkin-vigil-lid-dusk-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-heap {
+  left: 138px;
+  top: 31.2px;
+  animation:
+    halloween-pumpkin-vigil-heap-move 14.2s linear both,
+    halloween-pumpkin-vigil-heap-size 14.2s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.halloween-pumpkin-vigil-clod-a {
+  animation:
+    halloween-pumpkin-vigil-clod-a-move 14.2s linear both,
+    halloween-pumpkin-vigil-clod-a-turn 14.2s linear both;
+}
+.halloween-pumpkin-vigil-clod-b {
+  animation:
+    halloween-pumpkin-vigil-clod-b-move 14.2s linear both,
+    halloween-pumpkin-vigil-clod-b-turn 14.2s linear both;
+}
+.halloween-pumpkin-vigil-clod-c {
+  animation:
+    halloween-pumpkin-vigil-clod-c-move 14.2s linear both,
+    halloween-pumpkin-vigil-clod-c-turn 14.2s linear both;
+}
+.halloween-pumpkin-vigil-clod-d {
+  animation:
+    halloween-pumpkin-vigil-clod-d-move 14.2s linear both,
+    halloween-pumpkin-vigil-clod-d-turn 14.2s linear both;
+}
+.halloween-pumpkin-vigil-spark-a {
+  animation:
+    halloween-pumpkin-vigil-spark-a-move 14.2s linear both,
+    halloween-pumpkin-vigil-spark-a-rise 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-spark-a-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-spark-b {
+  animation:
+    halloween-pumpkin-vigil-spark-b-move 14.2s linear both,
+    halloween-pumpkin-vigil-spark-b-rise 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-spark-b-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-spark-c {
+  animation:
+    halloween-pumpkin-vigil-spark-c-move 14.2s linear both,
+    halloween-pumpkin-vigil-spark-c-rise 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-spark-c-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-spark-d {
+  animation:
+    halloween-pumpkin-vigil-spark-d-move 14.2s linear both,
+    halloween-pumpkin-vigil-spark-d-rise 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-spark-d-show 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-moth {
+  animation:
+    halloween-pumpkin-vigil-moth-move 14.2s linear both,
+    halloween-pumpkin-vigil-moth-turn 14.2s linear both;
+}
+.halloween-pumpkin-vigil-moth-left {
+  left: -0.8px;
+  top: -0.7px;
+  animation:
+    halloween-pumpkin-vigil-moth-left-turn 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-moth-left-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-moth-right {
+  left: 0.8px;
+  top: -0.7px;
+  animation:
+    halloween-pumpkin-vigil-moth-right-turn 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    halloween-pumpkin-vigil-moth-right-size 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.halloween-pumpkin-vigil-feelers {
+  top: -2.6px;
+  animation: halloween-pumpkin-vigil-feelers-turn 14.2s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-light-move {
+  0% { translate: 138px 32.4px; }
+  53.17% { translate: 138px 32.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.28% { translate: 133.6px 32.4px; }
+  85.21% { translate: 133.6px 32.4px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { translate: 133.6px 46.4px; }
+  100% { translate: 133.6px 46.4px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-light-size {
+  0% { scale: 0.82; }
+  15.49% { scale: 0.82; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { scale: 0.928; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { scale: 0.834; }
+  17.75% { scale: 0.834; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { scale: 0.973; }
+  18.87% { scale: 0.892; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { scale: 1; }
+  23.94% { scale: 0.975; }
+  27.46% { scale: 0.996; }
+  31.69% { scale: 0.973; }
+  35.21% { scale: 0.993; }
+  39.44% { scale: 0.975; }
+  42.96% { scale: 0.989; }
+  45.56% { scale: 1; }
+  47.18% { scale: 0.964; }
+  50.7% { scale: 1; }
+  53.38% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { scale: 0.82; }
+  67.96% { scale: 0.82; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { scale: 0.919; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { scale: 0.831; }
+  70.49% { scale: 0.831; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { scale: 1; }
+  74.65% { scale: 0.975; }
+  78.17% { scale: 0.995; }
+  82.39% { scale: 0.975; }
+  85.21% { scale: 0.991; }
+  88.73% { scale: 0.964; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { scale: 0.82; animation-timing-function: linear; }
+  100% { scale: 0.82; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-light-show {
+  0% { opacity: 0; }
+  15.49% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.6; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.08; }
+  17.75% { opacity: 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.85; }
+  18.87% { opacity: 0.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 1; }
+  23.94% { opacity: 0.86; }
+  27.46% { opacity: 0.98; }
+  31.69% { opacity: 0.85; }
+  35.21% { opacity: 0.96; }
+  39.44% { opacity: 0.86; }
+  42.96% { opacity: 0.94; }
+  45.56% { opacity: 1; }
+  47.18% { opacity: 0.8; }
+  50.7% { opacity: 1; }
+  53.38% { opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0; }
+  67.96% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.55; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.06; }
+  70.49% { opacity: 0.06; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 1; }
+  74.65% { opacity: 0.86; }
+  78.17% { opacity: 0.97; }
+  82.39% { opacity: 0.86; }
+  85.21% { opacity: 0.95; }
+  88.73% { opacity: 0.8; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-a-move {
+  0% { translate: 128px 15.5px; }
+  57.54% { translate: 128px 15.5px; }
+  58.91% { translate: 127.26px 14.74px; }
+  60.75% { translate: 125.27px 13.73px; }
+  61.55% { translate: 125px 13.28px; }
+  62.95% { translate: 125.8px 12.51px; }
+  65.18% { translate: 128.74px 11.28px; }
+  66.23% { translate: 129.2px 10.7px; }
+  67.52% { translate: 128.38px 9.99px; }
+  69.74% { translate: 124.79px 8.76px; }
+  70.92% { translate: 124.1px 8.12px; }
+  100% { translate: 124.1px 8.12px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-a-turn {
+  0% { rotate: 0deg; }
+  57.54% { rotate: -14deg; }
+  64.23% { rotate: 10deg; }
+  70.92% { rotate: -8deg; animation-timing-function: linear; }
+  100% { rotate: -8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-a-size {
+  0% { scale: 0.2; }
+  57.54% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.92% { scale: 1.05; animation-timing-function: linear; }
+  100% { scale: 1.05; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-a-show {
+  0% { opacity: 0; }
+  57.54% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.59% { opacity: 0.85; }
+  64.89% { opacity: 0.7; }
+  70.92% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-b-move {
+  0% { translate: 139.5px 15.5px; }
+  60.35% { translate: 139.5px 15.5px; }
+  61.73% { translate: 140.24px 14.64px; }
+  63.56% { translate: 142.23px 13.5px; }
+  64.37% { translate: 142.5px 13px; }
+  65.77% { translate: 141.7px 12.13px; }
+  68% { translate: 138.76px 10.74px; }
+  69.05% { translate: 138.3px 10.09px; }
+  70.34% { translate: 139.12px 9.28px; }
+  72.56% { translate: 142.71px 7.9px; }
+  73.73% { translate: 143.4px 7.17px; }
+  100% { translate: 143.4px 7.17px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-b-turn {
+  0% { rotate: 0deg; }
+  60.35% { rotate: -14deg; }
+  67.04% { rotate: 10deg; }
+  73.73% { rotate: -8deg; animation-timing-function: linear; }
+  100% { rotate: -8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-b-size {
+  0% { scale: 0.2; }
+  60.35% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  73.73% { scale: 0.9; animation-timing-function: linear; }
+  100% { scale: 0.9; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-b-show {
+  0% { opacity: 0; }
+  60.35% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.41% { opacity: 0.85; }
+  67.71% { opacity: 0.7; }
+  73.73% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-c-move {
+  0% { translate: 127.5px 15.5px; }
+  64.08% { translate: 127.5px 15.5px; }
+  65.37% { translate: 126.75px 14.48px; }
+  66.88% { translate: 125.17px 13.28px; }
+  67.46% { translate: 125px 12.81px; }
+  68.74% { translate: 125.77px 11.8px; }
+  70.6% { translate: 128.17px 10.32px; }
+  71.41% { translate: 128.5px 9.68px; }
+  72.57% { translate: 127.72px 8.75px; }
+  74.42% { translate: 124.76px 7.28px; }
+  75.35% { translate: 124.25px 6.54px; }
+  100% { translate: 124.25px 6.54px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-c-turn {
+  0% { rotate: 0deg; }
+  64.08% { rotate: -14deg; }
+  69.72% { rotate: 10deg; }
+  75.35% { rotate: -8deg; animation-timing-function: linear; }
+  100% { rotate: -8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-c-size {
+  0% { scale: 0.2; }
+  64.08% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75.35% { scale: 0.8; animation-timing-function: linear; }
+  100% { scale: 0.8; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-smoke-c-show {
+  0% { opacity: 0; }
+  64.08% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  65.14% { opacity: 0.85; }
+  70.28% { opacity: 0.7; }
+  75.35% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-jack-move {
+  0% { translate: 138px 64px; }
+  2.82% { translate: 138px 64px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  4.23% { translate: 138px 53px; }
+  6.76% { translate: 138px 53px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.18% { translate: 138px 54.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  8.03% { translate: 138px 42px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  9.3% { translate: 138px 43.4px; }
+  9.72% { translate: 138px 43.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  10.56% { translate: 138px 45px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  11.97% { translate: 138px 29px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  12.96% { translate: 138px 32.4px; }
+  53.31% { translate: 138px 32.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.28% { translate: 133.6px 32.4px; }
+  85.21% { translate: 133.6px 32.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.34% { translate: 133.6px 30.8px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  91.9% { translate: 133.6px 64px; }
+  100% { translate: 133.6px 64px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-jack-turn {
+  0% { rotate: 0deg; }
+  4.23% { rotate: 0deg; }
+  5.42% { rotate: 3.8deg; }
+  6.62% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  8.03% { rotate: -5deg; }
+  9.86% { rotate: -5deg; }
+  11.97% { rotate: 4deg; }
+  13.1% { rotate: 0deg; }
+  20% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.7% { rotate: -4deg; }
+  21.83% { rotate: 3deg; }
+  22.89% { rotate: 0deg; }
+  23.94% { rotate: 0deg; }
+  25.49% { rotate: -3.5deg; }
+  29.58% { rotate: -3deg; }
+  33.1% { rotate: 4deg; }
+  35.92% { rotate: 2.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.62% { rotate: -2deg; }
+  41.2% { rotate: -2deg; }
+  41.55% { rotate: -1deg; }
+  42.18% { rotate: 0.1deg; }
+  42.82% { rotate: -3.2deg; }
+  43.45% { rotate: 1.2deg; }
+  44.08% { rotate: -3.2deg; }
+  44.72% { rotate: -1deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.77% { rotate: -4deg; }
+  47.54% { rotate: -0.5deg; }
+  48.59% { rotate: -0.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.7% { rotate: -8deg; }
+  52.96% { rotate: -9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { rotate: 13deg; }
+  55.28% { rotate: -3deg; }
+  56.69% { rotate: 0deg; }
+  71.06% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.76% { rotate: -4deg; }
+  73.24% { rotate: 0deg; }
+  76.76% { rotate: 0deg; }
+  79.58% { rotate: 2.5deg; }
+  85.21% { rotate: 2.5deg; }
+  86.62% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-jack-size {
+  0% { scale: 1; }
+  9.72% { scale: 1; }
+  10.56% { scale: 1.06 0.92; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.55% { scale: 0.95 1.07; }
+  12.96% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  13.45% { scale: 1.12 0.87; }
+  14.79% { scale: 0.96 1.05; }
+  16.06% { scale: 1; }
+  18.03% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.73% { scale: 0.97 1.05; }
+  20.42% { scale: 1; }
+  36.27% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  36.76% { scale: 1.03 0.96; }
+  38.38% { scale: 1; }
+  44.72% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.77% { scale: 1.05; }
+  47.54% { scale: 1; }
+  48.59% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.7% { scale: 1.1 1.08; }
+  52.96% { scale: 1.12 1.09; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { scale: 1.18 0.78; }
+  54.93% { scale: 0.94 1.07; }
+  56.34% { scale: 1; }
+  57.39% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.82% { scale: 1.05 0.95; }
+  59.51% { scale: 1; }
+  70.49% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.2% { scale: 0.96 1.06; }
+  73.24% { scale: 1; }
+  78.87% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.37% { scale: 1.02 0.97; }
+  80.99% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-wick-size {
+  0% { scale: 1 0.5; }
+  15.49% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.31% { scale: 1 1.3; }
+  20.42% { scale: 1 0.7; }
+  48.59% { scale: 1 0.7; }
+  50.7% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { scale: 1.1 1.6; }
+  70.07% { scale: 1 0.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.2% { scale: 1 1.4; }
+  73.59% { scale: 1 0.7; animation-timing-function: linear; }
+  100% { scale: 1 0.7; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-wick-show {
+  0% { opacity: 0; }
+  15.49% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.6; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.08; }
+  17.75% { opacity: 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.85; }
+  18.87% { opacity: 0.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 1; }
+  23.94% { opacity: 0.86; }
+  27.46% { opacity: 0.98; }
+  31.69% { opacity: 0.85; }
+  35.21% { opacity: 0.96; }
+  39.44% { opacity: 0.86; }
+  42.96% { opacity: 0.94; }
+  45.56% { opacity: 1; }
+  47.18% { opacity: 0.8; }
+  50.7% { opacity: 1; }
+  53.38% { opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0; }
+  67.96% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.55; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.06; }
+  70.49% { opacity: 0.06; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 1; }
+  74.65% { opacity: 0.86; }
+  78.17% { opacity: 0.97; }
+  82.39% { opacity: 0.86; }
+  85.21% { opacity: 0.95; }
+  88.73% { opacity: 0.8; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-dusk-show {
+  0% { opacity: 0.46; }
+  15.49% { opacity: 0.46; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.18; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.42; }
+  17.75% { opacity: 0.42; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.07; }
+  18.87% { opacity: 0.28; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 0; }
+  23.94% { opacity: 0.06; }
+  27.46% { opacity: 0.01; }
+  31.69% { opacity: 0.07; }
+  35.21% { opacity: 0.02; }
+  39.44% { opacity: 0.06; }
+  42.96% { opacity: 0.03; }
+  45.56% { opacity: 0; }
+  47.18% { opacity: 0.09; }
+  50.7% { opacity: 0; }
+  53.38% { opacity: 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0.46; }
+  67.96% { opacity: 0.46; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.21; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.43; }
+  70.49% { opacity: 0.43; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 0; }
+  74.65% { opacity: 0.06; }
+  78.17% { opacity: 0.01; }
+  82.39% { opacity: 0.06; }
+  85.21% { opacity: 0.02; }
+  88.73% { opacity: 0.09; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0.46; animation-timing-function: linear; }
+  100% { opacity: 0.46; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-calm-show {
+  0% { opacity: 1; }
+  41.2% { opacity: 0; }
+  70.92% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-calm-fire-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  23.47% { translate: -0.17px 0; }
+  27.46% { translate: -0.75px 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  31.81% { translate: -0.28px 0; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  35.45% { translate: 0.66px 0; }
+  42.61% { translate: 0 0; animation-timing-function: linear; }
+  74.88% { translate: 0.17px 0; }
+  77.23% { translate: 0.75px -0.16px; animation-timing-function: linear; }
+  78.64% { translate: 0.47px -0.68px; }
+  85.68% { translate: 0.19px -0.54px; }
+  87.91% { translate: 0.02px 0; animation-timing-function: linear; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-calm-fire-show {
+  0% { opacity: 0; }
+  15.49% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.6; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.08; }
+  17.75% { opacity: 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.85; }
+  18.87% { opacity: 0.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 1; }
+  23.94% { opacity: 0.86; }
+  27.46% { opacity: 0.98; }
+  31.69% { opacity: 0.85; }
+  35.21% { opacity: 0.96; }
+  39.44% { opacity: 0.86; }
+  42.96% { opacity: 0.94; }
+  45.56% { opacity: 1; }
+  47.18% { opacity: 0.8; }
+  50.7% { opacity: 1; }
+  53.38% { opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0; }
+  67.96% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.55; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.06; }
+  70.49% { opacity: 0.06; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 1; }
+  74.65% { opacity: 0.86; }
+  78.17% { opacity: 0.97; }
+  82.39% { opacity: 0.86; }
+  85.21% { opacity: 0.95; }
+  88.73% { opacity: 0.8; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-itch-move {
+  0% { translate: 0 0; }
+  41.2% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.17% { translate: 0 -0.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { translate: 0 0.6px; }
+  100% { translate: 0 0.6px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-itch-show {
+  0% { opacity: 0; }
+  41.2% { opacity: 1; }
+  55.7% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-itch-fire-show {
+  0% { opacity: 0; }
+  15.49% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.6; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.08; }
+  17.75% { opacity: 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.85; }
+  18.87% { opacity: 0.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 1; }
+  23.94% { opacity: 0.86; }
+  27.46% { opacity: 0.98; }
+  31.69% { opacity: 0.85; }
+  35.21% { opacity: 0.96; }
+  39.44% { opacity: 0.86; }
+  42.96% { opacity: 0.94; }
+  45.56% { opacity: 1; }
+  47.18% { opacity: 0.8; }
+  50.7% { opacity: 1; }
+  53.38% { opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0; }
+  67.96% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.55; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.06; }
+  70.49% { opacity: 0.06; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 1; }
+  74.65% { opacity: 0.86; }
+  78.17% { opacity: 0.97; }
+  82.39% { opacity: 0.86; }
+  85.21% { opacity: 0.95; }
+  88.73% { opacity: 0.8; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-shock-size {
+  0% { scale: 1; }
+  55.7% { scale: 0.7; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.69% { scale: 1.1; }
+  58.45% { scale: 1; }
+  59.86% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  60.21% { scale: 1.15 0.1; }
+  60.56% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.06% { scale: 1; }
+  63.73% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  64.08% { scale: 1.15 0.1; }
+  64.44% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  64.93% { scale: 1; }
+  65.49% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  65.85% { scale: 1.15 0.1; }
+  66.2% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  66.69% { scale: 1; }
+  68.31% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.8% { scale: 1.15; animation-timing-function: linear; }
+  100% { scale: 1.15; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-shock-show {
+  0% { opacity: 0; }
+  55.7% { opacity: 1; }
+  70.92% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-glow-worms-move {
+  0% { translate: 0 0; }
+  57.46% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.03% { translate: 0.9px 0; }
+  60.7% { translate: 0.9px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.27% { translate: -0.9px 0; }
+  63.24% { translate: -0.9px 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.94% { translate: 0 0; animation-timing-function: linear; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-glow-worms-rise {
+  0% { transform: translateY(0); }
+  57.39% { transform: translateY(0); animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.75% { transform: translateY(-0.8px); }
+  58.73% { transform: translateY(0.2px); }
+  63.94% { transform: translateY(0.2px); }
+  64.79% { transform: translateY(0); animation-timing-function: linear; }
+  100% { transform: translateY(0); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-glow-worms-show {
+  0% { opacity: 0; }
+  55.99% { opacity: 0; }
+  57.39% { opacity: 1; }
+  66.2% { opacity: 0.8; }
+  67.96% { opacity: 0.35; animation-timing-function: linear; }
+  100% { opacity: 0.35; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-mouth-size {
+  0% { scale: 0.5; }
+  41.2% { scale: 0.55 0.4; }
+  44.72% { scale: 0.6 0.45; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.77% { scale: 0.8 0.95; }
+  47.54% { scale: 0.6 0.5; }
+  48.59% { scale: 0.6 0.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.7% { scale: 1.05 1.25; }
+  52.96% { scale: 1.1 1.3; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.45% { scale: 2 1.15; }
+  55.28% { scale: 1.2 0.7; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  56.13% { scale: 0.62 0.68; }
+  66.2% { scale: 0.62 0.68; }
+  67.96% { scale: 0.5; animation-timing-function: linear; }
+  100% { scale: 0.5; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-mouth-show {
+  0% { opacity: 0; }
+  41.2% { opacity: 1; }
+  70.92% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-mouth-fire-show {
+  0% { opacity: 0; }
+  15.49% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.6; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.08; }
+  17.75% { opacity: 0.08; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.85; }
+  18.87% { opacity: 0.4; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 1; }
+  23.94% { opacity: 0.86; }
+  27.46% { opacity: 0.98; }
+  31.69% { opacity: 0.85; }
+  35.21% { opacity: 0.96; }
+  39.44% { opacity: 0.86; }
+  42.96% { opacity: 0.94; }
+  45.56% { opacity: 1; }
+  47.18% { opacity: 0.8; }
+  50.7% { opacity: 1; }
+  53.38% { opacity: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0; }
+  67.96% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.55; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.06; }
+  70.49% { opacity: 0.06; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 1; }
+  74.65% { opacity: 0.86; }
+  78.17% { opacity: 0.97; }
+  82.39% { opacity: 0.86; }
+  85.21% { opacity: 0.95; }
+  88.73% { opacity: 0.8; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-lid-move {
+  0% { translate: 0 0; }
+  17.89% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.73% { translate: 0 -3.4px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  19.86% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20.42% { translate: 0 -0.7px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  20.99% { translate: 0 0; }
+  48.59% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.7% { translate: 0 -1.8px; }
+  53.17% { translate: 0 -1.8px; }
+  54.08% { translate: 0.13px -3.9px; }
+  55% { translate: 0.5px -4.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  56.25% { translate: 1.1px -3.42px; }
+  57.17% { translate: 1.29px -1.08px; }
+  57.39% { translate: 1.3px -0.3px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.1% { translate: 1.3px -1.7px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  58.94% { translate: 1.3px -0.3px; }
+  70.49% { translate: 1.3px -0.3px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  70.82% { translate: 1.21px -3.3px; }
+  71.27% { translate: 0.85px -3.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  71.83% { translate: 0.24px -2.7px; }
+  72.28% { translate: 0.02px -0.68px; }
+  72.39% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-lid-turn {
+  0% { rotate: 0deg; }
+  17.89% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.73% { rotate: -7deg; }
+  19.86% { rotate: 0deg; }
+  48.59% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.7% { rotate: -5deg; }
+  53.17% { rotate: -5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55% { rotate: -32deg; }
+  57.39% { rotate: 12deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  58.24% { rotate: 5deg; }
+  59.08% { rotate: 11deg; }
+  70.49% { rotate: 11deg; }
+  72.39% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-lid-dusk-show {
+  0% { opacity: 0.46; }
+  15.49% { opacity: 0.46; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.85% { opacity: 0.18; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  16.48% { opacity: 0.42; }
+  17.75% { opacity: 0.42; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  18.17% { opacity: 0.07; }
+  18.87% { opacity: 0.28; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  20% { opacity: 0; }
+  23.94% { opacity: 0.06; }
+  27.46% { opacity: 0.01; }
+  31.69% { opacity: 0.07; }
+  35.21% { opacity: 0.02; }
+  39.44% { opacity: 0.06; }
+  42.96% { opacity: 0.03; }
+  45.56% { opacity: 0; }
+  47.18% { opacity: 0.09; }
+  50.7% { opacity: 0; }
+  53.38% { opacity: 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.87% { opacity: 0.46; }
+  67.96% { opacity: 0.46; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  68.31% { opacity: 0.21; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  69.01% { opacity: 0.43; }
+  70.49% { opacity: 0.43; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  71.06% { opacity: 0; }
+  74.65% { opacity: 0.06; }
+  78.17% { opacity: 0.01; }
+  82.39% { opacity: 0.06; }
+  85.21% { opacity: 0.02; }
+  88.73% { opacity: 0.09; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  90.85% { opacity: 0.46; animation-timing-function: linear; }
+  100% { opacity: 0.46; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-heap-move {
+  0% { translate: 0 14px; }
+  0.56% { translate: 0 14px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  2.46% { translate: 0 0; }
+  7.18% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  7.89% { translate: 0 -1.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  10% { translate: 0 -0.6px; }
+  10.7% { translate: 0 -0.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.55% { translate: 0 -2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  13.38% { translate: 0 0; }
+  91.2% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  93.66% { translate: 0 14px; }
+  100% { translate: 0 14px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-heap-size {
+  0% { scale: 0.7 1; }
+  2.46% { scale: 0.7 1; }
+  7.18% { scale: 0.75 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  8.03% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-a-move {
+  0% { translate: 130px 40px; }
+  6.97% { translate: 130px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.32% { translate: 130px 32px; }
+  7.67% { translate: 128.78px 28.94px; }
+  8.01% { translate: 127.56px 26.75px; }
+  8.35% { translate: 126.35px 25.44px; }
+  8.7% { translate: 125.13px 25px; }
+  8.92% { translate: 124.32px 25.52px; }
+  9.15% { translate: 123.51px 26.8px; }
+  9.38% { translate: 122.7px 28.92px; }
+  9.95% { translate: 120.68px 36.08px; }
+  10.18% { translate: 119.87px 38.2px; }
+  10.41% { translate: 119.06px 39.48px; }
+  10.63% { translate: 118.25px 40px; }
+  10.7% { translate: 118px 39.29px; }
+  10.8% { translate: 120.57px 36.46px; }
+  10.89% { translate: 126.43px 33.22px; }
+  10.99% { translate: 129px 32px; }
+  11.44% { translate: 127.14px 26.86px; }
+  11.9% { translate: 125.28px 23.01px; }
+  12.35% { translate: 123.42px 20.44px; }
+  12.81% { translate: 121.56px 19.16px; }
+  13.03% { translate: 120.63px 19px; }
+  13.48% { translate: 118.78px 19.64px; }
+  13.94% { translate: 116.93px 21.54px; }
+  14.39% { translate: 115.09px 24.72px; }
+  14.84% { translate: 113.24px 29.16px; }
+  15.29% { translate: 111.39px 34.88px; }
+  15.63% { translate: 110px 40px; }
+  100% { translate: 110px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-a-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.18% { rotate: 0deg; }
+  15.63% { rotate: -380deg; }
+  100% { rotate: -380deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-b-move {
+  0% { translate: 146px 40px; }
+  7.04% { translate: 146px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.39% { translate: 146px 32px; }
+  7.83% { translate: 147.19px 28.67px; }
+  8.27% { translate: 148.37px 26.67px; }
+  8.7% { translate: 149.56px 26px; }
+  8.94% { translate: 150.19px 26.54px; }
+  9.17% { translate: 150.82px 27.88px; }
+  9.4% { translate: 151.46px 30.11px; }
+  9.87% { translate: 152.72px 35.89px; }
+  10.1% { translate: 153.35px 38.12px; }
+  10.33% { translate: 153.98px 39.46px; }
+  10.56% { translate: 154.62px 40px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  10.7% { translate: 155px 37.34px; }
+  10.81% { translate: 151.5px 33.53px; }
+  10.92% { translate: 148px 32px; }
+  11.37% { translate: 149.79px 26.6px; }
+  11.83% { translate: 151.57px 22.4px; }
+  12.29% { translate: 153.36px 19.4px; }
+  12.75% { translate: 155.15px 17.6px; }
+  13.21% { translate: 156.94px 17px; }
+  13.67% { translate: 158.71px 17.59px; }
+  14.12% { translate: 160.48px 19.36px; }
+  14.58% { translate: 162.25px 22.3px; }
+  15.03% { translate: 164.02px 26.42px; }
+  15.49% { translate: 165.79px 31.72px; }
+  15.94% { translate: 167.56px 38.2px; }
+  16.06% { translate: 168px 40px; }
+  100% { translate: 168px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-b-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  7.18% { rotate: 0deg; }
+  16.06% { rotate: 420deg; }
+  100% { rotate: 420deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-c-move {
+  0% { translate: 136px 40px; }
+  2.54% { translate: 136px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  2.89% { translate: 136px 32px; }
+  3.32% { translate: 134.89px 29.02px; }
+  3.75% { translate: 133.77px 27.37px; }
+  4.07% { translate: 132.94px 27px; }
+  4.52% { translate: 131.78px 27.72px; }
+  4.97% { translate: 130.61px 29.88px; }
+  5.42% { translate: 129.45px 33.48px; }
+  5.87% { translate: 128.29px 38.52px; }
+  5.99% { translate: 128px 40px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  9.14% { translate: 130.75px 40px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  10.77% { translate: 131.94px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  11.13% { translate: 132px 32px; }
+  11.46% { translate: 131.01px 28.56px; }
+  11.79% { translate: 130.01px 25.94px; }
+  12.12% { translate: 129.02px 24.15px; }
+  12.45% { translate: 128.03px 23.18px; }
+  12.67% { translate: 127.37px 23px; }
+  13% { translate: 126.36px 23.42px; }
+  13.34% { translate: 125.36px 24.7px; }
+  13.67% { translate: 124.35px 26.81px; }
+  14.01% { translate: 123.35px 29.78px; }
+  14.34% { translate: 122.34px 33.6px; }
+  14.68% { translate: 121.34px 38.26px; }
+  14.79% { translate: 121px 40px; }
+  100% { translate: 121px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-c-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  2.46% { rotate: 0deg; }
+  14.79% { rotate: -300deg; }
+  100% { rotate: -300deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-d-move {
+  0% { translate: 140px 40px; }
+  2.68% { translate: 140px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  3.03% { translate: 140px 32px; }
+  3.35% { translate: 140.85px 29.78px; }
+  3.68% { translate: 141.71px 28.44px; }
+  4.01% { translate: 142.56px 28px; }
+  4.35% { translate: 143.45px 28.48px; }
+  4.69% { translate: 144.34px 29.92px; }
+  5.03% { translate: 145.22px 32.32px; }
+  5.36% { translate: 146.11px 35.68px; }
+  5.7% { translate: 147px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  10.7% { translate: 144.04px 40px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  11.06% { translate: 144px 32px; }
+  11.51% { translate: 145.59px 27.38px; }
+  11.97% { translate: 147.19px 24.18px; }
+  12.43% { translate: 148.78px 22.4px; }
+  12.77% { translate: 149.98px 22px; }
+  13.12% { translate: 151.18px 22.41px; }
+  13.46% { translate: 152.39px 23.62px; }
+  13.92% { translate: 153.99px 26.5px; }
+  14.27% { translate: 155.19px 29.61px; }
+  14.73% { translate: 156.8px 35px; }
+  15.07% { translate: 158px 40px; }
+  100% { translate: 158px 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-clod-d-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  2.46% { rotate: 0deg; }
+  15.07% { rotate: 280deg; }
+  100% { rotate: 280deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-a-move {
+  0% { translate: 135px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  18.45% { translate: 135px 0; }
+  23.73% { translate: 124px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.52% { translate: 146px 0; }
+  57.89% { translate: 186px 0; }
+  100% { translate: 186px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-a-rise {
+  0% { transform: translateY(16px); }
+  18.45% { transform: translateY(16px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  21.39% { transform: translateY(5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  23.73% { transform: translateY(12px); }
+  53.52% { transform: translateY(27px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  55.55% { transform: translateY(18px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  57.89% { transform: translateY(30px); animation-timing-function: linear; }
+  100% { transform: translateY(30px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-a-show {
+  0% { opacity: 0; }
+  18.38% { opacity: 0; animation-timing-function: steps(1, end); }
+  18.45% { opacity: 1; }
+  21.62% { opacity: 1; }
+  23.73% { opacity: 0; }
+  53.45% { opacity: 0; animation-timing-function: steps(1, end); }
+  53.52% { opacity: 1; }
+  56.14% { opacity: 1; }
+  57.89% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-b-move {
+  0% { translate: 140px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  18.73% { translate: 140px 0; }
+  24.37% { translate: 153px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.59% { translate: 146px 0; }
+  57.11% { translate: 174px 0; }
+  100% { translate: 174px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-b-rise {
+  0% { transform: translateY(16px); }
+  18.73% { transform: translateY(16px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  21.77% { transform: translateY(5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  24.37% { transform: translateY(13px); }
+  53.59% { transform: translateY(28px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  55% { transform: translateY(24px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  57.11% { transform: translateY(33px); animation-timing-function: linear; }
+  100% { transform: translateY(33px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-b-show {
+  0% { opacity: 0; }
+  18.66% { opacity: 0; animation-timing-function: steps(1, end); }
+  18.73% { opacity: 1; }
+  22.11% { opacity: 1; }
+  24.37% { opacity: 0; }
+  53.52% { opacity: 0; animation-timing-function: steps(1, end); }
+  53.59% { opacity: 1; }
+  55.7% { opacity: 1; }
+  57.11% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-c-move {
+  0% { translate: 146px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.52% { translate: 146px 0; }
+  58.45% { translate: 200px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  71.34% { translate: 131px 0; }
+  76.27% { translate: 119px 0; }
+  100% { translate: 119px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-c-rise {
+  0% { transform: translateY(26px); }
+  53.52% { transform: translateY(26px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  55.94% { transform: translateY(14px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  58.45% { transform: translateY(27px); }
+  71.34% { transform: translateY(16px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  73.98% { transform: translateY(8px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  76.27% { transform: translateY(14px); animation-timing-function: linear; }
+  100% { transform: translateY(14px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-c-show {
+  0% { opacity: 0; }
+  53.45% { opacity: 0; animation-timing-function: steps(1, end); }
+  53.52% { opacity: 1; }
+  56.48% { opacity: 1; }
+  58.45% { opacity: 0; }
+  71.27% { opacity: 0; animation-timing-function: steps(1, end); }
+  71.34% { opacity: 1; }
+  74.3% { opacity: 1; }
+  76.27% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-d-move {
+  0% { translate: 146px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.66% { translate: 146px 0; }
+  56.76% { translate: 164px 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  71.48% { translate: 136px 0; }
+  77.11% { translate: 148px 0; }
+  100% { translate: 148px 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-d-rise {
+  0% { transform: translateY(27.5px); }
+  53.66% { transform: translateY(27.5px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  55.31% { transform: translateY(21px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  56.76% { transform: translateY(26px); }
+  71.48% { transform: translateY(16px); animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  74.61% { transform: translateY(5px); animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  77.11% { transform: translateY(12px); animation-timing-function: linear; }
+  100% { transform: translateY(12px); }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-spark-d-show {
+  0% { opacity: 0; }
+  53.59% { opacity: 0; animation-timing-function: steps(1, end); }
+  53.66% { opacity: 1; }
+  55.52% { opacity: 1; }
+  56.76% { opacity: 0; }
+  71.41% { opacity: 0; animation-timing-function: steps(1, end); }
+  71.48% { opacity: 1; }
+  74.86% { opacity: 1; }
+  77.11% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-moth-move {
+  0% { translate: 41px 54px; }
+  20.42% { translate: 41px 54px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  20.89% { translate: 41.61px 49.51px; }
+  21.13% { translate: 42.28px 45.06px; }
+  21.6% { translate: 44.03px 35.53px; }
+  21.71% { translate: 44.52px 33.58px; }
+  22.07% { translate: 45.97px 29.35px; }
+  22.65% { translate: 48.56px 23.54px; }
+  23.12% { translate: 51.01px 19.81px; }
+  23.59% { translate: 54px 17px; }
+  24.3% { translate: 59.4px 14.09px; }
+  25.12% { translate: 66.45px 12.01px; }
+  26.06% { translate: 75px 11px; }
+  26.53% { translate: 79.41px 11.38px; }
+  27.82% { translate: 92.35px 14.68px; }
+  28.29% { translate: 97.22px 14.97px; }
+  28.99% { translate: 104.4px 13.91px; }
+  29.81% { translate: 113.28px 11.9px; }
+  30.4% { translate: 120.57px 10.98px; }
+  30.87% { translate: 127.67px 10.63px; }
+  31.69% { translate: 140.99px 10.57px; }
+  32.16% { translate: 147.53px 10.91px; }
+  32.75% { translate: 154.95px 11.73px; }
+  33.1% { translate: 158.67px 12.5px; }
+  33.45% { translate: 161.32px 13.51px; }
+  33.69% { translate: 162.29px 14.38px; }
+  33.92% { translate: 162.43px 15.59px; }
+  34.27% { translate: 161.3px 17.8px; }
+  34.62% { translate: 158.98px 19.93px; }
+  34.86% { translate: 157px 21px; }
+  35.09% { translate: 154.16px 21.8px; }
+  35.45% { translate: 148.15px 22.78px; }
+  35.8% { translate: 142.15px 23.46px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  36.27% { translate: 138.2px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.21% { translate: 138.2px 24.32px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  39.44% { translate: 138.2px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  40.49% { translate: 139.4px 23.8px; }
+  41.2% { translate: 139.4px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  42.02% { translate: 137px 23.8px; }
+  43.31% { translate: 137px 23.8px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  44.25% { translate: 138.4px 23.8px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.66% { translate: 137.63px 23.12px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  47.89% { translate: 138.4px 23.8px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  49.88% { translate: 137.3px 22.57px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.05% { translate: 136.6px 21.9px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.29% { translate: 139px 23.6px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  53.52% { translate: 140.88px 22.1px; }
+  53.99% { translate: 147.14px 17.9px; }
+  54.46% { translate: 153.4px 14.92px; }
+  54.93% { translate: 159.66px 13.15px; }
+  55.4% { translate: 165.92px 12.6px; }
+  55.87% { translate: 172.18px 13.27px; }
+  56.34% { translate: 178.44px 15.15px; }
+  56.81% { translate: 184.7px 18.25px; }
+  57.28% { translate: 190.96px 22.57px; }
+  57.75% { translate: 197.22px 28.1px; }
+  58.22% { translate: 203.48px 34.85px; }
+  58.69% { translate: 209.74px 42.82px; }
+  59.15% { translate: 216px 52px; }
+  70.31% { translate: 216px 52px; }
+  70.42% { translate: 216px 54px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  70.89% { translate: 215.52px 49.51px; }
+  71.13% { translate: 214.94px 45.06px; }
+  71.48% { translate: 213.69px 37.75px; }
+  71.71% { translate: 212.61px 33.58px; }
+  72.07% { translate: 210.66px 29.32px; }
+  72.65% { translate: 206.7px 23.36px; }
+  73.12% { translate: 203.02px 19.59px; }
+  73.59% { translate: 199px 17px; }
+  73.83% { translate: 196.82px 16.54px; }
+  74.18% { translate: 193.21px 17.22px; }
+  74.77% { translate: 186.67px 19.04px; }
+  75% { translate: 184px 19px; }
+  75.35% { translate: 179.9px 17.81px; }
+  76.41% { translate: 167.12px 11.92px; }
+  76.76% { translate: 163px 10.7px; }
+  77.11% { translate: 158.49px 10.22px; }
+  77.82% { translate: 148.39px 10.3px; }
+  78.17% { translate: 144.03px 10.6px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  78.87% { translate: 139.8px 11px; }
+  87.44% { translate: 139.68px 10.97px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  87.79% { translate: 138.09px 10.67px; }
+  88.15% { translate: 135.05px 10.31px; }
+  88.62% { translate: 129.71px 10.33px; }
+  88.97% { translate: 125.01px 10.99px; }
+  89.55% { translate: 115.94px 12.7px; }
+  90.14% { translate: 106.28px 13.93px; }
+  90.49% { translate: 100.58px 13.79px; }
+  91.43% { translate: 84.89px 10.69px; }
+  91.78% { translate: 78.82px 10.43px; }
+  92.25% { translate: 70.18px 11.49px; }
+  92.61% { translate: 63.46px 13.31px; }
+  92.84% { translate: 59.21px 15.46px; }
+  93.08% { translate: 55.36px 18.62px; }
+  93.19% { translate: 53.56px 20.91px; }
+  93.31% { translate: 51.7px 24.16px; }
+  93.43% { translate: 49.85px 28.09px; }
+  93.66% { translate: 46.38px 36.82px; }
+  93.78% { translate: 44.89px 41.03px; }
+  93.9% { translate: 43.65px 44.75px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  94.25% { translate: 42px 50px; }
+  100% { translate: 42px 50px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-moth-turn {
+  0% { rotate: 0deg; }
+  20.54% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  23.12% { rotate: 7.3deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  29.69% { rotate: 14.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  31.57% { rotate: 19.6deg; }
+  33.1% { rotate: 11.4deg; }
+  34.86% { rotate: -13.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  35.8% { rotate: -5.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.56% { rotate: 0deg; }
+  41.2% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  42.14% { rotate: -9deg; }
+  43.31% { rotate: -9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  44.13% { rotate: 6deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  49.18% { rotate: 4.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.05% { rotate: -4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  53.29% { rotate: 15deg; }
+  59.15% { rotate: 765deg; }
+  70.31% { rotate: 765deg; }
+  70.42% { rotate: 719.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  76.88% { rotate: 703.9deg; }
+  77.46% { rotate: 702deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  77.93% { rotate: 711deg; }
+  78.64% { rotate: 730deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.81% { rotate: 734deg; }
+  87.21% { rotate: 734deg; }
+  88.38% { rotate: 705.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  92.37% { rotate: 700deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  93.78% { rotate: 706.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  95.77% { rotate: 720deg; }
+  100% { rotate: 720deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-moth-left-turn {
+  0% { rotate: 44deg; }
+  20.42% { rotate: 44deg; }
+  20.75% { rotate: -26deg; }
+  21.21% { rotate: 44deg; }
+  21.54% { rotate: -26deg; }
+  21.99% { rotate: 44deg; }
+  22.32% { rotate: -26deg; }
+  22.78% { rotate: 44deg; }
+  23.11% { rotate: -26deg; }
+  23.56% { rotate: 44deg; }
+  23.89% { rotate: -26deg; }
+  24.35% { rotate: 44deg; }
+  24.68% { rotate: -26deg; }
+  25.13% { rotate: 44deg; }
+  25.46% { rotate: -26deg; }
+  25.92% { rotate: 44deg; }
+  26.25% { rotate: -26deg; }
+  26.7% { rotate: 44deg; }
+  27.03% { rotate: -26deg; }
+  27.49% { rotate: 44deg; }
+  27.82% { rotate: -26deg; }
+  28.27% { rotate: 44deg; }
+  28.6% { rotate: -26deg; }
+  29.06% { rotate: 44deg; }
+  29.39% { rotate: -26deg; }
+  29.85% { rotate: 44deg; }
+  30.17% { rotate: -26deg; }
+  30.63% { rotate: 44deg; }
+  30.96% { rotate: -26deg; }
+  31.42% { rotate: 44deg; }
+  31.75% { rotate: -26deg; }
+  32.2% { rotate: 44deg; }
+  32.53% { rotate: -26deg; }
+  32.99% { rotate: 44deg; }
+  33.32% { rotate: -26deg; }
+  33.77% { rotate: 44deg; }
+  34.1% { rotate: -26deg; }
+  34.56% { rotate: 44deg; }
+  34.89% { rotate: -26deg; }
+  35.34% { rotate: 44deg; }
+  35.67% { rotate: -26deg; }
+  36.13% { rotate: 44deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.11% { rotate: -64deg; }
+  38.03% { rotate: -64deg; }
+  39.08% { rotate: -14deg; }
+  40.49% { rotate: -64deg; }
+  45.07% { rotate: -64deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.77% { rotate: -20deg; }
+  47.54% { rotate: -64deg; }
+  49.3% { rotate: -64deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.35% { rotate: -8deg; }
+  53.17% { rotate: -8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { rotate: 40deg; }
+  59.15% { rotate: 30deg; }
+  70.42% { rotate: 44deg; }
+  70.74% { rotate: -26deg; }
+  71.18% { rotate: 44deg; }
+  71.5% { rotate: -26deg; }
+  71.93% { rotate: 44deg; }
+  72.25% { rotate: -26deg; }
+  72.69% { rotate: 44deg; }
+  73.01% { rotate: -26deg; }
+  73.44% { rotate: 44deg; }
+  73.76% { rotate: -26deg; }
+  74.2% { rotate: 44deg; }
+  74.52% { rotate: -26deg; }
+  74.96% { rotate: 44deg; }
+  75.27% { rotate: -26deg; }
+  75.71% { rotate: 44deg; }
+  76.03% { rotate: -26deg; }
+  76.47% { rotate: 44deg; }
+  76.78% { rotate: -26deg; }
+  77.22% { rotate: 44deg; }
+  77.54% { rotate: -26deg; }
+  77.98% { rotate: 44deg; }
+  78.29% { rotate: -26deg; }
+  78.73% { rotate: 44deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.72% { rotate: -64deg; }
+  81.34% { rotate: -64deg; }
+  82.54% { rotate: -6deg; }
+  84.15% { rotate: -64deg; }
+  86.97% { rotate: -64deg; }
+  87.32% { rotate: 44deg; }
+  87.65% { rotate: -26deg; }
+  88.11% { rotate: 44deg; }
+  88.44% { rotate: -26deg; }
+  88.89% { rotate: 44deg; }
+  89.22% { rotate: -26deg; }
+  89.67% { rotate: 44deg; }
+  90% { rotate: -26deg; }
+  90.45% { rotate: 44deg; }
+  90.78% { rotate: -26deg; }
+  91.24% { rotate: 44deg; }
+  91.56% { rotate: -26deg; }
+  92.02% { rotate: 44deg; }
+  92.35% { rotate: -26deg; }
+  92.8% { rotate: 44deg; }
+  93.13% { rotate: -26deg; }
+  93.58% { rotate: 44deg; }
+  93.91% { rotate: -26deg; }
+  94.37% { rotate: 44deg; animation-timing-function: linear; }
+  100% { rotate: 44deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-moth-left-size {
+  0% { scale: 1; }
+  36.27% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.25% { scale: 0.58 0.78; }
+  53.17% { scale: 0.58 0.78; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { scale: 1; }
+  78.87% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.86% { scale: 0.72 0.88; }
+  87.32% { scale: 0.72 0.88; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.68% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-moth-right-turn {
+  0% { rotate: -44deg; }
+  20.42% { rotate: -44deg; }
+  20.75% { rotate: 26deg; }
+  21.21% { rotate: -44deg; }
+  21.54% { rotate: 26deg; }
+  21.99% { rotate: -44deg; }
+  22.32% { rotate: 26deg; }
+  22.78% { rotate: -44deg; }
+  23.11% { rotate: 26deg; }
+  23.56% { rotate: -44deg; }
+  23.89% { rotate: 26deg; }
+  24.35% { rotate: -44deg; }
+  24.68% { rotate: 26deg; }
+  25.13% { rotate: -44deg; }
+  25.46% { rotate: 26deg; }
+  25.92% { rotate: -44deg; }
+  26.25% { rotate: 26deg; }
+  26.7% { rotate: -44deg; }
+  27.03% { rotate: 26deg; }
+  27.49% { rotate: -44deg; }
+  27.82% { rotate: 26deg; }
+  28.27% { rotate: -44deg; }
+  28.6% { rotate: 26deg; }
+  29.06% { rotate: -44deg; }
+  29.39% { rotate: 26deg; }
+  29.85% { rotate: -44deg; }
+  30.17% { rotate: 26deg; }
+  30.63% { rotate: -44deg; }
+  30.96% { rotate: 26deg; }
+  31.42% { rotate: -44deg; }
+  31.75% { rotate: 26deg; }
+  32.2% { rotate: -44deg; }
+  32.53% { rotate: 26deg; }
+  32.99% { rotate: -44deg; }
+  33.32% { rotate: 26deg; }
+  33.77% { rotate: -44deg; }
+  34.1% { rotate: 26deg; }
+  34.56% { rotate: -44deg; }
+  34.89% { rotate: 26deg; }
+  35.34% { rotate: -44deg; }
+  35.67% { rotate: 26deg; }
+  36.13% { rotate: -44deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.11% { rotate: 64deg; }
+  38.03% { rotate: 64deg; }
+  39.08% { rotate: 14deg; }
+  40.49% { rotate: 64deg; }
+  45.07% { rotate: 64deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.77% { rotate: 20deg; }
+  47.54% { rotate: 64deg; }
+  49.3% { rotate: 64deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.35% { rotate: 8deg; }
+  53.17% { rotate: 8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { rotate: -40deg; }
+  59.15% { rotate: -30deg; }
+  70.42% { rotate: -44deg; }
+  70.74% { rotate: 26deg; }
+  71.18% { rotate: -44deg; }
+  71.5% { rotate: 26deg; }
+  71.93% { rotate: -44deg; }
+  72.25% { rotate: 26deg; }
+  72.69% { rotate: -44deg; }
+  73.01% { rotate: 26deg; }
+  73.44% { rotate: -44deg; }
+  73.76% { rotate: 26deg; }
+  74.2% { rotate: -44deg; }
+  74.52% { rotate: 26deg; }
+  74.96% { rotate: -44deg; }
+  75.27% { rotate: 26deg; }
+  75.71% { rotate: -44deg; }
+  76.03% { rotate: 26deg; }
+  76.47% { rotate: -44deg; }
+  76.78% { rotate: 26deg; }
+  77.22% { rotate: -44deg; }
+  77.54% { rotate: 26deg; }
+  77.98% { rotate: -44deg; }
+  78.29% { rotate: 26deg; }
+  78.73% { rotate: -44deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.72% { rotate: 64deg; }
+  81.34% { rotate: 64deg; }
+  82.54% { rotate: 6deg; }
+  84.15% { rotate: 64deg; }
+  86.97% { rotate: 64deg; }
+  87.32% { rotate: -44deg; }
+  87.65% { rotate: 26deg; }
+  88.11% { rotate: -44deg; }
+  88.44% { rotate: 26deg; }
+  88.89% { rotate: -44deg; }
+  89.22% { rotate: 26deg; }
+  89.67% { rotate: -44deg; }
+  90% { rotate: 26deg; }
+  90.45% { rotate: -44deg; }
+  90.78% { rotate: 26deg; }
+  91.24% { rotate: -44deg; }
+  91.56% { rotate: 26deg; }
+  92.02% { rotate: -44deg; }
+  92.35% { rotate: 26deg; }
+  92.8% { rotate: -44deg; }
+  93.13% { rotate: 26deg; }
+  93.58% { rotate: -44deg; }
+  93.91% { rotate: 26deg; }
+  94.37% { rotate: -44deg; animation-timing-function: linear; }
+  100% { rotate: -44deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-moth-right-size {
+  0% { scale: 1; }
+  36.27% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.25% { scale: 0.58 0.78; }
+  53.17% { scale: 0.58 0.78; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  53.52% { scale: 1; }
+  78.87% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.86% { scale: 0.72 0.88; }
+  87.32% { scale: 0.72 0.88; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  87.68% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes halloween-pumpkin-vigil-feelers-turn {
+  0% { rotate: 0deg; }
+  39.08% { rotate: 0deg; }
+  39.58% { rotate: 12deg; }
+  40.07% { rotate: -8deg; }
+  40.56% { rotate: 4deg; }
+  41.06% { rotate: 0deg; }
+  41.9% { rotate: 0deg; }
+  42.39% { rotate: 14.4deg; }
+  42.89% { rotate: -10.8deg; }
+  43.38% { rotate: 7.2deg; }
+  43.87% { rotate: -3.6deg; }
+  44.37% { rotate: 0deg; }
+  81.34% { rotate: 0deg; }
+  81.95% { rotate: 9deg; }
+  82.57% { rotate: -6deg; }
+  83.19% { rotate: 3deg; }
+  83.8% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}

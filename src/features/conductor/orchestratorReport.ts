@@ -337,6 +337,7 @@ export function parseStructuredReport(
     return {
       runId,
       ...body,
+      fromReportBlock: true,
       summary:
         body.summary ||
         cappedText(

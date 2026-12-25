@@ -1,0 +1,381 @@
+/*
+ * The paper of the occasion: May green, cream and birch, with raspberry, apricot,
+ * lemon and sky as the small saturated group that ribbons, tulips, pennants and tents
+ * share. The land gets more light with its depth on the dark scheme and more pigment
+ * on the light one.
+ */
+.spring-paper {
+  border-radius: inherit;
+  /* Three gusts in 48 s, each with a swing back that dies away: 0 is calm, 1 the
+     strongest. All that moves around the maypole shares it. */
+  /* biome-ignore format: baked curve */
+  --spring-wind: linear(0, 0 5.52%, 0.02 5.94%, 0.096 6.25%, 0.239 6.56%, 0.426 6.87%, 0.777 7.4%, 0.893 7.6%, 0.969 7.81%, 1 8.02%, 0.991 8.23%, 0.953 8.44%, 0.889 8.65%, 0.795 8.85%, 0.59 9.17%, 0.04 9.79%, -0.202 10.1%, -0.362 10.42%, -0.422 10.73%, -0.409 10.94%, -0.324 11.25%, 0.007 11.98%, 0.127 12.29%, 0.201 12.6%, 0.221 12.81%, 0.218 13.02%, 0.178 13.33%, -0.077 14.48%, -0.117 15%, -0.087 15.52%, 0.037 16.56%, 0.061 17.08%, -0.032 19.17%, 0.017 21.35%, -0.009 23.44%, 0.002 36.56%, 0.029 36.88%, 0.107 37.19%, 0.281 37.6%, 0.654 38.33%, 0.756 38.65%, 0.78 38.85%, 0.744 39.27%, 0.62 39.69%, 0.46 40%, 0.031 40.63%, -0.157 40.94%, -0.282 41.25%, -0.329 41.56%, -0.319 41.77%, -0.253 42.08%, 0.006 42.81%, 0.099 43.13%, 0.157 43.44%, 0.172 43.65%, 0.139 44.17%, -0.06 45.31%, -0.091 45.83%, -0.068 46.35%, 0.029 47.4%, 0.048 47.92%, -0.025 50.1%, 0.013 52.19%, -0.007 54.27%, 0.003 67.4%, 0.034 67.71%, 0.126 68.02%, 0.331 68.44%, 0.772 69.17%, 0.892 69.48%, 0.92 69.69%, 0.912 69.9%, 0.877 70.1%, 0.818 70.31%, 0.732 70.52%, 0.543 70.83%, 0.037 71.46%, -0.185 71.77%, -0.333 72.08%, -0.388 72.4%, -0.376 72.6%, -0.298 72.92%, 0.007 73.65%, 0.117 73.96%, 0.185 74.27%, 0.203 74.48%, 0.201 74.69%, 0.164 75%, -0.071 76.15%, -0.108 76.67%, -0.08 77.19%, 0.034 78.23%, 0.056 78.75%, -0.03 80.94%, 0.016 83.02%, -0.008 85.1%, 0);
+  --ink: oklch(0.4 0.075 282);
+  --glow: oklch(0.9 0.13 88);
+  --tone-thread-lit: oklch(0.6 0.05 112);
+  /* The land from the horizon to the front. */
+  --tone-far-lit: oklch(0.88 0.125 118);
+  --tone-far-shade: oklch(0.75 0.12 140);
+  --tone-far-edge: oklch(0.98 0.07 104);
+  --tone-meadow-lit: oklch(0.73 0.14 134);
+  --tone-meadow-shade: oklch(0.6 0.125 146);
+  --tone-meadow-edge: oklch(0.92 0.1 116);
+  --tone-front-lit: oklch(0.86 0.15 122);
+  --tone-front-shade: oklch(0.72 0.145 134);
+  --tone-front-edge: oklch(0.97 0.08 108);
+  --tone-leaf-lit: oklch(0.66 0.145 134);
+  --tone-leaf-shade: oklch(0.47 0.115 146);
+  --tone-leaf-edge: oklch(0.89 0.1 122);
+  --tone-stem-lit: oklch(0.7 0.13 130);
+  --tone-stem-shade: oklch(0.56 0.12 138);
+  --tone-stem-edge: oklch(0.88 0.1 120);
+  /* The colours of the fair. */
+  --tone-rose-lit: oklch(0.69 0.185 8);
+  --tone-rose-shade: oklch(0.52 0.17 6);
+  --tone-rose-edge: oklch(0.9 0.075 12);
+  --tone-apricot-lit: oklch(0.83 0.135 62);
+  --tone-apricot-shade: oklch(0.69 0.155 47);
+  --tone-apricot-edge: oklch(0.96 0.055 78);
+  --tone-lemon-lit: oklch(0.93 0.15 100);
+  --tone-lemon-shade: oklch(0.81 0.155 84);
+  --tone-lemon-edge: oklch(0.99 0.06 102);
+  --tone-sky-lit: oklch(0.79 0.1 226);
+  --tone-sky-shade: oklch(0.63 0.115 238);
+  --tone-sky-edge: oklch(0.95 0.035 220);
+  --tone-cream-lit: oklch(0.96 0.03 330);
+  --tone-cream-shade: oklch(0.83 0.06 315);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-birch-lit: oklch(0.97 0.025 90);
+  --tone-birch-shade: oklch(0.79 0.06 68);
+  --tone-birch-edge: oklch(1 0 0);
+  --tone-wood-lit: oklch(0.7 0.07 66);
+  --tone-wood-shade: oklch(0.54 0.065 58);
+  --tone-wood-edge: oklch(0.9 0.045 80);
+  --tone-dark-lit: oklch(0.42 0.06 285);
+  --tone-dark-shade: oklch(0.34 0.06 285);
+  --tone-dark-edge: oklch(0.6 0.05 285);
+  --tone-sun-lit: oklch(0.96 0.14 102);
+  --tone-sun-shade: oklch(0.925 0.152 95);
+  --tone-sun-edge: oklch(1 0.03 100);
+  --tone-ray-lit: oklch(0.9 0.11 76);
+  --tone-ray-shade: oklch(0.83 0.13 62);
+  --tone-ray-edge: oklch(0.98 0.05 88);
+  /* The backs of falling petals. */
+  --tone-rose-back-lit: oklch(0.6 0.16 6);
+  --tone-rose-back-shade: oklch(0.48 0.15 4);
+  --tone-rose-back-edge: oklch(0.84 0.09 10);
+  --tone-apricot-back-lit: oklch(0.75 0.14 54);
+  --tone-apricot-back-shade: oklch(0.63 0.14 44);
+  --tone-apricot-back-edge: oklch(0.9 0.07 70);
+  --tone-lemon-back-lit: oklch(0.86 0.15 92);
+  --tone-lemon-back-shade: oklch(0.75 0.14 80);
+  --tone-lemon-back-edge: oklch(0.95 0.08 98);
+  /* Dandelion down. */
+  --tone-seed-lit: oklch(0.71 0.052 290);
+  --tone-seed-web-lit: oklch(0.97 0.018 290);
+  --tone-seed-web-shade: oklch(0.92 0.03 292);
+  --tone-seed-far-lit: oklch(0.81 0.04 288);
+  --tone-seed-far-web-lit: oklch(0.97 0.018 290);
+  --tone-seed-far-web-shade: oklch(0.94 0.025 292);
+  --tone-seed-far-stalk-lit: oklch(0.85 0.04 78);
+  --tone-seed-far-grain-lit: oklch(0.85 0.045 72);
+  --tone-seed-far-grain-shade: oklch(0.82 0.045 68);
+  --tone-seed-stalk-lit: oklch(0.68 0.08 74);
+  --tone-seed-grain-lit: oklch(0.6 0.08 60);
+  --tone-seed-grain-shade: oklch(0.5 0.075 56);
+  /* What grows on the app's edges. */
+  --tone-turf-lit: oklch(0.8 0.15 126);
+  --tone-turf-shade: oklch(0.68 0.14 136);
+  --tone-turf-edge: oklch(0.96 0.08 110);
+  --tone-bank-lit: oklch(0.66 0.13 138);
+  --tone-bank-shade: oklch(0.56 0.12 145);
+  --tone-bank-edge: oklch(0.88 0.1 122);
+  --tone-shell-lit: oklch(0.63 0.18 20);
+  --tone-shell-shade: oklch(0.5 0.16 16);
+  --tone-shell-edge: oklch(0.88 0.08 24);
+  /* The bees of a scene. */
+  --tone-bee-lit: oklch(0.91 0.16 96);
+  --tone-bee-shade: oklch(0.79 0.16 76);
+  --tone-bee-edge: oklch(0.99 0.06 102);
+  --tone-wing-lit: oklch(0.9 0.05 226);
+  --tone-wing-shade: oklch(0.77 0.085 232);
+  --tone-wing-edge: oklch(0.99 0.01 220);
+  --tone-limb-lit: oklch(0.45 0.06 285);
+  --tone-limb-shade: oklch(0.36 0.06 285);
+  --tone-limb-edge: oklch(0.66 0.05 285);
+  --tone-feeler-lit: oklch(0.5 0.06 60);
+  --tone-feeler-shade: oklch(0.44 0.06 58);
+  --tone-mat-lit: oklch(0.95 0.055 112);
+  --tone-mat-shade: oklch(0.89 0.08 120);
+  --tone-mat-edge: oklch(1 0 0);
+  /* The fairground in the window's own corner, below the sidebar. */
+  --tone-land-far-lit: oklch(0.935 0.035 150);
+  --tone-land-far-shade: oklch(0.95 0.025 160);
+  --tone-land-far-edge: oklch(1 0 0);
+  --tone-land-middle-lit: oklch(0.955 0.045 128);
+  --tone-land-middle-shade: oklch(0.94 0.04 140);
+  --tone-land-middle-edge: oklch(1 0 0);
+  --tone-land-near-lit: oklch(0.985 0.035 116);
+  --tone-land-near-shade: oklch(0.965 0.035 126);
+  --tone-land-near-edge: oklch(1 0 0);
+  --tone-land-cloth-lit: oklch(1 0 0);
+  --tone-land-cloth-shade: oklch(0.95 0.02 60);
+  --tone-land-cloth-edge: oklch(1 0 0);
+  --tone-land-stripe-lit: oklch(0.91 0.055 14);
+  --tone-land-stripe-shade: oklch(0.87 0.065 10);
+  --tone-land-stripe-edge: oklch(1 0 0);
+  --tone-land-pole-lit: oklch(0.85 0.03 80);
+  /* The lamp, from its core outwards. */
+  --spring-core: oklch(0.95 0.125 96);
+  --spring-apricot: oklch(0.9 0.105 66);
+  --spring-rose: oklch(0.89 0.08 12);
+  --spring-dawn: oklch(0.92 0.045 344);
+  --spring-tint: oklch(0.95 0.09 94 / 0.75);
+  --spring-line: oklch(0.83 0.14 78 / 0.9);
+}
+:is([data-theme="dark"], .dark) .spring-paper {
+  --ink: oklch(0.13 0.035 262);
+  --glow: oklch(0.86 0.14 84 / 0.75);
+  --tone-thread-lit: oklch(0.72 0.05 108);
+  --tone-far-lit: oklch(0.7 0.115 120);
+  --tone-far-shade: oklch(0.52 0.09 146);
+  --tone-far-edge: oklch(0.9 0.11 104);
+  --tone-meadow-lit: oklch(0.55 0.1 134);
+  --tone-meadow-shade: oklch(0.41 0.075 154);
+  --tone-meadow-edge: oklch(0.76 0.11 120);
+  --tone-front-lit: oklch(0.45 0.088 144);
+  --tone-front-shade: oklch(0.31 0.058 166);
+  --tone-front-edge: oklch(0.67 0.1 128);
+  --tone-leaf-lit: oklch(0.66 0.125 132);
+  --tone-leaf-shade: oklch(0.46 0.095 148);
+  --tone-leaf-edge: oklch(0.85 0.105 122);
+  --tone-stem-lit: oklch(0.68 0.115 128);
+  --tone-stem-shade: oklch(0.52 0.1 138);
+  --tone-stem-edge: oklch(0.84 0.1 120);
+  --tone-rose-lit: oklch(0.72 0.16 9);
+  --tone-rose-shade: oklch(0.52 0.15 6);
+  --tone-rose-edge: oklch(0.88 0.085 14);
+  --tone-apricot-lit: oklch(0.84 0.125 64);
+  --tone-apricot-shade: oklch(0.66 0.145 47);
+  --tone-apricot-edge: oklch(0.95 0.07 78);
+  --tone-lemon-lit: oklch(0.93 0.13 100);
+  --tone-lemon-shade: oklch(0.77 0.14 84);
+  --tone-lemon-edge: oklch(0.985 0.06 102);
+  --tone-sky-lit: oklch(0.79 0.088 222);
+  --tone-sky-shade: oklch(0.58 0.1 236);
+  --tone-sky-edge: oklch(0.93 0.045 216);
+  --tone-cream-lit: oklch(0.96 0.02 92);
+  --tone-cream-shade: oklch(0.77 0.045 72);
+  --tone-cream-edge: oklch(1 0.01 92);
+  --tone-birch-lit: oklch(0.93 0.035 88);
+  --tone-birch-shade: oklch(0.63 0.06 58);
+  --tone-birch-edge: oklch(0.99 0.015 90);
+  --tone-wood-lit: oklch(0.6 0.06 64);
+  --tone-wood-shade: oklch(0.43 0.05 54);
+  --tone-wood-edge: oklch(0.78 0.055 74);
+  --tone-dark-lit: oklch(0.3 0.045 285);
+  --tone-dark-shade: oklch(0.23 0.04 285);
+  --tone-dark-edge: oklch(0.45 0.045 285);
+  --tone-sun-lit: oklch(0.96 0.13 102);
+  --tone-sun-shade: oklch(0.88 0.15 90);
+  --tone-sun-edge: oklch(1 0.04 100);
+  --tone-ray-lit: oklch(0.88 0.125 74);
+  --tone-ray-shade: oklch(0.78 0.145 58);
+  --tone-ray-edge: oklch(0.97 0.07 92);
+  --tone-rose-back-lit: oklch(0.58 0.14 7);
+  --tone-rose-back-shade: oklch(0.44 0.125 4);
+  --tone-rose-back-edge: oklch(0.76 0.1 12);
+  --tone-apricot-back-lit: oklch(0.72 0.13 55);
+  --tone-apricot-back-shade: oklch(0.56 0.125 44);
+  --tone-apricot-back-edge: oklch(0.86 0.09 70);
+  --tone-lemon-back-lit: oklch(0.82 0.13 92);
+  --tone-lemon-back-shade: oklch(0.67 0.12 80);
+  --tone-lemon-back-edge: oklch(0.93 0.09 98);
+  --tone-seed-lit: oklch(0.985 0.015 95);
+  --tone-seed-web-lit: oklch(0.72 0.03 100);
+  --tone-seed-web-shade: oklch(0.5 0.035 200);
+  --tone-seed-far-lit: oklch(0.9 0.02 98);
+  --tone-seed-far-web-lit: oklch(0.55 0.03 130);
+  --tone-seed-far-web-shade: oklch(0.4 0.035 210);
+  --tone-seed-far-stalk-lit: oklch(0.74 0.035 90);
+  --tone-seed-far-grain-lit: oklch(0.66 0.07 66);
+  --tone-seed-far-grain-shade: oklch(0.52 0.06 58);
+  --tone-seed-stalk-lit: oklch(0.8 0.035 90);
+  --tone-seed-grain-lit: oklch(0.7 0.08 66);
+  --tone-seed-grain-shade: oklch(0.54 0.07 58);
+  --tone-turf-lit: oklch(0.62 0.12 132);
+  --tone-turf-shade: oklch(0.47 0.095 144);
+  --tone-turf-edge: oklch(0.82 0.11 118);
+  --tone-bank-lit: oklch(0.46 0.085 146);
+  --tone-bank-shade: oklch(0.34 0.062 160);
+  --tone-bank-edge: oklch(0.66 0.095 130);
+  --tone-shell-lit: oklch(0.67 0.17 20);
+  --tone-shell-shade: oklch(0.49 0.145 16);
+  --tone-shell-edge: oklch(0.86 0.09 26);
+  --tone-bee-lit: oklch(0.92 0.15 96);
+  --tone-bee-shade: oklch(0.75 0.15 74);
+  --tone-bee-edge: oklch(0.99 0.06 102);
+  --tone-wing-lit: oklch(0.93 0.025 220);
+  --tone-wing-shade: oklch(0.72 0.055 230);
+  --tone-wing-edge: oklch(1 0 0);
+  --tone-limb-lit: oklch(0.58 0.055 285);
+  --tone-limb-shade: oklch(0.47 0.055 285);
+  --tone-limb-edge: oklch(0.74 0.05 285);
+  --tone-feeler-lit: oklch(0.72 0.07 66);
+  --tone-feeler-shade: oklch(0.6 0.07 60);
+  --tone-mat-lit: oklch(0.46 0.075 142);
+  --tone-mat-shade: oklch(0.36 0.06 156);
+  --tone-mat-edge: oklch(0.66 0.09 126);
+  --tone-land-far-lit: oklch(0.285 0.04 190);
+  --tone-land-far-shade: oklch(0.245 0.034 210);
+  --tone-land-far-edge: oklch(0.4 0.045 170);
+  --tone-land-middle-lit: oklch(0.335 0.05 168);
+  --tone-land-middle-shade: oklch(0.27 0.04 190);
+  --tone-land-middle-edge: oklch(0.49 0.06 150);
+  --tone-land-near-lit: oklch(0.38 0.06 156);
+  --tone-land-near-shade: oklch(0.29 0.045 176);
+  --tone-land-near-edge: oklch(0.58 0.075 138);
+  --tone-land-cloth-lit: oklch(0.52 0.03 70);
+  --tone-land-cloth-shade: oklch(0.4 0.03 60);
+  --tone-land-cloth-edge: oklch(0.66 0.04 80);
+  --tone-land-stripe-lit: oklch(0.42 0.085 10);
+  --tone-land-stripe-shade: oklch(0.33 0.07 6);
+  --tone-land-stripe-edge: oklch(0.6 0.08 14);
+  --tone-land-pole-lit: oklch(0.5 0.035 80);
+  --spring-core: oklch(0.9 0.15 96);
+  --spring-apricot: oklch(0.72 0.155 56);
+  --spring-rose: oklch(0.56 0.17 13);
+  --spring-dawn: oklch(0.42 0.13 350);
+  --spring-tint: oklch(0.56 0.15 358 / 0.4);
+  --spring-line: oklch(0.87 0.13 86 / 0.8);
+}
+/* The sun lights what stands right behind the pole, so its shadow is warm. */
+:is([data-theme="dark"], .dark) .spring-paper .spring-sun {
+  --ink: oklch(0.3 0.1 35);
+}
+
+/* The wind around the maypole. The ribbons that nobody has pegged swing out, and
+   their ends follow late. */
+.spring-swing {
+  animation: spring-swing 48s var(--spring-wind) infinite;
+}
+.spring-wind-late {
+  animation-delay: 0.16s;
+}
+.spring-wind-later {
+  animation-delay: 0.32s;
+}
+.spring-swing > .spring-swing {
+  animation-delay: 0.45s;
+}
+.spring-wind-late > .spring-swing {
+  animation-delay: 0.61s;
+}
+@keyframes spring-swing {
+  to {
+    rotate: -12deg;
+  }
+}
+/* A stretched ribbon keeps both its ends: only its distance from the straight line
+   between the wreath and the peg changes. */
+.spring-billow {
+  animation: spring-billow 48s var(--spring-wind) infinite;
+}
+.spring-billow-right {
+  animation-name: spring-billow-right;
+  animation-delay: 0.3s;
+}
+@keyframes spring-billow {
+  to {
+    transform: matrix(1.2256, 0.1108, 0.1108, 1.0544, 0, 0);
+  }
+}
+@keyframes spring-billow-right {
+  to {
+    transform: matrix(0.7724, 0.1092, 0.1092, 0.9476, 0, 0);
+  }
+}
+/* Sheared and not turned, so the feet stay in the grass. */
+.spring-nod {
+  animation: spring-nod 48s var(--spring-wind) 0.2s infinite;
+}
+@keyframes spring-nod {
+  to {
+    transform: skewX(-2.6deg);
+  }
+}
+/* A seed that a gust lifts out of the meadow. Its box is as high as the window, so
+   that its way always ends above the top edge. */
+.spring-lift {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: block;
+  transform-origin: 0 100%;
+  animation: spring-lift 48s linear infinite;
+}
+.spring-lift > .kit-paper {
+  --side: calc(var(--size) * max(0.45px, var(--kit-unit)));
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--side);
+  height: var(--side);
+  translate: -50% 50%;
+}
+/* Beside a small maypole on Home every other one is enough. */
+@container kit-spare (width < 200px) {
+  .spring-lift[data-extra] {
+    display: none;
+  }
+}
+/* biome-ignore format: baked path */
+@keyframes spring-lift {
+  0% { translate: 0% 0%; rotate: 4deg; opacity: 1; }
+  0.78% { translate: 9% -3.07%; rotate: 22.6deg; }
+  2.12% { translate: 20.8% -5.34%; rotate: 19.7deg; }
+  3.82% { translate: 32.1% -7.53%; rotate: 15.9deg; }
+  5.8% { translate: 42.5% -9.95%; rotate: 8.5deg; }
+  8.01% { translate: 50.9% -12.35%; rotate: -1deg; }
+  10.44% { translate: 54.9% -14.58%; rotate: -3.3deg; }
+  13.05% { translate: 51.4% -16.74%; rotate: 4.1deg; }
+  15.84% { translate: 46.4% -19.57%; rotate: 12.5deg; }
+  18.79% { translate: 44% -23.38%; rotate: 9.9deg; }
+  21.89% { translate: 47.9% -27.96%; rotate: -1.3deg; }
+  25.14% { translate: 59.9% -32.56%; rotate: -4deg; }
+  28.52% { translate: 77.3% -36.45%; rotate: 7.1deg; }
+  32.03% { translate: 93.8% -39.66%; rotate: 12.6deg; }
+  35.66% { translate: 102.8% -43.16%; rotate: 1.4deg; }
+  39.41% { translate: 101.7% -47.93%; rotate: -4.5deg; }
+  43.28% { translate: 94.9% -53.82%; rotate: 7.9deg; }
+  47.25% { translate: 91.9% -59.48%; rotate: 11.5deg; }
+  51.34% { translate: 100.7% -63.9%; rotate: -2.4deg; }
+  55.53% { translate: 120.5% -67.86%; rotate: -0.7deg; }
+  59.81% { translate: 141.3% -73.07%; rotate: 12.7deg; }
+  64.2% { translate: 151.1% -79.82%; rotate: 3.5deg; }
+  68.68% { translate: 147.1% -86.3%; rotate: -4.2deg; }
+  73.25% { translate: 139.9% -91.2%; rotate: 10.6deg; }
+  77.91% { translate: 144.3% -95.9%; rotate: 6.7deg; }
+  82.66% { translate: 164.5% -102.44%; rotate: -4.9deg; opacity: 1; }
+  87.5%, 100% { translate: 188.4% -110.07%; rotate: 9.8deg; opacity: 0; }
+}
+/* From this width on the kit has seeds beside the text, and the text stays clear. */
+@container kit (width >= 960px) {
+  .spring-quiet .kit-wind {
+    display: none;
+  }
+}
+/* The kit's thread is translucent and shows where two pieces of a string overlap. */
+.spring-paper .kit-thread {
+  opacity: 1;
+}
+/* The light of the small sun on the sidebar's edge. It is flat, because the slot cuts
+   what is higher than 17px. */
+.spring-rim-sun {
+  position: absolute;
+  bottom: 6px;
+  left: 73px;
+  display: block;
+  width: 1px;
+  height: 1px;
+}

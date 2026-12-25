@@ -132,7 +132,12 @@ Result:
   execute: async (args, ctx): Promise<SendSessionResult> => {
     const [
       { acceptFirstSend },
-      { loadSessionForFlockctl, providerWaitAfter, requireSession },
+      {
+        loadSessionForFlockctl,
+        providerWaitAfter,
+        refuseHarnessAgent,
+        requireSession,
+      },
       { findProjectOrThrow },
       { accountQuotaWaitData, isAccountQuotaWaiting },
       {
@@ -167,6 +172,7 @@ Result:
 
     await loadSessionForFlockctl(args.session_id);
     const session = requireSession(args.session_id);
+    refuseHarnessAgent(session.id, "send to");
     // A queued message held for its provider (a spent allowance, a rate
     // limit) does not run before the wait ends; the caller is told so.
     const queued = (error?: unknown): SendSessionResult => {

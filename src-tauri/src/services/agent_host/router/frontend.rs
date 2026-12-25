@@ -157,6 +157,7 @@ impl Inner {
             events_tx,
             spawn_env: Mutex::new(None),
             kimi_follows: Mutex::new(HashMap::new()),
+            harness_follows: Default::default(),
             attach_locks: Mutex::new(HashMap::new()),
             naming_replies: StdMutex::new(HashMap::new()),
             pending_available_commands: StdMutex::new(HashMap::new()),
@@ -173,6 +174,9 @@ impl Inner {
         tokio::spawn(Self::reap_idle_bridges_periodically(Arc::downgrade(&inner)));
         tokio::spawn(Self::compact_history_in_background(Arc::downgrade(&inner)));
         tokio::spawn(Self::follow_kimi_records_periodically(Arc::downgrade(
+            &inner,
+        )));
+        tokio::spawn(Self::follow_harness_agents_periodically(Arc::downgrade(
             &inner,
         )));
         if inner
@@ -278,6 +282,7 @@ impl Inner {
                 *frontend = Some(tx.clone());
             }
         }
+        self.forget_shown_harness_agents();
         self.answer_orphaned_client_requests(orphaned).await;
         let writer = tokio::spawn(async move {
             while let Some(line) = rx.recv().await {

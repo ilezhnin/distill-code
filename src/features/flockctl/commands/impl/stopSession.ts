@@ -86,6 +86,7 @@ Result:
         TOKEN_WHERE,
       },
       { resetPersonaHandoff },
+      { refuseHarnessAgent },
     ] = await Promise.all([
       import("@/features/conductor/conductorGraphStore"),
       import("@/features/conductor/brigadeActivity"),
@@ -94,7 +95,9 @@ Result:
       import("@/features/chat/lib/sessionActivity"),
       import("../runtime/spawnGate"),
       import("@/shared/api/acpPersonaHandoff"),
+      import("../runtime/sessions"),
     ]);
+    refuseHarnessAgent(args.session_id, "stop");
     const node = useConductorGraphStore.getState().getNode(args.session_id);
     if (!node?.parentSessionId) {
       throw new CommandError(

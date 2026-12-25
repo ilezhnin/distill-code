@@ -1,0 +1,1410 @@
+/* Generated from scripts/seasonal-scenes/scores/cosmonautics-day. Do not edit:
+   change it there and run pnpm generate:seasonal-scenes. */
+
+/* capsule-returns: capsule-returns.mjs */
+.cosmos-capsule-returns-dust-a {
+  animation:
+    cosmos-capsule-returns-dust-a-move 14s linear both,
+    cosmos-capsule-returns-dust-a-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-dust-b {
+  animation:
+    cosmos-capsule-returns-dust-b-move 14s linear both,
+    cosmos-capsule-returns-dust-b-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-dust-c {
+  animation:
+    cosmos-capsule-returns-dust-c-move 14s linear both,
+    cosmos-capsule-returns-dust-c-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-dust-d {
+  animation:
+    cosmos-capsule-returns-dust-d-move 14s linear both,
+    cosmos-capsule-returns-dust-d-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-pod {
+  animation:
+    cosmos-capsule-returns-pod-move 14s linear both,
+    cosmos-capsule-returns-pod-turn 14s cubic-bezier(0.333, 0.667, 0.667, 1)
+    both,
+    cosmos-capsule-returns-pod-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-pod-show 14s steps(1, end) both;
+}
+.cosmos-capsule-returns-ropes {
+  top: -10px;
+  animation:
+    cosmos-capsule-returns-ropes-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-ropes-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-dome {
+  top: -10px;
+  animation:
+    cosmos-capsule-returns-dome-move 14s linear both,
+    cosmos-capsule-returns-dome-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-dome-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-dome-show 14s steps(1, end) both;
+}
+.cosmos-capsule-returns-bump {
+  left: 142px;
+  top: 32.8px;
+  animation:
+    cosmos-capsule-returns-bump-move 14s linear both,
+    cosmos-capsule-returns-bump-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-sailor {
+  animation:
+    cosmos-capsule-returns-sailor-move 14s linear both,
+    cosmos-capsule-returns-sailor-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-sailor-show 14s steps(1, end) both;
+}
+.cosmos-capsule-returns-legs {
+  animation: cosmos-capsule-returns-legs-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-capsule-returns-arm-far {
+  left: 0.9px;
+  top: -4.8px;
+  animation: cosmos-capsule-returns-arm-far-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-capsule-returns-torso {
+  animation: cosmos-capsule-returns-torso-size 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-capsule-returns-head {
+  top: -5.8px;
+  animation:
+    cosmos-capsule-returns-head-move 14s linear both,
+    cosmos-capsule-returns-head-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-eyes {
+  left: 1.7px;
+  top: -4.2px;
+  animation:
+    cosmos-capsule-returns-eyes-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-eyes-show 14s steps(1, end) both;
+}
+.cosmos-capsule-returns-lids {
+  left: 1.7px;
+  top: -4.2px;
+  animation: cosmos-capsule-returns-lids-show 14s steps(1, end) both;
+}
+.cosmos-capsule-returns-arm {
+  left: -0.8px;
+  top: -4.7px;
+  animation:
+    cosmos-capsule-returns-arm-move 14s linear both,
+    cosmos-capsule-returns-arm-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-blanket {
+  left: 142px;
+  top: 32.8px;
+  animation:
+    cosmos-capsule-returns-blanket-move 14s linear both,
+    cosmos-capsule-returns-blanket-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both,
+    cosmos-capsule-returns-blanket-show 14s steps(1, end) both;
+}
+.cosmos-capsule-returns-light {
+  left: 2px;
+  top: -7px;
+  animation: cosmos-capsule-returns-light-show 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-capsule-returns-tulip {
+  left: 195px;
+  top: 33px;
+  animation:
+    cosmos-capsule-returns-tulip-move 14s linear both,
+    cosmos-capsule-returns-tulip-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-capsule-returns-cup {
+  top: -14.6px;
+  animation: cosmos-capsule-returns-cup-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-a-move {
+  0% { translate: 137px 34px; }
+  22.86% { translate: 137px 34px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.14% { translate: 117px 30px; }
+  100% { translate: 117px 30px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-a-size {
+  0% { scale: 0; }
+  22.86% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  24.43% { scale: 0.7; }
+  27.86% { scale: 0.77; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  32.5% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-b-move {
+  0% { translate: 148px 34px; }
+  22.86% { translate: 148px 34px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.14% { translate: 169px 30px; }
+  100% { translate: 169px 30px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-b-size {
+  0% { scale: 0; }
+  22.86% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  24.43% { scale: 0.72; }
+  27.86% { scale: 0.792; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  32.5% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-c-move {
+  0% { translate: 139px 34px; }
+  23.57% { translate: 139px 34px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.86% { translate: 128px 26px; }
+  100% { translate: 128px 26px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-c-size {
+  0% { scale: 0; }
+  23.57% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.14% { scale: 0.5; }
+  28.57% { scale: 0.55; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  33.21% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-d-move {
+  0% { translate: 147px 34px; }
+  23.71% { translate: 147px 34px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  33% { translate: 161px 25px; }
+  100% { translate: 161px 25px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dust-d-size {
+  0% { scale: 0; }
+  23.71% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.29% { scale: 0.46; }
+  28.71% { scale: 0.506; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  33.36% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-pod-move {
+  0% { translate: 142px -3px; }
+  9.05% { translate: 142px -2.95px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  9.88% { translate: 142px 1.74px; }
+  10% { translate: 142px 3.39px; }
+  10.12% { translate: 142px 5.45px; }
+  10.24% { translate: 142px 8.03px; }
+  10.36% { translate: 142px 11.28px; }
+  10.48% { translate: 142px 15.44px; }
+  10.6% { translate: 142px 20.84px; }
+  10.71% { translate: 142px 28px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  11.19% { translate: 141.85px 25.29px; }
+  12.02% { translate: 140.92px 25.05px; }
+  12.74% { translate: 139.65px 26.05px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  14.29% { translate: 138.99px 27.41px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  15.48% { translate: 139.8px 28.1px; }
+  18.1% { translate: 142.7px 29.62px; }
+  19.76% { translate: 143.24px 30.59px; }
+  23.57% { translate: 142px 32.8px; }
+  23.93% { translate: 142.2px 30.91px; }
+  24.4% { translate: 142.91px 29.57px; }
+  24.88% { translate: 143.83px 29.53px; }
+  25.36% { translate: 144.63px 30.58px; }
+  25.83% { translate: 145px 32.67px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  39.76% { translate: 145.4px 32.8px; }
+  91.43% { translate: 145.4px 32.9px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  93.21% { translate: 145.4px 40.36px; }
+  93.57% { translate: 145.4px 44.31px; }
+  93.81% { translate: 145.4px 47.8px; }
+  94.05% { translate: 145.4px 52.2px; }
+  94.17% { translate: 145.4px 54.84px; }
+  94.29% { translate: 145.4px 57.84px; }
+  94.4% { translate: 145.4px 61.26px; }
+  94.52% { translate: 145.4px 65.2px; }
+  94.64% { translate: 145.4px 69.74px; }
+  94.76% { translate: 145.4px 72.8px; }
+  100% { translate: 145.4px 72.8px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-pod-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  11.9% { rotate: 1.8deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.24% { rotate: 4.9deg; }
+  20.83% { rotate: -1.9deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  23.93% { rotate: 2.3deg; }
+  25.95% { rotate: 12.8deg; }
+  27.14% { rotate: 5.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  30% { rotate: 8deg; animation-timing-function: linear; }
+  100% { rotate: 8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-pod-size {
+  0% { scale: 1; }
+  23.57% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  24% { scale: 1.1 0.9; }
+  25% { scale: 0.97 1.03; }
+  25.86% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  26.21% { scale: 1.05 0.95; }
+  27.57% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-pod-show {
+  0% { opacity: 1; }
+  38.21% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-ropes-turn {
+  0% { rotate: 0deg; }
+  25.86% { rotate: 0deg; }
+  29.29% { rotate: -8deg; animation-timing-function: linear; }
+  100% { rotate: -8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-ropes-size {
+  0% { scale: 0.16 0.8; }
+  10.71% { scale: 0.16 0.8; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.86% { scale: 1.1 0.64; }
+  13.29% { scale: 0.96 0.74; }
+  15.71% { scale: 1.02 0.78; }
+  18.57% { scale: 0.985 0.87; }
+  21.07% { scale: 1.02 0.92; }
+  23.57% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.71% { scale: 1.06 0.92; }
+  29.29% { scale: 1 1.02; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  33.93% { scale: 0.7 0.12; animation-timing-function: linear; }
+  35.36% { scale: 0.6 0; animation-timing-function: linear; }
+  100% { scale: 0.6 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dome-move {
+  0% { translate: 0 0; }
+  23.57% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.71% { translate: 0 2.4px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  29.29% { translate: 0 -0.8px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  34.79% { translate: 0 17.4px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.5% { translate: 0 18px; }
+  100% { translate: 0 18px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dome-turn {
+  0% { rotate: 0deg; }
+  25.86% { rotate: 0deg; }
+  29.29% { rotate: -8deg; }
+  33.21% { rotate: -16deg; }
+  35.36% { rotate: -8deg; animation-timing-function: linear; }
+  100% { rotate: -8deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dome-size {
+  0% { scale: 0.16 0.8; }
+  10.71% { scale: 0.16 0.8; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  11.86% { scale: 1.1 0.64; }
+  13.29% { scale: 0.96 0.74; }
+  15.71% { scale: 1.02 0.78; }
+  18.57% { scale: 0.985 0.87; }
+  21.07% { scale: 1.02 0.92; }
+  23.57% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.29% { scale: 1.1 0.88; }
+  29.29% { scale: 0.98 1.04; }
+  33.21% { scale: 1.06 0.98; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  35.36% { scale: 1.2 0.84; animation-timing-function: linear; }
+  100% { scale: 1.2 0.84; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-dome-show {
+  0% { opacity: 1; }
+  35.64% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-bump-move {
+  0% { translate: 1px 2px; }
+  46.79% { translate: 1px 2px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47.79% { translate: 1px -12.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.5% { translate: 1px -10.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  49.36% { translate: 1px -12.8px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  51.07% { translate: -9px -10.6px; }
+  53.5% { translate: -9px -10.6px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  54.21% { translate: -4.46px -12.44px; }
+  54.45% { translate: -1.1px -12.92px; }
+  54.57% { translate: 0.82px -13px; }
+  54.9% { translate: 6.16px -12.27px; }
+  55.12% { translate: 9.07px -11.06px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  55.79% { translate: 13px -8.4px; }
+  57.21% { translate: 13px -8.4px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  58.71% { translate: 23px 5px; }
+  100% { translate: 23px 5px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-bump-size {
+  0% { scale: 0.5; }
+  46.79% { scale: 0.5; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47.64% { scale: 1; }
+  50.64% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  51.21% { scale: 1.12 0.94; }
+  52.5% { scale: 1; }
+  55.36% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  55.93% { scale: 1.12 0.94; }
+  56.93% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  58.71% { scale: 0.6; animation-timing-function: linear; }
+  100% { scale: 0.6; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-sailor-move {
+  0% { translate: 148px 30.6px; }
+  59.29% { translate: 148px 30.6px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.29% { translate: 161.4px 30.6px; }
+  64.29% { translate: 161.4px 30.6px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  66.86% { translate: 175px 28.1px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  71.29% { translate: 177.38px 28.1px; }
+  72.57% { translate: 178.1px 28.1px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  74% { translate: 178.4px 31.9px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.71% { translate: 178.4px 31.3px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75.71% { translate: 178.4px 31.9px; }
+  90.79% { translate: 178.4px 31.9px; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.36% { translate: 178.4px 71.9px; }
+  100% { translate: 178.4px 71.9px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-sailor-turn {
+  0% { rotate: 76deg; }
+  64.29% { rotate: 76deg; }
+  65.14% { rotate: 82deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.57% { rotate: -5deg; }
+  68.71% { rotate: 3deg; }
+  69.86% { rotate: 0deg; }
+  70.29% { rotate: 0deg; }
+  71.29% { rotate: 9deg; }
+  72.57% { rotate: -11deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74% { rotate: -4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  75% { rotate: 5deg; }
+  76.86% { rotate: 0deg; }
+  77.36% { rotate: 0deg; }
+  80.21% { rotate: 15deg; }
+  85.36% { rotate: 15deg; }
+  85.57% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-sailor-show {
+  0% { opacity: 0; }
+  58.57% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-legs-turn {
+  0% { rotate: 0deg; }
+  64.29% { rotate: 0deg; }
+  67.14% { rotate: 0deg; }
+  71.29% { rotate: 6deg; }
+  72.57% { rotate: -6deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74% { rotate: -80deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.86% { rotate: -90deg; }
+  76.57% { rotate: -82deg; }
+  77.36% { rotate: -82deg; }
+  80.21% { rotate: -97deg; }
+  85.36% { rotate: -97deg; }
+  85.57% { rotate: -82deg; animation-timing-function: linear; }
+  100% { rotate: -82deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-arm-far-turn {
+  0% { rotate: -84deg; }
+  64.29% { rotate: -84deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.14% { rotate: -10deg; }
+  71.29% { rotate: -46deg; }
+  72.57% { rotate: -62deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.29% { rotate: -30deg; }
+  76.14% { rotate: -34deg; }
+  77.5% { rotate: -34deg; }
+  80.36% { rotate: -58deg; }
+  85.36% { rotate: -58deg; }
+  86.43% { rotate: -30deg; animation-timing-function: linear; }
+  100% { rotate: -30deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-torso-size {
+  0% { scale: 1; }
+  74% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.5% { scale: 1.12 0.86; }
+  75.86% { scale: 0.97 1.03; }
+  77% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-head-move {
+  0% { translate: 0 0; }
+  74% { translate: 0 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.5% { translate: 0 0.9px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  75.86% { translate: 0 -0.2px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  77% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-head-turn {
+  0% { rotate: -30deg; }
+  60.29% { rotate: -30deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  61.71% { rotate: -62deg; }
+  64.43% { rotate: -62deg; }
+  65.71% { rotate: -50deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.86% { rotate: 6deg; }
+  70% { rotate: 0deg; }
+  71.29% { rotate: 10deg; }
+  72.57% { rotate: -10deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.57% { rotate: 14deg; }
+  76.57% { rotate: 0deg; }
+  77% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  77.71% { rotate: 16deg; }
+  77.79% { rotate: 16deg; }
+  80.5% { rotate: 4deg; }
+  82.5% { rotate: -3deg; }
+  85.36% { rotate: -3deg; }
+  85.71% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  86.43% { rotate: -10deg; animation-timing-function: linear; }
+  100% { rotate: -10deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-eyes-size {
+  0% { scale: 1; }
+  62.29% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  62.64% { scale: 1.15 0.1; }
+  63% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  63.5% { scale: 1; }
+  68.29% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  68.64% { scale: 1.15 0.1; }
+  69% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  69.5% { scale: 1; }
+  74% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  74.36% { scale: 1.3; }
+  76.86% { scale: 1.3; }
+  77.57% { scale: 1; }
+  87.43% { scale: 1; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  87.79% { scale: 1.15 0.1; }
+  88.14% { scale: 1.15 0.1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  88.64% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-eyes-show {
+  0% { opacity: 1; }
+  80.71% { opacity: 0; }
+  85% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-lids-show {
+  0% { opacity: 0; }
+  80.71% { opacity: 1; }
+  85% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-arm-move {
+  0% { translate: 0 0; }
+  85.36% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  86.14% { translate: -2px -0.4px; }
+  100% { translate: -2px -0.4px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-arm-turn {
+  0% { rotate: -70deg; }
+  64.29% { rotate: -70deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  67.14% { rotate: 8deg; }
+  71.29% { rotate: 44deg; }
+  72.57% { rotate: 60deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  74.29% { rotate: 20deg; }
+  76.14% { rotate: 26deg; }
+  77.5% { rotate: 26deg; }
+  80.36% { rotate: -64deg; }
+  85.36% { rotate: -64deg; }
+  86.14% { rotate: 108deg; }
+  87.29% { rotate: 146deg; }
+  88.43% { rotate: 106deg; }
+  89.57% { rotate: 146deg; }
+  90.71% { rotate: 108deg; }
+  91.86% { rotate: 140deg; animation-timing-function: linear; }
+  100% { rotate: 140deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-blanket-move {
+  0% { translate: 0 0; }
+  91.14% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94.71% { translate: 0 40px; }
+  100% { translate: 0 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-blanket-size {
+  0% { scale: 1 1.12; }
+  35.64% { scale: 0.97 1.12; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  37.07% { scale: 1.05 0.93; }
+  38.93% { scale: 0.99 1.03; }
+  41.07% { scale: 1; }
+  45% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.86% { scale: 1.01 1.05; }
+  47.86% { scale: 1; }
+  58.57% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.71% { scale: 1.03 0.97; }
+  62.14% { scale: 1; }
+  64.29% { scale: 1; }
+  65.71% { scale: 0.98 1.02; }
+  67.86% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-blanket-show {
+  0% { opacity: 0; }
+  35.64% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-light-show {
+  0% { opacity: 0; }
+  44.29% { opacity: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.43% { opacity: 1; }
+  60.71% { opacity: 1; }
+  67.86% { opacity: 0.55; animation-timing-function: linear; }
+  100% { opacity: 0.55; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-tulip-move {
+  0% { translate: 0 24px; }
+  5% { translate: 0 24px; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  8.57% { translate: 0 0; }
+  90.43% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  94% { translate: 0 40px; }
+  100% { translate: 0 40px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-tulip-turn {
+  0% { rotate: 0deg; }
+  8.57% { rotate: 0deg; }
+  9.29% { rotate: 0deg; }
+  13.1% { rotate: 2.7deg; }
+  16.9% { rotate: -1.3deg; }
+  20.71% { rotate: 0deg; }
+  23.57% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  24.71% { rotate: 17deg; }
+  27.14% { rotate: -7deg; }
+  30% { rotate: 4deg; }
+  32.86% { rotate: 0deg; }
+  37.14% { rotate: 0deg; }
+  43.93% { rotate: 2.3deg; }
+  50.71% { rotate: -1.5deg; }
+  57.5% { rotate: 0.8deg; }
+  64.29% { rotate: 0deg; }
+  78.36% { rotate: 0deg; }
+  80.79% { rotate: -13deg; }
+  85.36% { rotate: -13deg; }
+  85.71% { rotate: 3deg; }
+  88.57% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-capsule-returns-cup-turn {
+  0% { rotate: 0deg; }
+  78.93% { rotate: 0deg; }
+  81.07% { rotate: -16deg; }
+  85.36% { rotate: -16deg; }
+  86.43% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+
+/* liftoff: liftoff.mjs */
+.cosmos-liftoff-smoke-a {
+  animation:
+    cosmos-liftoff-smoke-a-move 14s linear both,
+    cosmos-liftoff-smoke-a-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-smoke-a-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-smoke-b {
+  animation:
+    cosmos-liftoff-smoke-b-move 14s linear both,
+    cosmos-liftoff-smoke-b-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-smoke-b-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-smoke-c {
+  animation:
+    cosmos-liftoff-smoke-c-move 14s linear both,
+    cosmos-liftoff-smoke-c-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-smoke-c-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-smoke-d {
+  animation:
+    cosmos-liftoff-smoke-d-move 14s linear both,
+    cosmos-liftoff-smoke-d-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-smoke-d-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-smoke-e {
+  animation:
+    cosmos-liftoff-smoke-e-move 14s linear both,
+    cosmos-liftoff-smoke-e-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-smoke-e-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-rocket {
+  left: 31px;
+  top: 19.7px;
+  animation:
+    cosmos-liftoff-rocket-move 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-rocket-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-rocket-show 14s steps(1, end) both;
+}
+.cosmos-liftoff-jet {
+  top: 11.5px;
+  animation: cosmos-liftoff-jet-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-liftoff-core {
+  animation: cosmos-liftoff-core-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95)
+    both;
+}
+.cosmos-liftoff-next {
+  left: 31px;
+  top: 31.2px;
+  animation:
+    cosmos-liftoff-next-move 14s linear both,
+    cosmos-liftoff-next-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-next-show 14s steps(1, end) both;
+}
+.cosmos-liftoff-arm-left {
+  left: 23.8px;
+  top: 32px;
+  animation: cosmos-liftoff-arm-left-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-arm-right {
+  left: 38.2px;
+  top: 32px;
+  animation: cosmos-liftoff-arm-right-turn 14s
+    cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-trail-a {
+  animation:
+    cosmos-liftoff-trail-a-move 14s linear both,
+    cosmos-liftoff-trail-a-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-trail-a-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-trail-b {
+  animation:
+    cosmos-liftoff-trail-b-move 14s linear both,
+    cosmos-liftoff-trail-b-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-trail-b-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-trail-c {
+  animation:
+    cosmos-liftoff-trail-c-move 14s linear both,
+    cosmos-liftoff-trail-c-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-trail-c-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-trail-d {
+  animation:
+    cosmos-liftoff-trail-d-move 14s linear both,
+    cosmos-liftoff-trail-d-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-trail-d-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-trail-e {
+  animation:
+    cosmos-liftoff-trail-e-move 14s linear both,
+    cosmos-liftoff-trail-e-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-trail-e-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-tulip {
+  left: 123px;
+  top: 32.6px;
+  animation:
+    cosmos-liftoff-tulip-move 14s linear both,
+    cosmos-liftoff-tulip-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+}
+.cosmos-liftoff-bare {
+  top: -15px;
+  animation: cosmos-liftoff-bare-show 14s steps(1, end) both;
+}
+.cosmos-liftoff-last {
+  top: -15px;
+  animation:
+    cosmos-liftoff-last-move 14s linear both,
+    cosmos-liftoff-last-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-last-show 14s steps(1, end) both;
+}
+.cosmos-liftoff-cup {
+  top: -15px;
+  animation:
+    cosmos-liftoff-cup-turn 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-cup-size 14s cubic-bezier(0.45, 0.05, 0.55, 0.95) both,
+    cosmos-liftoff-cup-show 14s steps(1, end) both;
+}
+.cosmos-liftoff-petal-a {
+  left: 114px;
+  top: 20px;
+  animation:
+    cosmos-liftoff-petal-a-move 14s linear both,
+    cosmos-liftoff-petal-a-turn 14s linear both,
+    cosmos-liftoff-petal-a-show 14s steps(1, end) both;
+}
+.cosmos-liftoff-petal-b {
+  left: 114px;
+  top: 20px;
+  animation:
+    cosmos-liftoff-petal-b-move 14s linear both,
+    cosmos-liftoff-petal-b-turn 14s linear both,
+    cosmos-liftoff-petal-b-show 14s steps(1, end) both;
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-a-move {
+  0% { translate: 24px 31px; }
+  24.07% { translate: 24px 31px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.36% { translate: 18px 28px; }
+  100% { translate: 18px 28px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-a-turn {
+  0% { rotate: 0deg; }
+  24.07% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  43.36% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-a-size {
+  0% { scale: 0; }
+  24.07% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  26.64% { scale: 0.95; }
+  35.5% { scale: 1.102; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  43.36% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-b-move {
+  0% { translate: 39px 31.5px; }
+  24.5% { translate: 39px 31.5px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.93% { translate: 51px 28.5px; }
+  100% { translate: 51px 28.5px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-b-turn {
+  0% { rotate: 0deg; }
+  24.5% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  45.93% { rotate: 26deg; animation-timing-function: linear; }
+  100% { rotate: 26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-b-size {
+  0% { scale: 0; }
+  24.5% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  27.07% { scale: 1.1; }
+  38.07% { scale: 1.276; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  45.93% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-c-move {
+  0% { translate: 49px 32px; }
+  26.07% { translate: 49px 32px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  48.93% { translate: 66px 28px; }
+  100% { translate: 66px 28px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-c-turn {
+  0% { rotate: 0deg; }
+  26.07% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  48.93% { rotate: 26deg; animation-timing-function: linear; }
+  100% { rotate: 26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-c-size {
+  0% { scale: 0; }
+  26.07% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  28.64% { scale: 0.92; }
+  41.07% { scale: 1.067; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  48.93% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-d-move {
+  0% { translate: 16px 32px; }
+  26.79% { translate: 16px 32px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47.5% { translate: 11px 30px; }
+  100% { translate: 11px 30px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-d-turn {
+  0% { rotate: 0deg; }
+  26.79% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  47.5% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-d-size {
+  0% { scale: 0; }
+  26.79% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  29.36% { scale: 0.6; }
+  39.64% { scale: 0.696; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  47.5% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-e-move {
+  0% { translate: 33px 29px; }
+  32.14% { translate: 33px 29px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.71% { translate: 38px 21px; }
+  100% { translate: 38px 21px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-e-turn {
+  0% { rotate: 0deg; }
+  32.14% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  50.71% { rotate: 26deg; animation-timing-function: linear; }
+  100% { rotate: 26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-smoke-e-size {
+  0% { scale: 0; }
+  32.14% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  34.71% { scale: 0.95; }
+  42.86% { scale: 1.102; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  50.71% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-rocket-move {
+  0% { translate: 0 0; animation-timing-function: linear; }
+  23.93% { translate: 0 0; }
+  24.25% { translate: 0 0.04px; }
+  24.56% { translate: 0 -0.08px; }
+  24.88% { translate: 0 0.12px; }
+  25.2% { translate: 0 -0.16px; }
+  25.52% { translate: 0 0.19px; }
+  25.83% { translate: 0 -0.23px; }
+  26.15% { translate: 0 0.27px; }
+  26.47% { translate: 0 -0.31px; }
+  26.79% { translate: 0 0.35px; }
+  27.1% { translate: 0 -0.35px; }
+  27.42% { translate: 0 0.35px; }
+  27.74% { translate: 0 -0.35px; }
+  28.06% { translate: 0 0.35px; }
+  28.37% { translate: 0 -0.35px; }
+  28.69% { translate: 0 0.35px; }
+  29.01% { translate: 0 -0.35px; }
+  29.33% { translate: 0 0.35px; }
+  29.64% { translate: 0 0; animation-timing-function: linear; }
+  29.79% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  36.07% { translate: 0.6px -5.6px; animation-timing-function: linear; }
+  37.74% { translate: 1.16px -6.87px; animation-timing-function: linear; }
+  38.81% { translate: 2.57px -7.69px; animation-timing-function: linear; }
+  39.52% { translate: 4.59px -8.24px; animation-timing-function: linear; }
+  40% { translate: 7px -8.6px; animation-timing-function: linear; }
+  42.86% { translate: 24px -8.4px; animation-timing-function: linear; }
+  43.57% { translate: 40px -8.4px; animation-timing-function: linear; }
+  45% { translate: 72px -8.15px; animation-timing-function: linear; }
+  47.29% { translate: 144px -7.6px; animation-timing-function: linear; }
+  49.07% { translate: 215.25px -8.3px; animation-timing-function: linear; }
+  51.81% { translate: 324.5px -10.67px; animation-timing-function: linear; }
+  53% { translate: 372px -11px; animation-timing-function: linear; }
+  100% { translate: 372px -11px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-rocket-turn {
+  0% { rotate: 0deg; }
+  29.64% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  35% { rotate: 2.5deg; }
+  39.29% { rotate: 30deg; animation-timing-function: linear; }
+  43.21% { rotate: 68deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.43% { rotate: 82deg; }
+  53% { rotate: 85deg; animation-timing-function: linear; }
+  100% { rotate: 85deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-rocket-show {
+  0% { opacity: 1; }
+  53.57% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-jet-size {
+  0% { scale: 0; }
+  23.93% { scale: 0; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  24.93% { scale: 1.1 0.7; }
+  29.64% { scale: 1 0.8; }
+  33.21% { scale: 1; }
+  33.93% { scale: 1 1.04; }
+  34.68% { scale: 1.09 1.17; }
+  35.43% { scale: 1 1.3; }
+  36.18% { scale: 1.09 1.04; }
+  36.93% { scale: 1 1.17; }
+  37.68% { scale: 1.09 1.3; }
+  38.43% { scale: 1 1.04; }
+  39.18% { scale: 1.09 1.17; }
+  39.93% { scale: 1 1.3; }
+  40.68% { scale: 1.09 1.04; }
+  41.43% { scale: 1 1.17; }
+  42.18% { scale: 1.09 1.3; }
+  42.93% { scale: 1 1.04; }
+  43.68% { scale: 1.09 1.17; }
+  44.43% { scale: 1 1.3; }
+  45.18% { scale: 1.09 1.04; }
+  45.93% { scale: 1 1.17; }
+  46.68% { scale: 1.09 1.3; }
+  47.43% { scale: 1 1.04; }
+  48.18% { scale: 1.09 1.17; }
+  48.93% { scale: 1 1.3; }
+  49.68% { scale: 1.09 1.04; }
+  50.43% { scale: 1 1.17; }
+  51.18% { scale: 1.09 1.3; }
+  51.93% { scale: 1 1.04; }
+  52.68% { scale: 1.09 1.17; animation-timing-function: linear; }
+  100% { scale: 1.09 1.17; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-core-size {
+  0% { scale: 1; }
+  25.36% { scale: 1; }
+  26.5% { scale: 1 1.22; }
+  27.64% { scale: 1; }
+  28.79% { scale: 1 1.22; }
+  29.93% { scale: 1; }
+  31.07% { scale: 1 1.22; }
+  32.21% { scale: 1; }
+  33.36% { scale: 1 1.22; }
+  34.5% { scale: 1; }
+  35.64% { scale: 1 1.22; }
+  36.79% { scale: 1; }
+  37.93% { scale: 1 1.22; }
+  39.07% { scale: 1; }
+  40.21% { scale: 1 1.22; }
+  41.36% { scale: 1; }
+  42.5% { scale: 1 1.22; }
+  43.64% { scale: 1; }
+  44.79% { scale: 1 1.22; }
+  45.93% { scale: 1; }
+  47.07% { scale: 1 1.22; }
+  48.21% { scale: 1; }
+  49.36% { scale: 1 1.22; }
+  50.5% { scale: 1; }
+  51.64% { scale: 1 1.22; animation-timing-function: linear; }
+  100% { scale: 1 1.22; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-next-move {
+  0% { translate: 0 12px; }
+  65.36% { translate: 0 12px; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  69.64% { translate: 0 0; }
+  100% { translate: 0 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-next-turn {
+  0% { rotate: 104deg; }
+  65.36% { rotate: 104deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  68.93% { rotate: 84deg; }
+  73.93% { rotate: 2deg; }
+  75.36% { rotate: -1.6deg; }
+  77.14% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-next-show {
+  0% { opacity: 0; }
+  64.64% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-arm-left-turn {
+  0% { rotate: 0deg; }
+  15.71% { rotate: 0deg; }
+  16.12% { rotate: 0.4deg; }
+  16.52% { rotate: -0.8deg; }
+  16.92% { rotate: 1.2deg; }
+  17.32% { rotate: -1.6deg; }
+  17.72% { rotate: 1.6deg; }
+  18.13% { rotate: -1.6deg; }
+  18.53% { rotate: 1deg; }
+  18.93% { rotate: 0deg; }
+  19.64% { rotate: 0deg; }
+  20.64% { rotate: 3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  24.07% { rotate: -47deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.21% { rotate: -40deg; }
+  26.79% { rotate: -43deg; }
+  75.71% { rotate: -43deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  78.93% { rotate: 1.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  79.79% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-arm-right-turn {
+  0% { rotate: 0deg; }
+  16.07% { rotate: 0deg; }
+  16.47% { rotate: -0.4deg; }
+  16.88% { rotate: 0.8deg; }
+  17.28% { rotate: -1.2deg; }
+  17.68% { rotate: 1.6deg; }
+  18.08% { rotate: -1.6deg; }
+  18.48% { rotate: 1.6deg; }
+  18.88% { rotate: -1deg; }
+  19.29% { rotate: 0deg; }
+  20% { rotate: 0deg; }
+  21% { rotate: -3deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  24.43% { rotate: 47deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.57% { rotate: 40deg; }
+  27.14% { rotate: 43deg; }
+  76.07% { rotate: 43deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  79.29% { rotate: -1.5deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  80.14% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-a-move {
+  0% { translate: 48px 20px; }
+  41.07% { translate: 48px 20px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.64% { translate: 43px 16px; }
+  100% { translate: 43px 16px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-a-turn {
+  0% { rotate: 0deg; }
+  41.07% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  54.64% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-a-size {
+  0% { scale: 0; }
+  41.07% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  43.64% { scale: 0.72; }
+  46.79% { scale: 0.835; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  54.64% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-b-move {
+  0% { translate: 72px 17px; }
+  43.71% { translate: 72px 17px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.29% { translate: 65px 14px; }
+  100% { translate: 65px 14px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-b-turn {
+  0% { rotate: 0deg; }
+  43.71% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  57.29% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-b-size {
+  0% { scale: 0; }
+  43.71% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  46.29% { scale: 0.66; }
+  49.43% { scale: 0.766; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  57.29% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-c-move {
+  0% { translate: 112px 16px; }
+  45.86% { translate: 112px 16px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.07% { translate: 102px 13px; }
+  100% { translate: 102px 13px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-c-turn {
+  0% { rotate: 0deg; }
+  45.86% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  59.07% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-c-size {
+  0% { scale: 0; }
+  45.86% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  48.43% { scale: 0.6; }
+  51.21% { scale: 0.696; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  59.07% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-d-move {
+  0% { translate: 166px 15px; }
+  47.71% { translate: 166px 15px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.93% { translate: 154px 12px; }
+  100% { translate: 154px 12px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-d-turn {
+  0% { rotate: 0deg; }
+  47.71% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  60.93% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-d-size {
+  0% { scale: 0; }
+  47.71% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  50.29% { scale: 0.56; }
+  53.07% { scale: 0.65; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  60.93% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-e-move {
+  0% { translate: 232px 13px; }
+  49.43% { translate: 232px 13px; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.64% { translate: 218px 11px; }
+  100% { translate: 218px 11px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-e-turn {
+  0% { rotate: 0deg; }
+  49.43% { rotate: 0deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  62.64% { rotate: -26deg; animation-timing-function: linear; }
+  100% { rotate: -26deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-trail-e-size {
+  0% { scale: 0; }
+  49.43% { scale: 0; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  52% { scale: 0.5; }
+  54.79% { scale: 0.58; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  62.64% { scale: 0; animation-timing-function: linear; }
+  100% { scale: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-tulip-move {
+  0% { translate: 0 24px; }
+  5.36% { translate: 0 24px; animation-timing-function: cubic-bezier(0.3, 1.7, 0.45, 1); }
+  8.93% { translate: 0 0; }
+  90% { translate: 0 0; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  92.86% { translate: 0 24px; }
+  100% { translate: 0 24px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-tulip-turn {
+  0% { rotate: 0deg; }
+  6.07% { rotate: 0deg; }
+  6.79% { rotate: 0deg; }
+  8.07% { rotate: 7.2deg; }
+  9.36% { rotate: -5.4deg; }
+  10.64% { rotate: 3.6deg; }
+  11.93% { rotate: -1.8deg; }
+  13.21% { rotate: 0deg; }
+  15.71% { rotate: 0deg; }
+  18.21% { rotate: -9deg; }
+  24.29% { rotate: -9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  25.36% { rotate: 10deg; }
+  29.64% { rotate: 10deg; }
+  33.93% { rotate: 2deg; }
+  44.29% { rotate: 8deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  45.86% { rotate: -6deg; }
+  47% { rotate: -36deg; }
+  47.76% { rotate: -31deg; }
+  48.52% { rotate: -41deg; }
+  49.28% { rotate: -31deg; }
+  50.04% { rotate: -41deg; }
+  50.8% { rotate: -31deg; }
+  51.56% { rotate: -41deg; }
+  52.32% { rotate: -31deg; }
+  53.08% { rotate: -41deg; }
+  53.84% { rotate: -31.5deg; }
+  54.6% { rotate: -38.3deg; }
+  55.36% { rotate: -36deg; }
+  57.21% { rotate: 16deg; }
+  59.21% { rotate: -8deg; }
+  61.21% { rotate: 4deg; }
+  63.21% { rotate: 0deg; }
+  66.43% { rotate: 0deg; }
+  71.43% { rotate: 12deg; }
+  75.36% { rotate: 12deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  76.93% { rotate: -5deg; }
+  78.93% { rotate: 0deg; }
+  86.07% { rotate: 0deg; }
+  87.5% { rotate: -12deg; }
+  89.29% { rotate: 0deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-bare-show {
+  0% { opacity: 0; }
+  48% { opacity: 1; }
+  80.71% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-last-move {
+  0% { translate: 0 0; }
+  61.43% { translate: 0 0; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  63.03% { translate: -3.01px 0.15px; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  64.29% { translate: -5px 0.52px; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  66.07% { translate: -2.2px 1.56px; }
+  67.02% { translate: -0.06px 2.45px; }
+  67.86% { translate: 0.6px 3.49px; }
+  68.81% { translate: -0.19px 5.08px; }
+  69.76% { translate: -2.34px 7.27px; }
+  70.6% { translate: -4.39px 9.89px; }
+  71.31% { translate: -5.37px 12.92px; }
+  71.79% { translate: -5.6px 15.5px; }
+  100% { translate: -5.6px 15.5px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-last-turn {
+  0% { rotate: 0deg; }
+  61.43% { rotate: 0deg; }
+  64.29% { rotate: -58deg; }
+  67.86% { rotate: -22deg; }
+  71.79% { rotate: -84deg; animation-timing-function: linear; }
+  100% { rotate: -84deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-last-show {
+  0% { opacity: 0; }
+  48% { opacity: 1; }
+  72.5% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-cup-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  7.14% { rotate: -1.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  7.98% { rotate: -4.6deg; animation-timing-function: linear; }
+  8.93% { rotate: 11.6deg; }
+  10.24% { rotate: -11.5deg; }
+  11.43% { rotate: 8.4deg; }
+  12.74% { rotate: -4.5deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  14.17% { rotate: 1.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  15.95% { rotate: 0.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  17.62% { rotate: 2.7deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  19.29% { rotate: -0.1deg; animation-timing-function: linear; }
+  24.29% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  24.64% { rotate: -18deg; }
+  25.83% { rotate: 7.1deg; }
+  27.02% { rotate: -2.6deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  32.86% { rotate: 1deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  44.76% { rotate: 0.7deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  45.83% { rotate: 11.4deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  46.55% { rotate: 20.2deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  46.9% { rotate: 17.2deg; animation-timing-function: linear; }
+  47.5% { rotate: -10.7deg; animation-timing-function: linear; }
+  47.74% { rotate: -14.2deg; }
+  48.57% { rotate: 12deg; }
+  49.29% { rotate: -10deg; }
+  50.12% { rotate: 9.3deg; }
+  50.71% { rotate: -9.1deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  51.19% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  51.55% { rotate: 10.1deg; }
+  52.38% { rotate: -10deg; }
+  53.1% { rotate: 10.2deg; }
+  53.81% { rotate: -9.5deg; }
+  54.64% { rotate: 7.1deg; }
+  55.48% { rotate: -3.4deg; animation-timing-function: linear; }
+  55.95% { rotate: -14.8deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  56.55% { rotate: -28deg; animation-timing-function: cubic-bezier(0.333, 0, 0.667, 0.333); }
+  57.02% { rotate: -13.4deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  57.98% { rotate: 16.8deg; }
+  59.76% { rotate: -6.2deg; }
+  62.26% { rotate: 2.4deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  70.36% { rotate: -1deg; animation-timing-function: linear; }
+  75.36% { rotate: 0deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  75.83% { rotate: 14.9deg; }
+  76.9% { rotate: -5.2deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.45% { rotate: 0deg; animation-timing-function: cubic-bezier(0.6, 0, 0.85, 0.4); }
+  86.43% { rotate: 1.9deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  87.26% { rotate: 7.9deg; animation-timing-function: linear; }
+  88.21% { rotate: -7.9deg; animation-timing-function: linear; }
+  88.69% { rotate: -8.7deg; animation-timing-function: cubic-bezier(0.333, 0.667, 0.667, 1); }
+  90% { rotate: 2.9deg; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  91.55% { rotate: -0.1deg; animation-timing-function: linear; }
+  100% { rotate: 0deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-cup-size {
+  0% { scale: 1; }
+  45.86% { scale: 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  46.71% { scale: 0.8 1.15; animation-timing-function: steps(1, end); }
+  48.14% { scale: 0.2; }
+  79.29% { scale: 0.2; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  81% { scale: 0.5 1; }
+  82.29% { scale: 0.5 1; animation-timing-function: cubic-bezier(0.16, 0.84, 0.3, 1); }
+  83.29% { scale: 1.22 0.9; }
+  84.71% { scale: 0.94 1.04; }
+  85.86% { scale: 1; animation-timing-function: linear; }
+  100% { scale: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-cup-show {
+  0% { opacity: 1; }
+  48% { opacity: 0; }
+  79.29% { opacity: 1; animation-timing-function: linear; }
+  100% { opacity: 1; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-petal-a-move {
+  0% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48% { translate: 0 0; }
+  48.7% { translate: -5.32px -2.91px; }
+  49.41% { translate: -10.65px -4.57px; }
+  49.99% { translate: -15.08px -5px; }
+  50.69% { translate: -20.38px -4.38px; }
+  51.39% { translate: -25.68px -2.53px; }
+  52.09% { translate: -30.98px 0.55px; }
+  52.79% { translate: -36.28px 4.87px; }
+  53.49% { translate: -41.58px 10.43px; }
+  54.07% { translate: -46px 16px; }
+  100% { translate: -46px 16px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-petal-a-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48% { rotate: 0deg; }
+  54.07% { rotate: -322deg; }
+  100% { rotate: -322deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-petal-a-show {
+  0% { opacity: 0; }
+  48% { opacity: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  53.93% { opacity: 1; }
+  54.07% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-petal-b-move {
+  0% { translate: 0 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.86% { translate: 0 0; }
+  49.69% { translate: -3.57px -3.01px; }
+  50.52% { translate: -7.14px -4.65px; }
+  51.12% { translate: -9.68px -5px; }
+  51.95% { translate: -13.24px -4.33px; }
+  52.78% { translate: -16.8px -2.31px; }
+  53.61% { translate: -20.35px 1.06px; }
+  54.44% { translate: -23.91px 5.78px; }
+  55.26% { translate: -27.46px 11.84px; }
+  55.86% { translate: -30px 17px; }
+  100% { translate: -30px 17px; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-petal-b-turn {
+  0% { rotate: 0deg; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  48.86% { rotate: 0deg; }
+  55.86% { rotate: -210deg; }
+  100% { rotate: -210deg; }
+}
+/* biome-ignore format: one pose a line */
+@keyframes cosmos-liftoff-petal-b-show {
+  0% { opacity: 0; }
+  48.86% { opacity: 1; animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95); }
+  55.71% { opacity: 1; }
+  55.86% { opacity: 0; animation-timing-function: linear; }
+  100% { opacity: 0; }
+}

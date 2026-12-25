@@ -256,9 +256,14 @@ describe("wave closed loop", () => {
 
   /** Whether cleanup may archive this worker now. */
   function isReleased(sessionId: string): boolean {
-    const node = useConductorGraphStore.getState().getNode(sessionId);
+    const graph = useConductorGraphStore.getState();
+    const node = graph.getNode(sessionId);
     if (!node) throw new Error("Expected a wave worker");
-    return isWorkerReleased(node, getWaveEngineState().waves);
+    return isWorkerReleased(
+      node,
+      getWaveEngineState().waves,
+      graph.getReport(node.runId),
+    );
   }
 
   async function runWaveToDigest(): Promise<void> {
@@ -287,6 +292,7 @@ describe("wave closed loop", () => {
   it("closes the wave on accept and posts nothing extra", async () => {
     await runWaveToDigest();
     const noticesBefore = noticeTexts().length;
+    // No report block of its own is on record, so it waits for the verdict.
     expect(isReleased("child-1")).toBe(false);
     appendConductorMessage(
       assistant(

@@ -1,0 +1,415 @@
+/*
+ * The paper of the occasion: ice, slate and spruce, torn so that the white fibres
+ * show, with the amber of one lantern as the small saturated group. Dark is a
+ * moonlit night, light a frosty morning with the moon still up.
+ */
+.wonderland-paper {
+  --ink: oklch(0.36 0.085 246);
+  --glow: oklch(0.83 0.14 66);
+  --wonderland-halo-white: oklch(0.78 0.105 230);
+  --wonderland-halo-teal: oklch(0.86 0.08 212);
+  --wonderland-halo-blue: oklch(0.88 0.07 256);
+  --wonderland-halo-violet: oklch(0.93 0.045 305);
+  --wonderland-violet-lit: oklch(0.86 0.07 300);
+  --wonderland-violet-shade: oklch(0.8 0.085 296);
+  --wonderland-violet-high: oklch(0.88 0.06 325);
+  --wonderland-ice-lit: oklch(0.86 0.075 222);
+  --wonderland-ice-shade: oklch(0.79 0.09 232);
+  --wonderland-ice-high: oklch(0.86 0.06 285);
+  --wonderland-teal-lit: oklch(0.88 0.075 185);
+  --wonderland-teal-shade: oklch(0.82 0.085 192);
+  --wonderland-teal-high: oklch(0.88 0.055 225);
+  --wonderland-amber: oklch(0.93 0.09 82);
+  --wonderland-copper: oklch(0.91 0.075 58);
+  --wonderland-rose: oklch(0.92 0.05 12);
+  --wonderland-dusk: oklch(0.92 0.045 300);
+  --wonderland-pool: oklch(0.92 0.075 62);
+  --wonderland-mist: oklch(0.93 0.035 228);
+  --wonderland-lamp: oklch(0.83 0.14 66 / 0.85);
+  --wonderland-low: oklch(0.7 0.125 240);
+  --wonderland-flake: oklch(0.68 0.1 240);
+  --tone-moon-lit: oklch(0.995 0.018 95);
+  --tone-moon-shade: oklch(0.945 0.028 88);
+  --tone-moon-edge: oklch(1 0 0);
+  --tone-pin-lit: oklch(0.985 0.03 95);
+  --tone-pin-shade: oklch(0.91 0.045 88);
+  --tone-pin-edge: oklch(1 0 0);
+  --tone-pin-sea-lit: oklch(0.87 0.03 82);
+  --tone-pin-sea-shade: oklch(0.82 0.035 78);
+  --tone-pin-line-lit: oklch(0.66 0.09 246);
+  --tone-pin-line-shade: oklch(0.66 0.09 246);
+  --tone-sea-lit: oklch(0.905 0.026 252);
+  --tone-sea-shade: oklch(0.85 0.038 256);
+  --tone-sea-edge: oklch(1 0 0);
+  --tone-deep-lit: oklch(0.835 0.042 258);
+  --tone-deep-shade: oklch(0.77 0.054 260);
+  --tone-deep-edge: oklch(1 0 0);
+  --tone-haze-lit: oklch(0.985 0.012 220);
+  --tone-haze-shade: oklch(0.89 0.05 232);
+  --tone-fibre-lit: oklch(1 0 0);
+  --tone-fibre-shade: oklch(0.955 0.022 232);
+  --tone-fibre-edge: oklch(1 0 0);
+  --tone-front-lit: oklch(1 0 0);
+  --tone-front-shade: oklch(0.915 0.035 232);
+  --tone-near-lit: oklch(0.955 0.024 226);
+  --tone-near-shade: oklch(0.86 0.055 236);
+  --tone-middle-lit: oklch(0.925 0.036 230);
+  --tone-middle-shade: oklch(0.84 0.06 242);
+  --tone-far-lit: oklch(0.89 0.045 262);
+  --tone-far-shade: oklch(0.82 0.065 270);
+  --tone-print-lit: oklch(0.7 0.085 242);
+  --tone-print-shade: oklch(0.76 0.075 240);
+  --tone-spruce-lit: oklch(0.53 0.085 206);
+  --tone-spruce-shade: oklch(0.42 0.075 220);
+  --tone-spruce-edge: oklch(0.8 0.06 205);
+  --tone-spruce-middle-lit: oklch(0.66 0.075 216);
+  --tone-spruce-middle-shade: oklch(0.57 0.075 228);
+  --tone-spruce-middle-edge: oklch(0.88 0.04 215);
+  --tone-spruce-far-lit: oklch(0.8 0.055 240);
+  --tone-spruce-far-shade: oklch(0.75 0.065 252);
+  --tone-spruce-far-edge: oklch(0.95 0.02 225);
+  --tone-snow-lit: oklch(1 0 0);
+  --tone-snow-shade: oklch(0.89 0.045 234);
+  --tone-snow-edge: oklch(1 0 0);
+  --tone-snow-middle-lit: oklch(0.975 0.014 228);
+  --tone-snow-middle-shade: oklch(0.89 0.04 234);
+  --tone-snow-middle-edge: oklch(1 0 0);
+  --tone-snow-far-lit: oklch(0.95 0.022 230);
+  --tone-snow-far-shade: oklch(0.9 0.035 236);
+  --tone-snow-far-edge: oklch(1 0 0);
+  --tone-iron-lit: oklch(0.5 0.05 262);
+  --tone-iron-shade: oklch(0.36 0.05 268);
+  --tone-iron-edge: oklch(0.78 0.04 250);
+  --tone-pane-lit: oklch(0.985 0.07 98);
+  --tone-pane-shade: oklch(0.8 0.15 66);
+  --tone-flame-lit: oklch(1 0 0);
+  --tone-flame-shade: oklch(0.97 0.09 98);
+  --tone-flake-lit: oklch(0.84 0.07 232);
+  --tone-flake-shade: oklch(0.68 0.1 240);
+  --tone-flake-edge: oklch(1 0 0);
+  --wonderland-toast: oklch(0.93 0.045 255);
+  --wonderland-toast-line: oklch(0.76 0.1 245);
+  --tone-over-lit: oklch(0.857 0.063 237);
+  --tone-over-shade: oklch(0.76 0.09 242);
+  --tone-lip-lit: oklch(0.9 0.045 236);
+  --tone-lip-shade: oklch(0.84 0.065 240);
+  --tone-pool-lit: oklch(0.93 0.065 52 / 0.9);
+  --tone-pool-shade: oklch(0.94 0.045 40 / 0);
+  --tone-ice-lit: oklch(0.95 0.035 218);
+  --tone-ice-shade: oklch(0.72 0.1 230);
+  --tone-wood-lit: oklch(0.6 0.06 268);
+  --tone-wood-shade: oklch(0.47 0.065 272);
+  --tone-wood-edge: oklch(0.82 0.04 262);
+  --tone-mat-lit: oklch(0.95 0.026 225);
+  --tone-mat-shade: oklch(0.88 0.045 238);
+  --tone-mat-edge: oklch(1 0 0);
+  --tone-bird-back-lit: oklch(0.72 0.04 250);
+  --tone-bird-back-shade: oklch(0.56 0.045 258);
+  --tone-bird-back-edge: oklch(0.92 0.02 240);
+  --tone-bird-breast-lit: oklch(0.68 0.16 34);
+  --tone-bird-breast-shade: oklch(0.55 0.15 30);
+  --tone-bird-cap-lit: oklch(0.36 0.04 265);
+  --tone-bird-cap-shade: oklch(0.26 0.04 268);
+  --tone-bird-cap-edge: oklch(0.6 0.04 255);
+  --tone-land-far-lit: oklch(0.915 0.04 262);
+  --tone-land-far-shade: oklch(0.945 0.026 256);
+  --tone-land-middle-lit: oklch(0.945 0.028 232);
+  --tone-land-middle-shade: oklch(0.92 0.036 240);
+  --tone-land-near-lit: oklch(0.99 0.007 225);
+  --tone-land-near-shade: oklch(0.95 0.024 235);
+  --tone-land-fibre-lit: oklch(1 0 0);
+  --tone-land-fibre-shade: oklch(0.98 0.01 230);
+  --tone-land-tree-lit: oklch(0.83 0.05 238);
+  --tone-land-tree-shade: oklch(0.79 0.058 246);
+  --tone-land-tree-edge: oklch(0.97 0.015 230);
+  --tone-pond-lit: oklch(0.88 0.06 222);
+  --tone-pond-shade: oklch(0.93 0.035 215);
+  --tone-pond-edge: oklch(1 0 0);
+}
+/* White snow would vanish on the pale edges of the app. */
+.wonderland-edge {
+  --tone-fibre-shade: oklch(0.97 0.015 230);
+  --tone-near-lit: oklch(0.93 0.04 226);
+  --tone-near-shade: oklch(0.82 0.075 238);
+  --tone-middle-lit: oklch(0.87 0.06 234);
+  --tone-middle-shade: oklch(0.79 0.08 244);
+  --tone-snow-lit: oklch(0.965 0.024 226);
+  --tone-snow-shade: oklch(0.82 0.07 238);
+}
+:is([data-theme="dark"], .dark) .wonderland-paper {
+  --ink: rgb(2 9 15);
+  --glow: oklch(0.78 0.14 64 / 0.75);
+  --wonderland-halo-white: oklch(0.88 0.055 212 / 0.72);
+  --wonderland-halo-teal: oklch(0.66 0.1 200 / 0.62);
+  --wonderland-halo-blue: oklch(0.52 0.12 246 / 0.66);
+  --wonderland-halo-violet: oklch(0.45 0.13 296 / 0.66);
+  --wonderland-violet-lit: oklch(0.78 0.1 298);
+  --wonderland-violet-shade: oklch(0.65 0.115 292);
+  --wonderland-violet-high: oklch(0.52 0.13 312);
+  --wonderland-ice-lit: oklch(0.86 0.075 216);
+  --wonderland-ice-shade: oklch(0.73 0.09 226);
+  --wonderland-ice-high: oklch(0.52 0.11 275);
+  --wonderland-teal-lit: oklch(0.87 0.09 184);
+  --wonderland-teal-shade: oklch(0.74 0.095 190);
+  --wonderland-teal-high: oklch(0.55 0.09 235);
+  --wonderland-amber: oklch(0.82 0.15 72 / 0.85);
+  --wonderland-copper: oklch(0.62 0.15 44 / 0.62);
+  --wonderland-rose: oklch(0.48 0.13 8 / 0.55);
+  --wonderland-dusk: oklch(0.42 0.11 300 / 0.55);
+  --wonderland-pool: oklch(0.86 0.13 74 / 0.75);
+  --wonderland-mist: oklch(0.52 0.08 246 / 0.62);
+  --wonderland-lamp: oklch(0.8 0.155 64);
+  --wonderland-low: oklch(0.88 0.06 214);
+  --wonderland-flake: oklch(0.96 0.015 220);
+  --tone-moon-lit: oklch(0.99 0.012 100);
+  --tone-moon-shade: oklch(0.87 0.04 215);
+  --tone-moon-edge: oklch(1 0 0);
+  --tone-pin-lit: oklch(0.99 0.012 100);
+  --tone-pin-shade: oklch(0.84 0.045 218);
+  --tone-pin-edge: oklch(1 0 0);
+  --tone-pin-sea-lit: oklch(0.77 0.05 224);
+  --tone-pin-sea-shade: oklch(0.64 0.065 238);
+  /* On the dark card the moon needs no outline to stand out. */
+  --tone-pin-line-lit: transparent;
+  --tone-pin-line-shade: transparent;
+  --tone-sea-lit: oklch(0.86 0.035 218);
+  --tone-sea-shade: oklch(0.74 0.055 232);
+  --tone-sea-edge: oklch(0.97 0.012 220);
+  --tone-deep-lit: oklch(0.77 0.05 224);
+  --tone-deep-shade: oklch(0.64 0.065 238);
+  --tone-deep-edge: oklch(0.92 0.02 220);
+  --tone-haze-lit: oklch(0.88 0.035 215);
+  --tone-haze-shade: oklch(0.56 0.075 246);
+  --tone-fibre-lit: oklch(0.97 0.012 215);
+  --tone-fibre-shade: oklch(0.82 0.035 228);
+  --tone-fibre-edge: oklch(1 0 0);
+  --tone-front-lit: oklch(0.93 0.02 220);
+  --tone-front-shade: oklch(0.72 0.055 236);
+  --tone-near-lit: oklch(0.86 0.035 222);
+  --tone-near-shade: oklch(0.61 0.07 242);
+  --tone-middle-lit: oklch(0.65 0.062 234);
+  --tone-middle-shade: oklch(0.46 0.075 248);
+  --tone-far-lit: oklch(0.51 0.075 258);
+  --tone-far-shade: oklch(0.38 0.075 266);
+  --tone-print-lit: oklch(0.43 0.075 246);
+  --tone-print-shade: oklch(0.5 0.07 244);
+  --tone-spruce-lit: oklch(0.45 0.065 204);
+  --tone-spruce-shade: oklch(0.31 0.05 220);
+  --tone-spruce-edge: oklch(0.68 0.05 208);
+  --tone-spruce-middle-lit: oklch(0.44 0.052 216);
+  --tone-spruce-middle-shade: oklch(0.35 0.048 228);
+  --tone-spruce-middle-edge: oklch(0.6 0.045 216);
+  --tone-spruce-far-lit: oklch(0.44 0.058 244);
+  --tone-spruce-far-shade: oklch(0.38 0.055 254);
+  --tone-spruce-far-edge: oklch(0.56 0.045 240);
+  --tone-snow-lit: oklch(0.965 0.012 218);
+  --tone-snow-shade: oklch(0.72 0.05 234);
+  --tone-snow-edge: oklch(1 0 0);
+  --tone-snow-middle-lit: oklch(0.78 0.03 224);
+  --tone-snow-middle-shade: oklch(0.58 0.048 234);
+  --tone-snow-middle-edge: oklch(0.9 0.02 220);
+  --tone-snow-far-lit: oklch(0.6 0.05 240);
+  --tone-snow-far-shade: oklch(0.48 0.055 250);
+  --tone-snow-far-edge: oklch(0.72 0.035 234);
+  --tone-iron-lit: oklch(0.5 0.045 250);
+  --tone-iron-shade: oklch(0.33 0.045 260);
+  --tone-iron-edge: oklch(0.76 0.035 240);
+  --tone-pane-lit: oklch(0.98 0.08 98);
+  --tone-pane-shade: oklch(0.77 0.16 62);
+  --tone-flame-lit: oklch(1 0 0);
+  --tone-flame-shade: oklch(0.96 0.11 95);
+  --tone-flake-lit: oklch(0.97 0.012 215);
+  --tone-flake-shade: oklch(0.74 0.05 230);
+  --tone-flake-edge: oklch(1 0 0);
+  --wonderland-toast: oklch(0.5 0.1 262 / 0.5);
+  --wonderland-toast-line: oklch(0.8 0.08 222);
+  --tone-over-lit: oklch(0.7 0.057 238);
+  --tone-over-shade: oklch(0.5 0.07 245);
+  --tone-lip-lit: oklch(0.97 0.012 215);
+  --tone-lip-shade: oklch(0.82 0.035 228);
+  --tone-pool-lit: oklch(0.82 0.12 66 / 0.6);
+  --tone-pool-shade: oklch(0.7 0.1 45 / 0);
+  --tone-ice-lit: oklch(0.94 0.03 212);
+  --tone-ice-shade: oklch(0.62 0.085 230);
+  --tone-wood-lit: oklch(0.66 0.055 262);
+  --tone-wood-shade: oklch(0.5 0.06 268);
+  --tone-wood-edge: oklch(0.72 0.035 250);
+  --tone-mat-lit: oklch(0.6 0.05 236);
+  --tone-mat-shade: oklch(0.42 0.055 248);
+  --tone-mat-edge: oklch(0.86 0.025 224);
+  --tone-bird-back-lit: oklch(0.7 0.035 246);
+  --tone-bird-back-shade: oklch(0.5 0.045 256);
+  --tone-bird-back-edge: oklch(0.88 0.02 236);
+  --tone-bird-breast-lit: oklch(0.69 0.165 36);
+  --tone-bird-breast-shade: oklch(0.52 0.15 30);
+  --tone-bird-cap-lit: oklch(0.5 0.035 260);
+  --tone-bird-cap-shade: oklch(0.4 0.03 264);
+  --tone-bird-cap-edge: oklch(0.88 0.02 236);
+  --tone-land-far-lit: oklch(0.33 0.055 262);
+  --tone-land-far-shade: oklch(0.26 0.045 262);
+  --tone-land-middle-lit: oklch(0.37 0.05 244);
+  --tone-land-middle-shade: oklch(0.29 0.048 248);
+  --tone-land-near-lit: oklch(0.46 0.062 240);
+  --tone-land-near-shade: oklch(0.35 0.062 247);
+  --tone-land-fibre-lit: oklch(0.64 0.04 236);
+  --tone-land-fibre-shade: oklch(0.5 0.045 244);
+  --tone-land-tree-lit: oklch(0.36 0.045 240);
+  --tone-land-tree-shade: oklch(0.29 0.042 248);
+  --tone-land-tree-edge: oklch(0.48 0.04 236);
+  --tone-pond-lit: oklch(0.48 0.075 226);
+  --tone-pond-shade: oklch(0.38 0.065 236);
+  --tone-pond-edge: oklch(0.7 0.04 222);
+}
+
+/* Behind the text a flake is only a tint of the panel, or small labels get hard to
+   read. */
+.wonderland-paper .kit-wind:not([data-zone="margins"]) {
+  --wonderland-flake: oklch(0.875 0.065 232);
+  --tone-flake-lit: oklch(0.93 0.035 226);
+  --tone-flake-shade: oklch(0.875 0.065 232);
+}
+:is([data-theme="dark"], .dark)
+  .wonderland-paper
+  .kit-wind:not([data-zone="margins"]) {
+  --wonderland-flake: oklch(0.8 0.085 228);
+  --tone-flake-lit: oklch(0.8 0.085 228);
+  --tone-flake-edge: oklch(0.86 0.05 226);
+}
+
+/* One round flake. Its colour comes from the rules above, so it is mixed here and not
+   beside the others. */
+.wonderland-flurry {
+  --wonderland-dot: radial-gradient(
+    closest-side,
+    var(--wonderland-flake) 20%,
+    color-mix(in srgb, var(--wonderland-flake) 74%, transparent) 50%,
+    color-mix(in srgb, var(--wonderland-flake) 26%, transparent) 75%,
+    transparent
+  );
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wonderland-flurry > svg {
+  display: block;
+  overflow: visible;
+}
+
+/* A strip under 150px would only ever show one half of the flakes close by. */
+@container kit (width < 1160px) {
+  .wonderland-paper .kit-wind[data-depth="near"] {
+    display: none;
+  }
+}
+
+.wonderland-card {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+:is([data-theme="dark"], .dark) .wonderland-card {
+  background: color-mix(in srgb, var(--popover) 86%, transparent);
+}
+
+/* A Glow is a span and has no place in the drawing of a Stand, so it gets one here. */
+.wonderland-low-light,
+.wonderland-wing-light {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.wonderland-low-light {
+  right: 68px;
+  bottom: 5px;
+}
+.wonderland-wing-light {
+  bottom: 18px;
+  left: 36px;
+}
+
+/* The northern light. Every sheet hangs from the upper edge, so it leans with its
+   hem, and its second light comes and goes over the first in other places. */
+.wonderland-shine {
+  position: absolute;
+  top: 0;
+  left: calc(var(--x) * -1 * var(--unit));
+  display: block;
+  opacity: 0.3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wonderland-veil {
+    animation: wonderland-wave 104s var(--seasonal-ease-breath) infinite;
+  }
+  .wonderland-shine {
+    animation: wonderland-shine 87s var(--seasonal-ease-breath) infinite;
+  }
+  .wonderland-veil-ice {
+    animation-duration: 122s;
+    animation-delay: -47s;
+  }
+  .wonderland-veil-teal {
+    animation-duration: 91s;
+    animation-delay: -20s;
+  }
+  .wonderland-veil-ice .wonderland-shine {
+    animation-duration: 73s;
+    animation-delay: -31s;
+  }
+  .wonderland-veil-teal .wonderland-shine {
+    animation-duration: 96s;
+    animation-delay: -58s;
+  }
+  .wonderland-haze {
+    animation: wonderland-haze 118s var(--seasonal-ease-breath) infinite;
+  }
+  .wonderland-haze + .wonderland-haze {
+    animation-duration: 141s;
+    animation-delay: -36s;
+  }
+}
+@keyframes wonderland-wave {
+  from {
+    transform: translate(-5px) skewX(2.4deg);
+  }
+  to {
+    transform: translate(6px) skewX(-2.6deg);
+  }
+}
+@keyframes wonderland-shine {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes wonderland-haze {
+  from {
+    transform: translate(-7px);
+  }
+  to {
+    transform: translate(8px);
+  }
+}
+
+/* On Home the art fades in under the top bar, which would take the violet sheet. */
+[data-seasonal-shell="home"]
+  .wonderland-paper
+  .kit-margin[data-side="right"]
+  .kit-piece {
+  translate: 0 26px;
+}
+
+/* Which drawing a strip shows: the small ones from 96px, the middle sky and the whole
+   wood from 202px, the whole sky from 448px. kit-spare is the strip without the
+   smallest size of its own piece. */
+@container kit-spare (width >= 105.6px) {
+  .wonderland-small .kit-piece {
+    display: none;
+  }
+}
+@container kit-spare (width >= 246.4px) {
+  .wonderland-middle .kit-piece {
+    display: none;
+  }
+}

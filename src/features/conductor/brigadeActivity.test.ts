@@ -83,6 +83,15 @@ describe("workingChildCountForSession", () => {
     expect(workingChildCountForSession(next, "lead")).toBe(1);
   });
 
+  it("counts the agents of an ordinary chat, which has no node", () => {
+    const nodesById = {
+      w1: node("w1", "running", { parentSessionId: "chat" }),
+      w2: node("w2", "completed", { parentSessionId: "client" }),
+    };
+    expect(workingChildCountForSession(nodesById, "chat", ["client"])).toBe(1);
+    expect(workingChildCountForSession(nodesById, "another-chat")).toBe(0);
+  });
+
   it("counts an agent that waits on its job as working", () => {
     const nodesById = {
       [conductor.sessionId]: conductor,

@@ -1,0 +1,670 @@
+/*
+ * Cosmonautics Day. The sun rises over the edge of the Earth, seen from orbit. The
+ * paper of every slot takes its colours from .cosmos-paper, once for each scheme.
+ */
+.cosmos-paper {
+  display: contents;
+}
+:is(.cosmos-paper, .cosmos-puppets) {
+  --ink: oklch(0.32 0.1 262);
+  --glow: oklch(0.9 0.1 85);
+  --tone-day-lit: oklch(0.8 0.1 226);
+  --tone-day-shade: oklch(0.6 0.14 246);
+  --tone-day-edge: oklch(0.94 0.04 224);
+  --tone-dusk-lit: oklch(0.64 0.14 243);
+  --tone-dusk-shade: oklch(0.5 0.15 257);
+  --tone-dusk-edge: oklch(0.86 0.07 226);
+  --tone-night-lit: oklch(0.54 0.145 256);
+  --tone-night-shade: oklch(0.42 0.14 267);
+  --tone-night-edge: oklch(0.72 0.1 240);
+  --tone-land-lit: oklch(0.8 0.1 172);
+  --tone-land-shade: oklch(0.5 0.1 238);
+  --tone-land-edge: oklch(0.9 0.06 185);
+  --tone-veil-lit: oklch(0.88 0.06 226);
+  --tone-veil-shade: oklch(0.62 0.11 248);
+  --tone-veil-edge: oklch(0.95 0.03 226);
+  --tone-cloud-lit: oklch(1 0 0);
+  --tone-cloud-shade: oklch(0.93 0.035 240);
+  --tone-cloud-edge: oklch(1 0 0);
+  --tone-city-lit: oklch(0.95 0.11 95);
+  --tone-city-shade: oklch(0.9 0.14 84);
+  --tone-sun-lit: oklch(0.88 0.15 82);
+  --tone-sun-shade: oklch(0.8 0.165 62);
+  --tone-sun-edge: oklch(0.97 0.06 90);
+  --tone-core-lit: oklch(0.96 0.115 98);
+  --tone-core-shade: oklch(0.85 0.165 76);
+  --tone-core-edge: oklch(0.99 0.04 95);
+  --tone-halo-lit: oklch(0.965 0.075 58 / 0.95);
+  --tone-halo-shade: oklch(0.93 0.06 30 / 0);
+  --tone-dawn-lit: oklch(1 0.03 95);
+  --tone-dawn-shade: oklch(0.96 0.08 70 / 0);
+  --tone-air1-lit: oklch(0.95 0.07 82);
+  --tone-air1-shade: oklch(0.88 0.09 48);
+  --tone-air1-edge: oklch(1 0 0);
+  --tone-air2-lit: oklch(0.86 0.085 224);
+  --tone-air2-shade: oklch(0.8 0.1 236);
+  --tone-air2-edge: oklch(1 0 0);
+  --tone-air3-lit: oklch(0.92 0.05 226);
+  --tone-air3-shade: oklch(0.88 0.06 240);
+  --tone-air3-edge: oklch(1 0 0);
+  --tone-air4-lit: oklch(0.94 0.04 228);
+  --tone-air4-shade: oklch(0.91 0.05 245);
+  --tone-air4-edge: oklch(1 0 0);
+  --tone-air5-lit: oklch(0.965 0.025 232);
+  --tone-air5-shade: oklch(0.95 0.03 250);
+  --tone-air5-edge: oklch(1 0 0);
+  --tone-hull-lit: oklch(0.94 0.018 236);
+  --tone-hull-shade: oklch(0.75 0.05 246);
+  --tone-hull-edge: oklch(1 0 0);
+  --tone-hull-far-lit: oklch(0.72 0.05 248);
+  --tone-hull-far-shade: oklch(0.6 0.06 252);
+  --tone-hull-far-edge: oklch(0.9 0.03 240);
+  --tone-whip-lit: oklch(0.6 0.06 250);
+  --tone-whip-shade: oklch(0.52 0.065 252);
+  --tone-whip-edge: oklch(0.8 0.04 245);
+  --tone-cells-lit: oklch(0.52 0.14 256);
+  --tone-cells-shade: oklch(0.4 0.13 266);
+  --tone-cells-edge: oklch(0.82 0.07 235);
+  --tone-cells-line-lit: oklch(0.8 0.07 236);
+  --tone-brick-lit: oklch(0.62 0.15 34);
+  --tone-brick-shade: oklch(0.5 0.14 30);
+  --tone-brick-edge: oklch(0.86 0.07 45);
+  --tone-planet-lit: oklch(0.83 0.12 68);
+  --tone-planet-shade: oklch(0.7 0.13 52);
+  --tone-planet-edge: oklch(0.95 0.05 80);
+  --tone-planet-cream-lit: oklch(0.95 0.045 85);
+  --tone-planet-cream-shade: oklch(0.85 0.08 68);
+  --tone-planet-cream-edge: oklch(0.99 0.02 90);
+  --tone-planet-rust-lit: oklch(0.7 0.13 45);
+  --tone-planet-rust-shade: oklch(0.58 0.13 36);
+  --tone-planet-rust-edge: oklch(0.88 0.07 60);
+  --tone-planet-shade-lit: oklch(0.55 0.15 30 / 0.4);
+  --tone-planet-shade-shade: oklch(0.42 0.13 12 / 0.56);
+  --tone-ring-line-lit: oklch(1 0.01 90);
+  --tone-ring-lit: oklch(0.92 0.055 85);
+  --tone-ring-shade: oklch(0.78 0.09 70);
+  --tone-ring-edge: oklch(1 0.01 90);
+  --tone-ring-back-lit: oklch(0.8 0.08 72);
+  --tone-ring-back-shade: oklch(0.7 0.09 62);
+  --tone-ring-back-edge: oklch(0.95 0.04 85);
+  --tone-moon-lit: oklch(0.95 0.02 260);
+  --tone-moon-shade: oklch(0.8 0.05 268);
+  --tone-moon-edge: oklch(1 0 0);
+  --tone-moon-sea-lit: oklch(0.72 0.07 268 / 0.5);
+  --tone-moon-sea-shade: oklch(0.6 0.09 272 / 0.6);
+  --tone-orbit-lit: oklch(0.68 0.09 245);
+  --tone-star-lit: oklch(0.76 0.1 245);
+  --tone-star-shade: oklch(0.62 0.12 252);
+  --tone-star-edge: oklch(0.95 0.03 240);
+  --tone-star-gold-lit: oklch(0.86 0.13 84);
+  --tone-star-gold-shade: oklch(0.72 0.14 66);
+  --tone-star-gold-edge: oklch(0.98 0.05 92);
+  --tone-dust-lit: oklch(0.9 0.05 238);
+  --tone-dust-shade: oklch(0.8 0.08 244);
+  --tone-dust-edge: oklch(1 0 0);
+  --tone-dust-back-lit: oklch(0.82 0.07 242);
+  --tone-dust-back-shade: oklch(0.72 0.09 250);
+  --tone-dust-back-edge: oklch(0.9 0.04 240);
+  --tone-dust-gold-lit: oklch(0.9 0.11 86);
+  --tone-dust-gold-shade: oklch(0.78 0.13 72);
+  --tone-dust-gold-edge: oklch(0.98 0.05 92);
+  --tone-dust-gold-back-lit: oklch(0.84 0.12 74);
+  --tone-dust-gold-back-shade: oklch(0.74 0.13 60);
+  --tone-dust-gold-back-edge: oklch(0.9 0.08 70);
+  --tone-tail-lit: oklch(0.86 0.1 80 / 0.9);
+  --tone-tail-shade: oklch(0.9 0.06 60 / 0);
+  --cosmos-star: oklch(0.72 0.1 248);
+  --cosmos-dust: oklch(0.76 0.09 240);
+  --cosmos-nebula: oklch(0.93 0.05 340);
+  --cosmos-flare: oklch(1 0.03 78);
+  --cosmos-core: oklch(0.94 0.09 78);
+  --cosmos-sky: oklch(0.92 0.062 38);
+  --cosmos-cobalt: oklch(0.91 0.055 325);
+  --cosmos-indigo: oklch(0.92 0.05 256);
+  --tone-moon-near-lit: oklch(0.93 0.025 275);
+  --tone-moon-near-shade: oklch(0.8 0.05 275);
+  --tone-moon-near-edge: oklch(1 0 0);
+  --tone-moon-far-lit: oklch(0.82 0.05 278);
+  --tone-moon-far-shade: oklch(0.7 0.07 278);
+  --tone-moon-far-edge: oklch(0.95 0.02 275);
+  --tone-crater-lit: oklch(0.7 0.07 278);
+  --tone-crater-shade: oklch(0.8 0.05 276);
+  --tone-crater-rim-lit: oklch(1 0 0);
+  --tone-gold-lit: oklch(0.88 0.14 86);
+  --tone-gold-shade: oklch(0.74 0.15 66);
+  --tone-gold-edge: oklch(0.98 0.06 95);
+  --tone-wheel-lit: oklch(0.52 0.06 262);
+  --tone-wheel-shade: oklch(0.38 0.06 266);
+  --tone-wheel-edge: oklch(0.76 0.05 256);
+  --tone-planet-night-lit: oklch(0.45 0.13 262 / 0.45);
+  --tone-planet-night-shade: oklch(0.32 0.12 270 / 0.7);
+  --tone-window-lit: oklch(0.86 0.15 82);
+  --tone-window-shade: oklch(0.76 0.16 62);
+  --tone-lamp-lit: oklch(0.72 0.18 36);
+  --tone-lamp-shade: oklch(0.62 0.19 28);
+  --tone-seam-lit: oklch(0.68 0.05 250);
+  --tone-truss-lit: oklch(0.56 0.07 256);
+  --tone-truss-shade: oklch(0.44 0.07 260);
+  --tone-truss-edge: oklch(0.8 0.05 248);
+  --tone-pad-lit: oklch(0.7 0.045 258);
+  --tone-pad-shade: oklch(0.56 0.055 262);
+  --tone-pad-edge: oklch(0.9 0.03 250);
+  --tone-brick-far-lit: oklch(0.52 0.14 30);
+  --tone-brick-far-shade: oklch(0.44 0.12 28);
+  --tone-steppe-lit: oklch(0.8 0.12 128);
+  --tone-steppe-shade: oklch(0.67 0.13 136);
+  --tone-steppe-edge: oklch(0.95 0.07 118);
+  --tone-steppe-far-lit: oklch(0.86 0.09 122);
+  --tone-steppe-far-shade: oklch(0.76 0.1 130);
+  --tone-steppe-far-edge: oklch(0.97 0.05 116);
+  --tone-blade-lit: oklch(0.66 0.14 140);
+  --tone-blade-shade: oklch(0.55 0.13 146);
+  --tone-blade-edge: oklch(0.86 0.1 128);
+  --tone-stalk-lit: oklch(0.58 0.13 142);
+  --tone-tulip-lit: oklch(0.7 0.19 30);
+  --tone-tulip-shade: oklch(0.57 0.19 24);
+  --tone-tulip-edge: oklch(0.88 0.09 42);
+  --tone-tulip-gold-lit: oklch(0.88 0.15 88);
+  --tone-tulip-gold-shade: oklch(0.76 0.16 68);
+  --tone-tulip-gold-edge: oklch(0.98 0.06 98);
+  --tone-porthole-lit: oklch(0.97 0.012 240);
+  --tone-porthole-shade: oklch(0.86 0.035 250);
+  --tone-porthole-edge: oklch(1 0 0);
+  --tone-rivet-lit: oklch(0.8 0.04 250);
+  --tone-rivet-shade: oklch(0.66 0.05 255);
+  --tone-rivet-edge: oklch(1 0 0);
+  --tone-smoke-lit: oklch(0.94 0.025 256);
+  --tone-smoke-shade: oklch(0.74 0.07 264);
+  --tone-smoke-edge: oklch(1 0 0);
+  --tone-smoke-core-lit: oklch(0.99 0.035 88);
+  --tone-smoke-core-shade: oklch(0.88 0.09 62);
+  --tone-fire-lit: oklch(0.8 0.17 62);
+  --tone-fire-shade: oklch(0.66 0.2 36);
+  --tone-fire-core-lit: oklch(1 0.05 98);
+  --tone-fire-core-shade: oklch(0.92 0.15 90);
+  --tone-pupil-lit: oklch(0.26 0.05 270);
+  --tone-pupil-shade: oklch(0.2 0.05 270);
+  --tone-stalk-end-lit: oklch(0.72 0.14 128);
+  --tone-stalk-end-shade: oklch(0.56 0.13 140);
+  --tone-stalk-end-edge: oklch(0.9 0.1 115);
+  --tone-canopy-lit: oklch(0.99 0.02 88);
+  --tone-canopy-shade: oklch(0.88 0.05 74);
+  --tone-canopy-edge: oklch(1 0 0);
+  --tone-canopy-red-lit: oklch(0.76 0.16 42);
+  --tone-canopy-red-shade: oklch(0.63 0.17 34);
+  --tone-canopy-red-edge: oklch(0.92 0.07 60);
+  --tone-rope-lit: oklch(0.6 0.05 256);
+  --tone-pod-lit: oklch(0.82 0.05 72);
+  --tone-pod-shade: oklch(0.6 0.07 54);
+  --tone-pod-edge: oklch(0.96 0.03 85);
+  --tone-char-lit: oklch(0.44 0.05 50);
+  --tone-char-shade: oklch(0.32 0.04 40);
+  --tone-soil-lit: oklch(0.93 0.045 88);
+  --tone-soil-shade: oklch(0.8 0.07 78);
+  --tone-soil-edge: oklch(1 0.01 90);
+  --tone-inside-lit: oklch(0.94 0.14 92 / 0.95);
+  --tone-inside-shade: oklch(0.86 0.15 72 / 0);
+  --tone-suit-lit: oklch(0.77 0.17 52);
+  --tone-suit-shade: oklch(0.64 0.18 42);
+  --tone-suit-edge: oklch(0.93 0.08 72);
+  --tone-boot-lit: oklch(0.5 0.05 262);
+  --tone-boot-shade: oklch(0.38 0.05 266);
+  --tone-boot-edge: oklch(0.72 0.05 256);
+  --tone-strap-lit: oklch(0.96 0.02 236);
+  --tone-strap-shade: oklch(0.82 0.04 246);
+  --tone-helmet-lit: oklch(0.96 0.018 236);
+  --tone-helmet-shade: oklch(0.72 0.06 248);
+  --tone-helmet-edge: oklch(1 0 0);
+  --tone-face-lit: oklch(0.91 0.055 62);
+  --tone-face-shade: oklch(0.82 0.08 50);
+  --tone-cheek-lit: oklch(0.8 0.12 34 / 0.75);
+  --tone-cheek-shade: oklch(0.76 0.13 30 / 0.75);
+  --tone-smile-lit: oklch(0.46 0.12 30);
+  --cosmos-tint: oklch(0.9 0.06 236 / 0.8);
+  --cosmos-edge: oklch(0.78 0.13 76 / 0.9);
+}
+:is([data-theme="dark"], .dark) :is(.cosmos-paper, .cosmos-puppets) {
+  --ink: oklch(0.13 0.05 268);
+  --glow: oklch(0.9 0.09 90 / 0.85);
+  --tone-day-lit: oklch(0.86 0.085 222);
+  --tone-day-shade: oklch(0.42 0.13 256);
+  --tone-day-edge: oklch(0.84 0.075 224);
+  --tone-dusk-lit: oklch(0.6 0.14 245);
+  --tone-dusk-shade: oklch(0.31 0.1 264);
+  --tone-dusk-edge: oklch(0.76 0.1 230);
+  --tone-night-lit: oklch(0.4 0.115 260);
+  --tone-night-shade: oklch(0.21 0.06 270);
+  --tone-night-edge: oklch(0.55 0.12 248);
+  --tone-land-lit: oklch(0.77 0.1 176);
+  --tone-land-shade: oklch(0.32 0.075 242);
+  --tone-land-edge: oklch(0.66 0.09 205);
+  --tone-veil-lit: oklch(0.78 0.09 228);
+  --tone-veil-shade: oklch(0.4 0.11 256);
+  --tone-veil-edge: oklch(0.86 0.06 226);
+  --tone-cloud-lit: oklch(1 0 0);
+  --tone-cloud-shade: oklch(0.74 0.07 248);
+  --tone-cloud-edge: oklch(1 0 0);
+  --tone-city-lit: oklch(0.93 0.12 90);
+  --tone-city-shade: oklch(0.85 0.15 76);
+  --tone-sun-lit: oklch(0.94 0.11 88);
+  --tone-sun-shade: oklch(0.86 0.15 74);
+  --tone-sun-edge: oklch(1 0.02 95);
+  --tone-core-lit: oklch(1 0.02 98);
+  --tone-core-shade: oklch(0.92 0.13 84);
+  --tone-core-edge: oklch(1 0.01 95);
+  --tone-halo-lit: oklch(1 0.02 95 / 0.95);
+  --tone-halo-shade: oklch(0.88 0.08 226 / 0);
+  --tone-dawn-lit: oklch(1 0.015 95);
+  --tone-dawn-shade: oklch(0.9 0.11 76 / 0);
+  --tone-air1-lit: oklch(0.98 0.05 90);
+  --tone-air1-shade: oklch(0.76 0.15 52);
+  --tone-air1-edge: oklch(1 0.02 90);
+  --tone-air2-lit: oklch(0.9 0.065 222);
+  --tone-air2-shade: oklch(0.55 0.15 248);
+  --tone-air2-edge: oklch(0.96 0.04 220);
+  --tone-air3-lit: oklch(0.83 0.095 230);
+  --tone-air3-shade: oklch(0.38 0.13 262);
+  --tone-air3-edge: oklch(0.82 0.1 230);
+  --tone-air4-lit: oklch(0.76 0.115 236);
+  --tone-air4-shade: oklch(0.34 0.12 265);
+  --tone-air4-edge: oklch(0.74 0.12 236);
+  --tone-air5-lit: oklch(0.7 0.125 240);
+  --tone-air5-shade: oklch(0.29 0.09 268);
+  --tone-air5-edge: oklch(0.64 0.13 246);
+  --tone-hull-lit: oklch(0.95 0.015 230);
+  --tone-hull-shade: oklch(0.74 0.045 240);
+  --tone-hull-edge: oklch(1 0 0);
+  --tone-hull-far-lit: oklch(0.62 0.06 246);
+  --tone-hull-far-shade: oklch(0.46 0.07 254);
+  --tone-hull-far-edge: oklch(0.8 0.05 236);
+  --tone-whip-lit: oklch(0.93 0.02 230);
+  --tone-whip-shade: oklch(0.78 0.05 238);
+  --tone-whip-edge: oklch(1 0 0);
+  --tone-cells-lit: oklch(0.56 0.14 250);
+  --tone-cells-shade: oklch(0.38 0.12 264);
+  --tone-cells-edge: oklch(0.86 0.07 228);
+  --tone-cells-line-lit: oklch(0.74 0.1 234);
+  --tone-brick-lit: oklch(0.66 0.15 36);
+  --tone-brick-shade: oklch(0.52 0.14 30);
+  --tone-brick-edge: oklch(0.84 0.09 48);
+  --tone-planet-lit: oklch(0.82 0.12 70);
+  --tone-planet-shade: oklch(0.62 0.13 50);
+  --tone-planet-edge: oklch(0.95 0.06 82);
+  --tone-planet-cream-lit: oklch(0.95 0.05 88);
+  --tone-planet-cream-shade: oklch(0.78 0.09 68);
+  --tone-planet-cream-edge: oklch(1 0.02 90);
+  --tone-planet-rust-lit: oklch(0.66 0.14 44);
+  --tone-planet-rust-shade: oklch(0.48 0.12 34);
+  --tone-planet-rust-edge: oklch(0.84 0.09 58);
+  --tone-planet-shade-lit: oklch(0.36 0.12 28 / 0.5);
+  --tone-planet-shade-shade: oklch(0.22 0.08 8 / 0.74);
+  --tone-ring-line-lit: oklch(1 0.02 92);
+  --tone-ring-lit: oklch(0.94 0.05 88);
+  --tone-ring-shade: oklch(0.72 0.09 68);
+  --tone-ring-edge: oklch(1 0.02 92);
+  --tone-ring-back-lit: oklch(0.62 0.08 64);
+  --tone-ring-back-shade: oklch(0.5 0.08 56);
+  --tone-ring-back-edge: oklch(0.8 0.08 76);
+  --tone-moon-lit: oklch(0.93 0.02 262);
+  --tone-moon-shade: oklch(0.7 0.06 270);
+  --tone-moon-edge: oklch(1 0 0);
+  --tone-moon-sea-lit: oklch(0.5 0.08 270 / 0.5);
+  --tone-moon-sea-shade: oklch(0.32 0.08 274 / 0.65);
+  --tone-orbit-lit: oklch(0.7 0.08 235);
+  --tone-star-lit: oklch(0.97 0.015 225);
+  --tone-star-shade: oklch(0.74 0.07 238);
+  --tone-star-edge: oklch(1 0 0);
+  --tone-star-gold-lit: oklch(0.93 0.1 90);
+  --tone-star-gold-shade: oklch(0.75 0.13 70);
+  --tone-star-gold-edge: oklch(1 0.03 95);
+  --tone-dust-lit: oklch(0.93 0.02 228);
+  --tone-dust-shade: oklch(0.7 0.06 240);
+  --tone-dust-edge: oklch(1 0 0);
+  --tone-dust-back-lit: oklch(0.76 0.06 238);
+  --tone-dust-back-shade: oklch(0.62 0.07 246);
+  --tone-dust-back-edge: oklch(0.74 0.06 236);
+  --tone-dust-gold-lit: oklch(0.9 0.11 88);
+  --tone-dust-gold-shade: oklch(0.72 0.13 70);
+  --tone-dust-gold-edge: oklch(1 0.03 95);
+  --tone-dust-gold-back-lit: oklch(0.78 0.11 74);
+  --tone-dust-gold-back-shade: oklch(0.64 0.11 62);
+  --tone-dust-gold-back-edge: oklch(0.76 0.1 72);
+  --tone-tail-lit: oklch(0.92 0.05 225 / 0.8);
+  --tone-tail-shade: oklch(0.62 0.12 250 / 0);
+  --cosmos-star: oklch(0.93 0.025 228);
+  --cosmos-dust: oklch(0.8 0.06 232);
+  --cosmos-nebula: oklch(0.42 0.13 322);
+  --cosmos-flare: oklch(1 0.025 80);
+  --cosmos-core: oklch(0.9 0.075 222);
+  --cosmos-sky: oklch(0.68 0.135 236);
+  --cosmos-cobalt: oklch(0.48 0.16 258);
+  --cosmos-indigo: oklch(0.38 0.145 280);
+  --tone-moon-near-lit: oklch(0.84 0.035 272);
+  --tone-moon-near-shade: oklch(0.6 0.06 276);
+  --tone-moon-near-edge: oklch(0.96 0.02 270);
+  --tone-moon-far-lit: oklch(0.6 0.065 276);
+  --tone-moon-far-shade: oklch(0.44 0.075 278);
+  --tone-moon-far-edge: oklch(0.78 0.05 274);
+  --tone-crater-lit: oklch(0.46 0.07 278);
+  --tone-crater-shade: oklch(0.6 0.06 276);
+  --tone-crater-rim-lit: oklch(0.97 0.015 270);
+  --tone-gold-lit: oklch(0.9 0.12 88);
+  --tone-gold-shade: oklch(0.7 0.14 66);
+  --tone-gold-edge: oklch(1 0.03 95);
+  --tone-wheel-lit: oklch(0.46 0.05 262);
+  --tone-wheel-shade: oklch(0.3 0.05 266);
+  --tone-wheel-edge: oklch(0.7 0.05 256);
+  --tone-planet-night-lit: oklch(0.3 0.1 264 / 0.5);
+  --tone-planet-night-shade: oklch(0.18 0.07 272 / 0.8);
+  --tone-window-lit: oklch(0.94 0.11 90);
+  --tone-window-shade: oklch(0.84 0.15 74);
+  --tone-lamp-lit: oklch(0.78 0.17 40);
+  --tone-lamp-shade: oklch(0.66 0.19 30);
+  --tone-seam-lit: oklch(0.56 0.06 248);
+  --tone-truss-lit: oklch(0.72 0.05 246);
+  --tone-truss-shade: oklch(0.54 0.06 252);
+  --tone-truss-edge: oklch(0.9 0.03 236);
+  --tone-pad-lit: oklch(0.56 0.05 256);
+  --tone-pad-shade: oklch(0.4 0.055 262);
+  --tone-pad-edge: oklch(0.78 0.04 246);
+  --tone-brick-far-lit: oklch(0.5 0.13 32);
+  --tone-brick-far-shade: oklch(0.38 0.11 28);
+  --tone-steppe-lit: oklch(0.6 0.1 142);
+  --tone-steppe-shade: oklch(0.42 0.085 158);
+  --tone-steppe-edge: oklch(0.8 0.1 126);
+  --tone-steppe-far-lit: oklch(0.46 0.075 168);
+  --tone-steppe-far-shade: oklch(0.35 0.06 184);
+  --tone-steppe-far-edge: oklch(0.62 0.08 156);
+  --tone-blade-lit: oklch(0.68 0.12 140);
+  --tone-blade-shade: oklch(0.5 0.1 150);
+  --tone-blade-edge: oklch(0.86 0.1 124);
+  --tone-stalk-lit: oklch(0.64 0.11 142);
+  --tone-tulip-lit: oklch(0.72 0.18 32);
+  --tone-tulip-shade: oklch(0.54 0.18 24);
+  --tone-tulip-edge: oklch(0.88 0.1 46);
+  --tone-tulip-gold-lit: oklch(0.9 0.13 90);
+  --tone-tulip-gold-shade: oklch(0.72 0.15 68);
+  --tone-tulip-gold-edge: oklch(1 0.04 98);
+  --tone-porthole-lit: oklch(0.86 0.03 242);
+  --tone-porthole-shade: oklch(0.62 0.05 250);
+  --tone-porthole-edge: oklch(1 0 0);
+  --tone-rivet-lit: oklch(0.6 0.05 250);
+  --tone-rivet-shade: oklch(0.44 0.06 256);
+  --tone-rivet-edge: oklch(0.96 0.02 240);
+  --tone-smoke-lit: oklch(0.96 0.015 250);
+  --tone-smoke-shade: oklch(0.7 0.06 262);
+  --tone-smoke-edge: oklch(1 0 0);
+  --tone-smoke-core-lit: oklch(1 0.03 88);
+  --tone-smoke-core-shade: oklch(0.84 0.09 62);
+  --tone-fire-lit: oklch(0.86 0.15 70);
+  --tone-fire-shade: oklch(0.68 0.2 38);
+  --tone-fire-core-lit: oklch(1 0.03 98);
+  --tone-fire-core-shade: oklch(0.94 0.13 92);
+  --tone-pupil-lit: oklch(0.2 0.04 270);
+  --tone-pupil-shade: oklch(0.15 0.04 270);
+  --tone-stalk-end-lit: oklch(0.76 0.13 126);
+  --tone-stalk-end-shade: oklch(0.56 0.12 140);
+  --tone-stalk-end-edge: oklch(0.92 0.09 115);
+  --tone-canopy-lit: oklch(0.96 0.03 88);
+  --tone-canopy-shade: oklch(0.74 0.07 70);
+  --tone-canopy-edge: oklch(1 0 0);
+  --tone-canopy-red-lit: oklch(0.72 0.16 42);
+  --tone-canopy-red-shade: oklch(0.52 0.15 32);
+  --tone-canopy-red-edge: oklch(0.9 0.09 60);
+  --tone-rope-lit: oklch(0.8 0.04 240);
+  --tone-pod-lit: oklch(0.78 0.055 72);
+  --tone-pod-shade: oklch(0.5 0.07 52);
+  --tone-pod-edge: oklch(0.95 0.04 85);
+  --tone-char-lit: oklch(0.36 0.045 50);
+  --tone-char-shade: oklch(0.24 0.03 40);
+  --tone-soil-lit: oklch(0.86 0.055 86);
+  --tone-soil-shade: oklch(0.62 0.075 74);
+  --tone-soil-edge: oklch(0.98 0.03 90);
+  --tone-inside-lit: oklch(0.97 0.12 95 / 0.95);
+  --tone-inside-shade: oklch(0.86 0.15 72 / 0);
+  --tone-suit-lit: oklch(0.78 0.165 54);
+  --tone-suit-shade: oklch(0.58 0.17 42);
+  --tone-suit-edge: oklch(0.94 0.09 74);
+  --tone-boot-lit: oklch(0.5 0.05 260);
+  --tone-boot-shade: oklch(0.34 0.05 266);
+  --tone-boot-edge: oklch(0.76 0.05 250);
+  --tone-strap-lit: oklch(0.95 0.02 234);
+  --tone-strap-shade: oklch(0.74 0.05 244);
+  --tone-helmet-lit: oklch(0.98 0.01 234);
+  --tone-helmet-shade: oklch(0.72 0.055 244);
+  --tone-helmet-edge: oklch(1 0 0);
+  --tone-face-lit: oklch(0.9 0.06 62);
+  --tone-face-shade: oklch(0.78 0.085 50);
+  --tone-cheek-lit: oklch(0.76 0.13 34 / 0.75);
+  --tone-cheek-shade: oklch(0.72 0.14 30 / 0.75);
+  --tone-smile-lit: oklch(0.42 0.12 30);
+  --cosmos-tint: oklch(0.46 0.13 256 / 0.6);
+  --cosmos-edge: oklch(0.88 0.12 86 / 0.9);
+}
+
+/* What is drawn around a point: its 0 0 lies on the span. */
+:is(.cosmos-planet, .cosmos-moon, .cosmos-station, .cosmos-comet) > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--kit-unit));
+  left: calc(var(--kit-left) * var(--kit-unit));
+}
+.cosmos-planet,
+.cosmos-moon,
+.cosmos-berth,
+.cosmos-station,
+.cosmos-comet {
+  position: absolute;
+  display: block;
+}
+
+/* The satellite turns with a point in the middle of the Earth. */
+:is(.cosmos-pass, .cosmos-hop) {
+  rotate: 15deg;
+}
+.cosmos-ball {
+  rotate: -15deg;
+}
+/* The light of the dawn lies along the edge of the Earth, at SUNRISE in globe.ts. */
+.cosmos-flare {
+  rotate: 27deg;
+}
+/* The light of the small sun on the sidebar comes from behind the hills. The rim cuts off
+   what rises more than 18px above its edge, so it lies flat. */
+.cosmos-dayspring {
+  position: absolute;
+  right: 66.6px;
+  bottom: 5px;
+}
+/* The kit takes the right-hand hills away from a narrow sidebar. Their light goes too. */
+@container kit-rim (width < 380px) {
+  .cosmos-dayspring {
+    display: none;
+  }
+}
+/* The dish looks after it. */
+.cosmos-dish {
+  rotate: 40deg;
+}
+
+/* The planet and the station on their orbit around a point beyond the corner. */
+.cosmos-planet {
+  top: calc(161.2 * var(--kit-unit));
+  left: calc(100.6 * var(--kit-unit));
+}
+.cosmos-moon {
+  top: calc(214 * var(--kit-unit));
+  left: calc(38 * var(--kit-unit));
+}
+.cosmos-berth {
+  top: calc(-30 * var(--kit-unit));
+  left: calc(530 * var(--kit-unit));
+  rotate: 23deg;
+}
+.cosmos-station {
+  top: calc(470 * var(--kit-unit));
+}
+.cosmos-comet {
+  top: 56%;
+  left: 46%;
+}
+/* In a low window the orbit fills the height: the comet would fly into the station. */
+@container kit (height < 760px) or ((width > 1700px) and (height < 1000px)) {
+  .cosmos-comet {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Once around in two minutes. After a few seconds it comes over the sun. */
+  .cosmos-pass {
+    animation: cosmos-pass 128s linear -52s infinite;
+  }
+  .cosmos-pass .cosmos-ball {
+    animation: cosmos-ball 128s linear -52s infinite;
+  }
+  /* On Home it comes out of the shadow of the Earth and goes back into it. */
+  .cosmos-hop {
+    animation: cosmos-hop 84s linear -18s infinite;
+  }
+  .cosmos-hop .cosmos-ball {
+    animation: cosmos-hop-ball 84s linear -18s infinite;
+  }
+  .cosmos-dish {
+    animation: cosmos-dish 71s ease-in-out -24s infinite alternate;
+  }
+  .cosmos-beacon {
+    animation: cosmos-beacon 5.2s ease-in-out infinite alternate;
+  }
+  .cosmos-planet {
+    animation: cosmos-float 52s var(--seasonal-ease-breath) infinite;
+  }
+  .cosmos-moon {
+    animation: cosmos-moon 74s ease-in-out -20s infinite alternate;
+  }
+  /* It crosses its corner in 40 seconds and then stays away for as long. */
+  .cosmos-comet {
+    animation: cosmos-comet 80s linear -2s infinite;
+  }
+  .cosmos-berth {
+    animation: cosmos-glide 96s ease-in-out -48s infinite alternate;
+  }
+}
+@keyframes cosmos-pass {
+  from {
+    rotate: -62deg;
+  }
+  to {
+    rotate: 66deg;
+  }
+}
+@keyframes cosmos-ball {
+  from {
+    rotate: 62deg;
+  }
+  to {
+    rotate: -66deg;
+  }
+}
+@keyframes cosmos-hop {
+  from {
+    rotate: -31deg;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+  }
+  80% {
+    rotate: 47deg;
+    opacity: 0;
+  }
+  to {
+    rotate: 47deg;
+    opacity: 0;
+  }
+}
+@keyframes cosmos-hop-ball {
+  from {
+    rotate: 31deg;
+  }
+  80%,
+  to {
+    rotate: -47deg;
+  }
+}
+@keyframes cosmos-dish {
+  from {
+    rotate: 34deg;
+  }
+  to {
+    rotate: 46deg;
+  }
+}
+@keyframes cosmos-beacon {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+@keyframes cosmos-float {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 -3px;
+  }
+}
+@keyframes cosmos-moon {
+  from {
+    translate: -5px -9px;
+  }
+  to {
+    translate: 9px 6px;
+  }
+}
+@keyframes cosmos-comet {
+  from {
+    translate: 142px -101px;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  42% {
+    opacity: 1;
+  }
+  52%,
+  to {
+    translate: -142px 101px;
+    opacity: 0;
+  }
+}
+@keyframes cosmos-glide {
+  from {
+    rotate: 26deg;
+  }
+  to {
+    rotate: 19deg;
+  }
+}
+
+/* While liftoff plays, its puppets are the rocket and the arms of the trim. The two
+   change places as soon as the scene is quite there, and back before it goes. */
+[data-seasonal-slot="composer"]:has(.cosmos-launch) .cosmos-standing {
+  animation: cosmos-flown 14s step-end infinite;
+}
+@keyframes cosmos-flown {
+  from {
+    opacity: 1;
+  }
+  4.6% {
+    opacity: 0;
+  }
+  94% {
+    opacity: 1;
+  }
+}

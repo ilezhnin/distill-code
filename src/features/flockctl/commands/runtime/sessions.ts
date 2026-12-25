@@ -20,7 +20,8 @@ import {
   type AcpSessionInfo,
   type AcpSessionsPage,
 } from "@/shared/api/acp";
-import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
+import { isWorkingStatus } from "@/features/conductor/brigadeActivity";
 import { sessionNotFoundMessage } from "../helpers";
 import { resetTimeIso } from "./providers";
 import { CommandError } from "../types";
@@ -151,6 +152,21 @@ export function requireSession(sessionId: string): ChatSession {
   return session;
 }
 
+/**
+ * Refuses the chat of an agent that works inside another chat's session: it
+ * has no session of its own to act on, and that other chat steers and stops it.
+ */
+export function refuseHarnessAgent(sessionId: string, verb: string): void {
+  const agent = useChatSessionStore
+    .getState()
+    .getSession(sessionId)?.harnessAgent;
+  if (!agent) return;
+  throw new CommandError(
+    "invalid_args",
+    `Refusing to ${verb} session "${sessionId}": its agent works inside session "${agent.rootSessionId}" and has none of its own. Send the request to that session, which runs the agent.`,
+  );
+}
+
 export function refuseRunningTarget(sessionId: string, verb: string): void {
   const runtime = useChatStore.getState().getSessionRuntime(sessionId);
   if (isSessionRunning(runtime.chatState) || runtime.isRunCancellationPending) {
@@ -243,13 +259,20 @@ export function sessionMetadata(
   const runtime = useChatStore.getState().getSessionRuntime(session.id);
   const queuedMessages =
     useChatStore.getState().queuedMessageBySession[session.id]?.length ?? 0;
-  const node = useConductorGraphStore.getState().getNode(session.id);
+  const node = useAgentNodeStore.getState().nodesById[session.id];
+  // The window keeps no live state for an agent inside another chat until its
+  // own chat is opened; its node says whether it works.
+  const chatState =
+    node?.managedBy === "harness" && isWorkingStatus(node.status)
+      ? "streaming"
+      : runtime.chatState;
   return {
     session_id: session.id,
     title: session.title,
-    // The chat this session was started under — by a conductor's wave or by
-    // `session create --parent-session-id` — so a conductor can tell which
-    // sessions are its own workers. null is an independent chat.
+    // The chat this session was started under — by a conductor's wave, by
+    // `session create --parent-session-id` or as an agent inside that chat —
+    // so a conductor can tell which sessions are its own workers. null is an
+    // independent chat.
     parent_session_id: node?.parentSessionId ?? null,
     wave_id: node?.waveId ?? null,
     wave_step: typeof node?.stepIndex === "number" ? node.stepIndex + 1 : null,
@@ -269,12 +292,11 @@ export function sessionMetadata(
     created_at: session.createdAt,
     updated_at: session.updatedAt,
     archived: session.archivedAt != null,
-    is_running:
-      isSessionRunning(runtime.chatState) || runtime.isRunCancellationPending,
+    is_running: isSessionRunning(chatState) || runtime.isRunCancellationPending,
     // Kept in the flockctl result shape; sessions only ever live in the main
     // window now that pop-out session windows are gone.
     is_open_in_window: false,
-    chat_state: runtime.chatState,
+    chat_state: chatState,
     message_count: session.messageCount,
     // An idle chat with messages waiting is not finished: its queue may be
     // held for its provider (`provider_wait`) or about to send.

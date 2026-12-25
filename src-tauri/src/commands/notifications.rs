@@ -509,7 +509,10 @@ mod tests {
 
         /// The bundled cues and the prepared ones carry a plain WAV header.
         const HEADER: usize = 44;
-        const WINTER: &[u8] = include_bytes!("../../../src/shared/seasonal/audio/winter.wav");
+        /// 48 kHz, two channels, 16 bits: the format of every bundled cue.
+        const BYTES_PER_SECOND: usize = 48_000 * 4;
+        const WINTER: &[u8] =
+            include_bytes!("../../../src/shared/seasonal/audio/winter-wonderland.wav");
         const ALLOWED: SoundPolicy = SoundPolicy {
             setting: NotificationSetting::Enabled,
             mode: ToastNotificationMode::Unrestricted,
@@ -537,11 +540,23 @@ mod tests {
             cue
         }
 
+        fn samples_16(samples: &[u8]) -> Vec<i32> {
+            samples
+                .chunks_exact(2)
+                .map(|sample| i16::from_le_bytes([sample[0], sample[1]]).into())
+                .collect()
+        }
+
         fn samples_24(samples: &[u8]) -> Vec<i32> {
             samples
                 .chunks_exact(3)
                 .map(|sample| i32::from_le_bytes([0, sample[0], sample[1], sample[2]]) >> 8)
                 .collect()
+        }
+
+        /// Half a sample, rounded away from zero as `prepare` rounds it.
+        fn half(sample: i32) -> i32 {
+            (sample + sample.signum()) / 2
         }
 
         #[test]
@@ -554,72 +569,52 @@ mod tests {
                 };
             }
 
-            let core = bundled!("halloween.wav", "sakura.wav", "winter.wav");
-            let events = bundled!(
-                "events/april-fools.wav",
-                "events/cosmonautics-day.wav",
-                "events/earth-day.wav",
-                "events/easter.wav",
-                "events/flock-anniversary.wav",
-                "events/flock-lantern-festival.wav",
-                "events/friday-the-13th.wav",
-                "events/harvest.wav",
-                "events/lunar-new-year.wav",
-                "events/perseids.wav",
-                "events/programmers-day.wav",
-                "events/saint-patrick.wav",
-                "events/spring-festival.wav",
-                "events/summer-solstice.wav",
-                "events/talk-like-a-pirate-day.wav",
-                "events/tanabata.wav",
-                "events/valentines.wav",
-            );
+            for (file, wav) in bundled!(
+                "april-fools.wav",
+                "christmas-and-new-year.wav",
+                "cosmonautics-day.wav",
+                "earth-day.wav",
+                "easter.wav",
+                "flock-anniversary.wav",
+                "flock-lantern-festival.wav",
+                "friday-the-13th.wav",
+                "halloween.wav",
+                "harvest.wav",
+                "lunar-new-year.wav",
+                "perseids.wav",
+                "programmers-day.wav",
+                "saint-patrick.wav",
+                "sakura.wav",
+                "spring-festival.wav",
+                "summer-solstice.wav",
+                "talk-like-a-pirate-day.wav",
+                "tanabata.wav",
+                "valentines.wav",
+                "winter-wonderland.wav",
+            ) {
+                assert_eq!(&wav[20..24], &[1, 0, 2, 0], "{file}: stereo PCM");
+                assert_eq!(&wav[24..28], &48_000u32.to_le_bytes(), "{file}: rate");
+                assert_eq!(&wav[32..36], &[4, 0, 16, 0], "{file}: 16-bit frames");
+                let source = &wav[HEADER..];
+                assert_eq!(source.len() % 4, 0, "{file}: whole frames");
+                assert!(source.iter().any(|byte| *byte != 0), "{file}: audible data");
 
-            for (cues, rate, sample_bytes) in [(core.as_slice(), 48_000, 3), (&events, 24_000, 2)] {
-                let frame_bytes = 2 * sample_bytes;
-                for &(file, wav) in cues {
-                    assert_eq!(&wav[20..24], &[1, 0, 2, 0], "{file}: stereo PCM");
-                    assert_eq!(&wav[24..28], &(rate as u32).to_le_bytes(), "{file}");
-                    assert_eq!(&wav[32..34], &(frame_bytes as u16).to_le_bytes(), "{file}");
-                    assert_eq!(
-                        &wav[34..36],
-                        &((8 * sample_bytes) as u16).to_le_bytes(),
-                        "{file}"
-                    );
-                    let source = &wav[HEADER..];
-                    assert_eq!(source.len() % frame_bytes, 0, "{file}: whole frames");
-                    assert!(source.iter().any(|byte| *byte != 0), "{file}: audible data");
-
-                    for volume in [0.5, 1.0] {
-                        let prepared = prepare(wav, volume)
-                            .unwrap_or_else(|error| panic!("{file} at {volume}: {error}"));
-                        assert_eq!(&prepared[12..36], &wav[12..36], "{file}: format");
-                        let output = after_lead_in(&prepared, rate * frame_bytes);
-                        assert_eq!(output.len(), source.len(), "{file}: cue length");
-                        if volume == 1.0 {
-                            assert_eq!(output, source, "{file}: unity gain");
-                            continue;
-                        }
-
-                        let signed = |sample: &[u8]| {
-                            let sign = if sample[sample_bytes - 1] & 0x80 == 0 {
-                                0
-                            } else {
-                                0xff
-                            };
-                            let mut bytes = [sign; 4];
-                            bytes[..sample_bytes].copy_from_slice(sample);
-                            i32::from_le_bytes(bytes)
-                        };
-                        for (index, (input, output)) in source
-                            .chunks_exact(sample_bytes)
-                            .zip(output.chunks_exact(sample_bytes))
-                            .enumerate()
-                        {
-                            let input = signed(input);
-                            let expected = (input + input.signum()) / 2;
-                            assert_eq!(signed(output), expected, "{file}: sample {index}");
-                        }
+                for volume in [0.5, 1.0] {
+                    let prepared = prepare(wav, volume)
+                        .unwrap_or_else(|error| panic!("{file} at {volume}: {error}"));
+                    assert_eq!(&prepared[12..36], &wav[12..36], "{file}: format");
+                    let output = after_lead_in(&prepared, BYTES_PER_SECOND);
+                    assert_eq!(output.len(), source.len(), "{file}: cue length");
+                    if volume == 1.0 {
+                        assert_eq!(output, source, "{file}: unity gain");
+                        continue;
+                    }
+                    for (index, (input, output)) in samples_16(source)
+                        .into_iter()
+                        .zip(samples_16(output))
+                        .enumerate()
+                    {
+                        assert_eq!(output, half(input), "{file}: sample {index}");
                     }
                 }
             }
@@ -640,8 +635,8 @@ mod tests {
 
             assert_eq!(played.len(), 1);
             assert_eq!(played[0][12..36], WINTER[12..36], "the format is kept");
-            let source = samples_24(&WINTER[HEADER..]);
-            let output = samples_24(after_lead_in(&played[0], 48_000 * 6));
+            let source = samples_16(&WINTER[HEADER..]);
+            let output = samples_16(after_lead_in(&played[0], BYTES_PER_SECOND));
             assert_eq!(source.len(), output.len());
             assert!(source.iter().any(|sample| *sample != 0));
             for (source, output) in source.iter().zip(&output) {
@@ -744,22 +739,25 @@ mod tests {
         }
 
         #[test]
-        fn a_16_bit_cue_is_scaled_with_its_sign() {
-            const EASTER: &[u8] =
-                include_bytes!("../../../src/shared/seasonal/audio/events/easter.wav");
-            let samples = |samples: &[u8]| -> Vec<i32> {
-                samples
-                    .chunks_exact(2)
-                    .map(|sample| i16::from_le_bytes([sample[0], sample[1]]).into())
-                    .collect()
-            };
-            let prepared = prepare(EASTER, 0.5).unwrap();
-            let source = samples(&EASTER[HEADER..]);
-            let output = samples(after_lead_in(&prepared, 24_000 * 4));
+        fn a_24_bit_cue_is_scaled_with_its_sign() {
+            // No bundled cue has 24 bits. This one climbs from the lowest
+            // sample to the highest.
+            let source: Vec<i32> = (-0x80_0000..=0x7f_ffff).step_by(4_095).collect();
+            assert_eq!(source.last(), Some(&0x7f_ffff));
+            let mut wav = WINTER[..HEADER].to_vec();
+            wav[28..32].copy_from_slice(&(48_000u32 * 6).to_le_bytes());
+            wav[32..36].copy_from_slice(&[6, 0, 24, 0]);
+            wav[40..44].copy_from_slice(&(3 * source.len() as u32).to_le_bytes());
+            for sample in &source {
+                wav.extend_from_slice(&sample.to_le_bytes()[..3]);
+            }
+
+            let prepared = prepare(&wav, 0.5).unwrap();
+            assert_eq!(&prepared[12..36], &wav[12..36], "the format is kept");
+            let output = samples_24(after_lead_in(&prepared, 48_000 * 6));
             assert_eq!(source.len(), output.len());
-            assert!(source.iter().any(|sample| *sample < 0));
-            for (source, output) in source.iter().zip(&output) {
-                assert!((source - 2 * output).abs() <= 1, "{source} became {output}");
+            for (input, output) in source.into_iter().zip(output) {
+                assert_eq!(output, half(input), "{input}");
             }
         }
     }

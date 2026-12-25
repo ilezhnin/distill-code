@@ -448,9 +448,10 @@ function AppStagedContentFrame({
   children: ReactNode;
   isPreparing: boolean;
 }) {
+  // The chat's seasonal rim rises into the clip margin.
   return (
     <div
-      className="relative h-full min-h-0 w-full overflow-hidden"
+      className="relative flow-root h-full min-h-0 w-full overflow-clip [overflow-clip-margin:6px]"
       data-app-content-preparing={isPreparing || undefined}
     >
       {children}

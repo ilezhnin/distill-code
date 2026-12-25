@@ -4028,10 +4028,11 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
       if (cycleDirection !== null) {
         e.preventDefault();
         const { sessions, activeSessionId } = useChatSessionStore.getState();
+        // A crowd of agents at work would always be the most recent chats.
         const candidates = getVisibleSessions(
           sessions,
           selectLocalMessageCountsBySession(useChatStore.getState()),
-        ).filter((session) => !session.archivedAt);
+        ).filter((session) => !session.archivedAt && !session.harnessAgent);
         const currentSessionId =
           activeView === "chat" && activeSessionId
             ? resolveLiveSessionId(activeSessionId)

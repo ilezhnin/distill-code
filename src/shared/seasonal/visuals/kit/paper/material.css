@@ -1,0 +1,72 @@
+/*
+ * Cut paper under one light from the top left. material.tsx has the parts, the
+ * theme.css of an occasion the colours: --ink and --tone-<name>-lit, -shade and
+ * -edge for each scheme.
+ */
+.kit-paper {
+  /* The cut edge: thin on trim, thicker on set pieces. */
+  --kit-edge: 0.45px;
+  --kit-contact: 26%;
+  --kit-soft: 16%;
+  display: block;
+  /* As large as its viewBox says. In a margin piece it shrinks with the piece. */
+  width: calc(var(--kit-wide) * var(--kit-unit, 1px));
+  height: calc(var(--kit-high) * var(--kit-unit, 1px));
+  overflow: visible;
+}
+:is([data-theme="dark"], .dark) .kit-paper {
+  --kit-contact: 52%;
+  --kit-soft: 38%;
+}
+.kit-paper[data-grain] {
+  --kit-edge: 0.7px;
+}
+/* A copy of the shape, moved towards the light. */
+.kit-edge {
+  transform: translate(
+    calc(-0.8 * var(--kit-edge)),
+    calc(-1 * var(--kit-edge))
+  );
+}
+.kit-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* White stock takes less of the relief, or it looks dusty. */
+.kit-paper-even {
+  flood-color: #fff;
+  flood-opacity: 0.8;
+}
+:is([data-theme="dark"], .dark) .kit-paper-even {
+  flood-opacity: 0.68;
+}
+
+/* Whole px only: Chromium cuts off the fractions of a drop-shadow's offset. The
+   first step lies on the sheet below and has its shadow all around, which also
+   draws the edge of white stock on white. */
+.kit-cast {
+  --contact: color-mix(
+    in srgb,
+    var(--ink, #f0f) var(--kit-contact),
+    transparent
+  );
+  --soft: color-mix(in srgb, var(--ink, #f0f) var(--kit-soft), transparent);
+  /* Nothing, or the edge that a lamp lights. It is not for the casts inside. */
+  --kit-lit: ;
+}
+.kit-cast[data-step="1"] {
+  filter: var(--kit-lit) drop-shadow(0 0 0.5px var(--contact));
+}
+.kit-cast[data-step="2"] {
+  filter: var(--kit-lit) drop-shadow(0 1px 0.8px var(--contact))
+    drop-shadow(1px 2px 2.6px var(--soft));
+}
+.kit-cast[data-step="3"] {
+  filter: var(--kit-lit) drop-shadow(0 1px 0.9px var(--contact))
+    drop-shadow(3px 5px 5px var(--soft));
+}
+.kit-cast[data-step="4"] {
+  filter: var(--kit-lit) drop-shadow(1px 1px 1.2px var(--contact))
+    drop-shadow(9px 14px 11px var(--soft));
+}

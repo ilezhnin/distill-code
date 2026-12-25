@@ -64,6 +64,7 @@ import {
   validateDisplayOptions,
   type SessionListDisplayOptions,
 } from "./sessionListDisplayOptions";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { indexAgentChildren } from "@/features/conductor/agentTree";
 import {
@@ -483,8 +484,8 @@ export const SessionListCapability = memo(function SessionListCapability({
     [conductorSessionIdList],
   );
   // Chats shown under the chat that started them. Read as a shallow id list
-  // so a status change inside the graph does not rebuild the visible list.
-  const nestedExecutorIdList = useConductorGraphStore(
+  // so a change of an agent's status does not rebuild the visible list.
+  const nestedExecutorIdList = useAgentNodeStore(
     useShallow((state) =>
       Object.values(state.nodesById)
         .filter(hasParentLink)
@@ -495,7 +496,7 @@ export const SessionListCapability = memo(function SessionListCapability({
     () => new Set(nestedExecutorIdList),
     [nestedExecutorIdList],
   );
-  const nodesById = useConductorGraphStore((state) => state.nodesById);
+  const nodesById = useAgentNodeStore((state) => state.nodesById);
   const agentChildren = useMemo(
     () => indexAgentChildren(nodesById),
     [nodesById],

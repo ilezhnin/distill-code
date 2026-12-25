@@ -14,6 +14,7 @@ import {
   ConductorTranscriptProvider,
   type ConductorTranscriptContextValue,
 } from "@/features/conductor/ConductorTranscriptContext";
+import { useAgentNodeStore } from "@/features/conductor/agentNodeStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { groupBrigadeNodesByHostMessage } from "@/features/conductor/brigadeAnchors";
 import {
@@ -24,6 +25,7 @@ import { stopOrchestratorSession } from "@/features/conductor/orchestratorContro
 import { OPERATOR_STOP_REASON } from "@/features/conductor/waveStop";
 import { footerAgentNodes } from "@/features/conductor/sessionVisibility";
 import type { RunStatus } from "@/features/conductor/types";
+import { useParentChat } from "@/features/conductor/useParentChat";
 import { BrigadeStatusGlyph } from "@/features/conductor/ui/BrigadeChip";
 import { RawEventRail } from "@/features/conductor/ui/RawEventRail";
 import { cn } from "@/shared/lib/cn";
@@ -73,8 +75,7 @@ interface ChildChatPanelProps {
  * composer with its own queue, draft, attachments and send/steer/stop
  * lifecycle — the whole of `useChatSessionController` — mounted for a session
  * this window does not own. The tab header therefore carries a one-click
- * "open fully", which is the existing full navigation (and brings back the
- * `ConductorBackBanner` on the way in).
+ * "open fully", which is the existing full navigation.
  */
 export function ChildChatPanel({
   hostSessionId,
@@ -165,17 +166,17 @@ function ChildChatPanelBody({
 }
 
 /**
- * Live statuses for the whole strip in a single graph subscription, rather
- * than one per tab. Missing ids simply have no status — a child dropped from
- * the graph still shows its transcript under its captured name.
+ * Live statuses for the whole strip in a single subscription, rather than one
+ * per tab. Missing ids simply have no status — a child dropped from the graph
+ * still shows its transcript under its captured name.
  */
 function useChildTabStatuses(
   tabs: readonly ChildChatTab[],
 ): Record<string, { status: RunStatus; name: string } | undefined> {
-  // Subscribes to the graph's node map itself — a stable reference the store
-  // only replaces when the graph actually changes — and derives the strip's
-  // slice from it, rather than building a fresh object inside the selector.
-  const nodesById = useConductorGraphStore((state) => state.nodesById);
+  // Subscribes to the node map itself — a stable reference the store only
+  // replaces when an agent actually changes — and derives the strip's slice
+  // from it, rather than building a fresh object inside the selector.
+  const nodesById = useAgentNodeStore((state) => state.nodesById);
   return useMemo(() => {
     const byId: Record<string, { status: RunStatus; name: string }> = {};
     for (const tab of tabs) {
@@ -424,7 +425,7 @@ function ChildChatTranscript({
   // graph children, anchored to the child's messages, and a chip click opens
   // *that* agent as another tab in this same strip. The recursion has no
   // special case — a subagent's subagents open the same way.
-  const nodesById = useConductorGraphStore((state) => state.nodesById);
+  const nodesById = useAgentNodeStore((state) => state.nodesById);
   const reportsByRunId = useConductorGraphStore(
     (state) => state.reportsByRunId,
   );
@@ -452,14 +453,12 @@ function ChildChatTranscript({
   const briefMessageId = childNode?.parentSessionId
     ? messages.find((message) => message.role === "user")?.id
     : undefined;
-  const parentNode = childNode?.parentSessionId
-    ? nodesById[childNode.parentSessionId]
-    : undefined;
+  const parentChat = useParentChat(childNode?.parentSessionId);
   const conductorTranscriptValue =
     useMemo<ConductorTranscriptContextValue>(() => {
       const workerBrief =
         childNode && briefMessageId
-          ? { messageId: briefMessageId, node: childNode, parent: parentNode }
+          ? { messageId: briefMessageId, node: childNode, parent: parentChat }
           : undefined;
       if (grandchildren.length === 0) {
         return workerBrief
@@ -503,7 +502,7 @@ function ChildChatTranscript({
       messages,
       nodesById,
       openChildChatTab,
-      parentNode,
+      parentChat,
       reportsByRunId,
       timelineMessages,
     ]);

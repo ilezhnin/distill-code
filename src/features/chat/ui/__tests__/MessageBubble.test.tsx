@@ -551,6 +551,33 @@ describe("MessageBubble in an ordinary chat that started agents", () => {
       screen.queryByTestId("conductor-agent-chip"),
     ).not.toBeInTheDocument();
   });
+
+  it("says why the turn failed once, under its answer", () => {
+    const slice = (part: string, content: Message["content"]) => (
+      <MessageBubble
+        message={{
+          ...reply,
+          id: `${reply.id}:${part}`,
+          content,
+          metadata: {
+            ...reply.metadata,
+            completionStatus: "error",
+            failureReason: "API Error: 529 Overloaded",
+          },
+        }}
+        actionMessageId={reply.id}
+      />
+    );
+    renderInChat(
+      <>
+        {slice("answer", [{ type: "text", text: "Looking at the theme." }])}
+        {slice("companion-image", [
+          { type: "image", data: "AAAA", mimeType: "image/png" },
+        ])}
+      </>,
+    );
+    expect(screen.getAllByText("API Error: 529 Overloaded")).toHaveLength(1);
+  });
 });
 
 describe("automated turns", () => {

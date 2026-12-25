@@ -595,6 +595,17 @@ it("reports child pauses and endings once and keeps intermediate ticks out of th
   ]);
 });
 
+it("does not take a report block in the loop's prompt for one the child sent", () => {
+  registerChild();
+  const block = '```distill-report\n{"status":"completed","summary":"…"}\n```';
+  const store = useChatLoopStore.getState();
+  store.start(id, `Check the build. When it is done, end with:\n${block}`);
+  store.stop(id, loop().id);
+  const report = useConductorGraphStore.getState().getReport("run");
+  expect(report?.publishedToParent).toBe(true);
+  expect(report?.fromReportBlock).toBeUndefined();
+});
+
 it.each([
   "archive",
   "delete",

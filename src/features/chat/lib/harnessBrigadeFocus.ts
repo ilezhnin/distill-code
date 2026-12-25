@@ -1,7 +1,7 @@
 /**
  * Reveal seam for ephemeral harness subagents.
  *
- * An in-harness subagent has no session and therefore no chat to open: the
+ * An in-harness subagent the host keeps no chat for has nothing to open: the
  * only thing behind its chip is the tool card in the steps panel. Clicking a
  * chip broadcasts a reveal request; any mounted agent-work panel that owns
  * that tool call expands itself, and the card is then scrolled into view.

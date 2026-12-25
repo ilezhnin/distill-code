@@ -40,6 +40,8 @@ export interface SubagentToolCallInfo {
   agentName?: string;
   /** Collaboration targets when an operation truthfully applies to several. */
   agentNames?: string[];
+  /** The harness's own ids of the targets, when the call names them by id. */
+  agentIds?: string[];
   /** Source-only Goose delegates run the configured task owned by the source. */
   sourceDefinesTask?: boolean;
   /** Background-task id (e.g. `20260807_72`) for await/peek/cancel. */
@@ -420,10 +422,12 @@ export function getSubagentToolCallInfo(input: {
   // resolved from the transcript instead of shown raw) and `Message`.
   if (toolName === "send_message") {
     const rawRecipient = stringArg(args, "Recipient")?.trim();
+    const recipientId =
+      rawRecipient && isUuid(rawRecipient) ? rawRecipient : undefined;
     const agentName =
       stringArg(args, "target") ??
       receiver ??
-      (rawRecipient && !isUuid(rawRecipient) ? rawRecipient : undefined);
+      (recipientId ? undefined : rawRecipient);
     const label =
       stringArg(args, "message") ??
       stringArg(args, "Message") ??
@@ -431,6 +435,7 @@ export function getSubagentToolCallInfo(input: {
     return {
       activity: "messaging",
       ...(agentName ? { agentName: agentName.trim() } : {}),
+      ...(recipientId ? { agentIds: [recipientId] } : {}),
       ...(label ? { label: truncateLabel(label) } : {}),
     };
   }
@@ -530,12 +535,14 @@ export function getSubagentToolCallInfo(input: {
     if (action === "kill") {
       const ids = stringArrayArg(args, "ConversationIds");
       const humanNames = ids?.filter((id) => !isUuid(id));
+      const agentIds = ids?.filter(isUuid);
       return {
         activity: "cancelling",
         ...(humanNames?.length === 1 ? { agentName: humanNames[0] } : {}),
         ...(humanNames && humanNames.length > 1
           ? { agentNames: humanNames }
           : {}),
+        ...(agentIds?.length ? { agentIds } : {}),
       };
     }
     if (action === "list" || action === "status") {

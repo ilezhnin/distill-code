@@ -42,14 +42,15 @@ export function isNestedExecutorSession(
  * id plus any client-session aliases the caller knows about. A child spawned
  * before the client session was promoted still points at the alias, and
  * `remapSessionId` only rewrites those references once the *root's own* node
- * is keyed by the alias — so callers that have the alias must pass it.
+ * is keyed by the alias — so callers that have the alias must pass it. An
+ * ordinary chat has no node, and is known by its aliases alone.
  */
 export function rootSessionIdSet(
-  root: SessionNode,
+  root: SessionNode | undefined,
   aliases: Array<string | null | undefined> = [],
 ): Set<string> {
   return new Set(
-    [root.sessionId, ...aliases].filter(
+    [root?.sessionId, ...aliases].filter(
       (id): id is string => typeof id === "string" && id.length > 0,
     ),
   );
@@ -97,13 +98,7 @@ export function footerAgentNodes(
   root: SessionNode | undefined,
   aliases: Array<string | null | undefined> = [],
 ): SessionNode[] {
-  const rootIds = root
-    ? rootSessionIdSet(root, aliases)
-    : new Set(
-        aliases.filter(
-          (id): id is string => typeof id === "string" && id.length > 0,
-        ),
-      );
+  const rootIds = rootSessionIdSet(root, aliases);
   if (rootIds.size === 0) return [];
   const rootRole = root?.role ?? "plain-chat";
   return Object.values(nodesById).filter((node) =>

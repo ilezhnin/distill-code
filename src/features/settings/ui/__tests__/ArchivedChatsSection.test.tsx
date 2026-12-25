@@ -6,6 +6,7 @@ import {
   confirmArchivedScratch,
   onScratchRelease,
 } from "@/features/conductor/scratchRecovery";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 import { ArchivedChatsSection } from "../ArchivedChatsSection";
 
 vi.mock("@/features/conductor/sessionScratch", () => ({
@@ -95,4 +96,31 @@ it("closes the retry dialog only when that generation finishes in the background
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(confirmArchivedScratch).toHaveBeenCalledTimes(1);
+});
+
+it("offers no temporary files for an agent that worked in another chat's session", async () => {
+  useChatSessionStore.setState({
+    sessions: [
+      {
+        id: "agent",
+        title: "Draw the lanterns",
+        archivedAt: "2026-01-02",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+        messageCount: 3,
+        harnessAgent: parseHarnessAgent({
+          rootSessionId: "chat",
+          parentSessionId: "chat",
+          agentId: "a1",
+          state: "completed",
+        }),
+      },
+    ],
+  });
+  render(<ArchivedChatsSection />);
+  expect(await screen.findByText("Draw the lanterns")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Clear temporary files" }),
+  ).toBeNull();
 });

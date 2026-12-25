@@ -18,6 +18,7 @@ import type { Message } from "@/shared/types/messages";
 import type { GitState } from "@/shared/types/git";
 import { useShortcutsDialogStore } from "@/features/shortcuts/stores/shortcutsDialogStore";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
+import { updateSeasonalPreferences } from "@/shared/seasonal";
 import { ThemeProvider } from "@/shared/theme/ThemeProvider";
 import { useProviderModelCacheStore } from "@/features/providers/stores/providerModelCacheStore";
 import { useProviderCatalogStore } from "@/features/providers/stores/providerCatalogStore";
@@ -1657,6 +1658,44 @@ describe("AppShell global navigation", () => {
       expect(useChatStore.getState().messagesBySession["session-1"]).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: "message-1" })]),
       );
+    });
+  });
+
+  it("tells the seasonal backdrop whether Home, a page or a chat is over it", async () => {
+    const user = userEvent.setup();
+    useChatSessionStore.setState({
+      sessions: [
+        {
+          id: "session-1",
+          title: "Chat",
+          executionTarget: { harnessId: "claude-acp" },
+          workingDir: "~/.flock/artifacts",
+          createdAt: "2026-06-09T00:00:00.000Z",
+          updatedAt: "2026-06-09T00:00:00.000Z",
+          messageCount: 1,
+        },
+      ],
+    });
+    updateSeasonalPreferences({
+      mode: "manual",
+      manualEvent: "winter-wonderland",
+      // jsdom has no IntersectionObserver for them.
+      rareScenes: false,
+    });
+    const { container } = renderAppShell();
+    const backdrop = () => container.querySelector(".seasonal-atmosphere");
+    await act(() => vi.dynamicImportSettled());
+
+    expect(backdrop()).toHaveAttribute("data-seasonal-shell", "home");
+    await user.click(
+      screen.getByRole("button", { name: "Sidebar benchmarks" }),
+    );
+    expect(backdrop()).toHaveAttribute("data-seasonal-shell", "page");
+    await user.click(
+      screen.getByRole("button", { name: "Open session 1 from Home" }),
+    );
+    await waitFor(() => {
+      expect(backdrop()).toHaveAttribute("data-seasonal-shell", "chat");
     });
   });
 

@@ -324,6 +324,55 @@ describe("ConductorAgentFooter chips", () => {
   });
 });
 
+describe("chips of agents a harness runs inside the chat", () => {
+  const agent = (overrides: Partial<SessionNode>) =>
+    node({ managedBy: "harness", runId: null, ...overrides });
+
+  it("open the agent's chat, and offer no Stop that would do nothing", () => {
+    const onOpen = vi.fn();
+    render(
+      <ConductorAgentFooter
+        nodes={[agent({ displayName: "Snow ideas" })]}
+        reportsByRunId={NO_REPORTS}
+        onOpen={onOpen}
+        onStop={vi.fn()}
+      />,
+    );
+    screen.getByTestId("conductor-agent-chip").click();
+    expect(onOpen).toHaveBeenCalledWith("worker-1", "openInTab");
+    expect(
+      screen.queryByTestId("conductor-agent-stop"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("say why an agent is gone, though its own chat was never opened", () => {
+    render(
+      <ConductorAgentFooter
+        nodes={[
+          agent({ sessionId: "stopped", status: "stopped" }),
+          agent({ sessionId: "interrupted", status: "cancelled" }),
+          agent({
+            sessionId: "refused",
+            status: "failed",
+            stopReason: "The model is not available.",
+          }),
+        ]}
+        reportsByRunId={NO_REPORTS}
+        onOpen={vi.fn()}
+      />,
+    );
+    expect(
+      screen
+        .getAllByTestId("brigade-chip-reason")
+        .map((reason) => reason.textContent),
+    ).toEqual([
+      "· Stopped from the chat it worked in",
+      "· The session it worked in ended first",
+      "· The model is not available.",
+    ]);
+  });
+});
+
 describe("ConductorAgentFooter wave folding", () => {
   beforeEach(() => {
     useChatStore.setState({ messagesBySession: {}, sessionStateById: {} });
@@ -455,6 +504,19 @@ describe("ConductorAgentFooter wave folding", () => {
     expect(screen.getByTestId("conductor-stats")).toHaveTextContent(
       "2 working",
     );
+
+    // With nobody finished, the line does not count the same agents again.
+    rerender(
+      <ConductorAgentFooter
+        nodes={nodes.slice(1)}
+        reportsByRunId={NO_REPORTS}
+        workingListedBelow
+      />,
+    );
+    expect(screen.queryByTestId("brigade-chip")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("conductor-working-listed-below"),
+    ).toHaveTextContent(/^Listed above the message box$/);
 
     rerender(
       <ConductorAgentFooter nodes={nodes} reportsByRunId={NO_REPORTS} />,

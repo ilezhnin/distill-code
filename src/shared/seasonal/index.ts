@@ -149,14 +149,19 @@ function subscribe(listener: () => void) {
   };
 }
 
-function getSnapshot(): SeasonalSnapshot {
+/** Reads the current state once, for code outside React. */
+export function getSeasonalThemes(): SeasonalSnapshot {
   if (listeners.size === 0) recompute();
   return snapshot;
 }
 
 /** Mount in a shared renderer surface to keep the local clock subscription active. */
 export function useSeasonalThemes(): SeasonalSnapshot {
-  return useSyncExternalStore(subscribe, getSnapshot, () => INITIAL_SNAPSHOT);
+  return useSyncExternalStore(
+    subscribe,
+    getSeasonalThemes,
+    () => INITIAL_SNAPSHOT,
+  );
 }
 
 /** Patch the latest local preferences so independently controlled settings compose. */

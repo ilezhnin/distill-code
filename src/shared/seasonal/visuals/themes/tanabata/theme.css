@@ -1,0 +1,585 @@
+/*
+ * The paper of the occasion: fresh bamboo, night violet, and the five colours of the
+ * wishes as the small saturated group. The lantern is honey, its light turns to rose
+ * and violet on the way out.
+ */
+.tanabata-paper {
+  --ink: oklch(0.36 0.09 292);
+  --glow: oklch(0.86 0.13 62);
+  --tone-thread-lit: oklch(0.62 0.05 292);
+  --tone-cane-lit: oklch(0.76 0.125 132);
+  --tone-cane-shade: oklch(0.56 0.11 146);
+  --tone-cane-edge: oklch(0.94 0.08 122);
+  --tone-cane-far-lit: oklch(0.8 0.07 158);
+  --tone-cane-far-shade: oklch(0.69 0.075 166);
+  --tone-cane-far-edge: oklch(0.95 0.03 150);
+  --tone-leaf-lit: oklch(0.68 0.125 142);
+  --tone-leaf-shade: oklch(0.5 0.105 152);
+  --tone-leaf-edge: oklch(0.9 0.09 130);
+  --tone-leaf-lamp-lit: oklch(0.8 0.145 122);
+  --tone-leaf-lamp-shade: oklch(0.62 0.13 136);
+  --tone-leaf-lamp-edge: oklch(0.97 0.09 108);
+  --tone-leaf-far-lit: oklch(0.8 0.065 164);
+  --tone-leaf-far-shade: oklch(0.71 0.075 170);
+  --tone-leaf-far-edge: oklch(0.95 0.025 160);
+  --tone-indigo-lit: oklch(0.6 0.13 258);
+  --tone-indigo-shade: oklch(0.45 0.13 264);
+  --tone-indigo-edge: oklch(0.86 0.06 252);
+  --tone-honey-lit: oklch(0.87 0.145 88);
+  --tone-honey-shade: oklch(0.74 0.15 72);
+  --tone-honey-edge: oklch(0.98 0.06 98);
+  --tone-rose-lit: oklch(0.7 0.165 8);
+  --tone-rose-shade: oklch(0.55 0.165 4);
+  --tone-rose-edge: oklch(0.92 0.06 10);
+  --tone-cream-lit: oklch(0.965 0.045 88);
+  --tone-cream-shade: oklch(0.85 0.08 66);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-violet-lit: oklch(0.62 0.14 304);
+  --tone-violet-shade: oklch(0.47 0.135 298);
+  --tone-violet-edge: oklch(0.88 0.06 306);
+  --tone-lamp1-lit: oklch(0.985 0.07 96);
+  --tone-lamp1-shade: oklch(0.9 0.135 82);
+  --tone-lamp2-lit: oklch(0.955 0.1 90);
+  --tone-lamp2-shade: oklch(0.84 0.15 70);
+  --tone-lamp3-lit: oklch(0.91 0.125 82);
+  --tone-lamp3-shade: oklch(0.77 0.155 56);
+  --tone-lamp4-lit: oklch(0.86 0.14 72);
+  --tone-lamp4-shade: oklch(0.7 0.16 42);
+  --tone-lamp5-lit: oklch(0.8 0.145 62);
+  --tone-lamp5-shade: oklch(0.64 0.165 26);
+  --tone-link-lit: oklch(0.87 0.115 62);
+  --tone-link-shade: oklch(0.73 0.15 42);
+  --tone-link-edge: oklch(0.98 0.05 84);
+  --tone-flame-lit: oklch(1 0 0);
+  --tone-flame-shade: oklch(0.99 0.05 98);
+  --tone-cap-lit: oklch(0.5 0.075 340);
+  --tone-cap-shade: oklch(0.38 0.07 330);
+  --tone-cap-edge: oklch(0.8 0.07 20);
+  --tone-tail-lit: oklch(0.97 0.05 88);
+  --tone-tail-shade: oklch(0.87 0.095 62);
+  --tone-tail-edge: oklch(1 0 0);
+  --tone-indigo-back-lit: oklch(0.5 0.13 262);
+  --tone-indigo-back-shade: oklch(0.4 0.125 266);
+  --tone-indigo-back-edge: oklch(0.8 0.08 255);
+  --tone-honey-back-lit: oklch(0.78 0.15 76);
+  --tone-honey-back-shade: oklch(0.68 0.145 64);
+  --tone-honey-back-edge: oklch(0.96 0.08 92);
+  --tone-rose-back-lit: oklch(0.6 0.165 5);
+  --tone-rose-back-shade: oklch(0.49 0.155 2);
+  --tone-rose-back-edge: oklch(0.88 0.08 8);
+  --tone-cream-back-lit: oklch(0.89 0.065 74);
+  --tone-cream-back-shade: oklch(0.79 0.085 58);
+  --tone-cream-back-edge: oklch(1 0 0);
+  --tone-violet-back-lit: oklch(0.52 0.14 300);
+  --tone-violet-back-shade: oklch(0.41 0.13 296);
+  --tone-violet-back-edge: oklch(0.82 0.08 304);
+  /* The river: the deeper a sheet lies, the more pigment it has. */
+  --tone-shore-lit: oklch(0.945 0.03 292);
+  --tone-shore-shade: oklch(0.905 0.045 290);
+  --tone-shore-edge: oklch(1 0 0);
+  --tone-bank-lit: oklch(0.875 0.065 292);
+  --tone-bank-shade: oklch(0.82 0.08 288);
+  --tone-bank-edge: oklch(0.98 0.012 292);
+  --tone-stream-lit: oklch(0.74 0.125 338);
+  --tone-stream-shade: oklch(0.6 0.13 274);
+  --tone-prick-lit: oklch(1 0 0);
+  --tone-prick-shade: oklch(0.97 0.05 92);
+  --tone-stray-lit: oklch(0.6 0.16 304);
+  --tone-stray-shade: oklch(0.6 0.15 280);
+  --tone-hill-lit: oklch(0.86 0.065 152);
+  --tone-hill-shade: oklch(0.78 0.08 160);
+  --tone-hill-edge: oklch(0.99 0.02 130);
+  --tone-hill-far-lit: oklch(0.91 0.04 170);
+  --tone-hill-far-shade: oklch(0.86 0.05 180);
+  --tone-hill-far-edge: oklch(1 0 0);
+  --tone-pine-lit: oklch(0.6 0.095 162);
+  --tone-pine-shade: oklch(0.47 0.085 170);
+  --tone-pine-edge: oklch(0.88 0.07 150);
+  --tone-pine-under-lit: oklch(0.44 0.075 172);
+  --tone-pine-under-shade: oklch(0.37 0.065 178);
+  --tone-bark-lit: oklch(0.52 0.06 30);
+  --tone-bark-shade: oklch(0.4 0.055 15);
+  --tone-bark-edge: oklch(0.8 0.05 50);
+  --tone-weaver-lit: oklch(0.89 0.135 86);
+  --tone-weaver-shade: oklch(0.7 0.145 66);
+  --tone-weaver-edge: oklch(0.99 0.05 96);
+  --tone-herder-lit: oklch(0.78 0.1 240);
+  --tone-herder-shade: oklch(0.57 0.13 258);
+  --tone-herder-edge: oklch(0.97 0.02 230);
+  /* What blows about: a leaf from the bamboo, one from the light of the lantern. */
+  --tone-cut-lit: oklch(0.68 0.12 146);
+  --tone-cut-shade: oklch(0.54 0.105 154);
+  --tone-cut-edge: oklch(0.92 0.07 135);
+  --tone-cut-back-lit: oklch(0.6 0.1 158);
+  --tone-cut-back-shade: oklch(0.5 0.09 162);
+  --tone-cut-back-edge: oklch(0.86 0.06 150);
+  --tone-cut-lamp-lit: oklch(0.79 0.135 124);
+  --tone-cut-lamp-shade: oklch(0.65 0.125 136);
+  --tone-cut-lamp-edge: oklch(0.97 0.08 112);
+  --tone-cut-lamp-back-lit: oklch(0.7 0.115 138);
+  --tone-cut-lamp-back-shade: oklch(0.58 0.105 146);
+  --tone-cut-lamp-back-edge: oklch(0.92 0.07 128);
+  --tone-spark-lit: oklch(0.87 0.13 86);
+  --tone-spark-shade: oklch(0.72 0.14 68);
+  --tone-spark-edge: oklch(0.99 0.04 96);
+  --tone-spark-back-lit: oklch(0.8 0.12 78);
+  --tone-spark-back-shade: oklch(0.68 0.125 62);
+  --tone-spark-back-edge: oklch(0.96 0.06 90);
+  /* A wish on the wind is only half there, so its colours are stronger. */
+  --tone-slip-rose-lit: oklch(0.66 0.2 10);
+  --tone-slip-rose-shade: oklch(0.52 0.19 4);
+  --tone-slip-rose-edge: oklch(0.92 0.07 12);
+  --tone-slip-rose-back-lit: oklch(0.57 0.19 6);
+  --tone-slip-rose-back-shade: oklch(0.46 0.17 2);
+  --tone-slip-rose-back-edge: oklch(0.86 0.09 10);
+  --tone-slip-indigo-lit: oklch(0.58 0.16 256);
+  --tone-slip-indigo-shade: oklch(0.43 0.16 264);
+  --tone-slip-indigo-edge: oklch(0.88 0.06 250);
+  --tone-slip-indigo-back-lit: oklch(0.49 0.16 262);
+  --tone-slip-indigo-back-shade: oklch(0.38 0.145 266);
+  --tone-slip-indigo-back-edge: oklch(0.8 0.09 255);
+  --tone-slip-violet-lit: oklch(0.6 0.17 306);
+  --tone-slip-violet-shade: oklch(0.45 0.165 298);
+  --tone-slip-violet-edge: oklch(0.9 0.06 308);
+  --tone-slip-violet-back-lit: oklch(0.51 0.17 302);
+  --tone-slip-violet-back-shade: oklch(0.4 0.15 296);
+  --tone-slip-violet-back-edge: oklch(0.83 0.09 306);
+  /* The trims. */
+  --tone-moss-lit: oklch(0.76 0.115 138);
+  --tone-moss-shade: oklch(0.64 0.115 148);
+  --tone-moss-edge: oklch(0.95 0.07 124);
+  --tone-moss-far-lit: oklch(0.86 0.065 158);
+  --tone-moss-far-shade: oklch(0.78 0.08 164);
+  --tone-moss-far-edge: oklch(0.98 0.02 150);
+  --tone-lash-lit: oklch(0.36 0.06 350);
+  --tone-rock-lit: oklch(0.82 0.035 292);
+  --tone-rock-shade: oklch(0.67 0.055 290);
+  --tone-rock-edge: oklch(0.97 0.01 292);
+  --tone-wood-lit: oklch(0.6 0.075 38);
+  --tone-wood-shade: oklch(0.47 0.07 24);
+  --tone-wood-edge: oklch(0.86 0.05 58);
+  --tone-deck-lit: oklch(0.72 0.085 56);
+  --tone-deck-shade: oklch(0.6 0.085 42);
+  --tone-deck-edge: oklch(0.93 0.05 76);
+  --tone-roof-lit: oklch(0.56 0.1 296);
+  --tone-roof-shade: oklch(0.42 0.1 290);
+  --tone-roof-edge: oklch(0.86 0.06 300);
+  --tone-room-lit: oklch(0.82 0.13 64);
+  --tone-room-shade: oklch(0.72 0.14 48);
+  --tone-shoji-lit: oklch(0.98 0.05 96);
+  --tone-shoji-shade: oklch(0.91 0.11 82);
+  --tone-blind-lit: oklch(0.64 0.09 112);
+  --tone-bell-lit: oklch(0.87 0.07 226);
+  --tone-bell-shade: oklch(0.68 0.12 244);
+  --tone-bell-edge: oklch(0.99 0.01 220);
+  --tone-mat-lit: oklch(0.92 0.04 294);
+  --tone-mat-shade: oklch(0.85 0.06 290);
+  --tone-mat-edge: oklch(1 0 0);
+  --tone-land-far-lit: oklch(0.93 0.035 172);
+  --tone-land-far-shade: oklch(0.945 0.025 180);
+  --tone-land-far-edge: oklch(1 0 0);
+  --tone-land-near-lit: oklch(0.89 0.055 158);
+  --tone-land-near-shade: oklch(0.9 0.045 168);
+  --tone-land-near-edge: oklch(1 0 0);
+  --tone-land-cane-lit: oklch(0.84 0.07 150);
+  --tone-land-cane-shade: oklch(0.74 0.08 160);
+  --tone-land-cane-edge: oklch(0.97 0.03 140);
+  --tone-land-leaf-lit: oklch(0.83 0.075 158);
+  --tone-land-leaf-shade: oklch(0.73 0.085 166);
+  --tone-land-leaf-edge: oklch(0.96 0.03 150);
+  /* The scenes. */
+  --tone-gap-lit: oklch(0.88 0.05 292);
+  --tone-gap-shade: oklch(0.82 0.07 290);
+  --tone-gap-edge: oklch(0.72 0.09 290);
+  --tone-wished-lit: oklch(0.78 0.15 12);
+  --tone-wished-shade: oklch(0.6 0.18 4);
+  --tone-wished-edge: oklch(0.97 0.05 20);
+  --tone-wind-lit: oklch(0.72 0.09 262);
+  --tone-magpie-lit: oklch(0.42 0.075 268);
+  --tone-magpie-shade: oklch(0.27 0.06 272);
+  --tone-magpie-edge: oklch(0.7 0.09 262);
+  --tone-magpie-wing-lit: oklch(0.52 0.12 256);
+  --tone-magpie-wing-shade: oklch(0.36 0.1 266);
+  --tone-magpie-wing-edge: oklch(0.8 0.08 250);
+  --tone-magpie-tail-lit: oklch(0.55 0.1 225);
+  --tone-magpie-tail-shade: oklch(0.36 0.09 262);
+  --tone-magpie-tail-edge: oklch(0.8 0.07 220);
+  --tone-magpie-white-lit: oklch(0.985 0.008 280);
+  --tone-magpie-white-shade: oklch(0.85 0.035 278);
+  --tone-magpie-white-edge: oklch(1 0 0);
+  --tone-magpie-beak-lit: oklch(0.36 0.05 280);
+  --tone-magpie-beak-shade: oklch(0.24 0.04 280);
+  --tone-wave-lit: oklch(0.7 0.13 330);
+  --tone-wave-shade: oklch(0.6 0.13 296);
+  --tone-wave-edge: oklch(0.94 0.05 330);
+  --tanabata-core: oklch(0.94 0.11 84);
+  --tanabata-apricot: oklch(0.885 0.095 28);
+  --tanabata-rose: oklch(0.88 0.085 350);
+  --tanabata-violet: oklch(0.885 0.065 305);
+  --tanabata-stream: oklch(0.9 0.055 296);
+  --tanabata-weaver: oklch(0.9 0.12 82);
+  --tanabata-herder: oklch(0.86 0.08 240);
+  --tanabata-star: oklch(0.68 0.11 288);
+  --tanabata-star-halo: oklch(0.88 0.06 290);
+  --tanabata-rose-light: oklch(0.84 0.13 20);
+  --tanabata-tint: oklch(0.91 0.065 350 / 0.75);
+  --tanabata-line: oklch(0.76 0.13 20 / 0.85);
+}
+:is([data-theme="dark"], .dark) .tanabata-paper {
+  --ink: oklch(0.12 0.035 285);
+  --glow: oklch(0.78 0.14 56 / 0.75);
+  --tone-thread-lit: oklch(0.72 0.04 300);
+  --tone-cane-lit: oklch(0.71 0.105 132);
+  --tone-cane-shade: oklch(0.47 0.09 148);
+  --tone-cane-edge: oklch(0.88 0.09 120);
+  --tone-cane-far-lit: oklch(0.45 0.055 172);
+  --tone-cane-far-shade: oklch(0.35 0.048 188);
+  --tone-cane-far-edge: oklch(0.58 0.055 165);
+  --tone-leaf-lit: oklch(0.62 0.105 146);
+  --tone-leaf-shade: oklch(0.42 0.082 158);
+  --tone-leaf-edge: oklch(0.8 0.09 136);
+  --tone-leaf-lamp-lit: oklch(0.77 0.125 120);
+  --tone-leaf-lamp-shade: oklch(0.55 0.11 136);
+  --tone-leaf-lamp-edge: oklch(0.93 0.1 104);
+  --tone-leaf-far-lit: oklch(0.44 0.056 178);
+  --tone-leaf-far-shade: oklch(0.345 0.046 194);
+  --tone-leaf-far-edge: oklch(0.57 0.055 170);
+  --tone-indigo-lit: oklch(0.67 0.115 254);
+  --tone-indigo-shade: oklch(0.47 0.12 264);
+  --tone-indigo-edge: oklch(0.86 0.06 248);
+  --tone-honey-lit: oklch(0.89 0.125 88);
+  --tone-honey-shade: oklch(0.71 0.14 68);
+  --tone-honey-edge: oklch(0.98 0.06 98);
+  --tone-rose-lit: oklch(0.72 0.15 8);
+  --tone-rose-shade: oklch(0.51 0.145 2);
+  --tone-rose-edge: oklch(0.9 0.07 12);
+  --tone-cream-lit: oklch(0.965 0.025 90);
+  --tone-cream-shade: oklch(0.79 0.045 62);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-violet-lit: oklch(0.66 0.13 306);
+  --tone-violet-shade: oklch(0.465 0.125 298);
+  --tone-violet-edge: oklch(0.86 0.07 308);
+  --tone-lamp1-lit: oklch(0.99 0.045 98);
+  --tone-lamp1-shade: oklch(0.93 0.105 86);
+  --tone-lamp2-lit: oklch(0.96 0.075 92);
+  --tone-lamp2-shade: oklch(0.86 0.13 74);
+  --tone-lamp3-lit: oklch(0.92 0.1 86);
+  --tone-lamp3-shade: oklch(0.77 0.145 58);
+  --tone-lamp4-lit: oklch(0.86 0.12 76);
+  --tone-lamp4-shade: oklch(0.67 0.15 40);
+  --tone-lamp5-lit: oklch(0.78 0.135 64);
+  --tone-lamp5-shade: oklch(0.57 0.15 24);
+  --tone-link-lit: oklch(0.93 0.065 82);
+  --tone-link-shade: oklch(0.76 0.11 52);
+  --tone-link-edge: oklch(1 0 0);
+  --tone-flame-lit: oklch(1 0 0);
+  --tone-flame-shade: oklch(0.99 0.04 98);
+  --tone-cap-lit: oklch(0.45 0.075 345);
+  --tone-cap-shade: oklch(0.3 0.06 335);
+  --tone-cap-edge: oklch(0.74 0.09 30);
+  --tone-tail-lit: oklch(0.95 0.055 88);
+  --tone-tail-shade: oklch(0.78 0.11 56);
+  --tone-tail-edge: oklch(1 0 0);
+  --tone-indigo-back-lit: oklch(0.54 0.12 262);
+  --tone-indigo-back-shade: oklch(0.4 0.115 266);
+  --tone-indigo-back-edge: oklch(0.76 0.08 252);
+  --tone-honey-back-lit: oklch(0.76 0.135 74);
+  --tone-honey-back-shade: oklch(0.62 0.135 62);
+  --tone-honey-back-edge: oklch(0.94 0.08 90);
+  --tone-rose-back-lit: oklch(0.58 0.145 5);
+  --tone-rose-back-shade: oklch(0.44 0.13 0);
+  --tone-rose-back-edge: oklch(0.82 0.09 10);
+  --tone-cream-back-lit: oklch(0.84 0.04 72);
+  --tone-cream-back-shade: oklch(0.7 0.055 56);
+  --tone-cream-back-edge: oklch(0.96 0.02 90);
+  --tone-violet-back-lit: oklch(0.52 0.125 301);
+  --tone-violet-back-shade: oklch(0.4 0.115 296);
+  --tone-violet-back-edge: oklch(0.78 0.09 306);
+  --tone-shore-lit: oklch(0.375 0.06 288);
+  --tone-shore-shade: oklch(0.315 0.055 284);
+  --tone-shore-edge: oklch(0.55 0.075 292);
+  --tone-bank-lit: oklch(0.48 0.095 292);
+  --tone-bank-shade: oklch(0.4 0.09 286);
+  --tone-bank-edge: oklch(0.68 0.1 298);
+  --tone-stream-lit: oklch(0.74 0.135 340);
+  --tone-stream-shade: oklch(0.5 0.13 280);
+  --tone-prick-lit: oklch(1 0 0);
+  --tone-prick-shade: oklch(0.95 0.06 92);
+  --tone-stray-lit: oklch(0.82 0.05 290);
+  --tone-stray-shade: oklch(0.72 0.06 280);
+  --tone-hill-lit: oklch(0.43 0.055 182);
+  --tone-hill-shade: oklch(0.32 0.048 205);
+  --tone-hill-edge: oklch(0.62 0.065 170);
+  --tone-hill-far-lit: oklch(0.36 0.052 225);
+  --tone-hill-far-shade: oklch(0.29 0.045 240);
+  --tone-hill-far-edge: oklch(0.52 0.06 270);
+  --tone-pine-lit: oklch(0.54 0.08 164);
+  --tone-pine-shade: oklch(0.39 0.064 176);
+  --tone-pine-edge: oklch(0.75 0.08 152);
+  --tone-pine-under-lit: oklch(0.35 0.055 182);
+  --tone-pine-under-shade: oklch(0.27 0.045 190);
+  --tone-bark-lit: oklch(0.42 0.05 20);
+  --tone-bark-shade: oklch(0.29 0.04 0);
+  --tone-bark-edge: oklch(0.62 0.07 35);
+  --tone-weaver-lit: oklch(0.95 0.09 92);
+  --tone-weaver-shade: oklch(0.77 0.13 74);
+  --tone-weaver-edge: oklch(1 0.02 96);
+  --tone-herder-lit: oklch(0.93 0.045 230);
+  --tone-herder-shade: oklch(0.68 0.105 252);
+  --tone-herder-edge: oklch(1 0 0);
+  --tone-cut-lit: oklch(0.72 0.115 146);
+  --tone-cut-shade: oklch(0.54 0.095 156);
+  --tone-cut-edge: oklch(0.88 0.09 136);
+  --tone-cut-back-lit: oklch(0.58 0.085 162);
+  --tone-cut-back-shade: oklch(0.46 0.07 170);
+  --tone-cut-back-edge: oklch(0.75 0.075 154);
+  --tone-cut-lamp-lit: oklch(0.85 0.13 120);
+  --tone-cut-lamp-shade: oklch(0.66 0.12 134);
+  --tone-cut-lamp-edge: oklch(0.96 0.09 106);
+  --tone-cut-lamp-back-lit: oklch(0.69 0.1 138);
+  --tone-cut-lamp-back-shade: oklch(0.55 0.085 148);
+  --tone-cut-lamp-back-edge: oklch(0.85 0.085 126);
+  --tone-spark-lit: oklch(0.93 0.1 92);
+  --tone-spark-shade: oklch(0.76 0.125 76);
+  --tone-spark-edge: oklch(1 0.02 96);
+  --tone-spark-back-lit: oklch(0.76 0.105 80);
+  --tone-spark-back-shade: oklch(0.6 0.1 66);
+  --tone-spark-back-edge: oklch(0.9 0.08 90);
+  --tone-slip-rose-lit: oklch(0.86 0.125 12);
+  --tone-slip-rose-shade: oklch(0.7 0.17 6);
+  --tone-slip-rose-edge: oklch(0.98 0.03 14);
+  --tone-slip-rose-back-lit: oklch(0.74 0.16 8);
+  --tone-slip-rose-back-shade: oklch(0.6 0.16 4);
+  --tone-slip-rose-back-edge: oklch(0.92 0.07 12);
+  --tone-slip-indigo-lit: oklch(0.85 0.085 246);
+  --tone-slip-indigo-shade: oklch(0.68 0.13 256);
+  --tone-slip-indigo-edge: oklch(0.98 0.02 240);
+  --tone-slip-indigo-back-lit: oklch(0.72 0.125 254);
+  --tone-slip-indigo-back-shade: oklch(0.58 0.14 260);
+  --tone-slip-indigo-back-edge: oklch(0.91 0.055 248);
+  --tone-slip-violet-lit: oklch(0.85 0.095 308);
+  --tone-slip-violet-shade: oklch(0.68 0.145 302);
+  --tone-slip-violet-edge: oklch(0.98 0.025 310);
+  --tone-slip-violet-back-lit: oklch(0.73 0.14 306);
+  --tone-slip-violet-back-shade: oklch(0.59 0.15 300);
+  --tone-slip-violet-back-edge: oklch(0.91 0.06 308);
+  --tone-moss-lit: oklch(0.58 0.09 150);
+  --tone-moss-shade: oklch(0.44 0.078 160);
+  --tone-moss-edge: oklch(0.8 0.09 138);
+  --tone-moss-far-lit: oklch(0.42 0.06 178);
+  --tone-moss-far-shade: oklch(0.34 0.05 192);
+  --tone-moss-far-edge: oklch(0.6 0.06 170);
+  --tone-lash-lit: oklch(0.24 0.05 330);
+  --tone-rock-lit: oklch(0.56 0.05 290);
+  --tone-rock-shade: oklch(0.4 0.05 284);
+  --tone-rock-edge: oklch(0.78 0.05 294);
+  --tone-wood-lit: oklch(0.47 0.07 30);
+  --tone-wood-shade: oklch(0.33 0.055 14);
+  --tone-wood-edge: oklch(0.7 0.08 48);
+  --tone-deck-lit: oklch(0.66 0.09 56);
+  --tone-deck-shade: oklch(0.5 0.085 40);
+  --tone-deck-edge: oklch(0.88 0.08 74);
+  --tone-roof-lit: oklch(0.52 0.095 298);
+  --tone-roof-shade: oklch(0.37 0.085 290);
+  --tone-roof-edge: oklch(0.76 0.08 304);
+  --tone-room-lit: oklch(0.72 0.15 58);
+  --tone-room-shade: oklch(0.56 0.15 38);
+  --tone-shoji-lit: oklch(0.97 0.07 94);
+  --tone-shoji-shade: oklch(0.87 0.13 76);
+  --tone-blind-lit: oklch(0.5 0.075 118);
+  --tone-bell-lit: oklch(0.9 0.05 224);
+  --tone-bell-shade: oklch(0.66 0.105 246);
+  --tone-bell-edge: oklch(1 0 0);
+  --tone-mat-lit: oklch(0.42 0.065 290);
+  --tone-mat-shade: oklch(0.33 0.058 284);
+  --tone-mat-edge: oklch(0.6 0.075 294);
+  --tone-land-far-lit: oklch(0.32 0.042 235);
+  --tone-land-far-shade: oklch(0.27 0.036 235);
+  --tone-land-far-edge: oklch(0.45 0.055 262);
+  --tone-land-near-lit: oklch(0.36 0.045 192);
+  --tone-land-near-shade: oklch(0.28 0.038 205);
+  --tone-land-near-edge: oklch(0.52 0.05 184);
+  --tone-land-cane-lit: oklch(0.44 0.055 168);
+  --tone-land-cane-shade: oklch(0.34 0.046 182);
+  --tone-land-cane-edge: oklch(0.58 0.055 160);
+  --tone-land-leaf-lit: oklch(0.42 0.055 174);
+  --tone-land-leaf-shade: oklch(0.33 0.045 188);
+  --tone-land-leaf-edge: oklch(0.56 0.055 166);
+  --tone-gap-lit: oklch(0.4 0.085 292);
+  --tone-gap-shade: oklch(0.32 0.075 288);
+  --tone-gap-edge: oklch(0.64 0.1 298);
+  --tone-wished-lit: oklch(0.88 0.1 14);
+  --tone-wished-shade: oklch(0.68 0.165 4);
+  --tone-wished-edge: oklch(0.99 0.02 20);
+  --tone-wind-lit: oklch(0.82 0.05 262);
+  --tone-magpie-lit: oklch(0.5 0.085 264);
+  --tone-magpie-shade: oklch(0.31 0.065 270);
+  --tone-magpie-edge: oklch(0.76 0.08 256);
+  --tone-magpie-wing-lit: oklch(0.62 0.12 252);
+  --tone-magpie-wing-shade: oklch(0.42 0.11 264);
+  --tone-magpie-wing-edge: oklch(0.84 0.07 246);
+  --tone-magpie-tail-lit: oklch(0.62 0.095 222);
+  --tone-magpie-tail-shade: oklch(0.42 0.095 258);
+  --tone-magpie-tail-edge: oklch(0.84 0.06 216);
+  --tone-magpie-white-lit: oklch(0.965 0.012 280);
+  --tone-magpie-white-shade: oklch(0.78 0.045 276);
+  --tone-magpie-white-edge: oklch(1 0 0);
+  --tone-magpie-beak-lit: oklch(0.6 0.06 280);
+  --tone-magpie-beak-shade: oklch(0.42 0.06 280);
+  --tone-wave-lit: oklch(0.7 0.14 336);
+  --tone-wave-shade: oklch(0.5 0.13 292);
+  --tone-wave-edge: oklch(0.88 0.09 336);
+  --tanabata-core: oklch(0.83 0.15 72);
+  --tanabata-apricot: oklch(0.6 0.17 18);
+  --tanabata-rose: oklch(0.45 0.155 346);
+  --tanabata-violet: oklch(0.37 0.13 298);
+  --tanabata-stream: oklch(0.42 0.12 300);
+  --tanabata-weaver: oklch(0.72 0.14 70);
+  --tanabata-herder: oklch(0.6 0.12 245);
+  --tanabata-star: oklch(0.96 0.03 280);
+  --tanabata-star-halo: oklch(0.72 0.1 285);
+  --tanabata-rose-light: oklch(0.72 0.17 15);
+  --tanabata-tint: oklch(0.46 0.15 340 / 0.42);
+  --tanabata-line: oklch(0.8 0.13 50 / 0.8);
+}
+
+/* The lantern shades itself: its own shadow is warm, or it lies as dirt in the light. */
+:is([data-theme="dark"], .dark) .tanabata-lamp {
+  --ink: oklch(0.24 0.09 12);
+}
+
+/* The river has no end: its sheets thin out into the star dust beyond them. */
+.tanabata-river {
+  mask-image: linear-gradient(
+    56deg,
+    #000 48%,
+    rgb(0 0 0 / 0.84) 56%,
+    rgb(0 0 0 / 0.5) 66%,
+    rgb(0 0 0 / 0.18) 76%,
+    transparent 86%
+  );
+}
+
+/* A point on the edge of the sidebar: what hangs from the eaves counts from there. */
+.tanabata-eaves {
+  position: absolute;
+  bottom: 1px;
+  left: 0;
+}
+
+.tanabata-card {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+:is([data-theme="dark"], .dark) .tanabata-card {
+  background: color-mix(in srgb, var(--popover) 84%, transparent);
+}
+
+/* The soft light around the two lovers of the scene, and the one they share. None may
+   reach the top of the stage, which would cut it off, so they are flat. */
+.tanabata-halo {
+  position: absolute;
+  top: -7.5px;
+  left: -10.5px;
+  width: 21px;
+  height: 15px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--light) 70%, transparent),
+    color-mix(in oklab, var(--light) 40%, transparent) 38%,
+    color-mix(in oklab, var(--light) 11%, transparent) 70%,
+    transparent
+  );
+}
+.tanabata-halo[data-light="gold"] {
+  --light: var(--tanabata-weaver);
+}
+.tanabata-halo[data-light="ice"] {
+  --light: var(--tanabata-herder);
+}
+.tanabata-halo[data-light="both"] {
+  --light: var(--tanabata-rose-light);
+  top: -13.4px;
+  left: -44px;
+  width: 88px;
+  height: 26px;
+}
+
+/* Things in the wind, see wind.tsx. The span is only a point, the fastening, and
+   everything turns around it. */
+@property --tanabata-calm {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --tanabata-gust {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --tanabata-thin {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+.tanabata-blown,
+.tanabata-hung,
+.tanabata-thread {
+  --unit: var(--kit-unit, 1px);
+  position: absolute;
+  display: block;
+}
+.tanabata-blown {
+  top: calc(var(--y) * var(--unit));
+  left: calc(var(--x) * var(--unit));
+  rotate: var(--tanabata-rest);
+  transform-origin: 0 0;
+}
+.tanabata-thread {
+  left: -0.5px;
+  width: 1px;
+  height: calc((var(--thread) + 1) * var(--unit));
+  background: var(--tone-thread-lit);
+  opacity: 0.85;
+}
+.tanabata-hung {
+  top: calc(var(--thread) * var(--unit));
+}
+.tanabata-hung > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--unit));
+  left: calc(var(--kit-left) * var(--unit));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tanabata-blown {
+    animation: tanabata-blow 84s var(--tanabata-ease-wish) var(--late) infinite;
+  }
+  .tanabata-blown[data-as="cane"] {
+    animation-timing-function: var(--tanabata-ease-cane);
+  }
+  .tanabata-blown[data-as="leaf"] {
+    animation-timing-function: var(--tanabata-ease-leaf);
+  }
+  .tanabata-blown[data-turn] {
+    animation:
+      tanabata-blow 84s var(--tanabata-ease-wish) var(--late) infinite,
+      tanabata-twirl 84s var(--tanabata-ease-turn) var(--late) infinite;
+  }
+}
+@keyframes tanabata-blow {
+  from {
+    rotate: var(--tanabata-calm);
+  }
+  to {
+    rotate: var(--tanabata-gust);
+  }
+}
+@keyframes tanabata-twirl {
+  from {
+    scale: 1 1;
+  }
+  to {
+    scale: var(--tanabata-thin) 1;
+  }
+}

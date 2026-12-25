@@ -34,6 +34,7 @@ import { useProjectStore } from "@/features/projects/stores/projectStore";
 import { useProviderModelCacheStore } from "@/features/providers/stores/providerModelCacheStore";
 import { setMultiWorkspaceEnabled } from "@/features/workspaces/multiWorkspacePreference";
 import type { AcpSessionInfo, AcpSessionsPage } from "@/shared/api/acp";
+import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 import { createUserMessage } from "@/shared/types/messages";
 import {
   clearAccountQuotaWait,
@@ -1483,6 +1484,39 @@ describe("sessions.create", () => {
 });
 
 describe("sessions.send", () => {
+  it("sends nothing to an agent that works inside another chat, and names that chat", async () => {
+    mockSessionFound({
+      harnessAgent: parseHarnessAgent({
+        rootSessionId: "the-chat-it-works-in",
+        parentSessionId: "the-chat-it-works-in",
+        agentId: "a1b2",
+        state: "running",
+      }),
+    });
+    await expect(
+      dispatchCommand(
+        "sessions",
+        { action: "send", session_id: "session-1", prompt: "Hurry up" },
+        ctx,
+      ),
+    ).rejects.toThrow('works inside session "the-chat-it-works-in"');
+    expect(mocks.acpSendMessage).not.toHaveBeenCalled();
+    expect(
+      useChatStore.getState().messagesBySession["session-1"] ?? [],
+    ).toEqual([]);
+
+    // What it says of itself: who runs it, and that it is at work.
+    await expect(
+      dispatchCommand(
+        "sessions",
+        { action: "get", session_id: "session-1" },
+        ctx,
+      ),
+    ).resolves.toMatchObject({
+      parent_session_id: "the-chat-it-works-in",
+      is_running: true,
+    });
+  });
   it.each([
     "goal",
     "loop",

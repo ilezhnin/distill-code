@@ -290,6 +290,12 @@ describe("ChatInput", () => {
     expect(onCancelQueueEdit).not.toHaveBeenCalled();
   });
 
+  it("goes on with a restored draft where it ends", async () => {
+    render(<ChatInput onSend={vi.fn()} initialValue="For the agent: " />);
+    await userEvent.keyboard("stop");
+    expect(screen.getByRole("textbox")).toHaveValue("For the agent: stop");
+  });
+
   it("brings the displaced draft back when a transcript edit is cancelled", async () => {
     const user = userEvent.setup();
     function Harness() {

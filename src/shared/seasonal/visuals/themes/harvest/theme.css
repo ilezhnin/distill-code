@@ -1,0 +1,518 @@
+/*
+ * The paper of the harvest: ripe straw in three depths, plum ground and a low moon,
+ * with cranberry, rowan and maize as the small saturated group. On the dark scheme the
+ * sheets near the moon get its light, on the light one they get more pigment.
+ */
+.harvest-paper,
+.harvest-puppets {
+  --ink: oklch(0.4 0.085 40);
+  --glow: oklch(0.86 0.12 72);
+  /* The moon, from its heart to its limb, and the seas on it. */
+  --tone-moon-lit: oklch(0.985 0.045 95);
+  --tone-moon-shade: oklch(0.86 0.11 76);
+  --tone-moon-edge: oklch(1 0 0);
+  --tone-sea-lit: oklch(0.9 0.08 80);
+  --tone-sea-shade: oklch(0.79 0.11 58);
+  /* Wheat in front of the moon, the straw it stands on, and the blades. */
+  --tone-wheat-lit: oklch(0.8 0.135 78);
+  --tone-wheat-shade: oklch(0.57 0.125 56);
+  --tone-wheat-edge: oklch(0.95 0.07 92);
+  --tone-chaff-lit: oklch(0.8 0.115 70);
+  --tone-chaff-shade: oklch(0.64 0.125 54);
+  --tone-chaff-edge: oklch(0.94 0.06 84);
+  --tone-awn-lit: oklch(0.42 0.085 46);
+  --tone-straw-lit: oklch(0.72 0.12 72);
+  --tone-straw-shade: oklch(0.56 0.11 58);
+  --tone-straw-edge: oklch(0.92 0.07 88);
+  /* The field: strips of split straw that catch the light in turn. */
+  --tone-row1-lit: oklch(0.87 0.105 80);
+  --tone-row1-shade: oklch(0.965 0.035 88);
+  --tone-row1-edge: oklch(1 0 0);
+  --tone-row2-lit: oklch(0.79 0.125 68);
+  --tone-row2-shade: oklch(0.93 0.055 80);
+  --tone-row2-edge: oklch(0.99 0.02 90);
+  --tone-cloud-lit: oklch(0.93 0.045 55);
+  --tone-cloud-shade: oklch(0.81 0.062 34);
+  --tone-cloud-edge: oklch(0.995 0.015 80);
+  --tone-goose-lit: oklch(0.46 0.085 24);
+  --tone-goose-shade: oklch(0.38 0.08 12);
+  --tone-hedge-lit: oklch(0.7 0.1 30);
+  --tone-hedge-shade: oklch(0.82 0.07 40);
+  --tone-hedge-edge: oklch(0.95 0.05 70);
+  --tone-ground-lit: oklch(0.9 0.075 74);
+  --tone-ground-shade: oklch(0.965 0.03 82);
+  --tone-ground-edge: oklch(1 0 0);
+  /* The saturated group. */
+  --tone-apple-lit: oklch(0.62 0.165 24);
+  --tone-apple-shade: oklch(0.46 0.14 18);
+  --tone-apple-edge: oklch(0.88 0.07 40);
+  --tone-russet-lit: oklch(0.84 0.13 92);
+  --tone-russet-shade: oklch(0.68 0.13 76);
+  --tone-russet-edge: oklch(0.97 0.05 95);
+  /* Leaves and chaff in the air, each with its darker back. */
+  --tone-oak-lit: oklch(0.7 0.14 50);
+  --tone-oak-shade: oklch(0.54 0.135 38);
+  --tone-oak-edge: oklch(0.92 0.07 70);
+  --tone-oak-back-lit: oklch(0.6 0.11 44);
+  --tone-oak-back-shade: oklch(0.48 0.1 34);
+  --tone-oak-back-edge: oklch(0.86 0.07 62);
+  --tone-birch-lit: oklch(0.86 0.145 90);
+  --tone-birch-shade: oklch(0.73 0.145 74);
+  --tone-birch-edge: oklch(0.98 0.05 96);
+  --tone-birch-back-lit: oklch(0.76 0.12 80);
+  --tone-birch-back-shade: oklch(0.65 0.12 66);
+  --tone-birch-back-edge: oklch(0.93 0.07 88);
+  --tone-rowan-lit: oklch(0.6 0.145 24);
+  --tone-rowan-shade: oklch(0.46 0.125 16);
+  --tone-rowan-edge: oklch(0.88 0.07 40);
+  --tone-rowan-back-lit: oklch(0.54 0.1 20);
+  --tone-rowan-back-shade: oklch(0.42 0.09 12);
+  --tone-rowan-back-edge: oklch(0.8 0.07 36);
+  --tone-husk-lit: oklch(0.82 0.125 78);
+  --tone-husk-shade: oklch(0.7 0.13 62);
+  --tone-husk-edge: oklch(0.96 0.05 90);
+  --tone-husk-back-lit: oklch(0.74 0.11 70);
+  --tone-husk-back-shade: oklch(0.64 0.11 58);
+  --tone-husk-back-edge: oklch(0.9 0.06 84);
+  --tone-cane-lit: oklch(0.78 0.09 68);
+  --tone-cane-shade: oklch(0.62 0.09 56);
+  --tone-cane-edge: oklch(0.95 0.05 80);
+  --tone-cane-dark-lit: oklch(0.66 0.09 58);
+  --tone-cane-dark-shade: oklch(0.5 0.082 48);
+  --tone-cane-dark-edge: oklch(0.8 0.07 66);
+  --tone-olive-lit: oklch(0.62 0.095 122);
+  --tone-olive-shade: oklch(0.48 0.085 128);
+  --tone-olive-edge: oklch(0.86 0.07 115);
+  --tone-twig-lit: oklch(0.52 0.06 48);
+  --tone-twig-shade: oklch(0.4 0.055 42);
+  --tone-twig-edge: oklch(0.74 0.06 62);
+  /* What hangs on the rod. */
+  --tone-thread-lit: oklch(0.62 0.075 62);
+  --tone-plait-lit: oklch(0.88 0.12 88);
+  --tone-plait-shade: oklch(0.7 0.13 68);
+  --tone-plait-edge: oklch(0.98 0.05 95);
+  --tone-berry-lit: oklch(0.7 0.19 36);
+  --tone-berry-shade: oklch(0.54 0.185 28);
+  --tone-berry-edge: oklch(0.92 0.08 56);
+  --tone-ember-lit: oklch(0.64 0.155 34);
+  --tone-ember-shade: oklch(0.49 0.14 24);
+  --tone-ember-edge: oklch(0.88 0.08 52);
+  --tone-maize-lit: oklch(0.88 0.155 88);
+  --tone-maize-shade: oklch(0.74 0.16 66);
+  --tone-maize-edge: oklch(0.98 0.06 96);
+  --tone-cob-lit: oklch(0.62 0.12 52);
+  --tone-cob-shade: oklch(0.46 0.1 38);
+  --tone-shuck-lit: oklch(0.93 0.055 94);
+  --tone-shuck-shade: oklch(0.79 0.08 84);
+  --tone-shuck-edge: oklch(1 0.01 95);
+  /* The farm, and what only the edges of the app show. */
+  --tone-grove-lit: oklch(0.7 0.085 100);
+  --tone-grove-shade: oklch(0.55 0.08 92);
+  --tone-grove-edge: oklch(0.9 0.06 100);
+  --tone-farm-lit: oklch(0.93 0.045 78);
+  --tone-farm-shade: oklch(0.8 0.07 62);
+  --tone-farm-edge: oklch(1 0 0);
+  --tone-roof-lit: oklch(0.62 0.095 40);
+  --tone-roof-shade: oklch(0.48 0.085 32);
+  --tone-roof-edge: oklch(0.86 0.06 56);
+  --tone-pane-lit: oklch(0.93 0.13 90);
+  --tone-pane-shade: oklch(0.82 0.16 70);
+  --tone-stubble-lit: oklch(0.8 0.115 72);
+  --tone-stubble-shade: oklch(0.67 0.115 58);
+  --tone-stubble-edge: oklch(0.96 0.05 88);
+  --tone-hay-lit: oklch(0.87 0.09 90);
+  --tone-hay-shade: oklch(0.69 0.1 75);
+  --tone-hay-edge: oklch(0.98 0.03 95);
+  --tone-hole-lit: oklch(0.38 0.05 40);
+  --tone-hole-shade: oklch(0.3 0.045 36);
+  --tone-slate-lit: oklch(0.6 0.055 236);
+  --tone-slate-shade: oklch(0.46 0.055 240);
+  --tone-slate-edge: oklch(0.86 0.03 230);
+  --tone-nut-lit: oklch(0.76 0.115 78);
+  --tone-nut-shade: oklch(0.58 0.11 62);
+  --tone-nut-edge: oklch(0.94 0.06 88);
+  --tone-mat-lit: oklch(0.91 0.045 80);
+  --tone-mat-shade: oklch(0.83 0.06 66);
+  --tone-mat-edge: oklch(0.98 0.025 88);
+  --harvest-tint: oklch(0.92 0.08 72 / 0.75);
+  --harvest-line: oklch(0.76 0.14 62 / 0.9);
+  /* Who plays in the scenes. */
+  --tone-fur-lit: oklch(0.72 0.075 58);
+  --tone-fur-shade: oklch(0.55 0.075 46);
+  --tone-fur-edge: oklch(0.9 0.05 74);
+  --tone-fur-far-lit: oklch(0.6 0.07 50);
+  --tone-fur-far-shade: oklch(0.48 0.065 42);
+  --tone-fur-far-edge: oklch(0.76 0.05 62);
+  --tone-cream-lit: oklch(0.95 0.035 80);
+  --tone-cream-shade: oklch(0.87 0.05 70);
+  --tone-rose-lit: oklch(0.82 0.085 28);
+  --tone-rose-shade: oklch(0.72 0.095 22);
+  --tone-tail-lit: oklch(0.72 0.085 34);
+  --tone-tail-shade: oklch(0.6 0.085 28);
+  --tone-tail-edge: oklch(0.88 0.05 46);
+  --tone-rook-lit: oklch(0.47 0.045 268);
+  --tone-rook-shade: oklch(0.31 0.045 285);
+  --tone-rook-edge: oklch(0.72 0.05 255);
+  --tone-rook-far-lit: oklch(0.4 0.04 272);
+  --tone-rook-far-shade: oklch(0.29 0.04 288);
+  --tone-rook-far-edge: oklch(0.6 0.045 258);
+  --tone-sack-lit: oklch(0.86 0.075 78);
+  --tone-sack-shade: oklch(0.71 0.085 64);
+  --tone-sack-edge: oklch(0.97 0.035 88);
+  --harvest-ink: oklch(0.27 0.035 40);
+  /* The lamp, from its core outwards. */
+  --harvest-halo: oklch(0.9 0.13 74);
+  --harvest-mote: oklch(0.72 0.15 65);
+  --harvest-amber: oklch(0.91 0.12 80);
+  --harvest-apricot: oklch(0.88 0.11 58);
+  --harvest-rust: oklch(0.88 0.08 28);
+  --harvest-plum: oklch(0.962 0.02 350);
+  --harvest-ember: oklch(0.9 0.085 52);
+}
+:is([data-theme="dark"], .dark) :is(.harvest-paper, .harvest-puppets) {
+  --ink: oklch(0.13 0.035 350);
+  --glow: oklch(0.8 0.14 68 / 0.75);
+  --tone-moon-lit: oklch(0.975 0.06 94);
+  --tone-moon-shade: oklch(0.8 0.145 68);
+  --tone-moon-edge: oklch(0.99 0.03 95);
+  --tone-sea-lit: oklch(0.89 0.1 83);
+  --tone-sea-shade: oklch(0.74 0.135 61);
+  --tone-wheat-lit: oklch(0.79 0.125 76);
+  --tone-wheat-shade: oklch(0.5 0.115 48);
+  --tone-wheat-edge: oklch(0.93 0.09 88);
+  --tone-chaff-lit: oklch(0.6 0.115 58);
+  --tone-chaff-shade: oklch(0.41 0.1 38);
+  --tone-chaff-edge: oklch(0.78 0.11 72);
+  --tone-awn-lit: oklch(0.36 0.07 45);
+  --tone-straw-lit: oklch(0.6 0.1 66);
+  --tone-straw-shade: oklch(0.44 0.085 50);
+  --tone-straw-edge: oklch(0.8 0.09 80);
+  --tone-row1-lit: oklch(0.7 0.14 66);
+  --tone-row1-shade: oklch(0.33 0.055 10);
+  --tone-row1-edge: oklch(0.86 0.11 78);
+  --tone-row2-lit: oklch(0.53 0.125 48);
+  --tone-row2-shade: oklch(0.29 0.045 350);
+  --tone-row2-edge: oklch(0.7 0.11 62);
+  --tone-goose-lit: oklch(0.34 0.07 0);
+  --tone-goose-shade: oklch(0.28 0.06 350);
+  --tone-cloud-lit: oklch(0.55 0.12 32);
+  --tone-cloud-shade: oklch(0.38 0.095 355);
+  --tone-cloud-edge: oklch(0.86 0.11 68);
+  --tone-hedge-lit: oklch(0.42 0.1 30);
+  --tone-hedge-shade: oklch(0.29 0.05 350);
+  --tone-hedge-edge: oklch(0.7 0.12 56);
+  --tone-ground-lit: oklch(0.4 0.07 32);
+  --tone-ground-shade: oklch(0.27 0.042 340);
+  --tone-ground-edge: oklch(0.62 0.09 56);
+  --tone-apple-lit: oklch(0.63 0.155 25);
+  --tone-apple-shade: oklch(0.42 0.125 17);
+  --tone-apple-edge: oklch(0.86 0.09 48);
+  --tone-russet-lit: oklch(0.85 0.12 94);
+  --tone-russet-shade: oklch(0.63 0.12 74);
+  --tone-russet-edge: oklch(0.96 0.06 95);
+  --tone-oak-lit: oklch(0.67 0.135 50);
+  --tone-oak-shade: oklch(0.47 0.12 36);
+  --tone-oak-edge: oklch(0.86 0.1 68);
+  --tone-oak-back-lit: oklch(0.52 0.1 42);
+  --tone-oak-back-shade: oklch(0.38 0.085 30);
+  --tone-oak-back-edge: oklch(0.7 0.09 58);
+  --tone-birch-lit: oklch(0.87 0.125 92);
+  --tone-birch-shade: oklch(0.67 0.125 74);
+  --tone-birch-edge: oklch(0.97 0.06 98);
+  --tone-birch-back-lit: oklch(0.67 0.105 78);
+  --tone-birch-back-shade: oklch(0.5 0.095 62);
+  --tone-birch-back-edge: oklch(0.82 0.09 86);
+  --tone-rowan-lit: oklch(0.58 0.135 24);
+  --tone-rowan-shade: oklch(0.4 0.11 14);
+  --tone-rowan-edge: oklch(0.78 0.1 42);
+  --tone-rowan-back-lit: oklch(0.45 0.09 18);
+  --tone-rowan-back-shade: oklch(0.34 0.075 8);
+  --tone-rowan-back-edge: oklch(0.62 0.085 34);
+  --tone-husk-lit: oklch(0.85 0.09 84);
+  --tone-husk-shade: oklch(0.65 0.095 68);
+  --tone-husk-edge: oklch(0.96 0.05 92);
+  --tone-husk-back-lit: oklch(0.62 0.075 72);
+  --tone-husk-back-shade: oklch(0.48 0.07 60);
+  --tone-husk-back-edge: oklch(0.78 0.07 82);
+  --tone-cane-lit: oklch(0.71 0.09 68);
+  --tone-cane-shade: oklch(0.5 0.08 52);
+  --tone-cane-edge: oklch(0.88 0.07 80);
+  --tone-cane-dark-lit: oklch(0.54 0.082 54);
+  --tone-cane-dark-shade: oklch(0.37 0.062 42);
+  --tone-cane-dark-edge: oklch(0.66 0.08 62);
+  --tone-olive-lit: oklch(0.63 0.085 118);
+  --tone-olive-shade: oklch(0.44 0.07 126);
+  --tone-olive-edge: oklch(0.82 0.08 112);
+  --tone-twig-lit: oklch(0.5 0.055 48);
+  --tone-twig-shade: oklch(0.36 0.045 40);
+  --tone-twig-edge: oklch(0.72 0.065 64);
+  --tone-thread-lit: oklch(0.72 0.06 68);
+  --tone-plait-lit: oklch(0.86 0.11 88);
+  --tone-plait-shade: oklch(0.63 0.115 66);
+  --tone-plait-edge: oklch(0.96 0.06 95);
+  --tone-berry-lit: oklch(0.69 0.18 36);
+  --tone-berry-shade: oklch(0.47 0.16 26);
+  --tone-berry-edge: oklch(0.88 0.1 52);
+  --tone-ember-lit: oklch(0.6 0.14 34);
+  --tone-ember-shade: oklch(0.41 0.115 22);
+  --tone-ember-edge: oklch(0.8 0.1 50);
+  --tone-maize-lit: oklch(0.86 0.145 88);
+  --tone-maize-shade: oklch(0.66 0.145 62);
+  --tone-maize-edge: oklch(0.96 0.07 96);
+  --tone-cob-lit: oklch(0.46 0.1 44);
+  --tone-cob-shade: oklch(0.32 0.075 30);
+  --tone-shuck-lit: oklch(0.85 0.06 92);
+  --tone-shuck-shade: oklch(0.63 0.07 78);
+  --tone-shuck-edge: oklch(0.96 0.03 95);
+  --tone-grove-lit: oklch(0.42 0.055 98);
+  --tone-grove-shade: oklch(0.31 0.045 84);
+  --tone-grove-edge: oklch(0.6 0.06 92);
+  --tone-farm-lit: oklch(0.46 0.055 40);
+  --tone-farm-shade: oklch(0.34 0.05 14);
+  --tone-farm-edge: oklch(0.7 0.07 62);
+  --tone-roof-lit: oklch(0.44 0.09 30);
+  --tone-roof-shade: oklch(0.32 0.07 14);
+  --tone-roof-edge: oklch(0.7 0.09 54);
+  --tone-pane-lit: oklch(0.94 0.1 90);
+  --tone-pane-shade: oklch(0.82 0.15 70);
+  --tone-stubble-lit: oklch(0.6 0.1 66);
+  --tone-stubble-shade: oklch(0.44 0.085 48);
+  --tone-stubble-edge: oklch(0.82 0.08 80);
+  --tone-hay-lit: oklch(0.83 0.085 88);
+  --tone-hay-shade: oklch(0.6 0.09 72);
+  --tone-hay-edge: oklch(0.95 0.05 95);
+  --tone-hole-lit: oklch(0.22 0.035 30);
+  --tone-hole-shade: oklch(0.17 0.03 20);
+  --tone-slate-lit: oklch(0.6 0.05 234);
+  --tone-slate-shade: oklch(0.44 0.05 240);
+  --tone-slate-edge: oklch(0.8 0.035 228);
+  --tone-nut-lit: oklch(0.72 0.105 78);
+  --tone-nut-shade: oklch(0.5 0.095 60);
+  --tone-nut-edge: oklch(0.9 0.07 88);
+  --tone-mat-lit: oklch(0.44 0.05 60);
+  --tone-mat-shade: oklch(0.34 0.04 46);
+  --tone-mat-edge: oklch(0.62 0.06 74);
+  --harvest-tint: oklch(0.52 0.13 42 / 0.4);
+  --harvest-line: oklch(0.82 0.13 74 / 0.8);
+  --tone-fur-lit: oklch(0.77 0.075 64);
+  --tone-fur-shade: oklch(0.55 0.075 48);
+  --tone-fur-edge: oklch(0.92 0.06 80);
+  --tone-fur-far-lit: oklch(0.56 0.065 52);
+  --tone-fur-far-shade: oklch(0.42 0.055 40);
+  --tone-fur-far-edge: oklch(0.72 0.055 66);
+  --tone-cream-lit: oklch(0.93 0.035 82);
+  --tone-cream-shade: oklch(0.8 0.05 70);
+  --tone-rose-lit: oklch(0.8 0.09 30);
+  --tone-rose-shade: oklch(0.66 0.095 22);
+  --tone-tail-lit: oklch(0.72 0.08 36);
+  --tone-tail-shade: oklch(0.54 0.08 28);
+  --tone-tail-edge: oklch(0.86 0.06 48);
+  --tone-rook-lit: oklch(0.52 0.05 262);
+  --tone-rook-shade: oklch(0.34 0.05 285);
+  --tone-rook-edge: oklch(0.8 0.055 240);
+  --tone-rook-far-lit: oklch(0.42 0.045 268);
+  --tone-rook-far-shade: oklch(0.29 0.045 288);
+  --tone-rook-far-edge: oklch(0.64 0.05 246);
+  --tone-sack-lit: oklch(0.8 0.08 76);
+  --tone-sack-shade: oklch(0.61 0.085 60);
+  --tone-sack-edge: oklch(0.94 0.05 86);
+  --harvest-ink: oklch(0.2 0.03 40);
+  --harvest-halo: oklch(0.72 0.16 58);
+  --harvest-mote: oklch(0.97 0.07 92);
+  --harvest-amber: oklch(0.8 0.15 72);
+  --harvest-apricot: oklch(0.57 0.165 44);
+  --harvest-rust: oklch(0.43 0.125 14);
+  --harvest-plum: oklch(0.35 0.095 332);
+  --harvest-ember: oklch(0.44 0.125 26);
+}
+/* Art that has no size of its own: the class only brings the colours. */
+.harvest-paper {
+  display: contents;
+  border-radius: inherit;
+}
+/* The upper right corner belongs to the toasts. The rod hangs beside them where the
+   strip is wide enough and moves out where it is not. */
+.harvest-beside {
+  --harvest-aside: clamp(0px, 50% - 700px, 327px);
+  --seasonal-column-center: max(50cqw, min(100cqw - 700px, 50cqw + 163px));
+  position: absolute;
+  inset: 0 var(--harvest-aside) 0 0;
+}
+[data-seasonal-shell] .harvest-beside {
+  --harvest-half: calc(var(--app-sidebar-outer-width, 0px) / 2);
+  --harvest-aside: clamp(0px, 50% - var(--harvest-half) - 602px, 327px);
+  --seasonal-column-center: max(
+    50cqw +
+    var(--harvest-half),
+    min(100cqw - 602px, 50cqw + 163px + var(--harvest-half))
+  );
+}
+/* On Home the text ends far above the ground. The field may run on below it, so the
+   moon keeps its size in a small window, unless finished chats are listed there. */
+.harvest-dusk {
+  display: contents;
+}
+[data-seasonal-shell="home"] .harvest-dusk {
+  --seasonal-column-width: var(--seasonal-column-ground);
+}
+/* Below a tall sidebar only a few px are free. The field would show there as a stripe,
+   so it ends at the sidebar. */
+.harvest-dusk .kit-margin[data-side="left"] {
+  --harvest-full: max(0px, var(--app-sidebar-outer-height, 0px) + 28px - 100%);
+  --kit-below: min(
+    var(--app-sidebar-outer-height, 0px) +
+    8px +
+    var(--harvest-full) *
+    1000,
+    100%
+  );
+}
+.harvest-wide {
+  position: absolute;
+  top: 0;
+  left: calc(-424 * var(--kit-unit));
+  display: block;
+}
+/* The slot of the pin cuts at 28px. A soft shadow would end there in a square. */
+.harvest-pin .kit-cast {
+  --soft: transparent;
+}
+/* On the tint of a toast the moon has to be deeper than the light around it. */
+:root:not([data-theme="dark"], .dark) .harvest-pin {
+  --tone-moon-shade: oklch(0.8 0.13 68);
+  --tone-sea-lit: oklch(0.87 0.1 76);
+  --tone-sea-shade: oklch(0.71 0.13 56);
+}
+/* An avatar is on the screen many times: its mat is only 1.5px wide. */
+.harvest-frame .kit-paper {
+  scale: 1.045;
+}
+.harvest-glint {
+  fill: var(--tone-pane-lit);
+}
+.harvest-eye {
+  fill: var(--harvest-ink);
+}
+.harvest-spark {
+  fill: #fff;
+}
+.harvest-nose {
+  fill: var(--tone-rose-shade);
+}
+/* What moves in the picture of the moon. Its place is in px of the drawing. */
+.harvest-moving {
+  position: absolute;
+  top: calc(var(--y) * var(--kit-unit));
+  left: calc(var(--x) * var(--kit-unit));
+  display: block;
+}
+/* The wheat stands before a light: it throws no shadow on it. */
+.harvest-behind,
+.harvest-tall,
+.harvest-low {
+  --ink: transparent;
+}
+/* A panel this wide has room for the large moon, and there is one moon in a window. */
+@container kit-rim (width >= 1187px) {
+  .harvest-low-moon {
+    display: none;
+  }
+}
+.harvest-mote {
+  width: calc(8 * var(--kit-unit));
+  height: calc(8 * var(--kit-unit));
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Three depths of wheat lean in the same wind, never together. */
+  .harvest-behind,
+  .harvest-tall,
+  .harvest-low {
+    transform-origin: 12% 97%;
+    animation: harvest-sway 67s var(--seasonal-ease-gust) -21s infinite;
+  }
+  .harvest-tall {
+    --harvest-lean: 1.5deg;
+    animation-duration: 73s;
+    animation-delay: -23.4s;
+  }
+  .harvest-low {
+    --harvest-lean: 2.1deg;
+    animation-duration: 61s;
+    animation-delay: -18.7s;
+  }
+  .harvest-geese {
+    animation: harvest-geese 113s linear -38s infinite;
+  }
+  .harvest-mote {
+    animation: harvest-mote 18s linear infinite;
+  }
+  .harvest-cloud-back,
+  .harvest-cloud-front {
+    animation: harvest-cloud 59s ease-in-out -20s infinite alternate;
+  }
+  .harvest-cloud-front {
+    --harvest-drift: 7%;
+    animation-duration: 47s;
+    animation-delay: -31s;
+  }
+}
+@property --harvest-lean {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 1.1deg;
+}
+@property --harvest-drift {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: -4%;
+}
+@keyframes harvest-sway {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: var(--harvest-lean);
+  }
+}
+@keyframes harvest-cloud {
+  from {
+    translate: calc(var(--harvest-drift) * -1) 0;
+  }
+  to {
+    translate: var(--harvest-drift) 0;
+  }
+}
+/* They come out from behind the wheat, cross the moon and are gone in the dusk. */
+@keyframes harvest-geese {
+  0%,
+  18% {
+    opacity: 0;
+    translate: -111% 25%;
+  }
+  26% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 1;
+  }
+  72%,
+  100% {
+    opacity: 0;
+    translate: 155% -39%;
+  }
+}
+@keyframes harvest-mote {
+  from {
+    opacity: 0;
+    translate: 0 0;
+  }
+  30%,
+  65% {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    translate: 860% -620%;
+  }
+}

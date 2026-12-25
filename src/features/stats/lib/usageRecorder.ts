@@ -50,7 +50,9 @@ export function syncChatSessionsIntoUsageLedger(
       .filter(
         (session) =>
           session.executionOwner?.kind !== "benchmark" &&
-          !isBenchmarkExecutionSession(session.id),
+          !isBenchmarkExecutionSession(session.id) &&
+          // An agent inside another chat is part of that chat's work.
+          !session.harnessAgent,
       )
       .map(sourceFromSession),
   );

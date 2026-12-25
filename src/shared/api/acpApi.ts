@@ -9,8 +9,13 @@ import type {
 } from "@agentclientprotocol/sdk";
 import { messageSnippet } from "@/features/chat/lib/messageSnippet";
 import { getCuratedAgentProviders } from "@/features/providers/curatedProviders";
-import { getClient, trackPendingPrompt } from "./acpConnection";
+import {
+  deliverHarnessAgentRows,
+  getClient,
+  trackPendingPrompt,
+} from "./acpConnection";
 import { getHistoryHandler, type HistoryPage } from "./acpHistory";
+import { parseHarnessAgent, type HarnessAgent } from "./harnessAgents";
 import {
   applySessionConfigOptionsSnapshot,
   readSessionConfigOptionsSnapshots,
@@ -72,6 +77,8 @@ export interface AcpSessionInfo {
   fastMode?: boolean | null;
   personaId: string | null;
   activeRunId?: string | null;
+  /** The agent whose own chat this is, for one that works inside another. */
+  harnessAgent?: HarnessAgent;
 }
 
 export interface AcpSessionsPage {
@@ -128,6 +135,7 @@ function mapSessionInfo(info: SessionInfo): AcpSessionInfo {
     typeof activeRunValue === "string" || activeRunValue === null
       ? activeRunValue
       : undefined;
+  const harnessAgent = parseHarnessAgent(meta?.harnessAgent);
 
   return {
     sessionId: info.sessionId,
@@ -158,7 +166,13 @@ function mapSessionInfo(info: SessionInfo): AcpSessionInfo {
       : {}),
     personaId: metaString(meta, "personaId"),
     ...(activeRunId !== undefined ? { activeRunId } : {}),
+    ...(harnessAgent ? { harnessAgent } : {}),
   };
+}
+
+/** Rows of the list of chats that came by another way than a page of it. */
+export function acpSessionInfos(rows: readonly unknown[]): AcpSessionInfo[] {
+  return rows.map((row) => mapSessionInfo(row as SessionInfo));
 }
 
 export async function getSessionInfo(
@@ -656,6 +670,11 @@ export async function loadSession(
       )
         throw new Error("The host returned an invalid history snapshot");
       await history.accept(sessionId, page);
+    }
+    // Every agent of the chat, the archived ones too: a page of the list may
+    // not have brought them, and the transcript leads to each.
+    if (Array.isArray(response._meta?.harnessAgents)) {
+      deliverHarnessAgentRows(response._meta.harnessAgents);
     }
   } catch (error) {
     await history?.failed(sessionId);

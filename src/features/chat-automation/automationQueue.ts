@@ -48,6 +48,9 @@ export function reportAutomationTransition(
   if (child.runId)
     graph.attachReport({
       ...parseStructuredReport(child.runId, status, text),
+      // This is the app's notice. A report block in the goal or the loop
+      // prompt it repeats is not one the child sent.
+      fromReportBlock: undefined,
       publishedToParent: true,
     });
   enqueueAutomationTurn(child.parentSessionId, text, {

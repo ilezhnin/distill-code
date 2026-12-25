@@ -11,8 +11,10 @@ export type SessionRole =
  *   default for graphs persisted before this field existed).
  * - `wave` — owned by the wave engine; only these nodes are driven by it.
  * - `agent-cli` — registered from outside the UI (flockctl).
+ * - `harness` — run by a harness inside another chat's session. Never in the
+ *   graph: see `agentNodeStore`.
  */
-export type SessionManagedBy = "ui" | "wave" | "agent-cli";
+export type SessionManagedBy = "ui" | "wave" | "agent-cli" | "harness";
 
 export type RunStatus =
   | "starting"
@@ -56,6 +58,14 @@ export interface SessionNode {
    */
   finishedAt?: number;
   anchorMessageId?: string;
+  /**
+   * The calls that led to an agent a harness runs, nearest first: the one that
+   * started it, then those that started the agents above it. Its chip goes on
+   * the message that made one of them.
+   */
+  anchorToolCallIds?: readonly string[];
+  /** What its harness calls an agent a harness runs, where a call names it. */
+  harnessAgentId?: string;
   /**
    * The app asked this executor for the report block it ended a turn
    * without. Asked once per run, so the mark outlives a restart.
@@ -105,7 +115,8 @@ export interface SessionNode {
    * operator's stop, a blocked sibling, a stalled wave, a budget ceiling, or
    * a restart that ended the process under it. A worker shown as "cancelled"
    * with no reason was the operator's blind spot; this is the one line that
-   * answers it, and the digest carries it too.
+   * answers it, and the digest carries it too. For an agent a harness runs it
+   * is what the provider answered when the agent failed.
    */
   stopReason?: string;
   /**
@@ -166,6 +177,13 @@ export interface StructuredReport {
    * engine's "did anyone report at all?" must not count it.
    */
   synthesized?: boolean;
+  /**
+   * True when this report was read from the report block the executor sent,
+   * not from the last words of a run that ended without one. Absent
+   * otherwise, and on every report stored before the app recorded it. Only
+   * such a report lets a worker's chat be archived while its wave is live.
+   */
+  fromReportBlock?: boolean;
 }
 
 export const DEFAULT_ORCHESTRATOR_NAME = "Atlas";

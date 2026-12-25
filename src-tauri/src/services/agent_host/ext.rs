@@ -91,6 +91,9 @@ pub async fn handle(host: &Arc<Inner>, method: &str, params: Value) -> Result<Va
             let active = host.active_run_id(&id).await;
             let mut session = Inner::session_info(&record, active.as_deref());
             session["_meta"]["archiveEventCursor"] = json!(cursor);
+            host.describe_harness_agents(std::slice::from_mut(&mut session))
+                .await
+                .map_err(protocol::internal)?;
             Ok(json!({ "session": session }))
         }
         "sessions/context_usage" => {
