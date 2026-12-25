@@ -25,6 +25,9 @@ pub(crate) mod managed_acp_tools;
 pub(crate) mod managed_node;
 pub(crate) mod navigation_guard;
 pub mod path_env;
+// Only its own tests call it until the app starts plugins.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod plugin_host;
 pub(crate) mod process;
 pub(crate) mod provider_account_status;
 pub(crate) mod provider_accounts;

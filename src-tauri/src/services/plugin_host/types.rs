@@ -1,0 +1,245 @@
+//! What the modules of the plugin host share.
+
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::{json, Value};
+use std::fmt;
+use std::marker::PhantomData;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::services::agent_host::protocol;
+use crate::services::windows_names::is_reserved_windows_device_name;
+
+/// A number nothing else in this process has been given. Epochs, chat grants
+/// and calls are told apart by one, so none of them can pass for an earlier
+/// one or for another plugin's.
+pub fn unique() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// 1 to 32 characters of `a-z`, `0-9` and `-`.
+pub fn is_slug(text: &str) -> bool {
+    (1..=32).contains(&text.len())
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+}
+
+/// A plugin's id: a slug that Windows can also store as a file name, because
+/// the plugin's folders and files are named after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginId(String);
+
+impl PluginId {
+    pub fn parse(text: &str) -> Option<Self> {
+        (is_slug(text) && !is_reserved_windows_device_name(text)).then(|| Self(text.to_string()))
+    }
+}
+
+impl fmt::Display for PluginId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A version of the host API: major and minor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ApiVersion(pub u64, pub u64);
+
+impl ApiVersion {
+    /// Whether this version has what `since` brought. A new major starts
+    /// empty: nothing carries over from the one before it unasked.
+    pub fn includes(self, since: Self) -> bool {
+        self.0 == since.0 && self.1 >= since.1
+    }
+}
+
+impl fmt::Display for ApiVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.0, self.1)
+    }
+}
+
+/// Something a plugin asks the operator for in its manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Permission {
+    Ui,
+    ChatEvents,
+    ChatMessage,
+    ChatInput,
+    ChatHistory,
+    ChatSend,
+    Notify,
+    DeviceAudio,
+    Network,
+    ProcessSpawn,
+    Background,
+}
+
+impl Permission {
+    /// Each permission, its name in a manifest and the API version that
+    /// brought it. The last four open no method: they are statements by the
+    /// plugin's author, which the host shows and cannot enforce.
+    pub const ALL: [(Self, &'static str, ApiVersion); 11] = [
+        (Self::Ui, "ui", ApiVersion(1, 0)),
+        (Self::ChatEvents, "chat.events:text", ApiVersion(1, 0)),
+        (Self::ChatMessage, "chat.message:read", ApiVersion(1, 0)),
+        (Self::ChatInput, "chat.input", ApiVersion(1, 1)),
+        (Self::ChatHistory, "chat.history:read", ApiVersion(1, 2)),
+        (Self::ChatSend, "chat.send", ApiVersion(1, 2)),
+        (Self::Notify, "notify", ApiVersion(1, 2)),
+        (Self::DeviceAudio, "device.audio", ApiVersion(1, 0)),
+        (Self::Network, "network", ApiVersion(1, 0)),
+        (Self::ProcessSpawn, "process.spawn", ApiVersion(1, 0)),
+        (Self::Background, "background", ApiVersion(1, 0)),
+    ];
+
+    /// The permission a manifest names, with the API version that brought it.
+    pub fn parse(name: &str) -> Option<(Self, ApiVersion)> {
+        Self::ALL
+            .into_iter()
+            .find(|(_, known, _)| *known == name)
+            .map(|(permission, _, since)| (permission, since))
+    }
+}
+
+/// Why the host did not do what a message asked, or did not take an answer.
+/// It never carries text from the message: a refusal may be logged, and a
+/// plugin's output may not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Malformed,
+    RequestRequired,
+    DuplicateId,
+    TooManyCalls,
+    IdentityClaim,
+    ForeignPipe,
+    StaleEpoch,
+    UnknownMethod,
+    WrongDirection,
+    ApiVersion,
+    NotServing,
+    PermissionDenied,
+    InvalidParams,
+    ChatNotEnabled,
+    NotAvailable,
+    Cancelled,
+    NotOpen,
+    PluginUnavailable,
+}
+
+impl Refusal {
+    /// The code a program reads and the sentence a plugin's author reads.
+    pub fn text(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Malformed => ("malformed", "This line is not one JSON-RPC 2.0 message"),
+            Self::RequestRequired => (
+                "request_required",
+                "Only $/cancel may be sent without an id",
+            ),
+            Self::DuplicateId => ("duplicate_id", "A request with this id is still open"),
+            Self::TooManyCalls => ("too_many_calls", "Too many requests are open on this pipe"),
+            Self::IdentityClaim => ("identity_claim", "A message may not say who sends it"),
+            Self::ForeignPipe => ("foreign_pipe", "This pipe belongs to another plugin"),
+            Self::StaleEpoch => (
+                "stale_epoch",
+                "This backend was stopped or replaced, or its permissions changed",
+            ),
+            Self::UnknownMethod => ("unknown_method", "The host API has no such method"),
+            Self::WrongDirection => (
+                "wrong_direction",
+                "This method is for the other side to call",
+            ),
+            Self::ApiVersion => (
+                "api_version",
+                "The method is not in the agreed version of the host API",
+            ),
+            Self::NotServing => ("not_serving", "The plugin has not finished starting"),
+            Self::PermissionDenied => (
+                "permission_denied",
+                "The plugin was not granted the permission for this method",
+            ),
+            Self::InvalidParams => ("invalid_params", "The params do not fit the method"),
+            Self::ChatNotEnabled => (
+                "chat_not_enabled",
+                "The plugin is not switched on for this chat",
+            ),
+            Self::NotAvailable => ("not_available", "This host cannot carry the method out yet"),
+            Self::Cancelled => ("cancelled", "The request was cancelled"),
+            Self::NotOpen => ("not_open", "No request with this id is open"),
+            Self::PluginUnavailable => ("plugin_unavailable", "The plugin's process is gone"),
+        }
+    }
+
+    /// The JSON-RPC answer that refuses request `id`.
+    pub fn reply(self, id: Value) -> String {
+        // The first code JSON-RPC leaves to the server. The text code in
+        // `data` says which refusal it is.
+        const REFUSED: i64 = -32000;
+        let (code, message) = self.text();
+        let number = match self {
+            Self::UnknownMethod => protocol::METHOD_NOT_FOUND,
+            Self::InvalidParams => protocol::INVALID_PARAMS,
+            _ => REFUSED,
+        };
+        let error = protocol::error_with_data(number, message, json!({ "code": code }));
+        protocol::error_response(id, error)
+    }
+}
+
+/// `T` read from a JSON object and nothing else. A derived struct also takes
+/// an array and fills its fields by position, a shape neither a message nor a
+/// manifest may have.
+pub struct Object<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Members<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Members<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, members: A) -> Result<Object<T>, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(members)).map(Object)
+            }
+        }
+        deserializer.deserialize_map(Members(PhantomData))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn each_refusal_has_a_code_of_its_own() {
+        let codes = [
+            Refusal::Malformed,
+            Refusal::RequestRequired,
+            Refusal::DuplicateId,
+            Refusal::TooManyCalls,
+            Refusal::IdentityClaim,
+            Refusal::ForeignPipe,
+            Refusal::StaleEpoch,
+            Refusal::UnknownMethod,
+            Refusal::WrongDirection,
+            Refusal::ApiVersion,
+            Refusal::NotServing,
+            Refusal::PermissionDenied,
+            Refusal::InvalidParams,
+            Refusal::ChatNotEnabled,
+            Refusal::NotAvailable,
+            Refusal::Cancelled,
+            Refusal::NotOpen,
+            Refusal::PluginUnavailable,
+        ]
+        .map(|refusal| refusal.text().0);
+        assert_eq!(BTreeSet::from(codes).len(), codes.len());
+    }
+}

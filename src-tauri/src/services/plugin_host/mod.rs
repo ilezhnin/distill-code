@@ -1,0 +1,25 @@
+//! The core of the plugin host, on its own: nothing in the app starts a plugin
+//! yet, and no name, number or shape in here is a frozen contract.
+//!
+//! A backend is a separate process that speaks JSON-RPC 2.0 over its stdio,
+//! one message per line. What it may do is decided in this order:
+//!
+//! 1. [`manifest`] reads the package's `plugin.json` and refuses what this
+//!    build cannot run.
+//! 2. [`permissions`] holds what the plugin may do at this moment and gives
+//!    each started process its [`permissions::Pipe`], the only proof of who is
+//!    calling.
+//! 3. [`rpc`] cuts the pipe's bytes into bounded lines and reads each as one
+//!    message.
+//! 4. [`broker`] joins them for one pipe: a request reaches the app only after
+//!    every check, and its effect or answer only while those checks still hold.
+//!
+//! Everything is refused unless a rule allows it. A method that no table row
+//! names, or that the owner of the broker did not declare ready, stays closed
+//! whatever the plugin was granted.
+
+mod broker;
+mod manifest;
+mod permissions;
+mod rpc;
+mod types;

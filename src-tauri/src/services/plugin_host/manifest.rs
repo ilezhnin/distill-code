@@ -1,0 +1,855 @@
+//! Reads a package's `plugin.json`. A manifest is taken whole or refused with
+//! the reason. What this build does not know is never skipped, except a
+//! contribution its author marked optional.
+
+use semver::{Version, VersionReq};
+use serde::de::{Error, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use std::collections::BTreeSet;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::types::{is_slug, ApiVersion, Object, Permission, PluginId};
+use crate::services::flock_root::reject_document_links;
+use crate::services::windows_names::reject_unusable_windows_name;
+
+const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+
+/// What the running app offers. An empty list offers nothing.
+#[derive(Clone, Copy)]
+pub struct Host<'a> {
+    pub app: &'a Version,
+    /// The newest version it serves of each major.
+    pub api: &'a [ApiVersion],
+    /// The contribution types it can show.
+    pub contributions: &'a [&'a str],
+}
+
+/// Why a package was not taken. The text names what does not fit.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ManifestError {
+    /// This is no manifest, or one of its values is not allowed.
+    Invalid(String),
+    /// It belongs to another plugin or version than the registry says.
+    WrongIdentity(String),
+    /// It was made for another host API or for a newer app.
+    Incompatible(String),
+    /// It cannot do without something this app does not have.
+    Unsupported(String),
+}
+
+impl fmt::Display for ManifestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (Self::Invalid(reason)
+        | Self::WrongIdentity(reason)
+        | Self::Incompatible(reason)
+        | Self::Unsupported(reason)) = self;
+        f.write_str(reason)
+    }
+}
+
+/// A manifest this app can run.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Manifest {
+    pub id: PluginId,
+    pub version: Version,
+    /// The host API version both sides will speak.
+    pub api: ApiVersion,
+    pub backend: Backend,
+    /// What the plugin asks for. The operator decides what it gets.
+    pub permissions: BTreeSet<Permission>,
+    pub contributions: Vec<Contribution>,
+}
+
+/// Something the plugin adds to the app.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Contribution {
+    pub kind: String,
+    pub id: String,
+    /// `false` for an optional one of a type this app does not have.
+    pub available: bool,
+}
+
+/// The program that runs the plugin.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Backend {
+    pub kind: BackendKind,
+    entry: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackendKind {
+    Exe,
+    Node,
+}
+
+/// Who the package is and what it needs from the app.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Header {
+    id: String,
+    version: String,
+    host_api: String,
+    min_app: String,
+}
+
+/// The whole manifest. Members that start with `_` are checked for their type
+/// here and get a reader with the module that needs them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Body {
+    #[serde(rename = "id")]
+    _id: IgnoredAny,
+    #[serde(rename = "version")]
+    _version: IgnoredAny,
+    #[serde(rename = "hostApi")]
+    _host_api: IgnoredAny,
+    #[serde(rename = "minApp")]
+    _min_app: IgnoredAny,
+    backend: Object<Backend>,
+    #[serde(default)]
+    permissions: Vec<String>,
+    #[serde(default, deserialize_with = "by_type")]
+    contributes: ByType,
+    #[serde(rename = "dataSchema")]
+    _data_schema: u32,
+    #[serde(default, rename = "obligationKinds")]
+    _obligation_kinds: Vec<String>,
+    #[serde(default, rename = "activation")]
+    _activation: Vec<String>,
+    #[serde(default, rename = "locales")]
+    _locales: Vec<String>,
+    #[serde(default, rename = "stateCapMb")]
+    _state_cap_mb: Option<u32>,
+    #[serde(default, rename = "migrateTimeoutSec")]
+    _migrate_timeout_sec: Option<u32>,
+}
+
+type ByType = Vec<(String, Vec<Object<Descriptor>>)>;
+
+/// The members every contribution has. The rest belongs to its type.
+#[derive(Deserialize)]
+struct Descriptor {
+    id: String,
+    #[serde(default)]
+    optional: bool,
+}
+
+/// Reads `contributes`: lists of descriptors by type. A map type would let a
+/// second list of the same type replace the first without a word.
+fn by_type<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ByType, D::Error> {
+    struct Types;
+    impl<'de> Visitor<'de> for Types {
+        type Value = ByType;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("lists of contributions by type")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ByType, A::Error> {
+            let mut types = ByType::new();
+            while let Some((kind, descriptors)) = map.next_entry::<String, _>()? {
+                if types.iter().any(|(known, _)| *known == kind) {
+                    return Err(A::Error::custom(format!("duplicate type {kind:?}")));
+                }
+                types.push((kind, descriptors));
+            }
+            Ok(types)
+        }
+    }
+    deserializer.deserialize_map(Types)
+}
+
+fn parse<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, ManifestError> {
+    serde_json::from_slice(bytes)
+        .map(|Object(value)| value)
+        .map_err(|error| ManifestError::Invalid(format!("plugin.json: {error}")))
+}
+
+impl Manifest {
+    /// `installed` is the id and version the registry keeps for the package.
+    /// It is `None` only for a package that is being installed: there is no
+    /// record yet to hold it to.
+    pub fn read(
+        bytes: &[u8],
+        installed: Option<(&PluginId, &Version)>,
+        host: Host,
+    ) -> Result<Self, ManifestError> {
+        use ManifestError::{Incompatible, Invalid, Unsupported, WrongIdentity};
+
+        if bytes.len() > MAX_MANIFEST_BYTES {
+            return Err(Invalid(format!(
+                "plugin.json has {} bytes, more than {MAX_MANIFEST_BYTES}",
+                bytes.len()
+            )));
+        }
+
+        // Read apart from the rest, which a newer app may have extended: the
+        // operator then learns that the versions do not fit, not that the
+        // file is broken.
+        let header: Header = parse(bytes)?;
+        let id = PluginId::parse(&header.id)
+            .ok_or_else(|| Invalid(format!("{:?} cannot be a plugin id", header.id)))?;
+        let version = Version::parse(&header.version)
+            .map_err(|error| Invalid(format!("version {:?}: {error}", header.version)))?;
+        if let Some((known_id, known_version)) = installed {
+            if (known_id, known_version) != (&id, &version) {
+                return Err(WrongIdentity(format!(
+                    "plugin.json says {id} {version}, but {known_id} {known_version} is installed"
+                )));
+            }
+        }
+
+        let wanted = VersionReq::parse(&header.host_api)
+            .map_err(|error| Invalid(format!("hostApi {:?}: {error}", header.host_api)))?;
+        let api = host
+            .api
+            .iter()
+            .copied()
+            .filter(|api| wanted.matches(&Version::new(api.0, api.1, 0)))
+            .max()
+            .ok_or_else(|| {
+                let served: Vec<String> = host.api.iter().map(ApiVersion::to_string).collect();
+                Incompatible(format!(
+                    "{id} {version} needs host API {wanted}, this app has [{}]",
+                    served.join(", ")
+                ))
+            })?;
+        let min_app = Version::parse(&header.min_app)
+            .map_err(|error| Invalid(format!("minApp {:?}: {error}", header.min_app)))?;
+        if host.app.cmp_precedence(&min_app).is_lt() {
+            return Err(Incompatible(format!(
+                "{id} {version} needs app {min_app} or newer, this is {}",
+                host.app
+            )));
+        }
+
+        let body: Body = parse(bytes)?;
+        let Object(backend) = body.backend;
+        backend
+            .check()
+            .map_err(|reason| Invalid(format!("backend entry {:?} {reason}", backend.entry)))?;
+
+        let mut permissions = BTreeSet::new();
+        for name in body.permissions {
+            match Permission::parse(&name) {
+                Some((permission, since)) if api.includes(since) => permissions.insert(permission),
+                _ => {
+                    return Err(Unsupported(format!(
+                        "host API {api} has no permission {name:?}"
+                    )))
+                }
+            };
+        }
+
+        let mut contributions: Vec<Contribution> = Vec::new();
+        for (kind, descriptors) in body.contributes {
+            let available = host.contributions.contains(&kind.as_str());
+            for Object(Descriptor { id, optional }) in descriptors {
+                if !is_slug(&id) {
+                    return Err(Invalid(format!("{id:?} cannot be a contribution id")));
+                }
+                if contributions.iter().any(|known| known.id == id) {
+                    return Err(Invalid(format!("two contributions have the id {id:?}")));
+                }
+                if !available && !optional {
+                    return Err(Unsupported(format!(
+                        "contribution {id:?} is required, and this app has no {kind:?}"
+                    )));
+                }
+                contributions.push(Contribution {
+                    kind: kind.clone(),
+                    id,
+                    available,
+                });
+            }
+        }
+
+        Ok(Self {
+            id,
+            version,
+            api,
+            backend,
+            permissions,
+            contributions,
+        })
+    }
+}
+
+impl Backend {
+    /// The entry must be a path below the package's `backend` folder, written
+    /// with characters that have no second meaning in a Windows path. That
+    /// leaves no way to climb out or to name a drive, a stream, a device or a
+    /// short 8.3 name.
+    fn check(&self) -> Result<(), String> {
+        let path = self
+            .entry
+            .strip_prefix("backend/")
+            .ok_or("does not start with \"backend/\"")?;
+        for part in path.split('/') {
+            let plain =
+                |byte| matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'_' | b'-');
+            if part.is_empty() || !part.bytes().all(plain) {
+                return Err("is not a plain relative path".into());
+            }
+            reject_unusable_windows_name(part, "is refused: a name in it")?;
+        }
+        let extension = Path::new(path).extension().and_then(|name| name.to_str());
+        match (self.kind, extension) {
+            (BackendKind::Exe, Some("exe")) | (BackendKind::Node, Some("js" | "cjs" | "mjs")) => {
+                Ok(())
+            }
+            (kind, _) => Err(format!("is not a file for kind {kind:?}")),
+        }
+    }
+
+    /// The file to start in the package unpacked at `package`. It must be a
+    /// regular file, reached without a link that could lead out of there.
+    pub fn locate(&self, package: &Path) -> Result<PathBuf, String> {
+        let refused = |reason: String| format!("Backend entry {}: {reason}", self.entry);
+        let path = package.join(self.entry.split('/').collect::<PathBuf>());
+        reject_document_links(package, &path).map_err(refused)?;
+        let metadata = fs::symlink_metadata(&path).map_err(|error| refused(error.to_string()))?;
+        if !metadata.is_file() {
+            return Err(refused("not a file".into()));
+        }
+        Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    const APP: Version = Version::new(1, 4, 0);
+    const HOST: Host<'static> = Host {
+        app: &APP,
+        api: &[ApiVersion(1, 1)],
+        contributions: &["settings.page", "composer.action"],
+    };
+
+    /// Every member the package format has.
+    fn echo() -> Value {
+        json!({
+            "id": "echo",
+            "version": "0.2.0",
+            "hostApi": "^1.0",
+            "minApp": "1.4.0",
+            "dataSchema": 1,
+            "obligationKinds": ["forget"],
+            "backend": { "kind": "exe", "entry": "backend/echo.exe" },
+            "permissions": ["ui", "chat.events:text"],
+            "contributes": {
+                "settings.page": [{ "id": "main", "fields": [] }],
+                "composer.action": [{ "id": "toggle", "optional": true, "icon": "waves" }],
+            },
+            "activation": ["chat.enabled"],
+            "locales": ["en"],
+            "stateCapMb": 16,
+            "migrateTimeoutSec": 30,
+        })
+    }
+
+    fn with(member: &str, value: Value) -> Value {
+        let mut manifest = echo();
+        manifest[member] = value;
+        manifest
+    }
+
+    fn read(manifest: &Value) -> Result<Manifest, ManifestError> {
+        Manifest::read(manifest.to_string().as_bytes(), None, HOST)
+    }
+
+    /// The refusal of `manifest`, which must be of the kind `expected` builds.
+    fn refusal(manifest: &Value, host: Host, expected: fn(String) -> ManifestError) -> String {
+        let error = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap_err();
+        let text = error.to_string();
+        assert_eq!(error, expected(text.clone()), "{manifest}");
+        text
+    }
+
+    #[test]
+    fn a_manifest_with_every_planned_member_is_read() {
+        let manifest = read(&echo()).unwrap();
+        assert_eq!(manifest.id.to_string(), "echo");
+        assert_eq!(manifest.version, Version::new(0, 2, 0));
+        assert_eq!(manifest.api, ApiVersion(1, 1));
+        assert_eq!(manifest.backend.kind, BackendKind::Exe);
+        assert_eq!(
+            manifest.permissions,
+            BTreeSet::from([Permission::Ui, Permission::ChatEvents])
+        );
+        let contributions: BTreeSet<_> = manifest
+            .contributions
+            .iter()
+            .map(|entry| (entry.kind.as_str(), entry.id.as_str(), entry.available))
+            .collect();
+        assert_eq!(
+            contributions,
+            BTreeSet::from([
+                ("composer.action", "toggle", true),
+                ("settings.page", "main", true)
+            ])
+        );
+    }
+
+    #[test]
+    fn a_manifest_may_leave_out_what_it_does_not_use() {
+        let manifest = read(&json!({
+            "id": "echo",
+            "version": "0.2.0",
+            "hostApi": "1",
+            "minApp": "1.0.0",
+            "dataSchema": 1,
+            "backend": { "kind": "node", "entry": "backend/main.mjs" },
+        }))
+        .unwrap();
+        assert!(manifest.permissions.is_empty());
+        assert!(manifest.contributions.is_empty());
+
+        for member in [
+            "id",
+            "version",
+            "hostApi",
+            "minApp",
+            "dataSchema",
+            "backend",
+        ] {
+            let mut manifest = echo();
+            manifest.as_object_mut().unwrap().remove(member);
+            let error = refusal(&manifest, HOST, ManifestError::Invalid);
+            assert!(error.contains(member), "{error}");
+        }
+    }
+
+    #[test]
+    fn only_a_slug_that_can_name_a_folder_is_an_id() {
+        let longest = "a".repeat(32);
+        for id in ["echo", "a", "0", "echo-2", "console", &longest] {
+            assert_eq!(read(&with("id", json!(id))).unwrap().id.to_string(), id);
+        }
+        let too_long = "a".repeat(33);
+        for id in [
+            "", "Echo", "echo ", "echo.b", "echo_b", "echo/b", "..", "эхо", "con", "nul", "com1",
+            &too_long,
+        ] {
+            refusal(&with("id", json!(id)), HOST, ManifestError::Invalid);
+        }
+        refusal(&with("id", json!(7)), HOST, ManifestError::Invalid);
+    }
+
+    #[test]
+    fn a_version_is_a_whole_semantic_version() {
+        for version in ["1.0.0", "1.0.0-rc.1", "1.0.0+build.5"] {
+            read(&with("version", json!(version))).unwrap();
+        }
+        for version in ["", "1", "1.0", "v1.0.0", "01.0.0", "1.0.0 ", "../1.0.0"] {
+            refusal(
+                &with("version", json!(version)),
+                HOST,
+                ManifestError::Invalid,
+            );
+        }
+    }
+
+    #[test]
+    fn an_installed_package_must_be_who_the_registry_says() {
+        let echo_id = PluginId::parse("echo").unwrap();
+        let other_id = PluginId::parse("echo-b").unwrap();
+        let version = Version::new(0, 2, 0);
+        let bytes = echo().to_string();
+        let read = |id: &PluginId, version: &Version| {
+            Manifest::read(bytes.as_bytes(), Some((id, version)), HOST).map(|_| ())
+        };
+
+        assert_eq!(read(&echo_id, &version), Ok(()));
+        for (id, version) in [
+            (&other_id, version.clone()),
+            (&echo_id, Version::new(0, 2, 1)),
+            (&echo_id, Version::parse("0.2.0-rc.1").unwrap()),
+            (&echo_id, Version::parse("0.2.0+other").unwrap()),
+        ] {
+            let error = read(id, &version).unwrap_err();
+            let text = error.to_string();
+            assert_eq!(error, ManifestError::WrongIdentity(text.clone()));
+            assert!(text.contains("echo 0.2.0"), "{text}");
+            assert!(text.contains(&format!("{id} {version}")), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_backend_entry_stays_inside_the_backend_folder() {
+        let backend =
+            |kind: &str, entry: &str| with("backend", json!({ "kind": kind, "entry": entry }));
+        for (kind, entry) in [
+            ("exe", "backend/echo.exe"),
+            ("exe", "backend/win-x64/Echo_1.0.exe"),
+            ("node", "backend/main.js"),
+            ("node", "backend/dist/main.cjs"),
+            ("node", "backend/main.mjs"),
+        ] {
+            read(&backend(kind, entry)).unwrap();
+        }
+        for entry in [
+            "",
+            "echo.exe",
+            "backend",
+            "backend/",
+            "backend/.exe",
+            "/backend/echo.exe",
+            "./backend/echo.exe",
+            "Backend/echo.exe",
+            "backend2/echo.exe",
+            "ui/echo.exe",
+            "../backend/echo.exe",
+            "backend/../echo.exe",
+            "backend/../../other/backend/echo.exe",
+            "backend/./echo.exe",
+            "backend/.../echo.exe",
+            "backend//echo.exe",
+            "backend\\echo.exe",
+            "backend/..\\echo.exe",
+            "C:/backend/echo.exe",
+            "backend/C:/echo.exe",
+            "\\\\server\\share\\echo.exe",
+            "//server/share/echo.exe",
+            "\\\\?\\C:\\echo.exe",
+            "backend/echo.exe:stream",
+            "backend/note.txt:echo.exe",
+            "backend/ECHOLO~1.exe",
+            "backend/%TEMP%/echo.exe",
+            "backend/nul.exe",
+            "backend/CON/echo.exe",
+            "backend/dir./echo.exe",
+            "backend/dir /echo.exe",
+            "backend/echo.exe.",
+            "backend/echo.exe ",
+            "backend/echo\n.exe",
+            "backend/echo\0.exe",
+            "backend/эхо.exe",
+        ] {
+            refusal(&backend("exe", entry), HOST, ManifestError::Invalid);
+        }
+    }
+
+    #[test]
+    fn a_backend_is_one_of_the_known_kinds_and_its_file_fits() {
+        for backend in [
+            json!({ "kind": "exe", "entry": "backend/main.js" }),
+            json!({ "kind": "exe", "entry": "backend/echo.bat" }),
+            json!({ "kind": "exe", "entry": "backend/echo" }),
+            json!({ "kind": "node", "entry": "backend/echo.exe" }),
+            json!({ "kind": "node", "entry": "backend/main.ts" }),
+            json!({ "kind": "python", "entry": "backend/main.py" }),
+            json!({ "kind": "exe" }),
+            json!({ "entry": "backend/echo.exe" }),
+            json!({ "kind": "exe", "entry": "backend/echo.exe", "args": ["--debug"] }),
+            json!(["exe", "backend/echo.exe"]),
+            json!("backend/echo.exe"),
+        ] {
+            refusal(&with("backend", backend), HOST, ManifestError::Invalid);
+        }
+    }
+
+    #[test]
+    fn a_backend_is_a_real_file_of_its_package() {
+        let folder = tempfile::tempdir().unwrap();
+        let package = folder.path().join("package");
+        let backend = read(&echo()).unwrap().backend;
+        fs::create_dir_all(package.join("backend")).unwrap();
+        let missing = backend.locate(&package).unwrap_err();
+        assert!(missing.contains("backend/echo.exe"), "{missing}");
+
+        let entry = package.join("backend").join("echo.exe");
+        fs::write(&entry, "synthetic").unwrap();
+        assert_eq!(backend.locate(&package), Ok(entry.clone()));
+
+        fs::remove_file(&entry).unwrap();
+        fs::create_dir(&entry).unwrap();
+        assert!(backend.locate(&package).unwrap_err().contains("not a file"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backend_behind_a_junction_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let package = folder.path().join("package");
+        let elsewhere = folder.path().join("elsewhere");
+        fs::create_dir_all(&package).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("echo.exe"), "synthetic").unwrap();
+        let linked = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(package.join("backend"))
+            .arg(&elsewhere)
+            .output()
+            .unwrap();
+        assert!(linked.status.success(), "{linked:?}");
+        assert!(package.join("backend/echo.exe").is_file());
+
+        let error = read(&echo()).unwrap().backend.locate(&package).unwrap_err();
+        assert!(error.contains("link or junction"), "{error}");
+    }
+
+    #[test]
+    fn the_newest_host_api_both_sides_have_is_agreed() {
+        let agreed = |wanted: &str, api: &[ApiVersion]| {
+            let mut manifest = with("hostApi", json!(wanted));
+            manifest["permissions"] = json!([]);
+            let host = Host { api, ..HOST };
+            Manifest::read(manifest.to_string().as_bytes(), None, host).map(|read| read.api)
+        };
+        let (v1, v2) = (ApiVersion(1, 4), ApiVersion(2, 0));
+        assert_eq!(agreed("^1.0", &[v1]), Ok(v1));
+        assert_eq!(agreed("1.4", &[v1]), Ok(v1));
+        assert_eq!(agreed(">=1.2, <3", &[v1, v2]), Ok(v2));
+        assert_eq!(agreed(">=1.2, <3", &[v2, v1]), Ok(v2));
+        // A host that already speaks 2 still serves a plugin made for 1.
+        assert_eq!(agreed("^1.0", &[v1, v2]), Ok(v1));
+
+        for (wanted, api) in [
+            ("^1.5", [v1].as_slice()),
+            ("~1.3", &[v1]),
+            ("^2", &[v1]),
+            ("^1", &[v2]),
+            ("^3", &[v1, v2]),
+            ("*", &[]),
+        ] {
+            let host = Host { api, ..HOST };
+            let error = refusal(
+                &with("hostApi", json!(wanted)),
+                host,
+                ManifestError::Incompatible,
+            );
+            assert!(error.contains(wanted), "{error}");
+            for version in api {
+                assert!(error.contains(&version.to_string()), "{error}");
+            }
+        }
+        for wanted in ["", "one", "1.x.y.z", "^1.0 || ^2.0"] {
+            refusal(
+                &with("hostApi", json!(wanted)),
+                HOST,
+                ManifestError::Invalid,
+            );
+        }
+    }
+
+    #[test]
+    fn an_app_older_than_the_plugin_needs_is_named() {
+        for min_app in ["0.9.0", "1.4.0", "1.4.0-rc.1", "1.4.0+build"] {
+            read(&with("minApp", json!(min_app))).unwrap();
+        }
+        for min_app in ["1.4.1", "1.5.0-rc.1", "2.0.0"] {
+            let error = refusal(
+                &with("minApp", json!(min_app)),
+                HOST,
+                ManifestError::Incompatible,
+            );
+            assert!(
+                error.contains(min_app) && error.contains("1.4.0"),
+                "{error}"
+            );
+        }
+        // A preview of the wanted version is still older than it.
+        let preview = Version::parse("1.4.0-rc.1").unwrap();
+        let host = Host {
+            app: &preview,
+            ..HOST
+        };
+        refusal(&echo(), host, ManifestError::Incompatible);
+        refusal(&with("minApp", json!("1.4")), HOST, ManifestError::Invalid);
+    }
+
+    #[test]
+    fn a_manifest_made_for_a_newer_app_is_incompatible_not_broken() {
+        let mut manifest = with("hostApi", json!("^9.0"));
+        manifest["backend"] = json!([{ "kind": "wasm" }]);
+        manifest["sandbox"] = json!(true);
+        refusal(&manifest, HOST, ManifestError::Incompatible);
+        // The same members under an API this app has are a mistake.
+        manifest["hostApi"] = json!("^1.0");
+        refusal(&manifest, HOST, ManifestError::Invalid);
+    }
+
+    #[test]
+    fn an_unknown_contribution_is_refused_unless_it_is_optional() {
+        let contributes = |entries: Value| with("contributes", entries);
+        let error = refusal(
+            &contributes(json!({ "side.panel": [{ "id": "panel" }] })),
+            HOST,
+            ManifestError::Unsupported,
+        );
+        assert!(
+            error.contains("side.panel") && error.contains("panel"),
+            "{error}"
+        );
+        refusal(
+            &contributes(json!({ "side.panel": [{ "id": "panel", "optional": false }] })),
+            HOST,
+            ManifestError::Unsupported,
+        );
+        // One optional entry does not cover a required one beside it.
+        refusal(
+            &contributes(json!({
+                "side.panel": [{ "id": "a", "optional": true }, { "id": "b" }]
+            })),
+            HOST,
+            ManifestError::Unsupported,
+        );
+
+        let manifest = read(&contributes(json!({
+            "side.panel": [{ "id": "panel", "optional": true }],
+            "settings.page": [{ "id": "main" }],
+        })))
+        .unwrap();
+        let unavailable: Vec<_> = manifest
+            .contributions
+            .iter()
+            .filter(|entry| !entry.available)
+            .map(|entry| (entry.kind.as_str(), entry.id.as_str()))
+            .collect();
+        assert_eq!(unavailable, [("side.panel", "panel")]);
+        assert_eq!(manifest.contributions.len(), 2);
+
+        // A host that can show nothing takes no required contribution.
+        let host = Host {
+            contributions: &[],
+            ..HOST
+        };
+        refusal(&echo(), host, ManifestError::Unsupported);
+    }
+
+    #[test]
+    fn a_contribution_needs_an_id_of_its_own_and_the_right_shape() {
+        for entries in [
+            json!({ "settings.page": [{ "id": "main" }, { "id": "main" }] }),
+            json!({ "settings.page": [{ "id": "a" }], "composer.action": [{ "id": "a" }] }),
+            json!({ "settings.page": [{ "id": "Main" }] }),
+            json!({ "settings.page": [{ "id": "" }] }),
+            json!({ "settings.page": [{}] }),
+            json!({ "settings.page": [{ "id": "main", "optional": "yes" }] }),
+            json!({ "settings.page": [["main", true]] }),
+            json!({ "settings.page": { "id": "main" } }),
+            json!([{ "id": "main" }]),
+            json!(null),
+        ] {
+            refusal(&with("contributes", entries), HOST, ManifestError::Invalid);
+        }
+    }
+
+    #[test]
+    fn a_permission_outside_the_agreed_api_is_refused() {
+        let read_on = |permission: &str, api: ApiVersion| {
+            let manifest = with("permissions", json!([permission])).to_string();
+            let host = Host {
+                api: &[api],
+                ..HOST
+            };
+            Manifest::read(manifest.as_bytes(), None, host).map(|read| read.permissions)
+        };
+        // Listed here once more: names taken from the table alone would hide a
+        // slip in one of its rows.
+        let since_1_0 = [
+            "ui",
+            "chat.events:text",
+            "chat.message:read",
+            "device.audio",
+            "network",
+            "process.spawn",
+            "background",
+        ];
+        let since_1_1 = ["chat.input"];
+        let since_1_2 = ["chat.history:read", "chat.send", "notify"];
+        for (minor, names) in [(0, &since_1_0[..]), (1, &since_1_1), (2, &since_1_2)] {
+            for name in names {
+                let (permission, _) = Permission::parse(name).unwrap();
+                for served in 0..=3 {
+                    let read = read_on(name, ApiVersion(1, served));
+                    if served >= minor {
+                        assert_eq!(read, Ok(BTreeSet::from([permission])));
+                    } else {
+                        let error = read.unwrap_err();
+                        assert!(
+                            matches!(&error, ManifestError::Unsupported(text) if text.contains(name)),
+                            "{error}"
+                        );
+                    }
+                }
+                // A new major has nothing until a row says so.
+                read_on(name, ApiVersion(2, 5)).unwrap_err();
+            }
+        }
+        let listed = since_1_0.len() + since_1_1.len() + since_1_2.len();
+        assert_eq!(listed, Permission::ALL.len());
+
+        for name in ["", "UI", "chat.events", "chat.*", "operator"] {
+            refusal(
+                &with("permissions", json!([name])),
+                HOST,
+                ManifestError::Unsupported,
+            );
+        }
+        refusal(
+            &with("permissions", json!("ui")),
+            HOST,
+            ManifestError::Invalid,
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_one_plain_manifest_is_refused() {
+        let echo = echo().to_string();
+        let twice = |member: &str| echo.replacen('{', &format!("{{{member},"), 1);
+        for bytes in [
+            String::new(),
+            "null".into(),
+            "[]".into(),
+            // Every member by position, as a derived reader would take it.
+            r#"["echo","0.2.0","^1.0","1.4.0",{"kind":"exe","entry":"backend/echo.exe"},[],{},1]"#
+                .into(),
+            format!("[{echo}]"),
+            format!("{echo}{echo}"),
+            echo[..echo.len() - 1].to_string(),
+            twice(r#""id":"echo-b""#),
+            twice(r#""hostApi":"*""#),
+            twice(r#""permissions":[]"#),
+            twice(r#""unknown":1"#),
+            echo.replace(
+                r#""contributes":{"#,
+                r#""contributes":{"settings.page":[],"#,
+            ),
+        ] {
+            let error = Manifest::read(bytes.as_bytes(), None, HOST).unwrap_err();
+            assert!(
+                matches!(error, ManifestError::Invalid(_)),
+                "{bytes}: {error:?}"
+            );
+        }
+        for (member, value) in [
+            ("dataSchema", json!(1.5)),
+            ("dataSchema", json!(-1)),
+            ("obligationKinds", json!("forget")),
+            ("activation", json!([1])),
+            ("locales", json!({})),
+            ("stateCapMb", json!("16")),
+            ("migrateTimeoutSec", json!([])),
+        ] {
+            refusal(&with(member, value), HOST, ManifestError::Invalid);
+        }
+    }
+
+    #[test]
+    fn a_manifest_over_the_size_limit_is_not_parsed() {
+        let mut bytes = echo().to_string().into_bytes();
+        bytes.resize(MAX_MANIFEST_BYTES, b' ');
+        Manifest::read(&bytes, None, HOST).unwrap();
+        bytes.push(b' ');
+        let error = Manifest::read(&bytes, None, HOST).unwrap_err();
+        assert!(error.to_string().contains("65537 bytes"), "{error}");
+    }
+}
