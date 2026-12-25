@@ -251,9 +251,22 @@ impl Inner {
         Value::Array(blocks)
     }
 
+    /// What the plugin that keeps a chat's history supplies for its turns,
+    /// when a plugin keeps it and supplied anything.
+    pub(super) fn plugin_context(session_id: &str) -> Option<Value> {
+        crate::services::plugin_host::context::turn_context(session_id)
+    }
+
     /// The transcript a session owes the agent it moved to, when it owes one.
     /// Refuse a prompt if the owed transcript cannot be read safely.
+    ///
+    /// A chat whose history a plugin keeps hands over no raw transcript: the
+    /// plugin's context stands in for it. The transcript stays owed, for the
+    /// first turn after the plugin lets the chat go.
     pub(super) async fn pending_carryover(&self, session_id: &str) -> Result<Option<Value>, Value> {
+        if crate::services::plugin_host::context::history_authority(session_id) {
+            return Ok(None);
+        }
         if !self
             .store
             .carryover_pending(session_id)
@@ -279,10 +292,15 @@ impl Inner {
     }
 
     /// The loaded-chat transcript this session still owes its agent, if any.
+    /// It stays owed while a plugin keeps the chat's history, as the
+    /// transcript of [`Inner::pending_carryover`] does.
     pub(super) async fn pending_import_handoff(
         &self,
         session_id: &str,
     ) -> Result<Option<Value>, Value> {
+        if crate::services::plugin_host::context::history_authority(session_id) {
+            return Ok(None);
+        }
         let stored = self
             .store
             .kv_get(

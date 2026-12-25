@@ -23,6 +23,7 @@ export function samplePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
       ],
       statusPills: [{ id: "busy", label: "Sample busy" }],
       settings: [],
+      commands: [],
     },
     settingsValues: {},
     ...overrides,
@@ -36,6 +37,7 @@ export function sampleSnapshot(
     plugins: [samplePlugin()],
     chatEnabled: { "chat-1": ["sample-plugin"] },
     statusPills: [],
+    historyAuthorities: {},
     ...overrides,
   };
 }

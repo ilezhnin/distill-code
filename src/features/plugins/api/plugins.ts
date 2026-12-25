@@ -83,11 +83,19 @@ export type PluginSettingField =
       options: { value: string; label: string }[];
     });
 
+/** A command the plugin runs on request, as its manifest declares it. */
+export interface PluginCommandDescriptor {
+  id: string;
+  label: string;
+  description?: string;
+}
+
 export interface PluginContributions {
   chatToolbarToggles: PluginChatToolbarToggleDescriptor[];
   messageActions: PluginMessageActionDescriptor[];
   statusPills: PluginStatusPillDescriptor[];
   settings: PluginSettingField[];
+  commands: PluginCommandDescriptor[];
 }
 
 /** An installed plugin as the host reports it. */
@@ -123,6 +131,11 @@ export interface PluginHostSnapshot {
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Record<string, string[]>;
   statusPills: PluginActiveStatusPill[];
+  /**
+   * Session id to the id of the plugin that keeps that chat's history. Such a
+   * chat writes nothing to the operator's memory.
+   */
+  historyAuthorities: Record<string, string>;
 }
 
 export interface PluginActionInvocation {
@@ -130,6 +143,8 @@ export interface PluginActionInvocation {
   actionId: string;
   sessionId: string;
   messageId?: string;
+  /** The object a command takes. */
+  args?: Record<string, unknown>;
 }
 
 export const PLUGIN_STATE_EVENT = "plugin-state-changed";
@@ -175,8 +190,9 @@ export function setPluginChatEnabled(
   });
 }
 
+/** Runs the action or command and answers what the plugin answered. */
 export function invokePluginAction(invocation: PluginActionInvocation) {
-  return invoke<void>("plugin_invoke_action", { ...invocation });
+  return invoke<unknown>("plugin_invoke_action", { ...invocation });
 }
 
 export function setPluginSetting(

@@ -30,6 +30,11 @@ import { isHarnessAgentChat } from "@/features/chat/lib/harnessAgentChat";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import type { SessionNode } from "@/features/conductor/types";
 
+import {
+  historyKeeperOf,
+  usePluginStore,
+} from "@/features/plugins/stores/pluginStore";
+
 import { useMemoryStore } from "../stores/memoryStore";
 import { messageIdSet } from "./transcriptScan";
 
@@ -44,7 +49,9 @@ export type MemoryWriteDenial =
    */
   | "worker"
   /** An orchestrator whose persona does not carry `memory_write: true`. */
-  | "orchestrator-without-grant";
+  | "orchestrator-without-grant"
+  /** A chat whose history a plugin keeps: what it learns is that plugin's. */
+  | "history-kept";
 
 export type MemoryWriteDecision =
   | { allowed: true }
@@ -144,6 +151,8 @@ export function sessionMemoryWriteAccess(
     return { allowed: false, denial: "benchmark" };
   if (isHarnessAgentChat(sessionId))
     return { allowed: false, denial: "worker" };
+  if (historyKeeperOf(usePluginStore.getState(), sessionId))
+    return { allowed: false, denial: "history-kept" };
   return decideMemoryWrite(
     useConductorGraphStore.getState().nodesById[sessionId],
     personaGrantsMemoryWrite,
@@ -165,5 +174,7 @@ export function memoryWriteDenialText(denial: MemoryWriteDenial): string {
       return "a worker-layer session cannot write to the operator's memory; its findings belong in its report";
     case "orchestrator-without-grant":
       return "this orchestrator's persona does not carry memory_write: true, so its memory request is not applied";
+    case "history-kept":
+      return "a plugin keeps this chat's history, so the chat writes nothing to the operator's memory";
   }
 }

@@ -17,6 +17,7 @@ use tokio::sync::OnceCell;
 use crate::services::agent_host::AgentHost;
 use crate::services::managed_node::managed_node_bin_dir;
 use crate::services::plugin_host::chat_feed::{self, ChatFeed};
+use crate::services::plugin_host::context::{self, ContextPacks};
 use crate::services::plugin_host::manager::{
     Chats, Config, Confirm, InstallQuestion, PluginHostSnapshot, PluginInfo, PluginManager, Wait,
 };
@@ -36,6 +37,7 @@ pub struct PluginHost {
     app: AppHandle,
     root: PathBuf,
     feed: Arc<ChatFeed>,
+    context: Arc<ContextPacks>,
     manager: OnceCell<Result<PluginManager, String>>,
 }
 
@@ -44,10 +46,13 @@ impl PluginHost {
     pub fn new(app: &AppHandle, root: &Path) -> Result<Self, String> {
         let feed = Arc::new(ChatFeed::default());
         chat_feed::install(feed.clone())?;
+        let context = Arc::new(ContextPacks::default());
+        context::install(context.clone())?;
         Ok(Self {
             app: app.clone(),
             root: root.to_path_buf(),
             feed,
+            context,
             manager: OnceCell::new(),
         })
     }
@@ -71,6 +76,7 @@ impl PluginHost {
                     app: self.app.clone(),
                 });
                 let feed = self.feed.clone();
+                let context = self.context.clone();
                 let app = self.app.clone();
                 let changed = Box::new(move |snapshot: PluginHostSnapshot| {
                     if let Err(error) = app.emit(PLUGIN_STATE_EVENT, snapshot) {
@@ -80,7 +86,7 @@ impl PluginHost {
                 // Checking each installed package against its hashes reads
                 // every file of it.
                 tokio::task::spawn_blocking(move || {
-                    PluginManager::open(config, chats, feed, changed)
+                    PluginManager::open(config, chats, feed, context, changed)
                 })
                 .await
                 .map_err(|error| format!("The plugin host did not open: {error}"))?

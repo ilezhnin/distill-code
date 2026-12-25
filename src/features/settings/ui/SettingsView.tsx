@@ -16,6 +16,8 @@ import type { SectionId } from "./settingsSections";
 import { KeyboardShortcutsSettings } from "@/features/shortcuts/ui/KeyboardShortcutsSettings";
 import { ExtensionsSettings } from "@/features/extensions/ui/ExtensionsSettings";
 import { PluginsSettingsSection } from "@/features/plugins/ui/PluginsSettingsSection";
+import { selectActiveSessionId } from "@/features/chat/stores/chatSessionSelectors";
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { SettingsPane } from "@/shared/ui/SettingsPage";
 import type { AgentSetupTroubleshootingRequest } from "@/features/providers/lib/agentSetupTroubleshooting";
 import { refreshDoctorReportFreshness } from "@/shared/api/useDoctorReport";
@@ -48,6 +50,7 @@ export function SettingsView({
   onStartTroubleshootingChat,
 }: SettingsViewProps) {
   const queryClient = useQueryClient();
+  const activeSessionId = useChatSessionStore(selectActiveSessionId);
   const doctorEnabled = useProfileCapability("doctor");
 
   // Warm the shared doctor report once per Settings visit. SettingsView mounts
@@ -72,7 +75,9 @@ export function SettingsView({
       {activeSection === "appearance" && <AppearanceSettings />}
       {activeSection === "behavior" && <BehaviorSettings />}
       {activeSection === "extensions" && <ExtensionsSettings />}
-      {activeSection === "plugins" && <PluginsSettingsSection />}
+      {activeSection === "plugins" && (
+        <PluginsSettingsSection sessionId={activeSessionId} />
+      )}
       {activeSection === "providers" && (
         <ProvidersSettings
           onStartTroubleshootingChat={onStartTroubleshootingChat}

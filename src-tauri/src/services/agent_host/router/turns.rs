@@ -291,6 +291,11 @@ impl Inner {
         if let Some(block) = carryover.or(import_handoff) {
             owed.push(block);
         }
+        // A plugin that keeps this chat's history says what the agent is told
+        // of it. A native command takes no block in front of it.
+        if !native_command {
+            owed.extend(Self::plugin_context(&session_id));
+        }
         let sent = Self::envelope(&current.harness, prompt, owed, native_command);
         // The run a subscribed plugin is told about. A steered message that
         // is sent after this one is a run of its own.

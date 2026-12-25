@@ -74,6 +74,18 @@
     "belowMin": "Introduce {{min}} o más.",
     "aboveMax": "Introduce {{max}} o menos."
   },
+  "commands": {
+    "title": "Comandos",
+    "inChat": "Un comando se ejecuta en el chat que está abierto.",
+    "noChat": "No hay ningún chat abierto, así que un comando se ejecuta sin chat.",
+    "args": "Argumentos de {{label}}, como objeto JSON",
+    "run": "Ejecutar",
+    "running": "Ejecutando…",
+    "invalidArgs": "Los argumentos no son un objeto JSON. Escribe uno como {\"name\": \"value\"} o deja el campo vacío.",
+    "failed": "El comando no se ejecutó.",
+    "result": "Respuesta de {{label}}",
+    "emptyResult": "El comando se ejecutó y no respondió nada."
+  },
   "contributions": {
     "toggleFailed": "No se cambió",
     "actionFailed": "No se ejecutó"

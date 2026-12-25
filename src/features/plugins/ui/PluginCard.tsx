@@ -8,6 +8,7 @@ import { SettingsRow } from "@/shared/ui/settings-row";
 import { Switch } from "@/shared/ui/switch";
 import type { PluginInfo, PluginStatus } from "../api/plugins";
 import { usePluginStore, type PluginOperation } from "../stores/pluginStore";
+import { PluginCommands } from "./PluginCommands";
 import { PluginSettingsForm } from "./PluginSettingsForm";
 
 const STATUS_LABEL_KEYS = {
@@ -61,7 +62,14 @@ function statusBadgeVariant(status: PluginStatus) {
 }
 
 /** One installed plugin: what it is, what it asks for and what can be done. */
-export function PluginCard({ plugin }: { plugin: PluginInfo }) {
+export function PluginCard({
+  plugin,
+  sessionId = null,
+}: {
+  plugin: PluginInfo;
+  /** The chat that is open, which a command run from here is run in. */
+  sessionId?: string | null;
+}) {
   const { t } = useTranslation("plugins");
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
   const operation = usePluginStore((state) => state.pending[plugin.id]);
@@ -134,6 +142,8 @@ export function PluginCard({ plugin }: { plugin: PluginInfo }) {
           </div>
 
           <PluginSettingsForm plugin={plugin} />
+
+          <PluginCommands plugin={plugin} sessionId={sessionId} />
 
           <div className="flex flex-wrap items-center gap-2">
             {plugin.status === "crashed" ? (

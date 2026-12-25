@@ -870,6 +870,83 @@ const collapsedOpening = new RegExp(
   "i",
 );
 
+/**
+ * The annotation an agent may put first in a reply (Host API 1.2), read the
+ * way `src-tauri/src/services/plugin_host/markers.rs` reads it:
+ *
+ *     marker = "[[annotation:" key "=" value "]]" whitespace*
+ *
+ * at the very start of a message and nowhere else, once. The only key is
+ * `emotion`. Anything else that looks like a marker is ordinary text. The
+ * marker is for plugins: it is cut from what is shown, and the stored message
+ * keeps it.
+ */
+export const ANNOTATION_EMOTIONS = [
+  "neutral",
+  "warm",
+  "excited",
+  "serious",
+  "sad",
+  "playful",
+] as const;
+
+export interface LeadingAnnotation {
+  key: "emotion";
+  value: (typeof ANNOTATION_EMOTIONS)[number];
+}
+
+export interface LeadingAnnotationRead {
+  annotations: LeadingAnnotation[];
+  /** The text without the marker and the whitespace after it. */
+  text: string;
+  /**
+   * The text so far may still become a marker, or its marker is not followed
+   * by text yet: a reply that is still arriving shows nothing of it.
+   */
+  pending: boolean;
+}
+
+const ANNOTATION_OPENING = "[[annotation:";
+const ANNOTATION_MARKER = new RegExp(
+  String.raw`^\[\[annotation:emotion=(${ANNOTATION_EMOTIONS.join("|")})\]\]\s*`,
+);
+/** A start that more text could still turn into a marker. */
+const ANNOTATION_GROWING = /^\[\[annotation:[a-z=]{0,32}\]?$/;
+
+export function readLeadingAnnotation(text: string): LeadingAnnotationRead {
+  const marker = ANNOTATION_MARKER.exec(text);
+  if (marker) {
+    const rest = text.slice(marker[0].length);
+    return {
+      annotations: [
+        { key: "emotion", value: marker[1] as LeadingAnnotation["value"] },
+      ],
+      text: rest,
+      pending: rest === "",
+    };
+  }
+  const pending =
+    text.length < ANNOTATION_OPENING.length
+      ? ANNOTATION_OPENING.startsWith(text)
+      : ANNOTATION_GROWING.test(text);
+  return { annotations: [], text, pending };
+}
+
+/**
+ * The text of a reply as it is shown: without its leading annotation marker.
+ * A reply that is still `streaming` shows nothing while its start could yet
+ * become a marker, so the marker never flashes on screen.
+ */
+export function stripLeadingAnnotationMarker(
+  text: string,
+  streaming = false,
+): string {
+  if (!text.startsWith("[")) return text;
+  const read = readLeadingAnnotation(text);
+  if (read.annotations.length > 0) return read.text;
+  return streaming && read.pending ? "" : text;
+}
+
 const PROTOCOL_BLOCK_REMOVED = "[protocol block removed]";
 
 /**

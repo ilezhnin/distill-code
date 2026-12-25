@@ -14,6 +14,7 @@ import { parseHarnessAgent } from "@/shared/api/harnessAgents";
 
 import {
   decideMemoryWrite,
+  memoryWriteDenialText,
   sessionMemoryWriteAccess,
 } from "./memoryWriteAccess";
 
@@ -108,5 +109,38 @@ describe("sessionMemoryWriteAccess", () => {
       allowed: false,
       denial: "worker",
     });
+  });
+});
+
+describe("a chat whose history a plugin keeps", () => {
+  it("writes nothing to memory until the plugin lets it go", async () => {
+    const { usePluginStore, resetPluginStore } = await import(
+      "@/features/plugins/stores/pluginStore"
+    );
+    try {
+      usePluginStore.getState().applySnapshot({
+        plugins: [],
+        chatEnabled: {},
+        statusPills: [],
+        historyAuthorities: { "kept-chat": "some-plugin" },
+      });
+      expect(sessionMemoryWriteAccess("kept-chat")).toEqual({
+        allowed: false,
+        denial: "history-kept",
+      });
+      expect(sessionMemoryWriteAccess("free-chat")).toEqual({ allowed: true });
+      expect(memoryWriteDenialText("history-kept")).toMatch(
+        /keeps this chat's history/,
+      );
+      usePluginStore.getState().applySnapshot({
+        plugins: [],
+        chatEnabled: {},
+        statusPills: [],
+        historyAuthorities: {},
+      });
+      expect(sessionMemoryWriteAccess("kept-chat")).toEqual({ allowed: true });
+    } finally {
+      resetPluginStore();
+    }
   });
 });

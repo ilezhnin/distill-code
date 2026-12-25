@@ -15,7 +15,12 @@ async function pickPluginPackagePath(): Promise<string | null> {
 }
 
 /** The Plugins page of Settings: install a package, then manage each plugin. */
-export function PluginsSettingsSection() {
+export function PluginsSettingsSection({
+  sessionId = null,
+}: {
+  /** The chat that is open, which a plugin's command is run in. */
+  sessionId?: string | null;
+}) {
   const { t } = useTranslation("plugins");
   const plugins = usePluginStore((state) => state.plugins);
   const loadState = usePluginStore((state) => state.loadState);
@@ -99,7 +104,11 @@ export function PluginsSettingsSection() {
         {plugins.length > 0 ? (
           <SettingsSection>
             {plugins.map((plugin) => (
-              <PluginCard key={plugin.id} plugin={plugin} />
+              <PluginCard
+                key={plugin.id}
+                plugin={plugin}
+                sessionId={sessionId}
+              />
             ))}
           </SettingsSection>
         ) : null}

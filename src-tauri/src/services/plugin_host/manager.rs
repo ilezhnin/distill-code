@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::chat_feed::{self, ChatFeed};
+use super::context::ContextPacks;
 use super::manifest::{Host, Manifest};
 use super::package::MANIFEST;
 use super::permissions::Authority;
@@ -35,7 +36,7 @@ use super::types::{unique, ApiVersion, PluginId};
 use crate::services::agent_host::protocol;
 
 /// The host API this app serves.
-const API: [ApiVersion; 1] = [ApiVersion(1, 0)];
+const API: [ApiVersion; 2] = [ApiVersion(1, 0), ApiVersion(1, 2)];
 /// The switch of a plugin in a chat's toolbar.
 const TOGGLE: &str = "chat.toggle";
 const MESSAGE_ACTION: &str = "message.action";
@@ -63,6 +64,9 @@ const READY: &[&str] = &[
     "chat.unsubscribe",
     "chat.readTurn",
     "chat.readMessage",
+    "context.bind",
+    "context.release",
+    "context.set",
 ];
 const SETTINGS_FILE: &str = "flock-settings.json";
 /// How long a plugin may take to read the message the operator pointed at.
@@ -165,6 +169,8 @@ pub struct PluginContributions {
     pub message_actions: Vec<Value>,
     pub status_pills: Vec<Value>,
     pub settings: Vec<Value>,
+    /// The commands it runs on request, as it declared them.
+    pub commands: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -201,6 +207,9 @@ pub struct PluginHostSnapshot {
     /// Session id to the ids of the plugins switched on for that chat.
     pub chat_enabled: BTreeMap<String, Vec<String>>,
     pub status_pills: Vec<PluginActiveStatusPill>,
+    /// Session id to the id of the plugin that keeps that chat's history.
+    /// Such a chat writes nothing to the operator's memory.
+    pub history_authorities: BTreeMap<String, String>,
 }
 
 /// A backend that is served.
@@ -324,6 +333,7 @@ impl Plugin {
                 message_actions: self.contributed(MESSAGE_ACTION),
                 status_pills: self.contributed(STATUS_PILL),
                 settings: self.fields(),
+                commands: self.contributed(COMMAND),
             },
             settings_values: self.settings_values(),
         }
@@ -336,6 +346,7 @@ struct Inner {
     registry: Mutex<Registry>,
     plugins: StateLock<BTreeMap<String, Plugin>>,
     feed: Arc<ChatFeed>,
+    context: Arc<ContextPacks>,
     chats: Arc<dyn Chats>,
     changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
 }
@@ -442,6 +453,7 @@ impl PluginManager {
         config: Config,
         chats: Arc<dyn Chats>,
         feed: Arc<ChatFeed>,
+        context: Arc<ContextPacks>,
         changed: Box<dyn Fn(PluginHostSnapshot) + Send + Sync>,
     ) -> Result<Self, PluginError> {
         let registry = Registry::new(&config.root);
@@ -464,6 +476,7 @@ impl PluginManager {
             registry: Mutex::new(registry),
             plugins: StateLock::new(BTreeMap::new()),
             feed,
+            context,
             chats,
             changed,
         });
@@ -689,6 +702,7 @@ impl PluginManager {
             authority.lock().await.forget_chats();
         }
         inner.feed.forget(&id.to_string());
+        inner.context.forget(&id.to_string());
         // What the plugin can make again goes with its program.
         let cache = inner.cache(&id);
         let cleared = match std::fs::remove_dir_all(&cache) {
@@ -773,6 +787,7 @@ impl PluginManager {
                 // hears of the switch: after that the backend gets nothing
                 // that names the chat but `chat.revoked`.
                 inner.feed.end(&key, chat);
+                inner.context.release(&key, chat);
                 if let Some(toggle) = &toggle {
                     let told = inner.invoke(&id, toggle, chat, switched(false)).await;
                     if let Err(error) = told {
@@ -941,7 +956,36 @@ impl Inner {
             }
             snapshot.status_pills.extend(plugin.pills.iter().cloned());
         }
+        snapshot.history_authorities = self.context.authorities();
         snapshot
+    }
+
+    /// Carries out `context.bind`, `context.release` and `context.set` for
+    /// `plugin` in `chat`.
+    fn keep_history(
+        &self,
+        method: &str,
+        plugin: &str,
+        chat: &str,
+        params: &Map<String, Value>,
+    ) -> Result<Value, Value> {
+        let answer = match method {
+            "context.bind" => {
+                self.context.bind(plugin, chat).map_err(failed)?;
+                json!({ "bound": true })
+            }
+            "context.release" => {
+                self.context.release(plugin, chat);
+                json!({ "bound": false })
+            }
+            _ => {
+                let blocks = params.get("blocks").unwrap_or(&Value::Null);
+                let held = self.context.set(plugin, chat, blocks).map_err(invalid)?;
+                return Ok(json!({ "blocks": held }));
+            }
+        };
+        self.emit();
+        Ok(answer)
     }
 
     fn info(&self, id: &PluginId) -> Result<PluginInfo, PluginError> {
@@ -1217,6 +1261,7 @@ impl Inner {
             plugin.backend.take()
         };
         self.feed.forget(&key);
+        self.context.forget(&key);
         let Some(backend) = backend else {
             return;
         };
@@ -1254,6 +1299,7 @@ impl Inner {
                 wait
             };
             self.feed.forget(&key);
+            self.context.forget(&key);
             log::warn!("[plugin-host] {id} crashed: {reason}");
             self.emit();
             let Some(wait) = wait else {
@@ -1285,6 +1331,7 @@ impl Inner {
         let mut plugins = self.plugins();
         authority.disable_chat(chat);
         self.feed.unsubscribe(&key, chat);
+        self.context.release(&key, chat);
         let Some(plugin) = plugins.get_mut(&key) else {
             return;
         };
@@ -1458,6 +1505,9 @@ impl Service for Served {
             }
             "chat.readTurn" | "chat.readMessage" => Ok(prepared),
             "ui.setState" => self.inner.set_pill(&self.plugin, &params),
+            "context.bind" | "context.release" | "context.set" => {
+                self.inner.keep_history(method, &plugin, chat()?, &params)
+            }
             _ => Err(failed("This host cannot carry the method out")),
         }
     }
@@ -1636,6 +1686,7 @@ lines.on('line', async (line) => {
             config,
             Arc::new(TestChats),
             feed.clone(),
+            Arc::new(ContextPacks::default()),
             Box::new(move |_| {
                 counted.fetch_add(1, Ordering::SeqCst);
             }),
@@ -2075,6 +2126,7 @@ lines.on('line', async (line) => {
             config,
             Arc::new(TestChats),
             Arc::new(ChatFeed::default()),
+            Arc::new(ContextPacks::default()),
             Box::new(|_| {}),
         )
         .unwrap();

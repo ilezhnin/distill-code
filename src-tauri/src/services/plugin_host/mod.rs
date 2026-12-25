@@ -22,7 +22,10 @@
 //!
 //! 7. [`manager`] owns every installed plugin for the app: it starts, serves,
 //!    restarts and ends the backends and carries out what they call.
-//!    [`chat_feed`] hands a chat's text to the plugins that subscribed to it.
+//!    [`chat_feed`] hands a chat's text to the plugins that subscribed to it,
+//!    without the annotation [`markers`] reads at the start of a reply.
+//!    [`context`] holds which plugin keeps a chat's history and the context
+//!    it supplies for the chat's turns.
 //!
 //! Everything is refused unless a rule allows it. A method that no table row
 //! names, or that the owner of the broker did not declare ready, stays closed
@@ -30,9 +33,11 @@
 
 mod broker;
 pub mod chat_feed;
+pub mod context;
 mod data;
 pub mod manager;
 mod manifest;
+mod markers;
 mod package;
 mod permissions;
 mod registry;

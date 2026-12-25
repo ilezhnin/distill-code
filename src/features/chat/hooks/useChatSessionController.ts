@@ -52,6 +52,10 @@ import {
   refreshProjectWikiPresence,
 } from "@/features/memory/lib/projectWikiPrompt";
 import { decideMemoryWrite } from "@/features/memory/lib/memoryWriteAccess";
+import {
+  historyKeeperOf,
+  usePluginStore,
+} from "@/features/plugins/stores/pluginStore";
 import { useMemoryStore } from "@/features/memory/stores/memoryStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import { formatSessionSpawnPolicyPrompt } from "@/features/conductor/spawnAcl";
@@ -874,8 +878,13 @@ export function useChatSessionController({
   const graphNodePersonaId = useConductorGraphStore((state) =>
     sessionId ? state.nodesById[sessionId]?.personaId : undefined,
   );
+  // A chat whose history a plugin keeps is not taught the fence either.
+  const historyKept = usePluginStore(
+    (state) => historyKeeperOf(state, sessionId) !== undefined,
+  );
   const memoryWriteAllowed = useMemo(
     () =>
+      !historyKept &&
       // No short-circuit for a session outside the graph: an evicted wave
       // child is exactly that, and `decideMemoryWrite` answers ALLOWED for an
       // absent node itself once the record has had its say.
@@ -895,6 +904,7 @@ export function useChatSessionController({
         wasWaveExecutor,
       ).allowed,
     [
+      historyKept,
       sessionNodeRole,
       graphNodePersonaId,
       isWaveChild,

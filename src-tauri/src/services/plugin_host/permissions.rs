@@ -38,7 +38,7 @@ enum Access {
 /// Three rows have a check of their own beside the table: `chat.readMessage`
 /// ([`Authority::grant_message`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
 /// `chat.send` ([`STARTS_WORK`]).
-const METHODS: [(&str, Direction, ApiVersion, Access, bool); 23] = {
+const METHODS: [(&str, Direction, ApiVersion, Access, bool); 26] = {
     use Access::{Implicit, Lifecycle, Needs, Teardown};
     use Direction::{ToHost, ToPlugin};
     use Permission::{ChatEvents, ChatHistory, ChatInput, ChatMessage, ChatSend, Notify, Ui};
@@ -75,6 +75,9 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 23] = {
         ("chat.send", ToHost, V1_2, Needs(ChatSend), true),
         ("notify.show", ToHost, V1_2, Needs(Notify), false),
         ("obligations.append", ToHost, V1_2, Implicit, false),
+        ("context.bind", ToHost, V1_2, Needs(ChatHistory), true),
+        ("context.release", ToHost, V1_2, Needs(ChatHistory), true),
+        ("context.set", ToHost, V1_2, Needs(ChatHistory), true),
     ]
 };
 
@@ -504,7 +507,15 @@ mod tests {
                 Permission::ChatInput,
                 &["chat.setDraft", "chat.submitAsOperator"],
             ),
-            (Permission::ChatHistory, &["chat.turns"]),
+            (
+                Permission::ChatHistory,
+                &[
+                    "chat.turns",
+                    "context.bind",
+                    "context.release",
+                    "context.set",
+                ],
+            ),
             (Permission::ChatSend, &["chat.send"]),
             (Permission::Notify, &["notify.show"]),
             (Permission::DeviceAudio, &[]),
@@ -587,6 +598,9 @@ mod tests {
             "chat.send",
             "notify.show",
             "obligations.append",
+            "context.bind",
+            "context.release",
+            "context.set",
         ];
         assert_eq!(
             missing(ApiVersion(1, 0)),
@@ -763,7 +777,10 @@ mod tests {
                 "chat.setDraft",
                 "chat.submitAsOperator",
                 "chat.turns",
-                "chat.send"
+                "chat.send",
+                "context.bind",
+                "context.release",
+                "context.set"
             ]
         );
         for chat in [json!(null), json!(1), json!(["c1"]), json!({ "id": "c1" })] {

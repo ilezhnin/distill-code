@@ -33,6 +33,7 @@ function plugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
         { key: "token", label: "Access token", type: "string" },
         { key: "level", label: "Level", type: "number", default: 3 },
       ],
+      commands: [],
     },
     settingsValues: { token: "invented-secret", level: 5 },
     ...overrides,
@@ -46,6 +47,7 @@ function snapshot(
     plugins: [plugin()],
     chatEnabled: { "chat-1": ["sample-plugin"], "chat-2": ["other-plugin"] },
     statusPills: [],
+    historyAuthorities: {},
     ...overrides,
   };
 }

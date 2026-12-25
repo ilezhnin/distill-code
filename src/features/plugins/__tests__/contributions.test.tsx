@@ -31,6 +31,7 @@ const otherPlugin = () =>
       messageActions: [{ id: "stamp", label: "Stamp message" }],
       statusPills: [{ id: "lit", label: "Lamp lit" }],
       settings: [],
+      commands: [],
     },
   });
 

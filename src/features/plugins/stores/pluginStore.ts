@@ -40,6 +40,12 @@ export interface PluginFailure {
   messageId?: string;
 }
 
+/** How a command the operator ran from the plugin's card ended. */
+export type PluginCommandOutcome =
+  | { ok: true; result: unknown }
+  /** The host's own words, when it gave any. */
+  | { ok: false; message: string | null };
+
 type PluginFailureScope = Pick<
   PluginFailure,
   "sessionId" | "actionId" | "messageId"
@@ -56,6 +62,8 @@ interface PluginStoreState {
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Readonly<Record<string, readonly string[]>>;
   statusPills: readonly PluginActiveStatusPill[];
+  /** Session id to the id of the plugin that keeps that chat's history. */
+  historyAuthorities: Readonly<Record<string, string>>;
   loadState: PluginLoadState;
   loadError: string | null;
   installing: boolean;
@@ -82,6 +90,13 @@ interface PluginStoreActions {
     enabled: boolean,
   ) => Promise<boolean>;
   invokeAction: (invocation: PluginActionInvocation) => Promise<boolean>;
+  /**
+   * Runs a declared command and hands back what the plugin answered. The
+   * outcome is the caller's to show: it is not kept as the plugin's failure.
+   */
+  runCommand: (
+    invocation: PluginActionInvocation,
+  ) => Promise<PluginCommandOutcome>;
   setSetting: (
     pluginId: string,
     key: string,
@@ -97,6 +112,7 @@ const INITIAL_STATE: PluginStoreState = {
   plugins: NO_PLUGINS,
   chatEnabled: {},
   statusPills: NO_STATUS_PILLS,
+  historyAuthorities: {},
   loadState: "idle",
   loadError: null,
   installing: false,
@@ -192,6 +208,7 @@ export const usePluginStore = create<PluginStore>((set, get) => {
           plugins: NO_PLUGINS,
           chatEnabled: {},
           statusPills: NO_STATUS_PILLS,
+          historyAuthorities: {},
           loadState: "error",
           loadError: pluginErrorText(error),
         });
@@ -205,6 +222,7 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         plugins: snapshot.plugins,
         chatEnabled: snapshot.chatEnabled,
         statusPills: snapshot.statusPills,
+        historyAuthorities: snapshot.historyAuthorities,
         loadState: "ready",
         loadError: null,
         failures: Object.fromEntries(
@@ -259,6 +277,11 @@ export const usePluginStore = create<PluginStore>((set, get) => {
           statusPills: state.statusPills.filter(
             (pill) => pill.pluginId !== pluginId,
           ),
+          historyAuthorities: Object.fromEntries(
+            Object.entries(state.historyAuthorities).filter(
+              ([, keeper]) => keeper !== pluginId,
+            ),
+          ),
         }),
       ),
 
@@ -301,6 +324,21 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         },
       ),
 
+    runCommand: async (invocation) => {
+      const { pluginId } = invocation;
+      if (get().pending[pluginId]) return { ok: false, message: null };
+      set((state) => ({
+        pending: { ...state.pending, [pluginId]: "action" },
+      }));
+      try {
+        return { ok: true, result: await invokePluginAction(invocation) };
+      } catch (error) {
+        return { ok: false, message: pluginErrorText(error) };
+      } finally {
+        set((state) => ({ pending: without(state.pending, pluginId) }));
+      }
+    },
+
     setSetting: (pluginId, key, value) =>
       run(
         pluginId,
@@ -319,6 +357,14 @@ export const usePluginStore = create<PluginStore>((set, get) => {
 /** Puts the store back to its first state. For tests. */
 export function resetPluginStore() {
   usePluginStore.setState(INITIAL_STATE);
+}
+
+/** The id of the plugin that keeps the chat's history, when one does. */
+export function historyKeeperOf(
+  state: Pick<PluginStoreState, "historyAuthorities">,
+  sessionId: string | null | undefined,
+): string | undefined {
+  return sessionId ? state.historyAuthorities[sessionId] : undefined;
 }
 
 /** Whether the plugin is running and switched on for the chat. */

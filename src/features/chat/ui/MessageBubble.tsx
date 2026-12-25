@@ -54,6 +54,7 @@ import { GOAL_STATE_FENCE } from "@/features/chat-automation/commands";
 import { LOOP_STATE_FENCE } from "@/features/chat-automation/loopCommands";
 import type { CustomRenderer } from "streamdown";
 import { RUNNABLE_SHELL_LANGUAGES } from "@/shared/lib/runnableShellCommand";
+import { stripLeadingAnnotationMarker } from "@/shared/lib/protocolFences";
 import type {
   Message,
   MessageAttachment,
@@ -623,7 +624,12 @@ function renderContentBlock(
       }
       const providerErrorNotice =
         options.resolveProviderErrorNotice?.(tc.text) ?? null;
-      const displayText = providerErrorNotice ?? tc.text;
+      // The first text of a reply may open with an annotation for plugins.
+      const displayText =
+        providerErrorNotice ??
+        (index === 0
+          ? stripLeadingAnnotationMarker(tc.text, isStreamingMsg)
+          : tc.text);
       return (
         <div key={`text-${index}`}>
           <MessageResponse

@@ -13,6 +13,10 @@
 //! Only what the agent says and what the operator wrote passes. Reasoning,
 //! tool calls and their output are never forwarded. A benchmark's session, a
 //! task's session and a hidden one have no feed.
+//!
+//! A reply that opens with an annotation marker ([`markers`]) is heard
+//! without it: `segment.open` carries the `annotations`, and it is sent
+//! before the first `text.delta`, which starts after the marker.
 
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -20,6 +24,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::markers::{self, Annotation, Lead};
 use super::supervisor::Order;
 
 /// The notice a subscribed plugin gets.
@@ -73,6 +78,9 @@ struct Segment {
     number: u64,
     /// The UTF-8 bytes of its text that were sent.
     bytes: u64,
+    /// Its text so far, while that may still be the start of an annotation
+    /// marker. Nothing of the segment was sent until this is `None`.
+    held: Option<String>,
 }
 
 /// The newest turn of a chat that is heard.
@@ -251,26 +259,54 @@ impl ChatFeed {
                 message: message.to_string(),
                 number: state.segments,
                 bytes: 0,
+                held: Some(String::new()),
             };
-            let mut members = segment_members(&segment);
-            members.insert("replay".into(), false.into());
-            Self::send(&state, chat, "segment.open", members);
             state.open.insert(chat.to_string(), segment);
             // A stop that was told before the first text stays told.
             if state.turns.get(chat).is_none_or(|known| known.id != turn) {
                 state.turns.insert(chat.to_string(), Turn::running(turn));
             }
         }
-        let members = state.open.get_mut(chat).map(|segment| {
-            let mut members = segment_members(segment);
-            members.insert("offset".into(), segment.bytes.into());
-            members.insert("text".into(), text.into());
-            segment.bytes += text.len() as u64;
-            members
-        });
-        if let Some(members) = members {
-            Self::send(&state, chat, "text.delta", members);
+        let Some(mut segment) = state.open.remove(chat) else {
+            return;
+        };
+        match segment.held.take() {
+            None => Self::say(&state, chat, &mut segment, text),
+            Some(mut held) => {
+                held.push_str(text);
+                match markers::lead(&held) {
+                    Lead::Undecided => segment.held = Some(held),
+                    Lead::Plain => {
+                        Self::open(&state, chat, &segment, &[]);
+                        Self::say(&state, chat, &mut segment, &held);
+                    }
+                    Lead::Marked { annotation, text } => {
+                        Self::open(&state, chat, &segment, &[annotation]);
+                        Self::say(&state, chat, &mut segment, text);
+                    }
+                }
+            }
         }
+        state.open.insert(chat.to_string(), segment);
+    }
+
+    /// Tells that `segment` began, with what its reply opened with.
+    fn open(state: &State, chat: &str, segment: &Segment, annotations: &[Annotation]) {
+        let mut members = segment_members(segment);
+        members.insert("replay".into(), false.into());
+        if !annotations.is_empty() {
+            members.insert("annotations".into(), markers::annotations_json(annotations));
+        }
+        Self::send(state, chat, "segment.open", members);
+    }
+
+    /// Sends `text` as the next piece of `segment`.
+    fn say(state: &State, chat: &str, segment: &mut Segment, text: &str) {
+        let mut members = segment_members(segment);
+        members.insert("offset".into(), segment.bytes.into());
+        members.insert("text".into(), text.into());
+        segment.bytes += text.len() as u64;
+        Self::send(state, chat, "text.delta", members);
     }
 
     /// The turn `turn` of `chat` began.
@@ -335,7 +371,16 @@ impl ChatFeed {
     }
 
     fn close(state: &mut State, chat: &str) {
-        if let Some(segment) = state.open.remove(chat) {
+        if let Some(mut segment) = state.open.remove(chat) {
+            // A segment that ends while its start was still held is told now:
+            // what was written is all there is.
+            if let Some(held) = segment.held.take() {
+                let (annotations, text) = markers::strip(&held);
+                Self::open(state, chat, &segment, &annotations);
+                if annotations.is_empty() || !text.is_empty() {
+                    Self::say(state, chat, &mut segment, text);
+                }
+            }
             Self::send(state, chat, "segment.closed", segment_members(&segment));
         }
     }
@@ -425,13 +470,28 @@ fn messages(events: &[Value]) -> Vec<Message> {
     messages
 }
 
+/// What a plugin reads of a stored message: an agent's reply without the
+/// annotation marker it opened with, and the annotations of that marker.
+fn heard(message: &Message) -> (Vec<Annotation>, &str) {
+    if message.role == "assistant" {
+        markers::strip(&message.text)
+    } else {
+        (Vec::new(), &message.text)
+    }
+}
+
 fn message_json(message: &Message) -> Value {
-    json!({
+    let (annotations, text) = heard(message);
+    let mut read = json!({
         "id": message.id,
         "role": message.role,
         "created": message.created,
-        "text": message.text,
-    })
+        "text": text,
+    });
+    if !annotations.is_empty() {
+        read["annotations"] = markers::annotations_json(&annotations);
+    }
+    read
 }
 
 /// When a message was written, in milliseconds since 1970. 0 when the stored
@@ -485,12 +545,17 @@ pub fn read_turn(
         "messages": of_turn
             .into_iter()
             .map(|message| {
-                json!({
+                let (annotations, text) = heard(message);
+                let mut read = json!({
                     "id": message.id,
                     "author": if message.role == "user" { "operator" } else { "companion" },
                     "revision": 1,
-                    "text": message.text,
-                })
+                    "text": text,
+                });
+                if !annotations.is_empty() {
+                    read["annotations"] = markers::annotations_json(&annotations);
+                }
+                read
             })
             .collect::<Vec<_>>(),
     }))
@@ -577,6 +642,108 @@ pub mod tests {
 
     fn kinds(events: &[(String, Value)]) -> Vec<&str> {
         events.iter().map(|(kind, _)| kind.as_str()).collect()
+    }
+
+    #[test]
+    fn a_leading_annotation_is_told_with_the_segment_and_cut_from_its_text() {
+        let feed = ChatFeed::default();
+        let (orders, mut inbox) = unbounded_channel();
+        feed.subscribe("echo", "c1", orders);
+        heard(&mut inbox);
+        let say = |turn: &str, text: &str| {
+            feed.session_update(&update("c1", "agent_message_chunk", turn, text));
+        };
+
+        // The marker comes in pieces: nothing is sent until it is read.
+        say("r1", "[[annot");
+        say("r1", "ation:emotion=wa");
+        say("r1", "rm]]\n");
+        assert!(heard(&mut inbox).is_empty());
+        say("r1", "\nHel");
+        say("r1", "lo [[annotation:emotion=sad]]");
+        let events = heard(&mut inbox);
+        assert_eq!(kinds(&events), ["segment.open", "text.delta", "text.delta"]);
+        assert_eq!(
+            events[0].1,
+            json!({
+                "chat": "c1", "kind": "segment.open", "turn": "r1", "message": "a-r1",
+                "segment": 1, "replay": false,
+                "annotations": [{ "key": "emotion", "value": "warm" }],
+            })
+        );
+        assert_eq!(events[1].1["text"], "Hel");
+        assert_eq!(events[1].1["offset"], 0);
+        // Only the start of a reply is read for a marker.
+        assert_eq!(events[2].1["text"], "lo [[annotation:emotion=sad]]");
+        assert_eq!(events[2].1["offset"], 3);
+
+        // A reply that only looked like a marker is heard whole.
+        say("r2", "[[annotation:emo");
+        say("r2", "ji]] hi");
+        let events = heard(&mut inbox);
+        assert_eq!(
+            kinds(&events),
+            ["segment.closed", "segment.open", "text.delta"]
+        );
+        assert!(events[1].1.get("annotations").is_none());
+        assert_eq!(events[2].1["text"], "[[annotation:emoji]] hi");
+
+        // A segment that ends inside a marker is told as it was written, and
+        // one that was only a marker carries the annotation and no text.
+        say("r3", "[[annotation:emotion=");
+        say("r4", "[[annotation:emotion=playful]]");
+        feed.turn_ended("c1", "r4", Outcome::Completed);
+        let events = heard(&mut inbox);
+        assert_eq!(
+            kinds(&events),
+            [
+                "segment.closed",
+                "segment.open",
+                "text.delta",
+                "segment.closed",
+                "segment.open",
+                "segment.closed",
+                "turn.ended",
+            ]
+        );
+        assert_eq!(events[2].1["text"], "[[annotation:emotion=");
+        assert_eq!(
+            events[4].1["annotations"],
+            json!([{ "key": "emotion", "value": "playful" }])
+        );
+    }
+
+    #[test]
+    fn a_stored_reply_is_read_without_its_marker() {
+        let feed = ChatFeed::default();
+        let events = [
+            update(
+                "c1",
+                "user_message_chunk",
+                "r1",
+                "[[annotation:emotion=sad]] mine",
+            ),
+            update(
+                "c1",
+                "agent_message_chunk",
+                "r1",
+                "[[annotation:emotion=sad]]",
+            ),
+            update("c1", "agent_message_chunk", "r1", " Sorry."),
+        ];
+        let turn = read_turn(&feed, "c1", &events, None).unwrap();
+        // What the operator wrote is theirs, marker or not.
+        assert_eq!(
+            turn["messages"][0]["text"],
+            "[[annotation:emotion=sad]] mine"
+        );
+        assert!(turn["messages"][0].get("annotations").is_none());
+        assert_eq!(turn["messages"][1]["text"], "Sorry.");
+        let annotations = json!([{ "key": "emotion", "value": "sad" }]);
+        assert_eq!(turn["messages"][1]["annotations"], annotations);
+        let message = read_message(&events, "a-r1").unwrap();
+        assert_eq!(message["text"], "Sorry.");
+        assert_eq!(message["annotations"], annotations);
     }
 
     #[test]
