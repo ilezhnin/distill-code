@@ -15,7 +15,7 @@ written for Flock.
 
 | Cue | Tune | Author | Players |
 | --- | --- | --- | --- |
-| `winter-wonderland` | Own motif | | Wine glasses, pint glass, concert harp, ocean drum |
+| `winter-wonderland` | Own phrase | | Upright piano, violas, cellos, wine glass |
 | `valentines` | "O lieb, so lang du lieben kannst" (Liebestraum no. 3), 1850 | Franz Liszt, died 1886 | Violin, concert harp |
 | `saint-patrick` | "The Irish Washerwoman", in print since 1790 | Traditional | Tenor recorder, folk harp, frame drum |
 | `sakura` | "Sakura, sakura", in print since 1888 | Traditional, Japan | Dan tranh, hand chimes |
@@ -26,7 +26,7 @@ written for Flock.
 | `harvest` | Own country dance | | Strumstick, cajon |
 | `halloween` | Toccata in D minor, BWV 565 | Johann Sebastian Bach, died 1750 | Renaissance organ, wine glasses |
 | `flock-lantern-festival` | Own phrase | | Plucked psaltery, concert harp, singing bowl, wine glasses |
-| `christmas-and-new-year` | "Jingle Bells", 1857, with the refrain as sung today, known since 1898 | James Lord Pierpont, died 1893 | Glockenspiel, concert harp, sleigh bells |
+| `christmas-and-new-year` | Own phrase | | Concert harp, hand chimes, violas, cellos |
 | `lunar-new-year` | Own phrase on the beat of the lion dance | | Dan tranh, giant drum, cymbals, gong |
 | `easter` | Rounds, from the highest bell down to the lowest | Traditional | Church bells |
 | `april-fools` | "Shave and a haircut, two bits", known since 1899 | Unknown | Bassoon, harpsichord |
@@ -44,16 +44,15 @@ Every sound comes from a recording that is in the public domain or under
 
 - [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) by
   Versilian Studios, recorded by Sam Gossner and Simon Dalzell: violins,
-  cellos, double bass, flute, clarinet, bassoon, trumpet, horn, trombone,
-  timpani, giant drum and the struck sleigh bells. Versilian Studios asks for
-  this credit, and not to sell the samples themselves.
+  violas, cellos, double bass, flute, clarinet, bassoon, trumpet, horn,
+  trombone, timpani and giant drum. Versilian Studios asks for this credit, and
+  not to sell the samples themselves.
 - [Versilian Community Sample Library](https://versilian-studios.com/vcsl/)
   (VCSL) by Versilian Studios: all other instruments, except the single
   recordings below.
 
 | Cue | Recording | Author | License |
 | --- | --- | --- | --- |
-| `winter-wonderland` | [Binging glass](https://commons.wikimedia.org/wiki/File:Binging_glass.ogg) | hugh, for PDSounds | Public domain |
 | `flock-lantern-festival` | [SingingBowl1](https://commons.wikimedia.org/wiki/File:SingingBowl1.ogg) | BambooBeast | Public domain |
 | `easter` | [Zajeci zvony kostel 2025](https://commons.wikimedia.org/wiki/File:Zajeci_zvony_kostel_2025.ogg) | Nostrifikator | CC0 1.0 |
 | `easter` | [Große-Glocke-nm](https://commons.wikimedia.org/wiki/File:Gro%C3%9Fe-Glocke-nm.flac) | Rockhunt2000 | CC0 1.0 |
