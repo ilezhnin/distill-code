@@ -148,7 +148,10 @@ describe("useCompletionNotifications", () => {
     mocks.invoke.mockResolvedValue(undefined);
     renderHook(() => useCompletionNotifications(() => {}));
     await vi.waitFor(() => expect(focusListener).toBeDefined());
-    focusListener?.({ payload: false });
+    const setFocused = (focused: boolean) =>
+      focusListener?.({ payload: focused });
+    setFocused(false);
+    return setFocused;
   }
 
   async function useDecemberNotificationSettings(soundEnabled: boolean) {
@@ -181,7 +184,7 @@ describe("useCompletionNotifications", () => {
     if (soundEnabled) {
       expect(clips).toEqual([
         expect.objectContaining({
-          url: expect.stringContaining("christmas-and-new-year.wav"),
+          url: expect.stringContaining("/christmas-and-new-year-"),
           volume: 0.5,
         }),
       ]);
@@ -253,7 +256,7 @@ describe("useCompletionNotifications", () => {
     setRuntime("s1", runtime("idle"));
 
     expect(clips).toHaveLength(1);
-    expect(clips[0]?.url).toMatch(new RegExp(`/${id}\\.wav$`));
+    expect(clips[0]?.url).toMatch(new RegExp(`/${id}(-[a-z-]+)?\\.wav$`));
     expect(play).toHaveBeenCalledTimes(1);
     expect(mocks.playNotificationSound).not.toHaveBeenCalled();
     expect(mocks.showCompletionNotificationToast).toHaveBeenCalledTimes(1);
@@ -318,6 +321,60 @@ describe("useCompletionNotifications", () => {
     expect(mocks.showCompletionNotificationToast).toHaveBeenCalledTimes(
       prefs.enabled === false || prefs.inApp === false || foreground ? 0 : 1,
     );
+  });
+
+  it.each([
+    { route: "in the window", focus: [true, true, true] },
+    { route: "through the host", focus: [false, false, false] },
+    { route: "in the window and through the host", focus: [true, false, true] },
+  ])("takes turns between the two Christmas cues $route", async ({ focus }) => {
+    mocks.getNotificationPrefs.mockReturnValue({
+      ...mocks.getNotificationPrefs(),
+      desktop: true,
+      desktopSound: "flock-sounds-2.mp3",
+    });
+    const fetchCue = serveCues();
+    const { clips } = captureAudio();
+
+    // Another occasion sounds first, so Christmas starts with its first cue.
+    updateSeasonalPreferences({
+      mode: "manual",
+      manualEvent: "sakura",
+      soundEnabled: true,
+    });
+    renderHook(() => useCompletionNotifications(() => {}));
+    setRuntime("s1", runtime("streaming"));
+    setRuntime("s1", runtime("idle"));
+    expect(clips).toHaveLength(1);
+    cleanup();
+    updateSeasonalPreferences({ manualEvent: "christmas-and-new-year" });
+
+    const setFocused = await renderInBackground();
+    const complete = async (focused: boolean) => {
+      setFocused(focused);
+      const [played, sent] = [clips.length, mocks.invoke.mock.calls.length];
+      setRuntime("s1", runtime("streaming"));
+      setRuntime("s1", runtime("idle"));
+      if (focused) {
+        expect(clips).toHaveLength(played + 1);
+        return basename(clips[played].url);
+      }
+      await vi.waitFor(() =>
+        expect(mocks.invoke).toHaveBeenCalledTimes(sent + 1),
+      );
+      const file = basename(fetchCue.mock.lastCall?.[0] ?? "");
+      const wav = await readFile(`${AUDIO_DIR}/${file}`);
+      expect(wav.equals(mocks.invoke.mock.calls[sent][1].cue.wav)).toBe(true);
+      return file;
+    };
+
+    const heard = [];
+    for (const focused of focus) heard.push(await complete(focused));
+    expect(heard).toEqual([
+      "christmas-and-new-year-silent-night.wav",
+      "christmas-and-new-year-sugar-plum.wav",
+      "christmas-and-new-year-silent-night.wav",
+    ]);
   });
 
   it("reports a seasonal playback failure and still shows the toast", async () => {
@@ -432,7 +489,7 @@ describe("useCompletionNotifications", () => {
 
   it("hands the host one Christmas cue at the set volume for a Dec 23 background completion", async () => {
     await useDecemberNotificationSettings(true);
-    serveCues();
+    const fetchCue = serveCues();
     const { clips } = captureAudio();
     await renderInBackground();
 
@@ -450,7 +507,10 @@ describe("useCompletionNotifications", () => {
       sound: null,
       cue: { wav: expect.any(Uint8Array), volume: 0.5 },
     });
-    const christmas = await readFile(`${AUDIO_DIR}/christmas-and-new-year.wav`);
+    expect(fetchCue).toHaveBeenCalledTimes(1);
+    const file = basename(fetchCue.mock.calls[0][0]);
+    expect(file).toMatch(/^christmas-and-new-year-/);
+    const christmas = await readFile(`${AUDIO_DIR}/${file}`);
     expect(christmas.equals(args.cue.wav)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mocks.invoke).toHaveBeenCalledTimes(1);

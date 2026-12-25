@@ -571,7 +571,8 @@ mod tests {
 
             for (file, wav) in bundled!(
                 "april-fools.wav",
-                "christmas-and-new-year.wav",
+                "christmas-and-new-year-silent-night.wav",
+                "christmas-and-new-year-sugar-plum.wav",
                 "cosmonautics-day.wav",
                 "earth-day.wav",
                 "easter.wav",

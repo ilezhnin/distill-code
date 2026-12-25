@@ -7,7 +7,8 @@ import {
 import type { SeasonalSnapshot } from "..";
 import type { SeasonalEventId } from "../calendar";
 import aprilFools from "./april-fools.wav";
-import christmasAndNewYear from "./christmas-and-new-year.wav";
+import silentNight from "./christmas-and-new-year-silent-night.wav";
+import sugarPlum from "./christmas-and-new-year-sugar-plum.wav";
 import cosmonauticsDay from "./cosmonautics-day.wav";
 import earthDay from "./earth-day.wav";
 import easter from "./easter.wav";
@@ -28,30 +29,45 @@ import tanabata from "./tanabata.wav";
 import valentines from "./valentines.wav";
 import winterWonderland from "./winter-wonderland.wav";
 
-/** Every occasion's cue. `README.md` credits the tunes and the recordings. */
-const completionCues: Readonly<Record<SeasonalEventId, string>> = {
-  "winter-wonderland": winterWonderland,
-  valentines,
-  "saint-patrick": saintPatrick,
-  sakura,
-  "spring-festival": springFestival,
-  "summer-solstice": summerSolstice,
-  tanabata,
-  perseids,
-  harvest,
-  halloween,
-  "flock-lantern-festival": flockLanternFestival,
-  "christmas-and-new-year": christmasAndNewYear,
-  "lunar-new-year": lunarNewYear,
-  easter,
-  "april-fools": aprilFools,
-  "cosmonautics-day": cosmonauticsDay,
-  "earth-day": earthDay,
-  "programmers-day": programmersDay,
-  "talk-like-a-pirate-day": talkLikeAPirateDay,
-  "flock-anniversary": flockAnniversary,
-  "friday-the-13th": fridayThe13th,
+/**
+ * The cues of every occasion. Several of them take turns, in this order.
+ * `README.md` credits the tunes and the recordings.
+ */
+const completionCues: Readonly<Record<SeasonalEventId, readonly string[]>> = {
+  "winter-wonderland": [winterWonderland],
+  valentines: [valentines],
+  "saint-patrick": [saintPatrick],
+  sakura: [sakura],
+  "spring-festival": [springFestival],
+  "summer-solstice": [summerSolstice],
+  tanabata: [tanabata],
+  perseids: [perseids],
+  harvest: [harvest],
+  halloween: [halloween],
+  "flock-lantern-festival": [flockLanternFestival],
+  "christmas-and-new-year": [silentNight, sugarPlum],
+  "lunar-new-year": [lunarNewYear],
+  easter: [easter],
+  "april-fools": [aprilFools],
+  "cosmonautics-day": [cosmonauticsDay],
+  "earth-day": [earthDay],
+  "programmers-day": [programmersDay],
+  "talk-like-a-pirate-day": [talkLikeAPirateDay],
+  "flock-anniversary": [flockAnniversary],
+  "friday-the-13th": [fridayThe13th],
 };
+
+let lastCue = "";
+
+/**
+ * Hands out the cue of one completion, whether the window or the host plays it.
+ * After another occasion's cue the first one is next.
+ */
+function takeNextCue(occasion: SeasonalEventId): string {
+  const cues = completionCues[occasion];
+  lastCue = cues[(cues.indexOf(lastCue) + 1) % cues.length];
+  return lastCue;
+}
 
 export function getSeasonalCompletionEvent({
   current,
@@ -91,7 +107,7 @@ export async function loadSeasonalDesktopCue(
     return null;
   }
   try {
-    const response = await fetch(completionCues[occasion]);
+    const response = await fetch(takeNextCue(occasion));
     if (!response.ok) {
       throw new Error(`The cue did not load: HTTP ${response.status}`);
     }
@@ -121,7 +137,7 @@ export async function playSeasonalCompletionSound(
   const reportFailure = (error: unknown) =>
     reportSeasonalCueFailure(occasion, error);
   try {
-    const audio = new Audio(completionCues[occasion]);
+    const audio = new Audio(takeNextCue(occasion));
     audio.volume = volume;
     await audio.play();
     audio.addEventListener(
