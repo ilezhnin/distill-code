@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LocalMarkdownLinkProvider } from "@/shared/ui/ai-elements/local-link-context";
 import { MarkdownImage } from "../MarkdownImage";
 
 const mocks = vi.hoisted(() => ({
@@ -53,6 +54,35 @@ describe("MarkdownImage", () => {
     expect(mocks.pathExists).toHaveBeenCalledWith("/work/puppy.jpg");
   });
 
+  it("links to a local image it may not show instead of drawing a broken one", () => {
+    mocks.resolveMarkdownHref.mockReturnValue({
+      rawPath: "/elsewhere/ring.png",
+      resolvedPath: "/elsewhere/ring.png",
+      isWithinSessionCwd: false,
+    });
+    const opened: string[] = [];
+
+    const { container } = render(
+      <LocalMarkdownLinkProvider value={(href) => opened.push(href)}>
+        <MarkdownImage src="/elsewhere/ring.png" alt="The ring" />
+        <MarkdownImage src="/elsewhere/ring.png" alt="" />
+      </LocalMarkdownLinkProvider>,
+    );
+
+    expect(container.querySelector("img")).toBeNull();
+    screen.getByRole("link", { name: "The ring" }).click();
+    // Without words of its own it goes by the name of the file.
+    screen.getByRole("link", { name: "ring.png" }).click();
+    expect(opened).toEqual(["/elsewhere/ring.png", "/elsewhere/ring.png"]);
+  });
+
+  it("leaves a remote image to the browser", () => {
+    render(<MarkdownImage src="https://example.com/ring.png" alt="Ring" />);
+    expect(screen.getByAltText("Ring").getAttribute("src")).toBe(
+      "https://example.com/ring.png",
+    );
+  });
+
   it("does not rescue a path resolved outside the chat's folders", () => {
     mocks.resolveMarkdownHref.mockReturnValue({
       rawPath: "../../secret.png",
@@ -68,9 +98,7 @@ describe("MarkdownImage", () => {
     // are rejected before any existence check.
     expect(mocks.pathExists).not.toHaveBeenCalled();
     expect(screen.queryByTestId("clickable-image")).toBeNull();
-    expect(screen.getByAltText("escape").getAttribute("src")).toBe(
-      "../../secret.png",
-    );
+    expect(screen.queryByAltText("escape")).toBeNull();
   });
 
   it("rescues a path outside cwd when it sits in a trusted chat folder", async () => {

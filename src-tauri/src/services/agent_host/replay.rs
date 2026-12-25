@@ -17,16 +17,53 @@
 //! not have the shape these rules expect is passed through as well, so passing
 //! an event through unchanged is always correct and only costs replay time.
 //!
+//! Until 2026-12-24 the log also kept the list of a chat's background tasks,
+//! whole at every change of one. It is no part of the conversation: what opens
+//! a chat skips those rows (see [`is_background_task_list`]).
+//!
 //! Only events that may change are parsed; which ones is told from the tail
 //! of the stored text (see [`may_compact`]). On the longest chat here, 58 549
 //! events and 104 MB, the replay becomes 15 797 events and 53 MB.
 
+use serde::{de::IgnoredAny, Deserialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// Streamed pieces are joined only while small; one long piece is already
 /// cheap to replay on its own.
 const MAX_JOINED_PIECE_BYTES: usize = 64 * 1024;
+
+/// Whether a stored event is the list of the chat's background tasks, with
+/// nothing else in it but the stamp of the turn it came in. Opening a chat
+/// sends its current list after the history, so a stored one is never shown,
+/// and a chat can hold thousands: 35 808 of one chat's 45 477 events, 58 KB
+/// each, together more than its window could be sent.
+pub(super) fn is_background_task_list(payload: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Event<'a> {
+        #[serde(borrow)]
+        update: Update<'a>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Update<'a> {
+        #[serde(borrow, rename = "_meta")]
+        meta: BTreeMap<&'a str, IgnoredAny>,
+        #[serde(rename = "sessionUpdate")]
+        _kind: IgnoredAny,
+    }
+    // The log is written with sorted keys, so the end of an event tells the
+    // others apart without parsing them.
+    payload.ends_with(r#""sessionUpdate":"session_info_update"}}"#)
+        && serde_json::from_str::<Event>(payload).is_ok_and(|event| {
+            let meta = event.update.meta;
+            meta.contains_key("backgroundTasks")
+                && meta
+                    .keys()
+                    .all(|key| matches!(*key, "backgroundTasks" | "distill"))
+        })
+}
 
 /// Keep heavy completed output on disk until its tool card is opened. The
 /// original event remains authoritative for exports and explicit reads.
@@ -829,6 +866,41 @@ mod tests {
         let out = compact(events);
         assert_eq!(out.len(), 2);
         assert_eq!(out[1], with_title);
+    }
+
+    #[test]
+    fn only_a_bare_list_of_background_tasks_is_taken_for_one() {
+        let stored = |update: Value| json!({"sessionId": "s", "update": update}).to_string();
+        let tasks = json!([{"id": "job", "state": "running", "name": "Say \"hi\""}]);
+        let stamp =
+            json!({"assistantMessageId": "a", "created": "t", "messageId": "m", "runId": "r"});
+        for meta in [
+            json!({"backgroundTasks": tasks}),
+            json!({"backgroundTasks": []}),
+            json!({"backgroundTasks": tasks, "distill": stamp}),
+        ] {
+            let list = stored(json!({"sessionUpdate": "session_info_update", "_meta": meta}));
+            assert!(is_background_task_list(&list), "{list}");
+        }
+        for update in [
+            // What closes the reply of a bridge that went away.
+            json!({"sessionUpdate": "session_info_update", "_meta": {
+                "activeRunId": null, "backgroundDisconnected": true, "backgroundTasks": tasks}}),
+            json!({"sessionUpdate": "session_info_update", "title": "Invented",
+                "_meta": {"backgroundTasks": tasks}}),
+            json!({"sessionUpdate": "session_info_update", "content": "more",
+                "_meta": {"backgroundTasks": tasks}}),
+            json!({"sessionUpdate": "session_info_update", "_meta": {"distill": stamp}}),
+            json!({"sessionUpdate": "session_info_update", "_meta": {}}),
+            json!({"sessionUpdate": "session_info_update"}),
+            json!({"sessionUpdate": "usage_update", "_meta": {"backgroundTasks": tasks}}),
+        ] {
+            let event = stored(update);
+            assert!(!is_background_task_list(&event), "{event}");
+        }
+        assert!(!is_background_task_list(
+            r#"{broken "sessionUpdate":"session_info_update"}}"#
+        ));
     }
 
     #[test]

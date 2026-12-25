@@ -16,6 +16,40 @@ describe("MessageResponse local Markdown links", () => {
   });
 
   it.each([
+    "file://server/share/report.md",
+    "file:report.md",
+    "file:///C:/repo/out%2Freport.md",
+    "file:///C:/repo/report.md#notes",
+  ])("still blocks the file URL %s", (href) => {
+    render(
+      <MessageResponse mode="static">{`Open [this](${href}).`}</MessageResponse>,
+    );
+
+    expect(screen.queryByRole("link", { name: "this" })).toBeNull();
+    expect(screen.getByText(/this \[blocked\]/)).toBeInTheDocument();
+  });
+
+  it("hands an image named by a file URL to the surface's renderer", () => {
+    render(
+      <MessageResponse
+        mode="static"
+        imageRenderer={({ src, alt }) => (
+          <span data-testid="image" data-src={src}>
+            {alt}
+          </span>
+        )}
+      >
+        {"![Ring](file:///C:/repo/shots/ring.png)"}
+      </MessageResponse>,
+    );
+
+    expect(screen.getByTestId("image")).toHaveAttribute(
+      "data-src",
+      "file:///C:/repo/shots/ring.png",
+    );
+  });
+
+  it.each([
     "/__flock_local_path__/data%3Atext%2Fhtml%2Chello",
     "/__flock_local_path__/java%0Ascript%3Aalert(1)",
     "/__flock_local_path__/%00javascript%3Aalert(1)",
@@ -38,6 +72,9 @@ describe("MessageResponse local Markdown link clicks", () => {
     "report.md",
     "./report.md",
     "/abs/report.md",
+    // How Gemini writes every link to a file.
+    "file:///C:/repo/Report%20v2.md",
+    "file:///C:/repo/main.cs#L10-L20",
   ])("cancels the click on the local link %s and routes it to the surface's opener", async (path) => {
     const opened: string[] = [];
     render(

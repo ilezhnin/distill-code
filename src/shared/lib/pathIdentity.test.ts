@@ -90,6 +90,10 @@ describe("fileUrlToPath", () => {
     ["file://server/share/a.png", "//server/share/a.png"], // UNC authority preserved
     ["file:/tmp/a.png", "/tmp/a.png"],
     ["file:C:/Users/dev/a.png", "C:/Users/dev/a.png"],
+    // A line anchor names a place in the file, not the file.
+    ["file:///C:/repo/main.cs#L12", "C:/repo/main.cs"],
+    ["file:///C:/repo/main.cs#L12-L30", "C:/repo/main.cs"],
+    ["file:///C:/repo/main.cs#L12C3-L30C8", "C:/repo/main.cs"],
   ])("decodes %s -> %s", (input, expected) => {
     expect(fileUrlToPath(input)).toBe(expected);
   });
@@ -108,6 +112,7 @@ describe("fileUrlToPath", () => {
     ["file:///tmp/report%5Csecret.png"], // encoded Windows separator
     ["file:///tmp/report.png?download=1"],
     ["file:///tmp/report.png#preview"],
+    ["file:///tmp/C#L12/report.md"], // an unescaped `#` in a folder's name
     ["file://user@server/share/report.png"],
     ["file:///tmp/a\u007fb.png"],
     [""],

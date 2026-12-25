@@ -714,6 +714,9 @@ impl Inner {
         // bridge restating its command list to every session it has
         // would otherwise keep every chat of it attached for good.
         runtime.touch();
+        if Self::is_background_task_list(params) {
+            return UpdateDelivery::Live;
+        }
         // A prompt `agy` refuses after nothing but its bookkeeping is still
         // withdrawn.
         let bookkeeping = Self::antigravity_run(runtime, received_run).is_some()
@@ -1207,6 +1210,21 @@ impl Inner {
                                 !codex.is_empty() && codex.keys().all(|key| key == "threadStatus")
                             })
                 })
+    }
+
+    /// The list of a chat's background tasks and nothing else. Every change
+    /// of a task states it whole (`BackgroundActivity::task_update`), and it
+    /// is state like the command list: the window keeps the last one, and
+    /// opening a chat sends the current one. Stored as events, the lists of
+    /// one chat made up 2.0 of its 2.2 GB, more than the page that opens it
+    /// could carry (2026-12-24).
+    pub(super) fn is_background_task_list(params: &Value) -> bool {
+        let update = &params["update"];
+        update["sessionUpdate"] == "session_info_update"
+            && update.as_object().is_some_and(|update| update.len() == 2)
+            && update["_meta"]
+                .as_object()
+                .is_some_and(|meta| meta.len() == 1 && meta.contains_key("backgroundTasks"))
     }
 
     pub(super) fn is_zero_usage_update(params: &Value) -> bool {

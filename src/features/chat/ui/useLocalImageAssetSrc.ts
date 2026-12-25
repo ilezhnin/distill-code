@@ -14,13 +14,15 @@ function isRemoteOrDataSrc(src: string): boolean {
  * The `asset:` URL a local image named by agent output may be shown from, or
  * null while it is checked and when it may not be shown.
  *
- * The image must resolve inside the session cwd, an attached workspace or the
- * artifact root, carry an image extension and exist. `isAssetUrl` tells a
- * caller that `rawSrc` was itself an asset URL, which must never reach an
- * `<img>` unchecked.
+ * The image must resolve inside the chat's folders (see
+ * `isPathWithinTrustedRoots`), carry an image extension and exist. `isLocal`
+ * tells a caller that `rawSrc` names a local file, which the webview cannot
+ * load by itself; `isAssetUrl`, that it was itself an asset URL, which must
+ * never reach an `<img>` unchecked.
  */
 export function useLocalImageAssetSrc(rawSrc: string): {
   assetSrc: string | null;
+  isLocal: boolean;
   isAssetUrl: boolean;
 } {
   const {
@@ -54,9 +56,9 @@ export function useLocalImageAssetSrc(rawSrc: string): {
     // the chat's folders directly. A Markdown destination goes through
     // resolveMarkdownHref, which returns null for blocked schemes and
     // resolves relative paths against the session cwd; the resolved path must
-    // sit in the session cwd, an attached workspace, or the artifact root,
-    // so absolute paths (`/abs/private.png`) and `..`-escapes that land
-    // outside those folders are rejected.
+    // sit in one of the chat's folders, so absolute paths
+    // (`/abs/private.png`) and `..`-escapes that land outside them are
+    // rejected.
     let resolvedPath: string | null = null;
     if (assetPath !== null) {
       resolvedPath = isPathWithinTrustedRoots(assetPath) ? assetPath : null;
@@ -96,5 +98,9 @@ export function useLocalImageAssetSrc(rawSrc: string): {
     ensureAssetAccess,
   ]);
 
-  return { assetSrc, isAssetUrl: assetPath !== null };
+  return {
+    assetSrc,
+    isLocal: isLocalCandidate,
+    isAssetUrl: assetPath !== null,
+  };
 }

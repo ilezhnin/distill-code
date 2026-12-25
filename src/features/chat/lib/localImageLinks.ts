@@ -1,3 +1,9 @@
+import {
+  fileUrlToPath,
+  getPathBasename,
+  toIdentityKey,
+} from "@/shared/lib/pathIdentity";
+
 export const IMAGE_EXTENSION_RE = /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i;
 
 export interface ImageLinkTarget {
@@ -49,6 +55,22 @@ function namesImageFile(destination: string): boolean {
   return IMAGE_EXTENSION_RE.test(path);
 }
 
+/** The path a destination names, whether written as a path or a file URL. */
+function pathOf(destination: string): string {
+  const fromUrl = fileUrlToPath(destination);
+  if (fromUrl !== null) return fromUrl;
+  try {
+    return decodeURIComponent(destination);
+  } catch {
+    return destination;
+  }
+}
+
+/** The file name in an image's destination, for one that has no alt text. */
+export function imageFileName(destination: string): string {
+  return getPathBasename(pathOf(destination));
+}
+
 function captionOf(label: string): string {
   return label.replace(/\\(.)/g, "$1").replace(/[*_`]/g, "").trim();
 }
@@ -58,9 +80,9 @@ function captionOf(label: string): string {
  *
  * Agents report screenshots as links, and a link to a picture means a trip to
  * another window to see it. The chat shows these as previews under the reply.
- * An image the reply already embeds with `![..](..)` is left out, and so is
- * anything inside code. Each destination is listed once, in reading order.
- * Whether a destination may be shown is the caller's check.
+ * An image the reply already embeds with `![..](..)` is left out, however each
+ * of the two spells its path, and so is anything inside code. Each file is
+ * listed once, in reading order. Whether it may be shown is the caller's check.
  */
 export function imageLinkTargets(text: string): ImageLinkTarget[] {
   if (!text.includes("](")) return [];
@@ -71,15 +93,16 @@ export function imageLinkTargets(text: string): ImageLinkTarget[] {
     const destination = destinationOf(match[3]);
     if (!destination || !namesImageFile(destination)) continue;
     if (match[1] === "!") {
-      embedded.add(destination);
+      embedded.add(toIdentityKey(pathOf(destination)));
       continue;
     }
     linked.push({ href: destination, label: captionOf(match[2]) });
   }
   const seen = new Set<string>();
   return linked.filter((target) => {
-    if (embedded.has(target.href) || seen.has(target.href)) return false;
-    seen.add(target.href);
+    const file = toIdentityKey(pathOf(target.href));
+    if (embedded.has(file) || seen.has(file)) return false;
+    seen.add(file);
     return true;
   });
 }

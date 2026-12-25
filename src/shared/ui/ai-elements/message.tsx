@@ -8,6 +8,7 @@ import {
 } from "@/shared/ui/tooltip";
 import { parseSessionDeepLink } from "@/features/sessions/lib/sessionDeepLink";
 import { isExternalHref } from "@/shared/lib/isExternalHref";
+import { fileUrlToPath } from "@/shared/lib/pathIdentity";
 import { mermaidWithoutLinks } from "@/shared/ui/ai-elements/diagram-links";
 import { useLinkSafetyGate } from "@/shared/ui/ai-elements/link-safety-modal";
 import { useOpenLocalMarkdownLink } from "@/shared/ui/ai-elements/local-link-context";
@@ -177,7 +178,7 @@ const LinkSafetyContext = createContext<OpenExternalUrl | null>(null);
  * This replaces Streamdown's built-in linkSafety which renders <button> for ALL
  * links, breaking artifact navigation since the local-link routing matches on <a>.
  */
-const MarkdownLink = memo(
+export const MarkdownLink = memo(
   ({
     children,
     href,
@@ -419,8 +420,22 @@ function isWindowsAbsoluteMarkdownPath(value: string): boolean {
   );
 }
 
+/**
+ * `file:///C:/repo/report.md`: a local path spelled as a URL, the way some
+ * models write every link to a file. A malformed one, or one that names
+ * another machine, stays blocked.
+ */
+function isLocalFileUrl(value: string): boolean {
+  const path = fileUrlToPath(value);
+  return path !== null && !path.startsWith("//");
+}
+
 function isLocalMarkdownPath(value: string): boolean {
-  return isBareLocalMarkdownPath(value) || isWindowsAbsoluteMarkdownPath(value);
+  return (
+    isBareLocalMarkdownPath(value) ||
+    isWindowsAbsoluteMarkdownPath(value) ||
+    isLocalFileUrl(value)
+  );
 }
 
 function isValidFlockSessionDeepLink(value: string): boolean {
