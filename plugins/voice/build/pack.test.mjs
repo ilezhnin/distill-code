@@ -1,0 +1,269 @@
+// Builds packages into a temporary folder and starts one of them.
+//
+// Run: node --test pack.test.mjs
+
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { startBackend } from "../backend/testing/host.mjs";
+import { ManifestError, readManifest } from "./manifest.mjs";
+import { FILES, PackError, pack, verifyPackage } from "./pack.mjs";
+import { readZip, writeZip } from "./zip.mjs";
+
+const VOICE = fileURLToPath(new URL("..", import.meta.url));
+const temp = mkdtempSync(join(tmpdir(), "voice-pack-"));
+after(() => rmSync(temp, { recursive: true }));
+const digest = (data) => createHash("sha256").update(data).digest("hex");
+const refused = (pattern) => (error) =>
+  error instanceof PackError && pattern.test(error.message);
+
+/** A copy of what is packed, to be damaged by a test. */
+function copy(name) {
+  const root = join(temp, name);
+  for (const [path, source = path] of FILES) {
+    mkdirSync(dirname(join(root, source)), { recursive: true });
+    cpSync(join(VOICE, source), join(root, source));
+  }
+  return root;
+}
+
+describe("the package", () => {
+  const { path, files, sha256 } = pack({ outDir: join(temp, "out") });
+
+  it("holds the listed files and their sums, and nothing else", () => {
+    assert.match(path, /voice-0\.1\.0\.flockplugin$/);
+    assert.equal(sha256, digest(readFileSync(path)));
+    const names = FILES.map(([name]) => name).sort();
+    assert.deepEqual([...files.keys()].sort(), ["SHA256SUMS", ...names].sort());
+    assert.equal(
+      files.get("SHA256SUMS").toString(),
+      names.map((name) => `${digest(files.get(name))}  ${name}\n`).join(""),
+    );
+  });
+
+  it("has the same bytes each time", () => {
+    const again = pack({ outDir: join(temp, "again") });
+    assert.equal(again.sha256, sha256);
+    assert.notEqual(again.path, path);
+  });
+
+  it("runs from where it is unpacked, and leaves no file there", async () => {
+    // The host takes a package folder with an unlisted file for tampered.
+    const root = join(temp, "unpacked");
+    for (const [name, data] of files) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), data);
+    }
+    const { host, exited } = startBackend(join(root, "backend", "index.mjs"));
+    assert.equal((await host.request("initialize")).version, "0.1.0");
+    const { engine } = await host.request("activate", { dataDir: temp });
+    assert.equal(engine.code, "runtime_missing");
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
+    const left = readdirSync(root, { recursive: true, withFileTypes: true });
+    assert.equal(left.filter((entry) => entry.isFile()).length, files.size);
+  });
+});
+
+describe("the builder refuses", () => {
+  const outDir = join(temp, "refused");
+  after(() => assert.ok(!existsSync(outDir), "a refused package was written"));
+
+  it("a missing file", () => {
+    const root = copy("missing");
+    rmSync(join(root, "src/turn/turn.mjs"));
+    assert.throws(
+      () => pack({ outDir, root }),
+      refused(/turn\.mjs is missing/),
+    );
+  });
+
+  it("a backend file that is not in the list", () => {
+    for (const name of ["extra.mjs", "verification.log"]) {
+      const root = copy(`extra-${name}`);
+      writeFileSync(join(root, "backend", name), "");
+      assert.throws(() => pack({ outDir, root }), refused(/not in the list/));
+    }
+    const root = copy("extra-data");
+    mkdirSync(join(root, "backend/data"));
+    assert.throws(() => pack({ outDir, root }), refused(/not in the list/));
+  });
+
+  for (const name of [
+    "data/state.json",
+    "backend/data/state.json",
+    "backend/src/filter/verification.log",
+    "backend/voice.wav",
+    "backend/model.onnx",
+    "backend/.env",
+    "backend/rpc.test.mjs",
+    "backend/testing/host.mjs",
+    "backend/../secret.mjs",
+    "/backend/index.mjs",
+    "backend\\index.mjs",
+    "readme.md",
+  ])
+    it(`the listed file ${name}`, () => {
+      const files = [...FILES, [name, "plugin.json"]];
+      assert.throws(() => pack({ outDir, files }), PackError);
+    });
+
+  it("a file with a path into the home folder", () => {
+    const home = homedir();
+    for (const [index, data] of [
+      home,
+      home.replaceAll("\\", "/").toUpperCase(),
+      JSON.stringify(home),
+      Buffer.from(home, "utf16le"),
+      Buffer.from(` ${home}`, "utf16le").subarray(1),
+    ].entries()) {
+      const root = copy(`home-${index}`);
+      writeFileSync(join(root, "backend/errors.mjs"), data);
+      assert.throws(
+        () => pack({ outDir, root }),
+        refused(/private text/),
+        index,
+      );
+    }
+  });
+
+  it("a manifest the host would refuse", () => {
+    const root = copy("manifest");
+    writeFileSync(join(root, "plugin.json"), "{}");
+    assert.throws(() => pack({ outDir, root }), ManifestError);
+  });
+});
+
+describe("the check of a finished package finds", () => {
+  const { path } = pack({ outDir: join(temp, "tampered") });
+  const original = [...readZip(readFileSync(path))];
+  const verify = (change) => {
+    const files = new Map(original);
+    change(files);
+    return () => verifyPackage(writeZip([...files]));
+  };
+
+  it("nothing wrong with the original", () => {
+    assert.doesNotThrow(verify(() => {}));
+  });
+  it("a changed file", () => {
+    const change = (files) =>
+      files.set("backend/rpc.mjs", Buffer.from("changed"));
+    assert.throws(verify(change), refused(/rpc\.mjs was changed/));
+  });
+  it("an added file", () => {
+    const change = (files) => files.set("backend/new.mjs", Buffer.from(""));
+    assert.throws(verify(change), refused(/new\.mjs is not listed/));
+  });
+  it("an added ui script", () => {
+    const change = (files) => files.set("ui/index.js", Buffer.from(""));
+    assert.throws(verify(change), refused(/no place in a package/));
+  });
+  it("a removed file", () => {
+    const change = (files) => files.delete("backend/rpc.mjs");
+    assert.throws(verify(change), refused(/rpc\.mjs is missing/));
+  });
+  it("a damaged archive", () => {
+    const bytes = Buffer.from(readFileSync(path));
+    bytes[200] ^= 1;
+    assert.throws(() => verifyPackage(bytes), /not a package/);
+  });
+});
+
+describe("the manifest", () => {
+  const manifest = JSON.parse(readFileSync(join(VOICE, "plugin.json"), "utf8"));
+  const read = (value) => readManifest(Buffer.from(JSON.stringify(value)));
+  const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
+
+  it("asks for what Voice 0.1.0 needs", () => {
+    const { contributes, ...rest } = read(manifest);
+    assert.deepEqual(rest, {
+      id: "voice",
+      version: "0.1.0",
+      hostApi: "^1.0",
+      minApp: "0.6.2",
+      dataSchema: 1,
+      backend: { kind: "node", entry: "backend/index.mjs" },
+      permissions: [
+        "ui",
+        "chat.events:text",
+        "chat.message:read",
+        "device.audio",
+        "process.spawn",
+      ],
+      activation: ["chat.enabled", "command"],
+    });
+    const ids = Object.entries(contributes).map(([kind, entries]) => [
+      kind,
+      entries.map(({ id }) => id),
+    ]);
+    assert.deepEqual(Object.fromEntries(ids), {
+      "chat.toggle": ["speak-replies"],
+      "message.action": ["speak", "stop"],
+      "chat.status": ["speech"],
+      "settings.schema": ["settings"],
+    });
+    const { fields } = contributes["settings.schema"][0];
+    assert.deepEqual(
+      fields.map(({ key }) => key),
+      ["voice", "speed", "speakMode"],
+    );
+  });
+
+  for (const [name, change] of Object.entries({
+    "an unknown member": { name: "Voice" },
+    "an id with capitals": { id: "Voice" },
+    "a Windows device as id": { id: "con" },
+    "an id that is too long": { id: "a".repeat(33) },
+    "half a version": { version: "0.1" },
+    "a version with a leading zero": { version: "01.0.0" },
+    "a host API it was not made for": { hostApi: "^2.0" },
+    "no app version": { minApp: undefined },
+    "a data schema as text": { dataSchema: "1" },
+    "a negative data schema": { dataSchema: -1 },
+    "an unknown permission": { permissions: ["everything"] },
+    "a permission of a later API": { permissions: ["chat.send"] },
+    "an entry outside backend": backend("index.mjs"),
+    "an entry that climbs out": backend("backend/../index.mjs"),
+    "an entry with a stream": backend("backend/index.mjs:x.mjs"),
+    "an entry named like a device": backend("backend/nul.mjs"),
+    "an entry of the other kind": backend("backend/index.mjs", "exe"),
+    "an unknown kind": backend("backend/index.mjs", "python"),
+    "an unknown backend member": {
+      backend: { kind: "node", entry: "backend/index.mjs", args: [] },
+    },
+    "a contribution without an id": { contributes: { "chat.toggle": [{}] } },
+    "a contribution that is no list": { contributes: { "chat.toggle": {} } },
+    "the same id twice": {
+      contributes: {
+        "chat.toggle": [{ id: "a" }],
+        "chat.status": [{ id: "a" }],
+      },
+    },
+    "optional as text": {
+      contributes: { "chat.toggle": [{ id: "a", optional: "yes" }] },
+    },
+  }))
+    it(`is refused with ${name}`, () => {
+      assert.throws(() => read({ ...manifest, ...change }), ManifestError);
+    });
+
+  it("is refused when it is too big or no JSON object", () => {
+    for (const text of ["", "[]", "null", "{", " ".repeat(65 * 1024)])
+      assert.throws(() => readManifest(Buffer.from(text)), ManifestError);
+  });
+});

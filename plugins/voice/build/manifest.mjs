@@ -1,0 +1,109 @@
+// The host's rules for plugin.json (`plugin_host/manifest.rs`), so that a
+// package the host would refuse is never built. Not checked: JSON with a member
+// given twice, which `JSON.parse` does not show.
+
+const MAX_BYTES = 64 * 1024;
+const SLUG = /^[a-z0-9-]{1,32}$/;
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][\da-zA-Z-]*))*)?(\+[\da-zA-Z-]+(\.[\da-zA-Z-]+)*)?$/;
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
+/** The permissions of host API 1.0. */
+const PERMISSIONS = new Set([
+  "ui",
+  "chat.events:text",
+  "chat.message:read",
+  "device.audio",
+  "network",
+  "process.spawn",
+  "background",
+]);
+const ENTRY = { exe: /\.exe$/, node: /\.(js|cjs|mjs)$/ };
+
+const isText = (value) => typeof value === "string";
+const isSize = (value) =>
+  Number.isSafeInteger(value) && value >= 0 && value < 2 ** 32;
+const isTexts = (value) => Array.isArray(value) && value.every(isText);
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Each member: whether it has to be there, and what it may be. */
+const MEMBERS = {
+  id: [true, (id) => isText(id) && SLUG.test(id) && !WINDOWS_DEVICE.test(id)],
+  version: [true, (version) => isText(version) && SEMVER.test(version)],
+  hostApi: [true, (range) => /^\^1\.0$/.test(range)],
+  minApp: [true, (version) => isText(version) && SEMVER.test(version)],
+  dataSchema: [true, isSize],
+  backend: [true, isObject],
+  permissions: [false, isTexts],
+  contributes: [false, isObject],
+  obligationKinds: [false, isTexts],
+  activation: [false, isTexts],
+  locales: [false, isTexts],
+  stateCapMb: [false, (value) => value === null || isSize(value)],
+  migrateTimeoutSec: [false, (value) => value === null || isSize(value)],
+};
+
+export class ManifestError extends Error {
+  name = "ManifestError";
+}
+
+function check(valid, message) {
+  if (!valid) throw new ManifestError(`plugin.json: ${message}`);
+}
+
+function checkBackend({ kind, entry, ...rest }) {
+  check(Object.keys(rest).length === 0, "backend has an unknown member");
+  check(Object.hasOwn(ENTRY, kind), "backend.kind must be exe or node");
+  check(isText(entry), "backend.entry must be a text");
+  const [folder, ...parts] = entry.split("/");
+  const isPlain = (part) =>
+    /^[a-zA-Z0-9._-]+$/.test(part) &&
+    !part.endsWith(".") &&
+    !WINDOWS_DEVICE.test(part);
+  check(
+    folder === "backend" && parts.length > 0 && parts.every(isPlain),
+    "backend.entry must be a plain path below backend/",
+  );
+  check(ENTRY[kind].test(entry), `backend.entry is not a file for ${kind}`);
+}
+
+/** Reads the bytes of a manifest, or throws a `ManifestError` with the reason. */
+export function readManifest(bytes) {
+  check(bytes.length <= MAX_BYTES, `more than ${MAX_BYTES} bytes`);
+  let manifest;
+  try {
+    manifest = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+  } catch {
+    check(false, "not JSON");
+  }
+  check(isObject(manifest), "not an object");
+  for (const name of Object.keys(manifest)) {
+    check(Object.hasOwn(MEMBERS, name), `unknown member ${name}`);
+  }
+  for (const [name, [required, fits]] of Object.entries(MEMBERS)) {
+    if (!Object.hasOwn(manifest, name)) check(!required, `${name} is missing`);
+    else check(fits(manifest[name]), `${name} has a value that is not allowed`);
+  }
+  checkBackend(manifest.backend);
+  for (const name of manifest.permissions ?? []) {
+    check(PERMISSIONS.has(name), `host API 1.0 has no permission ${name}`);
+  }
+  const ids = new Set();
+  for (const [kind, entries] of Object.entries(manifest.contributes ?? {})) {
+    check(Array.isArray(entries), `contributes.${kind} must be a list`);
+    for (const entry of entries) {
+      check(isObject(entry), `contributes.${kind} must hold objects`);
+      const { id, optional = false } = entry;
+      check(isText(id) && SLUG.test(id), `contributes.${kind} has a bad id`);
+      check(!ids.has(id), `two contributions have the id ${id}`);
+      check(
+        typeof optional === "boolean",
+        `optional of ${id} must be a boolean`,
+      );
+      ids.add(id);
+    }
+  }
+  return manifest;
+}

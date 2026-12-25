@@ -1,0 +1,88 @@
+// Starts the backend as a process, like the host does, and speaks with it over
+// its stdio only.
+//
+// Run: node --test roundtrip.test.mjs
+
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { STUB, startBackend, until } from "./testing/host.mjs";
+
+const dataDir = mkdtempSync(join(tmpdir(), "voice-roundtrip-"));
+after(() => rmSync(dataDir, { recursive: true }));
+const REAL = fileURLToPath(new URL("./index.mjs", import.meta.url));
+const at = { chat: "c1", turn: "t1", message: "m1", segment: 0 };
+
+it("starts, speaks a stream, stops and shuts down", async () => {
+  const { host, exited, notes } = startBackend(STUB);
+  assert.equal((await host.request("initialize")).id, "voice");
+  const settings = { voice: "tatiana", speed: 1.2, speakMode: "live" };
+  const { engine } = await host.request("activate", { dataDir, settings });
+  assert.deepEqual(engine, { ready: true });
+  assert.equal(await host.request("ping"), null);
+
+  await host.event("turn.started", { chat: "c1", turn: "t1", replay: false });
+  await host.event("segment.open", { ...at, replay: false });
+  let offset = 0;
+  for (const text of ["Первое пред", "ложение. Вто", "рое. Третье. "]) {
+    await host.event("text.delta", { ...at, offset, text });
+    offset += Buffer.byteLength(text);
+  }
+  const written = () => notes().filter((note) => note.written);
+  await until(() => written().length === 2, "two sentences");
+  await host.event("turn.stopping", { chat: "c1", turn: "t1" });
+  await host.event("segment.closed", at);
+  await host.event("turn.ended", {
+    chat: "c1",
+    turn: "t1",
+    outcome: "cancelled",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const voice = { name: "tatiana", speed: 1.2 };
+  assert.deepEqual(written(), [
+    { written: "Первое предложение.", voice },
+    { written: "Второе.", voice },
+  ]);
+  assert.deepEqual(
+    notes().filter((note) => note.stopped),
+    [{ stopped: true, fade: false }],
+  );
+  assert.deepEqual(host.states("c1"), ["Speaking", null]);
+
+  assert.equal(await host.request("deactivate"), null);
+  assert.equal(await exited, 0);
+  assert.deepEqual(
+    notes()
+      .flatMap((note) => note.closed ?? [])
+      .sort(),
+    ["engine", "sink"],
+  );
+});
+
+it("ends when the host closes the pipe", async () => {
+  const { child, host, exited, notes } = startBackend(STUB);
+  await host.request("activate", { dataDir });
+  child.stdin.end();
+  assert.equal(await exited, 0);
+  assert.equal(notes().filter((note) => note.closed).length, 2);
+});
+
+it("names what is missing when no engine is installed", async () => {
+  const { host, exited, errors } = startBackend(REAL);
+  const { engine } = await host.request("activate", { dataDir });
+  assert.equal(engine.ready, false);
+  assert.equal(engine.code, "runtime_missing");
+  assert.ok(engine.message.includes(join(dataDir, "runtime")), engine.message);
+  await host.event("segment.open", { ...at, replay: false });
+  await host.event("text.delta", { ...at, offset: 0, text: "Тайна. " });
+  await host.event("segment.closed", at);
+  await until(() => host.states("c1").length > 0, "the status");
+  assert.deepEqual(host.states("c1"), [engine.message]);
+  await host.request("deactivate");
+  assert.equal(await exited, 0);
+  assert.doesNotMatch(errors(), /Тайна/);
+});

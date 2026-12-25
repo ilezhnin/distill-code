@@ -1,0 +1,89 @@
+{
+  "id": "voice",
+  "version": "0.1.0",
+  "hostApi": "^1.0",
+  "minApp": "0.6.2",
+  "dataSchema": 1,
+  "backend": { "kind": "node", "entry": "backend/index.mjs" },
+  "permissions": [
+    "ui",
+    "chat.events:text",
+    "chat.message:read",
+    "device.audio",
+    "process.spawn"
+  ],
+  "contributes": {
+    "chat.toggle": [
+      {
+        "id": "speak-replies",
+        "label": "Speak replies",
+        "description": "Read the replies of this chat aloud.",
+        "icon": "volume"
+      }
+    ],
+    "message.action": [
+      {
+        "id": "speak",
+        "label": "Speak",
+        "icon": "volume",
+        "roles": ["assistant"],
+        "readsMessage": true
+      },
+      {
+        "id": "stop",
+        "label": "Stop speaking",
+        "icon": "audio",
+        "roles": ["assistant"]
+      }
+    ],
+    "chat.status": [
+      {
+        "id": "speech",
+        "label": "Voice",
+        "icon": "volume",
+        "optional": true
+      }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "optional": true,
+        "fields": [
+          {
+            "key": "voice",
+            "label": "Voice",
+            "type": "select",
+            "default": "olga",
+            "options": [
+              { "value": "olga", "label": "Olga" },
+              { "value": "tatiana", "label": "Tatiana" },
+              { "value": "sergei", "label": "Sergei" },
+              { "value": "alexei", "label": "Alexei" }
+            ]
+          },
+          {
+            "key": "speed",
+            "label": "Speed",
+            "type": "number",
+            "default": 1,
+            "min": 0.5,
+            "max": 2,
+            "step": 0.1
+          },
+          {
+            "key": "speakMode",
+            "label": "What to speak",
+            "description": "Everything while it is written, or only the last part of a finished reply.",
+            "type": "select",
+            "default": "live",
+            "options": [
+              { "value": "live", "label": "Everything, live" },
+              { "value": "answer", "label": "The final answer only" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "activation": ["chat.enabled", "command"]
+}
