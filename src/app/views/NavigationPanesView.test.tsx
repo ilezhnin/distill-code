@@ -1,8 +1,20 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppView } from "@/app/AppShell";
 import type { BenchmarkSection } from "@/features/benchmarks/lib/benchmarkNavigation";
+import type { PluginInfo } from "@/features/plugins/api/plugins";
+import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
+import {
+  resetPluginStore,
+  usePluginStore,
+} from "@/features/plugins/stores/pluginStore";
+import enAgents from "@/shared/i18n/locales/en/agents.json";
+import enSearch from "@/shared/i18n/locales/en/search.json";
+import enSidebar from "@/shared/i18n/locales/en/sidebar.json";
+import esAgents from "@/shared/i18n/locales/es/agents.json";
+import esSearch from "@/shared/i18n/locales/es/search.json";
+import esSidebar from "@/shared/i18n/locales/es/sidebar.json";
 import { NavigationPanesView } from "./NavigationPanesView";
 
 vi.mock("@/features/providers/hooks/useAgentUpdatesAvailable", () => ({
@@ -137,5 +149,120 @@ describe("NavigationPanesView benchmark sections", () => {
     expect(
       mainNavigation().getByRole("button", { name: "Leaderboard" }),
     ).toHaveFocus();
+  });
+});
+
+describe("NavigationPanesView roles and plugin pages", () => {
+  const snapshot = (status: PluginInfo["status"]) => ({
+    plugins: [
+      {
+        id: "sample-plugin",
+        name: "Sample Plugin",
+        version: "1.0.0",
+        status,
+        permissions: [],
+        contributions: {
+          chatToolbarToggles: [],
+          messageActions: [],
+          statusPills: [],
+          settings: [],
+          commands: [{ id: "list", label: "List" }],
+          sidebarViews: [{ id: "shelf", label: "Shelf", listCommand: "list" }],
+        },
+        settingsValues: {},
+      } satisfies PluginInfo,
+    ],
+    chatEnabled: {},
+    statusPills: [],
+    historyAuthorities: {},
+  });
+
+  afterEach(() => resetPluginStore());
+
+  it("calls the roles page Roles, in the sidebar and on the page", () => {
+    renderSidebar({ activeView: "home" });
+    const nav = mainNavigation();
+    expect(nav.getByRole("button", { name: "Roles" })).toBeInTheDocument();
+    expect(nav.queryByRole("button", { name: "Agents" })).toBeNull();
+    expect([enSidebar.navigation.agents, esSidebar.navigation.agents]).toEqual([
+      "Roles",
+      "Roles",
+    ]);
+    expect(enAgents.view).toMatchObject({
+      title: "Roles",
+      backToAgents: "Back to roles",
+      searchPlaceholder: "Search roles",
+    });
+    expect(esAgents.view).toMatchObject({
+      title: "Roles",
+      backToAgents: "Volver a roles",
+      searchPlaceholder: "Buscar roles",
+    });
+    expect([enSearch.sections.agents, esSearch.sections.agents]).toEqual([
+      "Roles",
+      "Roles",
+    ]);
+  });
+
+  it("opens the roles page under the route it always had", async () => {
+    const onNavigate = vi.fn();
+    renderSidebar({ activeView: "home", onNavigate });
+    await userEvent.click(
+      mainNavigation().getByRole("button", { name: "Roles" }),
+    );
+    expect(onNavigate).toHaveBeenCalledWith("agents");
+  });
+
+  it("lists a running plugin's page after Skills and drops it with the plugin", () => {
+    const onOpenPluginView = vi.fn();
+    const sidebar = (activePluginView: PluginViewTarget | null) => (
+      <NavigationPanesView
+        collapsed={false}
+        width={240}
+        activeView={activePluginView ? "plugin-view" : "home"}
+        activePluginView={activePluginView}
+        onOpenPluginView={onOpenPluginView}
+        projects={[]}
+      />
+    );
+    const view = render(sidebar(null));
+    const nav = mainNavigation();
+    expect(nav.queryByRole("button", { name: "Shelf" })).toBeNull();
+
+    act(() => usePluginStore.getState().applySnapshot(snapshot("enabled")));
+    const labels = nav
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(labels.slice(0, 5)).toEqual([
+      "Home",
+      "Roles",
+      "Skills",
+      "Shelf",
+      "Benchmarks",
+    ]);
+    fireEvent.click(nav.getByRole("button", { name: "Shelf" }));
+    const target = { pluginId: "sample-plugin", viewId: "shelf" };
+    expect(onOpenPluginView).toHaveBeenCalledWith(target);
+    expect(nav.getByRole("button", { name: "Shelf" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    view.rerender(sidebar(target));
+    expect(nav.getByRole("button", { name: "Shelf" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    for (const status of ["disabled", "crashed"] as const) {
+      act(() => usePluginStore.getState().applySnapshot(snapshot(status)));
+      expect(nav.queryByRole("button", { name: "Shelf" })).toBeNull();
+    }
+    act(() => usePluginStore.getState().applySnapshot(snapshot("enabled")));
+    expect(nav.getByRole("button", { name: "Shelf" })).toBeInTheDocument();
+    act(() =>
+      usePluginStore
+        .getState()
+        .applySnapshot({ ...snapshot("enabled"), plugins: [] }),
+    );
+    expect(nav.queryByRole("button", { name: "Shelf" })).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ export type AppView =
   | "skills"
   | "benchmarks"
   | "agents"
+  | "plugin-view"
   | "projects"
   | "search"
   | "session-history"
@@ -21,6 +22,7 @@ export type AppNavigationLocation =
   | { view: "skills"; skillId: string | null }
   | ({ view: "benchmarks" } & BenchmarkLocation)
   | { view: "agents"; personaId: string | null }
+  | { view: "plugin-view"; pluginId: string; viewId: string }
   | { view: "projects" }
   | { view: "search" }
   | { view: "session-history" }

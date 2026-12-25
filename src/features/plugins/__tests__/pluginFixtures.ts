@@ -24,6 +24,7 @@ export function samplePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
       statusPills: [{ id: "busy", label: "Sample busy" }],
       settings: [],
       commands: [],
+      sidebarViews: [],
     },
     settingsValues: {},
     ...overrides,

@@ -99,12 +99,49 @@ export interface PluginCommandDescriptor {
   advanced?: boolean;
 }
 
+/** One tab of the dialog that configures an item of a sidebar view. */
+export interface PluginSidebarViewSection {
+  title: string;
+  /** Ids of the plugin's commands the tab lists. */
+  commands: string[];
+}
+
+/**
+ * A page the plugin adds to the sidebar: a list of its own items. The page
+ * reads the items from `listCommand`, run with no chat. That command answers
+ * a list, or an object with `items`, of
+ * `{ id, name?, subtitle?, primary?, count?, quiet?, chatId? }`.
+ */
+export interface PluginSidebarViewDescriptor {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: PluginContributionIcon;
+  /** Shows the first items under the sidebar entry while the sidebar is open. */
+  previewInSidebar?: boolean;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  createLabel?: string;
+  primarySectionTitle?: string;
+  primarySectionDescription?: string;
+  secondarySectionTitle?: string;
+  secondarySectionDescription?: string;
+  listCommand: string;
+  createCommand?: string;
+  /** Run in the chat an item is opened in, with `bindChat: true`. */
+  startChatCommand?: string;
+  /** The member of a command's `args` that carries the item's id. */
+  itemArg?: string;
+  configureSections?: PluginSidebarViewSection[];
+}
+
 export interface PluginContributions {
   chatToolbarToggles: PluginChatToolbarToggleDescriptor[];
   messageActions: PluginMessageActionDescriptor[];
   statusPills: PluginStatusPillDescriptor[];
   settings: PluginSettingField[];
   commands: PluginCommandDescriptor[];
+  sidebarViews: PluginSidebarViewDescriptor[];
 }
 
 /** An installed plugin as the host reports it. */
@@ -152,6 +189,7 @@ export interface PluginHostSnapshot {
 export interface PluginActionInvocation {
   pluginId: string;
   actionId: string;
+  /** The chat it runs in. Empty for a command run on the plugin itself. */
   sessionId: string;
   messageId?: string;
   /** The object a command takes. */

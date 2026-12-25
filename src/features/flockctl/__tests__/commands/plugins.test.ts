@@ -34,6 +34,7 @@ function plugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
         { key: "level", label: "Level", type: "number", default: 3 },
       ],
       commands: [],
+      sidebarViews: [],
     },
     settingsValues: { token: "invented-secret", level: 5 },
     ...overrides,

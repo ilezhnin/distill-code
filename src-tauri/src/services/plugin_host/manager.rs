@@ -47,8 +47,17 @@ const STATUS_PILL: &str = "chat.status";
 const SETTINGS: &str = "settings.schema";
 /// A command the plugin runs on request.
 const COMMAND: &str = "command";
+/// A page the plugin adds to the app's sidebar: a list of its own items.
+const SIDEBAR_VIEW: &str = "sidebar.view";
 /// The contribution types this app has.
-const CONTRIBUTIONS: [&str; 5] = [TOGGLE, MESSAGE_ACTION, STATUS_PILL, SETTINGS, COMMAND];
+const CONTRIBUTIONS: [&str; 6] = [
+    TOGGLE,
+    MESSAGE_ACTION,
+    STATUS_PILL,
+    SETTINGS,
+    COMMAND,
+    SIDEBAR_VIEW,
+];
 /// The contribution types whose id `command.invoke` can name.
 const INVOKED: [&str; 3] = [TOGGLE, MESSAGE_ACTION, COMMAND];
 /// The methods this app carries out.
@@ -95,6 +104,13 @@ const DEFAULT_TURNS: usize = 20;
 /// The most fields a command's form has, and characters of its group's name.
 const MAX_COMMAND_FIELDS: usize = 12;
 const MAX_GROUP_CHARS: usize = 40;
+/// How long a title or label of a sidebar view may be, and a description.
+const MAX_VIEW_LABEL_CHARS: usize = 60;
+const MAX_VIEW_TEXT_CHARS: usize = 200;
+/// How many tabs the dialog of a sidebar view's item may have, and how many
+/// commands one tab lists.
+const MAX_VIEW_SECTIONS: usize = 6;
+const MAX_VIEW_SECTION_COMMANDS: usize = 12;
 
 pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -240,6 +256,8 @@ pub struct PluginContributions {
     pub settings: Vec<Value>,
     /// The commands it runs on request, as it declared them.
     pub commands: Vec<Value>,
+    /// The pages it adds to the sidebar.
+    pub sidebar_views: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -394,6 +412,82 @@ impl Plugin {
             .collect()
     }
 
+    /// Its sidebar views as the app shows them: `id`, `label`, the texts of
+    /// the page, the commands the page runs and the tabs of an item's dialog.
+    /// A command named here is one of its own commands; a view whose
+    /// `listCommand` is not is left out, and so is any other unknown command.
+    fn sidebar_views(&self) -> Vec<Value> {
+        let commands = self.contributed(COMMAND);
+        let known = |id: &str| commands.iter().any(|command| command["id"] == id);
+        let line = |text: &Value, limit: usize| {
+            text.as_str().and_then(|text| safe_line(text, limit, false))
+        };
+        self.contributed(SIDEBAR_VIEW)
+            .into_iter()
+            .filter_map(|written| {
+                let list = written["listCommand"].as_str().filter(|id| known(id))?;
+                let mut view = Map::new();
+                view.insert("id".into(), written["id"].clone());
+                let label = line(&written["label"], MAX_VIEW_LABEL_CHARS)
+                    .or_else(|| written["id"].as_str().map(str::to_string))?;
+                view.insert("label".into(), label.into());
+                for (member, limit) in [
+                    ("description", MAX_VIEW_TEXT_CHARS),
+                    ("emptyTitle", MAX_VIEW_LABEL_CHARS),
+                    ("emptyDescription", MAX_VIEW_TEXT_CHARS),
+                    ("createLabel", MAX_VIEW_LABEL_CHARS),
+                    ("primarySectionTitle", MAX_VIEW_LABEL_CHARS),
+                    ("primarySectionDescription", MAX_VIEW_TEXT_CHARS),
+                    ("secondarySectionTitle", MAX_VIEW_LABEL_CHARS),
+                    ("secondarySectionDescription", MAX_VIEW_TEXT_CHARS),
+                ] {
+                    if let Some(text) = line(&written[member], limit) {
+                        view.insert(member.into(), text.into());
+                    }
+                }
+                if let Some(icon) = written["icon"].as_str() {
+                    view.insert("icon".into(), icon.into());
+                }
+                if written["previewInSidebar"] == true {
+                    view.insert("previewInSidebar".into(), true.into());
+                }
+                view.insert("listCommand".into(), list.into());
+                for member in ["createCommand", "startChatCommand"] {
+                    if let Some(id) = written[member].as_str().filter(|id| known(id)) {
+                        view.insert(member.into(), id.into());
+                    }
+                }
+                if let Some(arg) = written["itemArg"].as_str().filter(|arg| is_arg_key(arg)) {
+                    view.insert("itemArg".into(), arg.into());
+                }
+                let sections: Vec<Value> = written["configureSections"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|section| {
+                        let title = line(&section["title"], MAX_VIEW_LABEL_CHARS)?;
+                        let commands: Vec<Value> = section["commands"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .filter(|id| known(id))
+                            .take(MAX_VIEW_SECTION_COMMANDS)
+                            .map(Value::from)
+                            .collect();
+                        (!commands.is_empty())
+                            .then(|| json!({ "title": title, "commands": commands }))
+                    })
+                    .take(MAX_VIEW_SECTIONS)
+                    .collect();
+                if !sections.is_empty() {
+                    view.insert("configureSections".into(), sections.into());
+                }
+                Some(Value::Object(view))
+            })
+            .collect()
+    }
+
     /// Whether `args` fit the form of its command `id`: each field it names
     /// takes its value, and no required one is missing.
     fn check_args(&self, id: &str, args: Option<&Map<String, Value>>) -> Result<(), String> {
@@ -480,6 +574,7 @@ impl Plugin {
                 status_pills: self.contributed(STATUS_PILL),
                 settings: self.fields(),
                 commands: self.commands(),
+                sidebar_views: self.sidebar_views(),
             },
             settings_values: self.settings_values(),
         }
@@ -626,11 +721,30 @@ fn write_settings(data: &Path, settings: &Map<String, Value>) -> Result<(), Stri
     })
 }
 
-/// The params of `command.invoke` for `command` in `chat`.
-fn invocation(command: &str, chat: &str, mut members: Map<String, Value>) -> Map<String, Value> {
+/// The params of `command.invoke` for `command` of type `kind` in `chat`. A
+/// command run with no chat open carries no `chat` member: it is a call to
+/// the plugin itself, and no chat's grant is asked for it. A switch and a
+/// message action always name their chat.
+fn invocation(
+    kind: &str,
+    command: &str,
+    chat: &str,
+    mut members: Map<String, Value>,
+) -> Map<String, Value> {
     members.insert("command".into(), command.into());
-    members.insert("chat".into(), chat.into());
+    if kind != COMMAND || !chat.is_empty() {
+        members.insert("chat".into(), chat.into());
+    }
     members
+}
+
+/// Whether `key` can name a member of a command's `args`.
+fn is_arg_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 40
+        && key
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
 }
 
 /// What the plugin's switch is told beside its id and the chat.
@@ -1004,7 +1118,11 @@ impl PluginManager {
                 plugin.chats.insert(chat.to_string());
             }
             let told = match &toggle {
-                Some(toggle) => inner.invoke(&id, toggle, chat, switched(true)).await,
+                Some(toggle) => {
+                    inner
+                        .invoke(&id, TOGGLE, toggle, chat, switched(true))
+                        .await
+                }
                 None => Ok(Value::Null),
             };
             if let Err(error) = told {
@@ -1021,7 +1139,9 @@ impl PluginManager {
                 inner.feed.end(&key, chat);
                 inner.context.release(&key, chat);
                 if let Some(toggle) = &toggle {
-                    let told = inner.invoke(&id, toggle, chat, switched(false)).await;
+                    let told = inner
+                        .invoke(&id, TOGGLE, toggle, chat, switched(false))
+                        .await;
                     if let Err(error) = told {
                         log::warn!(
                             "[plugin-host] {id} did not take its switch-off for a chat: {error}"
@@ -1102,7 +1222,7 @@ impl PluginManager {
         if let Some(args) = args {
             params.insert("args".into(), Value::Object(args));
         }
-        self.inner.invoke(&id, action, chat, params).await
+        self.inner.invoke(&id, kind, action, chat, params).await
     }
 
     /// Stores one setting the operator chose and tells the backend.
@@ -1629,7 +1749,7 @@ impl Inner {
                         let (answer, _) = oneshot::channel();
                         let _ = orders.send(Order::Call {
                             method: "command.invoke",
-                            params: invocation(&toggle, chat, switched(true)),
+                            params: invocation(TOGGLE, &toggle, chat, switched(true)),
                             limit: INVOKE_LIMIT,
                             answer,
                         });
@@ -1795,6 +1915,7 @@ impl Inner {
     async fn invoke(
         &self,
         id: &PluginId,
+        kind: &str,
         command: &str,
         chat: &str,
         members: Map<String, Value>,
@@ -1810,7 +1931,7 @@ impl Inner {
         orders
             .send(Order::Call {
                 method: "command.invoke",
-                params: invocation(command, chat, members),
+                params: invocation(kind, command, chat, members),
                 limit: INVOKE_LIMIT,
                 answer,
             })
@@ -2118,6 +2239,15 @@ lines.on('line', async (line) => {
                         { "key": "mood", "type": "select",
                           "options": [{ "value": "calm", "label": "Calm" }] },
                         { "key": "odd", "type": "colour" }] }],
+                "sidebar.view": [
+                    { "id": "shelf", "label": "Shelf", "description": "Things\n kept.", "icon": "sparkles",
+                      "previewInSidebar": true, "emptyTitle": "Nothing yet", "createLabel": "Add",
+                      "listCommand": "seen", "createCommand": "form", "startChatCommand": "args",
+                      "itemArg": "name", "secret": 1, "optional": true,
+                      "configureSections": [
+                        { "title": "Basics", "commands": ["form", "missing"] },
+                        { "title": "Gone", "commands": ["missing"] }] },
+                    { "id": "lost", "label": "Lost", "listCommand": "missing", "optional": true }],
                 "settings.schema": [{ "id": "settings", "optional": true, "fields": [
                     { "key": "speed", "type": "number", "default": 1, "min": 0.5, "max": 2 },
                     { "key": "voice", "type": "select", "default": "aria",
@@ -2307,6 +2437,19 @@ lines.on('line', async (line) => {
         assert_eq!(ids("messageActions", "id"), ["read", "peek"]);
         assert_eq!(ids("statusPills", "id"), ["speaking"]);
         assert_eq!(ids("settings", "key"), ["speed", "voice"]);
+        // A sidebar view keeps what the app shows and the commands the
+        // plugin really has. One that lists through no command is left out.
+        assert_eq!(
+            contributions["sidebarViews"],
+            json!([{
+                "id": "shelf", "label": "Shelf", "description": "Things kept.",
+                "icon": "sparkles", "previewInSidebar": true,
+                "emptyTitle": "Nothing yet", "createLabel": "Add",
+                "listCommand": "seen", "createCommand": "form",
+                "startChatCommand": "args", "itemArg": "name",
+                "configureSections": [{ "title": "Basics", "commands": ["form"] }],
+            }])
+        );
         assert!(!contributions.to_string().contains("optional"));
         assert_eq!(
             Value::Object(info.settings_values),
@@ -2420,6 +2563,27 @@ lines.on('line', async (line) => {
                 json!({ "command": "switch", "chat": "c1", "on": true }),
             ]
         );
+        // A command run with no chat open goes to the plugin itself and
+        // names no chat. The switch and a message action still need one.
+        let echoed = manager
+            .invoke_with("echo", "args", "", None, args.as_object().cloned())
+            .await
+            .unwrap();
+        assert_eq!(echoed, args);
+        let chatless = manager
+            .invoke_with("echo", "seen", "", None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            chatless["invoked"].as_array().unwrap().last(),
+            Some(&json!({ "command": "args", "args": { "name": "Mira" } }))
+        );
+        for needs_chat in ["switch", "peek"] {
+            assert!(matches!(
+                manager.invoke_action("echo", needs_chat, "", None).await,
+                Err(PluginError::Refused(_))
+            ));
+        }
 
         // What the chat says now reaches the subscriber, and only that.
         host.feed.turn_started("c1", "r2");

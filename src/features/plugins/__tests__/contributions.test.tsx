@@ -32,6 +32,7 @@ const otherPlugin = () =>
       statusPills: [{ id: "lit", label: "Lamp lit" }],
       settings: [],
       commands: [],
+      sidebarViews: [],
     },
   });
 

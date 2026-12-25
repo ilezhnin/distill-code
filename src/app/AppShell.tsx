@@ -118,7 +118,12 @@ import { useStagedAppContentLocation } from "./lib/useStagedAppContentLocation";
 import { loadStoredHomeSessionId } from "./lib/homeSessionStorage";
 import { resolveSupportedSessionModelPreference } from "@/features/providers/lib/resolveSessionModelPreference";
 import { listenSessionDeepLinkErrors } from "./lib/sessionDeepLinkErrors";
-import { startPluginStateSync } from "@/features/plugins/stores/pluginStore";
+import {
+  startPluginStateSync,
+  usePluginStore,
+} from "@/features/plugins/stores/pluginStore";
+import { findSidebarView } from "@/features/plugins/lib/sidebarViewItems";
+import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import {
   onPluginChatSend,
   PLUGIN_TURN_PROMPT_METADATA,
@@ -659,6 +664,19 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   );
   const [skillsSkillId, setSkillsSkillId] = useState<string | null>(null);
   const [agentsPersonaId, setAgentsPersonaId] = useState<string | null>(null);
+  const [pluginViewTarget, setPluginViewTarget] =
+    useState<PluginViewTarget | null>(null);
+  // The label of the open plugin page, or nothing once its plugin stops
+  // running or no longer has the page.
+  const pluginViewLabel = usePluginStore((state) =>
+    pluginViewTarget
+      ? (findSidebarView(
+          state.plugins,
+          pluginViewTarget.pluginId,
+          pluginViewTarget.viewId,
+        )?.view.label ?? null)
+      : null,
+  );
   const [globalComposerFocusRequest, setGlobalComposerFocusRequest] =
     useState(0);
   const [globalComposerPlacement, setGlobalComposerPlacement] =
@@ -1104,6 +1122,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         agentsPersonaId,
         activeDesignSystemSection,
         benchmarkLocation,
+        pluginViewTarget,
       ),
     [
       activeDesignSystemSection,
@@ -1112,9 +1131,17 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
       activeView,
       agentsPersonaId,
       benchmarkLocation,
+      pluginViewTarget,
       skillsSkillId,
     ],
   );
+  // A plugin's page goes with its plugin: switched off, stopped or removed,
+  // it leaves the sidebar and the app goes home.
+  useEffect(() => {
+    if (activeView === "plugin-view" && pluginViewLabel === null) {
+      setActiveView("home");
+    }
+  }, [activeView, pluginViewLabel]);
   const { renderedLocation, isPreparingContent } =
     useStagedAppContentLocation(targetLocation);
   const renderedSession =
@@ -3635,6 +3662,31 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     [guardAppNavigation, setActiveSession],
   );
 
+  const navigatePluginView = useCallback(
+    (target: PluginViewTarget) => {
+      guardAppNavigation(() => {
+        resetGlobalComposerTransition();
+        setPluginViewTarget(target);
+        setActiveSession(null);
+        clearSettingsSectionUrl();
+        setActiveView("plugin-view");
+      });
+    },
+    [guardAppNavigation, resetGlobalComposerTransition, setActiveSession],
+  );
+  // A chat a plugin's page starts: made without opening it, so the plugin
+  // can be switched on for it before the operator sees it.
+  const createPluginChat = useCallback(async () => {
+    const session = await createNewTab(DEFAULT_CHAT_TITLE, undefined, {
+      activate: false,
+    });
+    return session?.id ?? null;
+  }, [createNewTab]);
+  const isPluginChatAvailable = useCallback((sessionId: string) => {
+    const session = useChatSessionStore.getState().getSession(sessionId);
+    return Boolean(session && !session.archivedAt);
+  }, []);
+
   const navigateAgentsDirect = useCallback(
     (personaId: string | null, options?: AppNavigationUpdateOptions) => {
       replaceNextNavigationEntryRef.current = Boolean(options?.replace);
@@ -3707,6 +3759,16 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         setActiveSession(null);
         setAgentsPersonaId(location.personaId);
         setActiveView("agents");
+        return;
+      }
+
+      if (location.view === "plugin-view") {
+        setActiveSession(null);
+        setPluginViewTarget({
+          pluginId: location.pluginId,
+          viewId: location.viewId,
+        });
+        setActiveView("plugin-view");
         return;
       }
 
@@ -3905,10 +3967,14 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
       case "agents":
         return agentsPersonaId && agentsBreadcrumbLabel
           ? [
-              parent("agents", "Agents", () => handleNavigate("agents")),
+              parent("agents", t("sidebar:navigation.agents"), () =>
+                handleNavigate("agents"),
+              ),
               current("agent-detail", agentsBreadcrumbLabel),
             ]
-          : [current("agents", "Agents")];
+          : [current("agents", t("sidebar:navigation.agents"))];
+      case "plugin-view":
+        return [current("plugin-view", pluginViewLabel ?? "")];
       case "design-system": {
         const designSystemSectionLabel = DESIGN_SYSTEM_SECTIONS.find(
           (section) => section.id === activeDesignSystemSection,
@@ -3972,6 +4038,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     agentsBreadcrumbLabel,
     agentsPersonaId,
     handleNavigate,
+    pluginViewLabel,
     openDesignSystem,
     openSettings,
     projects,
@@ -4217,6 +4284,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
           onNavigate: handleNavigate,
           onBenchmarkSectionSelect: (section) =>
             navigateBenchmarks({ section }),
+          onOpenPluginView: navigatePluginView,
+          activePluginView: pluginViewTarget,
           onNewChatInProject: handleNewChatInProject,
           onNewConductorInProject: handleNewConductorInProject,
           onNewChat: handleSidebarNewChat,
@@ -4313,6 +4382,8 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
               onSelectSession={handleSelectSession}
               onSelectSearchResult={handleSelectSearchResult}
               onStartChatFromProject={handleStartChatFromProject}
+              onCreatePluginChat={createPluginChat}
+              isPluginChatAvailable={isPluginChatAvailable}
               onStartChatWithSkill={handleStartChatWithSkill}
               onExitSearch={handleExitSearch}
               onOpenExtension={handleOpenExtensionFromSearch}

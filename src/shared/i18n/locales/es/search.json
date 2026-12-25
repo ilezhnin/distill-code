@@ -1,6 +1,6 @@
 {
   "title": "Buscar",
-  "placeholderDescription": "Busca en chats, proyectos, habilidades y agentes.",
+  "placeholderDescription": "Busca en chats, proyectos, habilidades y roles.",
   "actions": {
     "openAgent": "Iniciar chat con {{name}}",
     "openExtension": "Abrir extensión {{name}}",
@@ -19,7 +19,7 @@
     "meta": "Configuración > {{name}}"
   },
   "sections": {
-    "agents": "Agentes",
+    "agents": "Roles",
     "automations": "Automatizaciones",
     "chat": "Chat",
     "extensions": "Extensiones",

@@ -10,6 +10,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import type { FunctionComponent } from "react";
 import type { PluginContributionIcon } from "../api/plugins";
 
 const ICONS: Record<PluginContributionIcon, LucideIcon> = {
@@ -37,4 +38,24 @@ export function ContributionIcon({
 }) {
   const Icon = (icon && ICONS[icon]) || Puzzle;
   return <Icon aria-hidden="true" className={className} />;
+}
+
+type IconComponent = FunctionComponent<{ className?: string }>;
+const COMPONENTS = new Map<PluginContributionIcon | undefined, IconComponent>();
+
+/**
+ * The same icon as a component, for a place that takes one. Each name gets
+ * one component for the life of the app.
+ */
+export function contributionIconComponent(
+  icon?: PluginContributionIcon,
+): IconComponent {
+  let component = COMPONENTS.get(icon);
+  if (!component) {
+    component = ({ className }) => (
+      <ContributionIcon icon={icon} className={className} />
+    );
+    COMPONENTS.set(icon, component);
+  }
+  return component;
 }

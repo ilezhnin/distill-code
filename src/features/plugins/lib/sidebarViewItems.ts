@@ -1,0 +1,123 @@
+import type { PluginInfo, PluginSidebarViewDescriptor } from "../api/plugins";
+
+/** One item a plugin lists on its sidebar page. */
+export interface PluginSidebarItem {
+  id: string;
+  name: string;
+  subtitle?: string;
+  /** The item the page features above the others. */
+  primary: boolean;
+  /** How many messages it has, when the plugin counts them. */
+  count?: number;
+  /** Whether it is set not to speak up on its own. */
+  quiet: boolean;
+  /** The chat it is already bound to. */
+  chatId?: string;
+}
+
+const MAX_ITEMS = 200;
+const MAX_NAME_CHARS = 80;
+const MAX_SUBTITLE_CHARS = 160;
+/** The member of `args` that carries an item's id when the view names none. */
+export const DEFAULT_ITEM_ARG = "id";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** `value` as one line of at most `limit` characters, or nothing. */
+function line(value: unknown, limit: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(/\s+/g, " ").trim();
+  return text === "" ? undefined : text.slice(0, limit);
+}
+
+/**
+ * The items in what a view's list command answered: a list, or an object
+ * with `items`. An entry without an id is left out, and so is a second one
+ * with an id already seen. Only one item is the primary one. A plugin may
+ * write `count` and `quiet` as `messageCount` and `quietMode`.
+ */
+export function readSidebarItems(result: unknown): PluginSidebarItem[] {
+  const entries = Array.isArray(result)
+    ? result
+    : isRecord(result) && Array.isArray(result.items)
+      ? result.items
+      : [];
+  const items: PluginSidebarItem[] = [];
+  const seen = new Set<string>();
+  let hasPrimary = false;
+  for (const entry of entries) {
+    if (items.length >= MAX_ITEMS) break;
+    if (!isRecord(entry)) continue;
+    const id =
+      typeof entry.id === "number" ? String(entry.id) : line(entry.id, 200);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const primary: boolean = entry.primary === true && !hasPrimary;
+    if (primary) hasPrimary = true;
+    const item: PluginSidebarItem = {
+      id,
+      name: line(entry.name, MAX_NAME_CHARS) ?? id,
+      primary,
+      quiet: (entry.quiet ?? entry.quietMode) === true,
+    };
+    const subtitle = line(entry.subtitle, MAX_SUBTITLE_CHARS);
+    if (subtitle) item.subtitle = subtitle;
+    const count = entry.count ?? entry.messageCount;
+    if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
+      item.count = Math.floor(count);
+    }
+    const chatId = line(entry.chatId, 200);
+    if (chatId) item.chatId = chatId;
+    items.push(item);
+  }
+  return items;
+}
+
+/** The item a page features: the one marked primary, when one is. */
+export function primaryItem(
+  items: readonly PluginSidebarItem[],
+): PluginSidebarItem | undefined {
+  return items.find((item) => item.primary);
+}
+
+/** One or two capital letters that stand for `name`. */
+export function monogram(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "")
+    .join("");
+  return (letters || "?").toUpperCase();
+}
+
+const TONES = [
+  "bg-chart-1/20 text-chart-1",
+  "bg-chart-2/20 text-chart-2",
+  "bg-chart-3/20 text-chart-3",
+  "bg-chart-4/20 text-chart-4",
+  "bg-chart-5/20 text-chart-5",
+] as const;
+
+/** The colour of an item's mark: always the same one for the same id. */
+export function itemToneClass(id: string): string {
+  let sum = 0;
+  for (const char of id) sum = (sum * 31 + (char.codePointAt(0) ?? 0)) % 9973;
+  return TONES[sum % TONES.length];
+}
+
+/** The sidebar view `viewId` of `pluginId`, while that plugin is running. */
+export function findSidebarView(
+  plugins: readonly PluginInfo[],
+  pluginId: string,
+  viewId: string,
+): { plugin: PluginInfo; view: PluginSidebarViewDescriptor } | undefined {
+  const plugin = plugins.find(
+    (known) => known.id === pluginId && known.status === "enabled",
+  );
+  const view = plugin?.contributions.sidebarViews.find(
+    (known) => known.id === viewId,
+  );
+  return plugin && view ? { plugin, view } : undefined;
+}

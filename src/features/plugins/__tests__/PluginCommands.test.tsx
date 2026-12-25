@@ -49,6 +49,7 @@ const plugin = (id = "sample-plugin") =>
         },
         { id: "reset", label: "Reset", group: "Things", advanced: true },
       ],
+      sidebarViews: [],
     },
   });
 

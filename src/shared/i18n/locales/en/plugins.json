@@ -98,5 +98,31 @@
   "notifications": {
     "sendFailed": "A plugin could not send its message.",
     "submitRefused": "A message a plugin wrote for you was not sent. Its text is still in the message box."
+  },
+  "sidebarView": {
+    "create": "Create",
+    "createDescription": "Fill in what the new item needs.",
+    "createFailed": "The item was not created.",
+    "emptyTitle": "Nothing here yet",
+    "emptyDescription": "Create the first item to get started.",
+    "loading": "Loading…",
+    "loadFailed": "The list could not be read.",
+    "primaryTitle": "Primary",
+    "primaryBadge": "PRIMARY",
+    "secondaryTitle": "Additional",
+    "messages_one": "{{count}} message",
+    "messages_other": "{{count}} messages",
+    "quiet": "Quiet mode is on",
+    "startChat": "Start chat",
+    "chat": "Chat",
+    "startChatWith": "Start a chat with {{name}}",
+    "starting": "Opening the chat…",
+    "startFailed": "The chat was not started.",
+    "configure": "Configure",
+    "configureItem": "Configure {{name}}",
+    "configureTitle": "Configure {{name}}",
+    "configureDescription": "A change is saved when you run its action.",
+    "openPreview": "Open {{label}}: {{name}}",
+    "more": "+{{count}}"
   }
 }

@@ -21,6 +21,10 @@ import {
   type SETTINGS_SECTIONS,
   type SectionId,
 } from "@/features/settings/ui/settingsSections";
+import {
+  PluginSidebarNav,
+  type PluginViewTarget,
+} from "@/features/plugins/contributions/PluginSidebarNav";
 import { cn } from "@/shared/lib/cn";
 import { CollapseReveal } from "@/shared/ui/collapse-reveal";
 import { Spinner } from "@/shared/ui/spinner";
@@ -51,6 +55,8 @@ interface PrimaryNavigationSurfaceProps {
   benchmarkProgress?: BenchmarkProgress | null;
   activeSettingsSection?: SectionId;
   activeView?: AppView;
+  /** The plugin's page that is open, while one is. */
+  activePluginView?: PluginViewTarget | null;
   agentUpdatesAvailable: boolean;
   bottomMaskStyle: CSSProperties;
   topMaskStyle: CSSProperties;
@@ -64,6 +70,7 @@ interface PrimaryNavigationSurfaceProps {
   onKeyDown: KeyboardEventHandler<HTMLElement>;
   onBenchmarkSectionSelect?: (section: BenchmarkSection) => void;
   onNavigate?: (view: AppView) => void;
+  onOpenPluginView?: (target: PluginViewTarget) => void;
   onSettingsClick?: () => void;
   onSettingsSectionChange?: (section: SectionId) => void;
   renderInlineSessionList?: () => ReactNode;
@@ -84,6 +91,7 @@ export const PrimaryNavigationSurface = forwardRef<
     benchmarkProgress,
     activeSettingsSection = DEFAULT_SETTINGS_SECTION,
     activeView = "home",
+    activePluginView = null,
     agentUpdatesAvailable,
     bottomMaskStyle,
     topMaskStyle,
@@ -97,6 +105,7 @@ export const PrimaryNavigationSurface = forwardRef<
     onKeyDown,
     onBenchmarkSectionSelect,
     onNavigate,
+    onOpenPluginView,
     onSettingsClick,
     onSettingsSectionChange,
     renderInlineSessionList,
@@ -255,6 +264,17 @@ export const PrimaryNavigationSurface = forwardRef<
                           ))}
                         </div>
                       </CollapseReveal>
+                    ) : null}
+                    {item.id === "skills" ? (
+                      <PluginSidebarNav
+                        active={
+                          activeView === "plugin-view" ? activePluginView : null
+                        }
+                        collapsed={navCollapsed}
+                        labelTransition={labelTransition}
+                        labelVisible={navLabelVisible}
+                        onOpen={onOpenPluginView}
+                      />
                     ) : null}
                   </Fragment>
                 );

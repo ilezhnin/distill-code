@@ -181,6 +181,8 @@ const props = {
   onSelectSession: noop,
   onSelectSearchResult: noop,
   onStartChatFromProject: noop,
+  onCreatePluginChat: async () => null,
+  isPluginChatAvailable: () => true,
   onStartChatWithSkill: noop,
   onExitSearch: noop,
   onOpenExtension: noop,

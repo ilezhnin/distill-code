@@ -98,5 +98,31 @@
   "notifications": {
     "sendFailed": "Un plugin no pudo enviar su mensaje.",
     "submitRefused": "Un mensaje que un plugin escribió por ti no se envió. Su texto sigue en el cuadro de mensaje."
+  },
+  "sidebarView": {
+    "create": "Crear",
+    "createDescription": "Completa lo que necesita el nuevo elemento.",
+    "createFailed": "No se creó el elemento.",
+    "emptyTitle": "Aún no hay nada aquí",
+    "emptyDescription": "Crea el primer elemento para empezar.",
+    "loading": "Cargando…",
+    "loadFailed": "No se pudo leer la lista.",
+    "primaryTitle": "Principal",
+    "primaryBadge": "PRINCIPAL",
+    "secondaryTitle": "Adicionales",
+    "messages_one": "{{count}} mensaje",
+    "messages_other": "{{count}} mensajes",
+    "quiet": "El modo silencioso está activado",
+    "startChat": "Iniciar chat",
+    "chat": "Chat",
+    "startChatWith": "Iniciar un chat con {{name}}",
+    "starting": "Abriendo el chat…",
+    "startFailed": "No se inició el chat.",
+    "configure": "Configurar",
+    "configureItem": "Configurar {{name}}",
+    "configureTitle": "Configurar {{name}}",
+    "configureDescription": "Un cambio se guarda al ejecutar su acción.",
+    "openPreview": "Abrir {{label}}: {{name}}",
+    "more": "+{{count}}"
   }
 }

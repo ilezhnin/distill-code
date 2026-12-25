@@ -16,6 +16,7 @@ import type { ProjectInfo } from "@/features/projects/api/projects";
 import type { BenchmarkSection } from "@/features/benchmarks/lib/benchmarkNavigation";
 import type { BenchmarkProgress } from "@/features/benchmarks/lib/benchmarkActivity";
 import { PrimaryNavigationSurface } from "@/features/navigation/ui/PrimaryNavigationSurface";
+import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import type { CommandOutcome } from "@/features/flockctl/navigation";
 import {
   SessionListCapability,
@@ -58,12 +59,15 @@ export interface NavigationPanesViewProps {
   onReorderProject?: (fromId: string, toId: string) => void;
   onNavigate?: (view: AppView) => void;
   onBenchmarkSectionSelect?: (section: BenchmarkSection) => void;
+  onOpenPluginView?: (target: PluginViewTarget) => void;
   onOpenProject?: (projectId: string) => void;
   onSelectSession?: (sessionId: string) => void;
   onProjectCreatedRevisionHandled?: (revision: number) => void;
   projectCreatedRevision?: number;
   activeView?: AppView;
   activeBenchmarkSection?: BenchmarkSection;
+  /** The plugin's page that is open, while one is. */
+  activePluginView?: PluginViewTarget | null;
   /** Progress retained while benchmarks run or a campaign is paused. */
   benchmarkProgress?: BenchmarkProgress | null;
   activeSettingsSection?: SectionId;
@@ -233,12 +237,14 @@ export function NavigationPanesView({
   onReorderProject,
   onNavigate,
   onBenchmarkSectionSelect,
+  onOpenPluginView,
   onOpenProject,
   onSelectSession,
   onProjectCreatedRevisionHandled,
   projectCreatedRevision,
   activeView,
   activeBenchmarkSection,
+  activePluginView,
   benchmarkProgress,
   activeSettingsSection = DEFAULT_SETTINGS_SECTION,
   activeSessionId,
@@ -381,6 +387,7 @@ export function NavigationPanesView({
       {!collapsed && <SeasonalOrnament slot="sidebar-rim" />}
       <PrimaryNavigationSurface
         activeBenchmarkSection={activeBenchmarkSection}
+        activePluginView={activePluginView}
         benchmarkProgress={benchmarkProgress}
         activeSettingsSection={activeSettingsSection}
         activeView={activeView}
@@ -396,6 +403,7 @@ export function NavigationPanesView({
         navLabelVisible={labelVisible}
         onKeyDown={handleSidebarNavKeyDown}
         onBenchmarkSectionSelect={onBenchmarkSectionSelect}
+        onOpenPluginView={onOpenPluginView}
         onNavigate={onNavigate}
         onSettingsClick={onSettingsClick}
         onSettingsSectionChange={onSettingsSectionChange}

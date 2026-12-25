@@ -238,17 +238,31 @@ type CommandRun =
   | { state: "running" }
   | { state: "done"; outcome: PluginCommandOutcome };
 
-function PluginCommandRow({
+/**
+ * One command: its button, the form of what it takes, and what it answered.
+ * It runs in the chat `sessionId`, and waits for one when there is none,
+ * unless it is `chatless`: then it runs on the plugin itself. `fixedArgs` are
+ * sent as they are and their fields are not shown.
+ */
+export function PluginCommandRow({
   plugin,
   command,
   sessionId,
+  chatless = false,
+  fixedArgs,
+  onSucceeded,
 }: {
   plugin: PluginInfo;
   command: PluginCommandDescriptor;
   sessionId: string | null;
+  chatless?: boolean;
+  fixedArgs?: Readonly<Record<string, PluginSettingValue>>;
+  onSucceeded?: (result: unknown) => void;
 }) {
   const { t } = useTranslation("plugins");
-  const fields = command.fields ?? [];
+  const fields = (command.fields ?? []).filter(
+    (field) => !fixedArgs || !(field.key in fixedArgs),
+  );
   const [values, setValues] = useState<FormValues>(() => initialValues(fields));
   const [run, setRun] = useState<CommandRun | null>(null);
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
@@ -257,7 +271,7 @@ function PluginCommandRow({
   const running = run?.state === "running";
 
   const start = async () => {
-    if (!sessionId) return;
+    if (!sessionId && !chatless) return;
     const built = commandArgs(fields, values);
     if (!built.ok) {
       const { field } = built;
@@ -277,13 +291,15 @@ function PluginCommandRow({
       return;
     }
     setRun({ state: "running" });
+    const args = { ...built.args, ...fixedArgs };
     const outcome = await runCommand({
       pluginId: plugin.id,
       actionId: command.id,
-      sessionId,
-      ...(built.args ? { args: built.args } : {}),
+      sessionId: sessionId ?? "",
+      ...(Object.keys(args).length > 0 ? { args } : {}),
     });
     setRun({ state: "done", outcome });
+    if (outcome.ok) onSucceeded?.(outcome.result);
   };
 
   const outcome = run?.state === "done" ? run.outcome : null;
@@ -299,7 +315,7 @@ function PluginCommandRow({
       type="button"
       variant="outline"
       size="sm"
-      disabled={busy || !sessionId}
+      disabled={busy || (!sessionId && !chatless)}
       feedbackState={running ? "loading" : "idle"}
       loadingLabel={t("commands.running")}
       aria-label={fields.length > 0 ? t("commands.run", { label }) : undefined}

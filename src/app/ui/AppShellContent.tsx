@@ -9,6 +9,7 @@ import { BenchmarksView } from "@/features/benchmarks/ui/BenchmarksView";
 import type { BenchmarkLocation } from "@/features/benchmarks/lib/benchmarkNavigation";
 import { SkillsView } from "@/features/skills/ui/SkillsView";
 import { AgentsView } from "@/features/agents/ui/AgentsView";
+import { PluginSidebarView } from "@/features/plugins/ui/PluginSidebarView";
 import { ProjectsView } from "@/features/projects/ui/ProjectsView";
 import { SearchView } from "@/features/search/ui/SearchView";
 import { SessionHistoryView } from "@/features/sessions/ui/SessionHistoryView";
@@ -93,6 +94,8 @@ interface AppShellContentProps {
     query?: string,
   ) => void;
   onStartChatFromProject: (project: ProjectInfo) => void;
+  onCreatePluginChat: () => Promise<string | null>;
+  isPluginChatAvailable: (sessionId: string) => boolean;
   onStartChatWithSkill: (skill: SkillInfo, projectId?: string | null) => void;
   onExitSearch: () => void;
   onOpenExtension: (entry: ExtensionEntry) => void;
@@ -138,6 +141,8 @@ export function AppShellContent({
   onSelectSession,
   onSelectSearchResult,
   onStartChatFromProject,
+  onCreatePluginChat,
+  isPluginChatAvailable,
   onStartChatWithSkill,
   onExitSearch,
   onOpenExtension,
@@ -208,6 +213,8 @@ export function AppShellContent({
     onSkillsBreadcrumbLabelChange,
     onStartAgentBuilderSession,
     onStartChatFromProject,
+    onCreatePluginChat,
+    isPluginChatAvailable,
     onStartChatWithSkill,
     onStartProviderTroubleshootingChat,
     renderedSession,
@@ -284,6 +291,8 @@ interface RenderRouteContentOptions {
     query?: string,
   ) => void;
   onStartChatFromProject: (project: ProjectInfo) => void;
+  onCreatePluginChat: () => Promise<string | null>;
+  isPluginChatAvailable: (sessionId: string) => boolean;
   onStartChatWithSkill: (skill: SkillInfo, projectId?: string | null) => void;
   onExitSearch: () => void;
   onOpenExtension: (entry: ExtensionEntry) => void;
@@ -333,6 +342,8 @@ function renderRouteContent({
   onSkillsBreadcrumbLabelChange,
   onStartAgentBuilderSession,
   onStartChatFromProject,
+  onCreatePluginChat,
+  isPluginChatAvailable,
   onStartChatWithSkill,
   onStartProviderTroubleshootingChat,
   renderedSession,
@@ -382,6 +393,16 @@ function renderRouteContent({
           onStartAgentBuilderSession={onStartAgentBuilderSession}
           onStartChatWithAgent={onOpenAgent}
           onDeleteDraftSession={onDeleteDraftSession}
+        />
+      );
+    case "plugin-view":
+      return (
+        <PluginSidebarView
+          pluginId={location.pluginId}
+          viewId={location.viewId}
+          onCreateChat={onCreatePluginChat}
+          onOpenChat={onSelectSession}
+          isChatAvailable={isPluginChatAvailable}
         />
       );
     case "projects":

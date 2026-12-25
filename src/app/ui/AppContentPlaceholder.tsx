@@ -79,6 +79,8 @@ function renderLocationPlaceholder(location: AppNavigationLocation): ReactNode {
       ) : (
         <AgentsPlaceholder />
       );
+    case "plugin-view":
+      return <DetailPlaceholder tone="library" />;
     case "projects":
       return <ProjectsPlaceholder />;
     case "session-history":

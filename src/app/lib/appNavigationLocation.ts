@@ -11,6 +11,7 @@ export function getAppNavigationLocation(
   agentsPersonaId: string | null,
   designSystemSection: DesignSystemSection,
   benchmarkLocation: BenchmarkLocation = { section: "leaderboard" },
+  pluginView: { pluginId: string; viewId: string } | null = null,
 ): AppNavigationLocation {
   switch (view) {
     case "chat":
@@ -23,6 +24,10 @@ export function getAppNavigationLocation(
       return { view, ...benchmarkLocation };
     case "agents":
       return { view, personaId: agentsPersonaId };
+    case "plugin-view":
+      // A plugin's page is always opened with its target. Without one there
+      // is no page to show.
+      return pluginView ? { view, ...pluginView } : { view: "home" };
     case "settings":
       return { view, settingsSection };
     case "home":
