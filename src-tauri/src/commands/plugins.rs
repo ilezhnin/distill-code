@@ -20,8 +20,8 @@ use crate::services::plugin_host::chat_feed::{self, ChatFeed};
 use crate::services::plugin_host::context::{self, ContextPacks, TurnAccount};
 use crate::services::plugin_host::drafts::Drafts;
 use crate::services::plugin_host::manager::{
-    Chats, Config, Confirm, InstallQuestion, PluginHostSnapshot, PluginInfo, PluginManager,
-    SentTurn, Shown, Wait,
+    Chats, Config, Confirm, Ineligible, InstallQuestion, PluginHostSnapshot, PluginInfo,
+    PluginManager, SentTurn, Shown, Wait,
 };
 
 /// Carries a [`PluginHostSnapshot`] to the renderer after every change.
@@ -143,20 +143,23 @@ struct AppChats {
 }
 
 impl Chats for AppChats {
-    fn eligible(&self, chat: &str) -> Wait<Result<(), String>> {
+    fn eligible(&self, chat: &str) -> Wait<Result<(), Ineligible>> {
         let (app, chat) = (self.app.clone(), chat.to_string());
         Box::pin(async move {
-            let host = app.state::<AgentHost>().get_or_start(&app).await?;
-            let Some(record) = host.store.get_session(&chat).await? else {
-                return Err("This chat does not exist".into());
+            use Ineligible::{Chat, Unknown};
+            let host = app.state::<AgentHost>().get_or_start(&app).await;
+            let host = host.map_err(Unknown)?;
+            let Some(record) = host.store.get_session(&chat).await.map_err(Unknown)? else {
+                return Err(Chat("This chat does not exist".into()));
             };
             if record.hidden {
-                return Err("Plugins cannot be switched on for a hidden chat".into());
+                return Err(Chat("Plugins cannot be used in a hidden chat".into()));
             }
-            if host.store.execution_owner(&chat).await?.is_some() {
-                return Err(
-                    "Plugins cannot be switched on for a chat a benchmark or a task owns".into(),
-                );
+            let owner = host.store.execution_owner(&chat).await.map_err(Unknown)?;
+            if owner.is_some() {
+                return Err(Chat(
+                    "Plugins cannot be used in a chat a benchmark or a task owns".into(),
+                ));
             }
             Ok(())
         })
@@ -402,6 +405,9 @@ pub async fn plugin_set_chat_enabled(
 
 /// Runs a message action, the plugin's switch or one of its commands, and
 /// answers what the backend answered. `args` is the object a command takes.
+/// `on` starts or stops an action that does both, and a stop names in
+/// `generation` the run its button was drawn from.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn plugin_invoke_action(
     host: State<'_, PluginHost>,
@@ -410,6 +416,8 @@ pub async fn plugin_invoke_action(
     session_id: String,
     message_id: Option<String>,
     args: Option<Value>,
+    on: Option<bool>,
+    generation: Option<u64>,
 ) -> Result<Value, String> {
     let args = command_args(args)?;
     host.manager()
@@ -420,6 +428,8 @@ pub async fn plugin_invoke_action(
             &session_id,
             message_id.as_deref(),
             args,
+            on,
+            generation,
         )
         .await
         .map_err(|error| error.to_string())

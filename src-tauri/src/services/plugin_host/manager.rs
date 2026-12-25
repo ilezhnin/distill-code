@@ -28,25 +28,21 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 use super::broker;
 use super::chat_feed::{self, ChatFeed};
 use super::context::{ContextPacks, TurnAccount};
+use super::descriptors::{self, COMMAND, MAX_GROUP_CHARS, MESSAGE_ACTION, SETTINGS};
 use super::drafts::Drafts;
 use super::manifest::{Host, Manifest};
 use super::package::MANIFEST;
-use super::permissions::Authority;
+use super::permissions::{ActionOn, Authority};
 use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
 use super::supervisor::{Backoff, Ended, Failure, Launch, Order, Running, Service};
-use super::types::{safe_line, unique, ApiVersion, PluginId};
+use super::types::{safe_line, unique, ApiVersion, PluginId, Refusal};
 use crate::services::agent_host::protocol;
 
 /// The host API this app serves.
-const API: [ApiVersion; 2] = [ApiVersion(1, 0), ApiVersion(1, 2)];
+const API: [ApiVersion; 3] = [ApiVersion(1, 0), ApiVersion(1, 2), ApiVersion(1, 3)];
 /// The switch of a plugin in a chat's toolbar.
 const TOGGLE: &str = "chat.toggle";
-const MESSAGE_ACTION: &str = "message.action";
 const STATUS_PILL: &str = "chat.status";
-/// The fields of a plugin's settings.
-const SETTINGS: &str = "settings.schema";
-/// A command the plugin runs on request.
-const COMMAND: &str = "command";
 /// A page the plugin adds to the app's sidebar: a list of its own items.
 const SIDEBAR_VIEW: &str = "sidebar.view";
 /// The contribution types this app has.
@@ -85,13 +81,17 @@ const READY: &[&str] = &[
     "chat.send",
 ];
 const SETTINGS_FILE: &str = "flock-settings.json";
-/// How long a plugin may take to read the message the operator pointed at.
-const MESSAGE_GRANT: Duration = Duration::from_secs(30);
-const INVOKE_LIMIT: Duration = Duration::from_secs(60);
+/// How long an answer to `command.invoke` may take. A test can wait it out.
+const INVOKE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
 const MIGRATE_LIMIT: Duration = Duration::from_secs(60);
 /// How long the operator may take to answer an install question.
 const QUESTION_LIMIT: Duration = Duration::from_secs(600);
+/// The most characters a plugin shows about its state: in a pill, or why a
+/// run of a message action failed.
 const MAX_PILL_TEXT_CHARS: usize = 120;
+/// How many runs of its message actions one plugin may show at once.
+const MAX_ACTION_STATES: usize = 32;
+const MAX_MESSAGE_ID_CHARS: usize = 128;
 /// The most characters a plugin writes into a message box or sends as a turn.
 const MAX_MESSAGE_CHARS: usize = 32_000;
 const MAX_NOTICE_TITLE_CHARS: usize = 80;
@@ -101,9 +101,8 @@ const MAX_NOTICES: usize = 5;
 const NOTICE_WINDOW: Duration = Duration::from_secs(10);
 /// The turns `chat.turns` answers when the call names no number.
 const DEFAULT_TURNS: usize = 20;
-/// The most fields a command's form has, and characters of its group's name.
+/// The most fields a command's form has.
 const MAX_COMMAND_FIELDS: usize = 12;
-const MAX_GROUP_CHARS: usize = 40;
 /// How long a title or label of a sidebar view may be, and a description.
 const MAX_VIEW_LABEL_CHARS: usize = 60;
 const MAX_VIEW_TEXT_CHARS: usize = 200;
@@ -116,9 +115,10 @@ pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// What the manager needs to know about chats.
 pub trait Chats: Send + Sync + 'static {
-    /// Whether a plugin may be switched on for `chat`, or why not: a chat that
-    /// does not exist, a hidden one, a benchmark's and a task's are refused.
-    fn eligible(&self, chat: &str) -> Wait<Result<(), String>>;
+    /// Whether a plugin may be used in `chat` at this moment, or why not: a
+    /// chat that does not exist, a hidden one, a benchmark's and a task's are
+    /// refused.
+    fn eligible(&self, chat: &str) -> Wait<Result<(), Ineligible>>;
     /// The stored updates of `chat`, oldest first.
     fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>>;
     /// The provider account the turns of `chat` run on now, under every name
@@ -131,6 +131,22 @@ pub trait Chats: Send + Sync + 'static {
     fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String>;
     /// Shows `shown` in the app's window. It does not wait.
     fn show(&self, shown: Shown);
+}
+
+/// Why a plugin was not let into a chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ineligible {
+    /// The chat is not one for plugins, or no longer.
+    Chat(String),
+    /// The store could not tell. That says nothing about the chat.
+    Unknown(String),
+}
+
+impl Ineligible {
+    fn reason(self) -> String {
+        let (Self::Chat(reason) | Self::Unknown(reason)) = self;
+        reason
+    }
 }
 
 /// A turn that something other than the operator starts in a chat.
@@ -293,6 +309,38 @@ pub struct PluginActiveStatusPill {
     pub tone: Option<String>,
 }
 
+/// A run of a message action the app shows: one that can be stopped, or one
+/// that ended with an error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginActiveMessageAction {
+    pub plugin_id: String,
+    pub action_id: String,
+    pub session_id: String,
+    pub message_id: String,
+    /// The run this entry shows, from the host's [`unique`]. Never optional:
+    /// the button that stops it sends it back.
+    pub generation: u64,
+    pub active: bool,
+    /// Why it ended, when it failed after it had started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl PluginActiveMessageAction {
+    fn is_on(&self, on: &ActionOn) -> bool {
+        (&self.session_id, &self.message_id, &self.action_id) == (&on.chat, &on.message, &on.action)
+    }
+
+    fn on(&self) -> ActionOn {
+        ActionOn {
+            chat: self.session_id.clone(),
+            message: self.message_id.clone(),
+            action: self.action_id.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginHostSnapshot {
@@ -300,6 +348,7 @@ pub struct PluginHostSnapshot {
     /// Session id to the ids of the plugins switched on for that chat.
     pub chat_enabled: BTreeMap<String, Vec<String>>,
     pub status_pills: Vec<PluginActiveStatusPill>,
+    pub message_action_states: Vec<PluginActiveMessageAction>,
     /// Session id to the id of the plugin that keeps that chat's history.
     /// Such a chat writes nothing to the operator's memory.
     pub history_authorities: BTreeMap<String, String>,
@@ -329,10 +378,27 @@ struct Plugin {
     /// The chats it is switched on for, as its authority has them.
     chats: BTreeSet<String>,
     pills: Vec<PluginActiveStatusPill>,
+    /// The runs of its message actions the app shows, oldest first.
+    action_states: Vec<PluginActiveMessageAction>,
+    /// Runs it started itself and has not been told the number of. No
+    /// snapshot shows them: a Stop must not name a run it does not know.
+    untold: Vec<PluginActiveMessageAction>,
+}
+
+/// A contribution `command.invoke` can name.
+struct Invoked {
+    kind: &'static str,
+    /// It may read the message it is used on.
+    reads_message: bool,
+    /// It both starts and stops, so each call about it names its run.
+    stateful: bool,
+    /// It is a message action for chats the plugin is switched on for only.
+    requires_chat_on: bool,
 }
 
 impl Plugin {
-    /// The descriptors of its contributions of `kind` this app shows.
+    /// The descriptors of its contributions of `kind` this app shows, with
+    /// the members that count in the agreed version of the host API.
     fn contributed(&self, kind: &str) -> Vec<Value> {
         let Some(manifest) = &self.manifest else {
             return Vec::new();
@@ -345,6 +411,7 @@ impl Plugin {
                 let mut descriptor = contribution.descriptor.clone();
                 if let Some(members) = descriptor.as_object_mut() {
                     members.remove("optional");
+                    descriptors::agreed(manifest.api, kind, members);
                 }
                 descriptor
             })
@@ -357,20 +424,59 @@ impl Plugin {
             .any(|kind| self.contributed(kind).iter().any(|known| known["id"] == id))
     }
 
-    /// The type of its contribution `id` that `command.invoke` can name, and
-    /// whether that one reads the message it is used on.
-    fn invoked(&self, id: &str) -> Option<(&'static str, bool)> {
+    /// What `command.invoke` can name under `id`.
+    fn invoked(&self, id: &str) -> Option<Invoked> {
         INVOKED.into_iter().find_map(|kind| {
             let known = self.contributed(kind);
             let found = known.iter().find(|known| known["id"] == id)?;
-            Some((kind, found["readsMessage"] == true))
+            let action = kind == MESSAGE_ACTION;
+            Some(Invoked {
+                kind,
+                reads_message: action && found["readsMessage"] == true,
+                stateful: action && found["activeLabel"].is_string(),
+                requires_chat_on: action && found["requiresChatOn"] == true,
+            })
         })
     }
 
+    /// Leaves nothing on screen, as a process that is gone.
+    fn clear_shown(&mut self) {
+        self.pills.clear();
+        self.action_states.clear();
+        self.untold.clear();
+    }
+
+    /// Whether one more run can be shown beside those that run already. An
+    /// error is no reason against it: it gives way.
+    fn has_room(&self, on: &ActionOn) -> bool {
+        let shown = self.action_states.iter().chain(&self.untold);
+        let running = shown.filter(|shown| shown.active && !shown.is_on(on));
+        running.count() < MAX_ACTION_STATES
+    }
+
+    /// Shows `run` in place of what its action and message showed. The oldest
+    /// error gives way when all places are taken. Whether anything changed.
+    fn show(&mut self, run: PluginActiveMessageAction) -> bool {
+        let on = run.on();
+        let states = &mut self.action_states;
+        if let Some(known) = states.iter_mut().find(|shown| shown.is_on(&on)) {
+            let changed = *known != run;
+            *known = run;
+            return changed;
+        }
+        if states.len() >= MAX_ACTION_STATES {
+            if let Some(oldest) = states.iter().position(|shown| !shown.active) {
+                states.remove(oldest);
+            }
+        }
+        states.push(run);
+        true
+    }
+
     /// Its commands as the app shows them: `id`, `label`, `description`, the
-    /// `group` it is listed under, whether it is `advanced`, and the `fields`
-    /// of its form. Whatever else a descriptor holds, and a field this app
-    /// cannot show, is left out.
+    /// `group` it is listed under, whether it is `advanced`, when it needs a
+    /// chat (`requiresChatOn`), and the `fields` of its form. Whatever else a
+    /// descriptor holds, and a field this app cannot show, is left out.
     fn commands(&self) -> Vec<Value> {
         self.contributed(COMMAND)
             .into_iter()
@@ -389,6 +495,9 @@ impl Plugin {
                 }
                 if written["advanced"] == true {
                     command.insert("advanced".into(), true.into());
+                }
+                if let Some(rule) = written.get("requiresChatOn") {
+                    command.insert("requiresChatOn".into(), rule.clone());
                 }
                 let fields: Vec<Value> = written["fields"]
                     .as_array()
@@ -507,6 +616,15 @@ impl Plugin {
             }
         }
         Ok(())
+    }
+
+    /// Whether its command `id`, run with `args`, works in a chat the plugin
+    /// is on for and nowhere else.
+    fn needs_chat(&self, id: &str, args: Option<&Map<String, Value>>) -> bool {
+        self.contributed(COMMAND)
+            .iter()
+            .find(|command| command["id"] == id)
+            .is_some_and(|command| descriptors::needs_chat(command, args))
     }
 
     /// The id of the switch it shows in a chat's toolbar: its first one.
@@ -756,19 +874,7 @@ fn switched(on: bool) -> Map<String, Value> {
 
 /// Whether `value` is one the settings field `field` takes.
 fn check_setting(field: &Value, value: &Value) -> Result<(), String> {
-    let fits = match field["type"].as_str() {
-        Some("boolean") => value.is_boolean(),
-        Some("string") => value.is_string(),
-        Some("number") => value.as_f64().is_some_and(|number| {
-            field["min"].as_f64().is_none_or(|min| number >= min)
-                && field["max"].as_f64().is_none_or(|max| number <= max)
-        }),
-        Some("select") => field["options"]
-            .as_array()
-            .is_some_and(|options| options.iter().any(|option| option["value"] == *value)),
-        _ => false,
-    };
-    if fits {
+    if descriptors::takes(field, value) {
         Ok(())
     } else {
         Err(format!(
@@ -776,6 +882,11 @@ fn check_setting(field: &Value, value: &Value) -> Result<(), String> {
             field["key"]
         ))
     }
+}
+
+/// What the operator reads when the host itself refuses a call.
+fn not_allowed(refusal: Refusal) -> PluginError {
+    PluginError::Refused(refusal.text().1.to_string())
 }
 
 impl PluginManager {
@@ -1104,7 +1215,7 @@ impl PluginManager {
                 .chats
                 .eligible(chat)
                 .await
-                .map_err(PluginError::Refused)?;
+                .map_err(|no| PluginError::Refused(no.reason()))?;
             {
                 let mut authority = authority.lock().await;
                 let mut plugins = inner.plugins();
@@ -1157,9 +1268,7 @@ impl PluginManager {
 
     /// Runs what the plugin added under the id `action`, in the chat the
     /// operator used it in: a message action, the plugin's switch or one of
-    /// its commands. With `message` a message action is told which message
-    /// it was used on, and one that declares `readsMessage` may read that one
-    /// message once, for a short time.
+    /// its commands.
     pub async fn invoke_action(
         &self,
         id: &str,
@@ -1167,13 +1276,22 @@ impl PluginManager {
         chat: &str,
         message: Option<&str>,
     ) -> Result<(), PluginError> {
-        self.invoke_with(id, action, chat, message, None)
+        self.invoke_with(id, action, chat, message, None, None, None)
             .await
             .map(|_| ())
     }
 
     /// [`PluginManager::invoke_action`] with the `args` of a command, and
     /// with the backend's answer.
+    ///
+    /// A message action names its message. The click is the consent: the
+    /// action runs on that message also in a chat the plugin is not on for,
+    /// and one that declares `readsMessage` may read it once, for a short
+    /// time ([`Authority::start_use`]). An action with an `activeLabel` both
+    /// starts and stops. A start (`on`, or nothing said) gets a number from
+    /// the host. A stop names the number its button was drawn with: it ends
+    /// that run or nothing, and answers `null` when that run is over.
+    #[allow(clippy::too_many_arguments)]
     pub async fn invoke_with(
         &self,
         id: &str,
@@ -1181,48 +1299,112 @@ impl PluginManager {
         chat: &str,
         message: Option<&str>,
         args: Option<Map<String, Value>>,
+        on: Option<bool>,
+        generation: Option<u64>,
     ) -> Result<Value, PluginError> {
+        let refuse = |reason: &str| Err(PluginError::Refused(reason.to_string()));
         let id = parse(id)?;
         let key = id.to_string();
-        let (invoked, on) = {
-            let plugins = self.inner.plugins();
+        let inner = &self.inner;
+        let invoked = inner
+            .plugins()
+            .get(&key)
+            .ok_or_else(|| PluginError::NotInstalled(key.clone()))?
+            .invoked(action)
+            .ok_or_else(|| PluginError::Refused(format!("{id} has no action {action:?} here")))?;
+        let target = match message {
+            _ if invoked.kind != MESSAGE_ACTION => None,
+            Some(message) if (1..=MAX_MESSAGE_ID_CHARS).contains(&message.chars().count()) => {
+                Some(ActionOn {
+                    chat: chat.to_string(),
+                    message: message.to_string(),
+                    action: action.to_string(),
+                })
+            }
+            _ => return refuse("A message action names the message it is used on"),
+        };
+        if !chat.is_empty() {
+            inner.usable(&id, chat).await?;
+        } else if invoked.kind != COMMAND {
+            return Err(not_allowed(Refusal::ChatNotEnabled));
+        }
+        let mut params = Map::new();
+        {
+            let plugins = inner.plugins();
             let plugin = plugins
                 .get(&key)
                 .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
-            (plugin.invoked(action), plugin.chats.contains(chat))
-        };
-        let Some((kind, reads_message)) = invoked else {
-            return Err(PluginError::Refused(format!(
-                "{id} has no action {action:?} here"
-            )));
-        };
-        let mut params = Map::new();
-        if kind == TOGGLE {
-            // The switch is told where it stands.
-            params.insert("on".into(), on.into());
-        }
-        if let Some(message) = message.filter(|_| kind == MESSAGE_ACTION) {
-            params.insert("message".into(), message.into());
-            if reads_message {
-                self.inner
-                    .authority(&id)?
-                    .lock()
-                    .await
-                    .grant_message(chat, message, MESSAGE_GRANT)
-                    .map_err(|refusal| PluginError::Refused(refusal.text().1.to_string()))?;
+            let on_here = plugin.chats.contains(chat);
+            let mut needs_chat = invoked.requires_chat_on;
+            if invoked.kind == COMMAND {
+                plugin
+                    .check_args(action, args.as_ref())
+                    .map_err(PluginError::Refused)?;
+                needs_chat = plugin.needs_chat(action, args.as_ref());
+            }
+            if needs_chat && !on_here {
+                return Err(not_allowed(Refusal::ChatNotEnabled));
+            }
+            if invoked.kind == TOGGLE {
+                // The switch is told where it stands.
+                params.insert("on".into(), on_here.into());
             }
         }
-        if kind == COMMAND {
-            let plugins = self.inner.plugins();
-            let checked = plugins
-                .get(&key)
-                .map_or(Ok(()), |plugin| plugin.check_args(action, args.as_ref()));
-            checked.map_err(PluginError::Refused)?;
+        let stop = on == Some(false);
+        if !invoked.stateful && (on.is_some() || generation.is_some()) {
+            return refuse("This action does not start and stop");
+        }
+        if invoked.stateful && stop != generation.is_some() {
+            return refuse("A stop names the run it ends, and a start names none");
         }
         if let Some(args) = args {
             params.insert("args".into(), Value::Object(args));
         }
-        self.inner.invoke(&id, kind, action, chat, params).await
+        let Some(target) = target else {
+            return inner.invoke(&id, invoked.kind, action, chat, params).await;
+        };
+
+        let authority = inner.authority(&id)?;
+        let (run, replaced) = {
+            let mut held = authority.lock().await;
+            if invoked.requires_chat_on && !held.chat_enabled(chat) {
+                return Err(not_allowed(Refusal::ChatNotEnabled));
+            }
+            if let Some(shown) = generation {
+                if !held.stop_use(&target, shown) {
+                    // The run the button showed is over: there is nothing to
+                    // stop, and what runs there now is not what was clicked.
+                    return Ok(Value::Null);
+                }
+                (shown, false)
+            } else {
+                let run = held.start_use(target.clone(), invoked.stateful, invoked.reads_message);
+                (run, inner.hide(&key, |shown| shown.is_on(&target)))
+            }
+        };
+        if replaced {
+            inner.emit();
+        }
+        params.insert("message".into(), target.message.clone().into());
+        if invoked.stateful {
+            params.insert("on".into(), (!stop).into());
+            params.insert("generation".into(), run.into());
+        }
+        let answered = inner
+            .invoke(&id, MESSAGE_ACTION, action, chat, params)
+            .await;
+        // A start that was refused does not run, and an accepted stop ended
+        // the run, whether or not the plugin says so as well.
+        let ended = answered.is_ok() == stop;
+        let hidden = {
+            let held = authority.lock().await;
+            held.settle(&target, run, ended);
+            ended && inner.hide(&key, |shown| shown.generation == run)
+        };
+        if hidden {
+            inner.emit();
+        }
+        answered
     }
 
     /// Stores one setting the operator chose and tells the backend.
@@ -1314,6 +1496,9 @@ impl Inner {
                     .push(id.clone());
             }
             snapshot.status_pills.extend(plugin.pills.iter().cloned());
+            snapshot
+                .message_action_states
+                .extend(plugin.action_states.iter().cloned());
         }
         snapshot.history_authorities = self.context.authorities();
         snapshot
@@ -1525,7 +1710,7 @@ impl Inner {
     /// that the operator stops the chat before is refused where it starts.
     fn send_turn(&self, chat: &str, params: &Map<String, Value>) -> Result<Value, Value> {
         if self.is_stopped(chat) {
-            return Err(refused(super::types::Refusal::Stopped.text()));
+            return Err(refused(Refusal::Stopped.text()));
         }
         let text = text_of(params, "text", MAX_MESSAGE_CHARS)?;
         if text.trim().is_empty() {
@@ -1673,6 +1858,8 @@ impl Inner {
                 settings,
                 chats,
                 pills: Vec::new(),
+                action_states: Vec::new(),
+                untold: Vec::new(),
             },
         );
         Ok(())
@@ -1819,7 +2006,7 @@ impl Inner {
             // Whatever task still serves or waits to restart it is told
             // that the plugin is no longer its own.
             plugin.turn = unique();
-            plugin.pills.clear();
+            plugin.clear_shown();
             plugin.backend.take()
         };
         self.feed.forget(&key);
@@ -1849,7 +2036,7 @@ impl Inner {
                     return;
                 };
                 plugin.backend = None;
-                plugin.pills.clear();
+                plugin.clear_shown();
                 plugin.status = PluginStatus::Crashed;
                 let wait = plugin.backoff.crashed(Instant::now());
                 plugin.detail = Some(match wait {
@@ -1886,6 +2073,22 @@ impl Inner {
         })
     }
 
+    /// Asks whether plugins may be used in `chat` at this moment. A chat that
+    /// is not one for plugins, or no longer, takes with it every right this
+    /// plugin had there. A store that cannot tell takes none.
+    async fn usable(&self, id: &PluginId, chat: &str) -> Result<(), PluginError> {
+        let Err(no) = self.chats.eligible(chat).await else {
+            return Ok(());
+        };
+        if matches!(no, Ineligible::Chat(_)) {
+            if let Ok(authority) = self.authority(id) {
+                self.revoke(id, &authority, chat).await;
+                self.emit();
+            }
+        }
+        Err(PluginError::Refused(no.reason()))
+    }
+
     /// Switches the plugin off for `chat` and tells its backend so.
     async fn revoke(&self, id: &PluginId, authority: &Mutex<Authority>, chat: &str) {
         let key = id.to_string();
@@ -1899,6 +2102,9 @@ impl Inner {
         };
         plugin.chats.remove(chat);
         plugin.pills.retain(|pill| pill.session_id != chat);
+        for shown in [&mut plugin.action_states, &mut plugin.untold] {
+            shown.retain(|shown| shown.session_id != chat);
+        }
         if let Some(backend) = &plugin.backend {
             let mut params = Map::new();
             params.insert("chat".into(), chat.into());
@@ -1945,6 +2151,132 @@ impl Inner {
             Ok(Err(Failure::Plugin(_, Some(said)))) => Err(PluginError::Refused(said)),
             Ok(Err(failure)) => Err(PluginError::Failed(describe(&failure))),
             Err(_) => Err(gone()),
+        }
+    }
+
+    /// Takes the runs `which` names off the screen. Whether there was one.
+    fn hide(&self, plugin: &str, which: impl Fn(&PluginActiveMessageAction) -> bool) -> bool {
+        let mut plugins = self.plugins();
+        let Some(state) = plugins.get_mut(plugin) else {
+            return false;
+        };
+        let before = state.action_states.len();
+        state.action_states.retain(|shown| !which(shown));
+        state.action_states.len() != before
+    }
+
+    /// Carries out `ui.setState`: the state of a message action that starts
+    /// and stops, or a status pill.
+    fn set_state(
+        &self,
+        plugin: &PluginId,
+        authority: &Authority,
+        params: &Map<String, Value>,
+    ) -> Result<Value, Value> {
+        let named = params.get("contribution").and_then(Value::as_str);
+        let invoked = named.and_then(|id| self.plugins().get(&plugin.to_string())?.invoked(id));
+        if invoked.is_some_and(|invoked| invoked.stateful) {
+            self.set_action(plugin, authority, params)
+        } else {
+            self.set_pill(plugin, params)
+        }
+    }
+
+    /// Takes what `plugin` says about one run of a message action: that it
+    /// runs, that it ended, or that it failed. A run it starts itself, in a
+    /// chat it is on for, names no number and is answered the host's.
+    fn set_action(
+        &self,
+        plugin: &PluginId,
+        authority: &Authority,
+        params: &Map<String, Value>,
+    ) -> Result<Value, Value> {
+        let on = ActionOn {
+            chat: text_of(params, "chat", MAX_MESSAGE_ID_CHARS)?.to_string(),
+            message: text_of(params, "message", MAX_MESSAGE_ID_CHARS)?.to_string(),
+            action: text_of(params, "contribution", MAX_MESSAGE_ID_CHARS)?.to_string(),
+        };
+        let Some(active) = params.get("active").and_then(Value::as_bool) else {
+            return Err(invalid("active is true or false"));
+        };
+        let generation = match params.get("generation") {
+            None if active => None,
+            Some(number) if number.is_u64() => number.as_u64(),
+            _ => return Err(invalid("generation is the one the host gave the run")),
+        };
+        let error = match (params.get("text"), params.get("tone")) {
+            (None, None) => None,
+            (Some(Value::String(text)), Some(tone)) if !active && *tone == "error" => Some(
+                safe_line(text, MAX_PILL_TEXT_CHARS, true)
+                    .ok_or_else(|| invalid("text has nothing to read in it"))?,
+            ),
+            _ => {
+                return Err(invalid(
+                    "text says why a run failed: with active false and the tone error",
+                ))
+            }
+        };
+        let changed = {
+            let mut plugins = self.plugins();
+            let Some(state) = plugins.get_mut(&plugin.to_string()) else {
+                return Err(failed("The plugin is not installed"));
+            };
+            let kept = active || error.is_some();
+            if kept && !state.has_room(&on) {
+                return Err(failed(format!(
+                    "The plugin shows {MAX_ACTION_STATES} runs already"
+                )));
+            }
+            let run = |generation| PluginActiveMessageAction {
+                plugin_id: plugin.to_string(),
+                action_id: on.action.clone(),
+                session_id: on.chat.clone(),
+                message_id: on.message.clone(),
+                generation,
+                active,
+                error: error.clone(),
+            };
+            let Some(generation) = generation else {
+                let started = authority
+                    .open_run(on.clone())
+                    .map_err(|refusal| refused(refusal.text()))?;
+                // Shown once the plugin knows the number: see `show_told`.
+                state.untold.push(run(started));
+                return Ok(json!({ "generation": started }));
+            };
+            authority
+                .mark(&on, generation, active)
+                .map_err(|refusal| refused(refusal.text()))?;
+            if kept {
+                state.show(run(generation))
+            } else {
+                let before = state.action_states.len();
+                state.action_states.retain(|shown| !shown.is_on(&on));
+                state.action_states.len() != before
+            }
+        };
+        if changed {
+            self.emit();
+        }
+        Ok(Value::Null)
+    }
+
+    /// Shows the runs `plugin` started itself now that it was told their
+    /// numbers, when they still run. The first button that can stop such a
+    /// run so names a number the plugin already knows.
+    fn show_told(&self, plugin: &PluginId, authority: &Authority) {
+        let shown = {
+            let mut plugins = self.plugins();
+            let Some(state) = plugins.get_mut(&plugin.to_string()) else {
+                return;
+            };
+            let mut told = std::mem::take(&mut state.untold);
+            told.retain(|run| authority.is_active(&run.on(), run.generation));
+            told.into_iter()
+                .fold(false, |changed, run| state.show(run) || changed)
+        };
+        if shown {
+            self.emit();
         }
     }
 
@@ -2027,7 +2359,7 @@ impl Service for Served {
         if !matches!(method, "chat.readTurn" | "chat.readMessage" | "chat.turns") {
             return Box::pin(std::future::ready(Ok(Value::Null)));
         }
-        let inner = self.inner.clone();
+        let (inner, plugin) = (self.inner.clone(), self.plugin.clone());
         let params = params.clone();
         Box::pin(async move {
             // The authority admitted the call, so it names a chat.
@@ -2035,6 +2367,11 @@ impl Service for Served {
                 .get("chat")
                 .and_then(Value::as_str)
                 .ok_or_else(|| invalid("The call names no chat"))?;
+            if method == "chat.readMessage" {
+                // The chat may have become another's since the click.
+                let usable = inner.usable(&plugin, chat).await;
+                usable.map_err(|error| failed(error.to_string()))?;
+            }
             if method == "chat.turns" {
                 let limit = match params.get("limit") {
                     None => DEFAULT_TURNS,
@@ -2074,8 +2411,13 @@ impl Service for Served {
         })
     }
 
+    fn answered(&self, authority: &Authority) {
+        self.inner.show_told(&self.plugin, authority);
+    }
+
     fn apply(
         &self,
+        authority: &Authority,
         method: &'static str,
         params: Map<String, Value>,
         prepared: Value,
@@ -2104,7 +2446,7 @@ impl Service for Served {
             }
             "notify.show" => self.inner.notify(&self.plugin, &params),
             "chat.send" => self.inner.send_turn(chat()?, &params),
-            "ui.setState" => self.inner.set_pill(&self.plugin, &params),
+            "ui.setState" => self.inner.set_state(&self.plugin, authority, &params),
             "context.bind" | "context.release" | "context.set" => {
                 let account: Option<TurnAccount> =
                     serde_json::from_value(prepared).map_err(|error| failed(error.to_string()))?;
@@ -2142,6 +2484,8 @@ const call = (method, params) => new Promise((resolve) => {
   send({ jsonrpc: '2.0', id, method, params });
 });
 const seen = { hello: null, events: [], settings: [], revoked: [], invoked: [], order: [] };
+const held = [];
+const refusal = (id, message) => send({ jsonrpc: '2.0', id, error: { code: -32000, message } });
 lines.on('line', async (line) => {
   const message = JSON.parse(line);
   if (!message.method) {
@@ -2169,7 +2513,7 @@ lines.on('line', async (line) => {
     return process.exit(0);
   }
   if (method !== 'command.invoke') return answer(id, null);
-  if (params.command !== 'seen') seen.invoked.push(params);
+  if (!['seen', 'release'].includes(params.command)) seen.invoked.push(params);
   switch (params.command) {
     case 'switch':
       seen.order.push('switch:' + params.on);
@@ -2190,6 +2534,16 @@ lines.on('line', async (line) => {
     case 'refuse':
       return send({ jsonrpc: '2.0', id, error: { code: -32000,
         message: 'No companion\nis bound. See C:\\Users\\mira\\plugin\\state.json' } });
+    case 'hold':
+      return held.push(id);
+    case 'release':
+      for (const open of held.splice(0)) {
+        if (params.args.error) refusal(open, params.args.error);
+        else answer(open, null);
+      }
+      return answer(id, null);
+    case 'run':
+      return params.on || !REFUSES_STOP ? answer(id, null) : refusal(id, 'Not now');
     case 'pill':
       return answer(id, await call('ui.setState',
         { contribution: 'speaking', chat: params.chat, visible: true, text: 'Speaking', tone: 'neutral' }));
@@ -2213,7 +2567,17 @@ lines.on('line', async (line) => {
 
     /// A package file of plugin `echo`.
     fn package(folder: &Path, version: &str, schema: u32) -> PathBuf {
-        let manifest = json!({
+        package_with(folder, version, schema, |_| {})
+    }
+
+    /// The same with its manifest changed by `edit`.
+    fn package_with(
+        folder: &Path,
+        version: &str,
+        schema: u32,
+        edit: impl FnOnce(&mut Value),
+    ) -> PathBuf {
+        let mut manifest = json!({
             "id": "echo",
             "version": version,
             "name": "Echo Chamber",
@@ -2254,9 +2618,12 @@ lines.on('line', async (line) => {
                       "options": [{ "value": "aria", "label": "Aria" }, { "value": "sol", "label": "Sol" }] },
                 ] }],
             },
-        })
-        .to_string();
-        let script = format!("const VERSION = '{version}';\n{BACKEND}");
+        });
+        edit(&mut manifest);
+        let refuses = manifest["name"] == "Stubborn";
+        let manifest = manifest.to_string();
+        let script =
+            format!("const VERSION = '{version}';\nconst REFUSES_STOP = {refuses};\n{BACKEND}");
         let bytes = fixture::package_of(&[
             (MANIFEST, manifest.as_bytes()),
             ("backend/main.js", script.as_bytes()),
@@ -2276,6 +2643,12 @@ lines.on('line', async (line) => {
         sent: StateLock<Vec<(String, SentTurn)>>,
         /// The account of each chat that has a known one.
         accounts: StateLock<std::collections::HashMap<String, TurnAccount>>,
+        /// The chats plugins are not let into, beside `benchmark`.
+        closed: StateLock<std::collections::HashMap<String, Ineligible>>,
+        /// Every chat [`Chats::eligible`] was asked about.
+        asked: StateLock<Vec<String>>,
+        /// Every chat whose text was loaded.
+        loaded: StateLock<Vec<String>>,
     }
 
     impl Chats for TestChats {
@@ -2296,12 +2669,16 @@ lines.on('line', async (line) => {
             self.shown.lock().unwrap().push(shown);
         }
 
-        fn eligible(&self, chat: &str) -> Wait<Result<(), String>> {
-            let refused = (chat == "benchmark").then(|| "A benchmark's chat has no plugins".into());
+        fn eligible(&self, chat: &str) -> Wait<Result<(), Ineligible>> {
+            self.asked.lock().unwrap().push(chat.to_string());
+            let benchmark = || Ineligible::Chat("A benchmark's chat has no plugins".into());
+            let closed = self.closed.lock().unwrap().get(chat).cloned();
+            let refused = closed.or_else(|| (chat == "benchmark").then(benchmark));
             Box::pin(std::future::ready(refused.map_or(Ok(()), Err)))
         }
 
         fn events(&self, chat: &str) -> Wait<Result<Vec<Value>, String>> {
+            self.loaded.lock().unwrap().push(chat.to_string());
             // A chat named `long-TURNS-BYTES` has that many turns, each with
             // a reply that long.
             let long = chat.strip_prefix("long-").and_then(|size| {
@@ -2330,6 +2707,8 @@ lines.on('line', async (line) => {
         chats: Arc<TestChats>,
         drafts: Arc<Drafts>,
         changes: Arc<AtomicUsize>,
+        /// Every state the app's window was sent.
+        sent: Arc<StateLock<Vec<PluginHostSnapshot>>>,
     }
 
     fn host() -> Host {
@@ -2337,6 +2716,8 @@ lines.on('line', async (line) => {
         let feed = Arc::new(ChatFeed::default());
         let changes = Arc::new(AtomicUsize::new(0));
         let counted = changes.clone();
+        let sent = Arc::new(StateLock::new(Vec::new()));
+        let kept = sent.clone();
         let node = node();
         let config = Config {
             root: root.path().to_path_buf(),
@@ -2353,8 +2734,9 @@ lines.on('line', async (line) => {
             feed.clone(),
             Arc::new(ContextPacks::default()),
             drafts.clone(),
-            Box::new(move |_| {
+            Box::new(move |snapshot| {
                 counted.fetch_add(1, Ordering::SeqCst);
+                kept.lock().unwrap().push(snapshot);
             }),
         )
         .unwrap();
@@ -2365,6 +2747,7 @@ lines.on('line', async (line) => {
             chats,
             drafts,
             changes,
+            sent,
         }
     }
 
@@ -2374,7 +2757,7 @@ lines.on('line', async (line) => {
 
     async fn seen(host: &Host) -> Value {
         host.manager
-            .invoke_with("echo", "seen", "c1", None, None)
+            .invoke_with("echo", "seen", "c1", None, None, None, None)
             .await
             .unwrap()
     }
@@ -2496,7 +2879,7 @@ lines.on('line', async (line) => {
         // reasoning.
         let read = tokio::time::timeout(
             STEP,
-            manager.invoke_with("echo", "read", "c1", Some("a-r1"), None),
+            manager.invoke_with("echo", "read", "c1", Some("a-r1"), None, None, None),
         )
         .await
         .expect("the host served no call while its own was open")
@@ -2531,20 +2914,28 @@ lines.on('line', async (line) => {
             .await
             .unwrap();
         // A message action that does not declare `readsMessage` is told the
-        // message and may not read it. Without a message it runs as well.
+        // message and may not read it. Without a message it is not run.
         let peek = manager
-            .invoke_with("echo", "peek", "c1", Some("a-r1"), None)
+            .invoke_with("echo", "peek", "c1", Some("a-r1"), None, None, None)
             .await
             .unwrap();
         assert_eq!(peek["error"]["code"], "message_not_granted");
-        manager
-            .invoke_action("echo", "peek", "c1", None)
-            .await
-            .unwrap();
+        assert!(matches!(
+            manager.invoke_action("echo", "peek", "c1", None).await,
+            Err(PluginError::Refused(_))
+        ));
         // A command gets its args, and the switch is told where it stands.
         let args = json!({ "name": "Mira" });
         let echoed = manager
-            .invoke_with("echo", "args", "c1", None, args.as_object().cloned())
+            .invoke_with(
+                "echo",
+                "args",
+                "c1",
+                None,
+                args.as_object().cloned(),
+                None,
+                None,
+            )
             .await
             .unwrap();
         assert_eq!(echoed, args);
@@ -2555,10 +2946,9 @@ lines.on('line', async (line) => {
         let invoked = seen(&host).await["invoked"].clone();
         let invoked = invoked.as_array().unwrap();
         assert_eq!(
-            invoked[invoked.len() - 4..],
+            invoked[invoked.len() - 3..],
             [
                 json!({ "command": "peek", "chat": "c1", "message": "a-r1" }),
-                json!({ "command": "peek", "chat": "c1" }),
                 json!({ "command": "args", "chat": "c1", "args": { "name": "Mira" } }),
                 json!({ "command": "switch", "chat": "c1", "on": true }),
             ]
@@ -2566,12 +2956,20 @@ lines.on('line', async (line) => {
         // A command run with no chat open goes to the plugin itself and
         // names no chat. The switch and a message action still need one.
         let echoed = manager
-            .invoke_with("echo", "args", "", None, args.as_object().cloned())
+            .invoke_with(
+                "echo",
+                "args",
+                "",
+                None,
+                args.as_object().cloned(),
+                None,
+                None,
+            )
             .await
             .unwrap();
         assert_eq!(echoed, args);
         let chatless = manager
-            .invoke_with("echo", "seen", "", None, None)
+            .invoke_with("echo", "seen", "", None, None, None, None)
             .await
             .unwrap();
         assert_eq!(
@@ -2858,7 +3256,15 @@ lines.on('line', async (line) => {
     async fn called_in(host: &Host, chat: &str, method: &str, params: Value) -> Value {
         let args = json!({ "method": method, "params": params });
         host.manager
-            .invoke_with("echo", "call", chat, None, args.as_object().cloned())
+            .invoke_with(
+                "echo",
+                "call",
+                chat,
+                None,
+                args.as_object().cloned(),
+                None,
+                None,
+            )
             .await
             .unwrap()
     }
@@ -3068,7 +3474,7 @@ lines.on('line', async (line) => {
         manager.set_chat_enabled("echo", chat, true).await.unwrap();
         // The message action that may read its message reads it and its turn.
         let read = manager
-            .invoke_with("echo", "read", chat, Some("a-r1"), None)
+            .invoke_with("echo", "read", chat, Some("a-r1"), None, None, None)
             .await
             .unwrap();
         assert_eq!(read["read"]["error"]["code"], "too_long", "{read}");
@@ -3082,7 +3488,7 @@ lines.on('line', async (line) => {
         assert_eq!(short["turns"].as_array().map(Vec::len), Some(1), "{short}");
         // It is the process that was started first: it still knows its calls.
         let seen = manager
-            .invoke_with("echo", "seen", "long-50-6000", None, None)
+            .invoke_with("echo", "seen", "long-50-6000", None, None, None, None)
             .await
             .unwrap();
         assert_eq!(seen["invoked"][0]["chat"], "long-50-6000", "{seen}");
@@ -3126,7 +3532,15 @@ lines.on('line', async (line) => {
             json!({ "name": "Mira", "mood": "wild" }),
         ] {
             let refused = manager
-                .invoke_with("echo", "form", "c1", None, args.as_object().cloned())
+                .invoke_with(
+                    "echo",
+                    "form",
+                    "c1",
+                    None,
+                    args.as_object().cloned(),
+                    None,
+                    None,
+                )
                 .await;
             assert!(
                 matches!(refused, Err(PluginError::Refused(_))),
@@ -3135,7 +3549,15 @@ lines.on('line', async (line) => {
         }
         let args = json!({ "name": "Mira", "mood": "calm" });
         manager
-            .invoke_with("echo", "form", "c1", None, args.as_object().cloned())
+            .invoke_with(
+                "echo",
+                "form",
+                "c1",
+                None,
+                args.as_object().cloned(),
+                None,
+                None,
+            )
             .await
             .unwrap();
 
@@ -3388,13 +3810,20 @@ lines.on('line', async (line) => {
             api: &API,
             contributions: &CONTRIBUTIONS,
         };
-        for wanted in ["^1.0", "^1.1", "^1.2"] {
+        for (wanted, agreed) in [
+            ("^1.0", ApiVersion(1, 3)),
+            ("^1.1", ApiVersion(1, 3)),
+            ("^1.2", ApiVersion(1, 3)),
+            ("^1.3", ApiVersion(1, 3)),
+            ("~1.2", ApiVersion(1, 2)),
+            ("~1.0", ApiVersion(1, 0)),
+        ] {
             let manifest = json!({
                 "id": "echo", "version": "1.0.0", "hostApi": wanted, "minApp": "1.0.0",
                 "dataSchema": 1, "backend": { "kind": "node", "entry": "backend/main.js" },
             });
             let read = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
-            assert_eq!(read.api, ApiVersion(1, 2), "{wanted}");
+            assert_eq!(read.api, agreed, "{wanted}");
         }
         for method in [
             "chat.setDraft",
@@ -3405,6 +3834,989 @@ lines.on('line', async (line) => {
         ] {
             assert!(READY.contains(&method), "{method}");
         }
+    }
+
+    /// Adds to a package what host API 1.3 brought: `run` starts and stops,
+    /// `hold` answers only when `release` says so, `mine` is for chats that
+    /// are on, and `ask` needs a chat by a rule.
+    fn starts_and_stops(manifest: &mut Value) {
+        manifest["hostApi"] = json!("^1.3");
+        let actions = &mut manifest["contributes"]["message.action"];
+        for (id, more) in [
+            ("run", json!({ "readsMessage": true })),
+            ("hold", json!({ "readsMessage": true })),
+            ("mine", json!({ "requiresChatOn": true })),
+        ] {
+            let mut action = json!({ "id": id, "label": "Go", "icon": "volume",
+                "activeLabel": "Stop it", "activeIcon": "stop", "roles": ["assistant"] });
+            let members = more.as_object().unwrap().clone();
+            action.as_object_mut().unwrap().extend(members);
+            actions.as_array_mut().unwrap().push(action);
+        }
+        let commands = &mut manifest["contributes"]["command"];
+        for command in [
+            json!({ "id": "release", "label": "Release" }),
+            json!({ "id": "always", "label": "Always", "requiresChatOn": true }),
+            json!({ "id": "ask", "label": "Ask", "requiresChatOn": { "key": "to", "is": "here" },
+                "fields": [{ "key": "to", "type": "select", "default": "here",
+                    "options": [{ "value": "here", "label": "Here" },
+                        { "value": "rest", "label": "Rest" }] }] }),
+        ] {
+            commands.as_array_mut().unwrap().push(command);
+        }
+    }
+
+    /// A host with `echo` installed and switched on for the chats `on`.
+    async fn hosted(edit: impl FnOnce(&mut Value), on: &[&str]) -> Host {
+        let host = host();
+        let file = package_with(host.root.path(), "1.0.0", 1, edit);
+        host.manager.install(&file, answer(true)).await.unwrap();
+        for chat in on {
+            host.manager
+                .set_chat_enabled("echo", chat, true)
+                .await
+                .unwrap();
+        }
+        host
+    }
+
+    type Told = Result<Value, PluginError>;
+
+    async fn start(host: &Host, action: &str, chat: &str, message: &str) -> Told {
+        host.manager
+            .invoke_with("echo", action, chat, Some(message), None, Some(true), None)
+            .await
+    }
+
+    async fn stop(host: &Host, action: &str, chat: &str, message: &str, run: u64) -> Told {
+        host.manager
+            .invoke_with(
+                "echo",
+                action,
+                chat,
+                Some(message),
+                None,
+                Some(false),
+                Some(run),
+            )
+            .await
+    }
+
+    /// What the host answers the backend's call, whatever chat it names. The
+    /// command that makes the backend call runs in no chat.
+    async fn plugin_calls(host: &Host, method: &str, params: Value) -> Value {
+        let args = json!({ "method": method, "params": params });
+        host.manager
+            .invoke_with(
+                "echo",
+                "call",
+                "",
+                None,
+                args.as_object().cloned(),
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+    }
+
+    /// The backend's word about the run `run` of `action`.
+    async fn says(host: &Host, action: &str, chat: &str, message: &str, more: Value) -> Value {
+        let mut params = json!({ "contribution": action, "chat": chat, "message": message });
+        let more = more.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(more);
+        plugin_calls(host, "ui.setState", params).await
+    }
+
+    /// What the backend heard, without the commands that make it act.
+    async fn heard(host: &Host) -> Vec<Value> {
+        let seen = host
+            .manager
+            .invoke_with("echo", "seen", "", None, None, None, None)
+            .await
+            .unwrap();
+        let acts = |call: &&Value| call["command"] != "call" && call["command"] != "switch";
+        let invoked = seen["invoked"].as_array().unwrap();
+        invoked.iter().filter(acts).cloned().collect()
+    }
+
+    async fn revoked(host: &Host) -> Value {
+        host.manager
+            .invoke_with("echo", "seen", "", None, None, None, None)
+            .await
+            .unwrap()["revoked"]
+            .clone()
+    }
+
+    /// The number the backend was last told for `action`.
+    async fn told_run(host: &Host, action: &str) -> u64 {
+        for _ in 0..200 {
+            let heard = heard(host).await;
+            let last = heard.iter().rev().find(|call| call["command"] == action);
+            if let Some(run) = last.and_then(|call| call["generation"].as_u64()) {
+                return run;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the backend was not told of {action}");
+    }
+
+    fn states(host: &Host) -> Vec<PluginActiveMessageAction> {
+        host.manager.snapshot().message_action_states
+    }
+
+    fn code(answer: &Value) -> &Value {
+        &answer["error"]["code"]
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_button_starts_and_stops_in_a_chat_the_plugin_is_not_on_for() {
+        let host = hosted(starts_and_stops, &[]).await;
+        assert_eq!(start(&host, "run", "c9", "a-r1").await, Ok(Value::Null));
+        let run = told_run(&host, "run").await;
+        let begun = json!({ "command": "run", "chat": "c9", "message": "a-r1", "on": true,
+            "generation": run });
+        assert_eq!(heard(&host).await, std::slice::from_ref(&begun));
+        assert!(states(&host).is_empty(), "nothing is shown before it runs");
+
+        // The message is read once, with the number and not without it.
+        let read = json!({ "chat": "c9", "message": "a-r1" });
+        let without = plugin_calls(&host, "chat.readMessage", read.clone()).await;
+        assert_eq!(code(&without), "chat_not_enabled");
+        let mut numbered = read;
+        numbered["generation"] = run.into();
+        let text = plugin_calls(&host, "chat.readMessage", numbered.clone()).await;
+        assert_eq!(text["text"], "the answer");
+        let again = plugin_calls(&host, "chat.readMessage", numbered).await;
+        assert_eq!(code(&again), "chat_not_enabled");
+
+        // The plugin says that it runs: the app shows the run to stop.
+        let active = json!({ "active": true, "generation": run });
+        let before = host.changes.load(Ordering::SeqCst);
+        assert_eq!(
+            says(&host, "run", "c9", "a-r1", active.clone()).await,
+            Value::Null
+        );
+        assert_eq!(host.changes.load(Ordering::SeqCst), before + 1);
+        assert_eq!(
+            serde_json::to_value(host.manager.snapshot()).unwrap()["messageActionStates"],
+            json!([{ "pluginId": "echo", "actionId": "run", "sessionId": "c9",
+                "messageId": "a-r1", "generation": run, "active": true }])
+        );
+        // Saying it again changes nothing, and nothing is sent.
+        assert_eq!(says(&host, "run", "c9", "a-r1", active).await, Value::Null);
+        assert_eq!(host.changes.load(Ordering::SeqCst), before + 1);
+
+        assert_eq!(stop(&host, "run", "c9", "a-r1", run).await, Ok(Value::Null));
+        let mut ended = begun.clone();
+        ended["on"] = false.into();
+        assert_eq!(heard(&host).await, [begun, ended]);
+        // The plugin never said that it ended. The stop did.
+        assert!(states(&host).is_empty());
+        // The click opened nothing else in the chat.
+        assert!(host.manager.snapshot().chat_enabled.is_empty());
+        for (method, params) in [
+            ("chat.subscribe", json!({})),
+            ("chat.turns", json!({})),
+            ("chat.send", json!({ "text": "Hello" })),
+            ("context.bind", json!({})),
+            (
+                "ui.setState",
+                json!({ "contribution": "speaking", "message": "a-r1" }),
+            ),
+        ] {
+            start(&host, "run", "c9", "a-r1").await.unwrap();
+            let mut params = params;
+            params["chat"] = json!("c9");
+            let refused = plugin_calls(&host, method, params).await;
+            assert_eq!(code(&refused), "chat_not_enabled", "{method}");
+        }
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_ends_the_run_its_button_showed_and_no_other() {
+        let host = hosted(starts_and_stops, &[]).await;
+        let running = |run: u64| json!({ "active": true, "generation": run });
+        start(&host, "run", "c9", "a-r1").await.unwrap();
+        let first = told_run(&host, "run").await;
+        says(&host, "run", "c9", "a-r1", running(first)).await;
+        says(
+            &host,
+            "run",
+            "c9",
+            "a-r1",
+            json!({ "active": false, "generation": first }),
+        )
+        .await;
+        assert!(states(&host).is_empty());
+        // Ended: a click that comes now stops nothing and is no error.
+        let calls = heard(&host).await.len();
+        assert_eq!(
+            stop(&host, "run", "c9", "a-r1", first).await,
+            Ok(Value::Null)
+        );
+        start(&host, "run", "c9", "a-r1").await.unwrap();
+        let second = told_run(&host, "run").await;
+        assert!(second > first);
+        says(&host, "run", "c9", "a-r1", running(second)).await;
+        let shown = states(&host);
+        assert_eq!(shown[0].generation, second);
+
+        for (what, action, chat, message, run) in [
+            ("the run before", "run", "c9", "a-r1", first),
+            ("a number never given out", "run", "c9", "a-r1", u64::MAX),
+            ("another message", "run", "c9", "a-r2", second),
+            ("another chat", "run", "c8", "a-r1", second),
+            ("another action", "hold", "c9", "a-r1", second),
+        ] {
+            let stopped = stop(&host, action, chat, message, run).await;
+            assert_eq!(stopped, Ok(Value::Null), "{what}");
+        }
+        assert_eq!(heard(&host).await.len(), calls + 1, "a stale stop was sent");
+        assert_eq!(states(&host), shown);
+        // Another plugin has no such run either: its rights are its own.
+        let other = package_with(host.root.path(), "1.0.0", 1, |manifest| {
+            starts_and_stops(manifest);
+            manifest["id"] = json!("other");
+        });
+        host.manager.install(&other, answer(true)).await.unwrap();
+        let elsewhere = host
+            .manager
+            .invoke_with(
+                "other",
+                "run",
+                "c9",
+                Some("a-r1"),
+                None,
+                Some(false),
+                Some(second),
+            )
+            .await;
+        assert_eq!(elsewhere, Ok(Value::Null));
+        assert_eq!(states(&host), shown);
+
+        assert_eq!(
+            stop(&host, "run", "c9", "a-r1", second).await,
+            Ok(Value::Null)
+        );
+        assert_eq!(
+            heard(&host).await.last(),
+            Some(
+                &json!({ "command": "run", "chat": "c9", "message": "a-r1", "on": false,
+                    "generation": second })
+            )
+        );
+        assert!(states(&host).is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_names_no_run_and_a_stop_names_one() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        for (action, message, on, run) in [
+            ("run", Some("a-r1"), Some(false), None),
+            ("run", Some("a-r1"), Some(true), Some(1)),
+            ("run", Some("a-r1"), None, Some(1)),
+            ("peek", Some("a-r1"), Some(true), None),
+            ("peek", Some("a-r1"), Some(false), None),
+            ("peek", Some("a-r1"), None, Some(1)),
+            ("args", None, Some(true), None),
+            ("args", None, None, Some(1)),
+            ("switch", None, Some(true), None),
+            // A message action names a message of a sane length.
+            ("run", None, Some(true), None),
+            ("run", Some(""), Some(true), None),
+            ("peek", None, None, None),
+        ] {
+            let refused = host
+                .manager
+                .invoke_with("echo", action, "c1", message, None, on, run)
+                .await;
+            assert!(
+                matches!(refused, Err(PluginError::Refused(_))),
+                "{action} {on:?} {run:?}: {refused:?}"
+            );
+        }
+        let long = "m".repeat(129);
+        assert!(start(&host, "run", "c1", &long).await.is_err());
+        assert!(start(&host, "run", "", "a-r1").await.is_err());
+        assert_eq!(heard(&host).await, [] as [Value; 0]);
+        // Left out, `on` is a start.
+        host.manager
+            .invoke_action("echo", "run", "c1", Some("a-r1"))
+            .await
+            .unwrap();
+        assert_eq!(heard(&host).await[0]["on"], true);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_legacy_action_runs_as_before_and_reads_once_in_any_chat() {
+        for wanted in ["^1.0", "~1.2"] {
+            // Before 1.3 the new members mean nothing, so `run` is legacy too.
+            let older = |manifest: &mut Value| {
+                starts_and_stops(manifest);
+                manifest["hostApi"] = json!(wanted);
+                if wanted == "^1.0" {
+                    let actions = &mut manifest["contributes"]["message.action"];
+                    for action in actions.as_array_mut().unwrap() {
+                        for member in ["activeLabel", "activeIcon", "requiresChatOn"] {
+                            action.as_object_mut().unwrap().remove(member);
+                        }
+                    }
+                }
+            };
+            let host = hosted(older, &[]).await;
+            let shown = host.manager.get("echo").unwrap().contributions;
+            let shown = serde_json::to_string(&shown.message_actions).unwrap();
+            assert!(!shown.contains("active"), "{wanted}: {shown}");
+            let click = || {
+                host.manager
+                    .invoke_action("echo", "run", "c9", Some("a-r1"))
+            };
+            click().await.unwrap();
+            click().await.unwrap();
+            let bare = json!({ "command": "run", "chat": "c9", "message": "a-r1" });
+            assert_eq!(heard(&host).await, [bare.clone(), bare], "{wanted}");
+            let read = json!({ "chat": "c9", "message": "a-r1" });
+            let mut numbered = read.clone();
+            numbered["generation"] = json!(1);
+            let refused = plugin_calls(&host, "chat.readMessage", numbered).await;
+            assert_eq!(code(&refused), "chat_not_enabled", "{wanted}");
+            // No state, whatever it names.
+            for more in [
+                json!({ "active": true }),
+                json!({ "active": true, "generation": 1 }),
+            ] {
+                let refused = says(&host, "run", "c9", "a-r1", more).await;
+                assert_eq!(code(&refused), "invalid_params", "{wanted}: {refused}");
+            }
+            let text = plugin_calls(&host, "chat.readMessage", read.clone()).await;
+            assert_eq!(text["text"], "the answer", "{wanted}");
+            let again = plugin_calls(&host, "chat.readMessage", read).await;
+            assert_eq!(code(&again), "chat_not_enabled", "{wanted}");
+            // In a chat that is on it is refused as it always was.
+            host.manager
+                .set_chat_enabled("echo", "c1", true)
+                .await
+                .unwrap();
+            let refused = says(&host, "run", "c1", "a-r1", json!({ "active": true })).await;
+            assert_eq!(code(&refused), protocol::INVALID_PARAMS, "{refused}");
+            assert!(states(&host).is_empty());
+            host.manager.shutdown().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_is_asked_about_at_every_click_and_loses_its_rights_with_its_place() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        let asked = || std::mem::take(&mut *host.chats.asked.lock().unwrap());
+        asked();
+        for chat in ["c1", "c9"] {
+            start(&host, "run", chat, "a-r1").await.unwrap();
+            let run = told_run(&host, "run").await;
+            let active = json!({ "active": true, "generation": run });
+            says(&host, "run", chat, "a-r1", active).await;
+            stop(&host, "run", chat, "a-r1", run).await.unwrap();
+            host.manager
+                .invoke_action("echo", "peek", chat, Some("a-r1"))
+                .await
+                .unwrap();
+            // Start, stop and the legacy action. `peek` reads and is refused
+            // before the chat is asked about again.
+            assert_eq!(asked(), [chat; 3], "{chat}");
+        }
+
+        for (reason, chat) in [
+            ("hidden", "c1"),
+            ("a benchmark's", "c8"),
+            ("a task's", "c9"),
+        ] {
+            start(&host, "run", chat, "a-r1").await.unwrap();
+            let run = told_run(&host, "run").await;
+            let active = json!({ "active": true, "generation": run });
+            says(&host, "run", chat, "a-r1", active.clone()).await;
+            assert_eq!(states(&host).len(), 1);
+            let calls = heard(&host).await.len();
+            let close = |why: Ineligible| {
+                let mut closed = host.chats.closed.lock().unwrap();
+                closed.insert(chat.to_string(), why);
+            };
+            // The store could not tell: refused, and nothing is lost.
+            close(Ineligible::Unknown("The database is locked".into()));
+            for told in [
+                start(&host, "run", chat, "a-r1").await,
+                stop(&host, "run", chat, "a-r1", run).await,
+            ] {
+                assert_eq!(
+                    told,
+                    Err(PluginError::Refused("The database is locked".into()))
+                );
+            }
+            assert_eq!(states(&host).len(), 1, "a database error took a right");
+            let before = revoked(&host).await.as_array().unwrap().len();
+
+            close(Ineligible::Chat(reason.into()));
+            let refused = stop(&host, "run", chat, "a-r1", run).await;
+            assert_eq!(refused, Err(PluginError::Refused(reason.into())));
+            assert!(states(&host).is_empty(), "{reason}");
+            let after = revoked(&host).await;
+            let after = after.as_array().unwrap();
+            assert_eq!(after.len(), before + 1, "{reason}");
+            assert_eq!(after.last(), Some(&json!({ "chat": chat })));
+            for told in [
+                start(&host, "run", chat, "a-r1").await,
+                host.manager
+                    .invoke_action("echo", "peek", chat, Some("a-r1"))
+                    .await
+                    .map(|()| Value::Null),
+            ] {
+                assert_eq!(told, Err(PluginError::Refused(reason.into())));
+            }
+            let late = says(&host, "run", chat, "a-r1", active).await;
+            assert_eq!(code(&late), "chat_not_enabled");
+            assert_eq!(heard(&host).await.len(), calls, "{reason}");
+            assert!(!host.manager.snapshot().chat_enabled.contains_key(chat));
+        }
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_that_became_a_tasks_after_the_click_is_not_read() {
+        let host = hosted(starts_and_stops, &[]).await;
+        for (action, chat) in [("run", "c8"), ("read", "c9")] {
+            let mut read = json!({ "chat": chat, "message": "a-r1" });
+            if action == "run" {
+                start(&host, action, chat, "a-r1").await.unwrap();
+                read["generation"] = told_run(&host, action).await.into();
+            } else {
+                // This one reads by itself while its call is open. A second
+                // click renews the read, and only the click.
+                let authority = host.manager.inner.authority(&parse("echo").unwrap());
+                let on = ActionOn {
+                    chat: chat.into(),
+                    message: "a-r1".into(),
+                    action: action.into(),
+                };
+                authority.unwrap().lock().await.start_use(on, false, true);
+            }
+            let owned = Ineligible::Chat("A task owns this chat".into());
+            host.chats.closed.lock().unwrap().insert(chat.into(), owned);
+            let refused = plugin_calls(&host, "chat.readMessage", read).await;
+            assert_eq!(code(&refused), "chat_not_enabled", "{action}: {refused}");
+        }
+        let loaded = host.chats.loaded.lock().unwrap().clone();
+        assert_eq!(loaded, [] as [String; 0], "a task's text was loaded");
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_the_plugin_starts_is_shown_once_it_knows_the_number() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        host.sent.lock().unwrap().clear();
+        let started = says(&host, "run", "c1", "a-r1", json!({ "active": true })).await;
+        let run = started["generation"].as_u64().unwrap();
+        assert_eq!(started, json!({ "generation": run }));
+        // The backend has the answer by now, so the run is shown, or will be
+        // this moment: with the number of the answer.
+        for _ in 0..200 {
+            if !states(&host).is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(states(&host)[0].generation, run);
+        let sent = host.sent.lock().unwrap().clone();
+        let with_it = sent
+            .iter()
+            .filter(|sent| !sent.message_action_states.is_empty());
+        assert_eq!(with_it.count(), 1);
+        // A second one of the same message is refused and shows nothing new.
+        let refused = says(&host, "run", "c1", "a-r1", json!({ "active": true })).await;
+        assert_eq!(code(&refused), "message_not_granted");
+        assert_eq!(states(&host).len(), 1);
+        // The stop names what the plugin was told, after it was told.
+        stop(&host, "run", "c1", "a-r1", run).await.unwrap();
+        assert_eq!(
+            heard(&host).await,
+            [
+                json!({ "command": "run", "chat": "c1", "message": "a-r1", "on": false,
+                "generation": run })
+            ]
+        );
+        // It has to be on for the chat, and an end names its run.
+        let off = says(&host, "run", "c9", "a-r1", json!({ "active": true })).await;
+        assert_eq!(code(&off), "chat_not_enabled");
+        let end = says(&host, "run", "c1", "a-r1", json!({ "active": false })).await;
+        assert_eq!(code(&end), protocol::INVALID_PARAMS);
+        assert!(states(&host).is_empty());
+        host.manager.shutdown().await;
+    }
+
+    /// The three steps of a run the plugin starts, taken one by one: the
+    /// effect, a change elsewhere, and the answer written.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_state_sent_before_the_answer_shows_the_plugins_own_run() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        let inner = host.manager.inner.clone();
+        let id = parse("echo").unwrap();
+        let authority = inner.authority(&id).unwrap();
+        let service = Served {
+            inner: inner.clone(),
+            plugin: id.clone(),
+            orders: mpsc::unbounded_channel().0,
+        };
+        let own = |message: &str| {
+            json!({ "contribution": "run", "chat": "c1", "message": message, "active": true })
+                .as_object()
+                .cloned()
+                .unwrap()
+        };
+        let shown = || states(&host).len();
+        {
+            let held = authority.lock().await;
+            let answer = service
+                .apply(&held, "ui.setState", own("m1"), Value::Null)
+                .unwrap();
+            let run = answer["generation"].as_u64().unwrap();
+            inner.emit();
+            assert_eq!(shown(), 0, "the run was shown before the answer");
+            service.answered(&held);
+            assert_eq!(shown(), 1);
+            assert_eq!(states(&host)[0].generation, run);
+            let last = host.sent.lock().unwrap().last().cloned().unwrap();
+            assert_eq!(last.message_action_states[0].generation, run);
+            // Nothing is told twice.
+            let sent = host.changes.load(Ordering::SeqCst);
+            service.answered(&held);
+            assert_eq!(host.changes.load(Ordering::SeqCst), sent);
+        }
+        // One that is over before the plugin knows its number is not shown.
+        {
+            let held = authority.lock().await;
+            service
+                .apply(&held, "ui.setState", own("m2"), Value::Null)
+                .unwrap();
+        }
+        inner.revoke(&id, &authority, "c1").await;
+        service.answered(&*authority.lock().await);
+        assert_eq!(shown(), 0);
+        // Nor is one a click on the same message replaced.
+        authority.lock().await.enable_chat("c1");
+        let mut held = authority.lock().await;
+        service
+            .apply(&held, "ui.setState", own("m3"), Value::Null)
+            .unwrap();
+        let on = ActionOn {
+            chat: "c1".into(),
+            message: "m3".into(),
+            action: "run".into(),
+        };
+        held.start_use(on, true, true);
+        service.answered(&held);
+        assert_eq!(shown(), 0);
+        drop(held);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_leaves_no_stop_behind_however_it_ends() {
+        let host = hosted(
+            |manifest| {
+                starts_and_stops(manifest);
+                manifest["name"] = json!("Stubborn");
+            },
+            &[],
+        )
+        .await;
+        let running = |run: u64| json!({ "active": true, "generation": run });
+        // Stop works while the start is unanswered.
+        let manager = host.manager.clone();
+        let opened = tokio::spawn(async move {
+            manager
+                .invoke_with("echo", "hold", "c9", Some("a-r1"), None, Some(true), None)
+                .await
+        });
+        let run = told_run(&host, "hold").await;
+        says(&host, "hold", "c9", "a-r1", running(run)).await;
+        assert_eq!(states(&host)[0].generation, run);
+        let manager = host.manager.clone();
+        let stopping = tokio::spawn(async move {
+            manager
+                .invoke_with(
+                    "echo",
+                    "hold",
+                    "c9",
+                    Some("a-r1"),
+                    None,
+                    Some(false),
+                    Some(run),
+                )
+                .await
+        });
+        while heard(&host).await.len() < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let release = |args: Value| {
+            let manager = host.manager.clone();
+            async move {
+                let args = args.as_object().cloned();
+                manager
+                    .invoke_with("echo", "release", "", None, args, None, None)
+                    .await
+                    .unwrap()
+            }
+        };
+        release(json!({})).await;
+        assert_eq!(opened.await.unwrap(), Ok(Value::Null));
+        assert_eq!(stopping.await.unwrap(), Ok(Value::Null));
+        assert!(states(&host).is_empty());
+
+        // A stop the plugin refuses leaves the run and its button.
+        start(&host, "run", "c9", "a-r1").await.unwrap();
+        let run = told_run(&host, "run").await;
+        says(&host, "run", "c9", "a-r1", running(run)).await;
+        assert_eq!(
+            stop(&host, "run", "c9", "a-r1", run).await,
+            Err(PluginError::Refused("Not now".into()))
+        );
+        assert_eq!(states(&host)[0].generation, run);
+
+        // A start that fails after the plugin said it runs.
+        let manager = host.manager.clone();
+        let opened = tokio::spawn(async move {
+            manager
+                .invoke_with("echo", "hold", "c8", Some("a-r1"), None, Some(true), None)
+                .await
+        });
+        while heard(&host).await.last().unwrap()["chat"] != "c8" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let run = told_run(&host, "hold").await;
+        says(&host, "hold", "c8", "a-r1", running(run)).await;
+        assert_eq!(states(&host).len(), 2);
+        release(json!({ "error": "No engine" })).await;
+        assert_eq!(
+            opened.await.unwrap(),
+            Err(PluginError::Refused("No engine".into()))
+        );
+        assert_eq!(states(&host).len(), 1);
+        let late = says(&host, "hold", "c8", "a-r1", running(run)).await;
+        assert_eq!(code(&late), "chat_not_enabled");
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_nobody_answers_in_time_leaves_no_run() {
+        let host = hosted(starts_and_stops, &[]).await;
+        let manager = host.manager.clone();
+        let opened = tokio::spawn(async move {
+            manager
+                .invoke_with("echo", "hold", "c9", Some("a-r1"), None, Some(true), None)
+                .await
+        });
+        let run = told_run(&host, "hold").await;
+        let active = json!({ "active": true, "generation": run });
+        says(&host, "hold", "c9", "a-r1", active.clone()).await;
+        assert_eq!(states(&host).len(), 1);
+        assert!(!opened.is_finished());
+        assert!(matches!(opened.await.unwrap(), Err(PluginError::Failed(_))));
+        assert!(states(&host).is_empty());
+        // The plugin is still there, and too late.
+        let late = says(&host, "hold", "c9", "a-r1", active).await;
+        assert_eq!(code(&late), "chat_not_enabled");
+        let args = Some(Map::new());
+        host.manager
+            .invoke_with("echo", "release", "", None, args, None, None)
+            .await
+            .unwrap();
+        assert!(states(&host).is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_backend_that_goes_away_leaves_no_run() {
+        let host = hosted(starts_and_stops, &[]).await;
+        let manager = host.manager.clone();
+        let opened = tokio::spawn(async move {
+            manager
+                .invoke_with("echo", "hold", "c9", Some("a-r1"), None, Some(true), None)
+                .await
+        });
+        let run = told_run(&host, "hold").await;
+        let active = json!({ "active": true, "generation": run });
+        says(&host, "hold", "c9", "a-r1", active).await;
+        assert_eq!(states(&host).len(), 1);
+        let gone = host.manager.invoke_action("echo", "crash", "", None).await;
+        assert!(gone.is_err());
+        assert!(matches!(opened.await.unwrap(), Err(PluginError::Failed(_))));
+        assert!(states(&host).is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_plugin_shows_of_its_runs_is_bounded_and_goes_with_it() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        let own = json!({ "active": true });
+        for n in 0..MAX_ACTION_STATES {
+            let told = says(&host, "run", "c1", &format!("m{n}"), own.clone()).await;
+            assert!(told["generation"].is_u64(), "{n}: {told}");
+        }
+        let told = says(&host, "run", "c1", "m-more", own.clone()).await;
+        assert!(told["error"]["code"].is_i64(), "{told}");
+        // The two calls after an own start give the host time to show it.
+        heard(&host).await;
+        assert_eq!(states(&host).len(), MAX_ACTION_STATES);
+        // One fails: its reason is one safe line, and the next run may take
+        // its place.
+        let failing = states(&host)[4].clone();
+        let failed = json!({ "active": false, "generation": failing.generation,
+            "tone": "error", "text": "It stopped.\nSee C:\\Users\\mira\\log.txt" });
+        assert_eq!(
+            says(&host, "run", "c1", &failing.message_id, failed).await,
+            Value::Null
+        );
+        let error = states(&host)[4].clone();
+        assert_eq!(
+            (error.active, error.error.as_deref()),
+            (false, Some("It stopped. See [path]"))
+        );
+        let told = says(&host, "run", "c1", "m-more", own.clone()).await;
+        assert!(told["generation"].is_u64(), "{told}");
+        heard(&host).await;
+        assert_eq!(states(&host).len(), MAX_ACTION_STATES);
+        assert!(states(&host).iter().all(|shown| shown.active));
+
+        // A new click clears the error of its message.
+        let run = states(&host)[0].generation;
+        let failed = |run: u64| json!({ "active": false, "generation": run, "tone": "error", "text": "It stopped" });
+        says(&host, "run", "c1", "m0", failed(run)).await;
+        assert_eq!(states(&host)[0].error.as_deref(), Some("It stopped"));
+        start(&host, "run", "c1", "m0").await.unwrap();
+        assert!(states(&host).iter().all(|shown| shown.active));
+        // Words that do not go together are no state.
+        let run = told_run(&host, "run").await;
+        for wrong in [
+            json!({ "generation": run }),
+            json!({ "generation": run, "active": "yes" }),
+            json!({ "generation": run, "active": true, "tone": "error", "text": "x" }),
+            json!({ "generation": run, "active": false, "text": "x" }),
+            json!({ "generation": run, "active": false, "tone": "error" }),
+            json!({ "generation": run, "active": false, "tone": "neutral", "text": "x" }),
+            json!({ "generation": run, "active": false, "tone": "error", "text": "\n " }),
+        ] {
+            let refused = says(&host, "run", "c1", "m0", wrong.clone()).await;
+            assert_eq!(code(&refused), protocol::INVALID_PARAMS, "{wrong}");
+        }
+
+        // They go with the switch, a stop, a crash and an uninstall.
+        let manager = &host.manager;
+        manager.set_chat_enabled("echo", "c1", false).await.unwrap();
+        assert!(states(&host).is_empty());
+        let again = || async {
+            manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+            says(&host, "run", "c1", "m1", own.clone()).await;
+            heard(&host).await;
+            assert_eq!(states(&host).len(), 1);
+        };
+        again().await;
+        manager.restart("echo").await.unwrap();
+        assert!(states(&host).is_empty());
+        again().await;
+        manager.set_enabled("echo", false).await.unwrap();
+        assert!(states(&host).is_empty());
+        manager.set_enabled("echo", true).await.unwrap();
+        again().await;
+        assert!(manager
+            .invoke_action("echo", "crash", "", None)
+            .await
+            .is_err());
+        while manager.get("echo").unwrap().status == PluginStatus::Enabled
+            && !states(&host).is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(states(&host).is_empty());
+        while manager.get("echo").unwrap().status != PluginStatus::Enabled {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        again().await;
+        manager.uninstall("echo").await.unwrap();
+        assert!(states(&host).is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_needs_a_chat_is_refused_before_the_plugin_hears_of_it() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        let run = |action: &'static str, chat: &'static str, args: Value| {
+            let manager = host.manager.clone();
+            async move {
+                let args = args.as_object().cloned();
+                manager
+                    .invoke_with("echo", action, chat, None, args, None, None)
+                    .await
+            }
+        };
+        let refused = Err(not_allowed(Refusal::ChatNotEnabled));
+        for chat in ["", "c9"] {
+            assert_eq!(run("always", chat, json!({})).await, refused);
+            assert_eq!(run("ask", chat, json!({})).await, refused, "the default");
+            assert_eq!(run("ask", chat, json!({ "to": "here" })).await, refused);
+        }
+        // The form is checked first, and says what is wrong with it.
+        let wrong = run("ask", "", json!({ "to": "nowhere" })).await;
+        assert!(wrong.is_err() && wrong != refused, "{wrong:?}");
+        // A message action for chats that are on is refused in any other.
+        assert_eq!(start(&host, "mine", "c9", "a-r1").await, refused);
+        assert_eq!(heard(&host).await, [] as [Value; 0]);
+
+        run("ask", "", json!({ "to": "rest" })).await.unwrap();
+        run("ask", "c1", json!({ "to": "here" })).await.unwrap();
+        run("always", "c1", json!({})).await.unwrap();
+        start(&host, "mine", "c1", "a-r1").await.unwrap();
+        assert_eq!(heard(&host).await.len(), 4);
+        // The app is told the rule, with its values as a list.
+        let commands = host.manager.get("echo").unwrap().contributions.commands;
+        let of = |id: &str| commands.iter().find(|command| command["id"] == id).unwrap();
+        assert_eq!(of("always")["requiresChatOn"], true);
+        assert_eq!(
+            of("ask")["requiresChatOn"],
+            json!({ "key": "to", "is": ["here"] })
+        );
+        assert!(of("args").get("requiresChatOn").is_none());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_package_that_gets_a_new_member_wrong_is_not_installed() {
+        type Edit = fn(&mut Value);
+        let wrong: [(&str, Edit); 6] = [
+            ("no activeIcon \"pause\"", |manifest| {
+                manifest["contributes"]["message.action"][2]["activeIcon"] = json!("pause");
+            }),
+            ("activeLabel", |manifest| {
+                let action = &mut manifest["contributes"]["message.action"][2];
+                action.as_object_mut().unwrap().remove("activeLabel");
+            }),
+            ("nothing else", |manifest| {
+                manifest["contributes"]["settings.schema"][0]["fields"][1]["visibleWhen"] =
+                    json!({ "key": "speed", "in": [1] });
+            }),
+            ("an earlier field", |manifest| {
+                manifest["contributes"]["settings.schema"][0]["fields"][0]["visibleWhen"] =
+                    json!({ "key": "voice", "is": "sol" });
+            }),
+            ("cannot have", |manifest| {
+                manifest["contributes"]["settings.schema"][0]["fields"][1]["visibleWhen"] =
+                    json!({ "key": "speed", "is": 9 });
+            }),
+            ("a field of this command", |manifest| {
+                manifest["contributes"]["command"][0]["requiresChatOn"] =
+                    json!({ "key": "to", "is": 1 });
+            }),
+        ];
+        for (named, edit) in wrong {
+            let host = host();
+            let file = package_with(host.root.path(), "1.0.0", 1, |manifest| {
+                starts_and_stops(manifest);
+                edit(manifest);
+            });
+            let refused = host.manager.install(&file, answer(true)).await;
+            let Err(error) = refused else {
+                panic!("{named}: it was installed");
+            };
+            assert!(error.to_string().contains(named), "{named}: {error}");
+            assert_eq!(host.manager.snapshot(), PluginHostSnapshot::default());
+            assert!(!host.root.path().join("plugins/echo").exists(), "{named}");
+
+            // Pinned to a version that has none of them, the package loads.
+            let older = package_with(host.root.path(), "1.0.0", 1, |manifest| {
+                starts_and_stops(manifest);
+                edit(manifest);
+                manifest["hostApi"] = json!("~1.2");
+            });
+            let info = host.manager.install(&older, answer(true)).await.unwrap();
+            assert_eq!(info.status, PluginStatus::Enabled, "{named}");
+            let shown = serde_json::to_string(&info.contributions).unwrap();
+            for member in ["activeIcon", "visibleWhen", "requiresChatOn"] {
+                assert!(!shown.contains(member), "{named}: {shown}");
+            }
+            host.manager.shutdown().await;
+        }
+    }
+
+    /// A package that was installed when the app did not look, as an older
+    /// build of it would have: this one says what is wrong and runs nothing.
+    #[test]
+    fn an_installed_package_that_gets_a_new_member_wrong_is_incompatible() {
+        let app = Version::new(1, 0, 0);
+        let host = super::super::manifest::Host {
+            app: &app,
+            api: &API,
+            contributions: &CONTRIBUTIONS,
+        };
+        let id = parse("echo").unwrap();
+        let version = Version::new(1, 0, 0);
+        let manifest = json!({
+            "id": "echo", "version": "1.0.0", "hostApi": "^1.3", "minApp": "1.0.0",
+            "dataSchema": 1, "backend": { "kind": "node", "entry": "backend/main.js" },
+            "contributes": { "message.action": [
+                { "id": "speak", "label": "Go", "activeLabel": "Stop", "activeIcon": "pause" }] },
+        })
+        .to_string();
+        let error = Manifest::read(manifest.as_bytes(), Some((&id, &version)), host).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "message.action \"speak\": this app has no activeIcon \"pause\""
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_click_changes_nothing_about_which_account_gets_a_block() {
+        let host = hosted(starts_and_stops, &["c1"]).await;
+        let of = |provider: &str| TurnAccount::resolve(provider, None, &[]);
+        let (a, b) = (of("claude-acp"), of("grok-acp"));
+        let name = |account: &TurnAccount| format!("{}:{}", account.provider, account.account);
+        let (only_a, only_b) = (json!([name(&a)]), json!([name(&b)]));
+        let given = |account: Option<&TurnAccount>| {
+            let block = host.manager.inner.context.prompt_block("c1", account);
+            block.map_or(String::new(), |block| block["text"].to_string())
+        };
+        let accounts = |account: &TurnAccount| {
+            let mut accounts = host.chats.accounts.lock().unwrap();
+            accounts.insert("c1".into(), account.clone());
+        };
+        called(&host, "context.bind", json!({})).await;
+        for clicked in [false, true] {
+            if clicked {
+                start(&host, "run", "c1", "a-r1").await.unwrap();
+                let run = told_run(&host, "run").await;
+                let active = json!({ "active": true, "generation": run });
+                says(&host, "run", "c1", "a-r1", active).await;
+            }
+            // A block that names A reaches turns on A and no others.
+            accounts(&a);
+            let block = json!({ "blocks": [{ "text": "Miso", "allowedAccounts": only_a }] });
+            called(&host, "context.set", block).await;
+            assert!(given(Some(&a)).contains("Miso"), "{clicked}");
+            for other in [Some(&b), None] {
+                assert!(!given(other).contains("Miso"), "{clicked}: {other:?}");
+            }
+            // A pack that names A withholds none of its unlisted blocks.
+            accounts(&b);
+            let pack = json!({ "blocks": [{ "text": "Nova" }], "allowedAccounts": only_a });
+            let told = called(&host, "context.set", pack).await;
+            assert_eq!(told["matchedCurrentAccount"], false, "{clicked}");
+            assert!(given(Some(&b)).contains("Nova"), "{clicked}");
+            // A pack that names B does not make up for a block that names A.
+            let pack = json!({ "blocks": [{ "text": "Miso", "allowedAccounts": only_a }],
+                "allowedAccounts": only_b });
+            let told = called(&host, "context.set", pack).await;
+            assert_eq!(told["matchedCurrentAccount"], false, "{clicked}");
+            assert!(!given(Some(&b)).contains("Miso"), "{clicked}");
+        }
+        host.manager.shutdown().await;
     }
 
     /// The ids, or keys, of what a plugin shows.
@@ -3540,6 +4952,8 @@ lines.on('line', async (line) => {
                 "c1",
                 None,
                 args.as_object().cloned(),
+                None,
+                None,
             )
             .await
             .unwrap();
@@ -3552,6 +4966,8 @@ lines.on('line', async (line) => {
                 "c1",
                 None,
                 args.as_object().cloned(),
+                None,
+                None,
             )
             .await
             .unwrap();
@@ -3595,7 +5011,7 @@ lines.on('line', async (line) => {
             .unwrap();
         assert_eq!(info.settings_values["contextBytes"], 16000);
         let listed = manager
-            .invoke_with("companions", "companion-list", "c1", None, None)
+            .invoke_with("companions", "companion-list", "c1", None, None, None, None)
             .await
             .unwrap();
         assert_eq!(listed["companions"][0]["name"], "Mira");

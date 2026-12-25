@@ -353,6 +353,7 @@ impl Broker {
 #[cfg(test)]
 mod tests {
     use super::super::manifest::{Host, Manifest};
+    use super::super::permissions::ActionOn;
     use super::super::types::{ApiVersion, Permission};
     use super::*;
     use std::collections::BTreeSet;
@@ -1052,9 +1053,12 @@ mod tests {
             refusal(&mut broker, &authority, &read(1)),
             (Refusal::MessageNotGranted, json!(1))
         );
-        authority
-            .grant_message("c1", "m1", std::time::Duration::from_secs(60))
-            .unwrap();
+        let clicked = ActionOn {
+            chat: "c1".into(),
+            message: "m1".into(),
+            action: "read".into(),
+        };
+        authority.start_use(clicked, false, true);
         let (first, second) = (
             admitted(&mut broker, &authority, &read(2)),
             admitted(&mut broker, &authority, &read(3)),

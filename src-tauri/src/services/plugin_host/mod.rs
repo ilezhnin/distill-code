@@ -5,7 +5,8 @@
 //! one message per line. What it may do is decided in this order:
 //!
 //! 1. [`manifest`] reads the package's `plugin.json` and refuses what this
-//!    build cannot run.
+//!    build cannot run. [`descriptors`] does so for what a contribution says
+//!    about itself.
 //! 2. [`permissions`] holds what the plugin may do at this moment and gives
 //!    each started process its [`permissions::Pipe`], the only proof of who is
 //!    calling.
@@ -36,6 +37,7 @@ mod broker;
 pub mod chat_feed;
 pub mod context;
 mod data;
+mod descriptors;
 pub mod drafts;
 pub mod manager;
 mod manifest;

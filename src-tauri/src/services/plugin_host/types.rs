@@ -237,7 +237,7 @@ impl Refusal {
             Self::PluginUnavailable => ("plugin_unavailable", "The plugin's process is gone"),
             Self::MessageNotGranted => (
                 "message_not_granted",
-                "The plugin has no open grant to read this message",
+                "The plugin has no open grant for this message",
             ),
             Self::Stopped => (
                 "stopped",

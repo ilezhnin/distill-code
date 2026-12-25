@@ -11,6 +11,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::descriptors;
 use super::types::{is_slug, ApiVersion, Object, Permission, PluginId};
 use crate::services::flock_root::reject_document_links;
 use crate::services::windows_names::reject_unusable_windows_name;
@@ -357,6 +358,7 @@ impl Manifest {
                         "contribution {id:?} is required, and this app has no {kind:?}"
                     )));
                 }
+                descriptors::check(api, &kind, &id, &written).map_err(Invalid)?;
                 contributions.push(Contribution {
                     kind: kind.clone(),
                     id,

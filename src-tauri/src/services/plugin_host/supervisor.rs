@@ -157,12 +157,19 @@ pub trait Service: Send + Sync + 'static {
 
     /// The effect of a call and its answer. It runs only while the rights the
     /// call was admitted under still hold, and must not wait for anything.
+    /// `authority` is held until the effect is there.
     fn apply(
         &self,
+        authority: &Authority,
         method: &'static str,
         params: Map<String, Value>,
         prepared: Value,
     ) -> Result<Value, Value>;
+
+    /// The answer [`Service::apply`] gave last is written to the backend, and
+    /// nothing else was since. What the backend has to know first, such as
+    /// the number of a run it started, takes effect for the app here.
+    fn answered(&self, _authority: &Authority) {}
 }
 
 /// The most characters of a backend's error the operator is shown.
@@ -539,12 +546,12 @@ impl Running {
                         let authority = authority.lock().await;
                         let method = call.method();
                         self.broker.finish(call, &authority, |params| {
-                            result.and_then(|read| service.apply(method, params, read))
+                            result.and_then(|read| service.apply(&authority, method, params, read))
                         })
                     };
                     if let Some(reply) = reply {
                         match self.send(reply).await {
-                            Ok(()) => {}
+                            Ok(()) => service.answered(&*authority.lock().await),
                             // The broker answers within the limit. A line it
                             // did not bound is not the backend's fault.
                             Err(Failure::TooLong) => log::error!(

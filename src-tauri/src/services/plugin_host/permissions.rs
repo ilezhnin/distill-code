@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::manifest::Manifest;
@@ -35,8 +35,8 @@ enum Access {
 ///
 /// A planned method that needs a check this table cannot express is left out,
 /// and so refused as unknown, until that check exists: `obligations.apply`.
-/// Three rows have a check of their own beside the table: `chat.readMessage`
-/// ([`Authority::grant_message`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
+/// Some rows have a check of their own beside the table: a call that names a
+/// message ([`Authority::use_of`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
 /// `chat.send` ([`STARTS_WORK`]).
 const METHODS: [(&str, Direction, ApiVersion, Access, bool); 26] = {
     use Access::{Implicit, Lifecycle, Needs, Teardown};
@@ -85,8 +85,17 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 26] = {
 /// names a chat the plugin is no longer on for.
 const ABOUT_A_CHAT: [&str; 1] = ["chat.revoked"];
 
-/// Reads one message, and only under a grant for that message.
+/// Runs one of the plugin's actions, for one on a message under its use.
+const INVOKE: &str = "command.invoke";
+/// Reads one message, and only under a use of that message.
 const READ_MESSAGE: &str = "chat.readMessage";
+/// Says what a contribution shows. From [`RUNS_SINCE`] on that can be a
+/// message action, under its use.
+const SET_STATE: &str = "ui.setState";
+/// The version from which an action on a message can be a numbered run.
+const RUNS_SINCE: ApiVersion = ApiVersion(1, 3);
+/// How long after the operator's click the plugin may read the message.
+const MESSAGE_GRANT: Duration = Duration::from_secs(30);
 
 /// Calls that start new work in a chat on the plugin's own account. After the
 /// operator stopped a turn there they are refused until the operator goes on.
@@ -106,16 +115,95 @@ pub struct Pipe {
     epoch: u64,
 }
 
+/// One of the plugin's actions on one message.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ActionOn {
+    pub chat: String,
+    pub message: String,
+    pub action: String,
+}
+
+/// How far a [`MessageUse`] has come. An ended one never becomes active again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Started, and the plugin has not said that it runs.
+    Open,
+    /// The plugin said it runs: the app offers to stop it.
+    Active,
+    Ended,
+}
+
+/// One run of an action: from the operator's click, or from the plugin's own
+/// start in a chat it is on for. It opens what the action needs on its one
+/// message and nothing else, also in a chat the plugin is not on for.
+#[derive(Debug)]
+struct MessageUse {
+    /// From [`unique`]: no other run, of any plugin, has it.
+    generation: u64,
+    /// The action both starts and stops: every call about it names
+    /// `generation`. False for a legacy action: the plugin is never told the
+    /// number, and its read is found by chat and message.
+    stateful: bool,
+    /// When the click is too long ago to read the message.
+    until: Instant,
+    /// The message may still be read, once and before `until`.
+    read: bool,
+    /// The answers to `command.invoke` the host still waits for.
+    calls: u32,
+    phase: Phase,
+}
+
+impl MessageUse {
+    fn readable(&self) -> bool {
+        self.read && self.until > Instant::now()
+    }
+
+    /// Whether a call that names `generation`, or none, can be about it.
+    fn answers_to(&self, generation: Option<u64>) -> bool {
+        generation == self.stateful.then_some(self.generation)
+    }
+
+    fn end(&mut self) {
+        self.phase = Phase::Ended;
+        self.read = false;
+    }
+
+    /// Nothing can be asked of it any more: it ended and every answer is in,
+    /// or the plugin let the time to say that it runs go by.
+    fn over(&self) -> bool {
+        self.calls == 0
+            && match self.phase {
+                Phase::Open => self.until <= Instant::now(),
+                Phase::Active => false,
+                Phase::Ended => true,
+            }
+    }
+}
+
+type Uses = HashMap<ActionOn, MessageUse>;
+
+/// What a call is about, and what let it through.
+#[derive(Debug)]
+enum Scope {
+    Plugin,
+    /// The chat it names and the number of the grant that was in force.
+    Chat {
+        chat: String,
+        grant: u64,
+    },
+    /// The run of an action it belongs to.
+    Use {
+        on: ActionOn,
+        generation: u64,
+    },
+}
+
 /// A call that passed every check, and what it passed them under.
 #[derive(Debug)]
 pub struct Admission {
     method: &'static str,
     epoch: u64,
-    /// The chat it names and the number of the grant that was in force.
-    chat: Option<(String, u64)>,
-    /// The message it reads. The grant for it is used up when the call takes
-    /// effect.
-    message: Option<String>,
+    scope: Scope,
 }
 
 impl Admission {
@@ -138,10 +226,10 @@ pub struct Authority {
     serving: bool,
     /// The chats the plugin is switched on for, each with its grant's number.
     chats: HashMap<String, u64>,
-    /// The messages the plugin may read once, by chat and message, each with
-    /// the moment its grant ends. Behind a lock because a grant is used up by
+    /// The open runs of its actions on messages, one for each action and
+    /// message. Behind a lock because a read is used up by
     /// [`Authority::confirm`], which only reads everything else.
-    messages: Mutex<HashMap<(String, String), Instant>>,
+    uses: Mutex<Uses>,
     /// The chats in which the operator stopped a turn and has not gone on.
     stopped: HashSet<String>,
 }
@@ -158,16 +246,17 @@ impl Authority {
             epoch: unique(),
             serving: false,
             chats: HashMap::new(),
-            messages: Mutex::new(HashMap::new()),
+            uses: Mutex::new(HashMap::new()),
             stopped: HashSet::new(),
         }
     }
 
-    fn messages(&self) -> std::sync::MutexGuard<'_, HashMap<(String, String), Instant>> {
+    /// The uses that still count.
+    fn uses(&self) -> MutexGuard<'_, Uses> {
         // The map is whole after every statement that holds the lock.
-        self.messages
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
+        uses.retain(|_, open| !open.over());
+        uses
     }
 
     /// The identity of a process that is about to start. It ends the epoch of
@@ -193,7 +282,7 @@ impl Authority {
     pub fn retire(&mut self) {
         self.epoch = unique();
         self.serving = false;
-        self.messages().clear();
+        self.uses().clear();
     }
 
     /// Replaces the approved permissions. The process has to be started again
@@ -211,7 +300,7 @@ impl Authority {
     /// grant, which nothing admitted under the old one can use.
     pub fn disable_chat(&mut self, chat: &str) {
         self.chats.remove(chat);
-        self.messages().retain(|(of, _), _| of != chat);
+        self.uses().retain(|on, _| on.chat != chat);
     }
 
     pub fn chat_enabled(&self, chat: &str) -> bool {
@@ -226,23 +315,135 @@ impl Authority {
         self.retire();
     }
 
-    /// Lets the plugin read `message` of `chat` once within `ttl`. The plugin
-    /// has to be on for the chat. The grant ends with the first read that
-    /// takes effect, with `ttl`, with the epoch and with the chat's switch.
-    pub fn grant_message(
-        &mut self,
-        chat: &str,
-        message: &str,
-        ttl: Duration,
-    ) -> Result<(), Refusal> {
-        if !self.chats.contains_key(chat) {
-            return Err(Refusal::ChatNotEnabled);
+    /// The operator clicked an action on a message: opens a use of it and
+    /// answers its number. The click is the consent, so the chat need not be
+    /// one the plugin is on for. With `read` the plugin may read the message
+    /// once within [`MESSAGE_GRANT`].
+    ///
+    /// A `stateful` action gets a new run, and an older one of the same
+    /// action and message is gone at once. A legacy action has no runs to
+    /// tell apart: the click renews the use, and one read is open for a
+    /// message at most, whichever action opened it.
+    pub fn start_use(&mut self, on: ActionOn, stateful: bool, read: bool) -> u64 {
+        let until = Instant::now() + MESSAGE_GRANT;
+        let mut uses = self.uses();
+        if !stateful {
+            let legacy = uses
+                .iter_mut()
+                .filter(|(known, open)| {
+                    !open.stateful && (&known.chat, &known.message) == (&on.chat, &on.message)
+                })
+                .map(|(_, open)| open);
+            legacy.for_each(|open| open.read &= !read);
+            if let Some(open) = uses.get_mut(&on).filter(|open| !open.stateful) {
+                open.until = until;
+                open.read = read;
+                open.calls += 1;
+                return open.generation;
+            }
         }
-        let now = Instant::now();
-        let mut messages = self.messages();
-        messages.retain(|_, ends| *ends > now);
-        messages.insert((chat.to_string(), message.to_string()), now + ttl);
+        let generation = unique();
+        uses.insert(
+            on,
+            MessageUse {
+                generation,
+                stateful,
+                until,
+                read,
+                calls: 1,
+                phase: Phase::Open,
+            },
+        );
+        generation
+    }
+
+    /// Whether `generation`, the one on the button the operator clicked, is
+    /// the active run of `on`. If so, withdraws a read not yet taken. If not,
+    /// changes nothing.
+    pub fn stop_use(&mut self, on: &ActionOn, generation: u64) -> bool {
+        let mut uses = self.uses();
+        let Some(open) = numbered(&mut uses, on, generation) else {
+            return false;
+        };
+        if open.phase != Phase::Active {
+            return false;
+        }
+        open.read = false;
+        open.calls += 1;
+        true
+    }
+
+    /// The plugin starts a run itself, in a chat it is on for: active at
+    /// once, and without a read. Refused while a use of the same `on` is open.
+    pub fn open_run(&self, on: ActionOn) -> Result<u64, Refusal> {
+        let mut uses = self.uses();
+        if !self.chats.contains_key(&on.chat) || uses.contains_key(&on) {
+            return Err(self.closed(&on.chat));
+        }
+        let generation = unique();
+        uses.insert(
+            on,
+            MessageUse {
+                generation,
+                stateful: true,
+                until: Instant::now(),
+                read: false,
+                calls: 0,
+                phase: Phase::Active,
+            },
+        );
+        Ok(generation)
+    }
+
+    /// The plugin says that the run `generation` of `on` runs, or that it has
+    /// ended. One that ended does not start again.
+    pub fn mark(&self, on: &ActionOn, generation: u64, active: bool) -> Result<(), Refusal> {
+        let mut uses = self.uses();
+        let Some(open) = numbered(&mut uses, on, generation)
+            .filter(|open| !(active && open.phase == Phase::Ended))
+        else {
+            return Err(self.closed(&on.chat));
+        };
+        if active {
+            open.phase = Phase::Active;
+        } else {
+            open.end();
+        }
+        uses.retain(|_, open| !open.over());
         Ok(())
+    }
+
+    /// Whether `generation` is the active run of `on` at this moment.
+    pub fn is_active(&self, on: &ActionOn, generation: u64) -> bool {
+        numbered(&mut self.uses(), on, generation).is_some_and(|open| open.phase == Phase::Active)
+    }
+
+    /// One answer to `command.invoke` for the use `generation` of `on` is in,
+    /// or is no longer waited for. `ended` says that the run ended with it.
+    pub fn settle(&self, on: &ActionOn, generation: u64, ended: bool) {
+        let mut uses = self.uses();
+        let Some(open) = uses
+            .get_mut(on)
+            .filter(|open| open.generation == generation)
+        else {
+            return;
+        };
+        open.calls = open.calls.saturating_sub(1);
+        // A legacy use is shared by its clicks: the last answer decides.
+        if ended && (open.stateful || open.calls == 0) {
+            open.end();
+        }
+        uses.retain(|_, open| !open.over());
+    }
+
+    /// What a call gets that names a message no open use of it covers. In a
+    /// chat the plugin is not on for, that says nothing about the message.
+    fn closed(&self, chat: &str) -> Refusal {
+        if self.chats.contains_key(chat) {
+            Refusal::MessageNotGranted
+        } else {
+            Refusal::ChatNotEnabled
+        }
     }
 
     /// The operator stopped a turn in `chat`: the plugin starts no new work
@@ -309,41 +510,105 @@ impl Authority {
                 }
             }
         }
-        let chat = match params.get("chat") {
-            Some(Value::String(_)) if ABOUT_A_CHAT.contains(&method) => None,
-            None if !in_chat && !ABOUT_A_CHAT.contains(&method) => None,
-            Some(Value::String(chat)) => {
-                let grant = self.chats.get(chat).ok_or(Refusal::ChatNotEnabled)?;
-                Some((chat.clone(), *grant))
-            }
-            _ => return Err(Refusal::InvalidParams),
-        };
-        let mut message = None;
-        if let Some((chat, _)) = &chat {
-            if STARTS_WORK.contains(&method) && self.stopped.contains(chat) {
-                return Err(Refusal::Stopped);
-            }
-            if method == READ_MESSAGE {
-                let Some(Value::String(named)) = params.get("message") else {
-                    return Err(Refusal::InvalidParams);
-                };
-                let key = (chat.clone(), named.clone());
-                if self
-                    .messages()
-                    .get(&key)
-                    .is_none_or(|ends| *ends <= Instant::now())
-                {
-                    return Err(Refusal::MessageNotGranted);
-                }
-                message = Some(key.1);
-            }
-        }
+        let scope = self.scope(method, in_chat, params)?;
         Ok(Admission {
             method,
             epoch: self.epoch,
-            chat,
-            message,
+            scope,
         })
+    }
+
+    /// What a call of `method` with `params` is about, when that is open.
+    fn scope(
+        &self,
+        method: &'static str,
+        in_chat: bool,
+        params: &Map<String, Value>,
+    ) -> Result<Scope, Refusal> {
+        let chat = match params.get("chat") {
+            Some(Value::String(_)) if ABOUT_A_CHAT.contains(&method) => return Ok(Scope::Plugin),
+            None if !in_chat && !ABOUT_A_CHAT.contains(&method) => return Ok(Scope::Plugin),
+            Some(Value::String(chat)) => chat,
+            _ => return Err(Refusal::InvalidParams),
+        };
+        if let Some(message) = params.get("message") {
+            if let Some(scope) = self.use_of(method, chat, message, params)? {
+                return Ok(scope);
+            }
+        }
+        let grant = *self.chats.get(chat).ok_or(Refusal::ChatNotEnabled)?;
+        if STARTS_WORK.contains(&method) && self.stopped.contains(chat) {
+            return Err(Refusal::Stopped);
+        }
+        if method == READ_MESSAGE {
+            // It named no message, or it would have been decided above.
+            return Err(Refusal::InvalidParams);
+        }
+        Ok(Scope::Chat {
+            chat: chat.clone(),
+            grant,
+        })
+    }
+
+    /// The open use that a call of `method` about `message` belongs to. Three
+    /// methods need one, whether the plugin is on for the chat or not. `None`
+    /// leaves the call to the chat's own switch, as any other method is.
+    ///
+    /// Two kinds of use never stand in for each other. One of a stateful
+    /// action is found by its number, so a call proves which click it belongs
+    /// to. A legacy one has no number: a read that names none finds it by
+    /// chat and message alone.
+    fn use_of(
+        &self,
+        method: &str,
+        chat: &str,
+        message: &Value,
+        params: &Map<String, Value>,
+    ) -> Result<Option<Scope>, Refusal> {
+        if ![INVOKE, READ_MESSAGE, SET_STATE].contains(&method) {
+            return Ok(None);
+        }
+        let uses = self.uses();
+        let of = |action: &Value| {
+            uses.iter()
+                .find(|(on, _)| *action == on.action && *message == on.message && on.chat == chat)
+        };
+        if method == SET_STATE {
+            // A legacy action shows no state, in any version.
+            let action = params.get("contribution").unwrap_or(&Value::Null);
+            if of(action).is_some_and(|(_, open)| !open.stateful) {
+                return Err(Refusal::InvalidParams);
+            }
+            // Without a number it is the plugin's own start, or a pill: both
+            // need the chat's switch.
+            if !self.api.includes(RUNS_SINCE) || !params.contains_key("generation") {
+                return Ok(None);
+            }
+        }
+        if !message.is_string() {
+            return Err(Refusal::InvalidParams);
+        }
+        let generation = match params.get("generation") {
+            None => None,
+            Some(number) => Some(number.as_u64().ok_or(Refusal::InvalidParams)?),
+        };
+        let found = match method {
+            INVOKE => params.get("command").and_then(of),
+            SET_STATE => params.get("contribution").and_then(of),
+            _ => uses.iter().find(|(on, open)| {
+                *message == on.message
+                    && on.chat == chat
+                    && open.answers_to(generation)
+                    && open.readable()
+            }),
+        };
+        match found.filter(|(_, open)| open.answers_to(generation)) {
+            Some((on, open)) => Ok(Some(Scope::Use {
+                on: on.clone(),
+                generation: open.generation,
+            })),
+            None => Err(self.closed(chat)),
+        }
     }
 
     /// Whether what `admission` was given under still holds. The step that
@@ -353,24 +618,39 @@ impl Authority {
         if admission.epoch != self.epoch {
             return Err(Refusal::StaleEpoch);
         }
-        let Some((chat, grant)) = &admission.chat else {
-            return Ok(());
-        };
-        if self.chats.get(chat) != Some(grant) {
-            return Err(Refusal::ChatNotEnabled);
-        }
-        if STARTS_WORK.contains(&admission.method) && self.stopped.contains(chat) {
-            return Err(Refusal::Stopped);
-        }
-        if let Some(message) = &admission.message {
-            // Taken out here, so the grant serves one read and no second.
-            let ends = self.messages().remove(&(chat.clone(), message.clone()));
-            if ends.is_none_or(|ends| ends <= Instant::now()) {
-                return Err(Refusal::MessageNotGranted);
+        match &admission.scope {
+            Scope::Plugin => Ok(()),
+            Scope::Chat { chat, grant } => {
+                if self.chats.get(chat) != Some(grant) {
+                    return Err(Refusal::ChatNotEnabled);
+                }
+                if STARTS_WORK.contains(&admission.method) && self.stopped.contains(chat) {
+                    return Err(Refusal::Stopped);
+                }
+                Ok(())
+            }
+            Scope::Use { on, generation } => {
+                let mut uses = self.uses();
+                let reads = admission.method == READ_MESSAGE;
+                let open = uses
+                    .get_mut(on)
+                    .filter(|open| open.generation == *generation)
+                    .filter(|open| !reads || open.readable())
+                    .ok_or_else(|| self.closed(&on.chat))?;
+                if reads {
+                    // Taken out here, so one click serves one read.
+                    open.read = false;
+                }
+                Ok(())
             }
         }
-        Ok(())
     }
+}
+
+/// The run `generation` of a stateful action.
+fn numbered<'a>(uses: &'a mut Uses, on: &ActionOn, generation: u64) -> Option<&'a mut MessageUse> {
+    uses.get_mut(on)
+        .filter(|open| open.stateful && open.generation == generation)
 }
 
 #[cfg(test)]
@@ -380,9 +660,8 @@ mod tests {
     use serde_json::json;
     use Direction::{ToHost, ToPlugin};
 
-    const NEWEST: ApiVersion = ApiVersion(1, 2);
+    const NEWEST: ApiVersion = ApiVersion(1, 3);
     const LIFECYCLE: [&str; 5] = ["initialize", "activate", "migrate", "ping", "deactivate"];
-    const HOUR: Duration = Duration::from_secs(3600);
 
     fn all() -> BTreeSet<Permission> {
         Permission::ALL.map(|(permission, ..)| permission).into()
@@ -420,8 +699,16 @@ mod tests {
         authority.serve(&pipe).unwrap();
         authority.enable_chat("c1");
         // Ignored without the permission; with it, open for the whole test.
-        authority.grant_message("c1", "m1", HOUR).unwrap();
+        authority.start_use(on("c1", "m1", "a"), false, true);
         (authority, pipe)
+    }
+
+    fn on(chat: &str, message: &str, action: &str) -> ActionOn {
+        ActionOn {
+            chat: chat.into(),
+            message: message.into(),
+            action: action.into(),
+        }
     }
 
     fn open() -> (Authority, Pipe) {
@@ -445,7 +732,7 @@ mod tests {
         outcome: Result<(), Refusal>,
     ) -> Vec<&'static str> {
         methods_with(
-            json!({ "chat": "c1", "message": "m1" }),
+            json!({ "chat": "c1", "message": "m1", "command": "a" }),
             authority,
             pipe,
             outcome,
@@ -608,6 +895,7 @@ mod tests {
         );
         assert_eq!(missing(ApiVersion(1, 1)), since_1_2);
         assert_eq!(missing(ApiVersion(1, 2)), [""; 0]);
+        assert_eq!(missing(ApiVersion(1, 3)), [""; 0]);
         // A new major has nothing until a row says so.
         assert_eq!(missing(ApiVersion(2, 5)).len(), METHODS.len());
     }
@@ -806,9 +1094,44 @@ mod tests {
             .unwrap();
     }
 
+    /// What `method` is told when the plugin calls it with `value`.
+    fn call(
+        authority: &Authority,
+        pipe: &Pipe,
+        method: &str,
+        value: Value,
+    ) -> Result<Admission, Refusal> {
+        let side = if method == INVOKE { ToPlugin } else { ToHost };
+        authority.admit(pipe, side, method, &params(value))
+    }
+
+    /// The same, with its effect: what a read or a state comes to.
+    fn done(authority: &Authority, pipe: &Pipe, method: &str, value: Value) -> Result<(), Refusal> {
+        authority.confirm(&call(authority, pipe, method, value)?)
+    }
+
     fn read(authority: &Authority, pipe: &Pipe, message: &str) -> Result<Admission, Refusal> {
-        let params = params(json!({ "chat": "c1", "message": message }));
-        authority.admit(pipe, ToHost, "chat.readMessage", &params)
+        let value = json!({ "chat": "c1", "message": message });
+        call(authority, pipe, READ_MESSAGE, value)
+    }
+
+    /// Lets the 30 seconds after every click so far go by.
+    fn let_the_clicks_age(authority: &Authority) {
+        for open in authority.uses.lock().unwrap().values_mut() {
+            open.until = Instant::now();
+        }
+    }
+
+    fn open_uses(authority: &Authority) -> usize {
+        authority.uses().len()
+    }
+
+    /// A served plugin of `api` that is on for no chat, with its rights.
+    fn off(api: ApiVersion, approved: &BTreeSet<Permission>) -> (Authority, Pipe) {
+        let mut authority = authority("echo", api, approved);
+        let pipe = authority.attach();
+        authority.serve(&pipe).unwrap();
+        (authority, pipe)
     }
 
     #[test]
@@ -818,17 +1141,8 @@ mod tests {
             read(&authority, &pipe, "m2").unwrap_err(),
             Refusal::MessageNotGranted
         );
-        let missing = params(json!({ "chat": "c1" }));
-        assert_eq!(
-            authority
-                .admit(&pipe, ToHost, "chat.readMessage", &missing)
-                .unwrap_err(),
-            Refusal::InvalidParams
-        );
-        assert_eq!(
-            authority.grant_message("c2", "m1", HOUR),
-            Err(Refusal::ChatNotEnabled)
-        );
+        let missing = call(&authority, &pipe, READ_MESSAGE, json!({ "chat": "c1" }));
+        assert_eq!(missing.unwrap_err(), Refusal::InvalidParams);
 
         // Two reads are admitted while the grant is open. One takes effect.
         let (first, second) = (
@@ -843,33 +1157,419 @@ mod tests {
         );
 
         // A grant that ran out opens nothing, at the door or at the effect.
-        authority.grant_message("c1", "m2", Duration::ZERO).unwrap();
+        authority.start_use(on("c1", "m3", "a"), false, true);
+        let late = read(&authority, &pipe, "m3").unwrap();
+        let_the_clicks_age(&authority);
+        assert_eq!(authority.confirm(&late), Err(Refusal::MessageNotGranted));
         assert_eq!(
-            read(&authority, &pipe, "m2").unwrap_err(),
+            read(&authority, &pipe, "m3").unwrap_err(),
             Refusal::MessageNotGranted
         );
-        authority
-            .grant_message("c1", "m3", Duration::from_millis(40))
-            .unwrap();
-        let late = read(&authority, &pipe, "m3").unwrap();
-        std::thread::sleep(Duration::from_millis(60));
-        assert_eq!(authority.confirm(&late), Err(Refusal::MessageNotGranted));
 
         // It ends with the chat's switch and with the epoch.
-        authority.grant_message("c1", "m4", HOUR).unwrap();
+        authority.start_use(on("c1", "m4", "a"), false, true);
         authority.disable_chat("c1");
         authority.enable_chat("c1");
         assert_eq!(
             read(&authority, &pipe, "m4").unwrap_err(),
             Refusal::MessageNotGranted
         );
-        authority.grant_message("c1", "m5", HOUR).unwrap();
+        authority.start_use(on("c1", "m5", "a"), false, true);
         let next = authority.attach();
         authority.serve(&next).unwrap();
         assert_eq!(
             read(&authority, &next, "m5").unwrap_err(),
             Refusal::MessageNotGranted
         );
+    }
+
+    #[test]
+    fn a_click_opens_its_own_run_in_a_chat_that_is_off() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let a = on("c9", "m1", "a");
+        let told = |run: u64| {
+            json!({ "chat": "c9", "message": "m1", "command": "a", "contribution": "a",
+                "generation": run })
+        };
+        // Without a click nothing about the message is open.
+        for method in [INVOKE, SET_STATE, READ_MESSAGE] {
+            assert_eq!(
+                call(&authority, &pipe, method, told(1)).unwrap_err(),
+                Refusal::ChatNotEnabled,
+                "{method}"
+            );
+        }
+        let run = authority.start_use(a.clone(), true, true);
+        for method in [INVOKE, SET_STATE, READ_MESSAGE] {
+            assert_eq!(
+                done(&authority, &pipe, method, told(run)),
+                Ok(()),
+                "{method}"
+            );
+        }
+        // The second read, and one admitted before the first took effect.
+        assert_eq!(
+            done(&authority, &pipe, READ_MESSAGE, told(run)),
+            Err(Refusal::ChatNotEnabled)
+        );
+        // A read after 30 seconds.
+        let run = authority.start_use(a.clone(), true, true);
+        let late = call(&authority, &pipe, READ_MESSAGE, told(run)).unwrap();
+        let_the_clicks_age(&authority);
+        assert_eq!(authority.confirm(&late), Err(Refusal::ChatNotEnabled));
+        assert_eq!(
+            done(&authority, &pipe, READ_MESSAGE, told(run)),
+            Err(Refusal::ChatNotEnabled)
+        );
+        // The rest of the run goes on: its answer is still open.
+        assert_eq!(done(&authority, &pipe, SET_STATE, told(run)), Ok(()));
+        // A read after Stop.
+        let run = authority.start_use(a.clone(), true, true);
+        authority.mark(&a, run, true).unwrap();
+        let late = call(&authority, &pipe, READ_MESSAGE, told(run)).unwrap();
+        assert!(authority.stop_use(&a, run));
+        assert_eq!(authority.confirm(&late), Err(Refusal::ChatNotEnabled));
+        assert_eq!(
+            done(&authority, &pipe, READ_MESSAGE, told(run)),
+            Err(Refusal::ChatNotEnabled)
+        );
+        // An action that does not declare `readsMessage` reads nothing.
+        let run = authority.start_use(a, true, false);
+        assert_eq!(done(&authority, &pipe, INVOKE, told(run)), Ok(()));
+        assert_eq!(
+            done(&authority, &pipe, READ_MESSAGE, told(run)),
+            Err(Refusal::ChatNotEnabled)
+        );
+    }
+
+    #[test]
+    fn a_run_opens_nothing_but_itself() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let run = authority.start_use(on("c9", "m1", "a"), true, true);
+        let passes = |value: Value| methods_with(value, &authority, &pipe, Ok(()));
+        let named = |chat: &str, message: &str, action: &str, generation: Value| {
+            let mut value = json!({ "chat": chat, "message": message, "command": action,
+                "contribution": action });
+            if !generation.is_null() {
+                value["generation"] = generation;
+            }
+            value
+        };
+        // Everything else a plugin or the host could call for that chat is
+        // refused. The one exception says that a chat was switched off.
+        assert_eq!(
+            passes(named("c9", "m1", "a", json!(run))),
+            [INVOKE, "chat.revoked", SET_STATE, READ_MESSAGE]
+        );
+        // A read finds its run by the number, whatever else it names.
+        assert_eq!(
+            passes(named("c9", "m1", "b", json!(run))),
+            ["chat.revoked", READ_MESSAGE]
+        );
+        for (what, value) in [
+            ("another message", named("c9", "m2", "a", json!(run))),
+            ("another chat", named("c8", "m1", "a", json!(run))),
+            ("an older run", named("c9", "m1", "a", json!(run - 1))),
+            ("a later run", named("c9", "m1", "a", json!(run + 1))),
+            ("no number", named("c9", "m1", "a", Value::Null)),
+            ("a number that is none", named("c9", "m1", "a", json!("17"))),
+        ] {
+            assert_eq!(passes(value), ["chat.revoked"], "{what}");
+        }
+        // The same holds in a chat that is on: a message needs its click.
+        authority.enable_chat("c9");
+        for message in ["m1", "m2"] {
+            for generation in [json!(run - 1), Value::Null] {
+                let value = named("c9", message, "a", generation);
+                let method = |method| call(&authority, &pipe, method, value.clone()).map(|_| ());
+                assert_eq!(method(INVOKE), Err(Refusal::MessageNotGranted));
+                assert_eq!(method(READ_MESSAGE), Err(Refusal::MessageNotGranted));
+            }
+        }
+    }
+
+    #[test]
+    fn a_legacy_click_opens_one_read_of_its_message() {
+        for api in [NEWEST, ApiVersion(1, 2)] {
+            let (mut authority, pipe) = off(api, &all());
+            let a = on("c9", "m1", "a");
+            let about = |message: &str| json!({ "chat": "c9", "message": message, "command": "a" });
+            let read =
+                |authority: &Authority, value: Value| done(authority, &pipe, READ_MESSAGE, value);
+            let hidden = authority.start_use(a.clone(), false, true);
+            assert_eq!(done(&authority, &pipe, INVOKE, about("m1")), Ok(()));
+            let refused = Err(Refusal::ChatNotEnabled);
+            assert_eq!(read(&authority, about("m2")), refused);
+            let other = json!({ "chat": "c8", "message": "m1" });
+            assert_eq!(read(&authority, other), refused);
+            // It is told no number, so a read that names one is not its own.
+            for generation in [0, hidden - 1, hidden, hidden + 1] {
+                let mut value = about("m1");
+                value["generation"] = generation.into();
+                assert_eq!(read(&authority, value), refused, "{generation}");
+            }
+            for value in [
+                json!({ "chat": "c9", "message": "m1", "contribution": "a", "active": true }),
+                json!({ "chat": "c9", "message": "m1", "contribution": "a", "generation": 1 }),
+            ] {
+                let state = call(&authority, &pipe, SET_STATE, value);
+                assert_eq!(state.unwrap_err(), Refusal::InvalidParams, "{api}");
+            }
+            assert_eq!(read(&authority, about("m1")), Ok(()));
+            assert_eq!(read(&authority, about("m1")), refused);
+
+            // Two clicks renew the one read, and another action adds none.
+            authority.start_use(a.clone(), false, true);
+            authority.start_use(a.clone(), false, true);
+            authority.start_use(on("c9", "m1", "b"), false, true);
+            assert_eq!(read(&authority, about("m1")), Ok(()));
+            assert_eq!(read(&authority, about("m1")), refused);
+            // Both clicks are answered, whichever answer comes first.
+            let run = authority.start_use(a.clone(), false, true);
+            let first = call(&authority, &pipe, INVOKE, about("m1")).unwrap();
+            assert_eq!(authority.start_use(a.clone(), false, true), run);
+            assert_eq!(authority.confirm(&first), Ok(()));
+            authority.settle(&a, run, true);
+            assert_eq!(read(&authority, about("m1")), Ok(()));
+
+            authority.start_use(a.clone(), false, true);
+            let_the_clicks_age(&authority);
+            assert_eq!(read(&authority, about("m1")), refused);
+            authority.start_use(a.clone(), false, true);
+            authority.disable_chat("c9");
+            assert_eq!(read(&authority, about("m1")), refused);
+            authority.start_use(a.clone(), false, true);
+            authority.retire();
+            assert_eq!(read(&authority, about("m1")), Err(Refusal::StaleEpoch));
+
+            let mut others = all();
+            others.remove(&Permission::ChatMessage);
+            let (mut authority, pipe) = off(api, &others);
+            authority.start_use(a, false, true);
+            assert_eq!(
+                done(&authority, &pipe, READ_MESSAGE, about("m1")),
+                Err(Refusal::PermissionDenied)
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_and_a_legacy_click_never_take_each_others_read() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let plain = json!({ "chat": "c9", "message": "m1" });
+        let run = authority.start_use(on("c9", "m1", "a"), true, true);
+        let numbered = json!({ "chat": "c9", "message": "m1", "generation": run });
+        let read = |authority: &Authority, value: &Value| {
+            done(authority, &pipe, READ_MESSAGE, value.clone())
+        };
+        // Leaving the number out gains nothing and costs the run nothing.
+        assert_eq!(read(&authority, &plain), Err(Refusal::ChatNotEnabled));
+        authority.start_use(on("c9", "m1", "legacy"), false, true);
+        assert_eq!(read(&authority, &plain), Ok(()));
+        assert_eq!(read(&authority, &plain), Err(Refusal::ChatNotEnabled));
+        assert_eq!(read(&authority, &numbered), Ok(()));
+        // The other way round.
+        let run = authority.start_use(on("c9", "m1", "a"), true, true);
+        let numbered = json!({ "chat": "c9", "message": "m1", "generation": run });
+        authority.start_use(on("c9", "m1", "legacy"), false, true);
+        assert_eq!(read(&authority, &numbered), Ok(()));
+        assert_eq!(read(&authority, &numbered), Err(Refusal::ChatNotEnabled));
+        assert_eq!(read(&authority, &plain), Ok(()));
+    }
+
+    #[test]
+    fn what_comes_late_from_one_run_changes_nothing_in_the_next() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let a = on("c9", "m1", "a");
+        let told = |run: u64| {
+            json!({ "chat": "c9", "message": "m1", "command": "a", "contribution": "a",
+                "generation": run })
+        };
+        let first = authority.start_use(a.clone(), true, true);
+        let started = call(&authority, &pipe, INVOKE, told(first)).unwrap();
+        let late: Vec<Admission> = [SET_STATE, READ_MESSAGE]
+            .map(|method| call(&authority, &pipe, method, told(first)).unwrap())
+            .into();
+        authority.mark(&a, first, true).unwrap();
+        assert!(authority.stop_use(&a, first));
+        let stopped = call(&authority, &pipe, INVOKE, told(first)).unwrap();
+        let second = authority.start_use(a.clone(), true, true);
+        assert!(second > first);
+        // Both answers, both states and the read of the first run are late.
+        for admission in late.iter().chain([&started, &stopped]) {
+            assert_eq!(authority.confirm(admission), Err(Refusal::ChatNotEnabled));
+        }
+        for active in [false, true] {
+            assert_eq!(
+                authority.mark(&a, first, active),
+                Err(Refusal::ChatNotEnabled)
+            );
+        }
+        authority.settle(&a, first, true);
+        authority.settle(&a, first, false);
+        assert!(!authority.stop_use(&a, first));
+        // The second is as the click left it: open, unread, not yet running.
+        assert!(!authority.is_active(&a, second));
+        assert_eq!(done(&authority, &pipe, READ_MESSAGE, told(second)), Ok(()));
+        authority.mark(&a, second, true).unwrap();
+        assert!(authority.is_active(&a, second));
+    }
+
+    #[test]
+    fn an_answer_and_a_state_may_overtake_each_other() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let a = on("c9", "m1", "a");
+        let run = authority.start_use(a.clone(), true, false);
+        let told = json!({ "chat": "c9", "message": "m1", "command": "a", "generation": run });
+        // The start is answered before the plugin's word that it runs.
+        authority.settle(&a, run, false);
+        assert!(!authority.is_active(&a, run));
+        authority.mark(&a, run, true).unwrap();
+        assert!(authority.is_active(&a, run));
+        // It says that it ended before it answers the stop: that answer
+        // still counts, so a good stop is no error.
+        assert!(authority.stop_use(&a, run));
+        let stop = call(&authority, &pipe, INVOKE, told).unwrap();
+        authority.mark(&a, run, false).unwrap();
+        assert_eq!(authority.confirm(&stop), Ok(()));
+        authority.settle(&a, run, true);
+        assert_eq!(open_uses(&authority), 0);
+        // A refused stop leaves it running.
+        let run = authority.start_use(a.clone(), true, false);
+        authority.mark(&a, run, true).unwrap();
+        assert!(authority.stop_use(&a, run));
+        authority.settle(&a, run, false);
+        assert!(authority.is_active(&a, run));
+    }
+
+    #[test]
+    fn a_plugin_starts_a_run_itself_only_in_a_chat_that_is_on() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let a = on("c1", "m1", "a");
+        let start = json!({ "chat": "c1", "message": "m1", "contribution": "a", "active": true });
+        let state = |authority: &Authority| done(authority, &pipe, SET_STATE, start.clone());
+        assert_eq!(state(&authority), Err(Refusal::ChatNotEnabled));
+        assert_eq!(authority.open_run(a.clone()), Err(Refusal::ChatNotEnabled));
+        authority.enable_chat("c1");
+        // While the operator's own run is open it starts none beside it.
+        let clicked = authority.start_use(a.clone(), true, true);
+        assert_eq!(
+            authority.open_run(a.clone()),
+            Err(Refusal::MessageNotGranted)
+        );
+        authority.settle(&a, clicked, true);
+        assert_eq!(state(&authority), Ok(()));
+        let run = authority.open_run(a.clone()).unwrap();
+        assert!(authority.is_active(&a, run));
+        assert_eq!(
+            authority.open_run(a.clone()),
+            Err(Refusal::MessageNotGranted)
+        );
+        // It opens no read, and from here on it is a run like any other.
+        let told = json!({ "chat": "c1", "message": "m1", "command": "a", "generation": run });
+        assert_eq!(
+            done(&authority, &pipe, READ_MESSAGE, told.clone()),
+            Err(Refusal::MessageNotGranted)
+        );
+        assert!(authority.stop_use(&a, run));
+        assert_eq!(done(&authority, &pipe, INVOKE, told), Ok(()));
+        // The switch ends it.
+        authority.disable_chat("c1");
+        assert!(!authority.is_active(&a, run));
+        assert_eq!(open_uses(&authority), 0);
+    }
+
+    #[test]
+    fn a_run_that_ended_stays_ended_and_leaves_nothing() {
+        let (mut authority, _pipe) = off(NEWEST, &all());
+        let a = on("c9", "m1", "a");
+        // Its start and its stop are both unanswered when it ends.
+        let run = authority.start_use(a.clone(), true, true);
+        authority.mark(&a, run, true).unwrap();
+        assert!(authority.stop_use(&a, run));
+        authority.mark(&a, run, false).unwrap();
+        assert_eq!(
+            authority.mark(&a, run, true),
+            Err(Refusal::ChatNotEnabled),
+            "it became active again"
+        );
+        assert!(!authority.stop_use(&a, run));
+        authority.settle(&a, run, true);
+        assert_eq!(open_uses(&authority), 1, "one answer is still open");
+        assert_eq!(authority.mark(&a, run, true), Err(Refusal::ChatNotEnabled));
+        authority.settle(&a, run, false);
+        assert_eq!(open_uses(&authority), 0);
+        assert_eq!(authority.mark(&a, run, true), Err(Refusal::ChatNotEnabled));
+        // A start that was refused, and one the plugin never spoke of again.
+        let run = authority.start_use(a.clone(), true, true);
+        authority.settle(&a, run, true);
+        assert_eq!(open_uses(&authority), 0);
+        let run = authority.start_use(a.clone(), true, true);
+        let_the_clicks_age(&authority);
+        assert_eq!(open_uses(&authority), 1, "its answer is still open");
+        authority.settle(&a, run, false);
+        assert_eq!(open_uses(&authority), 0);
+    }
+
+    #[test]
+    fn a_use_ends_with_the_switch_the_process_and_the_plugin() {
+        type Change = fn(&mut Authority);
+        let changes: [(&str, Change); 4] = [
+            ("disable_chat", |authority| authority.disable_chat("c9")),
+            ("retire", Authority::retire),
+            ("forget_chats", Authority::forget_chats),
+            ("approve", |authority| authority.approve(&all())),
+        ];
+        for (change, end) in changes {
+            for enabled in [true, false] {
+                let (mut authority, _pipe) = off(NEWEST, &all());
+                if enabled {
+                    authority.enable_chat("c9");
+                }
+                let a = on("c9", "m1", "a");
+                let run = authority.start_use(a.clone(), true, true);
+                authority.mark(&a, run, true).unwrap();
+                authority.start_use(on("c9", "m2", "b"), false, true);
+                end(&mut authority);
+                assert_eq!(open_uses(&authority), 0, "{change}");
+                assert!(!authority.stop_use(&a, run), "{change}");
+            }
+        }
+        // Another chat's stay with that chat.
+        let (mut authority, _pipe) = off(NEWEST, &all());
+        let kept = authority.start_use(on("c8", "m1", "a"), true, true);
+        authority.disable_chat("c9");
+        authority
+            .mark(&on("c8", "m1", "a"), kept, true)
+            .expect("the switch of one chat ended a run in another");
+    }
+
+    #[test]
+    fn a_click_opens_no_feed_and_does_not_end_the_operators_stop() {
+        let (mut authority, pipe) = off(NEWEST, &all());
+        let event = params(json!({ "chat": "c9", "message": "m1", "command": "a" }));
+        authority.start_use(on("c9", "m1", "a"), true, true);
+        for method in [
+            "chat.event",
+            "chat.subscribe",
+            "chat.turns",
+            "chat.send",
+            "context.set",
+        ] {
+            let side = if method == "chat.event" {
+                ToPlugin
+            } else {
+                ToHost
+            };
+            let refused = authority.admit(&pipe, side, method, &event).unwrap_err();
+            assert_eq!(refused, Refusal::ChatNotEnabled, "{method}");
+        }
+        authority.enable_chat("c9");
+        authority.operator_stopped("c9");
+        let run = authority.start_use(on("c9", "m1", "a"), true, true);
+        authority.mark(&on("c9", "m1", "a"), run, true).unwrap();
+        let send = authority.admit(&pipe, ToHost, "chat.send", &params(json!({ "chat": "c9" })));
+        assert_eq!(send.unwrap_err(), Refusal::Stopped);
     }
 
     #[test]
