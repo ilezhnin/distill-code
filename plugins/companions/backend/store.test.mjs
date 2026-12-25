@@ -13,7 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, it } from "node:test";
 
+import { setLimits } from "../src/budget/budget.mjs";
 import { addCompanion } from "../src/identity/identity.mjs";
+import { setTrait } from "../src/traits/traits.mjs";
 import { CompanionStore } from "./store.mjs";
 
 const TEMPORARY = mkdtempSync(join(tmpdir(), "companions-store-"));
@@ -118,6 +120,43 @@ describe("the store", () => {
         rmSync(join(dataDir, "companions.json"), { force: true });
       }
     }
+  });
+
+  it("keeps the state of autonomy in a file of its own, once there is one", () => {
+    const store = filled();
+    const file = join(dataDir, "autonomy", `${ID}.json`);
+    assert.equal(store.autonomy(ID).initiative.enabled, false);
+    store.saveAutonomy(ID, { budget: store.autonomy(ID).budget });
+    assert.equal(existsSync(join(dataDir, "autonomy")), false);
+    const { traits, budget } = store.autonomy(ID);
+    store.saveAutonomy(ID, {
+      traits: setTrait(traits, { trait: "warmth", score: 40 }),
+    });
+    store.saveAutonomy(ID, { budget: setLimits(budget, { tokens: 5 }) });
+    writeFileSync(`${file}.tmp`, "{");
+    const again = CompanionStore.open(dataDir);
+    assert.deepEqual(again.autonomy(ID), store.autonomy(ID));
+    assert.equal(again.autonomy(ID).budget.limits.tokens, 5);
+    assert.equal(existsSync(`${file}.tmp`), false);
+    for (const [text, code] of [
+      ['{"version":1}', "store_damaged"],
+      ['{"version":2}', "newer_version"],
+    ]) {
+      writeFileSync(file, text);
+      assert.throws(() => CompanionStore.open(dataDir), { code });
+      assert.equal(readFileSync(file, "utf8"), text);
+    }
+  });
+
+  it("opens an index whose profiles have only a name", () => {
+    filled();
+    const path = join(dataDir, "companions.json");
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    saved.profiles = [{ id: ID, name: "Mira" }];
+    writeFileSync(path, JSON.stringify(saved));
+    assert.deepEqual(CompanionStore.open(dataDir).index.profiles, [
+      { id: ID, name: "Mira", role: "", style: "", boundaries: [] },
+    ]);
   });
 
   it("refuses a companion whose history is gone", () => {

@@ -801,3 +801,36 @@ describe("random histories", () => {
     }
   });
 });
+
+describe("archiving", () => {
+  const nap = draft("nap", "Has a cat.", {
+    author: "sleep",
+    sources: [{ memory: "murka" }],
+    replaces: ["murka"],
+  });
+  const later = draft("later", "Is a cat person.", {
+    author: "sleep",
+    sources: [{ memory: "nap" }],
+  });
+
+  it("undoes what sleep wrote and brings back what it replaced", () => {
+    const before = bookOf(murka, nap, later);
+    assert.deepEqual(ids(before.visible()), ["nap", "later"]);
+    const book = reopen(before.archive(["nap"]));
+    assert.deepEqual(ids(book.visible()), ["murka"]);
+    assert.equal(book.inspect("nap").status, "archived");
+    assert.equal(book.inspect("later").status, "stale");
+    assert.equal(book.inspect("murka").replacedBy, null);
+    const again = book.remember({ ...nap, id: "nap-2" }, readTurn);
+    assert.equal(reopen(again).inspect("murka").replacedBy, "nap-2");
+  });
+
+  it("is for what sleep wrote, and forgetting still goes further", () => {
+    const book = bookOf(murka, nap);
+    refuses("not_from_sleep", () => book.archive(["murka"]));
+    refuses("unknown_memory", () => book.archive(["nobody"]));
+    const forgotten = book.archive(["nap"]).revoke([{ memory: "nap" }]);
+    assert.deepEqual(ids(forgotten.visible()), []);
+    assert.equal(forgotten.inspect("nap").status, "revoked");
+  });
+});

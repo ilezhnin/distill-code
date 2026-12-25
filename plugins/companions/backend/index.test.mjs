@@ -4,7 +4,13 @@
 // Run: node --test backend/index.test.mjs
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
@@ -185,6 +191,258 @@ describe("a companion over stdio", () => {
     assert.deepEqual(stillSaid, [place]);
     await host.command("memory-forget", { messages: stillSaid }, CHAT);
     assert.doesNotMatch((await preview(host)).text, /Murka/);
+  });
+});
+
+describe("autonomy over stdio", () => {
+  const ASK = { personas: PERSONAS, ...ACCOUNT };
+  const RESULT = {
+    summaries: ["The operator has a cat."],
+    drift: [{ trait: "warmth", step: 5 }],
+  };
+  const warmth = async (host) =>
+    (await host.command("trait-show", {}, CHAT)).traits[0].score;
+  /** A window of local time around now, or one that is hours away. */
+  const quietHours = (isNow) => {
+    const time = (hours) => {
+      const date = new Date(Date.now() + hours * 3_600_000);
+      return date.toTimeString().slice(0, 5);
+    };
+    return isNow
+      ? { start: time(-2), end: time(2) }
+      : { start: time(6), end: time(8) };
+  };
+
+  it("keeps the profile and tells it with the context", async () => {
+    let host = await start();
+    const companion = await bind(host);
+    const profile = {
+      role: "A patient guide",
+      style: "Short and plain.",
+      boundaries: ["No medical advice."],
+    };
+    await host.command("companion-profile", profile, CHAT);
+    await host.command("trait-set", { trait: "warmth", score: 60 }, CHAT);
+    assert.equal(await host.stop(), 0);
+    host = await start();
+    assert.deepEqual(await host.command("companion-profile", {}, CHAT), {
+      companion,
+      name: "Mira",
+      ...profile,
+    });
+    const { character } = await preview(host);
+    assert.equal(character.role, profile.role);
+    assert.deepEqual(character.traits[0], { trait: "warmth", score: 60 });
+    assert.equal(character.intent.intent, "warm");
+    const asked = await host.command("intent-select", { intent: "sad" }, CHAT);
+    assert.deepEqual(asked, {
+      companion,
+      type: "emotional-intent",
+      version: 1,
+      intent: "sad",
+      basis: { cause: "requested" },
+    });
+    await host.command("trait-reset", { trait: "warmth" }, CHAT);
+    assert.equal(await warmth(host), 0);
+    assert.equal(
+      await host.refusedCommand(
+        "companion-profile",
+        { style: "password: hunter2-synthetic" },
+        CHAT,
+      ),
+      "secret",
+    );
+  });
+
+  it("sleeps over restarts, and forgetting takes the trait back", async () => {
+    let host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "My cat is called Murka.", "Nice."));
+    const { run } = await host.command("sleep-start", {}, CHAT);
+    const { attempt, items } = await host.command("sleep-next", ASK, CHAT);
+    assert.deepEqual(items[0], {
+      author: "operator",
+      text: "My cat is called Murka.",
+    });
+    assert.equal(await host.stop(), 0);
+    host = await start();
+    const done = { attempt, result: RESULT, usage: { tokens: 700 } };
+    const { phase } = await host.command("sleep-finish", done, CHAT);
+    assert.equal(phase, "ready");
+    assert.equal(await host.stop(), 0);
+    host = await start();
+    const { report } = await host.command("sleep-commit", {}, CHAT);
+    assert.equal(report.run, run.run);
+    assert.equal(report.outcome, "committed");
+    assert.equal(report.memories.length, 1);
+    assert.equal(await warmth(host), 5);
+    assert.match((await preview(host)).text, /has a cat/);
+    const { used } = await host.command("budget-show", {}, CHAT);
+    assert.deepEqual(used, { turns: 1, tokens: 700, costMicroUsd: null });
+
+    const messages = [{ lineage: CHAT, turn: "turn-1", messageId: "q1" }];
+    await host.command("memory-forget", { messages }, CHAT);
+    assert.equal(await warmth(host), 0);
+    assert.doesNotMatch((await preview(host)).text, /cat/);
+  });
+
+  it("undoes a sleep and keeps the conversation", async () => {
+    const host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "My cat is called Murka.", "Nice."));
+    const before = (await preview(host)).text;
+    const { run } = await host.command("sleep-start", {}, CHAT);
+    const { attempt } = await host.command("sleep-next", ASK, CHAT);
+    const done = { attempt, result: RESULT, usage: {} };
+    await host.command("sleep-finish", done, CHAT);
+    await host.command("sleep-commit", {}, CHAT);
+    await host.command("sleep-undo", { run: run.run }, CHAT);
+    assert.equal((await preview(host)).text, before);
+    assert.equal(await warmth(host), 0);
+    const { reports } = await host.command("sleep-show", {}, CHAT);
+    assert.ok(reports[0].undoneAt > 0);
+    const { memories } = await host.command("memory-inspect", {}, CHAT);
+    assert.equal(memories[0].status, "archived");
+  });
+
+  it("commits nothing of a memory that was revoked while it slept", async () => {
+    const host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "It rains.", "Yes."));
+    const { memory } = await host.command(
+      "memory-remember",
+      { text: "Has a cat." },
+      CHAT,
+    );
+    await host.command("sleep-start", {}, CHAT);
+    const { attempt } = await host.command("sleep-next", ASK, CHAT);
+    const done = { attempt, result: RESULT, usage: { tokens: 1 } };
+    await host.command("sleep-finish", done, CHAT);
+    await host.command("memory-forget", { memory }, CHAT);
+    const { report } = await host.command("sleep-commit", {}, CHAT);
+    assert.equal(report.outcome, "refused");
+    assert.equal(report.changed, 1);
+    assert.doesNotMatch((await preview(host)).text, /cat/);
+    assert.equal(await warmth(host), 0);
+    const { phase } = await host.command("sleep-show", {}, CHAT);
+    assert.equal(phase, "awake");
+  });
+
+  it("gives a batch only to an account that may have the context", async () => {
+    const host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    await host.command("sleep-start", {}, CHAT);
+    const other = { ...ASK, account: "account-2" };
+    assert.equal(
+      await host.refusedCommand("sleep-next", other, CHAT),
+      "disclosure_not_allowed",
+    );
+    const { used } = await host.command("budget-show", {}, CHAT);
+    assert.equal(used.turns, 0);
+  });
+
+  it("pauses autonomous work by name and never the operator's chat", async () => {
+    const host = await start();
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    await host.command("sleep-start", {}, CHAT);
+    const pausedBy = async (limits, maximum) => {
+      await host.command("budget-set", limits, CHAT);
+      const args = { ...ASK, maximum };
+      return (await host.command("sleep-next", args, CHAT)).paused;
+    };
+    const quiet = await pausedBy({ quietHours: quietHours(true) });
+    assert.equal(quiet.reason, "quiet_hours");
+    assert.ok(quiet.until > Date.now());
+    const capped = await pausedBy({ quietHours: null, tokens: 100 });
+    assert.deepEqual(capped, {
+      reason: "bound_missing",
+      metric: "tokens",
+      until: null,
+    });
+    const full = await pausedBy({ turns: 0 }, { tokens: 50 });
+    assert.equal(full.reason, "cap_reached");
+    // The chat goes on under every one of them.
+    await host.endTurn(CHAT, turn(2, "Still there?", "Yes."));
+    assert.equal(await turnsOf(host), 2);
+    assert.match((await preview(host)).text, /Still there/);
+
+    await host.command("budget-set", { turns: 5 }, CHAT);
+    const args = { ...ASK, maximum: { tokens: 50 } };
+    const { attempt } = await host.command("sleep-next", args, CHAT);
+    const done = { attempt, result: { summaries: [] }, usage: {} };
+    await host.command("sleep-finish", done, CHAT);
+    let budget = await host.command("budget-show", {}, CHAT);
+    assert.equal(budget.paused.reason, "usage_unknown");
+    const usage = { tokens: 40 };
+    budget = await host.command("budget-settle", { attempt, usage }, CHAT);
+    assert.equal(budget.paused, null);
+    assert.equal(budget.used.tokens, 40);
+  });
+
+  it("speaks first only when it is on, due and not stopped", async () => {
+    let host = await start();
+    const companion = await bind(host);
+    const claim = () => host.command("initiative-claim", {}, CHAT);
+    const pause = async () => (await claim()).paused?.reason;
+    await host.command("budget-set", { quietHours: quietHours(false) }, CHAT);
+    assert.equal(await pause(), "initiative_off");
+    const { next } = await host.command(
+      "initiative-set",
+      { enabled: true, everyMinutes: 15 },
+      CHAT,
+    );
+    assert.ok(next > Date.now());
+    assert.equal(await pause(), "not_due");
+
+    // Turned on a day ago, as far as the file knows.
+    const file = join(dataDir, "autonomy", `${companion}.json`);
+    const age = async () => {
+      assert.equal(await host.stop(), 0);
+      const saved = JSON.parse(readFileSync(file, "utf8"));
+      saved.initiative.enabledAt -= 86_400_000;
+      if (saved.initiative.lastAt) saved.initiative.lastAt -= 86_400_000;
+      if (saved.initiative.stoppedAt) saved.initiative.stoppedAt -= 7_200_000;
+      writeFileSync(file, JSON.stringify(saved));
+      host = await start();
+    };
+    await age();
+    const claimed = await claim();
+    assert.equal(claimed.chat, CHAT);
+    assert.equal(claimed.intent.type, "emotional-intent");
+    assert.equal(await pause(), "not_due");
+
+    // A Stop in the chat, then a turn without the operator, then their message.
+    host.event("turn.stopping", CHAT, { turn: "turn-1" });
+    await host.settled();
+    await age();
+    assert.equal(await pause(), "operator_stop");
+    const now = Date.now();
+    const own = turn(1, "Hm", "Hello?");
+    own.messages.shift();
+    await host.endTurn(CHAT, { ...own, startedAt: now - 3_600_000 });
+    assert.equal(await pause(), "operator_stop");
+    const reply = { ...turn(2, "Hi", "Hi"), startedAt: now - 3_000_000 };
+    await host.endTurn(CHAT, reply);
+    assert.equal(await pause(), undefined);
+    const { stopped } = await host.command("initiative-stop", {}, CHAT);
+    assert.equal(stopped, true);
+    assert.equal(await pause(), "operator_stop");
+  });
+
+  it("does not take a replayed Stop for a new one", async () => {
+    const host = await start();
+    await bind(host);
+    host.event("turn.stopping", CHAT, { turn: "turn-1", replay: true });
+    await host.settled();
+    const show = () => host.command("initiative-show", {}, CHAT);
+    assert.equal((await show()).stopped, false);
+    const cut = { ...turn(1, "Hello", "Hi"), outcome: "cancelled" };
+    await host.endTurn(CHAT, cut);
+    assert.equal((await show()).stopped, true);
+    await host.endTurn(CHAT, turn(2, "Go on", "Yes"));
+    assert.equal((await show()).stopped, false);
   });
 });
 

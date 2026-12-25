@@ -25,6 +25,7 @@
 
 import { readFileSync } from "node:fs";
 
+import { stopInitiative } from "../src/initiative/initiative.mjs";
 import { companionOf, profileOf, runCommand } from "./commands.mjs";
 import { CompanionStore } from "./store.mjs";
 
@@ -99,6 +100,7 @@ const OWN_ERRORS = [
   "IdentityError",
   "LedgerError",
   "MemoryError",
+  "Refusal",
 ];
 
 /** An error of another kind can quote what it failed on, so it is only named. */
@@ -316,6 +318,19 @@ const EVENTS = {
     readTurn(chat, readText(params, "turn"));
   },
 
+  /**
+   * Somebody pressed Stop: the companion does not speak first until the operator
+   * writes again. A replay tells of an old one, which the ledger knows.
+   */
+  "turn.stopping"(chat, { replay }) {
+    const companion = companionOf(store, chat);
+    if (!companion || replay === true) return;
+    const { initiative } = store.autonomy(companion);
+    store.saveAutonomy(companion, {
+      initiative: stopInitiative(initiative, { now: Date.now() }),
+    });
+  },
+
   "feed.closed"(chat) {
     subscribed.delete(chat);
   },
@@ -385,7 +400,12 @@ const METHODS = {
     const result =
       command === SWITCH
         ? switchChat(params)
-        : runCommand({ store, settings, limits }, command, args, chat);
+        : runCommand(
+            { store, settings, limits, now: Date.now() },
+            command,
+            args,
+            chat,
+          );
     // After the answer: the host may take no call while it waits for that.
     setImmediate(() => store && follow(chat));
     return result;

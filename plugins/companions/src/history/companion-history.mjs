@@ -238,6 +238,15 @@ export class CompanionHistory {
   }
 
   /**
+   * Undoes memories that sleep wrote. Unlike a revocation it withholds none of
+   * the messages that they rest on.
+   * @param {readonly string[]} memories
+   */
+  archive(memories) {
+    return this.#with(this.#ledger, this.#book.archive(memories));
+  }
+
+  /**
    * What a model may be told now, if the companion's persona is in place and its
    * context may go to this account. Otherwise it throws, there is no other text.
    *

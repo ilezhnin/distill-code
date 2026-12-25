@@ -2,6 +2,8 @@
 //
 //   companions.json        who the companions are, and which chat has which
 //   histories/<id>.json    the ledger and the memories of one companion
+//   autonomy/<id>.json     its traits, budget, sleep and initiative, once one of
+//                          them is not as it was at the start
 //
 // A file is replaced as a whole: the new text is written beside it, flushed and
 // renamed over it. So a crash leaves the old state or the new one. What is in
@@ -10,6 +12,7 @@
 
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -20,22 +23,34 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { createBudget, readBudget } from "../src/budget/budget.mjs";
 import { CompanionHistory } from "../src/history/companion-history.mjs";
 import { readCompanions } from "../src/identity/identity.mjs";
+import {
+  createInitiative,
+  readInitiative,
+} from "../src/initiative/initiative.mjs";
+import { createSleep, readSleep } from "../src/sleep/sleep.mjs";
+import {
+  createTraits,
+  readProfile,
+  readTraits,
+} from "../src/traits/traits.mjs";
 
 /**
  * @typedef {object} Index
  * @property {readonly object[]} companions As in identity.mjs.
- * @property {readonly { id: string, name: string }[]} profiles One for each.
+ * @property {readonly { id: string, name: string, role: string, style: string, boundaries: readonly string[] }[]} profiles One for each.
  * @property {readonly { chat: string, companion: string }[]} chats
  */
 
 const VERSION = 1;
 const INDEX = "companions.json";
 const HISTORIES = "histories";
+const AUTONOMY = "autonomy";
 const TEMPORARY = ".tmp";
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
@@ -58,6 +73,14 @@ export class StoreError extends Error {
 }
 
 const historyFile = (id) => `${HISTORIES}/${id}.json`;
+const autonomyFile = (id) => `${AUTONOMY}/${id}.json`;
+
+const UNTOUCHED = Object.freeze({
+  traits: createTraits(),
+  budget: createBudget(),
+  sleep: createSleep(),
+  initiative: createInitiative(),
+});
 
 export class CompanionStore {
   #folder;
@@ -65,6 +88,8 @@ export class CompanionStore {
   #index = Object.freeze({ companions: [], profiles: [], chats: [] });
   /** @type {Map<string, CompanionHistory>} */
   #histories = new Map();
+  /** @type {Map<string, typeof UNTOUCHED>} */
+  #autonomy = new Map();
 
   /**
    * Opens the folder and reads all of it. An empty one is a new store.
@@ -84,6 +109,11 @@ export class CompanionStore {
       };
       const history = check(file, open, store.#read(file));
       store.#histories.set(id, history);
+      const own = store.#read(autonomyFile(id));
+      if (own !== undefined) {
+        const state = check(autonomyFile(id), readAutonomy, own);
+        store.#autonomy.set(id, state);
+      }
     }
     return store;
   }
@@ -117,6 +147,23 @@ export class CompanionStore {
     this.#histories.set(id, history);
   }
 
+  /** The traits, budget, sleep and initiative of one companion. */
+  autonomy(id) {
+    return this.#autonomy.get(id) ?? UNTOUCHED;
+  }
+
+  /** Saves the parts that are named. */
+  saveAutonomy(id, changes) {
+    const known = this.autonomy(id);
+    if (Object.keys(changes).every((part) => changes[part] === known[part])) {
+      return;
+    }
+    const value = { version: VERSION, ...known, ...changes };
+    const next = readAutonomy(value);
+    this.#write(autonomyFile(id), value);
+    this.#autonomy.set(id, next);
+  }
+
   #read(file) {
     let text;
     try {
@@ -132,6 +179,8 @@ export class CompanionStore {
     const path = join(this.#folder, file);
     const temporary = path + TEMPORARY;
     try {
+      // The first state of autonomy makes its folder.
+      if (file.startsWith(`${AUTONOMY}/`)) makeFolder(dirname(path));
       const handle = openSync(temporary, "w");
       try {
         writeFileSync(handle, `${JSON.stringify(value)}\n`);
@@ -147,6 +196,15 @@ export class CompanionStore {
   }
 }
 
+/** Its parent has to exist. */
+function makeFolder(path) {
+  try {
+    mkdirSync(path);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+}
+
 /** Checks the folder and removes what an interrupted write left in it. */
 function prepare(dataDir) {
   if (typeof dataDir !== "string" || !isAbsolute(dataDir)) {
@@ -154,18 +212,15 @@ function prepare(dataDir) {
   }
   try {
     // Only the last folder may be new, so a wrong path is not made real.
-    try {
-      mkdirSync(dataDir);
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
+    makeFolder(dataDir);
     const folder = realpathSync.native(dataDir);
     const inside = relative(realpathSync.native(PACKAGE), folder);
     if (!inside.startsWith("..") && !isAbsolute(inside)) {
       throw new StoreError("data_dir_in_package");
     }
     mkdirSync(join(folder, HISTORIES), { recursive: true });
-    for (const part of [folder, join(folder, HISTORIES)]) {
+    const parts = [folder, join(folder, HISTORIES), join(folder, AUTONOMY)];
+    for (const part of parts.filter((one) => existsSync(one))) {
       for (const name of readdirSync(part)) {
         if (name.endsWith(`.json${TEMPORARY}`)) rmSync(join(part, name));
       }
@@ -204,6 +259,20 @@ function check(file, read, saved) {
   }
 }
 
+/** @returns {typeof UNTOUCHED} */
+function readAutonomy(value) {
+  const { version, traits, budget, sleep, initiative, ...unknown } = value;
+  if (version !== VERSION || Object.keys(unknown).length > 0) {
+    throw new TypeError();
+  }
+  return Object.freeze({
+    traits: readTraits(traits),
+    budget: readBudget(budget),
+    sleep: readSleep(sleep),
+    initiative: readInitiative(initiative),
+  });
+}
+
 /** @returns {Index} */
 function readIndex(value) {
   const { version, companions, profiles, chats, ...unknown } = value;
@@ -211,9 +280,9 @@ function readIndex(value) {
   if (version !== VERSION || Object.keys(unknown).length > 0) throw damaged();
   const list = readCompanions(companions);
   const ids = new Set(list.map(({ id }) => id));
-  const named = profiles.map(({ id, name }) => {
-    if (!ids.has(id) || typeof name !== "string") throw damaged();
-    return Object.freeze({ id, name });
+  const named = profiles.map(({ id, ...profile }) => {
+    if (!ids.has(id)) throw damaged();
+    return Object.freeze({ id, ...readProfile(profile) });
   });
   const bound = chats.map(({ chat, companion }) => {
     if (typeof chat !== "string" || !ids.has(companion)) throw damaged();

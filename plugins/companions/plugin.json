@@ -66,7 +66,74 @@
       { "id": "memory-correct", "label": "Correct memory", "optional": true },
       { "id": "memory-forget", "label": "Forget", "optional": true },
       { "id": "memory-inspect", "label": "Show memories", "optional": true },
-      { "id": "context-preview", "label": "Preview context", "optional": true }
+      { "id": "context-preview", "label": "Preview context", "optional": true },
+      {
+        "id": "companion-profile",
+        "label": "Edit companion profile",
+        "optional": true
+      },
+      { "id": "trait-show", "label": "Show traits", "optional": true },
+      { "id": "trait-set", "label": "Set trait", "optional": true },
+      { "id": "trait-reset", "label": "Reset trait", "optional": true },
+      {
+        "id": "intent-select",
+        "label": "Choose the emotional intent of a reply",
+        "optional": true
+      },
+      {
+        "id": "budget-show",
+        "label": "Show what the companion may spend on its own",
+        "optional": true
+      },
+      {
+        "id": "budget-set",
+        "label": "Limit what the companion may spend on its own",
+        "optional": true
+      },
+      {
+        "id": "budget-settle",
+        "label": "Record what an autonomous turn used",
+        "optional": true
+      },
+      { "id": "sleep-start", "label": "Start sleep", "optional": true },
+      {
+        "id": "sleep-next",
+        "label": "Take the next batch of the sleep",
+        "optional": true
+      },
+      {
+        "id": "sleep-finish",
+        "label": "Save the result of a sleep batch",
+        "optional": true
+      },
+      {
+        "id": "sleep-commit",
+        "label": "Keep what the sleep wrote",
+        "optional": true
+      },
+      { "id": "sleep-cancel", "label": "Cancel sleep", "optional": true },
+      { "id": "sleep-undo", "label": "Undo sleep", "optional": true },
+      { "id": "sleep-show", "label": "Show sleep reports", "optional": true },
+      {
+        "id": "initiative-show",
+        "label": "Show when the companion may speak first",
+        "optional": true
+      },
+      {
+        "id": "initiative-set",
+        "label": "Let the companion speak first",
+        "optional": true
+      },
+      {
+        "id": "initiative-stop",
+        "label": "Stop the companion from speaking first",
+        "optional": true
+      },
+      {
+        "id": "initiative-claim",
+        "label": "Take the next opportunity to speak first",
+        "optional": true
+      }
     ]
   },
   "activation": ["chat.enabled", "command"]

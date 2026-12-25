@@ -43,11 +43,16 @@ describe("the package", () => {
         "backend/index.mjs",
         "backend/store.mjs",
         "plugin.json",
+        "src/budget/budget.mjs",
         "src/history/companion-history.mjs",
         "src/identity/identity.mjs",
+        "src/initiative/initiative.mjs",
         "src/ledger/ledger.mjs",
         "src/memory/memory-book.mjs",
         "src/memory/secrets.mjs",
+        "src/refusal.mjs",
+        "src/sleep/sleep.mjs",
+        "src/traits/traits.mjs",
       ],
     );
   });

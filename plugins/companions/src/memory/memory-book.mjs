@@ -12,6 +12,8 @@
 // - Whatever rests on something revoked is out of use, however far away it is.
 // - What the operator replaces is revoked. What a companion or sleep replaces is
 //   only archived, and neither can replace what the operator wrote or revoked.
+// - What sleep wrote can be archived, which undoes it: it is out of use, what it
+//   replaced is back, and what it rests on is not touched.
 // - Revoking a memory covers its earlier versions and the same words wherever a
 //   companion or sleep wrote them. Only the operator can say them again.
 // - A memory that carries a secret is refused, and the error does not repeat it.
@@ -60,10 +62,10 @@ import { findSecret } from "./secrets.mjs";
  * @property {readonly Source[]} sources
  * @property {readonly string[]} replaces Ids of the memories it replaced.
  *
- * `active` is in use, `replaced` is archived, `stale` rests on something out of
- * use, `revoked` was withdrawn by the operator.
+ * `active` is in use, `replaced` has a newer version, `archived` was undone,
+ * `stale` rests on something out of use, `revoked` was withdrawn by the operator.
  * @typedef {object} MemoryState
- * @property {"active" | "replaced" | "stale" | "revoked"} status
+ * @property {"active" | "replaced" | "archived" | "stale" | "revoked"} status
  * @property {string | null} replacedBy
  * @property {readonly Source[]} revokedSources The sources that are out of use.
  *
@@ -90,6 +92,7 @@ const MESSAGES = {
   operator_precedence:
     "Only the operator can replace what the operator wrote or revoked.",
   already_replaced: "The memory has been replaced already.",
+  not_from_sleep: "Only a memory that sleep wrote can be archived.",
 };
 
 /** A refusal. `details` names ids, fields and places, never the text. */
@@ -269,6 +272,8 @@ export class MemoryBook {
   #marks = new Map();
   /** @type {Map<string, string>} */
   #replacedBy = new Map();
+  /** Written by sleep and undone. @type {Set<string>} */
+  #archived = new Set();
   /** Withdrawn by the operator. @type {Set<string>} */
   #revoked = new Set();
   /** Revoked, or resting on something unusable. @type {Set<string>} */
@@ -287,26 +292,41 @@ export class MemoryBook {
    * @param {unknown} saved
    */
   static open(saved) {
-    const { version, memories, revoked } = readObject(saved, "book", [
+    const {
+      version,
+      memories,
+      revoked,
+      archived = [],
+    } = readObject(saved, "book", [
       "version",
       "memories",
       "revoked",
+      "archived",
     ]);
     if (version !== VERSION) fail("unsupported_version");
     return MemoryBook.#build(
       readList(memories, "memories").map(readMemory),
       readList(revoked, "revoked").map(readMark),
+      readList(archived, "archived").map((id) => readId(id, "archived")),
     );
   }
 
   /**
    * @param {Memory[]} memories
    * @param {Mark[]} marks
+   * @param {Iterable<string>} archived
    */
-  static #build(memories, marks) {
+  static #build(memories, marks, archived) {
     const book = new MemoryBook();
+    // A memory can be replaced again once its replacement was undone.
+    book.#archived = new Set(archived);
     const ids = new Set(memories.map(({ id }) => id));
     for (const memory of memories) book.#add(memory, ids);
+    for (const id of book.#archived) {
+      const memory = book.#memories.get(id);
+      if (!memory) fail("unknown_memory", { memory: id });
+      if (memory.author !== "sleep") fail("not_from_sleep", { memory: id });
+    }
     for (const mark of marks) book.#marks.set(JSON.stringify(mark), mark);
     book.#settle();
     return book;
@@ -332,9 +352,8 @@ export class MemoryBook {
       if (find(id).author === "operator" && memory.author !== "operator") {
         fail("operator_precedence", { memory: id });
       }
-      if (this.#replacedBy.has(id)) {
-        fail("already_replaced", { memory: id, by: this.#replacedBy.get(id) });
-      }
+      const by = this.#replacement(id);
+      if (by !== null) fail("already_replaced", { memory: id, by });
       this.#replacedBy.set(id, memory.id);
     }
     this.#memories.set(memory.id, memory);
@@ -369,11 +388,21 @@ export class MemoryBook {
     for (const { id, sources } of memories) {
       if (
         this.#revoked.has(id) ||
+        this.#archived.has(id) ||
         sources.some((source) => !this.#isUsable(source))
       ) {
         this.#unusable.add(id);
       }
     }
+  }
+
+  /**
+   * The memory that replaced this one and was not undone.
+   * @param {string} id
+   */
+  #replacement(id) {
+    const by = this.#replacedBy.get(id);
+    return by === undefined || this.#archived.has(by) ? null : by;
   }
 
   /** @param {Source} source */
@@ -412,6 +441,7 @@ export class MemoryBook {
     const next = MemoryBook.#build(
       [...this.#memories.values(), memory],
       [...this.#marks.values()],
+      this.#archived,
     );
     const { status, revokedSources } = next.inspect(memory.id);
     if (revokedSources.length > 0) {
@@ -434,6 +464,20 @@ export class MemoryBook {
     return MemoryBook.#build(
       [...this.#memories.values()],
       [...this.#marks.values(), ...added],
+      this.#archived,
+    );
+  }
+
+  /**
+   * Puts memories that sleep wrote out of use, and whatever rests on them.
+   * @param {readonly string[]} ids
+   * @returns {MemoryBook}
+   */
+  archive(ids) {
+    return MemoryBook.#build(
+      [...this.#memories.values()],
+      [...this.#marks.values()],
+      [...this.#archived, ...readList(ids, "ids")],
     );
   }
 
@@ -461,7 +505,7 @@ export class MemoryBook {
     return Object.freeze({
       ...memory,
       status: this.#status(id),
-      replacedBy: this.#replacedBy.get(id) ?? null,
+      replacedBy: this.#replacement(id),
       revokedSources: Object.freeze(
         memory.sources.filter((source) => !this.#isUsable(source)),
       ),
@@ -471,7 +515,8 @@ export class MemoryBook {
   /** @param {string} id */
   #status(id) {
     if (this.#revoked.has(id)) return "revoked";
-    if (this.#replacedBy.has(id)) return "replaced";
+    if (this.#archived.has(id)) return "archived";
+    if (this.#replacement(id) !== null) return "replaced";
     return this.#unusable.has(id) ? "stale" : "active";
   }
 
@@ -481,6 +526,7 @@ export class MemoryBook {
       version: VERSION,
       memories: [...this.#memories.values()],
       revoked: [...this.#marks.values()],
+      ...(this.#archived.size > 0 && { archived: [...this.#archived] }),
     };
   }
 }
