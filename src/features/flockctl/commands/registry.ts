@@ -11,9 +11,11 @@ import { createLoopCommand } from "./impl/createLoop";
 import { detachSessionFolderCommand } from "./impl/detachSessionFolder";
 import { getCronCommand } from "./impl/getCron";
 import { getGoalCommand } from "./impl/getGoal";
+import { getPluginCommand } from "./impl/getPlugin";
 import { listCronRunsCommand } from "./impl/listCronRuns";
 import { listCronsCommand } from "./impl/listCrons";
 import { listLoopsCommand } from "./impl/listLoops";
+import { listPluginsCommand } from "./impl/listPlugins";
 import { listSessionFoldersCommand } from "./impl/listSessionFolders";
 import { pauseCronCommand } from "./impl/pauseCron";
 import { pauseGoalCommand } from "./impl/pauseGoal";
@@ -178,6 +180,19 @@ export const ALL_TOOL_GROUPS = {
       create: createSkillCommand,
       list: listSkillsCommand,
       get: getSkillCommand,
+    },
+  },
+  plugins: {
+    description:
+      "Read-only view of the plugins installed in Flock: list, get. " +
+      "Plugins are installed, switched and removed in the app's Settings.",
+    cli: {
+      noun: "plugin",
+      about: "Look up installed plugins: list, get",
+    },
+    actions: {
+      list: listPluginsCommand,
+      get: getPluginCommand,
     },
   },
   waves: {

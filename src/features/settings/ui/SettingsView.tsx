@@ -15,6 +15,7 @@ import { SystemSettings } from "./SystemSettings";
 import type { SectionId } from "./settingsSections";
 import { KeyboardShortcutsSettings } from "@/features/shortcuts/ui/KeyboardShortcutsSettings";
 import { ExtensionsSettings } from "@/features/extensions/ui/ExtensionsSettings";
+import { PluginsSettingsSection } from "@/features/plugins/ui/PluginsSettingsSection";
 import { SettingsPane } from "@/shared/ui/SettingsPage";
 import type { AgentSetupTroubleshootingRequest } from "@/features/providers/lib/agentSetupTroubleshooting";
 import { refreshDoctorReportFreshness } from "@/shared/api/useDoctorReport";
@@ -71,6 +72,7 @@ export function SettingsView({
       {activeSection === "appearance" && <AppearanceSettings />}
       {activeSection === "behavior" && <BehaviorSettings />}
       {activeSection === "extensions" && <ExtensionsSettings />}
+      {activeSection === "plugins" && <PluginsSettingsSection />}
       {activeSection === "providers" && (
         <ProvidersSettings
           onStartTroubleshootingChat={onStartTroubleshootingChat}

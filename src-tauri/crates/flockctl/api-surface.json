@@ -1327,6 +1327,48 @@
         }
       }
     },
+    "plugins": {
+      "description": "Read-only view of the plugins installed in Flock: list, get. Plugins are installed, switched and removed in the app's Settings.",
+      "actions": {
+        "list": {
+          "description": "List the plugins installed in Flock with their version and status; does not change anything on screen. Read one plugin with action \"get\".",
+          "fields": [],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        "get": {
+          "description": "Read one installed plugin: its status, the permissions it was given and the controls and settings it adds; does not change anything on screen.",
+          "fields": [
+            {
+              "name": "plugin_id",
+              "required": true,
+              "kind": "string",
+              "description": "Id of the plugin to read (from list).",
+              "min": 1,
+              "max": 200
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "plugin_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Id of the plugin to read (from list)."
+              }
+            },
+            "required": ["plugin_id"],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
     "waves": {
       "description": "Inspect and steer the conductor's waves: list, get, cancel, steer the running executors, amend or skip a pending step, read the roadmap.",
       "actions": {

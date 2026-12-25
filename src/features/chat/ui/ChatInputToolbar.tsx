@@ -8,6 +8,7 @@ import { cn } from "@/shared/lib/cn";
 import { ContextRing } from "./ContextRing";
 import { Button } from "@/shared/ui/button";
 import { ComposerActionButton } from "@/shared/ui/composer-action-button";
+import { PluginChatToolbarToggles } from "@/features/plugins/contributions/PluginChatToolbarToggles";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -432,6 +433,13 @@ export function ChatInputToolbar({
           <ComputerUsePill
             sessionId={agentModelPicker.accountSessionId}
             runActive={isStreaming}
+            disabled={disabled}
+          />
+        ) : null}
+
+        {agentModelPicker.accountSessionId ? (
+          <PluginChatToolbarToggles
+            sessionId={agentModelPicker.accountSessionId}
             disabled={disabled}
           />
         ) : null}

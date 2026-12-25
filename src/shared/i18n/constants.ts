@@ -8,6 +8,7 @@ export const TRANSLATION_NAMESPACES = [
   "chat",
   "home",
   "memory",
+  "plugins",
   "projects",
   "review",
   "search",

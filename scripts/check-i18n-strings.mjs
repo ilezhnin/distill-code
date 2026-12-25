@@ -8,6 +8,7 @@ const CHECKED_PATHS = [
   "src/features/agents",
   "src/features/benchmarks",
   "src/features/chat/ui",
+  "src/features/plugins",
   "src/features/projects",
   "src/features/settings",
   "src/features/skills",

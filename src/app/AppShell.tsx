@@ -118,6 +118,7 @@ import { useStagedAppContentLocation } from "./lib/useStagedAppContentLocation";
 import { loadStoredHomeSessionId } from "./lib/homeSessionStorage";
 import { resolveSupportedSessionModelPreference } from "@/features/providers/lib/resolveSessionModelPreference";
 import { listenSessionDeepLinkErrors } from "./lib/sessionDeepLinkErrors";
+import { startPluginStateSync } from "@/features/plugins/stores/pluginStore";
 import {
   clearSettingsSectionUrl,
   getInitialSettingsSection,
@@ -788,6 +789,30 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     return () => {
       didCancel = true;
       unlisten?.();
+    };
+  }, []);
+
+  // Plugins: one subscription to the host's state for the whole app. The
+  // chat slots and the Plugins page all read the store it keeps current.
+  useEffect(() => {
+    let didCancel = false;
+    let stopSync: (() => void) | null = null;
+
+    startPluginStateSync()
+      .then((stop) => {
+        if (didCancel) {
+          stop();
+        } else {
+          stopSync = stop;
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to follow plugin state:", error);
+      });
+
+    return () => {
+      didCancel = true;
+      stopSync?.();
     };
   }, []);
   const setRightRailOpen = useChatSessionStore((s) => s.setRightRailOpen);

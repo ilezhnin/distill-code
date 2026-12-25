@@ -16,6 +16,7 @@ import {
   formatProviderLabel,
 } from "@/shared/ui/icons/ProviderIcons";
 import {
+  useOptionalTranscriptRowStateContext,
   useTranscriptActiveStreamingProtection,
   useTranscriptOpenOverlayProtection,
   useTranscriptRowRootAdapter,
@@ -792,6 +793,8 @@ export const MessageBubble = memo(function MessageBubble({
   }, [role, t]);
   const rowRootAttributes = useTranscriptRowRootAdapter();
   const { updateRowState } = useTranscriptRowStateAdapter();
+  // A bubble drawn outside a transcript row belongs to no chat.
+  const transcriptSessionId = useOptionalTranscriptRowStateContext()?.sessionId;
   const hadPathNoticeRef = useRef(false);
   const hadCopyConfirmationRef = useRef(false);
 
@@ -1309,6 +1312,7 @@ export const MessageBubble = memo(function MessageBubble({
               <MessageBubbleActions
                 isUser={isUser}
                 messageId={actionMessageId}
+                sessionId={transcriptSessionId}
                 timestamp={timestamp}
                 textContent={actionTextContent}
                 copied={isCopyConfirmed}

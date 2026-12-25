@@ -166,6 +166,22 @@
         }
       }
     },
+    "plugin": {
+      "group": "plugins",
+      "about": "Look up installed plugins: list, get",
+      "verbs": {
+        "list": {
+          "action": "list",
+          "about": "List the installed plugins with their version and status",
+          "afterHelp": "Example:\n  flockctl plugin list --json\n\nResult:\n  {\"plugins\": [{\"plugin_id\": \"...\", \"name\": \"...\", \"version\": \"...\",\n                \"status\": \"enabled\"|\"disabled\"|\"crashed\"|\"tampered\"|\n                          \"incompatible\"|\"migration-failed\",\n                \"status_detail\": \"...\"|null}, ...]}\n  Only an \"enabled\" plugin is running. \"status_detail\" says why a plugin\n  is in a failed status. Installing, switching and removing plugins is\n  done in the app's Settings, not from flockctl."
+        },
+        "get": {
+          "action": "get",
+          "about": "Read one installed plugin: status, permissions, what it adds",
+          "afterHelp": "Example:\n  flockctl plugin get --plugin-id <plugin-id> --json\n\nResult:\n  {\"plugin_id\": \"...\", \"name\": \"...\", \"version\": \"...\",\n   \"status\": \"enabled\"|\"disabled\"|\"crashed\"|\"tampered\"|\n             \"incompatible\"|\"migration-failed\",\n   \"status_detail\": \"...\"|null, \"previous_version\": \"...\"|null,\n   \"permissions\": [\"...\"], \"enabled_session_ids\": [\"...\"],\n   \"chat_toolbar_toggles\": [{\"id\": \"...\", \"label\": \"...\"}],\n   \"message_actions\": [{\"id\": \"...\", \"label\": \"...\"}],\n   \"status_pills\": [{\"id\": \"...\", \"label\": \"...\"}],\n   \"settings\": [{\"key\": \"...\", \"label\": \"...\",\n                 \"type\": \"boolean\"|\"string\"|\"number\"|\"select\"}]}\n  \"settings\" names the fields of the plugin's settings form; the values\n  the user gave are not returned. An unknown id fails with\n  \"plugin_not_found\"."
+        }
+      }
+    },
     "wave": {
       "group": "waves",
       "about": "Inspect and steer the conductor's waves: list, get, cancel, steer, amend, skip, roadmap",

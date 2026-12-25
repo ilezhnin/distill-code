@@ -93,6 +93,11 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     labelKey: "nav.extensions",
   },
   {
+    id: "plugins",
+    sectionId: "plugins",
+    labelKey: "nav.plugins",
+  },
+  {
     id: "providers",
     sectionId: "providers",
     labelKey: "nav.providers",

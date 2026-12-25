@@ -21,6 +21,7 @@ import { ChatSearchBar } from "./ChatSearchBar";
 import { WorkspaceSetupChoice } from "./WorkspaceSetupChoice";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import { ChatAutomationIndicator } from "./ChatAutomationIndicator";
+import { PluginStatusPills } from "@/features/plugins/contributions/PluginStatusPills";
 import {
   SeasonalAtmosphere,
   SeasonalOrnament,
@@ -1228,6 +1229,9 @@ export function ChatView({
         />
         <BackgroundTasksPanel sessionId={sessionId} />
         <ChatAutomationIndicator sessionId={sessionId} />
+        <div className="flex flex-wrap items-center gap-1 pb-1 empty:hidden">
+          <PluginStatusPills sessionId={timelineSessionId} />
+        </div>
         <ChatInput
           surface="bare"
           innerBareSurface

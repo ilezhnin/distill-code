@@ -6,10 +6,13 @@ import { cn } from "@/shared/lib/cn";
 import { MessageAction, MessageActions } from "@/shared/ui/ai-elements/message";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { Button } from "@/shared/ui/button";
+import { PluginMessageActions } from "@/features/plugins/contributions/PluginMessageActions";
 
 interface MessageBubbleActionsProps {
   isUser: boolean;
   messageId: string;
+  /** The chat the message is in. Absent outside a chat, as in a preview. */
+  sessionId?: string;
   timestamp: ReactNode;
   textContent: string;
   copied: boolean;
@@ -27,6 +30,7 @@ interface MessageBubbleActionsProps {
 export function MessageBubbleActions({
   isUser,
   messageId,
+  sessionId,
   timestamp,
   textContent,
   copied,
@@ -171,6 +175,13 @@ export function MessageBubbleActions({
           <RotateCcw className="size-3.5" />
         </MessageAction>
       )}
+      {sessionId ? (
+        <PluginMessageActions
+          sessionId={sessionId}
+          messageId={messageId}
+          messageRole={isUser ? "user" : "assistant"}
+        />
+      ) : null}
       {editAction}
       {onRemoveMessage && (
         <MessageAction

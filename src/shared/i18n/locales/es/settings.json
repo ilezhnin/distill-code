@@ -325,7 +325,8 @@
     "stats": "Estadísticas y uso",
     "system": "Sistema",
     "updates": "Actualizaciones",
-    "memory": "Memoria"
+    "memory": "Memoria",
+    "plugins": "Plugins de Flock"
   },
   "navigationLabel": "Navegación de configuración",
   "notifications": {

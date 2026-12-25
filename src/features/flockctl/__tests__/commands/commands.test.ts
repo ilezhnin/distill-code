@@ -605,6 +605,8 @@ describe("action schemas", () => {
       "skills.create": { name: "Skill", description: "Does X", content: "#" },
       "skills.list": {},
       "skills.get": { skill_id: "global:/skills/x" },
+      "plugins.list": {},
+      "plugins.get": { plugin_id: "sample-plugin" },
       "info.list_harnesses": {},
       "info.list_models": {},
       "info.get_context": {},

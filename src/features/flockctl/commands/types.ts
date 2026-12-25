@@ -85,6 +85,7 @@ export const COMMAND_ERROR_CODES = [
   "project_not_found",
   "agent_not_found",
   "skill_not_found",
+  "plugin_not_found",
   "harness_not_found",
   "harness_not_ready",
   "provider_limit_reached",

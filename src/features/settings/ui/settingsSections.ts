@@ -7,6 +7,7 @@ import {
   Brain,
   Keyboard,
   Palette,
+  Puzzle,
   Route,
   Settings2,
   Shield,
@@ -95,11 +96,16 @@ type SettingsSectionDefinition = {
 // Archive. It sits above "connections" so the two operator-owned surfaces
 // (how agents behave, what they remember) read as one pair.
 // Experiments stays a real top-level section, unchanged from main.
+//
+// "plugins" holds the plugins Flock itself installs and runs. It sits right
+// after "extensions" (the providers' own plugins and MCP servers) so the two
+// kinds of add-on are found side by side.
 export const SETTINGS_SECTIONS = [
   { id: "appearance", labelKey: "nav.appearance", icon: Palette },
   { id: "behavior", labelKey: "nav.behavior", icon: SlidersHorizontal },
   { id: "memory", labelKey: "nav.memory", icon: Brain },
   { id: "extensions", labelKey: "nav.extensions", icon: IconPlug },
+  { id: "plugins", labelKey: "nav.plugins", icon: Puzzle },
   { id: "providers", labelKey: "nav.providers", icon: IconServer },
   { id: "routing", labelKey: "nav.routing", icon: Route },
   { id: "benchmarks", labelKey: "nav.benchmarks", icon: Gauge },
