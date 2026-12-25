@@ -22,6 +22,7 @@ import {
   pathExists,
 } from "@/shared/api/system";
 import { useResolvedArtifactRoot } from "@/shared/artifacts/useResolvedArtifactRoot";
+import { useGitState } from "@/shared/hooks/useGitState";
 import { revealInFileManager } from "@/shared/lib/fileManager";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { LocalMarkdownLinkProvider } from "@/shared/ui/ai-elements/local-link-context";
@@ -37,6 +38,7 @@ import {
 } from "@/features/chat/lib/artifactAutoOpenPolicy";
 import {
   fileUrlToPath,
+  isPathWithin,
   toComparablePath,
   toIdentityKey,
 } from "@/shared/lib/pathIdentity";
@@ -74,11 +76,12 @@ export interface ArtifactPolicyContextValue {
   pathExists: (path: string) => Promise<boolean>;
   /**
    * True when `path` resolves inside one of the places the user pointed this
-   * chat at: the session working directory, an attached workspace, or the
-   * artifact root. This is the policy for *rendering* a local file the agent
-   * named — an inline image — where there is no click to confirm: an agent can
-   * hand over any `file://` URI or `asset:` URL it likes, and the webview
-   * would happily fetch anything the asset scope allows (`$HOME/**`).
+   * chat at: the session working directory and the other worktrees of its
+   * repository, an attached workspace, or the artifact root. This is the
+   * policy for *rendering* a local file the agent named — an inline image —
+   * where there is no click to confirm: an agent can hand over any `file://`
+   * URI or `asset:` URL it likes, and the webview would happily fetch anything
+   * the asset scope allows (`$HOME/**`).
    */
   isPathWithinTrustedRoots: (path: string) => boolean;
   /**
@@ -585,13 +588,20 @@ export function ArtifactPolicyProvider({
           ?.workspaceAttachments
       : undefined,
   );
+  // The other worktrees of the repository are the same project: agents work in
+  // them and report the pictures they took there. The one the chat itself is in
+  // is left out, so a chat in a subfolder is not given what lies above it.
+  const worktrees = useGitState(normalizedSessionCwd).data?.worktrees;
   const trustedOpenRoots = useMemo(
     () => [
       normalizedSessionCwd,
       artifactRoot,
       ...(workspaceAttachments ?? []).map((attachment) => attachment.path),
+      ...(worktrees ?? [])
+        .map((worktree) => worktree.path)
+        .filter((path) => !isPathWithin(path, normalizedSessionCwd)),
     ],
-    [normalizedSessionCwd, artifactRoot, workspaceAttachments],
+    [normalizedSessionCwd, artifactRoot, workspaceAttachments, worktrees],
   );
   const [pendingOpen, setPendingOpen] =
     useState<PendingOpenConfirmation | null>(null);

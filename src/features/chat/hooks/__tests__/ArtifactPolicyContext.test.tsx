@@ -19,6 +19,19 @@ const mockInspectAttachmentPaths =
     (paths: string[]) => Promise<{ name: string; path: string; kind: string }[]>
   >();
 
+const mockWorktrees = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock("@/shared/hooks/useGitState", () => ({
+  useGitState: () => ({
+    data: {
+      worktrees: mockWorktrees.paths.map((path) => ({
+        path,
+        branch: null,
+        isMain: false,
+      })),
+    },
+  }),
+}));
+
 vi.mock("@/shared/api/system", () => ({
   pathExists: (path: string) => mockPathExists(path),
   allowAssetDirectories: (paths: readonly string[]) =>
@@ -42,7 +55,20 @@ function LinkProbe({ href }: { href: string }) {
   );
 }
 
+function TrustProbe({ path }: { path: string }) {
+  const { isPathWithinTrustedRoots } = useArtifactActionsContext();
+  return (
+    <span data-testid="path-is-trusted">
+      {String(isPathWithinTrustedRoots(path))}
+    </span>
+  );
+}
+
 describe("ArtifactPolicyContext", () => {
+  beforeEach(() => {
+    mockWorktrees.paths = [];
+  });
+
   it.each([
     "javascript:alert(1)",
     "data:text/html,<h1>hello</h1>",
@@ -73,6 +99,42 @@ describe("ArtifactPolicyContext", () => {
     expect(mockAllowAssetDirectories).toHaveBeenCalledWith(
       expect.arrayContaining(["E:/Projects/game"]),
     );
+  });
+
+  it.each([
+    ["E:/Projects/game-winter/.plans/ring.png", "true"],
+    ["file:///E:/Projects/game-winter/.plans/ring.png", "true"],
+    ["E:/Projects/game-winter-private/ring.png", "false"],
+  ])("counts the repository's worktrees as the chat's folders: %s", (path, trusted) => {
+    mockWorktrees.paths = ["E:/Projects/game", "E:/Projects/game-winter"];
+    render(
+      <ArtifactPolicyProvider messages={[]} sessionCwd="E:/Projects/game">
+        <TrustProbe path={path} />
+      </ArtifactPolicyProvider>,
+    );
+
+    expect(screen.getByTestId("path-is-trusted")).toHaveTextContent(trusted);
+    expect(mockAllowAssetDirectories).toHaveBeenCalledWith(
+      expect.arrayContaining(["E:/Projects/game-winter"]),
+    );
+  });
+
+  it.each([
+    ["E:/Projects/game/client/ring.png", "true"],
+    ["E:/Projects/game-winter/client/ring.png", "true"],
+    ["E:/Projects/game/private/ring.png", "false"],
+  ])("does not give a chat in a subfolder the repository above it: %s", (path, trusted) => {
+    mockWorktrees.paths = ["E:/Projects/game", "E:/Projects/game-winter"];
+    render(
+      <ArtifactPolicyProvider
+        messages={[]}
+        sessionCwd="E:/Projects/game/client"
+      >
+        <TrustProbe path={path} />
+      </ArtifactPolicyProvider>,
+    );
+
+    expect(screen.getByTestId("path-is-trusted")).toHaveTextContent(trusted);
   });
 
   it("marks a ..-escaping relative path as not within cwd", () => {

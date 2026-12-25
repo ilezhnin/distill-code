@@ -48,6 +48,23 @@ describe("imageLinkTargets", () => {
     ]);
   });
 
+  it("knows an embedded image by any spelling of its path", () => {
+    const text = [
+      "![Ring](<E:/Projects/arena/runs/ring one.png>)",
+      "File: [ring one.png](file:///E:/Projects/arena/runs/ring%20one.png)",
+      "![Gate](E:/Projects/arena/runs/gate.png)",
+      "File: [gate.png](file:///e:/projects/arena/runs/gate.png)",
+      "Compare [crowd.png](file:///E:/Projects/arena/runs/crowd.png)",
+    ].join("\n");
+
+    expect(imageLinkTargets(text)).toEqual([
+      {
+        href: "file:///E:/Projects/arena/runs/crowd.png",
+        label: "crowd.png",
+      },
+    ]);
+  });
+
   it("returns nothing for text without links", () => {
     expect(imageLinkTargets("A plain reply about shots/a.png")).toEqual([]);
   });

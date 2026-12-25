@@ -68,6 +68,10 @@ vi.mock("@/shared/theme/ThemeProvider", () => ({
   useTheme: () => ({ resolvedTheme: "dark" }),
 }));
 
+vi.mock("@/shared/hooks/useGitState", () => ({
+  useGitState: () => ({ data: undefined }),
+}));
+
 vi.mock("@/shared/hooks/useAvatarSrc", () => ({
   useAvatarImage: vi.fn((avatar: unknown) => {
     if (avatar === "app-avatar:builder") return "asset:///avatars/builder.png";

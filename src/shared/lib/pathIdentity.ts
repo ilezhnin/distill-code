@@ -27,6 +27,7 @@ const WINDOWS_UNC_PATTERN =
   /^(?:\\\\|\/\/)(?!\.{1,2}(?:[\\/]|$))[^\\/]+[\\/](?!\.{1,2}(?:[\\/]|$))[^\\/]+(?:[\\/]|$)/;
 const ENCODED_PATH_SEPARATOR_PATTERN = /%(?:2f|5c)/i;
 const ABSOLUTE_FILE_URL_PATTERN = /^file:(?:\/|[a-zA-Z]:[\\/])/i;
+const LINE_ANCHOR_PATTERN = /^#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i;
 
 function hasControlCharacter(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -276,6 +277,9 @@ export function isFileUrl(input: string | null | undefined): boolean {
  * - Relative forms (`file:report.md`, `file:./report.md`) are rejected before
  *   the URL parser can silently reinterpret them as root-absolute paths.
  * - Malformed percent sequences and embedded control characters are rejected.
+ * - A line anchor (`#L12`, `#L12-L30`) is dropped: it names a place in the
+ *   file. Any other fragment or query is rejected, since a `#` or `?` left
+ *   unescaped may belong to the file's own name.
  */
 export function fileUrlToPath(input: string | null | undefined): string | null {
   if (typeof input !== "string") return null;
@@ -300,7 +304,7 @@ export function fileUrlToPath(input: string | null | undefined): string | null {
     url.password ||
     url.port ||
     url.search ||
-    url.hash ||
+    (url.hash && !LINE_ANCHOR_PATTERN.test(url.hash)) ||
     ENCODED_PATH_SEPARATOR_PATTERN.test(url.pathname)
   ) {
     return null;
