@@ -11,7 +11,18 @@ export class TestHost {
   /** What the plugin asked for: [method, params]. */
   calls = [];
   /** Answers by method. One that throws an object answers with that error. */
-  serve = { "ui.setState": () => null };
+  serve = {
+    "ui.setState": ({ contribution, active, generation }) => {
+      if (contribution !== "speak" || !active) return null;
+      if (generation !== undefined) return null;
+      this.lastGeneration += 1;
+      return { generation: this.lastGeneration };
+    },
+  };
+  /** The id of the last call by method. */
+  ids = new Map();
+  /** The number of the last run that the plugin has started by itself. */
+  lastGeneration = 100;
   #write;
   #waiting = new Map();
   #last = 0;
@@ -29,6 +40,11 @@ export class TestHost {
     this.#waiting.set(id, { resolve, reject });
     this.send({ id, method, params });
     return Object.assign(promise, { id });
+  }
+
+  /** An answer to a request that the test writes itself. */
+  expect(id) {
+    this.#waiting.set(id, { resolve() {}, reject() {} });
   }
 
   send(message) {
@@ -69,6 +85,7 @@ export class TestHost {
     for (const claim of ["pluginId", "plugin", "principal", "origin", "epoch"])
       assert.ok(!Object.hasOwn(params, claim), `${method} claims ${claim}`);
     this.calls.push([method, params]);
+    this.ids.set(method, id);
     assert.ok(this.serve[method], `unexpected call ${method}`);
     Promise.resolve()
       .then(() => this.serve[method](params))
@@ -78,13 +95,30 @@ export class TestHost {
       );
   }
 
-  /** The states the plugin showed for a chat, oldest first. */
-  states(chat) {
+  #shown(isRun) {
     return this.calls
       .filter(
-        ([method, params]) => method === "ui.setState" && params.chat === chat,
+        ([method, { contribution }]) =>
+          method === "ui.setState" && (contribution === "speak") === isRun,
       )
-      .map(([, { visible, text }]) => (visible ? text : null));
+      .map(([, params]) => params);
+  }
+
+  /** The states the plugin showed for a chat, oldest first. */
+  states(chat) {
+    return this.#shown(false)
+      .filter((state) => state.chat === chat)
+      .map(({ visible, text }) => (visible ? text : null));
+  }
+
+  /**
+   * What the plugin told about its readings, oldest first: "+17" for one that
+   * runs, "-17" for one that has ended, "+" for one it asks a number for.
+   */
+  runs() {
+    return this.#shown(true).map(
+      ({ active, generation = "" }) => `${active ? "+" : "-"}${generation}`,
+    );
   }
 }
 

@@ -19,6 +19,7 @@ import { after, describe, it } from "node:test";
 import { runBackend } from "./backend.mjs";
 import { VoiceError } from "./errors.mjs";
 import * as library from "./library.mjs";
+import { readSettings } from "./settings.mjs";
 import { TestHost, until } from "./testing/host.mjs";
 import { NanoEngine } from "./tts-nano-adapter.mjs";
 
@@ -46,6 +47,8 @@ function open({ hold = false, engine: engineParts = {}, ...parts } = {}) {
     logs: [],
     drains: [],
     baseDirs: [],
+    /** The number of the plugin's last call of this method. */
+    idOf: (method) => host.ids.get(method),
   };
   const engine = {
     check() {},
@@ -115,8 +118,8 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.2.0",
-      hostApi: "^1.0",
+      version: "0.3.0",
+      hostApi: "^1.3",
     });
     assert.equal(await host.request("ping"), null);
     await assert.rejects(host.request("command.invoke"), refusal("not_active"));
@@ -172,7 +175,7 @@ describe("the lifecycle", () => {
   it("starts from the cache and the settings that initialize named", async () => {
     const { host, baseDirs, voices } = open();
     const cacheDir = process.cwd();
-    const settings = { voice: "sergei", speed: 1.5 };
+    const settings = { engine: "nano", voice: "sergei", speed: 1.5 };
     await host.request("initialize", {
       hostApi: "1.0",
       dataDir: tmpdir(),
@@ -186,6 +189,8 @@ describe("the lifecycle", () => {
       command: "speak",
       chat: "c1",
       message: "m1",
+      on: true,
+      generation: 1,
     });
     await until(() => voices.length === 1, "the sentence");
     assert.deepEqual(voices, [{ name: "sergei", speed: 1.5 }]);
@@ -257,7 +262,7 @@ describe("a notice", () => {
     ]);
     await test.say("Раз.");
     await until(() => test.voices.length === 1, "the sentence");
-    assert.deepEqual(test.voices, [{ name: "olga", speed: 1 }]);
+    assert.deepEqual(test.voices, [{ name: "ru_ekaterina" }]);
   });
 });
 
@@ -366,7 +371,7 @@ describe("the live mode", () => {
     it(`falls silent at ${name}`, async () => {
       const test = await start({ hold: true });
       await test.say("Раз. Два.");
-      await until(() => test.written.length === 1, "the first sentence");
+      await until(() => test.drains.length === 1, "the first sentence");
       await tell(test.host);
       assert.deepEqual(test.stops, [false]);
       test.drains.shift()();
@@ -392,7 +397,7 @@ describe("the live mode", () => {
   });
 
   it("uses new settings for the next segment", async () => {
-    const test = await start({ settings: { voice: "sergei" } });
+    const test = await start({ settings: { engine: "nano", voice: "sergei" } });
     await test.say("Раз.");
     await test.host.notify("settings.changed", { key: "speed", value: 1.5 });
     await test.say("Два.", { segment: 1 });
@@ -442,7 +447,13 @@ describe("the answer mode", () => {
 });
 
 describe("the commands", () => {
-  const speak = { command: "speak", chat: "c1", message: "m9" };
+  const speak = {
+    command: "speak",
+    chat: "c1",
+    message: "m9",
+    on: true,
+    generation: 9,
+  };
 
   it("speaks one message, which it reads once", async () => {
     const test = await start();
@@ -454,7 +465,7 @@ describe("the commands", () => {
     assert.deepEqual(test.written, ["Старый ответ.", "Весь."]);
     assert.deepEqual(
       test.host.calls.find(([method]) => method === "chat.readMessage"),
-      ["chat.readMessage", { chat: "c1", message: "m9" }],
+      ["chat.readMessage", { chat: "c1", message: "m9", generation: 9 }],
     );
   });
 
@@ -469,21 +480,10 @@ describe("the commands", () => {
     assert.equal(test.stops.length, 1);
   });
 
-  it("fades out at Stop speaking, and lets the turn go on", async () => {
-    const test = await start({ hold: true });
-    await test.say("Раз. Два.");
-    await until(() => test.written.length === 1, "the first sentence");
-    await test.host.request("command.invoke", { command: "stop", chat: "c1" });
-    assert.deepEqual(test.stops, [true]);
-    await test.say("Три.", { message: "m2" });
-    await until(() => test.written.length === 2, "the next message");
-    assert.deepEqual(test.written, ["Раз.", "Три."]);
-  });
-
   for (const [name, stop] of [
     [
-      "Stop speaking",
-      (host) => host.request("command.invoke", { command: "stop" }),
+      "its Stop",
+      (host) => host.request("command.invoke", { ...speak, on: false }),
     ],
     ["chat.revoked", (host) => host.notify("chat.revoked", { chat: "c1" })],
     ["deactivate", (host) => host.request("deactivate")],
@@ -538,6 +538,15 @@ describe("the commands", () => {
         data: { code: "chat_not_enabled" },
       });
     await assert.rejects(toggle(true), refusal("chat_not_enabled"));
+    // A chat that is off gets no status, only the state of its reading.
+    const { length } = host.states("c1");
+    host.serve["chat.readMessage"] = () => ({ text: "Раз." });
+    const click = { on: true, generation: 1 };
+    const speak = { command: "speak", chat: "c1", message: "m9", ...click };
+    await host.request("command.invoke", speak);
+    await until(() => test.written.length === 2, "the message");
+    await settled();
+    assert.equal(host.states("c1").length, length);
   });
 
   it("says why it does not speak", async () => {
@@ -548,8 +557,22 @@ describe("the commands", () => {
       invoke({ command: "sing" }),
       refusal("invalid_params"),
     );
+    for (const wrong of [
+      { message: undefined },
+      { on: undefined },
+      { on: 1 },
+      { generation: undefined },
+      { generation: "9" },
+      { generation: -1 },
+    ])
+      await assert.rejects(
+        invoke({ ...speak, ...wrong }),
+        refusal("invalid_params"),
+        JSON.stringify(wrong),
+      );
+    // The separate action of older versions is gone.
     await assert.rejects(
-      invoke({ command: "speak", chat: "c1" }),
+      invoke({ command: "stop", chat: "c1", message: "m9" }),
       refusal("invalid_params"),
     );
     host.serve["chat.readMessage"] = () => ({ text: "```\ncode\n```" });
@@ -563,6 +586,527 @@ describe("the commands", () => {
         data: { code: "message_not_granted" },
       });
     await assert.rejects(invoke(speak), refusal("message_not_granted"));
+  });
+});
+
+describe("a reading", () => {
+  const READ = "Раз. Два. Три.";
+  const press = (test, message, generation, on = true, chat = "c1") =>
+    test.host.request("command.invoke", {
+      ...{ command: "speak", chat, message, on, generation },
+    });
+  async function reader(options) {
+    const test = await start({ hold: true, ...options });
+    test.host.serve["chat.readMessage"] = () => ({ text: READ });
+    return test;
+  }
+  /** Two messages of a turn that goes on: 101 is heard, and 102 waits. */
+  async function pair(options) {
+    const test = await reader(options);
+    await test.say("Раз. Два.");
+    await test.say("Три. Четыре.", { message: "m2", segment: 1 });
+    await until(() => test.drains.length === 1, "the first message");
+    assert.deepEqual(test.host.runs(), ["+", "+"]);
+    assert.equal(test.host.lastGeneration, 102);
+    return test;
+  }
+  /** The device plays one sentence after the other until none is left. */
+  async function playOn(test) {
+    for (; test.drains.length > 0; await settled())
+      for (const go of test.drains.splice(0)) go();
+  }
+
+  it("shows its Stop before it sounds, and takes it back at the end", async () => {
+    const test = await start();
+    test.host.serve["chat.readMessage"] = () => ({ text: READ });
+    const shown = Promise.withResolvers();
+    test.host.serve["ui.setState"] = ({ active }) =>
+      active ? shown.promise : null;
+    assert.equal(await press(test, "m1", 17), null);
+    await settled();
+    assert.deepEqual(test.host.runs(), ["+17"]);
+    assert.deepEqual(test.written, []);
+    shown.resolve(null);
+    await until(() => test.host.runs().length === 2, "the end");
+    assert.deepEqual(test.host.runs(), ["+17", "-17"]);
+    assert.deepEqual(test.written, ["Раз.", "Два.", "Три."]);
+    // The chat is off, so it has no status.
+    assert.deepEqual(test.host.states("c1"), []);
+  });
+
+  it("is silent when the host refuses to show its Stop", async () => {
+    const test = await reader();
+    test.host.serve["ui.setState"] = () =>
+      Promise.reject({
+        code: -32000,
+        message: "over",
+        data: { code: "chat_not_enabled" },
+      });
+    await press(test, "m1", 17);
+    await settled();
+    assert.deepEqual(test.written, []);
+    // One that starts by itself is silent as well.
+    await test.say("Сам. Начал.", { message: "m2" });
+    await test.end();
+    await settled();
+    assert.deepEqual(test.written, []);
+  });
+
+  it("ends with its own Stop, which fades out", async () => {
+    const test = await reader();
+    await press(test, "m1", 17);
+    await until(() => test.drains.length === 1, "the first sentence");
+    assert.equal(await press(test, "m1", 17, false), null);
+    assert.deepEqual(test.stops, [true]);
+    await until(() => test.host.runs().length === 2, "the end");
+    test.drains.shift()?.();
+    await settled();
+    assert.deepEqual(test.written, ["Раз."]);
+    assert.deepEqual(test.host.runs(), ["+17", "-17"]);
+  });
+
+  it("goes on when the Stop is for another run", async () => {
+    const test = await reader();
+    await press(test, "mA", 17);
+    await until(() => test.drains.length === 1, "message A");
+    await press(test, "mB", 18);
+    await until(() => test.written.length === 2, "message B");
+    // A is over. Its late Stop, a guessed number and a known number with other
+    // names change nothing.
+    const { length } = test.stops;
+    for (const [message, generation, chat] of [
+      ["mA", 17, "c1"],
+      ["mB", 17, "c1"],
+      ["mB", 19, "c1"],
+      ["mA", 18, "c1"],
+      ["mB", 18, "c2"],
+    ])
+      assert.equal(await press(test, message, generation, false, chat), null);
+    assert.equal(test.stops.length, length);
+    await settled();
+    await until(() => test.drains.length >= 1, "the device");
+    for (const go of test.drains.splice(0)) go();
+    await until(() => test.written.length === 3, "the rest of B");
+    assert.deepEqual(test.host.runs(), ["+17", "-17", "+18"]);
+  });
+
+  it("can be started again after a Stop, under its new number only", async () => {
+    const test = await reader();
+    await press(test, "m1", 17);
+    await until(() => test.drains.length === 1, "the first run");
+    await press(test, "m1", 17, false);
+    test.drains.splice(0).forEach((go) => {
+      go();
+    });
+    await press(test, "m1", 18);
+    await until(() => test.written.length === 2, "the second run");
+    const { length } = test.stops;
+    await press(test, "m1", 17, false);
+    assert.equal(test.stops.length, length);
+    assert.deepEqual(test.host.runs(), ["+17", "-17", "+18"]);
+    await press(test, "m1", 18, false);
+    assert.equal(test.stops.length, length + 1);
+  });
+
+  it("is taken back when it is replaced before its Stop could be shown", async () => {
+    const test = await reader();
+    const { host } = test;
+    const slow = Promise.withResolvers();
+    host.serve["ui.setState"] = ({ generation, active }) =>
+      generation === 17 && !active ? slow.promise : null;
+    await press(test, "m1", 17);
+    await until(() => test.drains.length === 1, "the first run");
+    // The states of a message go out one by one, so 18 waits behind 17.
+    assert.equal(await press(test, "m1", 18), null);
+    await press(test, "m2", 19);
+    assert.deepEqual(host.runs(), ["+17", "-17", "+19"]);
+    slow.resolve(null);
+    await until(() => host.runs().length === 4, "the end of 18");
+    assert.deepEqual(host.runs(), ["+17", "-17", "+19", "-18"]);
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Раз.", "Два.", "Три."]);
+    assert.deepEqual(host.runs(), ["+17", "-17", "+19", "-18", "-19"]);
+  });
+
+  it("that starts by itself waits for its number", async () => {
+    const test = await reader();
+    const answered = Promise.withResolvers();
+    test.host.serve["ui.setState"] = ({ contribution, active }) =>
+      contribution === "speak" && active ? answered.promise : null;
+    await test.say("Раз. Два.");
+    await settled();
+    assert.deepEqual(test.written, []);
+    // Nobody can know the number yet, so this Stop is for something else.
+    assert.equal(await press(test, "m1", 18, false), null);
+    answered.resolve({ generation: 18 });
+    await until(() => test.written.length === 1, "the first sentence");
+    await press(test, "m1", 18, false);
+    assert.deepEqual(test.stops, [true]);
+    assert.deepEqual(test.host.runs(), ["+", "-18"]);
+  });
+
+  it("is silent when its Stop comes in one piece with its number", async () => {
+    const test = open({ hold: true });
+    const { host, input } = test;
+    await host.request("activate", { dataDir: tmpdir() });
+    // The host's answer and the Stop are one chunk on the pipe.
+    host.serve["ui.setState"] = () => new Promise(() => {});
+    const at = { chat: "c1", turn: "t1", message: "m1", segment: 0 };
+    await host.event("segment.open", { ...at, replay: false });
+    await host.event("text.delta", { ...at, offset: 0, text: "Раз. Два. " });
+    await until(() => host.runs().length === 1, "the call");
+    const lines = [
+      { id: test.idOf("ui.setState"), result: { generation: 18 } },
+      {
+        id: 900,
+        method: "command.invoke",
+        params: {
+          ...{ command: "speak", chat: "c1", message: "m1" },
+          ...{ on: false, generation: 18 },
+        },
+      },
+    ].map((line) => `${JSON.stringify({ jsonrpc: "2.0", ...line })}\n`);
+    host.expect(900);
+    host.serve["ui.setState"] = () => null;
+    input.write(lines.join(""));
+    await until(() => host.runs().length === 2, "the end");
+    await settled();
+    assert.deepEqual(host.runs(), ["+", "-18"]);
+    assert.deepEqual(test.written, []);
+    await host.event("text.delta", { ...at, offset: 17, text: "Три. " });
+    await settled();
+    assert.deepEqual(test.written, []);
+  });
+
+  it("stops for the rest of its message, and the next one speaks", async () => {
+    const test = await reader();
+    const { host, at } = test;
+    const text = "Раз. Два. ";
+    await host.event("segment.open", { ...at, replay: false });
+    await host.event("text.delta", { ...at, offset: 0, text });
+    await until(() => test.drains.length === 1, "the first sentence");
+    await press(test, "m1", host.lastGeneration, false);
+    const offset = Buffer.byteLength(text);
+    await host.event("text.delta", { ...at, offset, text: "Три. " });
+    await host.event("segment.closed", at);
+    await test.say("Четыре.", { segment: 1 });
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз."]);
+    assert.deepEqual(host.runs(), ["+", "-101"]);
+    // The operator has written into the running turn, and this is the answer.
+    await test.say("Новый ответ.", { message: "m2", segment: 2 });
+    await test.end();
+    await test.say("Новый ход.", { turn: "t2", message: "m3" });
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Новый ответ.", "Новый ход."]);
+    assert.deepEqual(host.runs(), ["+", "-101", "+", "+", "-102"]);
+  });
+
+  it("leaves another one of its turn speaking when it is stopped", async () => {
+    const test = await pair();
+    const { host } = test;
+    const playTo = async (sentence) => {
+      await until(() => test.written.at(-1) === sentence, sentence);
+      assert.deepEqual(host.runs(), ["+", "+", "-101"], sentence);
+      for (const go of test.drains.splice(0)) go();
+    };
+    assert.equal(await press(test, "m1", 101, false), null);
+    assert.deepEqual(host.runs(), ["+", "+", "-101"]);
+    assert.deepEqual(test.stops, [true]);
+    await test.say("Поздно.", { segment: 2 });
+    await playTo("Три.");
+    await playTo("Четыре.");
+    await settled();
+    // 102 has nothing to say for now. What is late for 101 does not end it.
+    await test.say("Опять поздно.", { segment: 3 });
+    await settled();
+    assert.deepEqual(host.runs(), ["+", "+", "-101"]);
+    await test.say("Пять.", { message: "m2", segment: 4 });
+    await test.end();
+    await playTo("Пять.");
+    await until(() => host.runs().length === 4, "the end of 102");
+    await settled();
+    assert.deepEqual(host.runs(), ["+", "+", "-101", "-102"]);
+    assert.deepEqual(test.written, ["Раз.", "Три.", "Четыре.", "Пять."]);
+    assert.deepEqual(test.stops, [true]);
+    const speaks = ["Speaking", null];
+    assert.deepEqual(host.states("c1"), [...speaks, ...speaks]);
+  });
+
+  it("goes on without a break when one that waits behind it is stopped", async () => {
+    const test = await pair();
+    assert.equal(await press(test, "m2", 102, false), null);
+    await test.say("Поздно.", { message: "m2", segment: 2 });
+    await test.end();
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Два."]);
+    assert.deepEqual(test.stops, []);
+    assert.deepEqual(test.host.runs(), ["+", "+", "-102", "-101"]);
+  });
+
+  it("goes on beside another one when a Stop names neither of them", async () => {
+    const test = await pair();
+    for (const [message, generation, chat] of [
+      ["m1", 102, "c1"],
+      ["m2", 101, "c1"],
+      ["m1", 100, "c1"],
+      ["m2", 103, "c1"],
+      ["m3", 101, "c1"],
+      ["m1", 101, "c2"],
+      ["m2", 102, "c2"],
+    ])
+      assert.equal(await press(test, message, generation, false, chat), null);
+    assert.deepEqual(test.stops, []);
+    assert.deepEqual(test.host.runs(), ["+", "+"]);
+    await test.end();
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Два.", "Три.", "Четыре."]);
+    assert.deepEqual(test.host.runs(), ["+", "+", "-101", "-102"]);
+  });
+
+  it("reports no lost text after its Stop, and that of another one", async () => {
+    const test = await reader();
+    const { host, at } = test;
+    const other = { ...at, message: "m2", segment: 1 };
+    await host.event("segment.open", { ...at, replay: false });
+    await host.event("text.delta", { ...at, offset: 0, text: "Раз. Два. " });
+    await until(() => test.drains.length === 1, "the first sentence");
+    await press(test, "m1", 101, false);
+    await host.event("text.delta", { ...at, offset: 500, text: "Поздно. " });
+    await settled();
+    assert.deepEqual(host.states("c1"), ["Speaking", null]);
+    await host.event("segment.open", { ...other, replay: false });
+    await host.event("feed.gap", { chat: "c1", turn: "t1" });
+    await settled();
+    const lost = "Part of the reply did not arrive and is not spoken";
+    assert.deepEqual(host.states("c1"), ["Speaking", null, lost]);
+    assert.deepEqual(test.logs, ["speech feed_gap"]);
+  });
+
+  it("is stopped without another one that waits for its number", async () => {
+    const test = await reader();
+    const { host } = test;
+    const second = Promise.withResolvers();
+    host.serve["ui.setState"] = ({ contribution, message, active }) => {
+      if (contribution !== "speak" || !active) return null;
+      return message === "m1" ? { generation: 101 } : second.promise;
+    };
+    await test.say("Раз. Два.");
+    await test.say("Три.", { message: "m2", segment: 1 });
+    await until(() => test.drains.length === 1, "the first message");
+    await press(test, "m1", 101, false);
+    await settled();
+    assert.deepEqual(test.written, ["Раз."]);
+    second.resolve({ generation: 102 });
+    await test.end();
+    await until(() => test.written.length === 2, "the second message");
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Три."]);
+    assert.deepEqual(host.runs(), ["+", "+", "-101", "-102"]);
+  });
+
+  for (const [name, cancel, ended] of [
+    [
+      "when the turn is stopped",
+      async ({ host, end }) => {
+        await host.event("turn.stopping", { chat: "c1", turn: "t1" });
+        await end("cancelled");
+      },
+      ["-101", "-102"],
+    ],
+    [
+      "when the turn is cancelled",
+      ({ end }) => end("cancelled"),
+      ["-101", "-102"],
+    ],
+    [
+      "at chat.revoked",
+      ({ host }) => host.notify("chat.revoked", { chat: "c1" }),
+      ["-101", "-102"],
+    ],
+    [
+      "at feed.closed",
+      ({ host }) => host.event("feed.closed", { chat: "c1" }),
+      ["-101", "-102"],
+    ],
+    // The host drops the runs with the process and hears no more of them.
+    ["at deactivate", ({ host }) => host.request("deactivate"), []],
+  ])
+    it(`ends together with the others of its turn ${name}`, async () => {
+      const test = await pair();
+      await cancel(test);
+      await playOn(test);
+      assert.deepEqual(test.written, ["Раз."]);
+      assert.deepEqual(test.stops, [false]);
+      assert.deepEqual(test.host.runs(), ["+", "+", ...ended]);
+      if (ended.length === 0) return;
+      // Nothing is left of the turn that would keep another chat silent.
+      await test.say("Дальше.", { chat: "c2", turn: "t2", message: "m3" });
+      await until(() => test.written.length === 2, "the other chat");
+      assert.deepEqual(test.host.states("c2"), ["Speaking"]);
+    });
+
+  it("gives way with the others of its turn to one the operator picks", async () => {
+    const test = await pair();
+    test.host.serve["chat.readMessage"] = () => ({ text: "Старое." });
+    await press(test, "m9", 200);
+    await test.say("Поздно.", { segment: 2 });
+    await test.say("Поздно.", { message: "m2", segment: 3 });
+    await test.end();
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Старое."]);
+    assert.deepEqual(test.host.runs(), [
+      ...["+", "+", "-101", "-102"],
+      ...["+200", "-200"],
+    ]);
+  });
+
+  it("frees the floor when it is stopped, unless another one of its turn runs", async () => {
+    const other = { chat: "c2", turn: "t2", message: "m3" };
+    const alone = await reader();
+    await alone.say("Раз. Два.");
+    await until(() => alone.drains.length === 1, "the first message");
+    await press(alone, "m1", 101, false);
+    await alone.say("Другой чат.", other);
+    await until(() => alone.written.length === 2, "the other chat");
+    const test = await pair();
+    await press(test, "m1", 101, false);
+    await test.say("Другой чат.", other);
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Три.", "Четыре."]);
+    assert.deepEqual(test.host.states("c2"), ["Another chat is being spoken"]);
+  });
+
+  it("goes on when its message does, after another one of its turn", async () => {
+    const test = await pair();
+    await test.say("Пять.", { segment: 2 });
+    await playOn(test);
+    // The first message was not complete, and the turn has not ended.
+    assert.deepEqual(test.host.runs(), ["+", "+", "-102"]);
+    await test.say("Шесть.", { segment: 3 });
+    await test.end();
+    await playOn(test);
+    assert.deepEqual(test.written, [
+      ...["Раз.", "Два.", "Три.", "Четыре."],
+      ...["Пять.", "Шесть."],
+    ]);
+    assert.deepEqual(test.host.runs(), ["+", "+", "-102", "-101"]);
+  });
+
+  it("is followed by a new one when its message goes on after its end", async () => {
+    const test = await reader();
+    const { host } = test;
+    await test.say("Раз.");
+    await test.say("Два.", { message: "m2", segment: 1 });
+    await until(() => test.drains.length === 1, "the first message");
+    await playOn(test);
+    assert.deepEqual(host.runs(), ["+", "+", "-101"]);
+    // Nothing sounds without a Stop, so the rest has one of its own.
+    await test.say("Три. Четыре.", { segment: 2 });
+    await until(() => test.written.length === 3, "the rest of the message");
+    assert.deepEqual(host.runs(), ["+", "+", "-101", "-102", "+"]);
+    await press(test, "m1", 101, false);
+    assert.deepEqual(test.stops, []);
+    await press(test, "m1", 103, false);
+    await test.say("Поздно.", { segment: 3 });
+    await test.end();
+    await playOn(test);
+    assert.deepEqual(test.written, ["Раз.", "Два.", "Три."]);
+    assert.deepEqual(host.runs(), ["+", "+", "-101", "-102", "+", "-103"]);
+  });
+
+  it("does not begin while its number is no number", async () => {
+    for (const answer of [null, {}, { generation: "18" }]) {
+      const test = await reader();
+      test.host.serve["ui.setState"] = () => answer;
+      await test.say("Раз. Два.");
+      await test.end();
+      await settled();
+      assert.deepEqual(test.written, [], JSON.stringify(answer));
+    }
+  });
+
+  it("ends with the reason when the engine fails", async () => {
+    const test = await reader({
+      engine: {
+        // biome-ignore lint/correctness/useYield: it fails before the first sound.
+        async *synthesize() {
+          const text = `Broken: C:\\canary\\${"x".repeat(200)}`;
+          throw new VoiceError("engine_failed", text);
+        },
+      },
+    });
+    await press(test, "m1", 17);
+    await until(() => test.host.runs().length === 2, "the end");
+    const [, last] = test.host.calls.findLast(
+      ([method]) => method === "ui.setState",
+    );
+    assert.deepEqual(last, {
+      contribution: "speak",
+      chat: "c1",
+      message: "m1",
+      generation: 17,
+      active: false,
+      text: "Broken",
+      tone: "error",
+    });
+    assert.equal(test.stops.length <= 1, true);
+  });
+
+  it("fails alone, and another one of its turn is heard", async () => {
+    const broken = Promise.withResolvers();
+    const test = await reader({
+      engine: {
+        async *synthesize({ text }) {
+          if (text === "Раз.") await broken.promise;
+          yield text;
+        },
+      },
+    });
+    await test.say("Раз. Два.");
+    await test.say("Три.", { message: "m2", segment: 1 });
+    await test.end();
+    assert.deepEqual(test.host.runs(), ["+", "+"]);
+    broken.reject(new VoiceError("engine_failed", "Broken"));
+    await until(() => test.written.length === 1, "the second message");
+    await playOn(test);
+    assert.deepEqual(test.written, ["Три."]);
+    assert.deepEqual(test.host.runs(), ["+", "+", "-101", "-102"]);
+    assert.deepEqual(test.logs, ["speech engine_failed"]);
+  });
+
+  it("asks the engine for the voice that is chosen", async () => {
+    const asked = [];
+    const test = await reader({
+      settings: { sileroVoice: "xenia" },
+      engine: { check: (voice) => asked.push(voice) },
+    });
+    await press(test, "m1", 17);
+    await until(() => test.drains.length === 1, "the first sentence");
+    assert.deepEqual(asked, [{ name: "xenia" }, { name: "xenia" }]);
+    assert.deepEqual(test.voices[0], { name: "xenia" });
+  });
+});
+
+describe("the settings of 0.2.0", () => {
+  it("are taken as they are", () => {
+    const stored = {
+      engine: "nano",
+      voice: "olga",
+      speed: 1.2,
+      speakMode: "answer",
+      device: "cpu",
+      dictation: true,
+      recognizer: "whisper",
+    };
+    assert.deepEqual(readSettings(manifest, stored), {
+      ...stored,
+      sileroVoice: "ru_ekaterina",
+    });
+    for (const engine of ["voxcpm2", "chatterbox"])
+      assert.equal(readSettings(manifest, { engine }).engine, engine);
+    const { engine, sileroVoice } = readSettings(manifest, {});
+    assert.deepEqual([engine, sileroVoice], ["silero", "ru_ekaterina"]);
   });
 });
 
@@ -590,22 +1134,25 @@ describe("a failing engine", () => {
         },
       },
     );
-    const speak = { command: "speak", chat: "c1", message: "m" };
+    const click = { on: true, generation: 1 };
+    const speak = { command: "speak", chat: "c1", message: "m", ...click };
     await assert.rejects(
       test.host.request("command.invoke", speak),
       refusal("model_missing"),
     );
     const at = { chat: "c1", turn: "t", message: "m", segment: 0 };
     await test.host.event("segment.open", { ...at, replay: false });
-    // Two sentences fail for one reason, which is told once.
+    // The first failure ends the reading, so the second sentence is not tried.
     await test.host.event("text.delta", {
       ...at,
       offset: 0,
       text: "Раз. Два. ",
     });
     await test.host.event("segment.closed", at);
-    await until(() => test.logs.length === 2, "both failures");
+    await until(() => test.logs.length === 1, "the failure");
     await settled();
+    assert.equal(test.logs.length, 1);
+    assert.deepEqual(test.host.runs(), ["+", "-101"]);
     assert.deepEqual(test.host.states("c1"), ["The model is not there"]);
     assert.deepEqual(test.written, []);
   });
@@ -670,7 +1217,8 @@ describe("a failing engine", () => {
     assert.deepEqual(host.states("c1"), [
       "The speech runtime is not installed",
     ]);
-    const command = { command: "speak", chat: "c1", message: "m" };
+    const click = { on: true, generation: 1 };
+    const command = { command: "speak", chat: "c1", message: "m", ...click };
     await assert.rejects(host.request("command.invoke", command), (error) => {
       assert.equal(error.message, "The speech runtime is not installed");
       return true;
@@ -696,7 +1244,7 @@ describe("the data of schema 2", () => {
     readFileSync(join(dataDir, "state.json"), "utf8");
   const old = JSON.stringify({
     schemaVersion: 1,
-    settings: { voice: "sergei", speed: 1.5 },
+    settings: { engine: "nano", voice: "sergei", speed: 1.5 },
   });
 
   it("comes from schema 1 and keeps its settings", async () => {
@@ -707,6 +1255,7 @@ describe("the data of schema 2", () => {
       dataSchema: 2,
     });
     assert.deepEqual(JSON.parse(stateOf(dataDir)).settings, {
+      engine: "nano",
       voice: "sergei",
       speed: 1.5,
     });
@@ -716,6 +1265,8 @@ describe("the data of schema 2", () => {
       command: "speak",
       chat: "c1",
       message: "m1",
+      on: true,
+      generation: 1,
     });
     await until(() => voices.length === 1, "the sentence");
     assert.deepEqual(voices, [{ name: "sergei", speed: 1.5 }]);
@@ -725,12 +1276,15 @@ describe("the data of schema 2", () => {
     const { host, voices } = open(schema2);
     const dataDir = folder(old);
     await host.request("migrate", { from: 1, to: 2, dataDir });
-    await host.request("activate", { dataDir, settings: { voice: "tatiana" } });
+    const settings = { engine: "nano", voice: "tatiana" };
+    await host.request("activate", { dataDir, settings });
     host.serve["chat.readMessage"] = () => ({ text: "Привет." });
     await host.request("command.invoke", {
       command: "speak",
       chat: "c1",
       message: "m1",
+      on: true,
+      generation: 1,
     });
     await until(() => voices.length === 1, "the sentence");
     assert.deepEqual(voices, [{ name: "tatiana", speed: 1 }]);

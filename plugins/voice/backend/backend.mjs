@@ -6,6 +6,11 @@
 // is speaking, and the Speak action always gets it. A reply that begins
 // meanwhile in another chat stays silent, and the status of that chat says so.
 //
+// Each message that is read aloud is a run with a number from the host: that of
+// the click, or that of the answer when Voice starts by itself. Nothing sounds
+// before the host shows a Stop for the run, and a Stop ends the run with its
+// number and no other.
+//
 // How a segment is spoken is decided when it opens, before there is any text of
 // it: a built-in voice needs no more than the settings, and a cloned one the
 // recording for the emotion that the segment is annotated with. Without a
@@ -18,7 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import { VoiceError } from "./errors.mjs";
 import { GRAMMAR } from "./grammar.mjs";
 import { connect } from "./rpc.mjs";
-import { readSettings } from "./settings.mjs";
+import { builtInVoice, readSettings } from "./settings.mjs";
 import { SpeechQueue, startTurn } from "./speech.mjs";
 
 /** KittenTTS takes any length, but a stop waits for no longer text than this. */
@@ -41,6 +46,9 @@ const DICTATION = {
   idle: HIDDEN,
 };
 
+/** The host takes no longer text for a status. */
+const MAX_STATUS = 120;
+
 /** From the first absolute path to the end, with what leads up to it. */
 const PATH = /[\s:("']*(?:(?<![a-z])[a-z]:[\\/]|\\\\|(?<![\w.:/])\/\w).*$/is;
 
@@ -60,6 +68,7 @@ function servesApi(version, minor) {
 }
 
 const isId = (value) => typeof value === "string" && value !== "";
+const isGeneration = (value) => Number.isSafeInteger(value) && value >= 0;
 
 function check(valid, message) {
   if (!valid) throw new VoiceError("invalid_params", message);
@@ -104,8 +113,9 @@ function readFolder(path, name) {
  * @param {object} options
  * @param {object} options.manifest The content of plugin.json.
  * @param {(options: { baseDir: string, engine?: string, device?: string }) => object} options.createEngine
- *   Makes `NanoEngine`, `CloneEngine` or one like them, as the settings `engine`
- *   and `device` say. `check` throws a `VoiceError` when it cannot work.
+ *   Makes `SileroEngine`, `NanoEngine`, `CloneEngine` or one like them, as the
+ *   settings `engine` and `device` say. `check` gets the built-in voice that is
+ *   chosen, and throws a `VoiceError` when it cannot speak with it.
  * @param {(options: { baseDir: string }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} options.createSink
  * @param {typeof import("./library.mjs")} [options.library] Keeps the data
  *   since dataSchema 2. Voice of schema 1 saves nothing and has none.
@@ -133,6 +143,13 @@ export function runBackend({
   let ending = null;
   /** What `initialize` named: the API, and what `activate` may leave out. */
   let named = {};
+  /**
+   * Since host API 1.3 one action starts and stops, and the host numbers its
+   * runs. The packages of older versions have two actions and know no number.
+   */
+  const isNumbered = manifest.contributes["message.action"].some(
+    ({ activeLabel }) => activeLabel !== undefined,
+  );
 
   /** Whether the message of an error is made for the operator. */
   const isKnown = (error) =>
@@ -181,23 +198,189 @@ export function runBackend({
 
   const speechPill = createPill("speech");
   const dictationPill = createPill("dictation");
-  const { show } = speechPill;
+  /** A message can be read in a chat that is off, which has no status. */
+  function show(chat, state) {
+    if (active.chats.has(chat)) speechPill.show(chat, state);
+  }
 
-  function showError(chat, error, { pill = speechPill, what = "speech" } = {}) {
+  /** What the operator reads about an error. The log gets its code only. */
+  function describe(error, what) {
     const known = isKnown(error);
     log(`${what} ${known ? error.code : (error?.name ?? "failed")}`);
     const text = known ? withoutPath(error.message) : "Speech failed";
-    pill.show(chat, { visible: true, text, tone: "error" });
+    return { text: text.slice(0, MAX_STATUS), tone: "error" };
   }
 
-  function onChange({ chat, state, error }) {
+  const showError = (chat, error) =>
+    show(chat, { visible: true, ...describe(error, "speech") });
+
+  function onChange({ chat, message, state, error }) {
     if (!active) return;
-    if (error) showError(chat, error);
-    else if (state === "playing") show(chat, SPEAKING);
+    // One that is replaced ends before the next one of its message begins, so
+    // what the queue still says of the message is about this one.
+    const reading = [...active.readings.values()].find(
+      (other) =>
+        other.released && other.chat === chat && other.message === message,
+    );
+    if (error) {
+      const failure = describe(error, "speech");
+      show(chat, { visible: true, ...failure });
+      if (state === "failed" && reading) quietly(endReading(reading, failure));
+    } else if (state === "playing") show(chat, SPEAKING);
     else if (["spoken", "interrupted", "cancelled"].includes(state)) {
       const { utterances } = active.queue.snapshot();
       const goesOn = utterances.some((utterance) => utterance.chat === chat);
       if (!goesOn && speechPill.get(chat) === SPEAKING) show(chat, HIDDEN);
+      if (reading) checkOver(reading);
+    }
+  }
+
+  // --- readings ---------------------------------------------------------------
+
+  /** `interrupted` reports a stop that failed, so nobody waits for this one. */
+  const quietly = (silence) => void silence.catch(() => {});
+
+  /** Every reading, also one that the host has not numbered yet. */
+  const allReadings = () => [...active.readings.values(), ...active.starting];
+
+  /**
+   * @param {object} parts `speech` is null while the message is being fetched,
+   *   and `turn` when no live turn writes it. `complete`: no more text comes.
+   */
+  const createReading = (parts) => ({
+    generation: undefined,
+    speech: null,
+    turn: null,
+    complete: false,
+    /** Handed over to the queue. Until then nothing of it sounds. */
+    released: false,
+    ended: false,
+    /** Does the host know of it? Then it is told when it ends. */
+    told: false,
+    ...parts,
+  });
+
+  /** The last call about each message. The states of one go out one by one. */
+  const calls = new Map();
+
+  /** Tells the host that a reading runs or has ended. */
+  function tellRun(reading, state, onResult) {
+    const { chat, message } = reading;
+    const key = JSON.stringify([chat, message]);
+    const send = async () => {
+      // It may have ended while this waited. Then it never starts for the host.
+      if (state.active ? reading.ended : !reading.told) return;
+      reading.told = true;
+      const { generation } = reading;
+      const run = generation === undefined ? {} : { generation };
+      const params = { contribution: "speak", chat, message, ...run, ...state };
+      await host.call("ui.setState", params, { onResult });
+    };
+    const last = calls.get(key);
+    const call = last ? last.then(send) : send();
+    const settled = call.then(
+      () => {},
+      (error) => log(`ui.setState ${error.code}`),
+    );
+    calls.set(key, settled);
+    void settled.then(() => {
+      if (calls.get(key) === settled) calls.delete(key);
+    });
+    return call;
+  }
+
+  /** Takes a reading off the list and tells the host, once. */
+  function closeReading(reading, failure) {
+    if (reading.ended) return false;
+    reading.ended = true;
+    active.starting.delete(reading);
+    active.readings.delete(reading.generation);
+    // One without a number is told as soon as the host has given it.
+    if (isNumbered && reading.generation !== undefined) {
+      tellRun(reading, { active: false, ...failure }).catch(() => {});
+    }
+    return true;
+  }
+
+  /**
+   * Silences a reading and what still comes of its message. Another message of
+   * the same live turn is a run of its own and speaks on. Resolves when the
+   * device is silent.
+   */
+  async function endReading(reading, failure, options) {
+    if (!closeReading(reading, failure)) return;
+    const { message, speech, turn } = reading;
+    if (!speech) return;
+    turn?.silenced.add(message);
+    await speech.stopMessage(message, options);
+  }
+
+  /** Ends everything that is or would be spoken. What begins later is heard. */
+  function silenceAll(options) {
+    for (const reading of allReadings()) quietly(endReading(reading));
+    return active.queue.stop(options);
+  }
+
+  /** A reading is over when all its text has come and nothing of it is left. */
+  function checkOver(reading) {
+    if (!reading.complete || !reading.released) return;
+    const { chat, message, turn } = reading;
+    const { utterances } = active.queue.snapshot();
+    const isLeft = (other) => other.chat === chat && other.message === message;
+    if (utterances.some(isLeft)) return;
+    closeReading(reading);
+    // Should its message go on after another one, that needs a Stop of its own.
+    turn?.speech.hold(message);
+  }
+
+  function releaseReading(reading, release) {
+    reading.released = true;
+    if (release()) checkOver(reading);
+    else closeReading(reading);
+  }
+
+  /**
+   * A message of a live turn has its first sentence. The host has to number the
+   * run and show a Stop for it before anything sounds.
+   */
+  function startByItself(turn, message, release) {
+    const { chat, speech, over } = turn;
+    const { readings, starting } = active;
+    const reading = createReading({
+      ...{ chat, message, turn, speech, complete: over },
+    });
+    starting.add(reading);
+    // This runs while the answer is read. A Stop can be the next line, and it is
+    // matched by the number alone.
+    const save = (answer) => {
+      starting.delete(reading);
+      if (!isGeneration(answer?.generation)) {
+        throw new VoiceError("host_answer", "The host has not numbered it");
+      }
+      reading.generation = answer.generation;
+      if (reading.ended) {
+        tellRun(reading, { active: false }).catch(() => {});
+        return;
+      }
+      readings.set(reading.generation, reading);
+      releaseReading(reading, release);
+    };
+    // Without a Stop nothing sounds, and what is held is never released.
+    tellRun(reading, { active: true }, save).catch(() => {
+      starting.delete(reading);
+      reading.ended = true;
+    });
+  }
+
+  /**
+   * Notes which messages of a turn are complete. That is taken back when one of
+   * them goes on after another one.
+   */
+  function completeReadings(turn, isComplete = () => true) {
+    for (const reading of allReadings()) {
+      if (reading.turn !== turn) continue;
+      reading.complete = isComplete(reading);
+      checkOver(reading);
     }
   }
 
@@ -207,14 +390,25 @@ export function runBackend({
   const segmentKeyOf = ({ message, segment }) =>
     JSON.stringify([message, segment]);
 
+  const isHeard = ({ speech }) => speech !== null;
+
+  /** Whether the turn or this message of it was stopped. */
+  const isSilenced = ({ stopped, silenced }, message) =>
+    stopped || silenced.has(message);
+
   /** Gives `chat` the floor unless another chat is speaking or about to. */
   function takeFloor(chat) {
     const { queue, turns } = active;
     const { chat: holder, utterances } = queue.snapshot();
     if (holder === chat) return true;
-    const holds = ({ chat, live, stopped, segments }) =>
-      chat === holder && live && !stopped && segments.size > 0;
-    if (utterances.length > 0 || [...turns.values()].some(holds)) {
+    const holds = (turn) =>
+      turn.chat === holder &&
+      turn.live &&
+      [...turn.segments.values()].some(
+        ({ message }) => !isSilenced(turn, message),
+      );
+    const isSpeaking = utterances.length > 0 || allReadings().some(isHeard);
+    if (isSpeaking || [...turns.values()].some(holds)) {
       show(chat, BUSY);
       return false;
     }
@@ -225,10 +419,12 @@ export function runBackend({
 
   function turnOf(params) {
     const key = keyOf(params);
-    const { queue, settings, turns } = active;
+    const { chats, queue, settings, turns } = active;
     if (!turns.has(key)) {
       const { chat } = params;
-      turns.set(key, {
+      // The host sends the events of a chat only while it is on.
+      chats.add(chat);
+      const turn = {
         chat,
         live: settings.speakMode === "live",
         speech: startTurn({
@@ -236,12 +432,19 @@ export function runBackend({
           chat,
           grammar: GRAMMAR,
           maxLength: MAX_SENTENCE,
+          onReady: isNumbered
+            ? (message, release) => startByItself(turn, message, release)
+            : undefined,
         }),
         segments: new Map(),
         /** The newest segment, kept until the turn ends well. */
         answer: null,
         stopped: false,
-      });
+        /** The messages that were stopped one by one. */
+        silenced: new Set(),
+        over: false,
+      };
+      turns.set(key, turn);
     }
     return turns.get(key);
   }
@@ -252,7 +455,7 @@ export function runBackend({
    */
   function voiceFor(chat, emotion) {
     const { engine, settings, speakers } = active;
-    const voice = { name: settings.voice, speed: settings.speed };
+    const voice = builtInVoice(settings);
     // A built-in voice has no recordings, so it speaks every emotion alike.
     if (!engine.capabilities?.clones) return { voice };
     const { resolveClip, resolveSpeech } = expressive;
@@ -275,8 +478,13 @@ export function runBackend({
     const { message } = params;
     const key = segmentKeyOf(params);
     check(!turn.segments.has(key), "This segment is open already");
-    const entry = { bytes: 0, output: null, parts: [] };
+    const entry = { message, bytes: 0, output: null, parts: [] };
     turn.segments.set(key, entry);
+    if (isSilenced(turn, message)) {
+      closeSegment(entry);
+      return;
+    }
+    completeReadings(turn, (reading) => reading.message !== message);
     if (turn.live) {
       const hasFloor = takeFloor(turn.chat);
       let voice;
@@ -331,6 +539,8 @@ export function runBackend({
   function loseText(turn, entry) {
     closeSegment(entry);
     if (turn.answer?.entry === entry) turn.answer = null;
+    // Nobody waits for the rest of what was stopped.
+    if (isSilenced(turn, entry.message)) return;
     const text = "Part of the reply did not arrive and is not spoken";
     showError(turn.chat, new VoiceError("feed_gap", text));
   }
@@ -346,8 +556,14 @@ export function runBackend({
   function stopTurn(params) {
     readIds(params, "chat", "turn");
     if (params.replay === true) return;
-    const turn = turnOf(params);
+    return silenceTurn(turnOf(params));
+  }
+
+  function silenceTurn(turn) {
     turn.stopped = true;
+    for (const reading of allReadings()) {
+      if (reading.turn === turn) closeReading(reading);
+    }
     return turn.speech.stop();
   }
 
@@ -361,8 +577,10 @@ export function runBackend({
     if (!turn) return;
     active.turns.delete(key);
     if (speechPill.get(turn.chat) === BUSY) show(turn.chat, HIDDEN);
-    if (outcome === "cancelled" || turn.stopped) return turn.speech.stop();
+    if (outcome === "cancelled" || turn.stopped) return silenceTurn(turn);
     for (const entry of turn.segments.values()) closeSegment(entry);
+    turn.over = true;
+    completeReadings(turn);
     const { answer, chat } = turn;
     if (!answer || outcome !== "completed" || !takeFloor(chat)) return;
     let voice;
@@ -385,10 +603,13 @@ export function runBackend({
   /** The chat is switched off, or nobody knows any more how its turn goes on. */
   function leaveChat(params) {
     readIds(params, "chat");
-    const { queue, turns } = active;
+    const { chats, queue, turns } = active;
     const { chat } = params;
-    if (active.reading?.chat === chat) active.reading = null;
+    for (const reading of allReadings()) {
+      if (reading.chat === chat) quietly(endReading(reading));
+    }
     for (const [key, turn] of turns) if (turn.chat === chat) turns.delete(key);
+    chats.delete(chat);
     active.dictation?.leaveChat(chat);
     speechPill.forget(chat);
     dictationPill.forget(chat);
@@ -397,53 +618,101 @@ export function runBackend({
 
   // --- commands ---------------------------------------------------------------
 
-  async function speakMessage(params, signal) {
-    readIds(params, "chat", "message");
-    const { chat, message } = params;
-    // The operator is in this chat, so nothing is dictated in another one.
-    active.dictation?.switchChat(chat);
+  /** Throws without a path when the engine lacks a part. */
+  function checkEngine() {
     try {
-      active.engine.check();
+      active.engine.check(builtInVoice(active.settings));
     } catch (error) {
       if (!(error instanceof VoiceError)) throw error;
       throw new VoiceError(error.code, withoutPath(error.message));
     }
-    // A stop, a newer Speak or switching the chat off takes this away.
-    const reading = { chat };
-    active.reading = reading;
-    // The operator's click has granted this one message, for one reading.
-    const answer = await host.call("chat.readMessage", { chat, message });
-    if (signal.aborted || active?.reading !== reading) {
-      throw new VoiceError("cancelled", "Speaking was stopped");
-    }
-    active.reading = null;
-    if (typeof answer?.text !== "string") {
-      throw new VoiceError("host_answer", "The host sent no message text");
-    }
-    const voice = voiceFor(chat, "neutral");
-    const { queue } = active;
-    // Neither promise is waited for: `interrupted` reports a failed stop.
-    queue.stop().catch(() => {});
-    queue.switchChat(chat).catch(() => {});
-    const speech = startTurn({
-      queue,
-      chat,
-      grammar: GRAMMAR,
-      maxLength: MAX_SENTENCE,
-    });
-    speakWhole(speech, message, voice, Buffer.from(answer.text));
-    // What the queue still ends counts here too, so ask for this message only.
-    const speaks = queue
-      .snapshot()
-      .utterances.some(({ state }) => state !== "playing");
-    if (!speaks) {
-      throw new VoiceError("nothing_to_say", "This message has nothing to say");
-    }
   }
 
-  async function stopSpeaking() {
-    active.reading = null;
-    await active.queue.stop({ fade: true });
+  /** The one button of a message: starts its reading, or stops that very run. */
+  function readAloud(params, signal) {
+    readIds(params, "chat", "message");
+    const { on, generation } = params;
+    check(typeof on === "boolean", "on must be true or false");
+    check(isGeneration(generation), "generation must be a number");
+    return on ? readMessage(params, signal) : stopReading(params);
+  }
+
+  /**
+   * Only the number says which run a Stop is for. One that has ended or was never
+   * known here is over already, and nothing else is touched.
+   */
+  async function stopReading({ chat, message, generation }) {
+    const reading = active.readings.get(generation);
+    if (reading?.chat !== chat || reading.message !== message) return;
+    await endReading(reading, undefined, { fade: true });
+  }
+
+  async function readMessage({ chat, message, generation }, signal) {
+    // The operator is in this chat, so nothing is dictated in another one.
+    active.dictation?.switchChat(chat);
+    checkEngine();
+    // A newer click takes the place of one that is still being fetched, and of
+    // an older run of its own message.
+    for (const other of allReadings()) {
+      const isSame = other.chat === chat && other.message === message;
+      if (!isHeard(other) || isSame) quietly(endReading(other));
+    }
+    const { queue, readings } = active;
+    const run = isNumbered ? { generation } : {};
+    const reading = createReading({ chat, message, complete: true, ...run });
+    // An older host gives no number, and nobody asks for this one.
+    if (!isNumbered) reading.generation = Symbol("run");
+    readings.set(reading.generation, reading);
+    try {
+      // The operator's click has granted this one message, for one reading.
+      const target = { chat, message, ...run };
+      const answer = await host.call("chat.readMessage", target);
+      if (signal.aborted || reading.ended) {
+        throw new VoiceError("cancelled", "Speaking was stopped");
+      }
+      if (typeof answer?.text !== "string") {
+        throw new VoiceError("host_answer", "The host sent no message text");
+      }
+      const voice = voiceFor(chat, "neutral");
+      for (const other of allReadings()) {
+        if (other !== reading) quietly(endReading(other));
+      }
+      // What an older package reads by itself is on no list.
+      if (!isNumbered) quietly(queue.stop());
+      quietly(queue.switchChat(chat));
+      let release;
+      reading.speech = startTurn({
+        queue,
+        chat,
+        grammar: GRAMMAR,
+        maxLength: MAX_SENTENCE,
+        onReady: (_message, go) => {
+          release = go;
+        },
+      });
+      speakWhole(reading.speech, message, voice, Buffer.from(answer.text));
+      if (!release) {
+        const text = "This message has nothing to say";
+        throw new VoiceError("nothing_to_say", text);
+      }
+      if (!isNumbered) return releaseReading(reading, release);
+      // The start is answered now, so the end is told also when this one is
+      // replaced while the call that shows its Stop still waits.
+      reading.told = true;
+      // A cold engine takes seconds. The Stop is there before it speaks.
+      tellRun(reading, { active: true }).then(
+        () => {
+          if (!reading.ended) releaseReading(reading, release);
+        },
+        () => {
+          if (active) quietly(endReading(reading));
+        },
+      );
+    } catch (error) {
+      reading.ended = true;
+      readings.delete(reading.generation);
+      throw error;
+    }
   }
 
   /** The host has switched the chat on or off and lets Voice follow. */
@@ -452,8 +721,14 @@ export function runBackend({
     const { chat, on } = params;
     check(typeof on === "boolean", "on must be true or false");
     if (!on) return leaveChat(params);
+    active.chats.add(chat);
     active.dictation?.switchChat(chat);
-    await host.call("chat.subscribe", { chat });
+    try {
+      await host.call("chat.subscribe", { chat });
+    } catch (error) {
+      active?.chats.delete(chat);
+      throw error;
+    }
   }
 
   /** A refusal of dictation is one of Voice. */
@@ -489,17 +764,18 @@ export function runBackend({
     return fromDictation(() => active.dictation.stop({ chat }));
   }
 
+  /** Most of these need no chat. One that means "this chat" refuses without. */
   async function useLibrary(params) {
-    readIds(params, "chat");
     const { command, chat, args } = params;
+    if (chat !== undefined) readIds(params, "chat");
     const { LIBRARY_COMMANDS, resolveClip } = expressive;
-    const { engine, queue, speakers } = active;
+    const { engine, speakers } = active;
     const answer = fromLibrary(() =>
       LIBRARY_COMMANDS[command]({ speakers, chat, resolveClip }, args),
     );
     if (command === "clip-purge" && engine.capabilities?.clones) {
       // The process may still hold what it made of the recording.
-      queue.stop().catch(() => {});
+      quietly(silenceAll());
       await engine.forget();
     }
     return answer;
@@ -507,10 +783,16 @@ export function runBackend({
 
   /** A command is named after its contribution in plugin.json. */
   const COMMANDS = {
-    speak: speakMessage,
-    stop: stopSpeaking,
+    speak: isNumbered
+      ? readAloud
+      : (params, signal) => {
+          readIds(params, "chat", "message");
+          return readMessage(params, signal);
+        },
     "speak-replies": switchChat,
   };
+  // The second action of an older package.
+  if (!isNumbered) COMMANDS.stop = () => silenceAll({ fade: true });
   if (expressive) {
     COMMANDS["dictation-start"] = startDictation;
     COMMANDS["dictation-stop"] = stopDictation;
@@ -546,7 +828,7 @@ export function runBackend({
     ) {
       // Two engines at once may not fit into the memory, and what waits was
       // made for the old one.
-      active.queue.stop().catch(() => {});
+      quietly(silenceAll());
       void drop(active.engine);
       active.engine = makeEngine(settings, active.baseDir);
     }
@@ -565,11 +847,8 @@ export function runBackend({
     return new expressive.Dictation({
       input: { listen: (options) => state.input.listen(options) },
       queue: {
-        stop() {
-          // A message that is still being fetched must not begin either.
-          state.reading = null;
-          return state.queue.stop();
-        },
+        // A message that is still being fetched must not begin either.
+        stop: () => silenceAll(),
       },
       host: {
         setDraft: (dictated) => host.call("chat.setDraft", dictated),
@@ -578,7 +857,10 @@ export function runBackend({
       isEnabled: () => state.settings.dictation === true,
       onChange({ chat, state: now, error }) {
         if (now !== "failed") dictationPill.show(chat, DICTATION[now]);
-        else showError(chat, error, { pill: dictationPill, what: "dictation" });
+        else {
+          const failure = describe(error, "dictation");
+          dictationPill.show(chat, { visible: true, ...failure });
+        }
       },
     });
   }
@@ -649,7 +931,12 @@ export function runBackend({
         onChange,
       }),
       turns: new Map(),
-      reading: null,
+      /** The chats that are known to be on. */
+      chats: new Set(),
+      /** By the number the host gave each run, and by nothing else. */
+      readings: new Map(),
+      /** Those that Voice starts by itself, until the host has numbered them. */
+      starting: new Set(),
       input: null,
       dictation: null,
     };
@@ -659,7 +946,7 @@ export function runBackend({
     }
     active = state;
     try {
-      engine.check();
+      engine.check(builtInVoice(read));
       return { engine: { ready: true } };
     } catch (error) {
       if (!(error instanceof VoiceError)) throw error;
@@ -675,6 +962,8 @@ export function runBackend({
     if (!active) return;
     const { queue, engine, sink, input, dictation } = active;
     dictation?.cancel();
+    // The host drops every run with the process, so nothing is told any more.
+    for (const reading of allReadings()) reading.ended = true;
     active = null;
     try {
       await queue.close();

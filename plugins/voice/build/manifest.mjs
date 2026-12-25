@@ -40,7 +40,7 @@ const MEMBERS = {
   version: [true, (version) => isText(version) && SEMVER.test(version)],
   name: [false, (name) => isLine(name, 64)],
   description: [false, (description) => isLine(description, 200)],
-  hostApi: [true, (range) => /^\^1\.0$/.test(range)],
+  hostApi: [true, (range) => /^\^1\.[03]$/.test(range)],
   minApp: [true, (version) => isText(version) && SEMVER.test(version)],
   dataSchema: [true, isSize],
   backend: [true, isObject],
@@ -79,8 +79,76 @@ function checkBackend({ kind, entry, ...rest }) {
 
 const FIELD_TYPES = ["boolean", "number", "string", "select"];
 
+/** Whether a field can ever have this value. */
+function canBe({ type, options = [], min, max }, value) {
+  if (type === "select")
+    return options.some((option) => option.value === value);
+  if (type === "boolean") return typeof value === "boolean";
+  if (type === "string") return isText(value);
+  return Number.isFinite(value) && !(value < min) && !(value > max);
+}
+
+/** `{ key, is }`: the field `key` has the value `is`, or one of the list. */
+function checkRule(rule, fields, name) {
+  check(
+    isObject(rule) && Object.keys(rule).sort().join() === "is,key",
+    `${name} must be { key, is }`,
+  );
+  const field = fields.find(({ key }) => key === rule.key);
+  check(field, `${name} names a field that is not above it`);
+  const values = Array.isArray(rule.is) ? rule.is : [rule.is];
+  check(
+    values.length >= 1 && values.length <= 16,
+    `${name} must have 1 to 16 values`,
+  );
+  check(
+    values.every((value) => canBe(field, value)),
+    `${name} waits for a value that ${rule.key} never has`,
+  );
+}
+
+/** A button on a message. With `activeLabel` it also ends what it started. */
+function checkAction({ id, activeLabel, activeIcon, requiresChatOn = false }) {
+  check(
+    activeLabel === undefined || isLine(activeLabel, 60),
+    `activeLabel of ${id} must be a line`,
+  );
+  check(
+    activeIcon === undefined ||
+      (activeIcon === "stop" && activeLabel !== undefined),
+    `activeIcon of ${id} must be stop, next to an activeLabel`,
+  );
+  check(
+    typeof requiresChatOn === "boolean",
+    `requiresChatOn of ${id} must be a boolean`,
+  );
+}
+
+/** The groups of a settings form, and what each field waits for. */
+function checkSettings({ id, fields = [] }) {
+  check(
+    Array.isArray(fields) && fields.every(isObject),
+    `fields of ${id} must be a list of objects`,
+  );
+  for (const [index, { key, group, visibleWhen }] of fields.entries()) {
+    check(
+      group === undefined || isLine(group, 40),
+      `group of ${key} must be a line`,
+    );
+    if (visibleWhen === undefined) continue;
+    checkRule(visibleWhen, fields.slice(0, index), `visibleWhen of ${key}`);
+  }
+}
+
 /** What the form of a command is built from. */
-function checkCommand({ id, label, group, advanced = false, fields = [] }) {
+function checkCommand({
+  id,
+  label,
+  group,
+  advanced = false,
+  fields = [],
+  requiresChatOn = true,
+}) {
   check(isLine(label, 80), `command ${id} has no label`);
   check(
     group === undefined || isLine(group, 40),
@@ -104,6 +172,8 @@ function checkCommand({ id, label, group, advanced = false, fields = [] }) {
       `${name} has no options`,
     );
   }
+  if (requiresChatOn === true) return;
+  checkRule(requiresChatOn, fields, `requiresChatOn of ${id}`);
 }
 
 /** Reads the bytes of a manifest, or throws a `ManifestError` with the reason. */
@@ -146,6 +216,8 @@ export function readManifest(bytes) {
       );
       ids.add(id);
       if (kind === "command") checkCommand(entry);
+      if (kind === "message.action") checkAction(entry);
+      if (kind === "settings.schema") checkSettings(entry);
     }
   }
   return manifest;

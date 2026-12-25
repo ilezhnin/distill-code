@@ -320,7 +320,8 @@ describe("the speaker of a chat", () => {
       "No speaker is chosen for this chat",
     ]);
     test.host.serve["chat.readMessage"] = () => ({ text: "Раз." });
-    const speak = { command: "speak", chat: "c1", message: "m1" };
+    const click = { on: true, generation: 1 };
+    const speak = { command: "speak", chat: "c1", message: "m1", ...click };
     await assert.rejects(
       test.host.request("command.invoke", speak),
       refusal("no_speaker"),
@@ -425,6 +426,31 @@ describe("the commands of the library", () => {
       await assert.rejects(test.run(command, args), refusal(code), command);
     assert.equal(readFileSync(join(test.dataDir, "state.json"), "utf8"), state);
     assert.ok(!existsSync(join(test.dataDir, "library")));
+  });
+
+  it("need a chat only when they mean this chat", async () => {
+    const test = await start();
+    const run = (command, args) =>
+      test.host.request("command.invoke", { command, args });
+    const { speaker } = await run("speaker-add", { name: "Мира" });
+    const { speakers } = await run("speaker-list");
+    assert.equal(speakers.length, 1);
+    for (const [command, args] of [
+      ["speaker-bind", { speaker }],
+      ["speaker-bind", { speaker, to: "chat" }],
+      ["speaker-bind", {}],
+      ["emotion-resolve", { emotion: "sad" }],
+    ])
+      await assert.rejects(run(command, args), refusal("chat_needed"));
+    assert.deepEqual((await run("speaker-list")).bindings, {});
+    await run("speaker-bind", { speaker, to: "default" });
+    await run("speaker-bind", { speaker, to: "persona:p1" });
+    assert.deepEqual((await run("speaker-list")).bindings, {
+      default: speaker,
+      "persona:p1": speaker,
+    });
+    const { error } = await run("emotion-resolve", { emotion: "sad", speaker });
+    assert.equal(error, "absent-neutral");
   });
 
   it("take an optional field that was left empty for one left out", async () => {
@@ -599,6 +625,20 @@ describe("dictation", () => {
     assert.equal(test.stops, 1);
   });
 
+  it("silences no message that begins later in the same turn", async () => {
+    const test = await dictate({ hold: true });
+    await test.say("Раз. Два.");
+    await until(() => test.written === 1, "the first sentence");
+    await test.run("dictation-start");
+    await test.say("Поздно.", undefined, { segment: 1 });
+    await settled();
+    assert.equal(test.written, 1);
+    // The operator has written into the running turn, and this is the answer.
+    await test.say("Новый ответ.", undefined, { message: "m2", segment: 2 });
+    await until(() => test.written === 2, "the answer");
+    assert.equal(test.spoken.at(-1).text, "Новый ответ.");
+  });
+
   it("does not write over a draft that was changed meanwhile", async () => {
     const test = await dictate();
     test.host.serve["chat.setDraft"] = () => {
@@ -654,7 +694,8 @@ describe("dictation", () => {
       "the operator has a message of another chat spoken",
       async ({ host }) => {
         host.serve["chat.readMessage"] = () => ({ text: "Раз." });
-        const speak = { command: "speak", chat: "c2", message: "m1" };
+        const click = { on: true, generation: 1 };
+        const speak = { command: "speak", chat: "c2", message: "m1", ...click };
         await host.request("command.invoke", speak);
       },
     ],

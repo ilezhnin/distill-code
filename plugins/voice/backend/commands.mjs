@@ -6,6 +6,8 @@
 // and one that is refused has saved nothing. No message names a path or quotes
 // what is said in a recording.
 //
+// Most commands need no chat. The two that mean "this chat" refuse without one.
+//
 // A speaker is bound to a chat, to a persona or to everything else:
 //
 //   chat:<id>   persona:<id>   default
@@ -48,6 +50,14 @@ function readArgs(args, required, optional = []) {
       ([name, value]) => value !== "" || required.includes(name),
     ),
   );
+}
+
+/** Without it a speaker would be saved for a chat named "undefined". */
+function needChat(chat) {
+  if (chat === undefined) {
+    const text = "Open a chat and turn on Voice there first";
+    throw new VoiceError("chat_needed", text);
+  }
 }
 
 /** The speaker of a chat, or else the default one, or null. */
@@ -128,6 +138,7 @@ function bind({ speakers, chat }, args) {
   if (to !== "chat" && to !== DEFAULT && !/^persona:./s.test(to)) {
     throw invalid("to must be chat, default or persona:<id>");
   }
+  if (to === "chat") needChat(chat);
   const key = to === "chat" ? `chat:${chat}` : to;
   if (speaker === undefined) speakers.unbind(key);
   else speakers.bind(key, speaker);
@@ -174,6 +185,7 @@ function purgeClip({ speakers }, args) {
 /** Tells what would be used, also when that is nothing. */
 function resolve({ speakers, chat, resolveClip }, args) {
   const { emotion, speaker: id } = readArgs(args, ["emotion"], ["speaker"]);
+  if (id === undefined) needChat(chat);
   const speaker =
     id === undefined ? speakerFor(speakers, chat) : findSpeaker(speakers, id);
   if (!speaker) {

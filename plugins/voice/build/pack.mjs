@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.2.0]
+//   node build/pack.mjs OUT_DIR [--version 0.3.0]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -46,6 +46,7 @@ export const FILES = [
   ["backend/src/chunker/chunker.mjs", "src/chunker/chunker.mjs"],
   ["backend/src/filter/filter.mjs", "src/filter/filter.mjs"],
   ["backend/src/playback/playback.mjs", "src/playback/playback.mjs"],
+  ["backend/src/speakable/speakable.mjs", "src/speakable/speakable.mjs"],
   ["backend/src/turn/turn.mjs", "src/turn/turn.mjs"],
 ];
 
@@ -70,6 +71,13 @@ const EXPRESSIVE_FILES = [
   ["backend/src/capture/capture.mjs", "src/capture/capture.mjs"],
 ];
 
+/** The Russian voices. Their models are installed apart and never packed. */
+const SILERO_FILES = [
+  ["backend/src/speakable/respell.mjs", "src/speakable/respell.mjs"],
+  ["backend/tts-silero-adapter.mjs"],
+  ["backend/tts_silero_worker.py"],
+];
+
 /** What plugin.json says since 0.2.0, and an older release does not have. */
 const EXPRESSIVE_PARTS = {
   // A host of API 1.0 refuses a manifest with these members.
@@ -80,7 +88,30 @@ const EXPRESSIVE_PARTS = {
   settings: ["engine", "device", "dictation", "recognizer"],
 };
 
-/** plugin.json describes the last one. An older one lacks the parts `without`. */
+const WITHOUT_NOTHING = {
+  members: [],
+  permissions: [],
+  contributions: [],
+  ids: [],
+  settings: [],
+};
+
+/** What Voice 0.2.0 has instead of the parts that need host API 1.3. */
+const BEFORE_SILERO = {
+  hostApi: "^1.0",
+  stop: {
+    id: "stop",
+    label: "Stop speaking",
+    icon: "audio",
+    roles: ["assistant"],
+  },
+  engine: "nano",
+};
+
+/**
+ * plugin.json describes the last one. Every older one is for host API 1.0, and
+ * lacks the parts `without`.
+ */
 export const RELEASES = {
   "0.1.0": { dataSchema: 1, files: FILES, without: EXPRESSIVE_PARTS },
   "0.1.1": {
@@ -92,9 +123,13 @@ export const RELEASES = {
     dataSchema: 2,
     files: [...FILES, ...LIBRARY_FILES, ...EXPRESSIVE_FILES],
   },
+  "0.3.0": {
+    dataSchema: 2,
+    files: [...FILES, ...LIBRARY_FILES, ...EXPRESSIVE_FILES, ...SILERO_FILES],
+  },
 };
 const FIRST = "0.1.0";
-const LAST = "0.2.0";
+const LAST = "0.3.0";
 
 /**
  * The files whose imports lead out of backend/ while in the repository, and how
@@ -104,6 +139,7 @@ const MOVED = new Map([
   ["backend/speech.mjs", 2],
   ["backend/library.mjs", 2],
   ["backend/expressive.mjs", 2],
+  ["backend/tts-silero-adapter.mjs", 1],
 ]);
 
 const PRIVATE = [
@@ -220,16 +256,42 @@ function moveImports(path, data) {
   return Buffer.from(text);
 }
 
+/** The manifest without the Russian voices and all that needs API 1.3. */
+function beforeSilero({ contributes, ...manifest }) {
+  const { hostApi, stop, engine } = BEFORE_SILERO;
+  const [{ activeIcon, activeLabel, ...speak }] = contributes["message.action"];
+  const [{ fields, ...settings }] = contributes["settings.schema"];
+  const older = fields
+    .filter(({ key }) => key !== "sileroVoice")
+    .map(({ group, visibleWhen, ...field }) => {
+      if (field.key !== "engine") return field;
+      const options = field.options.filter(({ value }) => value !== "silero");
+      return { ...field, default: engine, options };
+    });
+  return {
+    ...manifest,
+    hostApi,
+    contributes: {
+      ...contributes,
+      "message.action": [speak, stop],
+      command: contributes.command.map(
+        ({ requiresChatOn, ...command }) => command,
+      ),
+      "settings.schema": [{ ...settings, fields: older }],
+    },
+  };
+}
+
 /** plugin.json of a release. That of the last one is taken as it is. */
 function describeRelease(data, version) {
-  const manifest = readManifest(data);
+  const last = readManifest(data);
   check(
-    manifest.version === LAST &&
-      manifest.dataSchema === RELEASES[LAST].dataSchema,
+    last.version === LAST && last.dataSchema === RELEASES[LAST].dataSchema,
     `plugin.json does not describe ${LAST}.`,
   );
-  const { dataSchema, without } = RELEASES[version];
-  if (!without) return data;
+  if (version === LAST) return data;
+  const manifest = beforeSilero(last);
+  const { dataSchema, without = WITHOUT_NOTHING } = RELEASES[version];
   const contributes = {};
   for (const [kind, entries] of Object.entries(manifest.contributes)) {
     if (without.contributions.includes(kind)) continue;

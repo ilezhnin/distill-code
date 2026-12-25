@@ -24,7 +24,7 @@ import { parseArgs } from "node:util";
 
 import { MODEL, pythonOf } from "../backend/tts-nano-adapter.mjs";
 
-const PYTHON = "3.12";
+export const PYTHON = "3.12";
 const LOCK = fileURLToPath(
   new URL("./nano-requirements.lock.txt", import.meta.url),
 );
@@ -45,9 +45,11 @@ const runtimeDir = (cacheDir) => join(cacheDir, "runtime");
 
 // --- what the installer needs from outside ------------------------------------
 
+const download = ({ repo, revision }, name) =>
+  fetchBytes(`https://huggingface.co/${repo}/resolve/${revision}/${name}`);
+
 /** The bytes of one published file. */
-async function* download({ repo, revision }, name) {
-  const url = `https://huggingface.co/${repo}/resolve/${revision}/${name}`;
+export async function* fetchBytes(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SILENCE_MS);
   try {
@@ -67,7 +69,7 @@ async function* download({ repo, revision }, name) {
 }
 
 /** Runs a program and returns what it printed. */
-function runProgram(command, args) {
+export function runProgram(command, args) {
   const { promise, resolve: done, reject } = Promise.withResolvers();
   const child = spawn(command, args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -125,14 +127,14 @@ async function* pinned(bytes, name, want) {
   }
 }
 
-async function verifyFile(path, want) {
+export async function verifyFile(path, want) {
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
     throw new InstallError("model_missing", `${path} is missing`);
   }
   for await (const _ of pinned(createReadStream(path), path, want));
 }
 
-async function installFile(path, bytes, want) {
+export async function installFile(path, bytes, want) {
   const part = `${path}.${randomUUID()}.part`;
   try {
     const file = await open(part, "wx");
@@ -174,7 +176,7 @@ names = json.loads(sys.argv[1])
 print(json.dumps({"python": "%d.%d" % sys.version_info[:2], "packages": {n: find(n) for n in names}}))
 `;
 
-async function verifyRuntime(python, { run, lock }) {
+export async function verifyRuntime(python, { run, lock }) {
   if (!existsSync(python)) {
     throw new InstallError("runtime_missing", `${python} is missing`);
   }
@@ -199,9 +201,12 @@ async function verifyRuntime(python, { run, lock }) {
   }
 }
 
-/** Builds it under another name, so that half a runtime is never found. */
-async function installRuntime(cacheDir, { run, lock }) {
-  const staging = join(cacheDir, `runtime-${randomUUID()}.part`);
+/**
+ * Builds it under another name, so that half a runtime is never found.
+ * `indexes` are options of uv that say where packages come from.
+ */
+export async function installRuntime(folder, { run, lock, indexes = [] }) {
+  const staging = `${folder}-${randomUUID()}.part`;
   const python = join(staging, "Scripts", "python.exe");
   try {
     await run("uv", [
@@ -211,10 +216,11 @@ async function installRuntime(cacheDir, { run, lock }) {
     await run("uv", [
       ...["pip", "install", "--no-config", "--python", python],
       ...["--no-deps", "--require-hashes", "--only-binary", ":all:"],
+      ...indexes,
       ...["--requirements", lock],
     ]);
     await verifyRuntime(python, { run, lock });
-    await rename(staging, runtimeDir(cacheDir));
+    await rename(staging, folder);
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw error;
@@ -223,7 +229,7 @@ async function installRuntime(cacheDir, { run, lock }) {
 
 // --- both ---------------------------------------------------------------------
 
-function checkCacheDir(cacheDir) {
+export function checkCacheDir(cacheDir) {
   if (typeof cacheDir !== "string" || !isAbsolute(cacheDir)) {
     throw new InstallError(
       "invalid_folder",
@@ -281,7 +287,7 @@ export async function install({
   }
   const isThere = existsSync(runtimeDir(cacheDir));
   if (isThere) await verifyRuntime(pythonOf(cacheDir), { run, lock });
-  else await installRuntime(cacheDir, { run, lock });
+  else await installRuntime(runtimeDir(cacheDir), { run, lock });
   report(`Python ${PYTHON}: ${isThere ? "already there" : "installed"}`);
 }
 

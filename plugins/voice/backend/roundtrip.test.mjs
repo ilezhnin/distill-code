@@ -20,7 +20,12 @@ const at = { chat: "c1", turn: "t1", message: "m1", segment: 0 };
 it("starts, speaks a stream, stops and shuts down", async () => {
   const { host, exited, notes } = startBackend(STUB);
   assert.equal((await host.request("initialize")).id, "voice");
-  const settings = { voice: "tatiana", speed: 1.2, speakMode: "live" };
+  const settings = {
+    engine: "nano",
+    voice: "tatiana",
+    speed: 1.2,
+    speakMode: "live",
+  };
   const { engine } = await host.request("activate", { dataDir, settings });
   assert.deepEqual(engine, { ready: true });
   assert.equal(await host.request("ping"), null);
@@ -76,13 +81,16 @@ it("names what is missing when no engine is installed", async () => {
   const { engine } = await host.request("activate", { dataDir });
   assert.equal(engine.ready, false);
   assert.equal(engine.code, "runtime_missing");
-  assert.ok(engine.message.includes(join(dataDir, "runtime")), engine.message);
+  const runtime = join(dataDir, "silero-runtime");
+  assert.ok(engine.message.includes(runtime), engine.message);
   await host.event("segment.open", { ...at, replay: false });
   await host.event("text.delta", { ...at, offset: 0, text: "Тайна. " });
   await host.event("segment.closed", at);
   await until(() => host.states("c1").length > 0, "the status");
   // The host is told the place. The screen does not show it.
-  assert.deepEqual(host.states("c1"), ["The speech runtime is not installed"]);
+  assert.deepEqual(host.states("c1"), [
+    "Russian voices are not installed. Run install-silero-runtime.mjs or choose Compact",
+  ]);
   await host.request("deactivate");
   assert.equal(await exited, 0);
   assert.doesNotMatch(errors(), /Тайна/);

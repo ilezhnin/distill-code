@@ -20,6 +20,7 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { startBackend } from "../backend/testing/host.mjs";
+import { MODELS } from "../backend/tts-silero-adapter.mjs";
 import { MODES } from "../src/capture/capture.mjs";
 import { EMOTIONS } from "../src/emotion/emotion.mjs";
 import { ManifestError, readManifest } from "./manifest.mjs";
@@ -167,9 +168,7 @@ describe("the package of 0.2.0", () => {
     for (const name of older.files.keys()) assert.ok(files.has(name), name);
   });
 
-  it("has the plugin.json of this folder, and the same bytes each time", () => {
-    const source = readFileSync(join(VOICE, "plugin.json"));
-    assert.deepEqual(files.get("plugin.json"), source);
+  it("has the same bytes each time", () => {
     const again = pack({ outDir: join(temp, "again"), version: "0.2.0" });
     assert.equal(again.sha256, sha256);
   });
@@ -204,6 +203,78 @@ describe("the package of 0.2.0", () => {
     assert.equal(await exited, 0);
     const left = readdirSync(root, { recursive: true, withFileTypes: true });
     assert.equal(left.filter((entry) => entry.isFile()).length, files.size);
+  });
+});
+
+describe("the package of 0.3.0", () => {
+  const outDir = join(temp, "out");
+  const { path, files, sha256 } = pack({ outDir, version: "0.3.0" });
+  const unpack = (name) => {
+    const root = join(temp, name);
+    for (const [file, data] of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), data);
+    }
+    return root;
+  };
+
+  it("adds the Russian voices to 0.2.0, and no model", () => {
+    assert.match(path, /voice-0\.3\.0\.flockplugin$/);
+    const older = pack({ outDir, version: "0.2.0" });
+    assert.deepEqual(
+      [...files.keys()].filter((name) => !older.files.has(name)),
+      [
+        "backend/src/speakable/respell.mjs",
+        "backend/tts-silero-adapter.mjs",
+        "backend/tts_silero_worker.py",
+      ],
+    );
+    for (const name of older.files.keys()) assert.ok(files.has(name), name);
+    assert.ok([...files.keys()].every((name) => !/\.pt$/.test(name)));
+  });
+
+  it("has the plugin.json of this folder, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "plugin.json"));
+    assert.deepEqual(files.get("plugin.json"), source);
+    const again = pack({ outDir: join(temp, "again"), version: "0.3.0" });
+    assert.equal(again.sha256, sha256);
+  });
+
+  it("runs from where it is unpacked, and leaves no file there", async () => {
+    const root = unpack("unpacked-4");
+    const dataDir = join(temp, "schema-2-silero");
+    mkdirSync(dataDir);
+    const { host, exited } = startBackend(join(root, "backend", "index.mjs"));
+    const { version, hostApi } = await host.request("initialize", {
+      hostApi: "1.3",
+      dataDir,
+    });
+    assert.deepEqual([version, hostApi], ["0.3.0", "^1.3"]);
+    const { engine } = await host.request("activate");
+    assert.equal(engine.code, "runtime_missing");
+    assert.match(engine.message, /^Russian voices are not installed/);
+    const run = (command, args) =>
+      host.request("command.invoke", { command, args });
+    await run("speaker-add", { name: "Мира" });
+    assert.equal((await run("speaker-list")).speakers.length, 1);
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
+    const left = readdirSync(root, { recursive: true, withFileTypes: true });
+    assert.equal(left.filter((entry) => entry.isFile()).length, files.size);
+  });
+
+  it("starts with the settings of 0.2.0", async () => {
+    const root = unpack("unpacked-5");
+    const dataDir = join(temp, "schema-2-nano");
+    mkdirSync(dataDir);
+    const { host, exited } = startBackend(join(root, "backend", "index.mjs"));
+    await host.request("initialize", { hostApi: "1.3", dataDir });
+    const settings = { engine: "nano", voice: "olga", speed: 1.1 };
+    const { engine } = await host.request("activate", { settings });
+    assert.equal(engine.code, "runtime_missing");
+    assert.match(engine.message, /^The speech runtime is not installed/);
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
   });
 });
 
@@ -281,7 +352,7 @@ describe("the builder refuses", () => {
   });
 
   it("a version that is not planned", () => {
-    for (const version of ["0.1.2", "0.3.0", "", "toString"])
+    for (const version of ["0.1.2", "0.3.1", "", "toString"])
       assert.throws(
         () => pack({ outDir, version }),
         refused(/There is no version/),
@@ -392,9 +463,32 @@ describe("the manifest", () => {
     }
   });
 
-  it("of 0.2.0 asks for one more right, to write into the chat", () => {
+  it("of 0.2.0 has two actions, the old engines, and no part of API 1.3", () => {
+    const outDir = join(temp, "older");
+    const { files } = pack({ outDir, version: "0.2.0" });
+    const text = files.get("plugin.json").toString();
+    const { hostApi, contributes } = readManifest(files.get("plugin.json"));
+    assert.equal(hostApi, "^1.0");
+    assert.deepEqual(
+      contributes["message.action"].map(({ id }) => id),
+      ["speak", "stop"],
+    );
+    const [{ fields }] = contributes["settings.schema"];
+    const engine = fields.find(({ key }) => key === "engine");
+    assert.equal(engine.default, "nano");
+    assert.deepEqual(
+      engine.options.map(({ value }) => value),
+      ["voxcpm2", "chatterbox", "nano"],
+    );
+    assert.doesNotMatch(
+      text,
+      /silero|activeLabel|activeIcon|visibleWhen|requiresChatOn/i,
+    );
+  });
+
+  it("of 0.3.0 asks for no more rights than 0.2.0", () => {
     const { contributes, version, dataSchema, permissions } = read(manifest);
-    assert.deepEqual([version, dataSchema], ["0.2.0", 2]);
+    assert.deepEqual([version, dataSchema], ["0.3.0", 2]);
     const { files } = pack({ outDir: join(temp, "first") });
     const first = readManifest(files.get("plugin.json"));
     assert.deepEqual(
@@ -402,10 +496,140 @@ describe("the manifest", () => {
       ["chat.input"],
     );
     assert.ok(first.permissions.every((name) => permissions.includes(name)));
-    assert.equal(manifest.hostApi, "^1.0");
+    assert.equal(manifest.hostApi, "^1.3");
+    assert.equal(manifest.minApp, "0.6.2");
     assert.equal(manifest.name, "Voice");
     // An app without commands still takes the plugin.
     assert.ok(contributes.command.every(({ optional }) => optional));
+  });
+
+  it("of 0.3.0 has one button that reads and stops", () => {
+    assert.deepEqual(manifest.contributes["message.action"], [
+      {
+        id: "speak",
+        label: "Read aloud",
+        icon: "volume",
+        activeLabel: "Stop reading aloud",
+        activeIcon: "stop",
+        roles: ["assistant"],
+        readsMessage: true,
+      },
+    ]);
+  });
+
+  it("of 0.3.0 groups its settings and hides what has no effect", () => {
+    const [{ fields }] = manifest.contributes["settings.schema"];
+    assert.deepEqual(
+      fields.map(({ key, group, visibleWhen, default: value }) => [
+        group,
+        key,
+        value,
+        visibleWhen,
+      ]),
+      [
+        ["Reading aloud", "engine", "silero", undefined],
+        [
+          "Reading aloud",
+          "sileroVoice",
+          "ru_ekaterina",
+          { key: "engine", is: "silero" },
+        ],
+        ["Reading aloud", "voice", "olga", { key: "engine", is: "nano" }],
+        [
+          "Reading aloud",
+          "device",
+          "cuda",
+          { key: "engine", is: ["voxcpm2", "chatterbox"] },
+        ],
+        ["Reading aloud", "speed", 1, { key: "engine", is: "nano" }],
+        ["Reading aloud", "speakMode", "live", undefined],
+        ["Dictation", "dictation", false, undefined],
+        ["Dictation", "recognizer", "gigaam", { key: "dictation", is: true }],
+      ],
+    );
+  });
+
+  it("of 0.3.0 offers the voices of both models, the personal ones by name", () => {
+    const [{ fields }] = manifest.contributes["settings.schema"];
+    const { options } = fields.find(({ key }) => key === "sileroVoice");
+    const { open, personal } = MODELS;
+    assert.deepEqual(
+      options.map(({ value }) => value),
+      [...open.voices, ...personal.voices],
+    );
+    for (const { value, label } of options)
+      assert.equal(
+        label.endsWith(" (personal use only)"),
+        personal.voices.includes(value),
+        value,
+      );
+  });
+
+  it("of 0.3.0 says which commands need the chat", () => {
+    const rules = manifest.contributes.command
+      .filter(({ requiresChatOn }) => requiresChatOn !== undefined)
+      .map(({ id, requiresChatOn }) => [id, requiresChatOn]);
+    assert.deepEqual(Object.fromEntries(rules), {
+      "speaker-bind": { key: "to", is: "chat" },
+      "emotion-resolve": { key: "speaker", is: "" },
+      "dictation-start": true,
+      "dictation-stop": true,
+    });
+  });
+
+  for (const [name, change] of Object.entries({
+    "a group of two lines": (field) => ({ ...field, group: "a\nb" }),
+    "a rule with another spelling": (field) => ({
+      ...field,
+      visibleWhen: { key: "engine", in: ["silero"] },
+    }),
+    "a rule about a later field": (field) => ({
+      ...field,
+      visibleWhen: { key: "recognizer", is: "whisper" },
+    }),
+    "a rule that is never met": (field) => ({
+      ...field,
+      visibleWhen: { key: "engine", is: "piper" },
+    }),
+    "a rule without a value": (field) => ({
+      ...field,
+      visibleWhen: { key: "engine", is: [] },
+    }),
+  }))
+    it(`is refused with ${name}`, () => {
+      const other = structuredClone(manifest);
+      const [settings] = other.contributes["settings.schema"];
+      settings.fields[1] = change(settings.fields[1]);
+      assert.throws(() => read(other), ManifestError);
+    });
+
+  for (const [name, change] of Object.entries({
+    "an icon it does not know": { activeIcon: "pause" },
+    "an active icon alone": { activeLabel: undefined },
+    "an active label of two lines": { activeLabel: "Stop\nit" },
+    "a rule where only yes or no fits": { requiresChatOn: { key: "a", is: 1 } },
+  }))
+    it(`is refused with a button that has ${name}`, () => {
+      const other = structuredClone(manifest);
+      Object.assign(other.contributes["message.action"][0], change);
+      assert.throws(() => read(other), ManifestError);
+    });
+
+  it("is refused with a command that waits for an impossible value", () => {
+    for (const requiresChatOn of [
+      false,
+      "yes",
+      { key: "to", is: "nowhere" },
+      { key: "from", is: "chat" },
+      { key: "to" },
+    ]) {
+      const other = structuredClone(manifest);
+      const bind = other.contributes.command.find(
+        ({ id }) => id === "speaker-bind",
+      );
+      bind.requiresChatOn = requiresChatOn;
+      assert.throws(() => read(other), ManifestError);
+    }
   });
 
   it("of 0.2.0 describes a form for every command", () => {

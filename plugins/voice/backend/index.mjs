@@ -16,6 +16,18 @@ const expressive = Object.hasOwn(manifest.contributes, "command")
   ? await import("./expressive.mjs")
   : undefined;
 
+// Neither does it offer this engine.
+const [{ fields }] = manifest.contributes["settings.schema"];
+const { SileroEngine } = fields.some(({ key }) => key === "sileroVoice")
+  ? await import("./tts-silero-adapter.mjs")
+  : {};
+
+function createEngine({ engine = "nano", ...options }) {
+  if (engine === "silero") return new SileroEngine(options);
+  if (engine === "nano") return new NanoEngine(options);
+  return new expressive.CloneEngine({ engine, ...options });
+}
+
 runBackend({
   input: process.stdin,
   output: process.stdout,
@@ -23,10 +35,7 @@ runBackend({
   // A package of schema 1 does not hold this file.
   library: manifest.dataSchema >= 2 ? await import("./library.mjs") : undefined,
   expressive,
-  createEngine: ({ engine = "nano", ...options }) =>
-    engine === "nano"
-      ? new NanoEngine(options)
-      : new expressive.CloneEngine({ engine, ...options }),
+  createEngine,
   createInput: (options) => new expressive.SpeechInput(options),
   createSink: (options) => new WaveSink(options),
   log: (code) => process.stderr.write(`voice: ${code}\n`),

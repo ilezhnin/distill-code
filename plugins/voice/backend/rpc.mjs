@@ -148,7 +148,14 @@ export function connect({ input, output, handle, onLost, log }) {
     const call = sent.get(message.id);
     if (!call) return log("not_open");
     sent.delete(message.id);
-    if (!Object.hasOwn(message, "error")) return call.resolve(message.result);
+    if (!Object.hasOwn(message, "error")) {
+      try {
+        call.onResult?.(message.result);
+      } catch (error) {
+        return call.reject(error);
+      }
+      return call.resolve(message.result);
+    }
     const { data, message: text } = message.error;
     const code = typeof data?.code === "string" ? data.code : "host_refused";
     call.reject(new VoiceError(code, text));
@@ -177,15 +184,24 @@ export function connect({ input, output, handle, onLost, log }) {
   output.on("error", lose);
 
   return Object.freeze({
-    /** Asks the host. Rejects with a `VoiceError` that has the host's code. */
-    call(method, params) {
+    /**
+     * Asks the host. Rejects with a `VoiceError` that has the host's code.
+     * `onResult` gets the answer while it is read, before the next line is
+     * handled. Behind an `await` it is too late for what must be known by then:
+     * the answer and the next line can arrive in one piece.
+     *
+     * @param {string} method
+     * @param {object} params
+     * @param {{ onResult?: (result: unknown) => void }} [options]
+     */
+    call(method, params, { onResult } = {}) {
       if (lost) {
         return Promise.reject(new VoiceError("host_gone", "The host is gone"));
       }
       last += 1;
       const id = last;
       const { promise, resolve, reject } = Promise.withResolvers();
-      sent.set(id, { resolve, reject });
+      sent.set(id, { resolve, reject, onResult });
       send({ id, method, params });
       return promise;
     },

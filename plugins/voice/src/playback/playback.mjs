@@ -189,6 +189,8 @@ export class SpeechQueue {
         reply.cancelled = true;
         return this.#end((utterance) => utterance.reply === reply, fade);
       },
+      /** Whether nothing more of it can be heard, whatever is said. */
+      isOver: () => !reply.hasFloor || this.#isCancelled(reply),
     });
   }
 
@@ -234,6 +236,10 @@ export class SpeechQueue {
     }
   }
 
+  #isCancelled({ cancelled, generation }) {
+    return cancelled || generation !== this.#generation;
+  }
+
   #say(reply, { index, text, voice } = {}) {
     check(isIndex(index), "index must be a whole number from 0.");
     check(
@@ -241,9 +247,7 @@ export class SpeechQueue {
       "text must hold something to say.",
     );
     if (!reply.hasFloor) return "no-floor";
-    if (reply.cancelled || reply.generation !== this.#generation) {
-      return "cancelled";
-    }
+    if (this.#isCancelled(reply)) return "cancelled";
     const next = reply.texts.length;
     if (index < next) {
       if (reply.texts[index] === text) return "duplicate";

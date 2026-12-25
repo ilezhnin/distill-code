@@ -214,6 +214,42 @@ describe("the pipe", () => {
     await assert.rejects(pipe.call("ui.setState", {}), { code: "host_gone" });
   });
 
+  it("hands an answer over before it reads the next line", async () => {
+    const seen = [];
+    const { feed, pipe } = open((method) => void seen.push(method));
+    const call = pipe.call(
+      "ui.setState",
+      {},
+      {
+        onResult: ({ generation }) => seen.push(generation),
+      },
+    );
+    const [{ id }] = await feed();
+    // Both arrive in one piece.
+    await feed(
+      `{"jsonrpc":"2.0","id":${id},"result":{"generation":18}}\n${request(7, "stop")}`,
+    );
+    assert.deepEqual(seen, [18, "stop"]);
+    assert.deepEqual(await call, { generation: 18 });
+  });
+
+  it("fails the call whose answer is refused", async () => {
+    const { feed, pipe } = open();
+    const call = pipe.call(
+      "ui.setState",
+      {},
+      {
+        onResult: () => {
+          throw new TypeError("not a number");
+        },
+      },
+    );
+    call.catch(() => {});
+    const [{ id }] = await feed();
+    await feed(`{"jsonrpc":"2.0","id":${id},"result":null}\n`);
+    await assert.rejects(call, TypeError);
+  });
+
   it("gives up a pipe whose line never ends", async () => {
     const { feed, lost } = open();
     const piece = "x".repeat(1024 * 1024);

@@ -90,8 +90,10 @@ function slowSink() {
 function setUp({ engine = quickEngine(), sink = quickSink() } = {}) {
   const speech = new SpeechQueue({ engine, sink });
   speech.switchChat("chat-a");
-  const start = (chat = "chat-a") =>
-    startTurn({ queue: speech, chat, grammar: GRAMMAR, maxLength: 200 });
+  const start = (chat = "chat-a", onReady) =>
+    startTurn({
+      ...{ queue: speech, chat, grammar: GRAMMAR, maxLength: 200, onReady },
+    });
   return { engine, sink, speech, start, turn: start() };
 }
 
@@ -168,7 +170,7 @@ describe("a reply that is being written", () => {
     await settled();
     assert.deepEqual(
       engine.requests.map(({ text }) => text),
-      ["Да!", "42."],
+      ["Да!", "сорок два."],
     );
   });
 
@@ -208,7 +210,7 @@ describe("control text (K-V3a)", () => {
     "Сборка готова.",
     "Тесты идут дальше.",
     "Старый ключ уже не нужен.",
-    "Осталось {{немного}}.",
+    "Осталось немного.",
   ];
   const BYTES = encode(REPLY);
 
@@ -294,8 +296,8 @@ const SECOND = ["Седьмая", "Восьмая"];
 
 /**
  * Runs the turn with `act` before step `at`, and then until the engine and the
- * device have nothing left to answer. Returns what the device got after `act`
- * and in which states the sentences were.
+ * device have nothing left to answer. Returns what the device got after `act`,
+ * what it got at all, and in which states the sentences were.
  */
 async function runTurn(at, act) {
   const engine = slowEngine();
@@ -324,7 +326,8 @@ async function runTurn(at, act) {
   }
   await answerAll({ engine, sink });
   assert.deepEqual(speech.snapshot().utterances, [], "nothing is stuck");
-  return { heard: sink.written.slice(before), states };
+  const { written } = sink;
+  return { heard: written.slice(before), written, states };
 }
 
 describe("what is late (K-V5a)", () => {
@@ -356,6 +359,21 @@ describe("what is late (K-V5a)", () => {
       assert.deepEqual([...seen].sort(), ["playing", "queued", "synthesizing"]);
     });
 
+  for (const [message, own, others] of [
+    ["m1", FIRST, SECOND],
+    ["m2", SECOND, FIRST],
+  ])
+    it(`is not heard when only ${message} was stopped, and the other message is, at any moment`, async () => {
+      const act = ({ turn }) => turn.stopMessage(message);
+      const isOf = (names) => (chunk) => chunks(...names).includes(chunk);
+      for (let at = 0; at < TURN.length; at += 1) {
+        const { heard, written } = await runTurn(at, act);
+        const when = `before step ${at}`;
+        assert.deepEqual(heard.filter(isOf(own)), [], when);
+        assert.deepEqual(written.filter(isOf(others)), chunks(...others), when);
+      }
+    });
+
   it("is not heard when the turn was stopped before it said anything", async () => {
     const { heard } = await runTurn(0, ({ turn }) => turn.stop());
     assert.deepEqual(heard, []);
@@ -378,6 +396,56 @@ describe("what is late (K-V5a)", () => {
     });
     await answerAll({ engine, sink });
     assert.deepEqual(sink.written, ["Первая готова. 1/2"]);
+  });
+});
+
+describe("a message that has to be released", () => {
+  it("is silent until then, and again after hold()", async () => {
+    const { start, sink } = setUp();
+    const asked = [];
+    const turn = start("chat-a", (message, release) => {
+      asked.push({ message, release });
+    });
+    say(turn, "m1", "Раз. Два.");
+    say(turn, "m2", "Три.");
+    await settled();
+    assert.deepEqual(
+      asked.map(({ message }) => message),
+      ["m1", "m2"],
+    );
+    assert.deepEqual(sink.written, []);
+    assert.equal(asked[0].release(), true);
+    say(turn, "m1", "Четыре.");
+    await settled();
+    assert.deepEqual(sink.written, ["Раз.", "Два.", "Четыре."]);
+    turn.hold("m1");
+    say(turn, "m1", "Пять. Шесть.");
+    await settled();
+    assert.equal(asked.length, 3);
+    assert.equal(asked[2].message, "m1");
+    assert.equal(sink.written.length, 3);
+    assert.equal(asked[2].release(), true);
+    await settled();
+    assert.deepEqual(sink.written.slice(3), ["Пять.", "Шесть."]);
+  });
+
+  it("stays silent when it was stopped before", async () => {
+    const { start, sink } = setUp();
+    const asked = [];
+    const turn = start("chat-a", (message, release) => {
+      asked.push({ message, release });
+    });
+    say(turn, "m1", "Раз.");
+    say(turn, "m2", "Два.");
+    turn.stopMessage("m1");
+    assert.equal(asked[0].release(), false);
+    assert.equal(asked[1].release(), true);
+    say(turn, "m1", "Три.");
+    turn.hold("m1");
+    say(turn, "m1", "Четыре.");
+    await settled();
+    assert.equal(asked.length, 2);
+    assert.deepEqual(sink.written, ["Два."]);
   });
 });
 

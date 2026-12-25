@@ -16,6 +16,13 @@ function fits(field, value) {
 }
 
 /**
+ * The built-in voice that the settings choose. Every engine has a key of its
+ * own, so that a choice stays valid while another engine speaks.
+ */
+export const builtInVoice = ({ engine, sileroVoice, voice, speed }) =>
+  engine === "silero" ? { name: sileroVoice } : { name: voice, speed };
+
+/**
  * The whole set of settings: `values`, and the default of whatever they leave
  * out. An unknown key or a value out of bounds is refused.
  */
