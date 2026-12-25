@@ -4,6 +4,9 @@
 //   histories/<id>.json    the ledger and the memories of one companion
 //   autonomy/<id>.json     its traits, budget, sleep and initiative, once one of
 //                          them is not as it was at the start
+//   councils/<id>.json     one council: its room, turns, shares and marks. One
+//                          file, so a publication and a revocation are each
+//                          saved whole and one of them is first
 //
 // A file is replaced as a whole: the new text is written beside it, flushed and
 // renamed over it. So a crash leaves the old state or the new one. What is in
@@ -27,6 +30,8 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createBudget, readBudget } from "../src/budget/budget.mjs";
+import { pauseAfterRestart } from "../src/council/control.mjs";
+import { readCouncil } from "../src/council/state.mjs";
 import { CompanionHistory } from "../src/history/companion-history.mjs";
 import { readCompanions } from "../src/identity/identity.mjs";
 import {
@@ -51,6 +56,7 @@ const VERSION = 1;
 const INDEX = "companions.json";
 const HISTORIES = "histories";
 const AUTONOMY = "autonomy";
+const COUNCILS = "councils";
 const TEMPORARY = ".tmp";
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
 
@@ -74,6 +80,7 @@ export class StoreError extends Error {
 
 const historyFile = (id) => `${HISTORIES}/${id}.json`;
 const autonomyFile = (id) => `${AUTONOMY}/${id}.json`;
+const councilFile = (id) => `${COUNCILS}/${id}.json`;
 
 const UNTOUCHED = Object.freeze({
   traits: createTraits(),
@@ -90,6 +97,8 @@ export class CompanionStore {
   #histories = new Map();
   /** @type {Map<string, typeof UNTOUCHED>} */
   #autonomy = new Map();
+  /** @type {Map<string, ReturnType<typeof readCouncil>>} */
+  #councils = new Map();
 
   /**
    * Opens the folder and reads all of it. An empty one is a new store.
@@ -114,6 +123,20 @@ export class CompanionStore {
         const state = check(autonomyFile(id), readAutonomy, own);
         store.#autonomy.set(id, state);
       }
+    }
+    for (const id of store.#savedCouncils()) {
+      const file = councilFile(id);
+      const open = (value) => {
+        const council = readCouncil(value);
+        const isKnown = ({ companion }) => store.#histories.has(companion);
+        if (council.id !== id || !council.members.every(isKnown)) {
+          throw new TypeError();
+        }
+        return council;
+      };
+      // Nothing was running while the plugin was not.
+      const council = pauseAfterRestart(check(file, open, store.#read(file)));
+      store.#councils.set(id, council);
     }
     return store;
   }
@@ -164,6 +187,32 @@ export class CompanionStore {
     this.#autonomy.set(id, next);
   }
 
+  /** Every council, oldest first. */
+  get councils() {
+    return [...this.#councils.values()].sort(
+      (one, other) => one.createdAt - other.createdAt,
+    );
+  }
+
+  council(id) {
+    return this.#councils.get(id);
+  }
+
+  /** Saves one council, unless it is the one that is saved. */
+  saveCouncil(council) {
+    if (this.#councils.get(council.id) === council) return;
+    this.#write(councilFile(council.id), council);
+    this.#councils.set(council.id, council);
+  }
+
+  #savedCouncils() {
+    const folder = join(this.#folder, COUNCILS);
+    if (!existsSync(folder)) return [];
+    return readdirSync(folder)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => name.slice(0, -".json".length));
+  }
+
   #read(file) {
     let text;
     try {
@@ -179,8 +228,8 @@ export class CompanionStore {
     const path = join(this.#folder, file);
     const temporary = path + TEMPORARY;
     try {
-      // The first state of autonomy makes its folder.
-      if (file.startsWith(`${AUTONOMY}/`)) makeFolder(dirname(path));
+      // The first state of autonomy and the first council make their folders.
+      if (file !== INDEX) makeFolder(dirname(path));
       const handle = openSync(temporary, "w");
       try {
         writeFileSync(handle, `${JSON.stringify(value)}\n`);
@@ -219,7 +268,10 @@ function prepare(dataDir) {
       throw new StoreError("data_dir_in_package");
     }
     mkdirSync(join(folder, HISTORIES), { recursive: true });
-    const parts = [folder, join(folder, HISTORIES), join(folder, AUTONOMY)];
+    const parts = [
+      folder,
+      ...[HISTORIES, AUTONOMY, COUNCILS].map((name) => join(folder, name)),
+    ];
     for (const part of parts.filter((one) => existsSync(one))) {
       for (const name of readdirSync(part)) {
         if (name.endsWith(`.json${TEMPORARY}`)) rmSync(join(part, name));

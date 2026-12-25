@@ -6,7 +6,8 @@
 //   step counts only while every one of them is in use, so forgetting a memory
 //   takes its step back. That is worked out each time and never saved.
 // - The intent is one word of a fixed vocabulary. It is asked for by name, or
-//   follows from the strongest trait. It is never guessed from a text.
+//   follows from the strongest trait. It is never guessed from a text. A reply
+//   carries it as a leading marker, which the prompt asks for.
 //
 // Everything here is frozen plain data, and every change returns new data.
 
@@ -252,3 +253,15 @@ export function selectIntent({ scores, requested }) {
     ? emit(LEANINGS[strongest.trait], { cause: "trait", ...strongest })
     : emit("neutral", { cause: "default" });
 }
+
+/** The marker that tells the app the intent of a message, by its word. */
+export const formatIntentMarker = (intent) =>
+  `[[annotation:emotion=${readOneOf(intent, "intent", INTENTS)}]]`;
+
+/**
+ * The line of a prompt that makes a model put the marker into its reply. It
+ * goes first, so the app knows the intent before any of the text.
+ * @param {{ intent: string }} selected From selectIntent.
+ */
+export const intentDirective = ({ intent }) =>
+  `Begin your reply with ${formatIntentMarker(intent)} and write the text right after it. The app removes this marker, so do not mention it. Let the wording carry the same emotion.`;

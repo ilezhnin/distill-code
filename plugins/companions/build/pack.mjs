@@ -1,7 +1,10 @@
 // Builds companions-<version>.flockplugin: a zip with plugin.json, the modules
 // that the backend runs, and SHA256SUMS over them.
 //
-//   node build/pack.mjs <folder outside the plugin>
+//   node build/pack.mjs <folder outside the plugin> [--version 0.2.0]
+//
+// Without a version the package has the one of plugin.json. A named one is
+// written into the packed manifest and nowhere else.
 //
 // Only modules get in. Tests and the local logs that Git ignores are left out,
 // and any other file, such as data, a log or a key, stops the build: nobody meant
@@ -18,6 +21,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { readZip, writeZip } from "./zip.mjs";
 
@@ -42,6 +46,8 @@ const DISCLAIMER = "This is text only and knows\n// nothing of a voice.";
 
 /** A place on somebody's machine. */
 const HOME = /[a-z]:[\\/]+users[\\/]|\/(?:home|Users)\/\w/i;
+
+const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 
 const sha256 = (content) => createHash("sha256").update(content).digest("hex");
 
@@ -146,17 +152,29 @@ export function build(files) {
   return { zip, manifest: verify(zip) };
 }
 
+/** The same files, with another version in the manifest. */
+function withVersion(files, version) {
+  if (version === undefined) return files;
+  if (!VERSION.test(version)) throw new Error("A version looks like 0.2.0.");
+  return files.map(([name, content]) => {
+    if (name !== MANIFEST) return [name, content];
+    const manifest = { ...JSON.parse(content.toString("utf8")), version };
+    return [name, Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`)];
+  });
+}
+
 /**
  * Writes the package and returns its path and SHA-256.
  * @param {string} folder
+ * @param {{ version?: string }} [options]
  */
-export function pack(folder) {
+export function pack(folder, { version } = {}) {
   const target = resolve(folder);
   const inside = relative(PLUGIN, target);
   if (!inside.startsWith("..") && !isAbsolute(inside)) {
     throw new Error("The package goes to a folder outside the plugin.");
   }
-  const { zip, manifest } = build(collect());
+  const { zip, manifest } = build(withVersion(collect(), version));
   const path = join(target, `${manifest.id}-${manifest.version}.flockplugin`);
   mkdirSync(target, { recursive: true });
   writeFileSync(`${path}.tmp`, zip);
@@ -165,12 +183,23 @@ export function pack(folder) {
 }
 
 if (import.meta.main) {
-  const [folder, ...more] = process.argv.slice(2);
-  if (!folder || folder.startsWith("-") || more.length > 0) {
-    console.error("Usage: node build/pack.mjs <folder outside the plugin>");
+  const { values, positionals, tokens } = parseArgs({
+    options: { version: { type: "string" } },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  const { version } = values;
+  const isKnown = tokens.every(
+    ({ kind, name }) => kind !== "option" || name === "version",
+  );
+  if (!isKnown || positionals.length !== 1 || version === true) {
+    console.error(
+      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.2.0]",
+    );
     process.exitCode = 2;
   } else {
-    const packed = pack(folder);
+    const packed = pack(positionals[0], { version });
     console.log(`${packed.sha256}  ${packed.path}`);
   }
 }

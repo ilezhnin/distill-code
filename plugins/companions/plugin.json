@@ -133,7 +133,34 @@
         "id": "initiative-claim",
         "label": "Take the next opportunity to speak first",
         "optional": true
-      }
+      },
+      { "id": "council-create", "label": "Start a council", "optional": true },
+      {
+        "id": "council-round",
+        "label": "Ask the next member of a council or publish its answer",
+        "optional": true
+      },
+      {
+        "id": "council-steer",
+        "label": "Tell a council something, pause, resume or end it",
+        "optional": true
+      },
+      {
+        "id": "council-grant",
+        "label": "Share a memory in one council",
+        "optional": true
+      },
+      {
+        "id": "council-revoke",
+        "label": "Take a shared memory back from a council",
+        "optional": true
+      },
+      {
+        "id": "council-reauthorize",
+        "label": "Let one excluded entry of a council be used again",
+        "optional": true
+      },
+      { "id": "council-status", "label": "Show councils", "optional": true }
     ]
   },
   "activation": ["chat.enabled", "command"]

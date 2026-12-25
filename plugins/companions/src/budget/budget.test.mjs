@@ -173,7 +173,7 @@ describe("quiet hours", () => {
 
   it("pause autonomous work and say until when", () => {
     const now = at(10, 23);
-    for (const origin of ["sleep", "initiative"]) {
+    for (const origin of ["sleep", "initiative", "council"]) {
       assert.deepEqual(admit(night, { origin, now }), {
         allowed: false,
         reason: "quiet_hours",
@@ -219,7 +219,7 @@ describe("the ledger", () => {
     assert.throws(() => settle(budget, { attempt: "a2", usage: {} }), {
       code: "unknown_attempt",
     });
-    assert.throws(() => ask(budget, { origin: "council" }), {
+    assert.throws(() => ask(budget, { origin: "errand" }), {
       code: "invalid_input",
     });
   });

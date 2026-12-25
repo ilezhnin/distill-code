@@ -234,6 +234,7 @@ describe("autonomy over stdio", () => {
     assert.equal(character.role, profile.role);
     assert.deepEqual(character.traits[0], { trait: "warmth", score: 60 });
     assert.equal(character.intent.intent, "warm");
+    assert.match(character.directive, /\[\[annotation:emotion=warm\]\]/);
     const asked = await host.command("intent-select", { intent: "sad" }, CHAT);
     assert.deepEqual(asked, {
       companion,
@@ -841,6 +842,30 @@ describe("the life of the process", () => {
     assert.match(params.text, /not_available/);
     await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
     assert.equal(host.calls.at(-1).params.tone, "neutral");
+  });
+
+  it("saves an annotated reply and still refuses other unknown fields", async () => {
+    const host = await start();
+    const companion = await bind(host);
+    const said = turn(1, "Hello", "Hi");
+    const withReply = (extra) => ({
+      ...said,
+      messages: [said.messages[0], { ...said.messages[1], ...extra }],
+    });
+    // A status that did not change is not sent again.
+    const status = () =>
+      host.calls.findLast(({ method }) => method === "ui.setState").params;
+
+    const annotations = [{ key: "emotion", value: "warm" }];
+    await host.endTurn(CHAT, withReply({ annotations }));
+    assert.equal(status().text, "Mira");
+    assert.equal(await turnsOf(host), 1);
+    assert.equal((await preview(host)).items.length, 2);
+    const file = join(dataDir, "histories", `${companion}.json`);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /annotations|emotion/);
+
+    await host.endTurn(CHAT, withReply({ mood: "warm" }));
+    assert.equal(status().text, "A turn was not saved: invalid_input");
   });
 
   it("keeps nothing of a chat without a companion", async () => {

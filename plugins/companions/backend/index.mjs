@@ -284,7 +284,13 @@ function readTurn(chat, turn) {
     try {
       const exchange = await call("chat.readTurn", { chat, turn });
       if (!isCurrent()) return;
-      const history = store.history(companion).record([exchange]);
+      // Annotations are for whoever shows the reply. The ledger keeps what was said.
+      const messages = exchange.messages.map(
+        ({ annotations: _, ...message }) => message,
+      );
+      const history = store
+        .history(companion)
+        .record([{ ...exchange, messages }]);
       store.saveHistory(companion, history);
       showCompanion(chat);
     } catch (error) {

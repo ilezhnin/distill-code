@@ -6,6 +6,8 @@ import { describe, it } from "node:test";
 import {
   addDrift,
   createTraits,
+  formatIntentMarker,
+  intentDirective,
   INTENTS,
   readProfile,
   readTraits,
@@ -168,6 +170,21 @@ describe("the emotional intent", () => {
       refuses("invalid_input", () =>
         selectIntent({ scores: scores(), requested }),
       );
+    }
+  });
+
+  it("goes into the prompt as a marker for the start of the reply", () => {
+    for (const intent of INTENTS) {
+      const marker = `[[annotation:emotion=${intent}]]`;
+      assert.equal(formatIntentMarker(intent), marker);
+      const directive = intentDirective(
+        selectIntent({ scores: scores(), requested: intent }),
+      );
+      assert.ok(directive.startsWith(`Begin your reply with ${marker} `));
+      assert.doesNotMatch(directive, /speak|spoken|sound|listen/i);
+    }
+    for (const intent of ["angry", "warm]] x", "Warm", undefined]) {
+      refuses("invalid_input", () => formatIntentMarker(intent));
     }
   });
 

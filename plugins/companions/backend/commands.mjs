@@ -10,6 +10,11 @@
 // plugin starts no model: one command takes the room in the budget and returns
 // an `attempt`, and another brings back what came of it. When there is no room,
 // the first one answers with `paused`, which has the reason and when it ends.
+//
+// A council goes the same way, one turn after the other: `council-round` gives
+// the request for a member, takes its answer in, and publishes it. Before any
+// command touches a council, whatever ended by itself is ended and saved: shares
+// that expired or whose memory was forgotten, and the time of the council.
 
 import { randomUUID } from "node:crypto";
 
@@ -20,6 +25,32 @@ import {
   setQuietHours,
   settle,
 } from "../src/budget/budget.mjs";
+import {
+  compareCouncils,
+  reauthorize,
+  withdrawReauthorization,
+} from "../src/council/confidentiality.mjs";
+import {
+  changeMembers,
+  endCouncil,
+  pauseCouncil,
+  ranFor,
+  requireOngoing,
+  resumeCouncil,
+  sayAsOperator,
+  touch,
+} from "../src/council/control.mjs";
+import {
+  createCouncil,
+  describeEntry,
+  dropTurn,
+  holdAnswer,
+  publishTurn,
+  requestTurn,
+  settleCouncil,
+} from "../src/council/room.mjs";
+import { revokeShare, shareMemory } from "../src/council/sharing.mjs";
+import { requireTurn } from "../src/council/state.mjs";
 import {
   addCompanion,
   allowDisclosure,
@@ -53,6 +84,7 @@ import {
 } from "../src/sleep/sleep.mjs";
 import {
   addDrift,
+  intentDirective,
   resetTrait,
   scoresOf,
   selectIntent,
@@ -74,6 +106,8 @@ const MESSAGES = {
   chat_taken: "The chat has another companion. Release it first.",
   chat_unbound: "The chat has no companion.",
   secret: "The text carries a secret.",
+  unknown_council: "No council has this id.",
+  memory_not_in_use: "The companion does not have this memory in use.",
 };
 
 /** A refusal. `details` names arguments and ids, never what was said. */
@@ -239,12 +273,14 @@ const traitsOf = (store, id) =>
 function characterOf(store, id, requested) {
   const { role, style, boundaries } = profileOf(store, id);
   const scores = traitsOf(store, id);
+  const intent = selectIntent({ scores, requested });
   return {
     role,
     style,
     boundaries,
     traits: scores.map(({ trait, score }) => ({ trait, score })),
-    intent: selectIntent({ scores, requested }),
+    intent,
+    directive: intentDirective(intent),
   };
 }
 
@@ -301,6 +337,206 @@ const initiativeFrom = (store, id, now) => ({
   hasChat: store.index.chats.some(({ companion }) => companion === id),
   budget: store.autonomy(id).budget,
 });
+
+/** The memories of a companion that are in use, with their texts. */
+const ownMemories = (store, id) =>
+  inUse(store.history(id)).flatMap(({ item, said }) =>
+    "memory" in item ? [{ memory: item.memory, text: said }] : [],
+  );
+
+/**
+ * The council as it was and as it is now. What ended by itself in between is
+ * saved as ended, also when the command is refused then.
+ */
+function openCouncil({ store, now }, id) {
+  const before = store.council(id);
+  if (!before) throw new CommandError("unknown_council");
+  const known = new Map();
+  const isInUse = (owner, memory) => {
+    if (!known.has(owner)) known.set(owner, usedMemories(store.history(owner)));
+    return known.get(owner).has(memory);
+  };
+  const council = settleCouncil(before, { now, isInUse });
+  store.saveCouncil(council);
+  return { before, council };
+}
+
+function describeCouncil(council, now) {
+  const { id, control, round, limits, members, entries } = council;
+  const { status, reason } = control;
+  return {
+    council: id,
+    topic: entries.findLast(({ kind }) => kind === "topic").text,
+    status,
+    reason,
+    round,
+    limits,
+    ranMs: ranFor(council, now),
+    members,
+  };
+}
+
+/** Saves a changed council and tells what the change took out of use. */
+function saveCouncil({ store, now }, before, after) {
+  store.saveCouncil(touch(after, now));
+  const { status, reason } = after.control;
+  return {
+    council: after.id,
+    status,
+    reason,
+    round: after.round,
+    ...compareCouncils(before, after, now),
+  };
+}
+
+/** The accounts of the members have to be allowed, like any other. */
+function requireAccounts(store, members) {
+  if (!Array.isArray(members)) throw invalid("members");
+  for (const { companion: id, provider, account } of members.map(Object)) {
+    if (!profileOf(store, id)) throw new CommandError("unknown_companion");
+    requireDisclosure(store.index.companions, { id, provider, account });
+  }
+}
+
+/** As much of a list as one answer takes, and at least one of it. */
+function pageOf(list, describeOne) {
+  const page = [];
+  let size = 0;
+  for (const one of list) {
+    const line = describeOne(one);
+    size += Buffer.byteLength(JSON.stringify(line));
+    if (size > PAGE_BYTES && page.length > 0) break;
+    page.push(line);
+  }
+  return page;
+}
+
+/** What `council-round` does, by its `action`. */
+const ROUND_ACTIONS = {
+  /** The request for the next member, if both budgets have room for it. */
+  next(context, args) {
+    readArgs(
+      args,
+      ["council", "action", "personas"],
+      ["companion", "maximum", "intent"],
+    );
+    const { store, now } = context;
+    const { before, council } = openCouncil(context, args.council);
+    const { companion, maximum } = args;
+    const attempt = randomUUID();
+    const next = requestTurn(council, { id: attempt, companion, maximum, now });
+    const { request, waiting } = next;
+    if (!request) {
+      const saved = saveCouncil(context, before, next.council);
+      return waiting ? { ...saved, paused: waiting } : saved;
+    }
+    const { companion: id, provider, account } = request;
+    const { companions } = store.index;
+    requirePersona(companions, { id, personas: readPersonas(args.personas) });
+    requireDisclosure(companions, { id, provider, account });
+    const taken = reserve(store.autonomy(id).budget, {
+      attempt,
+      origin: "council",
+      now,
+      maximum,
+    });
+    if (!taken.decision.allowed) {
+      const { allowed: _, ...paused } = taken.decision;
+      return {
+        ...saveCouncil(context, before, council),
+        companion: id,
+        paused,
+      };
+    }
+    const { name } = profileOf(store, id);
+    const character = characterOf(store, id, args.intent);
+    // The budget goes first: what is cut here has cost room and told nothing.
+    store.saveAutonomy(id, { budget: taken.budget });
+    return {
+      ...saveCouncil(context, before, next.council),
+      request: { ...request, name, character },
+    };
+  },
+
+  /** Takes an answer in. Only `council-status` with this turn shows it. */
+  hold(context, args) {
+    readArgs(args, ["council", "action", "turn", "answer", "usage"]);
+    const { turn, answer, usage } = args;
+    const { before, council } = openCouncil(context, args.council);
+    const after = holdAnswer(council, {
+      turn,
+      answer,
+      usage,
+      now: context.now,
+    });
+    settleMember(context.store, council, { turn, usage });
+    const { status, reason } = requireTurn(after, turn);
+    return {
+      ...saveCouncil(context, before, after),
+      turn: { turn, status, reason },
+    };
+  },
+
+  publish(context, args) {
+    readArgs(args, ["council", "action", "turn"]);
+    const { store, now } = context;
+    const { before, council } = openCouncil(context, args.council);
+    const { member } = requireTurn(council, args.turn);
+    const own = ownMemories(store, member.companion);
+    const after = publishTurn(council, { turn: args.turn, own, now });
+    return { ...saveCouncil(context, before, after), entry: args.turn };
+  },
+
+  /** For a turn that failed, and for an answer the operator does not want. */
+  discard(context, args) {
+    readArgs(args, ["council", "action", "turn"], ["usage"]);
+    const { turn, usage } = args;
+    const { before, council } = openCouncil(context, args.council);
+    const after = dropTurn(council, { turn, usage, now: context.now });
+    if (usage !== undefined) settleMember(context.store, council, args);
+    return saveCouncil(context, before, after);
+  },
+};
+
+function settleMember(store, council, { turn, usage }) {
+  const { companion: id } = requireTurn(council, turn).member;
+  const budget = settle(store.autonomy(id).budget, { attempt: turn, usage });
+  store.saveAutonomy(id, { budget });
+}
+
+/** What `council-steer` does: the arguments it needs, those it can have. */
+const STEER_ACTIONS = {
+  say: [["text"], ["to"]],
+  topic: [["text"], []],
+  members: [["members"], []],
+  pause: [[], []],
+  resume: [[], []],
+  end: [[], []],
+};
+
+function steer({ store, now }, council, { action, text, to, members }) {
+  switch (action) {
+    case "members":
+      requireAccounts(store, members);
+      return changeMembers(council, { members, now });
+    case "pause":
+      return pauseCouncil(council, now);
+    case "resume":
+      return resumeCouncil(council, now);
+    case "end":
+      return endCouncil(council, "operator", now);
+    default: {
+      const isTopic = action === "topic";
+      return sayAsOperator(council, {
+        id: randomUUID(),
+        text,
+        to,
+        isTopic,
+        now,
+      });
+    }
+  }
+}
 
 const COMMANDS = {
   "companion-create"({ store }, args) {
@@ -766,6 +1002,161 @@ const COMMANDS = {
     const { chats } = store.index;
     const { chat: to } = chats.findLast(({ companion }) => companion === id);
     return { companion: id, chat: to, attempt, intent };
+  },
+
+  /** The first of `members` writes the synthesis. */
+  "council-create"({ store, now }, args) {
+    readArgs(args, ["topic", "members"], ["limits"]);
+    const { topic, members, limits } = args;
+    requireAccounts(store, members);
+    const council = createCouncil({
+      id: randomUUID(),
+      topicId: randomUUID(),
+      topic,
+      members,
+      limits,
+      now,
+    });
+    store.saveCouncil(council);
+    return describeCouncil(council, now);
+  },
+
+  "council-round"(context, args) {
+    const { action } = args;
+    if (typeof action !== "string" || !Object.hasOwn(ROUND_ACTIONS, action)) {
+      throw invalid("action");
+    }
+    return ROUND_ACTIONS[action](context, args);
+  },
+
+  /** The operator's word, and the operator's hand on the council. */
+  "council-steer"(context, args) {
+    const { action } = args;
+    if (typeof action !== "string" || !Object.hasOwn(STEER_ACTIONS, action)) {
+      throw invalid("action");
+    }
+    const [required, optional] = STEER_ACTIONS[action];
+    readArgs(args, ["council", "action", ...required], optional);
+    const { before, council } = openCouncil(context, args.council);
+    return saveCouncil(context, before, steer(context, council, args));
+  },
+
+  /** Shares one memory of `companion` with `to`, or with every member. */
+  "council-grant"(context, args) {
+    readArgs(args, ["council", "companion", "memory"], ["to", "expiresAt"]);
+    const { store, now } = context;
+    const { companion: owner, memory, to, expiresAt } = args;
+    if (!profileOf(store, owner)) throw new CommandError("unknown_companion");
+    const { before, council } = openCouncil(context, args.council);
+    requireOngoing(council);
+    const own = ownMemories(store, owner).find((one) => one.memory === memory);
+    if (!own) throw new CommandError("memory_not_in_use");
+    const id = randomUUID();
+    const { text } = own;
+    const share = { id, owner, memory, text, to, expiresAt, now };
+    const after = shareMemory(council, share);
+    const { recipients } = after.grants.at(-1);
+    return {
+      ...saveCouncil(context, before, after),
+      grant: id,
+      to: recipients,
+    };
+  },
+
+  /** Takes the memory of a share back, with all that was made of it. */
+  "council-revoke"(context, args) {
+    readArgs(args, ["council", "grant"]);
+    const { grant } = args;
+    const { before, council } = openCouncil(context, args.council);
+    const after = revokeShare(council, { grant, now: context.now });
+    return { ...saveCouncil(context, before, after), grant };
+  },
+
+  /**
+   * Lets one excluded entry back in, or takes that back with `withdraw`. `hash`
+   * is the one that `council-status` shows beside the text.
+   */
+  "council-reauthorize"(context, args) {
+    readArgs(
+      args,
+      ["council", "entry"],
+      ["hash", "to", "expiresAt", "withdraw"],
+    );
+    const { now } = context;
+    const { entry, hash, to, expiresAt, withdraw = false } = args;
+    if (typeof withdraw !== "boolean") throw invalid("withdraw");
+    if (withdraw) readArgs(args, ["council", "entry", "withdraw"]);
+    else if (hash === undefined) throw invalid("hash");
+    const { before, council } = openCouncil(context, args.council);
+    requireOngoing(council);
+    const after = withdraw
+      ? withdrawReauthorization(council, { entry, now })
+      : reauthorize(council, {
+          id: randomUUID(),
+          entry,
+          hash,
+          to,
+          expiresAt,
+          now,
+        });
+    return { ...saveCouncil(context, before, after), entry };
+  },
+
+  /**
+   * All councils, one council with its room page by page, or with `turn` the
+   * answer that is held there.
+   */
+  "council-status"(context, args) {
+    readArgs(args, [], ["council", "after", "turn"]);
+    const { store, now } = context;
+    if (args.council === undefined) {
+      readArgs(args, []);
+      const all = store.councils.toReversed();
+      const councils = pageOf(all, (one) =>
+        describeCouncil(openCouncil(context, one.id).council, now),
+      );
+      return { councils, more: councils.length < all.length };
+    }
+    const { council } = openCouncil(context, args.council);
+    if (args.turn !== undefined) {
+      const { id, member, status, reason, answer } = requireTurn(
+        council,
+        args.turn,
+      );
+      return {
+        council: council.id,
+        turn: id,
+        ...member,
+        status,
+        reason,
+        answer,
+      };
+    }
+    let { entries } = council;
+    if (args.after !== undefined) {
+      const place = entries.findIndex(({ id }) => id === args.after);
+      if (place < 0) throw invalid("after");
+      entries = entries.slice(place + 1);
+    }
+    const page = pageOf(entries, (one) => describeEntry(council, one, now));
+    return {
+      ...describeCouncil(council, now),
+      turns: council.turns.map(
+        ({ id, member, round, kind, status, reason, fenced }) => ({
+          turn: id,
+          companion: member.companion,
+          round,
+          kind,
+          status,
+          reason,
+          fenced,
+        }),
+      ),
+      grants: council.grants.map(({ text: _, council: __, ...one }) => one),
+      relations: council.relations,
+      entries: page,
+      more: page.length < entries.length,
+    };
   },
 };
 

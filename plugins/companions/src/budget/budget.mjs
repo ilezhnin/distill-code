@@ -30,7 +30,7 @@ const VERSION = 1;
 export const METRICS = Object.freeze(["turns", "tokens", "costMicroUsd"]);
 /** The metrics that only the provider can report. */
 const REPORTED = ["tokens", "costMicroUsd"];
-const AUTONOMOUS = ["sleep", "initiative"];
+const AUTONOMOUS = ["sleep", "initiative", "council"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 /** How long a settled attempt stays in the ledger. */
@@ -204,7 +204,7 @@ function readMaximum(value) {
 /**
  * Says whether one more turn may start now.
  * @param {object} request
- * @param {"operator" | "sleep" | "initiative"} request.origin
+ * @param {"operator" | "sleep" | "initiative" | "council"} request.origin
  * @param {number} request.now
  * @param {{ tokens?: number, costMicroUsd?: number }} [request.maximum] The most
  *   the turn can use. A metric with a cap has to be here.

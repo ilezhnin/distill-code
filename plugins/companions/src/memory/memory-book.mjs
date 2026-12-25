@@ -119,7 +119,7 @@ function fail(code, details) {
 }
 
 /** Two statements are the same when their letters and digits are. */
-const wording = (/** @type {string} */ text) =>
+export const wording = (/** @type {string} */ text) =>
   text
     .normalize("NFKD")
     .replace(/[^\p{L}\p{N}]|\p{DI}/gu, "")
