@@ -17,12 +17,15 @@ import {
   samplePlugin,
   sampleSnapshot,
 } from "@/features/plugins/__tests__/pluginFixtures";
-import { invokePluginAction } from "@/features/plugins/api/plugins";
+import {
+  invokePluginAction,
+  setPluginChatEnabled,
+} from "@/features/plugins/api/plugins";
 import type {
   PluginChatSend,
   PluginNotification,
 } from "@/features/plugins/api/plugins";
-import { PluginSidebarNav } from "@/features/plugins/contributions/PluginSidebarNav";
+import { SIDEBAR_ROW_ACTIVE_CLASS } from "@/shared/ui/sidebar-tokens";
 import { resetPluginSidebarViewStore } from "@/features/plugins/stores/pluginSidebarViewStore";
 import {
   resetPluginStore,
@@ -33,8 +36,8 @@ import { useProjectStore } from "@/features/projects/stores/projectStore";
 import { useRuntimeConfigStore } from "@/shared/runtime-config/runtimeConfigStore";
 import { DEFAULT_RUNTIME_CONFIG } from "@/shared/runtime-config/schema";
 import { AppShell } from "./AppShell";
+import { persistHomeSessionId } from "./lib/homeSessionStorage";
 import type { AppShellContent as AppShellContentType } from "./ui/AppShellContent";
-import type { NavigationPanesViewProps } from "./views/NavigationPanesView";
 
 const mockAcpCreateSession = vi.hoisted(() => vi.fn());
 const mockAcpListSessionsPage = vi.hoisted(() => vi.fn());
@@ -69,6 +72,7 @@ vi.mock("@/features/plugins/api/plugins", async (importOriginal) => {
   return {
     ...actual,
     invokePluginAction: vi.fn(),
+    setPluginChatEnabled: vi.fn(),
     onPluginNotification: async (
       shown: (notification: PluginNotification) => void,
     ) => {
@@ -124,22 +128,16 @@ vi.mock("@/features/migration/hooks/useDefaultModelGate", () => ({
   useDefaultModelGate: () => ({ status: "ok", retry: vi.fn() }),
 }));
 
-vi.mock("@/app/views/NavigationPanesView", () => ({
-  NavigationPanesView: ({
-    activePluginView,
-    onOpenPluginView,
-  }: NavigationPanesViewProps) => (
-    <PluginSidebarNav
-      active={activePluginView ?? null}
-      collapsed={false}
-      labelTransition=""
-      labelVisible
-      onOpen={onOpenPluginView}
-    />
-  ),
+vi.mock("@/features/providers/hooks/useAgentUpdatesAvailable", () => ({
+  useAgentUpdatesAvailable: () => false,
+}));
+
+vi.mock("@/features/sessions/capabilities/SessionListCapability", () => ({
+  SessionListCapability: () => null,
 }));
 
 vi.mock("@/shared/api/acp", () => ({
+  acpPrepareSession: vi.fn().mockResolvedValue({}),
   acpCreateSession: (...args: unknown[]) => mockAcpCreateSession(...args),
   acpListSessionsPage: (...args: unknown[]) => mockAcpListSessionsPage(...args),
   acpLoadSession: (...args: unknown[]) => mockAcpLoadSession(...args),
@@ -214,7 +212,9 @@ vi.mock("./ui/AppShellContent", () => ({
   AppShellContent: ((props) =>
     props.targetLocation.view === "plugin-view" ? (
       <PluginSidebarView
-        {...props.targetLocation}
+        pluginId={props.targetLocation.pluginId}
+        viewId={props.targetLocation.viewId}
+        itemId={props.targetLocation.itemId}
         onNavigate={props.onNavigatePluginView}
         onCreateChat={props.onCreatePluginChat}
         onOpenChat={props.onSelectSession}
@@ -338,7 +338,104 @@ describe("AppShell plugin notices and plugin turns", () => {
     resetPluginStore();
     resetPluginSidebarViewStore();
     vi.mocked(invokePluginAction).mockReset();
+    vi.mocked(setPluginChatEnabled).mockReset();
     vi.restoreAllMocks();
+  });
+
+  function setupShelf() {
+    loadPluginStrings();
+    persistHomeSessionId("home-draft");
+    useChatSessionStore.setState({
+      sessions: [
+        makeSession(),
+        makeSession({ id: "home-draft", title: "New chat", messageCount: 0 }),
+      ],
+    });
+    const plugin = samplePlugin();
+    plugin.contributions.sidebarViews = [
+      {
+        id: "shelf",
+        label: "Shelf",
+        listCommand: "list",
+        previewInSidebar: true,
+        startChatCommand: "open",
+      },
+    ];
+    vi.mocked(setPluginChatEnabled).mockResolvedValue(undefined);
+    vi.mocked(invokePluginAction).mockImplementation(async ({ actionId }) =>
+      actionId === "list"
+        ? [
+            { id: "a", name: "Sol", chatId: "session-1" },
+            { id: "b", name: "Ada" },
+          ]
+        : null,
+    );
+    usePluginStore.getState().applySnapshot(
+      sampleSnapshot({
+        plugins: [plugin],
+        chatEnabled: { "session-1": [plugin.id] },
+      }),
+    );
+  }
+
+  it("keeps the gallery on the parent row and opens the selected chat from its preview", async () => {
+    setupShelf();
+    await renderShell();
+    const toggle = await screen.findByRole("button", {
+      name: "Collapse Shelf",
+    });
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+    expect(
+      screen.queryByRole("button", { name: "Open Shelf: Sol" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
+    expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Expand Shelf" }));
+    const row = screen.getByRole("button", { name: "Open Shelf: Sol" });
+    expect(row).not.toHaveAttribute("aria-current");
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(screen.getByTestId("active-view")).toHaveTextContent("chat"),
+    );
+    expect(useChatSessionStore.getState().activeSessionId).toBe("session-1");
+    expect(row).toHaveClass(SIDEBAR_ROW_ACTIVE_CLASS);
+    expect(row).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("button", { name: "Open Shelf: Ada" }),
+    ).not.toHaveAttribute("aria-current");
+    expect(mockAcpCreateSession).not.toHaveBeenCalled();
+    expect(setPluginChatEnabled).not.toHaveBeenCalled();
+    expect(invokePluginAction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ actionId: "open" }),
+    );
+  });
+
+  it("creates, enables and binds a chat for an unbound preview", async () => {
+    setupShelf();
+    await renderShell();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Ada" }),
+    );
+    await waitFor(() =>
+      expect(useChatSessionStore.getState().activeSessionId).toBe(
+        "created-session",
+      ),
+    );
+    expect(screen.getByTestId("active-view")).toHaveTextContent("chat");
+    expect(mockAcpCreateSession).toHaveBeenCalledTimes(1);
+    expect(setPluginChatEnabled).toHaveBeenCalledWith(
+      "sample-plugin",
+      "created-session",
+      true,
+    );
+    expect(invokePluginAction).toHaveBeenCalledWith({
+      pluginId: "sample-plugin",
+      actionId: "open",
+      sessionId: "created-session",
+      args: { id: "b", bindChat: true },
+    });
   });
 
   it("opens a sidebar item and returns to its gallery via the parent breadcrumb", async () => {

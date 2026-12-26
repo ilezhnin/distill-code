@@ -184,6 +184,8 @@
     "startChatWith": "Start a chat with {{name}}",
     "starting": "Opening the chat…",
     "startFailed": "The chat was not started.",
+    "collapsePreview": "Collapse {{label}}",
+    "expandPreview": "Expand {{label}}",
     "openPreview": "Open {{label}}: {{name}}",
     "more": "+{{count}}",
     "view": "View",

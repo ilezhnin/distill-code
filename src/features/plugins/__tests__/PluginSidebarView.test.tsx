@@ -124,8 +124,14 @@ function renderView() {
 
 function renderNav(collapsed = false) {
   const onOpen = vi.fn();
-  renderWithProviders(
+  const chat = {
+    onCreateChat: vi.fn(async () => "chat-new"),
+    onOpenChat: vi.fn(),
+    isChatAvailable: vi.fn(() => true),
+  };
+  const { unmount } = renderWithProviders(
     <PluginSidebarNav
+      chat={chat}
       active={null}
       collapsed={collapsed}
       labelTransition=""
@@ -133,11 +139,12 @@ function renderNav(collapsed = false) {
       onOpen={onOpen}
     />,
   );
-  return onOpen;
+  return { onOpen, chat, unmount };
 }
 
 describe("plugin sidebar views", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     loadPluginStrings();
     vi.clearAllMocks();
     resetPluginStore();
@@ -164,7 +171,7 @@ describe("plugin sidebar views", () => {
   it("lists a view in the sidebar only while its plugin runs", async () => {
     answerCommands([]);
     setPlugins([plugin()]);
-    const onOpen = renderNav();
+    const { onOpen } = renderNav();
     fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
     expect(onOpen).toHaveBeenCalledWith({
       pluginId: "sample-plugin",
@@ -193,7 +200,7 @@ describe("plugin sidebar views", () => {
   it("previews the first items under the entry while the sidebar is open", async () => {
     answerCommands({ items: ITEMS });
     setPlugins([plugin()]);
-    const onOpen = renderNav();
+    const { onOpen } = renderNav();
     const preview = await screen.findByRole("button", {
       name: "Open Shelf: Mira Vale",
     });
@@ -204,7 +211,7 @@ describe("plugin sidebar views", () => {
     });
     expect(within(preview).getByText("Mira Vale")).toBeInTheDocument();
     expect(within(preview).getByText("MV")).toBeInTheDocument();
-    // Each row opens its own item. The count opens the whole gallery.
+    // The count opens the whole gallery.
     expect(
       document.querySelectorAll('[data-slot="plugin-sidebar-item-mark"]'),
     ).toHaveLength(4);
@@ -213,18 +220,120 @@ describe("plugin sidebar views", () => {
       pluginId: "sample-plugin",
       viewId: "shelf",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Open Shelf: Sol" }));
-    expect(onOpen).toHaveBeenLastCalledWith({
-      pluginId: "sample-plugin",
-      viewId: "shelf",
-      itemId: "b",
+  });
+
+  it("remembers each disclosure without opening the gallery or a chat", async () => {
+    const sample = plugin();
+    sample.contributions.sidebarViews.push({
+      ...VIEW,
+      id: "desk",
+      label: "Desk",
     });
-    fireEvent.click(preview);
-    expect(onOpen).toHaveBeenCalledWith({
-      pluginId: "sample-plugin",
-      viewId: "shelf",
-      itemId: "a",
+    answerCommands(ITEMS);
+    setPlugins([sample]);
+    const { onOpen, chat, unmount } = renderNav();
+    const toggle = await screen.findByRole("button", {
+      name: "Collapse Shelf",
     });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      window.localStorage.getItem(
+        "flock:sidebar:preview-expanded:sample-plugin/shelf",
+      ),
+    ).toBe("false");
+    expect(
+      screen.queryByRole("button", { name: "Open Shelf: Sol" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Open Desk: Sol" }),
+    ).toBeVisible();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(chat.onOpenChat).not.toHaveBeenCalled();
+    expect(chat.onCreateChat).not.toHaveBeenCalled();
+    unmount();
+    const again = renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Expand Shelf" }));
+    expect(
+      screen.getByRole("button", { name: "Open Shelf: Sol" }),
+    ).toBeVisible();
+    expect(again.onOpen).not.toHaveBeenCalled();
+    again.unmount();
+    renderNav();
+    expect(
+      screen.getByRole("button", { name: "Collapse Shelf" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens a bound active chat synchronously before refreshing the list", async () => {
+    answerCommands(ITEMS);
+    usePluginStore.getState().applySnapshot(
+      sampleSnapshot({
+        plugins: [plugin()],
+        chatEnabled: { "chat-9": ["sample-plugin"] },
+      }),
+    );
+    const { chat, onOpen } = renderNav();
+    const row = await screen.findByRole("button", { name: "Open Shelf: Sol" });
+    vi.mocked(api.invokePluginAction).mockClear();
+    fireEvent.click(row);
+    expect(chat.onOpenChat).toHaveBeenCalledWith("chat-9");
+    expect(chat.onCreateChat).not.toHaveBeenCalled();
+    expect(api.setPluginChatEnabled).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(api.invokePluginAction).toHaveBeenCalledExactlyOnceWith({
+      pluginId: "sample-plugin",
+      actionId: "list",
+      sessionId: "",
+    });
+    expect(chat.onOpenChat).toHaveBeenCalledBefore(
+      vi.mocked(api.invokePluginAction),
+    );
+  });
+
+  it("replaces an unavailable chat and binds the item before opening", async () => {
+    answerCommands(ITEMS);
+    vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
+    setPlugins([plugin()]);
+    const { chat, onOpen } = renderNav();
+    chat.isChatAvailable.mockReturnValue(false);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    );
+    await waitFor(() =>
+      expect(chat.onOpenChat).toHaveBeenCalledWith("chat-new"),
+    );
+    expect(chat.isChatAvailable).toHaveBeenCalledWith("chat-9");
+    expect(api.setPluginChatEnabled).toHaveBeenCalledWith(
+      "sample-plugin",
+      "chat-new",
+      true,
+    );
+    expect(api.invokePluginAction).toHaveBeenCalledWith({
+      pluginId: "sample-plugin",
+      actionId: "open",
+      sessionId: "chat-new",
+      args: { thing: "b", bindChat: true },
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("reports a denied activation in the preview without navigating", async () => {
+    answerCommands(ITEMS);
+    vi.mocked(api.setPluginChatEnabled).mockRejectedValue("Access denied");
+    const sample = plugin();
+    sample.contributions.sidebarViews = [
+      { ...VIEW, startChatCommand: undefined },
+    ];
+    setPlugins([sample]);
+    const { chat, onOpen } = renderNav();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+    expect(chat.onOpenChat).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("shows no preview in a collapsed sidebar", async () => {
@@ -235,6 +344,7 @@ describe("plugin sidebar views", () => {
     expect(
       document.querySelector('[data-slot="plugin-sidebar-preview"]'),
     ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Shelf" })).toBeNull();
     expect(api.invokePluginAction).not.toHaveBeenCalled();
   });
 
@@ -475,12 +585,14 @@ describe("plugin sidebar views", () => {
       expect(props.onOpenChat).toHaveBeenCalledWith("chat-9"),
     );
     expect(props.onCreateChat).not.toHaveBeenCalled();
-    expect(api.invokePluginAction).toHaveBeenCalledWith({
-      pluginId: "sample-plugin",
-      actionId: "open",
-      sessionId: "chat-9",
-      args: { thing: "b", bindChat: true },
-    });
+    expect(api.setPluginChatEnabled).toHaveBeenCalledWith(
+      "sample-plugin",
+      "chat-9",
+      true,
+    );
+    expect(api.invokePluginAction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ actionId: "open" }),
+    );
   });
 
   it("says in place why a chat did not start, and opens none", async () => {

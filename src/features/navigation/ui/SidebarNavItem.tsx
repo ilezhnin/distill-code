@@ -110,7 +110,7 @@ export function SidebarNavItem({
       ) : null}
       <span
         className={cn(
-          "whitespace-nowrap",
+          "truncate",
           labelTransition,
           labelVisible ? "opacity-100 w-auto" : "opacity-0 w-0 overflow-hidden",
         )}

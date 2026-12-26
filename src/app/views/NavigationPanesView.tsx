@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useAgentUpdatesAvailable } from "@/features/providers/hooks/useAgentUpdatesAvailable";
 import { cn } from "@/shared/lib/cn";
+import type { SidebarChatHandlers } from "@/features/plugins/lib/useSidebarItemChat";
 import type { AppView } from "@/app/AppShell";
 import type { ProjectInfo } from "@/features/projects/api/projects";
 import type { BenchmarkSection } from "@/features/benchmarks/lib/benchmarkNavigation";
@@ -68,6 +69,7 @@ export interface NavigationPanesViewProps {
   activeBenchmarkSection?: BenchmarkSection;
   /** The plugin's page that is open, while one is. */
   activePluginView?: PluginViewTarget | null;
+  pluginChat?: SidebarChatHandlers;
   /** Progress retained while benchmarks run or a campaign is paused. */
   benchmarkProgress?: BenchmarkProgress | null;
   activeSettingsSection?: SectionId;
@@ -245,6 +247,7 @@ export function NavigationPanesView({
   activeView,
   activeBenchmarkSection,
   activePluginView,
+  pluginChat,
   benchmarkProgress,
   activeSettingsSection = DEFAULT_SETTINGS_SECTION,
   activeSessionId,
@@ -388,6 +391,8 @@ export function NavigationPanesView({
       <PrimaryNavigationSurface
         activeBenchmarkSection={activeBenchmarkSection}
         activePluginView={activePluginView}
+        pluginChat={pluginChat}
+        activeSessionId={activeSessionId}
         benchmarkProgress={benchmarkProgress}
         activeSettingsSection={activeSettingsSection}
         activeView={activeView}

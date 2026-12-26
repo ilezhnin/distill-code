@@ -18,7 +18,11 @@ import {
   sidebarViewKey,
   usePluginSidebarViewStore,
 } from "../stores/pluginSidebarViewStore";
-import { isPluginActiveInChat, usePluginStore } from "../stores/pluginStore";
+import {
+  useSidebarItemChat,
+  type SidebarChatHandlers,
+} from "../lib/useSidebarItemChat";
+import { usePluginStore } from "../stores/pluginStore";
 import {
   PluginSidebarCreateDialog,
   PluginSidebarDeleteDialog,
@@ -29,11 +33,10 @@ import {
 } from "./PluginSidebarItemCard";
 import { PluginSidebarItemPage } from "./PluginSidebarItemPage";
 
-export interface PluginSidebarViewProps extends PluginViewTarget {
+export interface PluginSidebarViewProps
+  extends PluginViewTarget,
+    SidebarChatHandlers {
   onNavigate: (target: PluginViewTarget) => void;
-  onCreateChat: () => Promise<string | null>;
-  onOpenChat: (sessionId: string) => void;
-  isChatAvailable?: (sessionId: string) => boolean;
 }
 
 function LoadedView({
@@ -41,9 +44,7 @@ function LoadedView({
   view,
   itemId,
   onNavigate,
-  onCreateChat,
-  onOpenChat,
-  isChatAvailable,
+  ...chat
 }: {
   plugin: PluginInfo;
   view: PluginSidebarViewDescriptor;
@@ -54,12 +55,16 @@ function LoadedView({
   );
   const load = usePluginSidebarViewStore((state) => state.load);
   const runCommand = usePluginStore((state) => state.runCommand);
-  const setChatEnabled = usePluginStore((state) => state.setChatEnabled);
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<PluginSidebarItem | null>(null);
-  const [starting, setStarting] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const { startChat, starting } = useSidebarItemChat(
+    plugin,
+    view,
+    chat,
+    setFailure,
+  );
   const target = { pluginId: plugin.id, viewId: view.id };
   const back = () => onNavigate(target);
   const refresh = () => void load(plugin.id, view);
@@ -94,48 +99,6 @@ function LoadedView({
       setFailure(outcome.message ?? t("sidebarView.createFailed"));
     }
     refresh();
-  };
-
-  const startChat = async (item: PluginSidebarItem) => {
-    if (starting) return;
-    setStarting(item.id);
-    setFailure(null);
-    const refuse = (message: string | null) =>
-      setFailure(message ?? t("sidebarView.startFailed"));
-    try {
-      const bound =
-        item.chatId && (isChatAvailable?.(item.chatId) ?? true)
-          ? item.chatId
-          : null;
-      const sessionId = bound ?? (await onCreateChat());
-      if (!sessionId) return refuse(null);
-      if (!isPluginActiveInChat(usePluginStore.getState(), plugin, sessionId)) {
-        const switched = await setChatEnabled(plugin.id, sessionId, true);
-        if (!switched) {
-          return refuse(
-            usePluginStore.getState().failures[plugin.id]?.message ?? null,
-          );
-        }
-      }
-      if (view.startChatCommand) {
-        const outcome = await runCommand({
-          pluginId: plugin.id,
-          actionId: view.startChatCommand,
-          sessionId,
-          args: {
-            [view.itemArg ?? DEFAULT_ITEM_ARG]: item.id,
-            bindChat: true,
-          },
-        });
-        if (!outcome.ok) return refuse(outcome.message);
-      }
-      onOpenChat(sessionId);
-      refresh();
-    } catch (error) {
-      refuse(error instanceof Error ? error.message : null);
-    } finally {
-      setStarting(null);
-    }
   };
 
   const items = entry?.items ?? [];

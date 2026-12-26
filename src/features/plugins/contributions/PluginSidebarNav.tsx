@@ -1,11 +1,24 @@
-import { Fragment } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { IconChevronRight } from "@tabler/icons-react";
 import { Moon } from "lucide-react";
+import type { AppView } from "@/app/AppShell";
 import { SidebarNavItem } from "@/features/navigation/ui/SidebarNavItem";
+import { usePersistedState } from "@/shared/hooks/usePersistedState";
 import { cn } from "@/shared/lib/cn";
+import { Button } from "@/shared/ui/button";
+import { CollapseReveal } from "@/shared/ui/collapse-reveal";
+import { SIDEBAR_ROW_ACTIVE_CLASS } from "@/shared/ui/sidebar-tokens";
 import type { PluginInfo, PluginSidebarViewDescriptor } from "../api/plugins";
 import { primaryItem } from "../lib/sidebarViewItems";
-import { usePluginSidebarViewItems } from "../stores/pluginSidebarViewStore";
+import {
+  useSidebarItemChat,
+  type SidebarChatHandlers,
+} from "../lib/useSidebarItemChat";
+import {
+  sidebarViewKey,
+  usePluginSidebarViewItems,
+} from "../stores/pluginSidebarViewStore";
 import { usePluginStore } from "../stores/pluginStore";
 import { PluginSidebarItemMark } from "../ui/PluginSidebarItemMark";
 import { contributionIconComponent } from "./contributionIcon";
@@ -19,19 +32,46 @@ export interface PluginViewTarget {
   itemId?: string;
 }
 
-function Preview({
+interface SidebarChatProps {
+  chat?: SidebarChatHandlers;
+  activeSessionId?: string | null;
+  activeView?: AppView;
+}
+
+function PreviewGroup({
+  children,
+  chat,
+  activeSessionId,
+  activeView,
   plugin,
   view,
   onOpen,
 }: {
+  children: ReactNode;
   plugin: PluginInfo;
   view: PluginSidebarViewDescriptor;
   onOpen: (itemId?: string) => void;
-}) {
+} & SidebarChatProps) {
   const { t } = useTranslation("plugins");
+  const listId = useId();
+  const [expanded, setExpanded] = usePersistedState<boolean>(
+    `flock:sidebar:preview-expanded:${sidebarViewKey(plugin.id, view.id)}`,
+    true,
+    (value, fallback) => (typeof value === "boolean" ? value : fallback),
+  );
+  const [failure, setFailure] = useState<string | null>(null);
+  const { startChat, starting } = useSidebarItemChat(
+    plugin,
+    view,
+    chat,
+    setFailure,
+  );
   const entry = usePluginSidebarViewItems(plugin.id, view);
   const items = entry?.items ?? [];
-  if (items.length === 0) return null;
+  if (items.length === 0) return children;
+  const toggleLabel = expanded
+    ? t("sidebarView.collapsePreview", { label: view.label })
+    : t("sidebarView.expandPreview", { label: view.label });
   const first = primaryItem(items) ?? items[0];
   const shown = [first, ...items.filter((item) => item !== first)].slice(
     0,
@@ -43,42 +83,90 @@ function Preview({
     "outline-none transition-colors hover:bg-accent focus-visible:ring-1 focus-visible:ring-sidebar-ring",
   );
   return (
-    <div data-slot="plugin-sidebar-preview" className="mx-1.5 mt-0.5 mb-1 pl-4">
-      {shown.map((item) => (
-        <button
-          key={item.id}
+    <>
+      <div className="flex items-center">
+        <div className="min-w-0 flex-1">{children}</div>
+        <Button
           type="button"
-          aria-label={t("sidebarView.openPreview", {
-            label: view.label,
-            name: item.name,
-          })}
-          className={rowClass}
-          onClick={() => onOpen(item.id)}
+          size="icon-xs"
+          variant="ghost"
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}
         >
-          <PluginSidebarItemMark item={item} size="xs" />
-          <span className="min-w-0 flex-1 truncate">{item.name}</span>
-          {item.count !== undefined && (
-            <span
-              title={t("sidebarView.messages", { count: item.count })}
-              className="shrink-0 text-[10px] tabular-nums text-muted-foreground"
-            >
-              {item.count}
-            </span>
+          <IconChevronRight
+            aria-hidden="true"
+            className={cn(
+              "transition-transform duration-300 motion-reduce:transition-none",
+              expanded && "rotate-90",
+            )}
+          />
+        </Button>
+      </div>
+      <CollapseReveal id={listId} open={expanded}>
+        <div
+          data-slot="plugin-sidebar-preview"
+          className="mx-1.5 mt-0.5 mb-1 pl-4"
+        >
+          {shown.map((item) => {
+            const selected =
+              activeView === "chat" &&
+              !!item.chatId &&
+              activeSessionId === item.chatId;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={t("sidebarView.openPreview", {
+                  label: view.label,
+                  name: item.name,
+                })}
+                className={cn(rowClass, selected && SIDEBAR_ROW_ACTIVE_CLASS)}
+                aria-current={selected ? "page" : undefined}
+                aria-busy={starting === item.id}
+                disabled={starting !== null}
+                onClick={() => {
+                  if (view.startChatCommand || item.chatId) {
+                    void startChat(item);
+                  } else {
+                    onOpen(item.id);
+                  }
+                }}
+              >
+                <PluginSidebarItemMark item={item} size="xs" />
+                <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                {item.count !== undefined && (
+                  <span
+                    title={t("sidebarView.messages", { count: item.count })}
+                    className="shrink-0 text-[10px] tabular-nums text-muted-foreground"
+                  >
+                    {item.count}
+                  </span>
+                )}
+                {item.quiet && (
+                  <Moon
+                    aria-hidden="true"
+                    className="size-3 shrink-0 text-muted-foreground"
+                  />
+                )}
+              </button>
+            );
+          })}
+          {more > 0 && (
+            <button type="button" className={rowClass} onClick={() => onOpen()}>
+              {t("sidebarView.more", { count: more })}
+            </button>
           )}
-          {item.quiet && (
-            <Moon
-              aria-hidden="true"
-              className="size-3 shrink-0 text-muted-foreground"
-            />
+          {failure && (
+            <p role="alert" className="px-2 text-xs text-destructive">
+              {failure}
+            </p>
           )}
-        </button>
-      ))}
-      {more > 0 && (
-        <button type="button" className={rowClass} onClick={() => onOpen()}>
-          {t("sidebarView.more", { count: more })}
-        </button>
-      )}
-    </div>
+        </div>
+      </CollapseReveal>
+    </>
   );
 }
 
@@ -93,13 +181,14 @@ export function PluginSidebarNav({
   labelTransition,
   labelVisible,
   onOpen,
+  ...chatProps
 }: {
   active: PluginViewTarget | null;
   collapsed: boolean;
   labelTransition: string;
   labelVisible: boolean;
   onOpen?: (target: PluginViewTarget) => void;
-}) {
+} & SidebarChatProps) {
   const plugins = usePluginStore((state) => state.plugins);
   return (
     <>
@@ -108,31 +197,35 @@ export function PluginSidebarNav({
         .flatMap((plugin) =>
           plugin.contributions.sidebarViews.map((view) => {
             const target = { pluginId: plugin.id, viewId: view.id };
-            const open = () => onOpen?.(target);
+            const key = sidebarViewKey(plugin.id, view.id);
+            const row = (
+              <SidebarNavItem
+                key={key}
+                navId={`plugin-view-${plugin.id}-${view.id}`}
+                icon={contributionIconComponent(view.icon)}
+                label={view.label}
+                collapsed={collapsed}
+                labelTransition={labelTransition}
+                labelVisible={labelVisible}
+                isActive={
+                  active?.pluginId === plugin.id && active.viewId === view.id
+                }
+                onClick={() => onOpen?.(target)}
+              />
+            );
+            if (!view.previewInSidebar || collapsed) return row;
             return (
-              <Fragment key={`${plugin.id}/${view.id}`}>
-                <SidebarNavItem
-                  navId={`plugin-view-${plugin.id}-${view.id}`}
-                  icon={contributionIconComponent(view.icon)}
-                  label={view.label}
-                  collapsed={collapsed}
-                  labelTransition={labelTransition}
-                  labelVisible={labelVisible}
-                  isActive={
-                    active?.pluginId === plugin.id && active.viewId === view.id
-                  }
-                  onClick={open}
-                />
-                {view.previewInSidebar && !collapsed ? (
-                  <Preview
-                    plugin={plugin}
-                    view={view}
-                    onOpen={(itemId) =>
-                      onOpen?.(itemId ? { ...target, itemId } : target)
-                    }
-                  />
-                ) : null}
-              </Fragment>
+              <PreviewGroup
+                key={key}
+                plugin={plugin}
+                view={view}
+                {...chatProps}
+                onOpen={(itemId) =>
+                  onOpen?.(itemId ? { ...target, itemId } : target)
+                }
+              >
+                {row}
+              </PreviewGroup>
             );
           }),
         )}

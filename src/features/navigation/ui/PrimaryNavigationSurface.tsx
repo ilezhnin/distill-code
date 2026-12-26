@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpCircle, Pause } from "lucide-react";
+import type { SidebarChatHandlers } from "@/features/plugins/lib/useSidebarItemChat";
 import type { AppView } from "@/app/AppShell";
 import { PaneSurface } from "@/app/layout/panes/paneChrome";
 import type { BenchmarkProgress } from "@/features/benchmarks/lib/benchmarkActivity";
@@ -57,6 +58,8 @@ interface PrimaryNavigationSurfaceProps {
   activeView?: AppView;
   /** The plugin's page that is open, while one is. */
   activePluginView?: PluginViewTarget | null;
+  pluginChat?: SidebarChatHandlers;
+  activeSessionId?: string | null;
   agentUpdatesAvailable: boolean;
   bottomMaskStyle: CSSProperties;
   topMaskStyle: CSSProperties;
@@ -92,6 +95,8 @@ export const PrimaryNavigationSurface = forwardRef<
     activeSettingsSection = DEFAULT_SETTINGS_SECTION,
     activeView = "home",
     activePluginView = null,
+    pluginChat,
+    activeSessionId,
     agentUpdatesAvailable,
     bottomMaskStyle,
     topMaskStyle,
@@ -274,6 +279,9 @@ export const PrimaryNavigationSurface = forwardRef<
                         labelTransition={labelTransition}
                         labelVisible={navLabelVisible}
                         onOpen={onOpenPluginView}
+                        chat={pluginChat}
+                        activeSessionId={activeSessionId}
+                        activeView={activeView}
                       />
                     ) : null}
                   </Fragment>

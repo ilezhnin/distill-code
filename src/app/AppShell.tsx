@@ -3685,11 +3685,11 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     },
     [guardAppNavigation, resetGlobalComposerTransition, setActiveSession],
   );
-  // A chat a plugin's page starts: made without opening it, so the plugin
-  // can be switched on for it before the operator sees it.
+  // Give each new binding its own chat and enable the plugin before opening it.
   const createPluginChat = useCallback(async () => {
     const session = await createNewTab(DEFAULT_CHAT_TITLE, undefined, {
       activate: false,
+      reuseExistingDraft: false,
     });
     return session?.id ?? null;
   }, [createNewTab]);
@@ -4309,6 +4309,11 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
           onBenchmarkSectionSelect: (section) =>
             navigateBenchmarks({ section }),
           onOpenPluginView: navigatePluginView,
+          pluginChat: {
+            onCreateChat: createPluginChat,
+            onOpenChat: handleSelectSession,
+            isChatAvailable: isPluginChatAvailable,
+          },
           activePluginView: pluginViewTarget,
           onNewChatInProject: handleNewChatInProject,
           onNewConductorInProject: handleNewConductorInProject,
