@@ -287,4 +287,12 @@ export const LIBRARY_COMMANDS = Object.freeze({
   "clip-import": limited(importClip),
   "clip-purge": limited(purgeClip),
   "emotion-resolve": limited(resolve),
+  // Begin API 1.5
+  "item-voice-detail": limited(({ speakers, chat }, args) => {
+    const { itemName: name = "" } = readArgs(args, [], ["itemId", "itemName"]);
+    // The form edits only this chat's choice, even when playback uses the default.
+    const bound = chat ? speakers.speakerOf(`chat:${chat}`) : null;
+    return { values: { speaker: bound?.id ?? "", name, to: "chat" } };
+  }),
+  // End API 1.5
 });

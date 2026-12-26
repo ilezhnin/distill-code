@@ -335,13 +335,13 @@ describe("the speaker of a chat", () => {
 });
 
 describe("the commands of the library", () => {
-  it("are what plugin.json of 0.3.0 offers", () => {
+  it("include only one library command added after 0.3.0", () => {
     const offered = manifest.contributes.command.map(({ id }) => id);
-    assert.deepEqual(offered, [
+    assert.deepEqual([...offered, "item-voice-detail"].sort(), [
       ...Object.keys(expressive.LIBRARY_COMMANDS),
       "dictation-start",
       "dictation-stop",
-    ]);
+    ].sort());
   });
 
   it("show speakers, and the text of a recording only on request", async () => {

@@ -40,7 +40,7 @@ const MEMBERS = {
   version: [true, (version) => isText(version) && SEMVER.test(version)],
   name: [false, (name) => isLine(name, 64)],
   description: [false, (description) => isLine(description, 200)],
-  hostApi: [true, (range) => /^\^1\.[034]$/.test(range)],
+  hostApi: [true, (range) => isText(range) && /^\^1\.[0345]$/.test(range)],
   minApp: [true, (version) => isText(version) && SEMVER.test(version)],
   dataSchema: [true, isSize],
   backend: [true, isObject],
@@ -140,6 +140,28 @@ function checkSettings({ id, fields = [] }) {
   }
 }
 
+/** Host API 1.5 offers two alternative editors for command text. */
+function checkInput({ key, type, multiline, fileExtensions }, kind, hostApi) {
+  if (multiline === undefined && fileExtensions === undefined) return;
+  check(
+    hostApi === "^1.5" && kind === "command" && type === "string",
+    `multiline and fileExtensions on ${key} need an API 1.5 command string`,
+  );
+  if (multiline !== undefined) {
+    check(typeof multiline === "boolean", `multiline of ${key} must be boolean`);
+    check(fileExtensions === undefined, `${key} cannot combine both editors`);
+    return;
+  }
+  check(
+    isTexts(fileExtensions) &&
+      fileExtensions.length >= 1 &&
+      fileExtensions.length <= 16 &&
+      new Set(fileExtensions).size === fileExtensions.length &&
+      fileExtensions.every((ext) => /^[a-z0-9]{1,16}$/.test(ext)),
+    `fileExtensions of ${key} needs 1 to 16 distinct lowercase extensions`,
+  );
+}
+
 /** What the form of a command is built from. */
 function checkCommand({
   id,
@@ -159,6 +181,7 @@ function checkCommand({
     Array.isArray(fields) && fields.every(isObject),
     `fields of ${id} must be a list of objects`,
   );
+  check(fields.length <= 12, `command ${id} has more than 12 fields`);
   const keys = new Set();
   for (const { key, label, type, required = false, options } of fields) {
     const name = `field ${key} of ${id}`;
@@ -174,6 +197,30 @@ function checkCommand({
   }
   if (requiresChatOn === true) return;
   checkRule(requiresChatOn, fields, `requiresChatOn of ${id}`);
+}
+
+/** Resolve references after all local commands have been checked. */
+function checkSections({ hostApi, contributes }) {
+  const sections = contributes?.["sidebar.itemSection"];
+  if (!sections) return;
+  check(hostApi === "^1.5", "sidebar.itemSection needs API 1.5");
+  check(sections.length <= 6, "more than 6 sidebar.itemSection entries");
+  const local = new Map(contributes.command?.map((cmd) => [cmd.id, cmd]));
+  for (const { id, title, commands, detailCommand } of sections) {
+    check(isLine(title, 60), `section ${id} needs a one-line title`);
+    check(
+      isTexts(commands) && commands.length >= 1 && commands.length <= 12,
+      `section ${id} needs 1 to 12 commands`,
+    );
+    const refs = detailCommand === undefined ? commands : [...commands, detailCommand];
+    for (const ref of refs) {
+      const command = local.get(ref);
+      check(command, `section ${id} must name a local command`);
+      check(isLine(command.label, 60), `command ${ref} needs a short label`);
+      for (const { key } of command.fields ?? [])
+        check(/^[a-zA-Z0-9_-]{1,40}$/.test(key), `bad key in command ${ref}`);
+    }
+  }
 }
 
 /** Reads the bytes of a manifest, or throws a `ManifestError` with the reason. */
@@ -218,7 +265,11 @@ export function readManifest(bytes) {
       if (kind === "command") checkCommand(entry);
       if (kind === "message.action") checkAction(entry);
       if (kind === "settings.schema") checkSettings(entry);
+      if (kind === "command" || kind === "settings.schema")
+        for (const field of entry.fields ?? [])
+          checkInput(field, kind, manifest.hostApi);
     }
   }
+  checkSections(manifest);
   return manifest;
 }

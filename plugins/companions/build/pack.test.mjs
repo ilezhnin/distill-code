@@ -88,7 +88,7 @@ describe("the package", () => {
 
   it("has the modules, the manifest and their sums, and nothing else", () => {
     const { path } = pack(TEMPORARY);
-    assert.equal(path, join(TEMPORARY, "companions-0.4.0.flockplugin"));
+    assert.equal(path, join(TEMPORARY, "companions-0.5.0.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
     assert.equal(
@@ -126,6 +126,25 @@ describe("the package", () => {
         "src/traits/traits.mjs",
       ],
     );
+  });
+
+  it("packs the exact 0.4.0 manifest from the command line", () => {
+    const script = join(PLUGIN, "build", "pack.mjs");
+    const result = spawnSync(process.execPath, [script, TEMPORARY, "--version", "0.4.0"]);
+    assert.equal(result.status, 0, String(result.stderr));
+    const zip = readFileSync(join(TEMPORARY, "companions-0.4.0.flockplugin"));
+    const bytes = new Map(readZip(zip)).get("plugin.json");
+    assert.deepEqual(bytes, readFileSync(join(PLUGIN, "build/plugin-0.4.0.json")));
+    assert.equal(
+      createHash("sha256").update(bytes).digest("hex"),
+      "4cf1929269f29560ee8b1f005e5534d47c2927b55bf2f9cc7db4a9e9bca612c9",
+    );
+    const previous = verify(zip);
+    assert.equal(previous.hostApi, "^1.4");
+    assert.equal(previous.dataSchema, 3);
+    assert.equal(manifest.hostApi, "^1.5");
+    assert.equal(manifest.minApp, "0.6.2");
+    assert.equal(manifest.dataSchema, 3);
   });
 
   it("takes another version when it is asked for one", () => {

@@ -401,6 +401,11 @@ describe("the view of the manifest", () => {
       return (command.fields ?? []).map(({ key }) => key);
     };
     assert.deepEqual(fieldsOf(listCommand), []);
+    for (const action of ["detail", "avatar", "primary", "delete"]) {
+      const id = view[action + "Command"];
+      assert.equal(id, "companion-" + action);
+      assert.deepEqual(fieldsOf(id), action === "avatar" ? [itemArg, "avatar"] : [itemArg]);
+    }
     assert.deepEqual(fieldsOf(createCommand), [
       "name",
       "role",
@@ -452,6 +457,32 @@ describe("the view of the manifest", () => {
 });
 
 describe("the forms of the manifest", () => {
+  it("enables multiline input only for the intended command strings", () => {
+    const profile = ["style", "prompt", "goalList", "boundaryList", "starterList", "returnerList"];
+    const expected = {
+      "companion-create": profile,
+      "companion-profile": profile,
+      "bond-set": ["rulesJson"],
+      "memory-remember": ["text"],
+      "memory-correct": ["text"],
+      "memory-forget": ["memoryIds"],
+    };
+    for (const { id, fields = [] } of COMMANDS) {
+      const multiline = fields.filter((field) => "multiline" in field);
+      assert.deepEqual(multiline.map(({ key }) => key), expected[id] ?? [], id);
+      for (const field of multiline) {
+        assert.equal(field.type, "string");
+        assert.equal(field.multiline, true);
+        assert.ok(!("fileExtensions" in field));
+      }
+      assert.ok(fields.every((field) => !("visibleWhen" in field)));
+    }
+    const { fields } = manifest.contributes["settings.schema"][0];
+    assert.ok(fields.every((field) => !("multiline" in field)));
+    const { min, max, step, default: initial } = fields[0];
+    assert.deepEqual([min, max, step, initial], [1000, 192000, 1000, 96000]);
+  });
+
   it("fit what the host reads and shows", () => {
     assert.ok(manifest.name.length <= 64);
     assert.ok(manifest.description.length <= 200);
@@ -486,6 +517,8 @@ describe("the forms of the manifest", () => {
   it("keep the steps of machinery behind the everyday commands", () => {
     const advanced = COMMANDS.filter((one) => one.advanced).map(({ id }) => id);
     assert.deepEqual(advanced, [
+      "companion-detail",
+      "companion-avatar",
       "intent-select",
       "budget-settle",
       "sleep-start",
@@ -586,11 +619,79 @@ it("declares chat requirements, groups and valid command fields", () => {
   assert.deepEqual(
     fields.map(({ group, key, default: value }) => [group, key, value]),
     [
-      ["Memory", "contextBytes", 24000],
+      ["Memory", "contextBytes", 96000],
       ["Autonomy", "initiativePollSeconds", 60],
       ["Autonomy", "autoSleepInQuietHours", false],
     ],
   );
+});
+
+it("reads live flat values and saves the four seeded forms independently", () => {
+  const profile = {
+    name: "North",
+    role: "Guide",
+    style: "Brief\nDirect",
+    prompt: "Listen\nAsk",
+    goalList: "Plan\nReview",
+    boundaryList: "No advice\nNo news",
+    timeAware: true,
+    returnAfterMinutes: 35,
+    starterList: "Hello\nHi",
+    returnerList: "Welcome\nBack again",
+  };
+  const { companion } = submit("companion-create", profile);
+  const detail = () => submit("companion-detail", { companion });
+  const initial = detail().values;
+  assert.equal(initial.bondEnabled, false);
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.turns, 10);
+  assert.ok(!("costUsd" in initial) && !("tokens" in initial));
+  assert.equal(submit("bond-show", { companion }).bond, null);
+  const budget = { turns: 4, tokens: 0, costUsd: 0.123456, quietTimes: "22:00-08:00" };
+  const initiative = { enabled: false, deliver: "notice", everyMinutes: 85 };
+  const bond = { bondEnabled: true, score: 39, xp: 55, autoProgress: false, decayEnabled: true };
+  submit("budget-set", { companion, ...budget });
+  submit("initiative-set", { companion, ...initiative });
+  submit("bond-set", { companion, ...bond, rulesJson: '{"dailyXp":7}' });
+  const { rulesJson } = detail().values;
+  assert.equal(JSON.parse(rulesJson).dailyXp, 7);
+  assert.deepEqual(detail(), {
+    values: { ...profile, ...bond, stage: "Familiar", level: 2, rulesJson, ...budget, ...initiative },
+  });
+  const save = (command, edits) => {
+    const { fields } = COMMANDS.find(({ id }) => id === command);
+    const { values } = detail();
+    const args = { companion };
+    for (const { key } of fields) if (key in values) args[key] = values[key];
+    return submit(command, { ...args, ...edits });
+  };
+  save("bond-set", { bondEnabled: false, stage: "Close" });
+  assert.equal(detail().values.score, 70);
+  assert.equal(detail().values.xp, 55);
+  save("initiative-set", { enabled: true });
+  assert.equal(detail().values.bondEnabled, false);
+  assert.equal(detail().values.enabled, true);
+  save("bond-set", { score: 2, xp: 210 });
+  assert.equal(detail().values.level, 3);
+  assert.equal(detail().values.stage, "New");
+  save("budget-set", { quietTimes: "" });
+  assert.equal(detail().values.quietTimes, "");
+  assert.equal(detail().values.costUsd, budget.costUsd);
+  save("budget-set", { clearTokens: true, clearCost: true });
+  assert.ok(!("tokens" in detail().values) && !("costUsd" in detail().values));
+  save("companion-profile", { role: "", prompt: "", boundaryList: "", starterList: "" });
+  submit("companion-profile", { companion, goalList: "", returnerList: "" });
+  for (const key of ["role", "prompt", "boundaryList", "starterList", "goalList", "returnerList"])
+    assert.equal(detail().values[key], "");
+  assert.equal(detail().values.style, profile.style);
+  assert.equal(detail().values.timeAware, true);
+  refuses("invalid_input", "companion-profile", { companion, name: "" });
+  const context = { store, now: NOW };
+  assert.throws(() => runCommand(context, "bond-set", {
+    companion, enabled: true, bondEnabled: false,
+  }), { code: "invalid_params" });
+  runCommand(context, "bond-set", { companion, enabled: true });
+  assert.equal(detail().values.bondEnabled, true);
 });
 
 it("shows profile, presence, memory, limits and direct stage and level changes together", () => {
@@ -628,7 +729,7 @@ it("shows profile, presence, memory, limits and direct stage and level changes t
     stage: "trusted",
     level: 5,
     rulesJson: JSON.stringify(rules),
-    enabled: true,
+    bondEnabled: true,
     autoProgress: false,
     decayEnabled: false,
   };

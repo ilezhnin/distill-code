@@ -146,8 +146,8 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.5.0",
-      hostApi: "^1.4",
+      version: "0.6.0",
+      hostApi: "^1.5",
     });
     assert.equal(await host.request("ping"), null);
     await assert.rejects(host.request("command.invoke"), refusal("not_active"));
@@ -2064,7 +2064,7 @@ describe("a speaker from the library", () => {
   let tone = 900;
 
   /**
-   * Voice 0.5.0 with engines that keep what they are asked. The natural voices
+   * Voice with engines that keep what they are asked. The natural voices
    * clone the voice `custom` and no other, like the real ones. `faults` are
    * thrown by `check` of an engine, and `fill` gets the library before Voice
    * starts.
@@ -2110,7 +2110,7 @@ describe("a speaker from the library", () => {
     const parts = { library, upgrade, casting, createEngine, ...options };
     const test = Object.assign(open(parts), kept);
     const { host } = test;
-    await host.request("initialize", { hostApi: "1.4", dataDir });
+    await host.request("initialize", { hostApi: "1.5", dataDir });
     test.answer = await host.request("activate", { settings });
     test.run = (command, args, chat = "c1") =>
       host.request("command.invoke", { command, chat, args });
@@ -2209,6 +2209,43 @@ describe("a speaker from the library", () => {
         refusal("invalid_params"),
         command,
       );
+  });
+
+  it("seeds the item forms from the chat binding and the item's own name", async () => {
+    const test = await cast();
+    await test.addSpeaker("Other", [], "default");
+    const { speaker } = await test.addSpeaker("Reader", ["neutral"]);
+    const args = { itemId: "other-item", itemName: "River" };
+    assert.deepEqual(await test.run("item-voice-detail", args), {
+      values: { speaker, name: "River", to: "chat" },
+    });
+  });
+
+  it("leaves the speaker empty for an unbound chat and keeps every binding", async () => {
+    const test = await cast();
+    const { speaker } = await test.addSpeaker("Other", [], "default");
+    await test.addSpeaker("Reader", [], "chat");
+    const before = await test.run("speaker-list");
+    assert.equal(before.bindings.default, speaker);
+    const args = { itemId: "c1", itemName: "River" };
+    assert.deepEqual(await test.run("item-voice-detail", args, "c2"), {
+      values: { speaker: "", name: "River", to: "chat" },
+    });
+    assert.deepEqual(await test.run("speaker-list"), before);
+  });
+
+  it("needs no chat or item fields and never looks up a missing chat", async () => {
+    const test = await cast();
+    const { speaker } = await test.addSpeaker("Other", [], "default");
+    await test.run("speaker-bind", { speaker }, "undefined");
+    const before = await test.run("speaker-list");
+    const command = "item-voice-detail";
+    assert.deepEqual(await test.host.request("command.invoke", { command }), {
+      values: { speaker: "", name: "", to: "chat" },
+    });
+    assert.deepEqual(await test.run("speaker-list"), before);
+    for (const args of [{ itemId: 1 }, { itemName: false }, { to: "default" }])
+      await assert.rejects(test.run(command, args), refusal("invalid_params"));
   });
 
   it("is spoken with the recording of the emotion, its text and its loudness", async () => {

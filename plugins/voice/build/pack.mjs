@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.5.0]
+//   node build/pack.mjs OUT_DIR [--version 0.6.0]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -111,6 +111,15 @@ const QWEN_FILES = [
   ...RECORDINGS.map((path) => [path]),
 ];
 
+const WITH_CASTING = [
+  ...FILES,
+  ...LIBRARY_FILES,
+  ...SILERO_FILES,
+  ...UPGRADE_FILES,
+  ...QWEN_FILES,
+  ...CASTING_FILES,
+];
+
 /** What 0.2.0 and 0.3.0 say in plugin.json, and an older release does not. */
 const EXPRESSIVE_PARTS = {
   // A host of API 1.0 refuses a manifest with these members.
@@ -179,22 +188,13 @@ export const RELEASES = {
   },
   // A natural voice can follow a speaker of the library. The recordings of the
   // operator stay in the data folder: no package ever holds one.
-  "0.5.0": {
-    dataSchema: 5,
-    files: [
-      ...FILES,
-      ...LIBRARY_FILES,
-      ...SILERO_FILES,
-      ...UPGRADE_FILES,
-      ...QWEN_FILES,
-      ...CASTING_FILES,
-    ],
-  },
+  "0.5.0": { dataSchema: 5, files: WITH_CASTING },
+  "0.6.0": { dataSchema: 5, files: WITH_CASTING },
 };
 const FIRST = "0.1.0";
-const LAST = "0.5.0";
+const LAST = "0.6.0";
 /** Those whose plugin.json is kept beside this file. */
-const KEPT = ["0.3.0", "0.3.1", "0.4.0"];
+const KEPT = ["0.3.0", "0.3.1", "0.4.0", "0.5.0"];
 const WITH_EXPRESSIVE = "0.3.0";
 
 /**
@@ -394,6 +394,14 @@ function moveImports(path, data) {
   return Buffer.from(text);
 }
 
+/** Keep the original command module in packages that predate item forms. */
+function beforeItemForms(data) {
+  const block = /^  \/\/ Begin API 1\.5\n[\s\S]*?^  \/\/ End API 1\.5\n/m;
+  const text = data.toString("utf8");
+  check(block.test(text), "backend/commands.mjs lacks the API 1.5 block.");
+  return Buffer.from(text.replace(block, ""));
+}
+
 /** The manifest without the Russian voices and all that needs API 1.3. */
 function beforeSilero({ contributes, ...manifest }) {
   const { hostApi, stop, engine } = BEFORE_SILERO;
@@ -504,6 +512,8 @@ export function pack({
     .map(([path, source = path]) => {
       const data = read(root, path, source);
       if (path === "plugin.json") return [path, describeRelease(data, version)];
+      if (path === "backend/commands.mjs" && ["0.2.0", "0.3.0", "0.5.0"].includes(version))
+        return [path, beforeItemForms(data)];
       return [path, MOVED.has(path) ? moveImports(path, data) : data];
     })
     .sort(([a], [b]) => (a < b ? -1 : 1));

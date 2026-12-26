@@ -124,6 +124,108 @@ async function letSpeakFirst(host, companion) {
   return next;
 }
 
+describe("Host API 1.5", () => {
+  it("opens 0.4.0 data directly and persists only valid imported pictures", async () => {
+    const folder = mkdtempSync(join(TEMPORARY, "previous-"));
+    const { path } = pack(folder, { version: "0.4.0" });
+    for (const [file, bytes] of readZip(readFileSync(path))) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true });
+      writeFileSync(join(folder, file), bytes);
+    }
+    const previous = await start({ plugin: folder, hostApi: "1.4" });
+    const { companion } = await previous.command("companion-create", {
+      name: "North", prompt: "Keep this.", starterList: "Hello",
+    });
+    await previous.command("bond-set", { companion, enabled: true, xp: 54 });
+    await previous.stop();
+    const before = saved("companions.json");
+    assert.equal(before.version, 3);
+    assert.ok(!("avatar" in before.profiles[0]));
+
+    let host = await start({ hostApi: "1.5" });
+    const item = async () => (await host.command("companion-list")).items[0];
+    const set = (avatar) => host.command("companion-avatar", { companion, avatar });
+    assert.ok(!("avatar" in await item()));
+    const { values } = await host.command("companion-detail", { companion });
+    assert.equal(values.prompt, "Keep this.");
+    assert.equal(values.starterList, "Hello");
+    assert.equal(values.xp, 54);
+    assert.equal(values.bondEnabled, true);
+    assert.equal(values.enabled, false);
+    assert.deepEqual(saved("companions.json"), before);
+    const avatar = "user-avatar:0-_" + "a".repeat(61);
+    await set("user-avatar:a");
+    assert.deepEqual(await set(avatar), { companion, avatar });
+    for (const bad of [
+      "", "user-avatar:", "user-avatar:-a", "user-avatar:_a", "user-avatar:A",
+      "user-avatar:../a", "user-avatar:a\n", avatar + "a", "file:///a", 1, {},
+    ]) {
+      assert.equal(await host.refusedCommand("companion-avatar", {
+        companion, avatar: bad,
+      }), "invalid_input");
+    }
+    assert.equal(await host.refusedCommand("companion-avatar", { companion }), "invalid_params");
+    assert.equal(await host.refusedCommand("companion-detail", { companion: "missing" }), "unknown_companion");
+    await host.command("companion-profile", { companion, role: "Guide" });
+    await host.stop();
+    host = await start({ hostApi: "1.5" });
+    assert.equal((await item()).avatar, avatar);
+    await set(null);
+    assert.ok(!("avatar" in await item()));
+    assert.deepEqual(saved("companions.json").profiles[0], { ...before.profiles[0], role: "Guide" });
+  });
+
+  it("fills nearly 96000 characters with full 32000 character blocks by default", async () => {
+    const host = await start({ hostApi: "1.5" });
+    await bind(host);
+    await host.endTurn(CHAT, turn(1, "ab ".repeat(31800), "Done"));
+    const blocks = host.packs.get(CHAT);
+    const sizes = blocks.map(({ text }) => [...text].length);
+    assert.equal(Math.max(...sizes), 32_000);
+    const total = sizes.reduce((n, size) => n + size, 0);
+    assert.ok(total > 95_000 && total <= 96_000, String(total));
+    assert.match(packOf(host), /Done/);
+    const overview = await host.command("companion-overview", {}, CHAT);
+    assert.equal(overview.context.characters, total);
+    assert.equal(overview.context.contextBytes, 96_000);
+    assert.equal(host.stderr, "");
+  });
+
+  it("shrinks whole exchanges for UTF-8 account lists and keeps the newest", async () => {
+    const host = await start({ hostApi: "1.5", settings: { contextBytes: 1000 } });
+    await bind(host, { isAllowed: false });
+    await change(host, "companion-profile", { timeAware: true });
+    const accounts = [];
+    for (let n = 10; n < 42; ++n) {
+      const account = n + "🌲".repeat(124);
+      accounts.push("p:" + account);
+      await host.command("account-allow", { provider: "p", account }, CHAT);
+    }
+    const words = "я🌲".repeat(3400);
+    for (let n = 1; n <= 9; ++n)
+      await host.endTurn(CHAT, turn(n, words + n, "reply-" + n));
+    host.notify("settings.changed", { key: "contextBytes", value: 192_000 });
+    await host.settled();
+    const { params } = host.calls.findLast(({ method }) => method === "context.set");
+    const bytes = Buffer.byteLength(JSON.stringify(params), "utf8");
+    assert.ok(bytes <= 245_760 && bytes + Buffer.byteLength(words) > 245_760, String(bytes));
+    assert.deepEqual(params.allowedAccounts, accounts);
+    const messages = params.blocks.filter(({ label }) => label.startsWith("Recent"));
+    const texts = [];
+    for (const block of messages) {
+      assert.deepEqual(block.allowedAccounts, accounts);
+      for (const line of block.text.split("\n")) texts.push(JSON.parse(line).text);
+    }
+    assert.deepEqual(texts, Array.from({ length: 8 }, (_, i) => [
+      words + (i + 2), "reply-" + (i + 2),
+    ]).flat());
+    const preview = await host.command("context-preview", {}, CHAT);
+    assert.equal(preview.omitted.exchanges, 1);
+    assert.equal(count(host, "context.release"), 0);
+    assert.equal(host.stderr, "");
+  });
+});
+
 describe("the context pack of a chat", () => {
   it("has the character, the marker, the memories and the conversation", async () => {
     const host = await start();
@@ -1813,6 +1915,7 @@ describe("Host API 1.4", () => {
     await previous.stop();
     const before = state(id);
     assert.equal(before.version, 2);
+    assert.ok(!("avatar" in saved("companions.json").profiles[0]));
     assert.ok(before.sleep.run && !("bond" in before));
     assert.equal("starters" in saved("companions.json").profiles[0], false);
     const host = inactive();
@@ -1853,6 +1956,7 @@ describe("Host API 1.4", () => {
     await legacy.stop();
     const before = saved(`histories/${id}.json`);
     assert.equal(saved("companions.json").version, 1);
+    assert.ok(!("avatar" in saved("companions.json").profiles[0]));
     assert.equal(state(id).version, 1);
     const host = inactive();
     await host.call("initialize", { hostApi: "1.4", dataDir });

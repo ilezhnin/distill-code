@@ -19,7 +19,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { setBond } from "../src/bond/bond.mjs";
+import { bondStatus, setBond } from "../src/bond/bond.mjs";
 import {
   quietUntil,
   reportBudget,
@@ -519,7 +519,7 @@ function steer({ store, now }, council, { action, text, to, members }) {
 }
 
 /** How a view of the app shows a companion in a list. */
-function toItem({ store, now }, { id, name, role, style }, place) {
+function toItem({ store, now }, { id, name, role, style, avatar }, place) {
   const history = store.history(id);
   const said = history.toJSON().ledger.exchanges.flatMap((one) => one.messages);
   const { disclosures } = store.index.companions.find((one) => one.id === id);
@@ -530,6 +530,7 @@ function toItem({ store, now }, { id, name, role, style }, place) {
   return {
     id,
     name,
+    ...(avatar && { avatar }),
     subtitle: role || style,
     role,
     style,
@@ -557,6 +558,28 @@ const PROFILE_FIELDS = [
   "returners",
 ];
 
+function bondFields(store, id, now) {
+  // Show initial rules without creating a bond or starting its clock.
+  const bond =
+    bondOf(store, id, now) ??
+    bondStatus(setBond(null, { enabled: false }, now), [], new Set(), now);
+  const { stages, milestones, dailyXp, graceDays, decayPerDay } = bond;
+  return {
+    bondEnabled: bond.enabled,
+    stage: bond.stage.name,
+    score: bond.score,
+    xp: bond.xp,
+    level: bond.level,
+    autoProgress: bond.autoProgress,
+    decayEnabled: bond.decayEnabled,
+    rulesJson: JSON.stringify(
+      { stages, milestones, dailyXp, graceDays, decayPerDay },
+      null,
+      2,
+    ),
+  };
+}
+
 const COMMANDS = {
   "companion-create"({ store }, args) {
     readArgs(args, ["name"], PROFILE_FIELDS);
@@ -567,6 +590,47 @@ const COMMANDS = {
       profiles: [...store.index.profiles, { id, ...args }],
     });
     return { companion: id, name };
+  },
+
+  "companion-avatar"({ store }, args) {
+    const { avatar } = readArgs(args, ["companion", "avatar"]);
+    const id = pick(store, args);
+    const profiles = store.index.profiles.map((one) =>
+      one.id === id ? { ...one, avatar } : one,
+    );
+    store.saveIndex({ profiles });
+    return { companion: id, avatar };
+  },
+
+  "companion-detail"({ store, now }, args) {
+    readArgs(args, ["companion"]);
+    const id = pick(store, args);
+    const profile = profileOf(store, id);
+    const { budget, initiative } = store.autonomy(id);
+    const { turns, tokens, costMicroUsd } = budget.limits;
+    const hours = budget.quietHours;
+    return {
+      values: {
+        name: profile.name,
+        role: profile.role,
+        style: profile.style,
+        prompt: profile.prompt,
+        goalList: profile.goals.join("\n"),
+        boundaryList: profile.boundaries.join("\n"),
+        timeAware: profile.timeAware,
+        returnAfterMinutes: profile.returnAfterMinutes,
+        starterList: profile.starters.join("\n"),
+        returnerList: profile.returners.join("\n"),
+        ...bondFields(store, id, now),
+        turns,
+        ...(tokens !== null && { tokens }),
+        ...(costMicroUsd !== null && { costUsd: costMicroUsd / 1_000_000 }),
+        quietTimes: hours ? `${hours.start}-${hours.end}` : "",
+        enabled: initiative.enabled,
+        deliver: initiative.deliver,
+        everyMinutes: initiative.everyMinutes,
+      },
+    };
   },
 
   "companion-primary"({ store }, args, chat) {
@@ -829,12 +893,12 @@ const COMMANDS = {
    * left out and named in `withheld`. When no account is named, it is what the
    * app puts before the messages of a chat with this companion.
    */
-  "context-preview"({ store, settings, limits, now }, args, chat) {
+  "context-preview"({ store, api, settings, limits, now }, args, chat) {
     if (args.account === undefined && args.provider === undefined) {
       readArgs(args, [], ["companion"]);
       const id = pick(store, args, chat);
       const { name } = profileOf(store, id);
-      const { blocks, ...rest } = buildPack(store, id, settings, now);
+      const { blocks, ...rest } = buildPack(store, id, settings, now, { api, chat });
       const text = blocks
         .map(({ label, text: said }) => `[${label}]\n${said}`)
         .join("\n\n");
@@ -869,7 +933,7 @@ const COMMANDS = {
     };
   },
 
-  "companion-overview"({ store, now, settings }, args, chat) {
+  "companion-overview"({ store, api, now, settings }, args, chat) {
     readArgs(args, [], ["companion"]);
     const id = pick(store, args, chat);
     const profile = profileOf(store, id);
@@ -893,6 +957,7 @@ const COMMANDS = {
       id,
       settings,
       now,
+      { api, chat },
     );
     return {
       companion: id,
@@ -915,7 +980,7 @@ const COMMANDS = {
         shared,
         omitted,
         withheld: withheld.length,
-        characters: blocks.reduce((sum, block) => sum + block.text.length, 0),
+        characters: blocks.reduce((sum, block) => sum + [...block.text].length, 0),
       },
     };
   },
@@ -1382,11 +1447,22 @@ const COMMANDS = {
 /**
  * @param {{ store: import("./store.mjs").CompanionStore,
  *   settings: { contextBytes: number }, limits: { max: number },
- *   now: number }} context
+ *   api?: number[], now: number }} context
  */
 export function runCommand(context, name, args, chat) {
   if (!Object.hasOwn(COMMANDS, name)) throw new CommandError("unknown_command");
+  if ("bondEnabled" in args && name !== "bond-set") throw invalid("bondEnabled");
   const given = fromForm(context.store, args, CommandError);
+  // A seeded form sends both ways of setting each value. Reapplying an
+  // unchanged score or XP would erase evidence or restart its clock.
+  if ("bondEnabled" in args && "score" in args && "xp" in args) {
+    const id = pick(context.store, given, chat);
+    const current = bondFields(context.store, id, context.now);
+    for (const field of ["stage", "score", "level", "xp"]) {
+      if (given[field] === current[field]) delete given[field];
+    }
+    if (given.stage === "") delete given.stage;
+  }
   return COMMANDS[name](context, given, chat);
 }
 

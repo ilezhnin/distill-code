@@ -214,11 +214,15 @@ function withVersion(files, version) {
   if (!VERSION.test(version)) throw new Error("A version looks like 0.2.0.");
   return files.map(([name, content]) => {
     if (name !== MANIFEST) return [name, content];
-    const source = /^0\.[12]\./.test(version)
-      ? readFileSync(new URL("./plugin-0.2.0.json", import.meta.url))
-      : version.startsWith("0.3.")
-        ? readFileSync(new URL("./plugin-0.3.1.json", import.meta.url))
-        : content;
+    const snapshot = {
+      "0.1": "0.2.0",
+      "0.2": "0.2.0",
+      "0.3": "0.3.1",
+      "0.4": "0.4.0",
+    }[version.slice(0, version.lastIndexOf("."))];
+    const source = snapshot
+      ? readFileSync(new URL(`./plugin-${snapshot}.json`, import.meta.url))
+      : content;
     const current = JSON.parse(source.toString("utf8"));
     const manifest = version.startsWith("0.1.")
       ? asBefore(current, version)

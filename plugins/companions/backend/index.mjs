@@ -52,6 +52,7 @@ import {
   buildPack,
   companionOf,
   isShared,
+  MAX_PACK_BYTES,
   presenceKey,
   profileOf,
 } from "./context-pack.mjs";
@@ -180,7 +181,7 @@ function note(what, detail = "") {
 
 function send(message) {
   const line = JSON.stringify({ jsonrpc: "2.0", ...message });
-  if (Buffer.byteLength(line) > MAX_SENT_BYTES) return false;
+  if (Buffer.byteLength(line, "utf8") + 1 > MAX_SENT_BYTES) return false;
   process.stdout.write(`${line}\n`);
   return true;
 }
@@ -405,7 +406,7 @@ async function stepContext(chat) {
   const key = presenceKey(store, companion, now);
   if (key === null) presenceKeys.delete(chat);
   else presenceKeys.set(chat, key);
-  const { blocks } = buildPack(store, companion, settings, now);
+  const { blocks } = buildPack(store, companion, settings, now, { api, chat });
   const allowedAccounts = allowedAccountsOf(store, companion);
   const params = {
     chat,
@@ -413,6 +414,8 @@ async function stepContext(chat) {
     ...(allowedAccounts.length > 0 && { allowedAccounts }),
   };
   const pack = JSON.stringify(params);
+  if (Buffer.byteLength(pack, "utf8") > MAX_PACK_BYTES)
+    throw new RpcError("too_large");
   if (kept.get(chat) === pack) return false;
   const taken = await call("context.set", params);
   // It can have been let go of while the host answered.
@@ -693,6 +696,7 @@ const METHODS = {
       note,
       context: () => ({
         store,
+        api,
         settings,
         limits: contextBytes,
         now: Date.now(),
@@ -764,7 +768,7 @@ const METHODS = {
     // The app's own views run commands while no chat is open.
     const hasChat = params.chat !== undefined && params.chat !== "";
     const chat = hasChat ? readText(params, "chat") : undefined;
-    const context = { store, settings, limits: contextBytes, now: Date.now() };
+    const context = { store, api, settings, limits: contextBytes, now: Date.now() };
     const run = (given) => runCommand(context, command, given, chat);
     const outreach = { store, run, offers, call, jobs, codeOf: refusalOf };
     const previous = store.index.chats;

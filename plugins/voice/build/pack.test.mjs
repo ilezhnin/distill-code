@@ -741,7 +741,7 @@ function describeRecordings(version) {
   });
 }
 
-for (const version of ["0.4.0", "0.5.0"])
+for (const version of ["0.4.0", "0.5.0", "0.6.0"])
   describe(`the recordings in the package of ${version}`, () =>
     describeRecordings(version));
 
@@ -834,8 +834,8 @@ describe("the package of 0.5.0", () => {
     );
   });
 
-  it("has the plugin.json of this folder, and the same bytes each time", () => {
-    const source = readFileSync(join(VOICE, "plugin.json"));
+  it("keeps the plugin.json it came out with, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "build/plugin-0.5.0.json"));
     assert.deepEqual(files.get("plugin.json"), source);
     const again = pack({ outDir: join(temp, "again"), version });
     assert.equal(again.sha256, sha256);
@@ -1060,9 +1060,79 @@ describe("the package of 0.5.0", () => {
     const run = (command, args) =>
       host.request("command.invoke", { command, args });
     assert.deepEqual(await run("speaker-list"), { speakers: [], bindings: {} });
+    await assert.rejects(run("item-voice-detail"), {
+      message: "Voice has no such command",
+    });
     await host.request("deactivate");
     assert.equal(await exited, 0);
     assert.equal(filesIn(root).length, files.size);
+  });
+});
+
+describe("the package of 0.6.0", () => {
+  const version = "0.6.0";
+  const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version });
+  const older = pack({ outDir: join(temp, "out"), version: "0.5.0" });
+
+  it("is deterministic and changes only the manifest and library commands", () => {
+    assert.match(path, /voice-0\.6\.0\.flockplugin$/);
+    assert.deepEqual(files.get("plugin.json"), readFileSync(join(VOICE, "plugin.json")));
+    const again = pack({ outDir: join(temp, "again"), version });
+    assert.equal(again.sha256, sha256);
+    assert.deepEqual([...files.keys()], [...older.files.keys()]);
+    assert.deepEqual(
+      [...files.keys()].filter((name) => !files.get(name).equals(older.files.get(name))),
+      ["backend/commands.mjs", "plugin.json", "SHA256SUMS"],
+    );
+  });
+
+  it("opens a 0.5.0 library without migration and reads item details without writing", async (t) => {
+    const dataDir = mkdtempSync(join(temp, "shared-schema-5-"));
+    const start = async (pkg, api) => {
+      const root = mkdtempSync(join(temp, "unpacked-"));
+      for (const [file, data] of pkg) {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), data);
+      }
+      const { child, host, exited } = startBackend(join(root, "backend/index.mjs"));
+      t.after(() => child.kill());
+      const init = await host.request("initialize", { hostApi: api, dataDir });
+      assert.equal(init.hostApi, `^${api}`);
+      await host.request("activate");
+      return {
+        run: (command, args, chat) =>
+          host.request("command.invoke", { command, args, chat }),
+        async stop() {
+          await host.request("deactivate");
+          assert.equal(await exited, 0);
+        },
+      };
+    };
+    const old = await start(older.files, "1.4");
+    const { speaker } = await old.run("speaker-add", { name: "Reader" });
+    await old.run("speaker-bind", { speaker }, "c1");
+    const source = join(temp, "sample.wav");
+    const transcript = "First line.\nSecond line.";
+    writeFileSync(source, wav(555));
+    const { clip } = await old.run("clip-import", {
+      speaker, emotion: "neutral", path: source, transcript,
+    });
+    await old.stop();
+    const state = () => readFileSync(join(dataDir, "state.json"));
+    const before = state();
+    const current = await start(files, "1.5");
+    const args = { itemId: "i1", itemName: "River" };
+    assert.deepEqual(await current.run("item-voice-detail", args, "c1"), {
+      values: { speaker, name: "River", to: "chat" },
+    });
+    const listed = await current.run("speaker-list", { speaker });
+    assert.equal(listed.speaker.clips[0].transcript, transcript);
+    await current.stop();
+    assert.deepEqual(state(), before);
+    assert.deepEqual(
+      readFileSync(join(dataDir, "library/clips", `${clip.sha256}.wav`)),
+      readFileSync(source),
+    );
   });
 });
 
@@ -1151,7 +1221,7 @@ describe("the builder refuses", () => {
       "0.3.2",
       "0.4.1",
       "0.5.1",
-      "0.6.0",
+      "0.6.1",
       "",
       "toString",
     ])
@@ -1166,8 +1236,8 @@ describe("the builder refuses", () => {
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
     for (const [from, to] of [
       ['"dataSchema": 5', '"dataSchema": 4'],
-      ['"version": "0.5.0"', '"version": "0.4.0"'],
-      ['"version": "0.5.0"', '"version": "0.5.1"'],
+      ['"version": "0.6.0"', '"version": "0.5.0"'],
+      ['"version": "0.6.0"', '"version": "0.6.1"'],
     ]) {
       assert.ok(text.includes(from), from);
       writeFileSync(join(root, "plugin.json"), text.replace(from, to));
@@ -1228,6 +1298,7 @@ describe("the manifest", () => {
   const manifest = readJson("build/plugin-0.3.0.json");
   const manifest031 = readJson("build/plugin-0.3.1.json");
   const manifest040 = readJson("build/plugin-0.4.0.json");
+  const manifest050 = readJson("build/plugin-0.5.0.json");
   const last = readJson("plugin.json");
   const read = (value) => readManifest(Buffer.from(JSON.stringify(value)));
   const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
@@ -1512,7 +1583,7 @@ describe("the manifest", () => {
   });
 
   it("of 0.5.0 asks for no more rights than 0.4.0, and says the same about what binds", () => {
-    const { contributes, ...rest } = read(last);
+    const { contributes, ...rest } = read(manifest050);
     const { contributes: before, ...older } = manifest040;
     assert.deepEqual(rest, { ...older, version: "0.5.0", dataSchema: 5 });
     assert.deepEqual(
@@ -1541,7 +1612,7 @@ describe("the manifest", () => {
     assert.deepEqual(others, kept);
     assert.deepEqual(command[0], oldCommands[0]);
     assert.doesNotMatch(
-      JSON.stringify(last),
+      JSON.stringify(manifest050),
       /voxcpm|chatterbox|dictat|recogni|microphone|cuda|"device"|chat\.input/i,
     );
   });
@@ -1549,7 +1620,7 @@ describe("the manifest", () => {
   it("of 0.5.0 adds the speaker from the library to the natural voices, and changes no other setting", () => {
     const fieldsOf = ({ contributes }) =>
       contributes["settings.schema"][0].fields;
-    const [engine, qwenVoice, ...others] = fieldsOf(last);
+    const [engine, qwenVoice, ...others] = fieldsOf(manifest050);
     const [oldEngine, oldVoice, ...before] = fieldsOf(manifest040);
     assert.deepEqual([engine, others], [oldEngine, before]);
     const { options, ...rest } = qwenVoice;
@@ -1564,7 +1635,7 @@ describe("the manifest", () => {
   });
 
   it("of 0.5.0 has the commands of the speaker library as 0.3.0 had them, and the loudness of a recording", () => {
-    const [status, ...commands] = last.contributes.command;
+    const [status, ...commands] = manifest050.contributes.command;
     assert.equal(status.id, "voice-status");
     const before = manifest.contributes.command.filter(
       ({ id }) => !id.startsWith("dictation"),
@@ -1619,6 +1690,88 @@ describe("the manifest", () => {
       "speaker-bind": { key: "to", is: "chat" },
       "emotion-resolve": { key: "speaker", is: "" },
     });
+  });
+
+  it("of 0.6.0 adds an item section and recording editors on schema 5", () => {
+    const { contributes, ...rest } = read(last);
+    const { contributes: before, ...older } = manifest050;
+    assert.deepEqual(rest, { ...older, version: "0.6.0", hostApi: "^1.5" });
+    const { "sidebar.itemSection": sections, command, ...kept } = contributes;
+    assert.deepEqual(sections, [{
+      id: "item-voice",
+      title: "Voice",
+      detailCommand: "item-voice-detail",
+      commands: ["speaker-add", "speaker-bind", "clip-import", "clip-purge", "speaker-list"],
+    }]);
+    const detail = command.pop();
+    assert.equal(detail.id, sections[0].detailCommand);
+    assert.ok(!Object.hasOwn(detail, "requiresChatOn"));
+    assert.deepEqual(
+      detail.fields.map(({ key, type, required = false }) => [key, type, required]),
+      [["itemId", "string", false], ["itemName", "string", false]],
+    );
+    const { fields } = command.find(({ id }) => id === "clip-import");
+    const path = fields.find(({ key }) => key === "path");
+    const transcript = fields.find(({ key }) => key === "transcript");
+    assert.deepEqual(path.fileExtensions, ["wav"]);
+    assert.equal(transcript.multiline, true);
+    delete path.fileExtensions;
+    delete transcript.multiline;
+    assert.deepEqual({ ...kept, command }, before);
+  });
+
+  it("accepts one editor per command string within the API 1.5 limits", () => {
+    const input = (options, hostApi = "^1.5", kind = "command") => {
+      const fields = [{ key: "text", label: "Text", type: "string", ...options }];
+      const contributes = { [kind]: [{ id: "edit", label: "Edit", fields }] };
+      return () => read({ ...last, hostApi, contributes });
+    };
+    const max = Array.from({ length: 16 }, (_, i) => String(i).padStart(16, "a"));
+    input({ fileExtensions: max })();
+    input({ multiline: false })();
+    for (const fileExtensions of [
+      null, "wav", [], [1], [""], ["WAV"], [".wav"], ["ñ"], ["w-av"],
+      ["wav", "wav"], ["w".repeat(17)], [...max, "wav"],
+    ])
+      assert.throws(input({ fileExtensions }), ManifestError);
+    for (const multiline of ["true", 1, null])
+      assert.throws(input({ multiline }), ManifestError);
+    for (const multiline of [true, false])
+      assert.throws(input({ multiline, fileExtensions: ["wav"] }), ManifestError);
+    for (const editor of [{ multiline: true }, { fileExtensions: ["wav"] }]) {
+      assert.throws(input({ ...editor, type: "number" }), ManifestError);
+      assert.throws(input(editor, "^1.5", "settings.schema"), ManifestError);
+      assert.throws(input(editor, "^1.4"), ManifestError);
+    }
+  });
+
+  it("bounds item sections and resolves their commands inside the package", () => {
+    const section = last.contributes["sidebar.itemSection"][0];
+    const withSections = (sections, hostApi = "^1.5") => () =>
+      read({
+        ...manifest050,
+        hostApi,
+        contributes: { "sidebar.itemSection": sections, ...manifest050.contributes },
+      });
+    const valid = { ...section, detailCommand: "speaker-list" };
+    withSections([valid])();
+    assert.throws(withSections([valid], "^1.4"), ManifestError);
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...valid, id: `tab-${i}` }));
+    assert.throws(withSections(many), ManifestError);
+    for (const change of [
+      { title: "two\nlines" },
+      { title: "x".repeat(61) },
+      { commands: [] },
+      { commands: Array(13).fill("speaker-add") },
+      { commands: ["speak"] },
+      { detailCommand: "missing" },
+    ])
+      assert.throws(withSections([{ ...valid, ...change }]), ManifestError);
+    const other = structuredClone(last);
+    other.contributes.command[0].fields = Array.from({ length: 13 }, (_, i) => ({
+      key: `text${i}`, type: "string", label: "Text",
+    }));
+    assert.throws(() => read(other), ManifestError);
   });
 
   for (const [name, change] of Object.entries({

@@ -74,6 +74,9 @@ export function fromForm(store, args, Refused) {
     delete next[field];
     next[target] = value;
   };
+  if ("bondEnabled" in args) put("bondEnabled", "enabled", args.bondEnabled);
+  if (typeof args.companion === "string")
+    next.companion = idOf(store, args.companion, Refused);
   for (const prefix of ["", "used", "max"]) {
     const cost = prefix ? `${prefix}Cost` : "cost";
     const field = cost + "Usd";
@@ -96,9 +99,13 @@ export function fromForm(store, args, Refused) {
     ["clearCost", "costMicroUsd"],
   ]) {
     if (!(field in args)) continue;
+    // The sidebar sends the existing cap even when its removal is checked.
+    const seeded =
+      "turns" in args && next.companion &&
+      next[metric] === store.autonomy(next.companion).budget.limits[metric];
     if (
       typeof args[field] !== "boolean" ||
-      (args[field] && next[metric] != null)
+      (args[field] && next[metric] != null && !seeded)
     )
       throw new Refused("invalid_params", { argument: field });
     delete next[field];
@@ -172,11 +179,11 @@ export function fromForm(store, args, Refused) {
     put("personaInstructions", "personas", personas);
   }
   if (typeof args.boundaryList === "string") {
-    put("boundaryList", "boundaries", parts(args.boundaryList, ";"));
+    put("boundaryList", "boundaries", parts(args.boundaryList, /[;\n]/));
   }
   if (typeof args.quietTimes === "string") {
     const [start, end] = parts(args.quietTimes, "-");
-    const isOff = args.quietTimes.trim().toLowerCase() === "off";
+    const isOff = ["", "off"].includes(args.quietTimes.trim().toLowerCase());
     put("quietTimes", "quietHours", isOff ? null : { start, end });
   }
   if (typeof args.memberNames === "string") {
@@ -190,10 +197,6 @@ export function fromForm(store, args, Refused) {
       names.map((name) => idOf(store, name, Refused)),
     );
   }
-  for (const field of ["companion", "to"]) {
-    if (typeof args[field] === "string") {
-      next[field] = idOf(store, args[field], Refused);
-    }
-  }
+  if (typeof args.to === "string") next.to = idOf(store, args.to, Refused);
   return next;
 }

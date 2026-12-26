@@ -3,8 +3,7 @@
 //
 // The host refuses a pack that is over one of its bounds as a whole, so the
 // character and the marker of the reply go first and the history gets the room
-// that is left. A length in JavaScript is never less than the characters that
-// the host counts, and neither are the bytes.
+// that is left. The host counts Unicode characters and the UTF-8 bytes of JSON.
 //
 // A chat can go to another provider account at any time. So every block with
 // memories or history names the accounts that may receive it, and the host leaves
@@ -23,13 +22,22 @@ import {
 
 /** The host's bounds: blocks of a pack, and characters of a block, of all. */
 export const MAX_BLOCKS = 8;
-export const MAX_BLOCK_CHARS = 8000;
-export const MAX_PACK_CHARS = 24_000;
+export const MAX_PACK_BYTES = 240 * 1024;
+const LEGACY = {
+  MAX_BLOCK_CHARS: 8000,
+  MAX_PACK_CHARS: 24_000,
+  FULL_ENOUGH: 6000,
+};
+const EXPANDED = {
+  MAX_BLOCK_CHARS: 32_000,
+  MAX_PACK_CHARS: 96_000,
+  FULL_ENOUGH: 24_000,
+};
 /** The host's bound on the accounts that a block names. */
 export const MAX_ACCOUNTS = 32;
 
-/** A block ends at a line when it is this full, or else inside of one. */
-const FULL_ENOUGH = 6000;
+const characters = (blocks) =>
+  blocks.reduce((sum, { text }) => sum + [...text].length, 0);
 
 const HERE = { provider: "here", account: "here" };
 
@@ -161,22 +169,18 @@ function describeCharacter(
 }
 
 /** Cuts a text into blocks, between two lines where that wastes little room. */
-function toBlocks(label, text) {
+function toBlocks(label, text, { MAX_BLOCK_CHARS, FULL_ENOUGH }) {
   const blocks = [];
-  for (let rest = text; rest.length > 0; ) {
-    let end = rest.length;
-    if (end > MAX_BLOCK_CHARS) {
-      end = rest.lastIndexOf("\n", MAX_BLOCK_CHARS - 1) + 1;
-      if (end < FULL_ENOUGH) {
-        end = MAX_BLOCK_CHARS;
-        // Not between the two halves of one character.
-        if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end -= 1;
-      }
+  const chars = [...text];
+  for (let start = 0; start < chars.length; ) {
+    let end = Math.min(start + MAX_BLOCK_CHARS, chars.length);
+    if (end < chars.length) {
+      const line = chars.lastIndexOf("\n", end - 1) + 1;
+      if (line - start >= FULL_ENOUGH) end = line;
     }
-    const part = rest.slice(0, end).trim();
-    // The host refuses a block without a text.
+    const part = chars.slice(start, end).join("").trim();
     if (part !== "") blocks.push(part);
-    rest = rest.slice(end);
+    start = end;
   }
   return blocks.map((part, place) => ({
     label: place === 0 ? label : `${label}, part ${place + 1}`,
@@ -257,12 +261,19 @@ const linesOf = (entries) => entries.map(({ line }) => `${line}\n`).join("");
  * @param {string} id
  * @param {{ contextBytes: number }} settings
  */
-export function buildPack(store, id, { contextBytes }, now = Date.now()) {
+export function buildPack(
+  store,
+  id,
+  { contextBytes },
+  now = Date.now(),
+  { api = [1, 0], chat = "" } = {},
+) {
+  const limits = api[0] === 1 && api[1] >= 5 ? EXPANDED : LEGACY;
   const used = usedMemories(store.history(id));
   const character = characterOf(store, id, undefined, used);
   const { name } = profileOf(store, id);
   const blocks = [
-    ...toBlocks("Who you are", describeCharacter(name, character)),
+    ...toBlocks("Who you are", describeCharacter(name, character), limits),
     { label: "How to begin your reply", text: character.directive },
   ];
   const allowedAccounts = allowedAccountsOf(store, id);
@@ -272,30 +283,49 @@ export function buildPack(store, id, { contextBytes }, now = Date.now()) {
   const current = currentContext(store, id, now, used);
   if (current)
     blocks.push({ label: "Current context", text: current, allowedAccounts });
-  const taken = blocks.reduce((sum, { text }) => sum + text.length, 0);
-  if (taken > MAX_PACK_CHARS || blocks.length > MAX_BLOCKS)
-    throw new RangeError(
-      "The companion profile exceeds the host context limit.",
-    );
-  const limit = Math.min(contextBytes, MAX_PACK_CHARS - taken);
-  const { entries, omitted } = read(store.history(id), limit);
-  const { told, withheld } = withoutSecrets(entries);
-  const [memories, messages] = [true, false].map((wanted) =>
-    told.filter(({ item }) => "memory" in item === wanted),
-  );
-  const personal = [
-    ...toBlocks("What you remember, one record in a line", linesOf(memories)),
-    ...toBlocks("Recent conversation, oldest first", linesOf(messages)),
-  ];
-  return {
-    blocks: [
-      ...blocks,
-      ...personal
-        .slice(0, MAX_BLOCKS - blocks.length)
-        .map((block) => ({ ...block, allowedAccounts })),
-    ],
-    shared: true,
-    withheld,
-    omitted,
+  const room = limits.MAX_PACK_CHARS - characters(blocks);
+  if (room < 0 || blocks.length > MAX_BLOCKS)
+    throw new RangeError("The companion profile exceeds the host context limit.");
+  const fit = (limit) => {
+    // The history selects whole memories and exchanges, newest first.
+    const { entries, omitted } = read(store.history(id), limit);
+    const { told, withheld } = withoutSecrets(entries);
+    const memories = told.filter(({ item }) => "memory" in item);
+    const messages = told.filter(({ item }) => !("memory" in item));
+    const personal = [
+      ...toBlocks(
+        "What you remember, one record in a line",
+        linesOf(memories),
+        limits,
+      ),
+      ...toBlocks("Recent conversation, oldest first", linesOf(messages), limits),
+    ].map((block) => ({ ...block, allowedAccounts }));
+    if (
+      personal.length + blocks.length > MAX_BLOCKS ||
+      characters(personal) > room
+    )
+      return null;
+    const all = [...blocks, ...personal];
+    const params = { chat, blocks: all, allowedAccounts };
+    if (Buffer.byteLength(JSON.stringify(params), "utf8") > MAX_PACK_BYTES)
+      return null;
+    return { blocks: all, shared: true, withheld, omitted };
   };
+
+  // Try once in the common case. At most 18 further probes for 192000 bytes.
+  // Never cut the serialized JSON or drop an account restriction to make it fit.
+  let high = Math.min(contextBytes, limits === LEGACY ? room : room * 4);
+  let best = fit(high);
+  if (best) return best;
+  let low = 0;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = fit(mid);
+    if (candidate) {
+      best = candidate;
+      low = mid + 1;
+    } else high = mid;
+  }
+  if (!best) throw new RangeError("The context exceeds the host byte limit.");
+  return best;
 }

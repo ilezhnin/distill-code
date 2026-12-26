@@ -1,9 +1,9 @@
 {
   "id": "voice",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "name": "Voice",
   "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
-  "hostApi": "^1.4",
+  "hostApi": "^1.5",
   "minApp": "0.6.2",
   "dataSchema": 5,
   "backend": {
@@ -342,6 +342,7 @@
             "label": "What is said",
             "description": "The exact words of the recording.",
             "type": "string",
+            "multiline": true,
             "required": true
           },
           {
@@ -349,6 +350,7 @@
             "label": "WAV file",
             "description": "The full path of a file on this computer.",
             "type": "string",
+            "fileExtensions": ["wav"],
             "placeholder": "D:\\Recordings\\hello.wav",
             "required": true
           },
@@ -428,6 +430,39 @@
             "description": "Leave empty for the speaker of this chat.",
             "type": "string"
           }
+        ]
+      },
+      {
+        "id": "item-voice-detail",
+        "label": "Show voice for this item",
+        "group": "Speakers",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "itemId",
+            "label": "Item ID",
+            "type": "string"
+          },
+          {
+            "key": "itemName",
+            "label": "Item name",
+            "type": "string"
+          }
+        ]
+      }
+    ],
+    "sidebar.itemSection": [
+      {
+        "id": "item-voice",
+        "title": "Voice",
+        "detailCommand": "item-voice-detail",
+        "commands": [
+          "speaker-add",
+          "speaker-bind",
+          "clip-import",
+          "clip-purge",
+          "speaker-list"
         ]
       }
     ]

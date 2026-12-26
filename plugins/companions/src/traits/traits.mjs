@@ -84,6 +84,7 @@ export function readText(value, name, max, multiline = false) {
 export function readProfile(value) {
   const {
     name,
+    avatar = null,
     role = "",
     style = "",
     prompt = "",
@@ -95,6 +96,7 @@ export function readProfile(value) {
     returners = [],
   } = readObject(value, "profile", [
     "name",
+    "avatar",
     "role",
     "style",
     "prompt",
@@ -106,8 +108,15 @@ export function readProfile(value) {
     "returners",
   ]);
   if (name === "") throw invalid("name");
+  if (
+    avatar !== null &&
+    (typeof avatar !== "string" ||
+      !/^user-avatar:[a-z0-9][a-z0-9_-]{0,63}$/.test(avatar))
+  )
+    throw invalid("avatar");
   return Object.freeze({
     name: readText(name, "name", 80),
+    ...(avatar !== null && { avatar }),
     role: readText(role, "role", 200),
     style: readText(style, "style", 1500, true),
     prompt: readText(prompt, "prompt", 8000, true),

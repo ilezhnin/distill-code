@@ -35,11 +35,12 @@ function checkAccounts(accounts) {
   assert.ok(Array.isArray(accounts));
   assert.ok(accounts.length > 0 && accounts.length <= 32);
   assert.ok(accounts.every((one) => typeof one === "string" && one.trim()));
+  assert.ok(accounts.every((one) => [...one].length <= 128 && !/\p{Cc}/u.test(one)));
   assert.deepEqual(accounts, [...new Set(accounts)].sort());
 }
 
 /** The host's own check of a pack, in `plugin_host/context.rs`. */
-function checkBlocks(blocks) {
+function checkBlocks(blocks, expanded) {
   const lengthOf = (text) => [...text].length;
   assert.ok(Array.isArray(blocks) && blocks.length <= 8);
   let spent = 0;
@@ -49,12 +50,13 @@ function checkBlocks(blocks) {
       assert.deepEqual(others, {});
       checkAccounts(accounts);
     } else assert.deepEqual(rest, {});
-    assert.ok(text.trim() !== "" && lengthOf(text) <= 8000);
+    assert.ok(text.isWellFormed() && text.trim() !== "");
+    assert.ok(lengthOf(text) <= (expanded ? 32_000 : 8000));
     assert.ok(label.trim() !== "" && lengthOf(label) <= 80);
     assert.doesNotMatch(label, /\p{Cc}/u);
     spent += lengthOf(text);
   }
-  assert.ok(spent <= 24_000, `${spent} characters`);
+  assert.ok(spent <= (expanded ? 96_000 : 24_000), `${spent} characters`);
 }
 
 export class TestHost {
@@ -245,7 +247,7 @@ export class TestHost {
   }
 
   async #receive(line) {
-    assert.ok(Buffer.byteLength(line) <= MAX_LINE_BYTES);
+    assert.ok(Buffer.byteLength(line, "utf8") + 1 <= MAX_LINE_BYTES);
     const message = JSON.parse(line);
     const { jsonrpc, id, method, params, ...outcome } = message;
     assert.equal(jsonrpc, "2.0");
@@ -265,7 +267,8 @@ export class TestHost {
     assert.deepEqual(outcome, {});
     const permission = SINCE_1_2[method];
     if (permission) {
-      assert.match(this.hostApi, /^1\.[234]$/, method);
+      assert.match(this.hostApi, /^1\.\d+$/, method);
+      assert.ok(Number(this.hostApi.split(".")[1]) >= 2, method);
       assert.ok(this.permissions.includes(permission), method);
     } else assert.ok(TO_HOST.includes(method), method);
     assert.ok(CLAIMS.every((claim) => !(claim in params)));
@@ -302,7 +305,10 @@ export class TestHost {
     if (method === "context.release") this.packs.delete(params.chat);
     if (method === "context.set") {
       const { chat: _, blocks, ...rest } = params;
-      checkBlocks(blocks);
+      const expanded = Number(this.hostApi.split(".")[1]) >= 5;
+      checkBlocks(blocks, expanded);
+      if (expanded)
+        assert.ok(Buffer.byteLength(JSON.stringify(params), "utf8") <= 245_760);
       if ("allowedAccounts" in rest) {
         const { allowedAccounts, ...others } = rest;
         assert.deepEqual(others, {});

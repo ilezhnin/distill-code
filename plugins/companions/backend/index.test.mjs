@@ -537,7 +537,7 @@ describe("refusals", () => {
     assert.equal(await refused({ personas: [] }), "persona_missing");
     const changed = [{ ...PERSONAS[0], instructions: "You are not Mira." }];
     assert.equal(await refused({ personas: changed }), "persona_changed");
-    assert.equal(await refused({ contextBytes: 64001 }), "invalid_params");
+    assert.equal(await refused({ contextBytes: 192001 }), "invalid_params");
     await host.command("account-withdraw", ACCOUNT, CHAT);
     assert.equal(await refused({}), "disclosure_not_allowed");
   });
@@ -727,8 +727,8 @@ describe("the host's own protocol", () => {
     };
     assert.deepEqual(await host.call("initialize", hello), {
       id: "companions",
-      version: "0.4.0",
-      hostApi: "^1.4",
+      version: "0.5.0",
+      hostApi: "^1.5",
     });
     assert.deepEqual(await host.call("activate", {}), { active: true });
     assert.deepEqual(await host.call("ping", {}), { active: true });
@@ -886,8 +886,8 @@ describe("the life of the process", () => {
     );
     assert.deepEqual(await host.call("initialize"), {
       id: "companions",
-      version: "0.4.0",
-      hostApi: "^1.4",
+      version: "0.5.0",
+      hostApi: "^1.5",
     });
     assert.deepEqual(await host.call("ping"), { active: false });
     assert.equal(await host.refusedCommand("companion-list"), "not_active");
