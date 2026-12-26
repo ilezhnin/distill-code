@@ -9,6 +9,7 @@ import {
 } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/cn";
+import { BreadcrumbTrail } from "@/shared/ui/breadcrumb";
 import { TopBarIconButton } from "@/shared/ui/top-bar-icon-button";
 
 type TopBarLeadingChromeInset = "compact" | "trafficLights";
@@ -56,10 +57,13 @@ export function TopBar({
   onSearchClick,
 }: TopBarProps) {
   const { t } = useTranslation("sidebar");
+  const current = breadcrumbs.at(-1);
+  const showProfileTrail =
+    current?.id === "plugin-item" || current?.id === "agent-detail";
   // The product name fills the title slot when no view names the page.
   const topBarTitle =
     breadcrumbs.find((breadcrumb) => breadcrumb.id === "chat-session")?.label ??
-    breadcrumbs[breadcrumbs.length - 1]?.label ??
+    current?.label ??
     t("appName");
   const sidebarLabel = sidebarCollapsed
     ? t("actions.expand")
@@ -122,12 +126,20 @@ export function TopBar({
             </TopBarIconButton>
           </div>
         </div>
-        <span
+        <div
           data-testid="app-top-bar-title"
           className="block min-w-0 flex-1 truncate pl-2 text-[length:var(--text-app-top-bar-title)] font-normal text-foreground"
         >
-          {topBarTitle}
-        </span>
+          {showProfileTrail ? (
+            <BreadcrumbTrail
+              variant="top-bar"
+              items={breadcrumbs}
+              listClassName="[&>li:first-child]:max-w-1/2"
+            />
+          ) : (
+            topBarTitle
+          )}
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-3 text-app-top-bar-control-fg [&_svg]:size-[length:var(--text-app-top-bar-icon)]">
         {onSearchClick ? (

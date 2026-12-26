@@ -1,18 +1,40 @@
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
+import {
+  loadPluginStrings,
+  samplePlugin,
+  sampleSnapshot,
+} from "@/features/plugins/__tests__/pluginFixtures";
+import { invokePluginAction } from "@/features/plugins/api/plugins";
 import type {
   PluginChatSend,
   PluginNotification,
 } from "@/features/plugins/api/plugins";
+import { PluginSidebarNav } from "@/features/plugins/contributions/PluginSidebarNav";
+import { resetPluginSidebarViewStore } from "@/features/plugins/stores/pluginSidebarViewStore";
+import {
+  resetPluginStore,
+  usePluginStore,
+} from "@/features/plugins/stores/pluginStore";
+import { PluginSidebarView } from "@/features/plugins/ui/PluginSidebarView";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
 import { useRuntimeConfigStore } from "@/shared/runtime-config/runtimeConfigStore";
 import { DEFAULT_RUNTIME_CONFIG } from "@/shared/runtime-config/schema";
 import { AppShell } from "./AppShell";
 import type { AppShellContent as AppShellContentType } from "./ui/AppShellContent";
+import type { NavigationPanesViewProps } from "./views/NavigationPanesView";
 
 const mockAcpCreateSession = vi.hoisted(() => vi.fn());
 const mockAcpListSessionsPage = vi.hoisted(() => vi.fn());
@@ -46,6 +68,7 @@ vi.mock("@/features/plugins/api/plugins", async (importOriginal) => {
     await importOriginal<typeof import("@/features/plugins/api/plugins")>();
   return {
     ...actual,
+    invokePluginAction: vi.fn(),
     onPluginNotification: async (
       shown: (notification: PluginNotification) => void,
     ) => {
@@ -102,7 +125,18 @@ vi.mock("@/features/migration/hooks/useDefaultModelGate", () => ({
 }));
 
 vi.mock("@/app/views/NavigationPanesView", () => ({
-  NavigationPanesView: () => null,
+  NavigationPanesView: ({
+    activePluginView,
+    onOpenPluginView,
+  }: NavigationPanesViewProps) => (
+    <PluginSidebarNav
+      active={activePluginView ?? null}
+      collapsed={false}
+      labelTransition=""
+      labelVisible
+      onOpen={onOpenPluginView}
+    />
+  ),
 }));
 
 vi.mock("@/shared/api/acp", () => ({
@@ -177,9 +211,18 @@ vi.mock("@/features/providers/hooks/useAgentProviderStatus", () => ({
 }));
 
 vi.mock("./ui/AppShellContent", () => ({
-  AppShellContent: (({ targetLocation }) => (
-    <div data-testid="active-view">{targetLocation.view}</div>
-  )) satisfies typeof AppShellContentType,
+  AppShellContent: ((props) =>
+    props.targetLocation.view === "plugin-view" ? (
+      <PluginSidebarView
+        {...props.targetLocation}
+        onNavigate={props.onNavigatePluginView}
+        onCreateChat={props.onCreatePluginChat}
+        onOpenChat={props.onSelectSession}
+        isChatAvailable={props.isPluginChatAvailable}
+      />
+    ) : (
+      <div data-testid="active-view">{props.targetLocation.view}</div>
+    )) satisfies typeof AppShellContentType,
 }));
 
 function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
@@ -292,7 +335,43 @@ describe("AppShell plugin notices and plugin turns", () => {
 
   afterEach(() => {
     cleanup();
+    resetPluginStore();
+    resetPluginSidebarViewStore();
+    vi.mocked(invokePluginAction).mockReset();
     vi.restoreAllMocks();
+  });
+
+  it("opens a sidebar item and returns to its gallery via the parent breadcrumb", async () => {
+    loadPluginStrings();
+    const plugin = samplePlugin();
+    plugin.contributions.sidebarViews = [
+      {
+        id: "shelf",
+        label: "Shelf",
+        listCommand: "list",
+        previewInSidebar: true,
+      },
+    ];
+    vi.mocked(invokePluginAction).mockResolvedValue([{ id: "a", name: "Sol" }]);
+    usePluginStore
+      .getState()
+      .applySnapshot(sampleSnapshot({ plugins: [plugin] }));
+    await renderShell();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    );
+    expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
+    const title = screen.getByTestId("app-top-bar-title");
+    expect(title).toHaveTextContent(/^Shelf\s*\/\s*Sol$/);
+    fireEvent.click(within(title).getByRole("link", { name: "Shelf" }));
+
+    expect(
+      await screen.findByRole("button", { name: "View Sol" }),
+    ).toBeVisible();
+    expect(screen.getByTestId("app-top-bar-title")).toHaveTextContent(
+      /^Shelf$/,
+    );
   });
 
   it("shows a plugin's notice as a toast under the plugin's name", async () => {
