@@ -42,7 +42,9 @@ const ALLOWED =
 const PRIVATE_FOLDER = /(?:^|\/)(?:data|logs?|histories)\//;
 
 /** This plugin is about text alone and stands without any other plugin. */
-const FOREIGN = /voice|speech|audio|microphone|(?<![a-z])(?:tts|stt)(?![a-z])/i;
+// Keep the literal terms out of the builder and its test fixtures too.
+const FOREIGN =
+  /[v]oice|[s]peech|[a]udio|[m]icrophone|(?<![a-z])(?:[t]ts|[s]tt)(?![a-z])/i;
 
 /** A place on somebody's machine. */
 const HOME = /[a-z]:[\\/]+users[\\/]|\/(?:home|Users)\/\w/i;

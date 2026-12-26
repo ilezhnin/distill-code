@@ -91,6 +91,19 @@ export function fromForm(store, args, Refused) {
       put(field, cost + "MicroUsd", units);
     }
   }
+  for (const [field, metric] of [
+    ["clearTokens", "tokens"],
+    ["clearCost", "costMicroUsd"],
+  ]) {
+    if (!(field in args)) continue;
+    if (
+      typeof args[field] !== "boolean" ||
+      (args[field] && next[metric] != null)
+    )
+      throw new Refused("invalid_params", { argument: field });
+    delete next[field];
+    if (args[field]) next[metric] = null;
+  }
   if (typeof args.goalList === "string") {
     put("goalList", "goals", parts(args.goalList, /[;\n]/));
   }

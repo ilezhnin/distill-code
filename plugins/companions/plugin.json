@@ -1,6 +1,6 @@
 {
   "id": "companions",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "name": "Companions",
   "description": "Companions with a character and a memory of their own, in your chats and in councils.",
   "hostApi": "^1.4",
@@ -767,11 +767,23 @@
             "step": 1
           },
           {
+            "key": "clearTokens",
+            "label": "Remove daily token limit",
+            "type": "boolean",
+            "default": false
+          },
+          {
             "key": "costUsd",
             "label": "Daily cost limit in USD",
             "type": "number",
             "min": 0,
             "step": 0.000001
+          },
+          {
+            "key": "clearCost",
+            "label": "Remove daily cost limit",
+            "type": "boolean",
+            "default": false
           },
           {
             "key": "quietTimes",

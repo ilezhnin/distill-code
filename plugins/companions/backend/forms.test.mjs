@@ -165,6 +165,44 @@ describe("a form", () => {
     assert.deepEqual(boundaries, ["No advice", "No news"]);
   });
 
+  it("clears daily caps independently and keeps unchecked limits", () => {
+    const { companion } = submit("companion-create", { name: "North" });
+    const set = (args) => submit("budget-set", { companion, ...args }).limits;
+    const limits = set({ turns: 3, tokens: 100, costUsd: 0.25 });
+    assert.deepEqual(set({ clearTokens: true, clearCost: false }), {
+      ...limits,
+      tokens: null,
+    });
+    assert.deepEqual(set({ tokens: 100, clearTokens: false, clearCost: true }), {
+      ...limits,
+      costMicroUsd: null,
+    });
+    set({ costUsd: 0.25 });
+    set({ clearTokens: true, clearCost: true });
+    assert.deepEqual(submit("budget-show", { companion }).limits, {
+      turns: 3,
+      tokens: null,
+      costMicroUsd: null,
+    });
+  });
+
+  it("refuses setting and clearing the same daily cap together", () => {
+    const { companion } = submit("companion-create", { name: "North" });
+    const args = { companion, tokens: 40, costUsd: 1 };
+    const { limits } = submit("budget-set", args);
+    refuses("invalid_params", "budget-set", {
+      companion,
+      tokens: 0,
+      clearTokens: true,
+    });
+    refuses("invalid_params", "budget-set", {
+      companion,
+      costUsd: 0,
+      clearCost: true,
+    });
+    assert.deepEqual(submit("budget-show", { companion }).limits, limits);
+  });
+
   it("carries a sleep from its start to its memories", () => {
     add("Mira");
     const companion = "Mira";
@@ -484,6 +522,9 @@ describe("USD inputs", () => {
   it("refuses conflicts, overflow and fractional micro-units", () => {
     for (const args of [
       { costUsd: 1, costMicroUsd: 0 },
+      { costMicroUsd: 1, clearCost: true },
+      { clearTokens: "true" },
+      { clearCost: 1 },
       { maxCostUsd: 1, maxCostMicroUsd: 1 },
       { usedCostUsd: 1, usedCostMicroUsd: 1 },
       { maxCostUsd: 1, maximum: {} },

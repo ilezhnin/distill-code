@@ -1355,6 +1355,51 @@ describe("automatic councils", () => {
     return { host, id, council, status };
   }
 
+  const fenced = (data, tag = "json") =>
+    ["```" + tag, JSON.stringify(data), "```"].join("\n");
+
+  it("accepts fenced council replies and keeps dissent verbatim", async () => {
+    const { host, council, status } = await room(false, 1);
+    await host.command("council-run", { council });
+    const first = fenced({ text: "Inside.", dissent: "", sources: [] });
+    await answer(host, "  [[annotation:emotion=warm]]\n " + first + "  \n");
+    const opening = await status();
+    assert.equal(opening.status, "running");
+    assert.equal(opening.entries.at(-1).text, "Inside.");
+    assert.equal(opening.entries.at(-1).dissent, null);
+    const dissent = "  Too dark.\n";
+    await answer(host, fenced({ text: "Outside.", dissent, sources: [] }, ""));
+    const sources = [(await status()).entries.at(-1).id];
+    await answer(host, fenced({ text: "Outside.", dissent: "", sources }));
+    const result = await status();
+    assert.equal(result.status, "ended");
+    assert.deepEqual(result.entries.at(-1).sources, sources);
+    assert.equal(result.entries.at(-1).dissents[0].text, dissent);
+  });
+
+  it("treats whitespace-only dissent as absent in plain JSON", async () => {
+    const { host, status } = await room(true);
+    await answer(host, { text: "Inside.", dissent: " \t\n" });
+    const result = await status();
+    assert.equal(result.turns[0].status, "published");
+    assert.equal(result.entries.at(-1).dissent, null);
+  });
+
+  for (const [label, reply] of [
+    ["broken JSON", '```json\n{"text":}\n```'],
+    ["trailing prose", fenced({ text: "Inside." }) + "\nDone."],
+    ["two blocks", [fenced({ text: "A" }), fenced({ text: "B" })].join("\n")],
+  ]) {
+    it(`rejects fenced replies with ${label}`, async () => {
+      const { host, status } = await room(true);
+      await answer(host, reply);
+      const result = await status();
+      assert.equal(result.status, "paused");
+      assert.equal(result.entries.length, 1);
+      assert.match(host.stderr, /task refused: invalid_reply/);
+    });
+  }
+
   it("keeps openings blind, critiques, discusses and cites the synthesis", async () => {
     const { host, status, council } = await room(true);
     assert.match(
@@ -1452,7 +1497,7 @@ describe("automatic councils", () => {
 
   it("rejects secrets through hold and reveals nothing", async () => {
     const { host, status } = await room(true);
-    await answer(host, { text: SECRET });
+    await answer(host, fenced({ text: SECRET, dissent: "", sources: [] }));
     const result = await status();
     assert.equal(result.status, "paused");
     assert.equal(result.turns[0].reason, "secret");
@@ -1463,16 +1508,23 @@ describe("automatic councils", () => {
     assert.equal(sends(host).length, 1);
   });
 
-  it("requires a source that the synthesizer received", async () => {
-    const { host, status } = await room(true, 1);
-    await answer(host, { text: "Inside." });
-    await answer(host, { text: "Outside." });
-    await answer(host, { text: "Both.", sources: ["invented"] });
-    const result = await status();
-    assert.equal(result.status, "paused");
-    assert.equal(result.turns.at(-1).status, "failed");
-    assert.equal(result.entries.length, 3);
-  });
+  for (const [label, sources] of [
+    ["missing", undefined],
+    ["empty", []],
+    ["invented", ["invented"]],
+  ]) {
+    it(`rejects ${label} synthesis sources`, async () => {
+      const { host, status } = await room(true, 1);
+      await answer(host, { text: "Inside." });
+      await answer(host, { text: "Outside." });
+      await answer(host, { text: "Both.", sources });
+      const result = await status();
+      assert.equal(result.status, "paused");
+      assert.equal(result.turns.at(-1).status, "failed");
+      assert.equal(result.entries.length, 3);
+      assert.match(host.stderr, /task refused: missing_provenance/);
+    });
+  }
 
   it("refuses missing grants, closed members and unconfirmed accounts before dispatch", async () => {
     const { host, council } = await room();

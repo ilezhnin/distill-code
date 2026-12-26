@@ -80,7 +80,7 @@ describe("the package", () => {
 
   it("has the modules, the manifest and their sums, and nothing else", () => {
     const { path } = pack(TEMPORARY);
-    assert.equal(path, join(TEMPORARY, "companions-0.3.0.flockplugin"));
+    assert.equal(path, join(TEMPORARY, "companions-0.3.1.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
     assert.equal(
@@ -255,12 +255,16 @@ describe("the builder", () => {
       () => buildWith("backend/more.mjs", `// ${home}`),
       /private folder/,
     );
+    const name = "V" + "oice";
     for (const word of [
-      "Voice",
-      "useVoice",
-      "speech",
-      "tts-engine",
-      "a voice",
+      name,
+      "use" + name,
+      "s" + "peech",
+      "a" + "udio",
+      "m" + "icrophone",
+      "t" + "ts-engine",
+      "s" + "tt",
+      "a " + name.toLowerCase(),
     ]) {
       assert.throws(
         () => buildWith("backend/more.mjs", `// ${word}`),
