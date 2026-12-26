@@ -11,10 +11,16 @@ const manifest = JSON.parse(
   readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
 );
 
-// Only the packages of 0.2.0 and 0.3.0 hold these files and contribute dictation.
 const { command: commands = [] } = manifest.contributes;
-const expressive = commands.some(({ id }) => id === "dictation-start")
+const contributes = (command) => commands.some(({ id }) => id === command);
+// Only the packages of 0.2.0 and 0.3.0 hold these files and contribute dictation.
+const expressive = contributes("dictation-start")
   ? await import("./expressive.mjs")
+  : undefined;
+// Those two have the speaker library behind the same door. Since 0.5.0 it has
+// one of its own, and neither dictation nor the engines of 0.2.0 are loaded.
+const casting = contributes("speaker-list")
+  ? (expressive ?? (await import("./casting.mjs")))
   : undefined;
 
 const [{ fields }] = manifest.contributes["settings.schema"];
@@ -44,6 +50,7 @@ runBackend({
   // Nor does one of schema 2 hold this one.
   upgrade: manifest.dataSchema >= 3 ? await import("./upgrade.mjs") : undefined,
   expressive,
+  casting,
   createEngine,
   createInput: (options) => new expressive.SpeechInput(options),
   createSink: (options) => new WaveSink(options),

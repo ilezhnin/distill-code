@@ -83,8 +83,8 @@ def run_case(end, limit, size=2048, loud=0):
     engine.watch()
     report = {"frames": 0, "ended": "eos", "tailDb": -999.0, "heldBack": 0}
     # `length` asks for as few frames as it can, so that the end is never forbidden.
-    preset = {"file": "none.wav", "transcript": ""}
-    sound = np.concatenate(list(engine.speak_part("а", 1, False, preset, report, limit=limit)))
+    recording = ("none.wav", "")
+    sound = np.concatenate(list(engine.speak_part("а", 1, False, recording, report, limit=limit)))
     assert len(sound) == report["frames"] * worker.FRAME + worker.PAUSE
     return {**report, "extra": engine.run.extra}
 

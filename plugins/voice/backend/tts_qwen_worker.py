@@ -6,6 +6,10 @@ A request is one line of JSON with an `op`: `load`, `speak` and `more` for the n
 16-bit mono sound at 24 kHz. The answer behind the last one has no sound and says how the run has ended. The installer has
 compared every file with its hash, and the weights are safetensors, which cannot run code. The process refuses network
 access. It ends when stdin closes.
+
+The `voice` of a request is one of presets.json, or `custom`: then `speak` also names `refAudio`, a recording of the
+speaker library, `refText`, what is said in it, and `gainDb`, its level. The model keeps what it makes of a recording
+until the process ends, so whoever purges one ends the process.
 """
 import json
 import math
@@ -37,6 +41,7 @@ MEMORY_MIB = 6656                   # Windows would move more to system memory a
 QUIET_DB, MAX_EXTRA = -35.0, 3      # an end counts once the sound has died away, or after three more frames
 QUESTION = "Speak as a yes/no question. The pitch rises sharply on the last word."
 WARM_UP = "Сегодня хорошая погода, и мы спокойно разберём все вопросы по порядку."
+CUSTOM = "custom"                   # the voice of a recording that each request names, and no file of this folder
 CLAUSE_END = re.compile(r"(?:[,;:]|(?<=\s)[—–-])\s+")
 
 
@@ -79,6 +84,23 @@ def in_parts(text):
         *first, last = clauses(sentence)
         parts += [*((closed(clause), BREATH) for clause in first), (last, PAUSE)]
     return parts
+
+
+def reference_of(presets, voice, named=None):
+    """The recording a voice is cloned from, the text that is said in it, and its level in dB.
+
+    A voice of the package has them in presets.json. For one of the speaker library the request names all three, and no
+    other voice is taken when it does not.
+    """
+    if voice == CUSTOM:
+        return named["refAudio"], named["refText"], named["gainDb"]
+    preset = presets[voice]
+    return str(HERE / "presets" / preset["file"]), preset["transcript"], preset["gainDb"]
+
+
+def warm_voice(presets, voice):
+    """The voice the graphs are compiled with: they are the same for each, so a speaker needs no recording to load."""
+    return next(iter(presets)) if voice == CUSTOM else voice
 
 
 class Run:
@@ -163,10 +185,10 @@ class Engine:
         self.torch.manual_seed(SEED)
         self.torch.cuda.manual_seed_all(SEED)
 
-    def speak(self, text, voice):
+    def speak(self, text, voice, named=None):
         """Yields the sound of a text in chunks, none of them empty. Returns what `report` says."""
-        preset = self.presets[voice]
-        gain = 10 ** (preset["gainDb"] / 20)
+        recording, transcript, gain_db = reference_of(self.presets, voice, named)
+        gain = 10 ** (gain_db / 20)
         report = {"frames": 0, "ended": "eos", "tailDb": -math.inf, "heldBack": 0,
                   "words": 0, "unmatched": 0, "stressFailed": 0}
         for part, pause in in_parts(text):
@@ -176,16 +198,16 @@ class Engine:
             report["stressFailed"] += marked.has_failed
             # Marks press the rise of a question down, so it keeps only those it needs.
             said = marked.needed if asks else marked.stressed
-            for sound in self.speak_part(said, len(marked.plain), asks, preset, report, pause):
+            for sound in self.speak_part(said, len(marked.plain), asks, (recording, transcript), report, pause):
                 yield self.loud(sound, gain)
         return report
 
-    def speak_part(self, text, length, asks, preset, report, pause=PAUSE, limit=None):
+    def speak_part(self, text, length, asks, recording, report, pause=PAUSE, limit=None):
         np = self.np
         self.seed_all()
+        ref_audio, ref_text = recording
         _, talker, config, embeds, mask, trailing, pad, reference = self.model._prepare_generation(
-            text=text, language="Russian", ref_audio=str(HERE / "presets" / preset["file"]),
-            ref_text=preset["transcript"], xvec_only=False,
+            text=text, language="Russian", ref_audio=ref_audio, ref_text=ref_text, xvec_only=False,
             non_streaming_mode=True,        # the whole text is there before the first sound, a "?" included
             append_silence=True,            # the last sound of the reference does not run into the first word
             instruct=QUESTION if asks else None)
@@ -250,10 +272,10 @@ class Speaker:
         self.number = None
         self.stream = None
 
-    def speak(self, number, text, voice):
+    def speak(self, number, text, voice, named=None):
         self.stop()
         # It wraps each step of the generator, not only the call that makes it.
-        self.stream = self.engine.torch.inference_mode()(self.engine.speak)(text, voice)
+        self.stream = self.engine.torch.inference_mode()(self.engine.speak)(text, voice, named)
         self.number = number
         return self.more(number)
 
@@ -288,7 +310,7 @@ def main(model_dir, accent_dir):
     def take(request, speaker):
         op = request["op"]
         if op == "speak":
-            return speaker.speak(request["run"], request["text"], request["voice"])
+            return speaker.speak(request["run"], request["text"], request["voice"], request)
         if op == "more":
             return speaker.more(request["run"])
         speaker.stop()
@@ -302,7 +324,7 @@ def main(model_dir, accent_dir):
             if request["op"] == "load":
                 speaker = Speaker(Engine(model_dir, accent_dir))
                 # It compiles the graphs. Without it the first sentence waits two seconds more.
-                speaker.speak(0, WARM_UP, request["voice"])
+                speaker.speak(0, WARM_UP, warm_voice(speaker.engine.presets, request["voice"]))
                 while speaker.stream is not None:
                     speaker.more(0)
                 answer(reply)

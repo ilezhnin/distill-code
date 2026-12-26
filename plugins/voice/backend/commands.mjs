@@ -21,6 +21,9 @@ import { isAbsolute } from "node:path";
 import { VoiceError } from "./errors.mjs";
 
 const DEFAULT = "default";
+const NEUTRAL = "neutral";
+/** How much louder or quieter than its recording a clip may be heard, in dB. */
+const GAIN_DB = { min: -12, max: 12 };
 /** 30 seconds of stereo at 48 kHz take less than 6 MB. */
 const MAX_CLIP_BYTES = 16 * 1024 * 1024;
 /** The host stops a backend that sends a line of 256 KiB. */
@@ -30,9 +33,10 @@ const invalid = (message) => new VoiceError("invalid_params", message);
 
 /**
  * An unknown argument is refused: a misspelt one would be ignored in silence.
- * An optional one that is empty is a form field nobody filled in.
+ * An optional one that is empty is a form field nobody filled in. A form sends
+ * every value as a text, and only one of `numbers` may be a number as well.
  */
-function readArgs(args, required, optional = []) {
+function readArgs(args, required, optional = [], numbers = []) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) {
     throw invalid("args must be an object");
   }
@@ -40,7 +44,10 @@ function readArgs(args, required, optional = []) {
     if (!required.includes(name) && !optional.includes(name)) {
       throw invalid("args hold an unknown name");
     }
-    if (typeof value !== "string") throw invalid(`${name} must be a text`);
+    const isNumber = numbers.includes(name) && typeof value === "number";
+    if (typeof value !== "string" && !isNumber) {
+      throw invalid(`${name} must be a text`);
+    }
   }
   for (const name of required) {
     if (!Object.hasOwn(args, name)) throw invalid(`${name} is missing`);
@@ -104,12 +111,54 @@ export function resolveSpeech(resolveClip, speakers, chat, emotion) {
         path: speakers.pathOf(sha256),
         sha256,
         emotion: clip.emotion,
+        // A clip that was given none is heard as it was recorded.
+        gainDb: clip.gainDb ?? 0,
       },
       refTranscript: transcript,
       // An unknown label counts as neutral, and `clip` was chosen so.
       emotion: unknownLabel ? clip.emotion : requested,
     },
   };
+}
+
+const UNREADY = {
+  none: "No speaker is chosen. Use Add speaker, Add recording with a neutral one, then Choose who speaks.",
+  "absent-neutral":
+    "The speaker of the chats without their own has no neutral recording. Give it one with Add recording.",
+  "corrupt-neutral":
+    "The neutral recording of the speaker of the chats without their own is damaged. Add it again.",
+  nobody:
+    "No speaker that is chosen has a neutral recording that can be used. Give one of them such a recording.",
+};
+
+/**
+ * Throws when a voice from the library could speak in no chat, before the
+ * operator chooses it: nobody is chosen to speak, or whoever is has no neutral
+ * recording that is intact. The speaker of the chats without their own decides.
+ * Only without one any other speaker that is chosen is enough.
+ *
+ * @param {typeof import("../src/emotion/emotion.mjs").resolveClip} resolveClip
+ */
+export function checkSpeakers(resolveClip, speakers) {
+  const chosen = Object.keys(speakers.bindings);
+  if (chosen.length === 0) throw new VoiceError("no_speaker", UNREADY.none);
+  /** Why the speaker that is bound to `key` cannot speak, or null. */
+  const faultOf = (key) =>
+    resolveClip({
+      speaker: speakers.speakerOf(key),
+      emotion: NEUTRAL,
+      isIntact: (clip) => speakers.isIntact(clip),
+    }).error;
+  if (chosen.includes(DEFAULT)) {
+    const fault = faultOf(DEFAULT);
+    if (fault) throw new VoiceError(fault, UNREADY[fault]);
+    return;
+  }
+  const faults = chosen.map(faultOf);
+  if (faults.includes(null)) return;
+  const isAbsent = faults.includes("absent-neutral");
+  const code = isAbsent ? "absent-neutral" : "corrupt-neutral";
+  throw new VoiceError(code, UNREADY.nobody);
 }
 
 /** What is known about a recording, without what is said in it. */
@@ -167,13 +216,32 @@ function readRecording(path) {
   }
 }
 
+/**
+ * The loudness a form or a program names, in dB. A field that was left empty
+ * names none, and the clip is heard as it was recorded.
+ */
+function readGain(value) {
+  if (value === undefined) return undefined;
+  const isNumeral =
+    typeof value === "string" &&
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim());
+  const gainDb = isNumeral ? Number(value) : value;
+  const { min, max } = GAIN_DB;
+  if (!Number.isFinite(gainDb) || gainDb < min || gainDb > max) {
+    throw invalid(`The loudness must be a number from ${min} to ${max} dB`);
+  }
+  return gainDb;
+}
+
 function importClip({ speakers }, args) {
   const names = ["speaker", "emotion", "transcript", "path"];
-  const { speaker, emotion, transcript, path } = readArgs(args, names);
+  const read = readArgs(args, names, ["gainDb"], ["gainDb"]);
+  const { speaker, emotion, transcript, path } = read;
+  const gainDb = readGain(read.gainDb);
   findSpeaker(speakers, speaker);
   const wav = readRecording(path);
-  const clip = speakers.addClip(speaker, { emotion, transcript, wav });
-  return { clip: describe(clip) };
+  const recording = { emotion, transcript, wav, gainDb };
+  return { clip: describe(speakers.addClip(speaker, recording)) };
 }
 
 function purgeClip({ speakers }, args) {

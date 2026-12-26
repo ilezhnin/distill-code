@@ -1,0 +1,223 @@
+{
+  "id": "voice",
+  "version": "0.4.0",
+  "name": "Voice",
+  "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
+  "hostApi": "^1.4",
+  "minApp": "0.6.2",
+  "dataSchema": 4,
+  "backend": {
+    "kind": "node",
+    "entry": "backend/index.mjs"
+  },
+  "permissions": [
+    "ui",
+    "chat.events:text",
+    "chat.message:read",
+    "device.audio",
+    "process.spawn"
+  ],
+  "contributes": {
+    "chat.toggle": [
+      {
+        "id": "speak-replies",
+        "label": "Speak replies",
+        "description": "Read the replies of this chat aloud.",
+        "icon": "volume"
+      }
+    ],
+    "message.action": [
+      {
+        "id": "speak",
+        "label": "Read aloud",
+        "icon": "volume",
+        "activeLabel": "Stop reading aloud",
+        "activeIcon": "stop",
+        "roles": ["assistant"],
+        "readsMessage": true
+      }
+    ],
+    "chat.status": [
+      {
+        "id": "speech",
+        "label": "Voice",
+        "icon": "volume",
+        "optional": true
+      }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "optional": true,
+        "fields": [
+          {
+            "key": "engine",
+            "label": "Voice type",
+            "description": "Natural voices need an NVIDIA graphics card with 6.5 GB of free memory. The others run on the processor.",
+            "type": "select",
+            "group": "Reading aloud",
+            "default": "silero",
+            "options": [
+              {
+                "value": "qwen",
+                "label": "Natural voices"
+              },
+              {
+                "value": "silero",
+                "label": "Russian voices"
+              },
+              {
+                "value": "nano",
+                "label": "Compact"
+              }
+            ]
+          },
+          {
+            "key": "qwenVoice",
+            "label": "Voice",
+            "description": "Model under Apache-2.0, but part of its training texts has no stated licence: check before commercial use. Voices from Dialogs, OpenRAIL: using them binds you to Section 2 of LICENSE.md.",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "qwen"
+            },
+            "default": "masha-lively",
+            "options": [
+              {
+                "value": "masha-lively",
+                "label": "Masha, lively"
+              },
+              {
+                "value": "dima-warm",
+                "label": "Dima, warm"
+              },
+              {
+                "value": "sveta",
+                "label": "Sveta"
+              },
+              {
+                "value": "dima-low",
+                "label": "Dima, calm"
+              }
+            ]
+          },
+          {
+            "key": "sileroVoice",
+            "label": "Voice",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "silero"
+            },
+            "default": "ru_ekaterina",
+            "options": [
+              {
+                "value": "ru_ekaterina",
+                "label": "Ekaterina"
+              },
+              {
+                "value": "ru_vika",
+                "label": "Vika"
+              },
+              {
+                "value": "ru_dmitriy",
+                "label": "Dmitriy"
+              },
+              {
+                "value": "xenia",
+                "label": "Xenia (personal use only)"
+              },
+              {
+                "value": "kseniya",
+                "label": "Kseniya (personal use only)"
+              },
+              {
+                "value": "baya",
+                "label": "Baya (personal use only)"
+              },
+              {
+                "value": "aidar",
+                "label": "Aidar (personal use only)"
+              },
+              {
+                "value": "eugene",
+                "label": "Eugene (personal use only)"
+              }
+            ]
+          },
+          {
+            "key": "voice",
+            "label": "Voice",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "nano"
+            },
+            "default": "olga",
+            "options": [
+              {
+                "value": "olga",
+                "label": "Olga"
+              },
+              {
+                "value": "tatiana",
+                "label": "Tatiana"
+              },
+              {
+                "value": "sergei",
+                "label": "Sergei"
+              },
+              {
+                "value": "alexei",
+                "label": "Alexei"
+              }
+            ]
+          },
+          {
+            "key": "speed",
+            "label": "Speed",
+            "type": "number",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "nano"
+            },
+            "default": 1,
+            "min": 0.5,
+            "max": 2,
+            "step": 0.1
+          },
+          {
+            "key": "speakMode",
+            "label": "What to read",
+            "description": "Everything while it is written, or only the last part of a finished reply.",
+            "type": "select",
+            "group": "Reading aloud",
+            "default": "live",
+            "options": [
+              {
+                "value": "live",
+                "label": "Everything, live"
+              },
+              {
+                "value": "answer",
+                "label": "The final answer only"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "command": [
+      {
+        "id": "voice-status",
+        "label": "Check voice types",
+        "description": "Tells for each voice type whether it can speak now, or why not."
+      }
+    ]
+  },
+  "activation": ["chat.enabled", "command"]
+}

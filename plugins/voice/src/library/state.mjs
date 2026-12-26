@@ -3,7 +3,7 @@
 //
 //   { schemaVersion: 2, settings: {},
 //     librarySchemaVersion: 1,
-//     speakers: [{ id, name, clips: [Clip] }],
+//     speakers: [{ id, name, clips: [Clip] }],   a Clip may have a gainDb
 //     speakerBindings: { [persona id]: speaker id } }
 //
 // The file is replaced as a whole: the new text is written beside it, flushed
@@ -38,6 +38,7 @@ const MESSAGES = {
   invalid_emotion: "A clip cannot have this emotion",
   invalid_transcript: "A clip needs the exact text that is said in it",
   invalid_audio: "The clip is not a sound file that can be used",
+  invalid_gain: "The loudness of a clip is a number from -12 to 12 dB",
   duplicate_clip: "This recording is in the library already",
   unknown_clip: "There is no such clip",
 };
@@ -76,6 +77,10 @@ const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 
 export const isName = (value) => isText(value, 100);
 export const isTranscript = (value) => isText(value, 2000);
+/** How much louder or quieter than its recording a speaker is heard, in dB. */
+export const GAIN_DB = Object.freeze({ min: -12, max: 12 });
+export const isGainDb = (value) =>
+  Number.isFinite(value) && value >= GAIN_DB.min && value <= GAIN_DB.max;
 /** A persona is known by whatever id the app gives it. */
 export const isPersonaId = (value) =>
   isText(value, 200) && !/\p{Cc}/u.test(value);
@@ -85,6 +90,8 @@ const isClip = (clip) =>
   /^[0-9a-f]{64}$/.test(clip.sha256) &&
   EMOTIONS.includes(clip.emotion) &&
   isTranscript(clip.transcript) &&
+  // A clip of an older version has none, and is heard as it was recorded.
+  (clip.gainDb === undefined || isGainDb(clip.gainDb)) &&
   ["bytes", "sampleRate", "channels", "bitsPerSample", "durationMs"].every(
     (name) => isCount(clip[name]),
   );

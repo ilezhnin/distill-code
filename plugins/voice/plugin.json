@@ -1,11 +1,11 @@
 {
   "id": "voice",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "name": "Voice",
   "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
   "hostApi": "^1.4",
   "minApp": "0.6.2",
-  "dataSchema": 4,
+  "dataSchema": 5,
   "backend": {
     "kind": "node",
     "entry": "backend/index.mjs"
@@ -99,6 +99,10 @@
               {
                 "value": "dima-low",
                 "label": "Dima, calm"
+              },
+              {
+                "value": "custom",
+                "label": "Speaker from library"
               }
             ]
           },
@@ -216,6 +220,215 @@
         "id": "voice-status",
         "label": "Check voice types",
         "description": "Tells for each voice type whether it can speak now, or why not."
+      },
+      {
+        "id": "speaker-add",
+        "label": "Add speaker",
+        "description": "Create a speaker whose recordings a cloned voice can follow.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "name",
+            "label": "Name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "speaker-list",
+        "label": "Show speakers",
+        "description": "List the speakers, their recordings and where they speak.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for all. One speaker is shown with full transcripts.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "speaker-bind",
+        "label": "Choose who speaks",
+        "description": "Pick the speaker for this chat or for all other chats.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "requiresChatOn": {
+          "key": "to",
+          "is": "chat"
+        },
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs. Leave empty to remove the choice.",
+            "type": "string"
+          },
+          {
+            "key": "to",
+            "label": "Speaks in",
+            "type": "select",
+            "default": "chat",
+            "options": [
+              {
+                "value": "chat",
+                "label": "This chat"
+              },
+              {
+                "value": "default",
+                "label": "Chats without their own speaker"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "clip-import",
+        "label": "Add recording",
+        "description": "Give a speaker a WAV recording for one emotion.",
+        "group": "Recordings",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "transcript",
+            "label": "What is said",
+            "description": "The exact words of the recording.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "path",
+            "label": "WAV file",
+            "description": "The full path of a file on this computer.",
+            "type": "string",
+            "placeholder": "D:\\Recordings\\hello.wav",
+            "required": true
+          },
+          {
+            "key": "gainDb",
+            "label": "Loudness, dB",
+            "description": "From -12 to 12. Leave empty to keep the loudness of the recording.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "clip-purge",
+        "label": "Delete recording for good",
+        "description": "Remove a recording and its transcript. This cannot be undone.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "clip",
+            "label": "Recording ID",
+            "description": "The sha256 of the recording in Show speakers.",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "emotion-resolve",
+        "label": "Check the recording for an emotion",
+        "description": "Show which recording would be used, without speaking.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "requiresChatOn": {
+          "key": "speaker",
+          "is": ""
+        },
+        "fields": [
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for the speaker of this chat.",
+            "type": "string"
+          }
+        ]
       }
     ]
   },

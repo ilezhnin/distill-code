@@ -93,6 +93,13 @@ function checkSegment({ segment }) {
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+/**
+ * Whether the engine clones this voice from a recording of the speaker library.
+ * An engine that only clones says nothing about a voice: each of its is one.
+ */
+const isCloned = (engine, voice) =>
+  Boolean(engine.capabilities?.clones) && (engine.usesSpeaker?.(voice) ?? true);
+
 /** The emotion a segment is annotated with. Other annotations are not for Voice. */
 function readEmotion({ annotations = [] }) {
   check(
@@ -122,13 +129,18 @@ function readFolder(path, name) {
  *   them, as the settings `engine` and `device` say. `check` gets the built-in
  *   voice that is chosen, and throws a `VoiceError` when it cannot speak with it.
  *   One that has to load a model first also has `probe`, `prepare` and `isWarm`.
+ *   One with `capabilities.clones` speaks with a recording of the library and
+ *   has `forget`. When only some of its voices do, `usesSpeaker` says which.
  * @param {(options: { baseDir: string }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} options.createSink
  * @param {typeof import("./library.mjs")} [options.library] Keeps the data
  *   since dataSchema 2. Voice of schema 1 saves nothing and has none.
  * @param {typeof import("./upgrade.mjs")} [options.upgrade] Brings older data to
  *   dataSchema 3. Voice of an older schema has none.
- * @param {typeof import("./expressive.mjs")} [options.expressive] Cloned voices
- *   and dictation, which 0.2.0 and 0.3.0 have. It needs `library`.
+ * @param {typeof import("./expressive.mjs")} [options.expressive] Dictation,
+ *   which 0.2.0 and 0.3.0 have.
+ * @param {typeof import("./casting.mjs")} [options.casting] The commands of
+ *   the speaker library and the choice of a recording, for a voice that is
+ *   cloned from one. It needs `library`. In 0.2.0 and 0.3.0 `expressive` is it.
  * @param {(options: { baseDir: string, recognizer: string }) => { close(): Promise<void> } & import("../src/capture/capture.mjs").Input} [options.createInput]
  *   Goes with `expressive`.
  * @param {(code: string) => void} options.log
@@ -143,6 +155,7 @@ export function runBackend({
   library,
   upgrade,
   expressive,
+  casting,
   createInput,
   log,
   exit,
@@ -486,8 +499,10 @@ export function runBackend({
     const { engine, settings, speakers } = active;
     const voice = builtInVoice(settings);
     // A built-in voice has no recordings, so it speaks every emotion alike.
-    if (!engine.capabilities?.clones) return { voice };
-    const { resolveClip, resolveSpeech } = expressive;
+    if (!isCloned(engine, voice)) return { voice };
+    // Whoever has no recording stays silent: neither a built-in voice nor
+    // another speaker is heard instead.
+    const { resolveClip, resolveSpeech } = casting;
     const { cause, unknownLabel, request } = fromLibrary(() =>
       resolveSpeech(resolveClip, speakers, chat, emotion),
     );
@@ -662,6 +677,20 @@ export function runBackend({
     }
   }
 
+  /**
+   * Throws when Voice could not speak with these settings: the engine lacks a
+   * part, or the voice is one from the library and nobody there can speak. An
+   * engine that only clones is not asked for the second: it starts as it always
+   * did, and says who is missing when it speaks.
+   */
+  function checkVoice(engine, settings) {
+    const voice = builtInVoice(settings);
+    engine.check(voice);
+    if (!engine.usesSpeaker?.(voice)) return;
+    const { checkSpeakers, resolveClip } = casting;
+    fromLibrary(() => checkSpeakers(resolveClip, active.speakers));
+  }
+
   /** A line for each voice type: whether it could speak now, or why not. */
   async function tellStatus(_params, signal) {
     const { settings, baseDir } = active;
@@ -672,16 +701,16 @@ export function runBackend({
       const asked = { ...settings, engine: value };
       const isUsed = value === settings.engine;
       const engine = isUsed ? active.engine : makeEngine(asked, baseDir);
-      const state = await stateOf(engine, builtInVoice(asked), signal);
+      const state = await stateOf(engine, asked, signal);
       lines.push(`${label}: ${state}`);
       if (engine.summary) lines.push(engine.summary);
     }
     return lines;
   }
 
-  async function stateOf(engine, voice, signal) {
+  async function stateOf(engine, settings, signal) {
     try {
-      engine.check(voice);
+      checkVoice(engine, settings);
       const details = await engine.probe?.({ signal });
       return details ? `Ready. ${details}` : "Ready.";
     } catch (error) {
@@ -830,7 +859,7 @@ export function runBackend({
   async function useLibrary(params) {
     const { command, chat, args } = params;
     if (chat !== undefined) readIds(params, "chat");
-    const { LIBRARY_COMMANDS, resolveClip } = expressive;
+    const { LIBRARY_COMMANDS, resolveClip } = casting;
     const { engine, speakers } = active;
     const answer = fromLibrary(() =>
       LIBRARY_COMMANDS[command]({ speakers, chat, resolveClip }, args),
@@ -859,7 +888,9 @@ export function runBackend({
   if (expressive) {
     COMMANDS["dictation-start"] = startDictation;
     COMMANDS["dictation-stop"] = stopDictation;
-    for (const name of Object.keys(expressive.LIBRARY_COMMANDS)) {
+  }
+  if (casting) {
+    for (const name of Object.keys(casting.LIBRARY_COMMANDS)) {
       COMMANDS[name] = useLibrary;
     }
   }
@@ -893,7 +924,7 @@ export function runBackend({
     // Making an engine starts nothing, so one that is only asked needs no close.
     const engine = isSame ? active.engine : makeEngine(settings, baseDir);
     try {
-      engine.check(voice);
+      checkVoice(engine, settings);
       await engine.probe?.({ signal });
     } catch (error) {
       refusePathless(error);
@@ -973,9 +1004,15 @@ export function runBackend({
   function migrate({ from, to, dataDir = named.dataDir }) {
     if (active) throw new VoiceError("active", "Voice is active already");
     // The first one takes schema 1 to 2, and each next one a schema further.
-    // Schema 4 has the same files as 3. It keeps an older Voice away from
-    // settings that it does not know.
-    const steps = [library?.migrate1to2, upgrade?.migrate2to3, () => {}];
+    // Schemas 4 and 5 have the same files as 3. Each keeps an older Voice away
+    // from settings that it does not know.
+    const sameFiles = () => {};
+    const steps = [
+      library?.migrate1to2,
+      upgrade?.migrate2to3,
+      sameFiles,
+      sameFiles,
+    ];
     const isServed =
       Number.isInteger(from) &&
       from >= 1 &&
@@ -1042,7 +1079,7 @@ export function runBackend({
     }
     active = state;
     try {
-      engine.check(builtInVoice(read));
+      checkVoice(engine, read);
       return { engine: { ready: true } };
     } catch (error) {
       if (!(error instanceof VoiceError)) throw error;

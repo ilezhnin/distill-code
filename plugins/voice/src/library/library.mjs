@@ -16,6 +16,7 @@ import { EMOTIONS } from "../emotion/emotion.mjs";
 import {
   checkState,
   emptyState,
+  isGainDb,
   isName,
   isPersonaId,
   isTranscript,
@@ -39,6 +40,8 @@ export { LibraryError };
  * @property {number} channels
  * @property {number} bitsPerSample
  * @property {number} durationMs
+ * @property {number} [gainDb] From -12 to 12. Only a clip that was given one
+ *   has it.
  *
  * @typedef {object} Speaker
  * @property {string} id
@@ -111,13 +114,14 @@ export class SpeakerLibrary {
 
   /**
    * @param {string} speakerId
-   * @param {{ emotion: string, transcript: string, wav: Buffer }} recording
+   * @param {{ emotion: string, transcript: string, wav: Buffer, gainDb?: number }} recording
    * @returns {Clip}
    */
-  addClip(speakerId, { emotion, transcript, wav }) {
+  addClip(speakerId, { emotion, transcript, wav, gainDb }) {
     const speaker = this.#speaker(speakerId);
     check(EMOTIONS.includes(emotion), "invalid_emotion");
     check(isTranscript(transcript), "invalid_transcript");
+    check(gainDb === undefined || isGainDb(gainDb), "invalid_gain");
     const format = describeWav(wav);
     const digest = sha256(wav);
     const clip = {
@@ -126,6 +130,7 @@ export class SpeakerLibrary {
       transcript,
       bytes: wav.length,
       ...format,
+      ...(gainDb === undefined ? {} : { gainDb }),
     };
     check(!this.#ownerOf(digest), "duplicate_clip");
     // The sound comes first: a clip without it would be damage.

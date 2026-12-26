@@ -10,10 +10,16 @@
 //
 // The process starts with the first sentence and ends after five idle minutes,
 // so that the graphics memory is free again.
+//
+// It clones every voice from a recording. Four recordings are in the package.
+// The voice CUSTOM_VOICE is the speaker of a chat instead: its recording comes
+// from the speaker library with each sentence, and the process is ended when
+// one is purged there, because it keeps what it has made of a recording.
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { respell } from "../src/speakable/respell.mjs";
@@ -233,6 +239,10 @@ export const REQUIRED_FILES = Object.freeze([
 export const PRESETS = JSON.parse(
   readFileSync(new URL("./presets/presets.json", import.meta.url), "utf8"),
 ).presets;
+/** The voice that has no recording here: it is the speaker from the library. */
+export const CUSTOM_VOICE = "custom";
+/** How much louder or quieter than its recording a speaker may be, in dB. */
+const GAIN_DB = { min: -12, max: 12 };
 
 const RATE = 24_000;
 /** 10 ms, for a sentence that has no letter the model is given. */
@@ -257,6 +267,16 @@ const WORDS = {
     "Natural voices stopped answering and were ended. Read the message again, or choose Russian voices.",
   gpu_missing:
     "No NVIDIA graphics card answered. Choose Russian voices, which run on the processor.",
+  reference_missing:
+    "Natural voices got no recording of the speaker. Use Choose who speaks, or choose another voice.",
+  reference_gone:
+    "The recording of the speaker is gone. Add it again, or choose another voice.",
+  reference_altered:
+    "The recording of the speaker was changed. Add it again, or choose another voice.",
+  transcript_missing:
+    "Natural voices need the exact text of the recording. Add the recording again with it.",
+  invalid_gain:
+    "The loudness of the recording is not a number from -12 to 12 dB. Add the recording again.",
 };
 const refusal = (code) => new VoiceError(code, WORDS[code]);
 
@@ -384,6 +404,44 @@ async function hasLeft(limit) {
   return isGone;
 }
 
+// --- the recording of a speaker ------------------------------------------------
+
+/**
+ * What the process is told about a recording from the speaker library. Throws
+ * when it is not the one that was imported: it may have been purged or changed
+ * since the library chose it. Nothing else is taken instead.
+ *
+ * @param {object} request
+ * @param {{ path: string, sha256: string, gainDb: number }} [request.speakerClip]
+ * @param {string} [request.refTranscript] Exactly what is said in it.
+ */
+function referenceOf({ speakerClip, refTranscript }) {
+  const { path, sha256, gainDb } = speakerClip ?? {};
+  const isNamed =
+    typeof path === "string" &&
+    isAbsolute(path) &&
+    typeof sha256 === "string" &&
+    /^[0-9a-f]{64}$/.test(sha256);
+  if (!isNamed) throw refusal("reference_missing");
+  if (typeof refTranscript !== "string" || refTranscript.trim() === "") {
+    throw refusal("transcript_missing");
+  }
+  const { min, max } = GAIN_DB;
+  if (!Number.isFinite(gainDb) || gainDb < min || gainDb > max) {
+    throw refusal("invalid_gain");
+  }
+  let bytes;
+  try {
+    bytes = readFileSync(path);
+  } catch {
+    throw refusal("reference_gone");
+  }
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+    throw refusal("reference_altered");
+  }
+  return { refAudio: path, refText: refTranscript, gainDb };
+}
+
 // --- the engine ----------------------------------------------------------------
 
 /** Since the start of Voice, over every engine that was made. */
@@ -445,6 +503,16 @@ export class QwenEngine {
     this.#limits = { idleMs, loadMs, chunkMs, stopMs };
   }
 
+  /** It speaks with a recording, and keeps what it has made of one. */
+  get capabilities() {
+    return { clones: true };
+  }
+
+  /** Whether this voice is the speaker of a chat, and no recording of ours. */
+  usesSpeaker({ name }) {
+    return name === CUSTOM_VOICE;
+  }
+
   /** Whether a sentence can be spoken without loading the model first. */
   get isWarm() {
     return this.#isLoaded && !this.#worker.ended;
@@ -458,10 +526,11 @@ export class QwenEngine {
 
   /**
    * Throws when a part is absent or changed. Reads no large file. No other
-   * voice is taken instead.
+   * voice is taken instead. Whether a speaker has a recording is not asked
+   * here: the library knows it, and each sentence brings its own.
    */
   check({ name }) {
-    if (!Object.hasOwn(PRESETS, name)) {
+    if (name !== CUSTOM_VOICE && !Object.hasOwn(PRESETS, name)) {
       throw new VoiceError("unknown_voice", "There is no such natural voice");
     }
     checkReceipt(this.#baseDir, this.#required);
@@ -480,14 +549,25 @@ export class QwenEngine {
     return `${inGb(free)} GB of graphics memory is free, 6.5 GB is needed.`;
   }
 
-  /** Loads early. What goes wrong is told with the first sentence. */
+  /**
+   * Loads early. What goes wrong is told with the first sentence. The process
+   * warms up with a recording of ours, so a speaker needs none for this.
+   */
   prepare({ name }) {
     this.#load(name).catch(() => {});
   }
 
-  /** @type {import("../src/playback/playback.mjs").Engine["synthesize"]} */
-  async *synthesize({ text, voice: { name } }, { signal }) {
+  /**
+   * `request` also holds `speakerClip` and `refTranscript` when the voice is the
+   * speaker from the library.
+   *
+   * @type {import("../src/playback/playback.mjs").Engine["synthesize"]}
+   */
+  async *synthesize({ text, voice: { name }, ...request }, { signal }) {
     if (signal.aborted) return;
+    // Before anything else: a recording that is gone or was changed is told
+    // also where the text has nothing to say.
+    const reference = name === CUSTOM_VOICE ? referenceOf(request) : {};
     const said = respell(text);
     if (!/[а-яё]/i.test(said)) {
       this.check({ name });
@@ -521,7 +601,7 @@ export class QwenEngine {
       if (signal.aborted) return; // The load goes on for the next click.
       this.#lastRun += 1;
       run = this.#lastRun;
-      const speak = { op: "speak", run, text: said, voice: name };
+      const speak = { op: "speak", run, text: said, voice: name, ...reference };
       let answer = await orStop(this.#ask(worker, speak, chunkMs));
       while (answer?.payload.length > 0) {
         yield { pcm: answer.payload, rate: RATE };
@@ -535,6 +615,14 @@ export class QwenEngine {
     } finally {
       leave();
     }
+  }
+
+  /**
+   * Drops what the process still holds of a recording that was purged: it keeps
+   * what it has made of each one for as long as it runs.
+   */
+  async forget() {
+    await this.close();
   }
 
   /** Ends the process. A later sentence would start a new one. */

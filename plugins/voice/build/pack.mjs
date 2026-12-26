@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.4.0]
+//   node build/pack.mjs OUT_DIR [--version 0.5.0]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -73,6 +73,12 @@ const EXPRESSIVE_FILES = [
   ["backend/tts_clone_worker.py"],
   ["backend/src/capture/capture.mjs", "src/capture/capture.mjs"],
 ];
+
+/**
+ * The commands of the speaker library and the choice of a recording, without
+ * the cloned voices of 0.2.0 and without dictation.
+ */
+const CASTING_FILES = [["backend/casting.mjs"], ["backend/commands.mjs"]];
 
 /** The Russian voices. Their models are installed apart and never packed. */
 const SILERO_FILES = [
@@ -171,11 +177,24 @@ export const RELEASES = {
       ...QWEN_FILES,
     ],
   },
+  // A natural voice can follow a speaker of the library. The recordings of the
+  // operator stay in the data folder: no package ever holds one.
+  "0.5.0": {
+    dataSchema: 5,
+    files: [
+      ...FILES,
+      ...LIBRARY_FILES,
+      ...SILERO_FILES,
+      ...UPGRADE_FILES,
+      ...QWEN_FILES,
+      ...CASTING_FILES,
+    ],
+  },
 };
 const FIRST = "0.1.0";
-const LAST = "0.4.0";
+const LAST = "0.5.0";
 /** Those whose plugin.json is kept beside this file. */
-const KEPT = ["0.3.0", "0.3.1"];
+const KEPT = ["0.3.0", "0.3.1", "0.4.0"];
 const WITH_EXPRESSIVE = "0.3.0";
 
 /**
@@ -186,6 +205,7 @@ const MOVED = new Map([
   ["backend/speech.mjs", 2],
   ["backend/library.mjs", 2],
   ["backend/expressive.mjs", 2],
+  ["backend/casting.mjs", 1],
   ["backend/tts-silero-adapter.mjs", 1],
   ["backend/tts-qwen-adapter.mjs", 1],
   ["backend/upgrade.mjs", 1],
@@ -200,6 +220,8 @@ const PRIVATE = [
     /\.(log|wav|mp3|ogg|flac|onnx|npz|safetensors|pth?|bin|gguf|exe|dll|db|sqlite|env|pem|key|bak|tmp)$/i,
     "a private or generated file",
   ],
+  // Python leaves it behind where a worker ran without -B.
+  [/(^|\/)__pycache__(\/|$)|\.py[cod]$/i, "Python bytecode"],
   [/\.test\.mjs$|(^|\/)testing\//i, "a test"],
   [/(^|\/)\./, "a hidden file"],
 ];

@@ -20,9 +20,11 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { startBackend } from "../backend/testing/host.mjs";
+import { wav } from "../backend/testing/wav.mjs";
 import { MODELS } from "../backend/tts-silero-adapter.mjs";
 import { MODES } from "../src/capture/capture.mjs";
 import { EMOTIONS } from "../src/emotion/emotion.mjs";
+import { SpeakerLibrary } from "../src/library/library.mjs";
 import { ManifestError, readManifest } from "./manifest.mjs";
 import { FILES, PackError, pack, RELEASES, verifyPackage } from "./pack.mjs";
 import { readZip, writeZip } from "./zip.mjs";
@@ -362,11 +364,6 @@ describe("the package of 0.3.1", () => {
 describe("the package of 0.4.0", () => {
   const version = "0.4.0";
   const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version });
-  const manifest = JSON.parse(files.get("plugin.json"));
-  const textOf = (name) => files.get(`backend/presets/${name}`).toString();
-  const oneLine = (text) => text.replace(/\s+/g, " ");
-  const BINDING =
-    "By obtaining, installing, using or redistributing the Voice package (.flockplugin) or any recording in it, you agree to comply with the use restrictions in Section 2 of LICENSE.md.";
 
   it("adds the natural voices to 0.3.1, and no model", () => {
     assert.match(path, /voice-0\.4\.0\.flockplugin$/);
@@ -391,11 +388,47 @@ describe("the package of 0.4.0", () => {
       assert.ok(data.length < 1_500_000, `${name} is too big for a recording`);
   });
 
-  it("has the plugin.json of this folder, and the same bytes each time", () => {
-    const source = readFileSync(join(VOICE, "plugin.json"));
+  it("keeps the plugin.json it came out with, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "build/plugin-0.4.0.json"));
     assert.deepEqual(files.get("plugin.json"), source);
     const again = pack({ outDir: join(temp, "again"), version });
     assert.equal(again.sha256, sha256);
+  });
+
+  it("is kept away from the data and the settings of 0.5.0", async (t) => {
+    const root = join(temp, "unpacked-0.4.0-newer");
+    for (const [name, data] of files) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), data);
+    }
+    const dataDir = join(temp, "schema-5-for-0.4.0");
+    mkdirSync(dataDir);
+    const entry = join(root, "backend", "index.mjs");
+    const { child, host, exited } = startBackend(entry);
+    t.after(() => child.kill());
+    await host.request("initialize", { hostApi: "1.4", dataDir });
+    for (const params of [
+      { from: 4, to: 5 },
+      { from: 5, to: 4 },
+      { from: 4, to: 4 },
+    ])
+      await assert.rejects(
+        host.request("migrate", params),
+        (error) => error.data.code === "unsupported_migration",
+        JSON.stringify(params),
+      );
+    // What 0.5.0 lets the operator choose is no voice here.
+    await assert.rejects(
+      host.request("activate", { settings: { qwenVoice: "custom" } }),
+      (error) => error.data.code === "invalid_params",
+    );
+    // After the refusal it starts with what it knows.
+    const { engine } = await host.request("activate", {
+      settings: { qwenVoice: "sveta" },
+    });
+    assert.match(engine.message, /^Russian voices are not installed/);
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
   });
 
   for (const from of [1, 2, 3])
@@ -450,6 +483,38 @@ describe("the package of 0.4.0", () => {
       const left = readdirSync(root, { recursive: true, withFileTypes: true });
       assert.equal(left.filter((e) => e.isFile()).length, files.size);
     });
+});
+
+/** What holds for each package with the recordings of the natural voices. */
+function describeRecordings(version) {
+  const { files } = pack({ outDir: join(temp, "out"), version });
+  const manifest = JSON.parse(files.get("plugin.json"));
+  const textOf = (name) => files.get(`backend/presets/${name}`).toString();
+  const oneLine = (text) => text.replace(/\s+/g, " ");
+  const BINDING =
+    "By obtaining, installing, using or redistributing the Voice package (.flockplugin) or any recording in it, you agree to comply with the use restrictions in Section 2 of LICENSE.md.";
+
+  it("holds the four recordings of the package, and no other sound", () => {
+    assert.equal(manifest.version, version);
+    const sounds = [...files.keys()].filter((name) =>
+      /\.(wav|mp3|ogg|flac|m4a|opus)$/i.test(name),
+    );
+    assert.deepEqual(sounds, [
+      "backend/presets/dima-low.wav",
+      "backend/presets/dima-warm.wav",
+      "backend/presets/masha-lively.wav",
+      "backend/presets/sveta.wav",
+    ]);
+    const { presets } = JSON.parse(textOf("presets.json"));
+    assert.deepEqual(
+      Object.values(presets)
+        .map(({ file }) => `backend/presets/${file}`)
+        .sort(),
+      sounds,
+    );
+    for (const { file, sha256: sum } of Object.values(presets))
+      assert.equal(digest(files.get(`backend/presets/${file}`)), sum, file);
+  });
 
   it("binds whoever gets the recordings, wherever its text is read", () => {
     const readme = readFileSync(join(VOICE, "README.md"), "utf8");
@@ -493,6 +558,9 @@ describe("the package of 0.4.0", () => {
   const LICENCE = "backend/presets/LICENSE.md";
   const NOTICE = "backend/presets/NOTICE.md";
   const MASHA = "backend/presets/masha-lively.wav";
+  const SVETA = "backend/presets/sveta.wav";
+  /** The name the library gives a recording: the hash of its bytes. */
+  const CLIP = digest(wav(321));
   const replaced = (name, from, to) => (other) => {
     const text = other.get(name).toString();
     assert.match(text, from, `${from} is not in ${name}`);
@@ -577,6 +645,40 @@ describe("the package of 0.4.0", () => {
       /me\.wav is a private or generated file/,
     ],
     [
+      "with a recording under the name of another one of the package",
+      (other) => other.set(SVETA, other.get(MASHA)),
+      /sveta\.wav is not the recording/,
+    ],
+    [
+      "with a recording of a speaker of the operator",
+      (other) => other.set(`backend/library/clips/${CLIP}.wav`, wav(321)),
+      /clips\/[0-9a-f]{64}\.wav is private data/,
+    ],
+    [
+      "with a recording of the operator beside the code of the library",
+      (other) => other.set(`backend/src/library/${CLIP}.wav`, wav(321)),
+      /\.wav is private data/,
+    ],
+    [
+      "with a recording of the operator in the folder of the backend",
+      (other) => other.set("backend/Voice.WAV", wav(321)),
+      /Voice\.WAV is a private or generated file/,
+    ],
+    [
+      "with the list of the speakers of the operator",
+      (other) => other.set("backend/library/state.json", Buffer.from("{}")),
+      /library\/state\.json is private data/,
+    ],
+    [
+      "with bytecode that Python left behind",
+      (other) =>
+        other.set(
+          "backend/__pycache__/tts_qwen_worker.cpython-312.pyc",
+          Buffer.from("x"),
+        ),
+      /\.pyc is Python bytecode/,
+    ],
+    [
       "without the list of the recordings",
       (other) => other.delete("backend/presets/presets.json"),
       /have no presets\.json/,
@@ -608,6 +710,359 @@ describe("the package of 0.4.0", () => {
     assert.throws(() => pack({ outDir, root, version }), PackError);
     writeFileSync(licence, text);
     pack({ outDir, root, version });
+  });
+
+  it("is not built with a recording that is none of the package", () => {
+    const outDir = join(temp, "private-recording");
+    const list = RELEASES[version].files;
+    for (const name of [
+      "backend/presets/me.wav",
+      "backend/presets/sveta-2.wav",
+      `backend/library/clips/${CLIP}.wav`,
+      `backend/${CLIP}.wav`,
+      "backend/presets/clip.flac",
+      "backend/presets/clip.mp3",
+    ]) {
+      const files = [...list, [name, SVETA]];
+      assert.throws(
+        () => pack({ outDir, version, files }),
+        refused(/must not be packed/),
+        name,
+      );
+    }
+    // Nor when it lies in the folder of the recordings and nobody lists it.
+    const root = copy(`private-recording-${version}`, list);
+    writeFileSync(join(root, "backend/presets/me.wav"), wav(321));
+    assert.throws(
+      () => pack({ outDir, root, version }),
+      refused(/me\.wav is not in the list/),
+    );
+    assert.ok(!existsSync(outDir), "a refused package was written");
+  });
+}
+
+for (const version of ["0.4.0", "0.5.0"])
+  describe(`the recordings in the package of ${version}`, () =>
+    describeRecordings(version));
+
+describe("the package of 0.5.0", () => {
+  const version = "0.5.0";
+  const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version });
+  const older = pack({ outDir: join(temp, "out"), version: "0.4.0" });
+  const unpack = (name) => {
+    const root = join(temp, name);
+    for (const [file, data] of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), data);
+    }
+    return root;
+  };
+  const filesIn = (root) =>
+    readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map(({ name }) => name);
+
+  it("adds the commands of the speaker library to 0.4.0, and nothing else", () => {
+    assert.match(path, /voice-0\.5\.0\.flockplugin$/);
+    const added = [...files.keys()].filter((name) => !older.files.has(name));
+    assert.deepEqual(added, ["backend/casting.mjs", "backend/commands.mjs"]);
+    for (const name of older.files.keys()) assert.ok(files.has(name), name);
+    assert.deepEqual(
+      [...files.keys()].sort(),
+      ["SHA256SUMS", ...RELEASES[version].files.map(([name]) => name)].sort(),
+    );
+    assert.ok(readFileSync(path).length < 5_000_000);
+  });
+
+  it("holds neither dictation nor the cloned voices of 0.2.0, and no bytecode", () => {
+    const names = [...files.keys()];
+    for (const name of [
+      "backend/expressive.mjs",
+      "backend/stt-adapter.mjs",
+      "backend/stt_worker.py",
+      "backend/tts-clone-adapter.mjs",
+      "backend/tts_clone_worker.py",
+      "backend/src/capture/capture.mjs",
+    ]) {
+      assert.ok(!files.has(name), name);
+      assert.ok(
+        pack({ outDir: join(temp, "out"), version: "0.3.0" }).files.has(name),
+      );
+    }
+    assert.deepEqual(
+      names.filter((name) =>
+        /stt|clone|capture|expressive|__pycache__|\.py[cod]$|\.test\.|testing\//i.test(
+          name,
+        ),
+      ),
+      [],
+    );
+    assert.deepEqual(names.filter((name) => name.endsWith(".py")).sort(), [
+      "backend/audio_sink_worker.py",
+      "backend/tts_nano_worker.py",
+      "backend/tts_qwen_stress.py",
+      "backend/tts_qwen_worker.py",
+      "backend/tts_silero_worker.py",
+    ]);
+  });
+
+  it("imports nothing that it does not hold", () => {
+    // What index.mjs loads only for a package that says so in plugin.json.
+    const onDemand = [];
+    for (const [name, data] of files) {
+      if (!name.endsWith(".mjs")) continue;
+      const text = data.toString();
+      const folder = name.split("/").slice(0, -1);
+      const targetOf = (to) => {
+        const parts = [...folder];
+        for (const part of to.split("/")) {
+          if (part === "..") parts.pop();
+          else if (part !== ".") parts.push(part);
+        }
+        return parts.join("/");
+      };
+      for (const [, to] of text.matchAll(/\bfrom\s+"(\.[^"]+)"/g))
+        assert.ok(files.has(targetOf(to)), `${name} imports ${to}`);
+      for (const [, to] of text.matchAll(/\bawait import\("(\.[^"]+)"\)/g))
+        if (!files.has(targetOf(to))) onDemand.push(`${name} ${to}`);
+    }
+    assert.deepEqual(onDemand, ["backend/index.mjs ./expressive.mjs"]);
+    // The door to the library leads into the package.
+    assert.match(
+      files.get("backend/casting.mjs").toString(),
+      /from "\.\/src\/emotion\/emotion\.mjs"/,
+    );
+  });
+
+  it("has the plugin.json of this folder, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "plugin.json"));
+    assert.deepEqual(files.get("plugin.json"), source);
+    const again = pack({ outDir: join(temp, "again"), version });
+    assert.equal(again.sha256, sha256);
+  });
+
+  it("takes no bytecode along that Python left in its folder", () => {
+    const list = RELEASES[version].files;
+    const root = copy("with-bytecode", list);
+    const cache = join(root, "backend/__pycache__");
+    mkdirSync(cache);
+    writeFileSync(join(cache, "tts_qwen_worker.cpython-312.pyc"), "x");
+    const built = pack({
+      outDir: join(temp, "with-bytecode-out"),
+      root,
+      version,
+    });
+    assert.equal(built.sha256, sha256);
+    // And none is packed because somebody lists it.
+    for (const name of [
+      "backend/__pycache__/tts_qwen_worker.cpython-312.pyc",
+      "backend/tts_qwen_worker.pyc",
+      "backend/tts_qwen_worker.pyo",
+      "backend/presets/__pycache__/a.mjs",
+      "backend/__pycache__",
+    ])
+      assert.throws(
+        () =>
+          pack({
+            outDir: join(temp, "bytecode-refused"),
+            version,
+            files: [...list, [name, "plugin.json"]],
+          }),
+        refused(/is Python bytecode and must not be packed/),
+        name,
+      );
+    assert.ok(!existsSync(join(temp, "bytecode-refused")));
+  });
+
+  for (const from of [1, 2, 3, 4])
+    it(`takes over the data of schema ${from}, from where it is unpacked`, async (t) => {
+      const root = unpack(`unpacked-0.5.0-${from}`);
+      const dataDir = join(temp, `schema-${from}-to-5`);
+      const cacheDir = join(temp, `cache-0.5.0-${from}`);
+      mkdirSync(dataDir);
+      mkdirSync(cacheDir);
+      const file = join(dataDir, "flock-settings.json");
+      const old = { speakMode: "answer", sileroVoice: "xenia" };
+      if (from < 3) old.engine = "voxcpm2";
+      if (from === 4) old.qwenVoice = "sveta";
+      writeFileSync(file, JSON.stringify(old));
+      // A speaker that an older version has added. Schema 1 knew none.
+      const neutral = { emotion: "neutral", transcript: "Раз.", wav: wav(410) };
+      let before = null;
+      if (from === 1) {
+        const state = { schemaVersion: 1, settings: {} };
+        writeFileSync(join(dataDir, "state.json"), JSON.stringify(state));
+      } else {
+        const speakers = SpeakerLibrary.open(dataDir);
+        const id = speakers.addSpeaker("Мира");
+        const clip = speakers.addClip(id, neutral);
+        speakers.bind("default", id);
+        before = { id, clip: clip.sha256 };
+      }
+      const clipOf = (sum) => join(dataDir, "library", "clips", `${sum}.wav`);
+      const state = () => readFileSync(join(dataDir, "state.json"), "utf8");
+      const stateBefore = state();
+      const entry = join(root, "backend", "index.mjs");
+      // The app starts one process that migrates, and another one that serves.
+      const first = startBackend(entry);
+      t.after(() => first.child.kill());
+      await first.host.request("initialize", { hostApi: "1.4", dataDir });
+      assert.deepEqual(await first.host.request("migrate", { from, to: 5 }), {
+        dataSchema: 5,
+      });
+      await first.host.request("deactivate");
+      assert.equal(await first.exited, 0);
+      const settings = JSON.parse(readFileSync(file, "utf8"));
+      const { engine: _, ...kept } = old;
+      assert.deepEqual(settings, kept);
+      const stored = readFileSync(file, "utf8");
+      if (before) {
+        assert.equal(state(), stateBefore);
+        assert.ok(readFileSync(clipOf(before.clip)).equals(neutral.wav));
+      }
+
+      const { child, host, exited, errors } = startBackend(entry);
+      t.after(() => child.kill());
+      const named = { hostApi: "1.4", dataDir, cacheDir, settings };
+      const said = await host.request("initialize", named);
+      assert.deepEqual([said.version, said.hostApi], ["0.5.0", "^1.4"]);
+      const { engine } = await host.request("activate");
+      assert.match(engine.message, /^Russian voices are not installed/);
+      // No command of the library needs a chat that is on.
+      const run = (command, args) =>
+        host.request("command.invoke", { command, args });
+      const lines = await run("voice-status");
+      assert.match(lines[0], /^Natural voices: .* are not installed\./);
+      const check = (key, value) =>
+        host.request("settings.check", { key, value });
+      await assert.rejects(
+        check("engine", "qwen"),
+        (error) => error.data.code === "runtime_missing",
+      );
+      // The speaker from the library is a choice, and asks nobody while the
+      // Russian voices speak.
+      assert.equal(await check("qwenVoice", "custom"), null);
+      assert.equal(await check("qwenVoice", "sveta"), null);
+      await assert.rejects(
+        check("qwenVoice", "nobody"),
+        (error) => error.data.code === "invalid_params",
+      );
+
+      const listed = await run("speaker-list");
+      assert.deepEqual(
+        listed.speakers.map(({ id, name, clips }) => [id, name, clips.length]),
+        before ? [[before.id, "Мира", 1]] : [],
+      );
+      assert.deepEqual(listed.bindings, before ? { default: before.id } : {});
+      const { speaker } = await run("speaker-add", { name: "Олег" });
+      const recording = join(temp, `recording-${from}.wav`);
+      writeFileSync(recording, wav(420 + from));
+      const sad = {
+        speaker,
+        emotion: "sad",
+        transcript: "Два.",
+        path: recording,
+      };
+      const { clip } = await run("clip-import", { ...sad, gainDb: "-3" });
+      assert.deepEqual(
+        [clip.emotion, clip.gainDb, clip.sha256],
+        ["sad", -3, digest(wav(420 + from))],
+      );
+      assert.ok(readFileSync(clipOf(clip.sha256)).equals(wav(420 + from)));
+      await assert.rejects(
+        run("clip-import", { ...sad, gainDb: "13" }),
+        (error) => error.data.code === "invalid_params",
+      );
+      await assert.rejects(
+        run("speaker-bind", { speaker }),
+        (error) => error.data.code === "chat_needed",
+      );
+      assert.deepEqual(await run("speaker-bind", { speaker, to: "default" }), {
+        to: "default",
+        speaker,
+      });
+      const resolved = await run("emotion-resolve", {
+        emotion: "warm",
+        speaker,
+      });
+      assert.deepEqual(
+        [resolved.used, resolved.error, resolved.cause],
+        [null, "absent-neutral", "absent-emotion"],
+      );
+      // With nobody who could speak, the installation is still named first.
+      await host.request("settings.changed", {
+        key: "qwenVoice",
+        value: "custom",
+      });
+      await assert.rejects(
+        check("engine", "qwen"),
+        (error) => error.data.code === "runtime_missing",
+      );
+      assert.match(
+        (await run("voice-status"))[0],
+        /^Natural voices: .* are not installed\./,
+      );
+      assert.deepEqual(await run("clip-purge", { clip: clip.sha256 }), {
+        purged: clip.sha256,
+      });
+      assert.ok(!existsSync(clipOf(clip.sha256)));
+      for (const command of ["dictation-start", "dictation-stop"])
+        await assert.rejects(
+          run(command),
+          (error) => error.message === "Voice has no such command",
+        );
+      await host.request("deactivate");
+      assert.equal(await exited, 0);
+      assert.doesNotMatch(errors(), /Error|Cannot find/);
+      assert.equal(readFileSync(file, "utf8"), stored);
+      // The host takes a package folder with an unlisted file for tampered.
+      const left = filesIn(root);
+      assert.equal(left.length, files.size);
+      assert.deepEqual(
+        left.filter((name) => /\.py[cod]$/.test(name)),
+        [],
+      );
+      // What the operator has added lies in the data folder alone.
+      assert.deepEqual(
+        filesIn(root)
+          .filter((name) => /\.wav$/.test(name))
+          .sort(),
+        ["dima-low.wav", "dima-warm.wav", "masha-lively.wav", "sveta.wav"],
+      );
+    });
+
+  it("starts with the speaker from the library as its voice, and says what is missing", async (t) => {
+    const root = unpack("unpacked-0.5.0-custom");
+    const dataDir = join(temp, "schema-5");
+    const cacheDir = join(temp, "cache-0.5.0-custom");
+    mkdirSync(dataDir);
+    mkdirSync(cacheDir);
+    const entry = join(root, "backend", "index.mjs");
+    const { child, host, exited } = startBackend(entry);
+    t.after(() => child.kill());
+    const settings = { engine: "qwen", qwenVoice: "custom" };
+    await host.request("initialize", { hostApi: "1.4", dataDir, cacheDir });
+    for (const params of [
+      { from: 5, to: 5 },
+      { from: 5, to: 6 },
+      { from: 4, to: 6 },
+      { from: 0, to: 5 },
+      { from: 5, to: 4 },
+    ])
+      await assert.rejects(
+        host.request("migrate", params),
+        (error) => error.data.code === "unsupported_migration",
+        JSON.stringify(params),
+      );
+    const { engine } = await host.request("activate", { settings });
+    assert.deepEqual([engine.ready, engine.code], [false, "runtime_missing"]);
+    assert.match(engine.message, /^Natural voices are not installed\./);
+    const run = (command, args) =>
+      host.request("command.invoke", { command, args });
+    assert.deepEqual(await run("speaker-list"), { speakers: [], bindings: {} });
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
+    assert.equal(filesIn(root).length, files.size);
   });
 });
 
@@ -655,6 +1110,12 @@ describe("the builder refuses", () => {
     "backend/.env",
     "backend/rpc.test.mjs",
     "backend/testing/host.mjs",
+    "backend/presets/me.wav",
+    "backend/presets/sveta.WAV",
+    "backend/library/clips/0123456789abcdef.wav",
+    "backend/library/state.json",
+    "backend/__pycache__/tts_nano_worker.cpython-312.pyc",
+    "backend/tts_nano_worker.pyc",
     "backend/../secret.mjs",
     "/backend/index.mjs",
     "backend\\index.mjs",
@@ -685,7 +1146,15 @@ describe("the builder refuses", () => {
   });
 
   it("a version that is not planned", () => {
-    for (const version of ["0.1.2", "0.3.2", "0.4.1", "", "toString"])
+    for (const version of [
+      "0.1.2",
+      "0.3.2",
+      "0.4.1",
+      "0.5.1",
+      "0.6.0",
+      "",
+      "toString",
+    ])
       assert.throws(
         () => pack({ outDir, version }),
         refused(/There is no version/),
@@ -695,8 +1164,17 @@ describe("the builder refuses", () => {
   it("a manifest that is not the one of the last version", () => {
     const root = copy("other-manifest");
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
-    const other = text.replace('"dataSchema": 4', '"dataSchema": 3');
-    writeFileSync(join(root, "plugin.json"), other);
+    for (const [from, to] of [
+      ['"dataSchema": 5', '"dataSchema": 4'],
+      ['"version": "0.5.0"', '"version": "0.4.0"'],
+      ['"version": "0.5.0"', '"version": "0.5.1"'],
+    ]) {
+      assert.ok(text.includes(from), from);
+      writeFileSync(join(root, "plugin.json"), text.replace(from, to));
+      assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
+    }
+    // Nor is the manifest of 0.4.0 that of the last version.
+    cpSync(join(VOICE, "build/plugin-0.4.0.json"), join(root, "plugin.json"));
     assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
   });
 
@@ -749,6 +1227,7 @@ describe("the manifest", () => {
   /** That of 0.3.0, which shows more of the rules than the one after it. */
   const manifest = readJson("build/plugin-0.3.0.json");
   const manifest031 = readJson("build/plugin-0.3.1.json");
+  const manifest040 = readJson("build/plugin-0.4.0.json");
   const last = readJson("plugin.json");
   const read = (value) => readManifest(Buffer.from(JSON.stringify(value)));
   const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
@@ -989,7 +1468,7 @@ describe("the manifest", () => {
   });
 
   it("of 0.4.0 asks for no more rights than 0.3.1, and says what binds", () => {
-    const { contributes, description, ...rest } = read(last);
+    const { contributes, description, ...rest } = read(manifest040);
     const { contributes: before, description: _, ...older } = manifest031;
     const changed = { version: "0.4.0", hostApi: "^1.4", dataSchema: 4 };
     assert.deepEqual(rest, { ...older, ...changed });
@@ -1013,7 +1492,7 @@ describe("the manifest", () => {
   it("of 0.4.0 adds the natural voices to the settings and changes no other", () => {
     const fieldsOf = ({ contributes }) =>
       contributes["settings.schema"][0].fields;
-    const [engine, qwenVoice, ...others] = fieldsOf(last);
+    const [engine, qwenVoice, ...others] = fieldsOf(manifest040);
     const [oldEngine, ...before] = fieldsOf(manifest031);
     assert.deepEqual(others, before);
     assert.deepEqual(engine.options, [
@@ -1026,6 +1505,120 @@ describe("the manifest", () => {
       [qwenVoice.key, qwenVoice.default, qwenVoice.visibleWhen],
       ["qwenVoice", "masha-lively", { key: "engine", is: "qwen" }],
     );
+    assert.deepEqual(
+      qwenVoice.options.map(({ value }) => value),
+      ["masha-lively", "dima-warm", "sveta", "dima-low"],
+    );
+  });
+
+  it("of 0.5.0 asks for no more rights than 0.4.0, and says the same about what binds", () => {
+    const { contributes, ...rest } = read(last);
+    const { contributes: before, ...older } = manifest040;
+    assert.deepEqual(rest, { ...older, version: "0.5.0", dataSchema: 5 });
+    assert.deepEqual(
+      [rest.hostApi, rest.minApp, rest.permissions],
+      [
+        "^1.4",
+        "0.6.2",
+        [
+          "ui",
+          "chat.events:text",
+          "chat.message:read",
+          "device.audio",
+          "process.spawn",
+        ],
+      ],
+    );
+    assert.ok(rest.description.length <= 200);
+    for (const words of [
+      "OpenRAIL",
+      "binds you",
+      "Section 2 of its LICENSE.md",
+    ])
+      assert.ok(rest.description.includes(words), words);
+    const { command, "settings.schema": _, ...others } = contributes;
+    const { command: oldCommands, "settings.schema": __, ...kept } = before;
+    assert.deepEqual(others, kept);
+    assert.deepEqual(command[0], oldCommands[0]);
+    assert.doesNotMatch(
+      JSON.stringify(last),
+      /voxcpm|chatterbox|dictat|recogni|microphone|cuda|"device"|chat\.input/i,
+    );
+  });
+
+  it("of 0.5.0 adds the speaker from the library to the natural voices, and changes no other setting", () => {
+    const fieldsOf = ({ contributes }) =>
+      contributes["settings.schema"][0].fields;
+    const [engine, qwenVoice, ...others] = fieldsOf(last);
+    const [oldEngine, oldVoice, ...before] = fieldsOf(manifest040);
+    assert.deepEqual([engine, others], [oldEngine, before]);
+    const { options, ...rest } = qwenVoice;
+    const { options: oldOptions, ...oldRest } = oldVoice;
+    assert.deepEqual(rest, oldRest);
+    assert.equal(rest.default, "masha-lively");
+    assert.deepEqual(options, [
+      ...oldOptions,
+      { value: "custom", label: "Speaker from library" },
+    ]);
+    assert.equal(options.length, 5);
+  });
+
+  it("of 0.5.0 has the commands of the speaker library as 0.3.0 had them, and the loudness of a recording", () => {
+    const [status, ...commands] = last.contributes.command;
+    assert.equal(status.id, "voice-status");
+    const before = manifest.contributes.command.filter(
+      ({ id }) => !id.startsWith("dictation"),
+    );
+    const isGain = ({ key }) => key === "gainDb";
+    assert.deepEqual(
+      commands.map(({ fields, ...command }) => ({
+        ...command,
+        fields: fields.filter((field) => !isGain(field)),
+      })),
+      before,
+    );
+    const forms = commands.map(({ id, fields }) => [
+      id,
+      fields.map(({ key, required }) => (required ? `${key}!` : key)),
+    ]);
+    assert.deepEqual(forms, [
+      ["speaker-add", ["name!"]],
+      ["speaker-list", ["speaker"]],
+      ["speaker-bind", ["speaker", "to"]],
+      [
+        "clip-import",
+        ["speaker!", "emotion!", "transcript!", "path!", "gainDb"],
+      ],
+      ["clip-purge", ["clip!"]],
+      ["emotion-resolve", ["emotion!", "speaker"]],
+    ]);
+    const fieldOf = (command, key) =>
+      commands
+        .find(({ id }) => id === command)
+        .fields.find((field) => field.key === key);
+    // A form sends a text, and an empty field keeps the recording as it is.
+    assert.deepEqual(fieldOf("clip-import", "gainDb"), {
+      key: "gainDb",
+      label: "Loudness, dB",
+      description:
+        "From -12 to 12. Leave empty to keep the loudness of the recording.",
+      type: "string",
+    });
+    for (const command of ["clip-import", "emotion-resolve"])
+      assert.deepEqual(
+        fieldOf(command, "emotion").options.map(({ value }) => value),
+        [...EMOTIONS],
+      );
+    // An app without commands still takes the plugin, and only two of them
+    // ever need the chat.
+    assert.ok(commands.every(({ optional }) => optional === true));
+    const rules = commands
+      .filter(({ requiresChatOn }) => requiresChatOn !== undefined)
+      .map(({ id, requiresChatOn }) => [id, requiresChatOn]);
+    assert.deepEqual(Object.fromEntries(rules), {
+      "speaker-bind": { key: "to", is: "chat" },
+      "emotion-resolve": { key: "speaker", is: "" },
+    });
   });
 
   for (const [name, change] of Object.entries({

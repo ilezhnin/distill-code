@@ -21,9 +21,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { starter } from "./testing/stand-in.mjs";
+import { ECHO, starter } from "./testing/stand-in.mjs";
+import { wav } from "./testing/wav.mjs";
 import {
   ACCEPTED,
+  CUSTOM_VOICE,
   entriesOf,
   lowMemory,
   MODELS,
@@ -120,15 +122,23 @@ describe("the natural voices", () => {
   );
   const [{ fields }] = contributes["settings.schema"];
 
-  it("are the ones that the form offers, in the same order", () => {
+  it("are the ones that the form offers, in the same order, and the speaker from the library", () => {
     const { options, default: first } = fields.find(
       ({ key }) => key === "qwenVoice",
     );
     assert.deepEqual(
       options.map(({ value }) => value),
-      Object.keys(PRESETS),
+      [...Object.keys(PRESETS), CUSTOM_VOICE],
     );
+    assert.deepEqual(options.at(-1), {
+      value: "custom",
+      label: "Speaker from library",
+    });
+    // The process warms up with the first one, which is also the default.
     assert.equal(first, Object.keys(PRESETS)[0]);
+    assert.equal(first, "masha-lively");
+    assert.equal(Object.keys(PRESETS).length, 4);
+    assert.ok(!Object.hasOwn(PRESETS, CUSTOM_VOICE));
   });
 
   it("have the recordings that presets.json names, and a level each", () => {
@@ -491,6 +501,276 @@ describe("the engine", () => {
   });
 });
 
+describe("the speaker from the library", () => {
+  let tone = 300;
+  /** A recording as the library keeps it: named after the hash of its bytes. */
+  function recorded(more = {}) {
+    tone += 7;
+    const bytes = wav(tone);
+    const digest = sha256(bytes);
+    const folder = mkdtempSync(join(root, "clips-"));
+    const path = join(folder, `${digest}.wav`);
+    writeFileSync(path, bytes);
+    return {
+      speakerClip: { path, sha256: digest, emotion: "neutral", gainDb: 0 },
+      refTranscript: "Привет, это я.",
+      ...more,
+    };
+  }
+  async function speakCustom(engine, text, parts) {
+    const chunks = [];
+    const request = { text, voice: { name: CUSTOM_VOICE }, ...parts };
+    const { signal } = new AbortController();
+    for await (const { pcm, rate } of engine.synthesize(request, { signal })) {
+      assert.equal(rate, 24_000);
+      chunks.push(pcm);
+    }
+    return chunks;
+  }
+  /** What the stand-in was told, for a text that it speaks in one chunk. */
+  const toldFor = async (engine, text, parts) => {
+    const [chunk, ...rest] = await speakCustom(engine, text, parts);
+    assert.deepEqual(rest, []);
+    return JSON.parse(chunk.toString());
+  };
+
+  it("is a voice of its own, which the engine clones like the four of the package", async (t) => {
+    const { engine, started } = open(t);
+    assert.equal(CUSTOM_VOICE, "custom");
+    assert.deepEqual(engine.capabilities, { clones: true });
+    assert.equal(engine.usesSpeaker({ name: CUSTOM_VOICE }), true);
+    for (const name of Object.keys(PRESETS))
+      assert.equal(engine.usesSpeaker({ name }), false, name);
+    // It needs the same installation, and is no way around a missing one.
+    engine.check({ name: CUSTOM_VOICE });
+    for (const [change, code] of [
+      [{ baseDir: join(root, "nothing") }, "runtime_missing"],
+      [{ required: [{ path: "qwen-runtime/none" }] }, "runtime_damaged"],
+    ]) {
+      const other = open(t, TALK, change).engine;
+      assert.throws(() => other.check({ name: CUSTOM_VOICE }), { code });
+      await assert.rejects(speakCustom(other, "Раз.", recorded()), { code });
+    }
+    for (const name of ["olga", "Custom", "", undefined, "toString"])
+      assert.throws(() => engine.check({ name }), { code: "unknown_voice" });
+    assert.equal(started.length, 0);
+  });
+
+  it("is spoken with its recording, the text said in it and its loudness", async (t) => {
+    const { engine, started } = open(t, ECHO);
+    for (const [index, gainDb] of [0, -12, 4.5, 12].entries()) {
+      const parts = recorded({ emotion: "sad" });
+      parts.speakerClip.gainDb = gainDb;
+      const { path } = parts.speakerClip;
+      const { loaded, speak } = await toldFor(engine, "Раз.", parts);
+      assert.deepEqual(speak, {
+        op: "speak",
+        run: index + 1,
+        text: "Раз.",
+        voice: "custom",
+        refAudio: path,
+        refText: "Привет, это я.",
+        gainDb,
+        id: index * 2 + 2,
+        bytes: 0,
+      });
+      // It was loaded without any recording of a speaker.
+      assert.deepEqual(loaded, {
+        op: "load",
+        voice: "custom",
+        id: 1,
+        bytes: 0,
+      });
+    }
+    assert.equal(started.length, 1);
+  });
+
+  it("loads before a speaker has a recording, in the process the other voices use", async (t) => {
+    const { engine, started } = open(t, ECHO);
+    engine.prepare({ name: CUSTOM_VOICE });
+    while (!engine.isWarm) await pause(5);
+    assert.equal(started.length, 1);
+    const [preset] = await speak(engine, "Раз.", { name: "sveta" });
+    const [custom] = await speakCustom(engine, "Два.", recorded());
+    assert.equal(JSON.parse(preset).speak.voice, "sveta");
+    assert.equal(JSON.parse(custom.toString()).speak.voice, "custom");
+    assert.equal(started.length, 1);
+  });
+
+  it("changes nothing in what the process is told for a voice of the package", async (t) => {
+    const { engine } = open(t, ECHO);
+    for (const [index, name] of Object.keys(PRESETS).entries()) {
+      // Whatever the library chose for another voice does not reach it.
+      const request = { text: "Раз.", voice: { name }, ...recorded() };
+      const { signal } = new AbortController();
+      const chunks = [];
+      for await (const { pcm } of engine.synthesize(request, { signal }))
+        chunks.push(pcm.toString());
+      const { loaded, speak: told } = JSON.parse(chunks[0]);
+      assert.deepEqual(told, {
+        op: "speak",
+        run: index + 1,
+        text: "Раз.",
+        voice: name,
+        id: index * 2 + 2,
+        bytes: 0,
+      });
+      assert.equal(loaded.voice, "masha-lively");
+    }
+  });
+
+  it("is refused without the recording that the library chose, also for a text without a letter", async (t) => {
+    const { engine, started } = open(t, ECHO);
+    const good = recorded();
+    const clip = good.speakerClip;
+    const gone = recorded();
+    rmSync(gone.speakerClip.path);
+    const altered = recorded();
+    const bytes = readFileSync(altered.speakerClip.path);
+    bytes[bytes.length - 1] ^= 1;
+    writeFileSync(altered.speakerClip.path, bytes);
+    const other = recorded();
+    const texts = [];
+    for (const [name, parts, code] of [
+      ["no recording", { refTranscript: "Раз." }, "reference_missing"],
+      ["none at all", {}, "reference_missing"],
+      [
+        "a relative path",
+        { ...good, speakerClip: { ...clip, path: "clips/a.wav" } },
+        "reference_missing",
+      ],
+      [
+        "a path that is no text",
+        { ...good, speakerClip: { ...clip, path: 7 } },
+        "reference_missing",
+      ],
+      [
+        "a short hash",
+        { ...good, speakerClip: { ...clip, sha256: clip.sha256.slice(1) } },
+        "reference_missing",
+      ],
+      [
+        "a hash in capitals",
+        {
+          ...good,
+          speakerClip: { ...clip, sha256: clip.sha256.toUpperCase() },
+        },
+        "reference_missing",
+      ],
+      [
+        "a hash that is no text",
+        { ...good, speakerClip: { ...clip, sha256: [clip.sha256] } },
+        "reference_missing",
+      ],
+      ["a file that is gone", gone, "reference_gone"],
+      ["a file that was changed", altered, "reference_altered"],
+      [
+        "the file of another recording",
+        { ...good, speakerClip: { ...clip, path: other.speakerClip.path } },
+        "reference_altered",
+      ],
+      [
+        "no text of it",
+        { ...good, refTranscript: undefined },
+        "transcript_missing",
+      ],
+      [
+        "an empty text of it",
+        { ...good, refTranscript: " \n" },
+        "transcript_missing",
+      ],
+      [
+        "a text that is none",
+        { ...good, refTranscript: 7 },
+        "transcript_missing",
+      ],
+      ...[
+        undefined,
+        null,
+        "3",
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        12.01,
+        -12.01,
+        -13,
+      ].map((gainDb) => [
+        `the loudness ${gainDb}`,
+        { ...good, speakerClip: { ...clip, gainDb } },
+        "invalid_gain",
+      ]),
+    ])
+      for (const text of ["Раз.", "...", ""])
+        await assert.rejects(
+          speakCustom(engine, text, parts),
+          (error) => {
+            assert.equal(error.code, code);
+            texts.push(error.message);
+            return true;
+          },
+          `${name}, ${JSON.stringify(text)}`,
+        );
+    assert.equal(started.length, 0);
+    assert.equal(new Set(texts).size, 5);
+    for (const text of texts) {
+      assert.ok(text.length <= 120, text);
+      assert.doesNotMatch(text, /[\\/]/);
+      assert.ok(!text.includes(clip.sha256));
+    }
+    // The good one is still spoken, by the one process this needed.
+    const { speak: told } = await toldFor(engine, "Раз.", good);
+    assert.equal(told.refAudio, clip.path);
+    assert.equal(started.length, 1);
+  });
+
+  it("starts nothing for a text without a letter, once its recording is the right one", async (t) => {
+    const { engine, started } = open(t, ECHO);
+    const [silence, ...rest] = await speakCustom(engine, "...", recorded());
+    assert.match(silence.toString(), /^\0+$/);
+    assert.deepEqual(rest, []);
+    assert.equal(started.length, 0);
+  });
+
+  it("forgets a recording that was purged by ending the process that holds it", async (t) => {
+    const { engine, started } = open(t, ECHO);
+    // Nothing runs yet, and there is nothing to forget.
+    await engine.forget();
+    assert.equal(started.length, 0);
+    const parts = recorded();
+    await toldFor(engine, "Раз.", parts);
+    assert.equal(engine.isWarm, true);
+    await engine.forget();
+    assert.equal(engine.isWarm, false);
+    assert.ok(started[0].ended, "the process still holds the recording");
+    assert.equal(alive(started), 0);
+    // The purge has removed the file, and nothing of it is spoken any more.
+    rmSync(parts.speakerClip.path);
+    await assert.rejects(speakCustom(engine, "Два.", parts), {
+      code: "reference_gone",
+    });
+    assert.equal(started.length, 1);
+    // Another recording, and a voice of the package, get a new process.
+    const { loaded } = await toldFor(engine, "Три.", recorded());
+    assert.equal(loaded.id, 1);
+    assert.deepEqual(
+      await speak(engine, "Раз.", { name: "sveta" }).then((c) => c.length),
+      1,
+    );
+    assert.equal(started.length, 2);
+  });
+
+  it("forgets also while it speaks, and the sentence ends with the process", async (t) => {
+    const HANGS = `({ id, op }, answer) => op === "load" && answer({ id })`;
+    const { engine, started } = open(t, HANGS);
+    const spoken = speakCustom(engine, "Раз.", recorded());
+    spoken.catch(() => {});
+    while (!engine.isWarm) await pause(5);
+    await pause(20);
+    await engine.forget();
+    await assert.rejects(spoken, { code: "worker_ended" });
+    assert.equal(alive(started), 0);
+  });
+});
+
 describe("a process that never answers a chunk", () => {
   const HANGS = `({ id, op }, answer) => op === "load" && answer({ id })`;
 
@@ -609,5 +889,46 @@ describe("the installed model", () => {
       }
       assert.ok(bytes > 48_000, `${name}: a second of sound`);
     }
+  });
+
+  it("really speaks as a speaker from the library, quieter when told so", {
+    skip: !isThere,
+  }, async (t) => {
+    const engine = new QwenEngine({ baseDir: real });
+    t.after(() => engine.close());
+    // A recording of the package stands in for one of the operator: it is
+    // copied to where a library would keep it, under the name of its hash.
+    const [{ file, sha256: digest, transcript }] = Object.values(PRESETS);
+    const folder = mkdtempSync(join(root, "library-"));
+    const path = join(folder, `${digest}.wav`);
+    writeFileSync(
+      path,
+      readFileSync(new URL(`presets/${file}`, import.meta.url)),
+    );
+    const { signal } = new AbortController();
+    const peakAt = async (gainDb) => {
+      const request = {
+        text: "Сборка GitHub готова.",
+        voice: { name: CUSTOM_VOICE },
+        speakerClip: { path, sha256: digest, emotion: "neutral", gainDb },
+        refTranscript: transcript,
+      };
+      let bytes = 0;
+      let peak = 0;
+      for await (const { pcm } of engine.synthesize(request, { signal })) {
+        bytes += pcm.length;
+        for (let at = 0; at + 1 < pcm.length; at += 2)
+          peak = Math.max(peak, Math.abs(pcm.readInt16LE(at)));
+      }
+      assert.ok(bytes > 48_000, `${gainDb} dB: a second of sound`);
+      return peak;
+    };
+    const [plain, quiet] = [await peakAt(0), await peakAt(-12)];
+    assert.ok(plain > 2000, `a peak of ${plain}`);
+    // The same seed makes the same sound, so only the level differs.
+    const ratio = quiet / plain;
+    assert.ok(ratio > 0.2 && ratio < 0.32, `-12 dB made it ${ratio}`);
+    await engine.forget();
+    assert.equal(engine.isWarm, false);
   });
 });

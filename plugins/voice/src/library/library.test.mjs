@@ -19,6 +19,7 @@ import { after, describe, it } from "node:test";
 
 import { resolveClip } from "../emotion/emotion.mjs";
 import { LibraryError, SpeakerLibrary } from "./library.mjs";
+import { GAIN_DB, isGainDb } from "./state.mjs";
 import { describeWav } from "./wav.mjs";
 
 const temp = mkdtempSync(join(tmpdir(), "voice-library-"));
@@ -147,6 +148,76 @@ describe("the library", () => {
     assert.deepEqual(again.speakers, [{ id, name: "Мира", clips: [clip] }]);
     assert.ok(readFileSync(again.pathOf(clip.sha256)).equals(bytes));
     assert.ok(again.isIntact(clip));
+  });
+
+  it("keeps the loudness a clip was given, and gives none to a clip without", () => {
+    const dataDir = folder();
+    const library = SpeakerLibrary.open(dataDir);
+    const id = library.addSpeaker("Мира");
+    assert.deepEqual(GAIN_DB, { min: -12, max: 12 });
+    const given = [-12, -4.5, 0, 12];
+    const clips = given.map((gainDb, index) =>
+      library.addClip(id, { ...recording("neutral", 400 + index), gainDb }),
+    );
+    assert.deepEqual(
+      clips.map(({ gainDb }) => gainDb),
+      given,
+    );
+    // Without one a clip is the clip of an older version, to the letter.
+    const plain = library.addClip(id, recording("sad", 410));
+    assert.ok(!Object.hasOwn(plain, "gainDb"));
+    const none = library.addClip(id, {
+      ...recording("warm", 411),
+      gainDb: undefined,
+    });
+    assert.ok(!Object.hasOwn(none, "gainDb"));
+    const again = SpeakerLibrary.open(dataDir);
+    assert.deepEqual(again.speakers[0].clips, [...clips, plain, none]);
+    const stored = JSON.parse(
+      readFileSync(join(dataDir, "state.json"), "utf8"),
+    );
+    assert.deepEqual(
+      stored.speakers[0].clips.map((clip) => clip.gainDb),
+      [...given, undefined, undefined],
+    );
+    // The choice of a recording hands it on as it is.
+    const { clip } = resolveClip({
+      speaker: again.speakers[0],
+      emotion: "neutral",
+      isIntact: (found) => again.isIntact(found),
+    });
+    assert.equal(clip.gainDb, -12);
+  });
+
+  it("refuses a loudness that is no number from -12 to 12, and saves nothing", () => {
+    const dataDir = folder();
+    const library = SpeakerLibrary.open(dataDir);
+    const id = library.addSpeaker("Мира");
+    const before = readFileSync(join(dataDir, "state.json"), "utf8");
+    for (const gainDb of [
+      12.01,
+      -12.01,
+      100,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      "3",
+      "",
+      null,
+      true,
+      [3],
+      {},
+    ]) {
+      assert.ok(!isGainDb(gainDb), String(gainDb));
+      assert.throws(
+        () => library.addClip(id, { ...recording("neutral", 420), gainDb }),
+        refused("invalid_gain"),
+        String(gainDb),
+      );
+    }
+    assert.equal(readFileSync(join(dataDir, "state.json"), "utf8"), before);
+    assert.ok(!existsSync(join(dataDir, "library")));
+    for (const gainDb of [-12, -0, 0, 0.1, 12]) assert.ok(isGainDb(gainDb));
   });
 
   it("binds a persona to one speaker at a time", () => {
@@ -324,6 +395,12 @@ describe("the library", () => {
         }),
         "state_damaged",
       ],
+      ...[13, -12.5, "3", null, false].map((gainDb) => [
+        spoil((state) => {
+          state.speakers[0].clips[0].gainDb = gainDb;
+        }),
+        "state_damaged",
+      ]),
       [
         spoil((state) => {
           state.schemaVersion = 3;
@@ -347,6 +424,23 @@ describe("the library", () => {
       assert.throws(() => SpeakerLibrary.open(dataDir), refused(code), text);
       assert.equal(readFileSync(path, "utf8"), text);
     }
+  });
+
+  it("reads a state whose clips have a loudness, and one whose clips have none", () => {
+    const dataDir = folder();
+    const library = SpeakerLibrary.open(dataDir);
+    const id = library.addSpeaker("A");
+    const clip = library.addClip(id, recording("sad", 340));
+    const path = join(dataDir, "state.json");
+    const state = JSON.parse(readFileSync(path, "utf8"));
+    assert.deepEqual(SpeakerLibrary.open(dataDir).speakers[0].clips, [clip]);
+    state.speakers[0].clips[0].gainDb = 6;
+    writeFileSync(path, JSON.stringify(state));
+    const louder = SpeakerLibrary.open(dataDir);
+    assert.deepEqual(louder.speakers[0].clips, [{ ...clip, gainDb: 6 }]);
+    // What it changes next keeps the loudness.
+    louder.bind("p1", id);
+    assert.equal(SpeakerLibrary.open(dataDir).speakers[0].clips[0].gainDb, 6);
   });
 
   it("keeps the settings and what it does not know", () => {

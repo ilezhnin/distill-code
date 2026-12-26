@@ -4,6 +4,7 @@
 // Run: node --test backend.test.mjs
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -18,12 +19,23 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, describe, it } from "node:test";
 
+import { EMOTIONS } from "../src/emotion/emotion.mjs";
 import { runBackend } from "./backend.mjs";
+import * as casting from "./casting.mjs";
 import { VoiceError } from "./errors.mjs";
 import * as library from "./library.mjs";
 import { readSettings } from "./settings.mjs";
 import { TestHost, until } from "./testing/host.mjs";
+import { ECHO, starter } from "./testing/stand-in.mjs";
+import { wav } from "./testing/wav.mjs";
 import { NanoEngine } from "./tts-nano-adapter.mjs";
+import {
+  ACCEPTED,
+  NEEDED_MIB,
+  PINS,
+  QwenEngine,
+  receiptOf,
+} from "./tts-qwen-adapter.mjs";
 import { SileroEngine } from "./tts-silero-adapter.mjs";
 import * as upgrade from "./upgrade.mjs";
 
@@ -37,6 +49,10 @@ const manifest030 = JSON.parse(
 /** What 0.3.1 has to say, which knew no natural voices. */
 const manifest031 = JSON.parse(
   readFileSync(new URL("../build/plugin-0.3.1.json", import.meta.url), "utf8"),
+);
+/** What 0.4.0 has to say, whose natural voices are all in the package. */
+const manifest040 = JSON.parse(
+  readFileSync(new URL("../build/plugin-0.4.0.json", import.meta.url), "utf8"),
 );
 const refusal = (code) => (error) => error.data.code === code;
 /** Long enough for everything that needs no answer from the test. */
@@ -130,7 +146,7 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.4.0",
+      version: "0.5.0",
       hostApi: "^1.4",
     });
     assert.equal(await host.request("ping"), null);
@@ -1164,7 +1180,39 @@ describe("the settings of 0.3.1", () => {
       assert.throws(() => readSettings(manifest031, written), {
         code: "invalid_params",
       });
-    assert.deepEqual([manifest031.dataSchema, manifest.dataSchema], [3, 4]);
+    assert.deepEqual([manifest031.dataSchema, manifest040.dataSchema], [3, 4]);
+  });
+});
+
+describe("the settings of 0.4.0", () => {
+  it("are taken as they are, every natural voice of the package included", () => {
+    const [{ fields }] = manifest040.contributes["settings.schema"];
+    const { options } = fields.find(({ key }) => key === "qwenVoice");
+    assert.equal(options.length, 4);
+    for (const { value: qwenVoice } of options) {
+      const stored = {
+        engine: "qwen",
+        qwenVoice,
+        sileroVoice: "xenia",
+        voice: "sergei",
+        speed: 1.2,
+        speakMode: "answer",
+      };
+      assert.deepEqual(readSettings(manifest040, stored), stored);
+      assert.deepEqual(readSettings(manifest, stored), stored);
+    }
+    assert.deepEqual(readSettings(manifest, {}), readSettings(manifest040, {}));
+  });
+
+  it("cannot hold what 0.5.0 writes, so the schema has a new number", () => {
+    assert.equal(
+      readSettings(manifest, { qwenVoice: "custom" }).qwenVoice,
+      "custom",
+    );
+    assert.throws(() => readSettings(manifest040, { qwenVoice: "custom" }), {
+      code: "invalid_params",
+    });
+    assert.deepEqual([manifest040.dataSchema, manifest.dataSchema], [4, 5]);
   });
 });
 
@@ -1407,7 +1455,7 @@ describe("the data of schema 2", () => {
   });
 });
 
-describe("the update to schema 4", () => {
+describe("the update to schema 5", () => {
   const temp = mkdtempSync(join(tmpdir(), "voice-update-"));
   after(() => rmSync(temp, { recursive: true }));
   const FILE = "flock-settings.json";
@@ -1435,8 +1483,9 @@ describe("the update to schema 4", () => {
     const dataDir = mkdtempSync(join(temp, "copy-"));
     cpSync(old, dataDir, { recursive: true });
     const migrating = open(parts);
-    await migrating.host.request("initialize", { hostApi: "1.3", dataDir });
-    await migrating.host.request("migrate", { from, to: 4 });
+    await migrating.host.request("initialize", { hostApi: "1.4", dataDir });
+    const answer = await migrating.host.request("migrate", { from, to: 5 });
+    assert.deepEqual(answer, { dataSchema: 5 });
     await migrating.host.request("deactivate");
 
     const settings = choicesOf(dataDir);
@@ -1446,7 +1495,7 @@ describe("the update to schema 4", () => {
     );
     const test = open({ ...parts, ...more });
     await test.host.request("initialize", {
-      hostApi: "1.3",
+      hostApi: "1.4",
       dataDir,
       cacheDir: more.cacheDir ?? temp,
       settings,
@@ -1508,6 +1557,13 @@ describe("the update to schema 4", () => {
       { sileroVoice: "xenia", voice: "sergei", speed: 1.3, speakMode: "live" },
     ],
     ["3, nothing chosen", 3, undefined, {}],
+    [
+      "4, a Russian voice beside a natural one",
+      4,
+      { sileroVoice: "xenia", qwenVoice: "sveta", speakMode: "answer" },
+      { sileroVoice: "xenia", qwenVoice: "sveta", speakMode: "answer" },
+    ],
+    ["4, nothing chosen", 4, undefined, {}],
   ])
     it(`starts and speaks as a Russian voice from schema ${name}`, async () => {
       const old = folder(choices, from === 1 ? schema1 : undefined);
@@ -1532,36 +1588,112 @@ describe("the update to schema 4", () => {
     assert.deepEqual(test.voices, [{ name: "alexei", speed: 1 }]);
   });
 
-  it("changes no file of schema 3", async () => {
-    const choices = { engine: "silero", sileroVoice: "xenia" };
-    const state = { schemaVersion: 2, speakers: [], clips: [] };
-    const dataDir = folder(choices, state);
-    const read = () =>
-      readdirSync(dataDir)
-        .sort()
-        .map((name) => [name, readFileSync(join(dataDir, name), "utf8")]);
-    const before = read();
-    const { host } = open(parts);
-    const answer = await host.request("migrate", { from: 3, to: 4, dataDir });
-    assert.deepEqual(answer, { dataSchema: 4 });
-    assert.deepEqual(read(), before);
+  it("keeps a natural voice of 0.4.0 speaking", async () => {
+    const choices = { engine: "qwen", qwenVoice: "dima-low" };
+    const test = await update(folder(choices), 4);
+    assert.deepEqual(test.settings, choices);
+    assert.deepEqual(test.engine, { ready: true });
+    await test.speak();
+    await until(() => test.written.length === 1, "the sentence");
+    assert.deepEqual(test.voices, [{ name: "dima-low" }]);
+  });
+
+  for (const from of [3, 4])
+    it(`changes no file of schema ${from}`, async () => {
+      const choices = { engine: "silero", sileroVoice: "xenia" };
+      const state = { schemaVersion: 2, speakers: [], clips: [] };
+      const dataDir = folder(choices, state);
+      const read = () =>
+        readdirSync(dataDir)
+          .sort()
+          .map((name) => [name, readFileSync(join(dataDir, name), "utf8")]);
+      const before = read();
+      const { host } = open(parts);
+      const answer = await host.request("migrate", { from, to: 5, dataDir });
+      assert.deepEqual(answer, { dataSchema: 5 });
+      assert.deepEqual(read(), before);
+    });
+
+  it("keeps the speakers and their recordings from every older schema", async () => {
+    // What a library of schema 2 holds, made by this code: the format is the same.
+    const old = mkdtempSync(join(temp, "library-"));
+    const speakers = library.SpeakerLibrary.open(old);
+    const id = speakers.addSpeaker("Мира");
+    const neutral = { emotion: "neutral", transcript: "Раз.", wav: wav(701) };
+    const clip = speakers.addClip(id, neutral);
+    speakers.bind("default", id);
+    const state = readFileSync(join(old, "state.json"), "utf8");
+    for (const from of [2, 3, 4]) {
+      const test = await update(old, from, { casting });
+      const listed = await test.host.request("command.invoke", {
+        command: "speaker-list",
+      });
+      const { transcript: _, ...shown } = clip;
+      assert.deepEqual(listed, {
+        speakers: [{ id, name: "Мира", clips: [shown] }],
+        bindings: { default: id },
+      });
+      assert.equal(
+        readFileSync(join(test.dataDir, "state.json"), "utf8"),
+        state,
+      );
+      const file = join(test.dataDir, "library", "clips", `${clip.sha256}.wav`);
+      assert.ok(readFileSync(file).equals(neutral.wav), `from ${from}`);
+    }
   });
 
   it("is refused from a schema there is none for", async () => {
     for (const params of [
-      { from: 0, to: 4 },
-      { from: 4, to: 4 },
-      { from: 5, to: 4 },
+      { from: 0, to: 5 },
+      { from: 5, to: 5 },
+      { from: 6, to: 5 },
       { from: 1, to: 2 },
       { from: 2, to: 3 },
-      { from: 3, to: 5 },
-      { from: "2", to: 4 },
+      { from: 3, to: 4 },
+      { from: 4, to: 6 },
+      { from: 1, to: 6 },
+      { from: "2", to: 5 },
+      { from: 4.5, to: 5 },
     ])
       await assert.rejects(
         open(parts).host.request("migrate", { dataDir: folder(), ...params }),
         refusal("unsupported_migration"),
         JSON.stringify(params),
       );
+  });
+
+  it("is not made by 0.4.0, which still takes every older schema to its own", async () => {
+    const older = { ...parts, manifest: manifest040 };
+    const choices = { engine: "voxcpm2", sileroVoice: "xenia" };
+    for (const from of [1, 2, 3]) {
+      const dataDir = folder(choices, from === 1 ? schema1 : undefined);
+      const { host } = open(older);
+      const answer = await host.request("migrate", { from, to: 4, dataDir });
+      assert.deepEqual(answer, { dataSchema: 4 });
+      const kept = from < 3 ? { sileroVoice: "xenia" } : choices;
+      assert.deepEqual(choicesOf(dataDir), kept);
+    }
+    for (const params of [
+      { from: 4, to: 5 },
+      { from: 3, to: 5 },
+      { from: 5, to: 4 },
+      { from: 5, to: 5 },
+      { from: 4, to: 4 },
+    ])
+      await assert.rejects(
+        open(older).host.request("migrate", { dataDir: folder(), ...params }),
+        refusal("unsupported_migration"),
+        JSON.stringify(params),
+      );
+    // Nor does it start with what 0.5.0 lets the operator choose.
+    const { host } = open(older);
+    await assert.rejects(
+      host.request("activate", {
+        dataDir: folder(),
+        settings: { engine: "qwen", qwenVoice: "custom" },
+      }),
+      refusal("invalid_params"),
+    );
   });
 
   const real = process.env.FLOCK_VOICE_ENGINE_DIR;
@@ -1911,5 +2043,945 @@ describe("an engine that has to load first", () => {
     await test.say("Раз и два. Три. Пять. Шесть.");
     await until(() => test.written.length === 4, "the sentences");
     assert.deepEqual(test.written, ["Раз и два.", "Три.", "Пять.", "Шесть."]);
+  });
+});
+
+describe("a speaker from the library", () => {
+  const root = mkdtempSync(join(tmpdir(), "voice-cast-"));
+  after(() => rmSync(root, { recursive: true }));
+  const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+  const emotion = (value) => [{ key: "emotion", value }];
+  const CUSTOM = { engine: "qwen", qwenVoice: "custom" };
+  const FREE = "8.0 GB of graphics memory is free.";
+  const NOBODY =
+    "No speaker is chosen. Use Add speaker, Add recording with a neutral one, then Choose who speaks.";
+  const NO_NEUTRAL =
+    "The speaker of the chats without their own has no neutral recording. Give it one with Add recording.";
+  const DAMAGED =
+    "The neutral recording of the speaker of the chats without their own is damaged. Add it again.";
+  const NONE_USABLE =
+    "No speaker that is chosen has a neutral recording that can be used. Give one of them such a recording.";
+  let tone = 900;
+
+  /**
+   * Voice 0.5.0 with engines that keep what they are asked. The natural voices
+   * clone the voice `custom` and no other, like the real ones. `faults` are
+   * thrown by `check` of an engine, and `fill` gets the library before Voice
+   * starts.
+   */
+  async function cast({
+    settings = CUSTOM,
+    faults = {},
+    probe = async () => FREE,
+    fill,
+    ...options
+  } = {}) {
+    const dataDir = mkdtempSync(join(root, "data-"));
+    fill?.(library.SpeakerLibrary.open(dataDir));
+    const kept = { dataDir, asked: [], requests: [], forgotten: [], probes: 0 };
+    const createEngine = ({ engine }) => {
+      const plain = {
+        check({ name }) {
+          test.asked.push(`${engine} ${name}`);
+          if (faults[engine]) throw faults[engine];
+        },
+        async *synthesize(request) {
+          test.requests.push(request);
+          yield request.text;
+        },
+        close: async () => {},
+      };
+      if (engine !== "qwen") return plain;
+      return {
+        ...plain,
+        capabilities: { clones: true },
+        usesSpeaker: ({ name }) => name === "custom",
+        probe(asked) {
+          test.probes += 1;
+          return probe(asked);
+        },
+        async forget() {
+          await settled();
+          // By now the device was told to be silent.
+          test.forgotten.push(test.stops.length);
+        },
+      };
+    };
+    const parts = { library, upgrade, casting, createEngine, ...options };
+    const test = Object.assign(open(parts), kept);
+    const { host } = test;
+    await host.request("initialize", { hostApi: "1.4", dataDir });
+    test.answer = await host.request("activate", { settings });
+    test.run = (command, args, chat = "c1") =>
+      host.request("command.invoke", { command, chat, args });
+    test.ask = (key, value) => host.request("settings.check", { key, value });
+    test.change = (key, value) =>
+      host.request("settings.changed", { key, value });
+    test.pathOf = (clip) => join(dataDir, "library", "clips", `${clip}.wav`);
+    /**
+     * Adds a speaker with a recording for each emotion and chooses it for `to`.
+     * `gains` names the loudness of some of them.
+     */
+    test.addSpeaker = async (name, emotions, to = "chat", gains = {}) => {
+      const { speaker } = await test.run("speaker-add", { name });
+      const clips = {};
+      for (const label of emotions) {
+        tone += 7; // Each recording is another one.
+        const path = join(root, "import.wav");
+        writeFileSync(path, wav(tone));
+        const transcript = `${name}: ${label}.`;
+        const loudness = label in gains ? { gainDb: gains[label] } : {};
+        const args = { speaker, emotion: label, transcript, path, ...loudness };
+        const { clip } = await test.run("clip-import", args);
+        clips[label] = clip.sha256;
+      }
+      if (to) await test.run("speaker-bind", { speaker, to });
+      return { speaker, clips };
+    };
+    const at = { chat: "c1", turn: "t1", message: "m1", segment: 0 };
+    test.say = async (text, annotations, more = {}) => {
+      const ids = { ...at, ...more };
+      await host.event("segment.open", { ...ids, replay: false, annotations });
+      await host.event("text.delta", { ...ids, offset: 0, text });
+      await host.event("segment.closed", ids);
+    };
+    /** What the engine was told beside the text and the voice. */
+    test.told = () =>
+      test.requests.map(({ speakerClip, refTranscript, emotion: asked }) => [
+        speakerClip?.sha256,
+        speakerClip?.emotion,
+        refTranscript,
+        asked,
+      ]);
+    return test;
+  }
+
+  const refused = (code, message) => (error) => {
+    assert.equal(error.data?.code, code, error.message);
+    if (message !== undefined) assert.equal(error.message, message);
+    // The settings form shows it in place, on one line and without a folder.
+    assert.ok(error.message.length <= 120, error.message);
+    assert.doesNotMatch(error.message, /[\\/]/);
+    return true;
+  };
+
+  it("comes through a door of its own, without dictation and the engines of 0.2.0", async () => {
+    assert.deepEqual(Object.keys(casting).sort(), [
+      "LIBRARY_COMMANDS",
+      "NEUTRAL",
+      "checkSpeakers",
+      "resolveClip",
+      "resolveSpeech",
+      "speakerFor",
+    ]);
+    // It leads to the library and the emotions, and to nothing that 0.5.0 lacks.
+    const door = new URL("./casting.mjs", import.meta.url);
+    const source = readFileSync(door, "utf8");
+    assert.deepEqual(
+      [...source.matchAll(/from "([^"]+)"/g)].map(([, to]) => to),
+      ["../src/emotion/emotion.mjs", "./commands.mjs"],
+    );
+    const commands = new URL("./commands.mjs", import.meta.url);
+    assert.deepEqual(
+      [...readFileSync(commands, "utf8").matchAll(/from "([^"]+)"/g)]
+        .map(([, to]) => to)
+        .filter((to) => !to.startsWith("node:")),
+      ["./errors.mjs"],
+    );
+    assert.deepEqual(
+      manifest.contributes.command.map(({ id }) => id),
+      ["voice-status", ...Object.keys(casting.LIBRARY_COMMANDS)],
+    );
+    // What is behind it serves the commands, and nothing of dictation does.
+    const test = await cast();
+    assert.deepEqual(await test.run("speaker-list"), {
+      speakers: [],
+      bindings: {},
+    });
+    for (const command of ["dictation-start", "dictation-stop"])
+      await assert.rejects(test.run(command), refusal("invalid_params"));
+    // A package without the door has none of them, as 0.4.0.
+    const older = open({ manifest: manifest040, library, upgrade });
+    await older.host.request("activate", { dataDir: test.dataDir });
+    for (const command of Object.keys(casting.LIBRARY_COMMANDS))
+      await assert.rejects(
+        older.host.request("command.invoke", { command }),
+        refusal("invalid_params"),
+        command,
+      );
+  });
+
+  it("is spoken with the recording of the emotion, its text and its loudness", async () => {
+    const test = await cast();
+    assert.deepEqual(test.answer, {
+      engine: { ready: false, code: "no_speaker", message: NOBODY },
+    });
+    const gains = { sad: "-4.5", warm: 12 };
+    const emotions = ["neutral", "sad", "warm"];
+    const { clips } = await test.addSpeaker("Мира", emotions, "chat", gains);
+    await test.say("Раз.", emotion("sad"));
+    await until(() => test.requests.length === 1, "the first sentence");
+    assert.deepEqual(test.requests, [
+      {
+        text: "Раз.",
+        voice: { name: "custom" },
+        speakerClip: {
+          path: test.pathOf(clips.sad),
+          sha256: clips.sad,
+          emotion: "sad",
+          gainDb: -4.5,
+        },
+        refTranscript: "Мира: sad.",
+        emotion: "sad",
+      },
+    ]);
+    assert.equal(sha256(readFileSync(test.pathOf(clips.sad))), clips.sad);
+    // One that was given no loudness is heard as it was recorded.
+    await test.say("Два.", undefined, { segment: 1 });
+    await test.say("Три.", emotion("warm"), { segment: 2 });
+    await until(() => test.requests.length === 3, "the other sentences");
+    assert.deepEqual(
+      test.requests.slice(1).map(({ speakerClip }) => speakerClip),
+      [
+        {
+          path: test.pathOf(clips.neutral),
+          sha256: clips.neutral,
+          emotion: "neutral",
+          gainDb: 0,
+        },
+        {
+          path: test.pathOf(clips.warm),
+          sha256: clips.warm,
+          emotion: "warm",
+          gainDb: 12,
+        },
+      ],
+    );
+    assert.deepEqual(test.written, ["Раз.", "Два.", "Три."]);
+    assert.deepEqual(test.logs, []);
+  });
+
+  it("has a recording of its own for each of the six emotions", async () => {
+    const test = await cast();
+    assert.equal(EMOTIONS.length, 6);
+    const { clips } = await test.addSpeaker("Мира", EMOTIONS);
+    assert.equal(new Set(Object.values(clips)).size, 6);
+    const texts = ["Раз.", "Два.", "Три.", "Четыре.", "Пять.", "Шесть."];
+    for (const [segment, label] of EMOTIONS.entries())
+      await test.say(texts[segment], emotion(label), { segment });
+    await until(() => test.requests.length === 6, "the six sentences");
+    assert.deepEqual(
+      test.told(),
+      EMOTIONS.map((label) => [clips[label], label, `Мира: ${label}.`, label]),
+    );
+    assert.deepEqual(test.written, texts);
+    assert.deepEqual(test.logs, []);
+  });
+
+  it("falls back to the neutral recording of the same speaker, and says why in the log", async () => {
+    const test = await cast();
+    const { clips } = await test.addSpeaker("Мира", ["neutral", "warm"]);
+    // Another speaker has every emotion, and is not asked.
+    await test.addSpeaker("Олег", EMOTIONS, "default");
+    writeFileSync(test.pathOf(clips.warm), "damaged");
+    const neutral = [clips.neutral, "neutral", "Мира: neutral."];
+    for (const [segment, [label, log, asked]] of [
+      ["sad", "emotion absent-emotion", "sad"],
+      ["warm", "emotion corrupt-emotion", "warm"],
+      // A label that nobody knows counts as neutral, and is told as that.
+      ["melancholic", "emotion unknown-label", "neutral"],
+    ].entries()) {
+      await test.say("Раз.", emotion(label), { segment });
+      await until(() => test.requests.length === segment + 1, label);
+      assert.deepEqual(test.told().at(-1), [...neutral, asked]);
+      assert.deepEqual(test.logs.at(-1), log);
+    }
+    assert.equal(test.logs.length, 3);
+  });
+
+  it("stays silent instead of a voice of the package or another speaker", async () => {
+    for (const [status, code, prepare] of [
+      [
+        "No speaker is chosen for this chat",
+        "no_speaker",
+        // Somebody speaks in another chat, and nobody in every other one.
+        async (test) => {
+          const { speaker } = await test.addSpeaker("Мира", EMOTIONS, null);
+          await test.run("speaker-bind", { speaker }, "c2");
+          await test.run("speaker-bind", { speaker, to: "persona:p1" });
+        },
+      ],
+      [
+        "The speaker has no recording for this emotion",
+        "absent-neutral",
+        // The speaker of the other chats has what this one lacks.
+        async (test) => {
+          await test.addSpeaker("Олег", EMOTIONS, "default");
+          await test.addSpeaker("Мира", ["excited"]);
+        },
+      ],
+      [
+        "The recordings of the speaker are damaged",
+        "corrupt-neutral",
+        async (test) => {
+          await test.addSpeaker("Олег", EMOTIONS, "default");
+          const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+          writeFileSync(test.pathOf(clips.neutral), "damaged");
+        },
+      ],
+    ]) {
+      const test = await cast();
+      await prepare(test);
+      await test.say("Тайна.", emotion("sad"));
+      await until(() => test.host.states("c1").length > 0, status);
+      await settled();
+      assert.deepEqual(test.host.states("c1"), [status]);
+      assert.deepEqual([test.requests, test.written], [[], []]);
+      assert.ok(test.logs.includes(`speech ${code}`), status);
+      // Read aloud is refused for the same reason, when it needs neutral.
+      test.host.serve["chat.readMessage"] = () => ({ text: "Раз." });
+      const click = { message: "m9", on: true, generation: 1 };
+      const speak = { command: "speak", chat: "c1", ...click };
+      if (code !== "absent-neutral") {
+        await assert.rejects(
+          test.host.request("command.invoke", speak),
+          refused(code, status),
+        );
+        assert.deepEqual([test.requests, test.written], [[], []]);
+      }
+    }
+  });
+
+  it("is not looked for by a voice of the package", async () => {
+    for (const [settings, voice] of [
+      [{ engine: "qwen", qwenVoice: "sveta" }, { name: "sveta" }],
+      [{ engine: "qwen" }, { name: "masha-lively" }],
+      [{ qwenVoice: "custom" }, { name: "ru_ekaterina" }],
+      [
+        { engine: "nano", qwenVoice: "custom" },
+        { name: "olga", speed: 1 },
+      ],
+    ]) {
+      // Neither an empty library nor one with a speaker changes what it says.
+      for (const emotions of [null, EMOTIONS]) {
+        const test = await cast({ settings });
+        assert.deepEqual(test.answer, { engine: { ready: true } });
+        if (emotions) await test.addSpeaker("Мира", emotions, "default");
+        await test.say("Раз.", emotion("sad"));
+        await until(() => test.requests.length === 1, "the sentence");
+        assert.deepEqual(test.requests, [{ text: "Раз.", voice }]);
+        assert.deepEqual(test.logs, []);
+      }
+    }
+  });
+
+  describe("when Flock asks whether it may be chosen", () => {
+    const PRESET = { engine: "qwen", qwenVoice: "masha-lively" };
+    /** Each leaves the library in a state in which nobody could speak. */
+    const UNREADY = [
+      ["an empty library", "no_speaker", NOBODY, async () => {}],
+      [
+        "a speaker that is chosen nowhere",
+        "no_speaker",
+        NOBODY,
+        (test) => test.addSpeaker("Мира", EMOTIONS, null),
+      ],
+      [
+        "a choice that was taken back",
+        "no_speaker",
+        NOBODY,
+        async (test) => {
+          await test.addSpeaker("Мира", EMOTIONS, "default");
+          await test.run("speaker-bind", { to: "default" });
+        },
+      ],
+      [
+        "a default speaker without a neutral recording",
+        "absent-neutral",
+        NO_NEUTRAL,
+        (test) => test.addSpeaker("Мира", ["sad", "warm"], "default"),
+      ],
+      [
+        "a default speaker without any recording",
+        "absent-neutral",
+        NO_NEUTRAL,
+        (test) => test.addSpeaker("Мира", [], "default"),
+      ],
+      [
+        "a default speaker whose neutral recording is damaged",
+        "corrupt-neutral",
+        DAMAGED,
+        async (test) => {
+          const { clips } = await test.addSpeaker(
+            "Мира",
+            ["neutral"],
+            "default",
+          );
+          writeFileSync(test.pathOf(clips.neutral), "damaged");
+        },
+      ],
+      [
+        "a default speaker whose neutral recording is gone",
+        "corrupt-neutral",
+        DAMAGED,
+        async (test) => {
+          const { clips } = await test.addSpeaker(
+            "Мира",
+            ["neutral"],
+            "default",
+          );
+          rmSync(test.pathOf(clips.neutral));
+        },
+      ],
+      [
+        "a default speaker without one, beside a chat whose speaker has one",
+        "absent-neutral",
+        NO_NEUTRAL,
+        async (test) => {
+          await test.addSpeaker("Олег", EMOTIONS);
+          await test.addSpeaker("Мира", ["sad"], "default");
+        },
+      ],
+      [
+        "speakers of chats and personas only, none with a neutral recording",
+        "absent-neutral",
+        NONE_USABLE,
+        async (test) => {
+          await test.addSpeaker("Олег", ["sad"]);
+          await test.addSpeaker("Мира", [], "persona:p1");
+          // One with a neutral recording is there, and chosen nowhere.
+          await test.addSpeaker("Анна", EMOTIONS, null);
+        },
+      ],
+      [
+        "speakers of chats only, each neutral recording damaged",
+        "corrupt-neutral",
+        NONE_USABLE,
+        async (test) => {
+          for (const chat of ["c1", "c2"]) {
+            const { speaker, clips } = await test.addSpeaker(
+              chat,
+              ["neutral", "sad"],
+              null,
+            );
+            await test.run("speaker-bind", { speaker }, chat);
+            writeFileSync(test.pathOf(clips.neutral), "damaged");
+          }
+        },
+      ],
+      [
+        "speakers of chats only, one without a neutral recording and one damaged",
+        "absent-neutral",
+        NONE_USABLE,
+        async (test) => {
+          const { clips } = await test.addSpeaker("Олег", ["neutral"]);
+          writeFileSync(test.pathOf(clips.neutral), "damaged");
+          await test.addSpeaker("Мира", ["warm"], "persona:p1");
+        },
+      ],
+    ];
+
+    for (const [name, code, message, prepare] of UNREADY)
+      it(`is refused in place with ${name}, and nothing changes`, async () => {
+        const test = await cast({ settings: PRESET });
+        await prepare(test);
+        test.asked.length = 0;
+        await assert.rejects(
+          test.ask("qwenVoice", "custom"),
+          refused(code, message),
+        );
+        // The installation was looked at first, and the graphics card not at all.
+        assert.deepEqual([test.asked, test.probes], [["qwen custom"], 0]);
+        // The same when the voice type is what changes.
+        const other = await cast({ settings: { qwenVoice: "custom" } });
+        await prepare(other);
+        await assert.rejects(
+          other.ask("engine", "qwen"),
+          refused(code, message),
+        );
+        // Voice speaks on with what is stored.
+        await test.say("Раз.", emotion("sad"), { chat: "c7" });
+        await until(() => test.requests.length === 1, "the sentence");
+        const voice = { name: "masha-lively" };
+        assert.deepEqual(test.requests, [{ text: "Раз.", voice }]);
+        assert.deepEqual([test.forgotten, test.stops], [[], []]);
+      });
+
+    /** Each leaves somebody who could speak. */
+    const READY = [
+      [
+        "a default speaker with a neutral recording",
+        (test) => test.addSpeaker("Мира", ["neutral"], "default"),
+      ],
+      [
+        "a default speaker with one, beside a chat whose speaker has none",
+        async (test) => {
+          await test.addSpeaker("Олег", ["sad"]);
+          await test.addSpeaker("Мира", ["neutral", "sad"], "default");
+        },
+      ],
+      [
+        "a default speaker whose second neutral recording is intact",
+        async (test) => {
+          const { speaker, clips } = await test.addSpeaker(
+            "Мира",
+            ["neutral"],
+            "default",
+          );
+          writeFileSync(test.pathOf(clips.neutral), "damaged");
+          const path = join(root, "second.wav");
+          writeFileSync(path, wav(555));
+          const second = { speaker, emotion: "neutral", transcript: "Два." };
+          await test.run("clip-import", { ...second, path });
+        },
+      ],
+      [
+        "no default speaker, and one chat whose speaker has a neutral recording",
+        async (test) => {
+          await test.addSpeaker("Олег", ["sad"], "persona:p1");
+          const { speaker } = await test.addSpeaker("Мира", ["neutral"], null);
+          await test.run("speaker-bind", { speaker }, "c2");
+        },
+      ],
+      [
+        "no default speaker, and a persona whose speaker has a neutral recording",
+        (test) => test.addSpeaker("Мира", ["neutral"], "persona:p1"),
+      ],
+    ];
+
+    for (const [name, prepare] of READY)
+      it(`is accepted with ${name}`, async () => {
+        const test = await cast({ settings: PRESET });
+        await prepare(test);
+        test.asked.length = 0;
+        assert.equal(await test.ask("qwenVoice", "custom"), null);
+        // The installation, the library, and then the graphics card.
+        assert.deepEqual([test.asked, test.probes], [["qwen custom"], 1]);
+        const other = await cast({ settings: { qwenVoice: "custom" } });
+        await prepare(other);
+        assert.equal(await other.ask("engine", "qwen"), null);
+        assert.deepEqual(
+          [other.asked.at(-1), other.probes],
+          ["qwen custom", 1],
+        );
+        assert.deepEqual([test.forgotten, test.stops], [[], []]);
+      });
+
+    it("changes nothing by a yes, and speaks with the speaker once it is told", async () => {
+      const test = await cast({ settings: PRESET });
+      const { clips } = await test.addSpeaker("Мира", ["neutral"], "default");
+      assert.equal(await test.ask("qwenVoice", "custom"), null);
+      await test.say("Раз.");
+      await until(() => test.requests.length === 1, "the first sentence");
+      assert.deepEqual(test.requests[0].voice, { name: "masha-lively" });
+      assert.equal(test.requests[0].speakerClip, undefined);
+      assert.equal(await test.change("qwenVoice", "custom"), null);
+      await test.say("Два.", emotion("sad"), { segment: 1 });
+      await until(() => test.requests.length === 2, "the second sentence");
+      assert.deepEqual(test.told().at(-1), [
+        clips.neutral,
+        "neutral",
+        "Мира: neutral.",
+        "sad",
+      ]);
+      // And back to a voice of the package, which asks nobody.
+      test.asked.length = 0;
+      assert.equal(await test.ask("qwenVoice", "sveta"), null);
+      assert.deepEqual(test.asked, ["qwen sveta"]);
+      // The speaker that is in use is not asked about again.
+      assert.equal(await test.ask("qwenVoice", "custom"), null);
+      assert.deepEqual(test.asked, ["qwen sveta"]);
+    });
+
+    it("is refused for the installation before the library, and for the card after it", async () => {
+      const missing = new VoiceError(
+        "runtime_missing",
+        `Natural voices are not installed (${join(tmpdir(), "voice", "x")})`,
+      );
+      const none = await cast({ settings: PRESET, faults: { qwen: missing } });
+      await assert.rejects(
+        none.ask("qwenVoice", "custom"),
+        refused("runtime_missing", "Natural voices are not installed"),
+      );
+      assert.equal(none.probes, 0);
+      const low = new VoiceError("gpu_memory_low", "3.3 GB is free.");
+      const full = await cast({
+        settings: PRESET,
+        probe: () => Promise.reject(low),
+      });
+      // The library decides before the card is asked, and the card after it.
+      await assert.rejects(
+        full.ask("qwenVoice", "custom"),
+        refused("no_speaker", NOBODY),
+      );
+      assert.equal(full.probes, 0);
+      await full.addSpeaker("Мира", ["neutral"], "default");
+      await assert.rejects(
+        full.ask("qwenVoice", "custom"),
+        refused("gpu_memory_low", "3.3 GB is free."),
+      );
+      assert.equal(full.probes, 1);
+    });
+
+    it("is not asked about while another voice type speaks", async () => {
+      const damaged = new VoiceError("runtime_damaged", "Incomplete.");
+      const test = await cast({ settings: {}, faults: { qwen: damaged } });
+      test.asked.length = 0;
+      assert.equal(await test.ask("qwenVoice", "custom"), null);
+      assert.equal(await test.change("qwenVoice", "custom"), null);
+      for (const [key, value] of [
+        ["speakMode", "answer"],
+        ["sileroVoice", "xenia"],
+        ["engine", "nano"],
+      ])
+        assert.equal(await test.ask(key, value), null, key);
+      assert.deepEqual(test.asked, ["silero xenia", "nano olga"]);
+      assert.equal(test.probes, 0);
+      for (const value of ["Custom", "library", "", 5])
+        await assert.rejects(
+          test.ask("qwenVoice", value),
+          refused("invalid_params"),
+        );
+    });
+  });
+
+  describe("when Voice starts with it", () => {
+    const neutral = { emotion: "neutral", transcript: "Раз.", wav: wav(811) };
+    /** A library with a default speaker and these recordings. */
+    const withSpeaker = (clips) => (speakers) => {
+      const id = speakers.addSpeaker("Мира");
+      for (const clip of clips) speakers.addClip(id, clip);
+      speakers.bind("default", id);
+    };
+
+    it("tells that nobody could speak, and starts all the same", async () => {
+      const sad = { ...neutral, emotion: "sad" };
+      for (const [fill, code, message] of [
+        [undefined, "no_speaker", NOBODY],
+        [withSpeaker([sad]), "absent-neutral", NO_NEUTRAL],
+      ]) {
+        const test = await cast({ fill });
+        assert.deepEqual(test.answer, {
+          engine: { ready: false, code, message },
+        });
+        assert.ok(message.length <= 120);
+        assert.deepEqual([test.exits, test.probes], [[], 0]);
+        // Its commands are there, and what they add is used without a restart.
+        const { clips } = await test.addSpeaker("Олег", ["neutral"]);
+        await test.say("Раз.");
+        await until(() => test.requests.length === 1, "the sentence");
+        assert.equal(test.requests[0].speakerClip.sha256, clips.neutral);
+      }
+    });
+
+    it("tells that it is ready with somebody who could speak", async () => {
+      const test = await cast({ fill: withSpeaker([neutral]) });
+      assert.deepEqual(test.answer, { engine: { ready: true } });
+      assert.deepEqual([test.asked, test.probes], [["qwen custom"], 0]);
+      await test.say("Раз.", emotion("playful"));
+      await until(() => test.requests.length === 1, "the sentence");
+      assert.deepEqual(test.requests[0].speakerClip, {
+        path: test.pathOf(sha256(neutral.wav)),
+        sha256: sha256(neutral.wav),
+        emotion: "neutral",
+        gainDb: 0,
+      });
+    });
+
+    it("tells what the installation lacks before the library is looked at", async () => {
+      const where = join(tmpdir(), "voice", "qwen-runtime");
+      const text = `Natural voices are not installed. See ${where}`;
+      const faults = { qwen: new VoiceError("runtime_missing", text) };
+      for (const fill of [undefined, withSpeaker([neutral])]) {
+        const test = await cast({ fill, faults });
+        // The host shows where the part is missing, as before.
+        assert.deepEqual(test.answer, {
+          engine: { ready: false, code: "runtime_missing", message: text },
+        });
+      }
+    });
+  });
+
+  describe("in the status of the voice types", () => {
+    const status = (test) => test.run("voice-status", undefined, undefined);
+
+    it("is a line that says who is missing, or that it is ready", async () => {
+      const test = await cast();
+      assert.deepEqual(await status(test), [
+        `Natural voices: ${NOBODY}`,
+        "Russian voices: Ready.",
+        "Compact: Ready.",
+      ]);
+      // The card is not asked about a voice that could not speak anyway.
+      assert.equal(test.probes, 0);
+      const { clips } = await test.addSpeaker("Мира", ["sad"], "default");
+      assert.equal((await status(test))[0], `Natural voices: ${NO_NEUTRAL}`);
+      const more = { speaker: (await test.run("speaker-list")).speakers[0].id };
+      const path = join(root, "status.wav");
+      writeFileSync(path, wav(733));
+      const { clip } = await test.run("clip-import", {
+        ...more,
+        emotion: "neutral",
+        transcript: "Раз.",
+        path,
+      });
+      assert.equal((await status(test))[0], `Natural voices: Ready. ${FREE}`);
+      assert.equal(test.probes, 1);
+      writeFileSync(test.pathOf(clip.sha256), "damaged");
+      const lines = await status(test);
+      assert.equal(lines[0], `Natural voices: ${DAMAGED}`);
+      for (const line of lines) assert.doesNotMatch(line, /[\\/]/);
+      assert.ok(clips.sad);
+      // It starts nothing and stops nothing.
+      assert.deepEqual(
+        [test.requests, test.forgotten, test.stops],
+        [[], [], []],
+      );
+    });
+
+    it("is told for the voice that is stored while another voice type speaks", async () => {
+      const test = await cast({ settings: { qwenVoice: "custom" } });
+      assert.deepEqual(await status(test), [
+        `Natural voices: ${NOBODY}`,
+        "Russian voices: Ready.",
+        "Compact: Ready.",
+      ]);
+      await test.addSpeaker("Мира", ["neutral"], "persona:p1");
+      assert.equal((await status(test))[0], `Natural voices: Ready. ${FREE}`);
+      // A voice of the package needs nobody.
+      const preset = await cast({ settings: { engine: "qwen" } });
+      assert.equal((await status(preset))[0], `Natural voices: Ready. ${FREE}`);
+    });
+
+    it("names what the installation lacks first, without its folder", async () => {
+      const where = join(tmpdir(), "voice", "qwen-runtime");
+      const text = `Natural voices are not installed (${where})`;
+      const faults = { qwen: new VoiceError("runtime_missing", text) };
+      const test = await cast({ faults });
+      const [line] = await status(test);
+      assert.equal(line, "Natural voices: Natural voices are not installed");
+    });
+  });
+
+  describe("whose recording is purged", () => {
+    it("is silenced, and the engine has forgotten it when the command answers", async () => {
+      const test = await cast({ hold: true });
+      const { clips } = await test.addSpeaker("Мира", ["neutral", "sad"]);
+      await test.say("Раз.", emotion("sad"));
+      await until(() => test.written.length === 1, "the sentence");
+      assert.deepEqual([test.forgotten, test.stops], [[], []]);
+      const answer = await test.run("clip-purge", { clip: clips.sad });
+      assert.deepEqual(answer, { purged: clips.sad });
+      // The device was stopped at once, before the engine was done forgetting.
+      assert.deepEqual(test.forgotten, [1]);
+      assert.deepEqual(test.stops, [false]);
+      assert.equal(existsSync(test.pathOf(clips.sad)), false);
+      // What is said next is made with what is left of the speaker.
+      const made = test.requests.length;
+      await test.say("Два.", emotion("sad"), { turn: "t2", message: "m2" });
+      await until(() => test.requests.length === made + 1, "the next sentence");
+      assert.deepEqual(test.told().at(-1), [
+        clips.neutral,
+        "neutral",
+        "Мира: neutral.",
+        "sad",
+      ]);
+      assert.ok(test.logs.includes("emotion absent-emotion"));
+    });
+
+    it("is forgotten also while a voice of the package is chosen", async () => {
+      // The process of the natural voices may hold it from before the change.
+      const test = await cast({ settings: { engine: "qwen" } });
+      const { clips } = await test.addSpeaker("Мира", ["neutral"], "default");
+      await test.run("clip-purge", { clip: clips.neutral });
+      assert.deepEqual(test.forgotten.length, 1);
+    });
+
+    it("asks nothing of the engine when there is no such recording", async () => {
+      const test = await cast();
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      for (const clip of ["0".repeat(64), "../state", clips.neutral.slice(1)])
+        await assert.rejects(
+          test.run("clip-purge", { clip }),
+          refused("unknown_clip"),
+        );
+      await assert.rejects(
+        test.run("clip-purge", {}),
+        refused("invalid_params"),
+      );
+      assert.deepEqual([test.forgotten, test.stops], [[], []]);
+      assert.equal(existsSync(test.pathOf(clips.neutral)), true);
+    });
+
+    it("asks nothing of an engine that clones no voice", async () => {
+      const test = await cast({ settings: { qwenVoice: "custom" } });
+      const { clips } = await test.addSpeaker("Мира", ["neutral"], "default");
+      const answer = await test.run("clip-purge", { clip: clips.neutral });
+      assert.deepEqual(answer, { purged: clips.neutral });
+      assert.deepEqual([test.forgotten, test.stops], [[], []]);
+      assert.equal(existsSync(test.pathOf(clips.neutral)), false);
+    });
+  });
+
+  describe("with the real engine of the natural voices", () => {
+    /** The engine as index.mjs makes it, with a stand-in for its process. */
+    async function real(t, { free = NEEDED_MIB, settings = CUSTOM } = {}) {
+      const baseDir = mkdtempSync(join(root, "base-"));
+      const receipt = { format: 1, pins: PINS, accepted: ACCEPTED, files: [] };
+      writeFileSync(receiptOf(baseDir), JSON.stringify(receipt));
+      const worker = starter(ECHO);
+      const createEngine = ({ engine, log }) =>
+        engine === "qwen"
+          ? new QwenEngine({
+              baseDir,
+              required: [],
+              startWorker: worker.startWorker,
+              freeMemory: async () => free,
+              log,
+            })
+          : { check() {}, close: async () => {} };
+      const test = await cast({ createEngine, settings });
+      t.after(() => test.host.request("deactivate"));
+      /** What the process was told for each sentence that was played. */
+      test.heard = () =>
+        test.written.map(({ pcm }) => JSON.parse(pcm.toString()));
+      return Object.assign(test, worker);
+    }
+
+    it("reaches the process with the recording, and a purge ends that process", async (t) => {
+      const test = await real(t);
+      const gains = { neutral: "3", sad: -6 };
+      const emotions = ["neutral", "sad"];
+      const { clips } = await test.addSpeaker("Мира", emotions, "chat", gains);
+      await test.say("Раз.", emotion("sad"));
+      await until(() => test.written.length === 1, "the first sentence");
+      assert.deepEqual(test.heard(), [
+        {
+          loaded: { op: "load", voice: "custom", id: 1, bytes: 0 },
+          speak: {
+            op: "speak",
+            run: 1,
+            text: "Раз.",
+            voice: "custom",
+            refAudio: test.pathOf(clips.sad),
+            refText: "Мира: sad.",
+            gainDb: -6,
+            id: 2,
+            bytes: 0,
+          },
+        },
+      ]);
+      assert.equal(test.started.length, 1);
+      const [first] = test.started;
+      assert.equal(first.ended, false);
+      // The process holds what it made of each recording it has heard.
+      await test.run("clip-purge", { clip: clips.sad });
+      assert.equal(first.ended, true);
+      assert.equal(test.started.length, 1);
+      // The next sentence starts another one, which never saw that recording.
+      await test.say("Два.", emotion("sad"), { turn: "t2", message: "m2" });
+      await until(() => test.written.length === 2, "the next sentence");
+      assert.equal(test.started.length, 2);
+      const { loaded, speak } = test.heard()[1];
+      assert.deepEqual(loaded, {
+        op: "load",
+        voice: "custom",
+        id: 1,
+        bytes: 0,
+      });
+      assert.deepEqual(
+        [speak.refAudio, speak.refText, speak.gainDb, speak.id],
+        [test.pathOf(clips.neutral), "Мира: neutral.", 3, 2],
+      );
+      assert.ok(test.logs.includes("emotion absent-emotion"));
+    });
+
+    it("shares that process with the voices of the package", async (t) => {
+      const test = await real(t, { settings: { engine: "qwen" } });
+      const { clips } = await test.addSpeaker("Мира", ["neutral"], "default");
+      await test.say("Раз.");
+      await until(() => test.written.length === 1, "the first sentence");
+      assert.equal(await test.ask("qwenVoice", "custom"), null);
+      await test.change("qwenVoice", "custom");
+      await test.say("Два.", undefined, { turn: "t2", message: "m2" });
+      await until(() => test.written.length === 2, "the second sentence");
+      const [preset, custom] = test.heard();
+      assert.deepEqual(preset.speak, {
+        op: "speak",
+        run: 1,
+        text: "Раз.",
+        voice: "masha-lively",
+        id: 2,
+        bytes: 0,
+      });
+      assert.deepEqual(
+        [custom.speak.voice, custom.speak.refAudio, custom.speak.run],
+        ["custom", test.pathOf(clips.neutral), 2],
+      );
+      // It was loaded once, for the voice that spoke first.
+      assert.equal(test.started.length, 1);
+      assert.deepEqual(custom.loaded, preset.loaded);
+      assert.equal(custom.loaded.voice, "masha-lively");
+    });
+
+    it("stays silent when the recording changes after its segment has begun", async (t) => {
+      const test = await real(t);
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      const ids = { chat: "c1", turn: "t1", message: "m1", segment: 0 };
+      // The library has found it intact here, before there is any text.
+      await test.host.event("segment.open", { ...ids, replay: false });
+      const path = test.pathOf(clips.neutral);
+      const bytes = readFileSync(path);
+      bytes[bytes.length - 1] ^= 1;
+      writeFileSync(path, bytes);
+      await test.host.event("text.delta", { ...ids, offset: 0, text: "Раз." });
+      await test.host.event("segment.closed", ids);
+      const changed =
+        "The recording of the speaker was changed. Add it again, or choose another voice.";
+      await until(
+        () => test.host.states("c1").at(-1) === changed,
+        "the status",
+      );
+      assert.ok(test.logs.includes("speech reference_altered"));
+      // Nothing of it reached a process, and none was started for it.
+      assert.deepEqual([test.written, test.started.length], [[], 0]);
+      // The next message is refused by the library already.
+      await test.say("Два.", undefined, { turn: "t2", message: "m2" });
+      const damaged = "The recordings of the speaker are damaged";
+      await until(
+        () => test.host.states("c1").at(-1) === damaged,
+        "the status",
+      );
+      assert.deepEqual([test.written, test.started.length], [[], 0]);
+    });
+
+    it("is refused by the settings for the installation, the library and the card", async (t) => {
+      const settings = { engine: "qwen" };
+      const test = await real(t, { settings });
+      await assert.rejects(
+        test.ask("qwenVoice", "custom"),
+        refused("no_speaker", NOBODY),
+      );
+      await test.addSpeaker("Мира", ["neutral"], "default");
+      assert.equal(await test.ask("qwenVoice", "custom"), null);
+      const lines = await test.run("voice-status", undefined, undefined);
+      // Between them the engine tells how it has read since the start.
+      assert.deepEqual(
+        [lines[0], ...lines.slice(-2)],
+        [
+          "Natural voices: Ready. 6.5 GB of graphics memory is free, 6.5 GB is needed.",
+          "Russian voices: Ready.",
+          "Compact: Ready.",
+        ],
+      );
+      const full = await real(t, { settings, free: NEEDED_MIB - 1 });
+      await full.addSpeaker("Мира", ["neutral"], "default");
+      await assert.rejects(
+        full.ask("qwenVoice", "custom"),
+        refused("gpu_memory_low"),
+      );
+      // Nothing of it has started a process.
+      assert.deepEqual([test.started.length, full.started.length], [0, 0]);
+    });
   });
 });

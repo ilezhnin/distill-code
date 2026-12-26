@@ -80,6 +80,9 @@ async function start({ settings, hold = false, parts, hostApi } = {}) {
     manifest,
     library,
     expressive,
+    // As index.mjs does it for a package with dictation: the speaker library
+    // of 0.2.0 and 0.3.0 comes through the same door.
+    casting: expressive,
     createEngine({ engine, ...options }) {
       test.engines.push(engine);
       if (engine === "nano") {
@@ -421,12 +424,72 @@ describe("the commands of the library", () => {
         "recording_unreadable",
       ],
       ["clip-import", { ...clip, path: 1 }, "invalid_params"],
+      ...[
+        "loud",
+        "12.5",
+        "-13",
+        "1e1",
+        "0x4",
+        "3 dB",
+        " ",
+        "NaN",
+        "Infinity",
+      ].map((gainDb) => ["clip-import", { ...clip, gainDb }, "invalid_params"]),
+      ...[12.01, -100, true, null, [3], { dB: 3 }].map((gainDb) => [
+        "clip-import",
+        { ...clip, gainDb },
+        "invalid_params",
+      ]),
+      // Only the loudness may be a number.
+      ["clip-import", { ...clip, transcript: 3 }, "invalid_params"],
+      ["speaker-add", { name: 3 }, "invalid_params"],
       ["clip-purge", { clip: "../state" }, "unknown_clip"],
       ["emotion-resolve", { emotion: "sad" }, "no_speaker"],
     ])
       await assert.rejects(test.run(command, args), refusal(code), command);
     assert.equal(readFileSync(join(test.dataDir, "state.json"), "utf8"), state);
     assert.ok(!existsSync(join(test.dataDir, "library")));
+  });
+
+  it("take the loudness of a recording as a text or a number, and none from an empty field", async () => {
+    const test = await start();
+    const { speaker } = await test.run("speaker-add", { name: "Мира" });
+    const path = join(root, "loud.wav");
+    const add = async (gainDb, tone) => {
+      writeFileSync(path, wav(tone));
+      const args = { speaker, emotion: "neutral", transcript: "Раз.", path };
+      const { clip } = await test.run("clip-import", { ...args, ...gainDb });
+      assert.ok(!Object.hasOwn(clip, "transcript"));
+      return clip.gainDb;
+    };
+    assert.deepEqual(
+      [
+        await add({ gainDb: "-4.5" }, 610),
+        await add({ gainDb: " +6 " }, 611),
+        await add({ gainDb: "12" }, 612),
+        await add({ gainDb: "-12." }, 613),
+        await add({ gainDb: ".5" }, 614),
+        await add({ gainDb: "0" }, 615),
+        await add({ gainDb: 3 }, 616),
+        await add({ gainDb: -12 }, 617),
+        // The form sends a field nobody filled in as an empty text.
+        await add({ gainDb: "" }, 618),
+        await add({}, 619),
+      ],
+      [-4.5, 6, 12, -12, 0.5, 0, 3, -12, undefined, undefined],
+    );
+    const { speakers } = await test.run("speaker-list");
+    assert.deepEqual(
+      speakers[0].clips.map((clip) => clip.gainDb),
+      [-4.5, 6, 12, -12, 0.5, 0, 3, -12, undefined, undefined],
+    );
+    const state = JSON.parse(
+      readFileSync(join(test.dataDir, "state.json"), "utf8"),
+    );
+    const [first, ...others] = state.speakers[0].clips;
+    assert.equal(first.gainDb, -4.5);
+    assert.ok(!Object.hasOwn(others.at(-1), "gainDb"));
+    assert.ok(!Object.hasOwn(others.at(-2), "gainDb"));
   });
 
   it("need a chat only when they mean this chat", async () => {
@@ -470,9 +533,8 @@ describe("the commands of the library", () => {
   });
 
   it("do not exist in an older version", async () => {
-    const test = await start({ parts: { expressive: undefined } }).catch(
-      (error) => error,
-    );
+    const parts = { expressive: undefined, casting: undefined };
+    const test = await start({ parts }).catch((error) => error);
     // Its engine setting is unknown there, and so are the commands.
     await assert.rejects(
       test.run("speaker-list"),

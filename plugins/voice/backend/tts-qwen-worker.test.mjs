@@ -1,7 +1,8 @@
 // The Python side of the natural voices without a model: how a text is cut into
-// parts, and how stress marks are laid on its words. RUAccent is played by
-// the test. With FLOCK_VOICE_ENGINE_DIR=<cache folder> the installed runtime also
-// shows, without a graphics card, how a run ends.
+// parts, how stress marks are laid on its words, and which recording a voice is
+// cloned from. RUAccent and the model are played by the test. With
+// FLOCK_VOICE_ENGINE_DIR=<cache folder> the installed runtime also shows, without
+// a graphics card, how a run ends.
 //
 // Run: node --test tts-qwen-worker.test.mjs
 
@@ -20,8 +21,10 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  CUSTOM_VOICE,
   MODELS,
   modelDirOf,
+  PRESETS,
   pythonOf,
   receiptOf,
 } from "./tts-qwen-adapter.mjs";
@@ -30,6 +33,8 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const python = ["python", "python3"].find(
   (name) => spawnSync(name, ["--version"]).status === 0,
 );
+const hasNumpy =
+  python && spawnSync(python, ["-I", "-B", "-c", "import numpy"]).status === 0;
 const real = process.env.FLOCK_VOICE_ENGINE_DIR;
 const isInstalled = real && existsSync(receiptOf(real));
 
@@ -228,6 +233,211 @@ print(json.dumps([[[part, names[silence]] for part, silence in in_parts(text)] f
       // A clause gets a full stop, so it may have one more.
       for (const part of texts) assert.ok(part.length <= LONGEST + 1, part);
     }
+  });
+});
+
+describe("the recording of a voice", { skip: !python }, () => {
+  const NAMED = {
+    refAudio: join(tmpdir(), "library", "clips", `${"ab".repeat(32)}.wav`),
+    refText: "Привет, это я.",
+    gainDb: -4.5,
+  };
+  const HEAD = `
+from tts_qwen_worker import CUSTOM, HERE, reference_of, warm_voice
+presets = json.loads((HERE / "presets" / "presets.json").read_text("utf-8"))["presets"]
+`;
+
+  it("is the one of presets.json for a voice of the package, whatever a request names", () => {
+    const told = runCode(
+      `${HEAD}
+named = json.load(sys.stdin)
+print(json.dumps({name: [list(reference_of(presets, name, given)) for given in (None, named)] for name in presets}))`,
+      NAMED,
+    );
+    assert.deepEqual(Object.keys(told), Object.keys(PRESETS));
+    for (const [name, { file, transcript, gainDb }] of Object.entries(
+      PRESETS,
+    )) {
+      const recording = [join(HERE, "presets", file), transcript, gainDb];
+      assert.deepEqual(told[name], [recording, recording], name);
+      assert.ok(existsSync(told[name][0][0]), name);
+    }
+  });
+
+  it("is the one a request names for the speaker from the library", () => {
+    const told = runCode(
+      `${HEAD}
+print(json.dumps([CUSTOM, list(reference_of(presets, CUSTOM, json.load(sys.stdin)))]))`,
+      NAMED,
+    );
+    assert.deepEqual(told, [
+      CUSTOM_VOICE,
+      [NAMED.refAudio, NAMED.refText, NAMED.gainDb],
+    ]);
+  });
+
+  it("is never another one: a request that names too little fails, and so does an unknown voice", () => {
+    const { refAudio, refText, gainDb } = NAMED;
+    const failures = runCode(
+      `${HEAD}
+failures = []
+for voice, named in json.load(sys.stdin):
+    try:
+        failures.append(list(reference_of(presets, voice, named)))
+    except Exception as error:
+        failures.append(type(error).__name__)
+print(json.dumps(failures))`,
+      [
+        [CUSTOM_VOICE, null],
+        [CUSTOM_VOICE, {}],
+        [CUSTOM_VOICE, { refText, gainDb }],
+        [CUSTOM_VOICE, { refAudio, gainDb }],
+        [CUSTOM_VOICE, { refAudio, refText }],
+        ["olga", NAMED],
+        ["Custom", NAMED],
+        ["", NAMED],
+      ],
+    );
+    assert.deepEqual(failures, ["TypeError", ...Array(7).fill("KeyError")]);
+  });
+
+  it("is not needed to load: the graphs are compiled with the first voice of the package", () => {
+    const warm = runCode(
+      `${HEAD}
+print(json.dumps({name: warm_voice(presets, name) for name in [*presets, CUSTOM]}))`,
+      null,
+    );
+    const [first] = Object.keys(PRESETS);
+    assert.equal(first, "masha-lively");
+    assert.deepEqual(warm, {
+      ...Object.fromEntries(Object.keys(PRESETS).map((name) => [name, name])),
+      [CUSTOM_VOICE]: first,
+    });
+  });
+});
+
+describe("the model", { skip: !hasNumpy }, () => {
+  const NAMED = {
+    refAudio: join(tmpdir(), "library", "clips", `${"cd".repeat(32)}.wav`),
+    refText: "Привет, это я.",
+    gainDb: 6,
+  };
+  /** An engine without a model. RUAccent leaves every word as it is. */
+  const ENGINE = `
+import types
+import numpy as np
+import tts_qwen_worker as worker
+class Marked:
+    unmatched, has_failed = 0, False
+    def __init__(self, text):
+        self.words, self.plain, self.stressed, self.needed = text.split(), text, text, text
+engine = worker.Engine.__new__(worker.Engine)
+engine.np = np
+engine.presets = json.loads((worker.HERE / "presets" / "presets.json").read_text("utf-8"))["presets"]
+engine.stress = types.SimpleNamespace(mark=Marked)
+engine.seed_all = lambda: None
+`;
+
+  it("is asked for each part with the recording, its text and the same options for every voice", () => {
+    const asked = runCode(
+      `${ENGINE}
+class Seen(Exception):
+    pass
+seen = []
+def prepare(**options):
+    seen.append(options)
+    raise Seen
+engine.model = types.SimpleNamespace(_prepare_generation=prepare)
+for text, voice, named in json.load(sys.stdin):
+    try:
+        list(engine.speak(text, voice, named))
+    except Seen:
+        pass
+print(json.dumps([seen, worker.QUESTION]))`,
+      [
+        ["Сборка готова.", CUSTOM_VOICE, NAMED],
+        ["Сборка готова?", CUSTOM_VOICE, NAMED],
+        ["Сборка готова.", "sveta", null],
+        ["Сборка готова?", "sveta", NAMED],
+      ],
+    );
+    const [seen, question] = asked;
+    assert.match(question, /question/);
+    const options = (text, recording, transcript, asks) => ({
+      text,
+      language: "Russian",
+      ref_audio: recording,
+      ref_text: transcript,
+      xvec_only: false,
+      non_streaming_mode: true,
+      append_silence: true,
+      instruct: asks ? question : null,
+    });
+    const { file, transcript } = PRESETS.sveta;
+    const sveta = join(HERE, "presets", file);
+    assert.deepEqual(seen, [
+      options("Сборка готова.", NAMED.refAudio, NAMED.refText, false),
+      options("Сборка готова?", NAMED.refAudio, NAMED.refText, true),
+      options("Сборка готова.", sveta, transcript, false),
+      options("Сборка готова?", sveta, transcript, true),
+    ]);
+  });
+
+  it("is heard as loud as the recording says, bent before it clips like every voice", () => {
+    const SOUND = [0.1, -0.2, 0.5, -0.9, 0];
+    const levels = [-12, -4.5, 0, 6, 12];
+    const heard = runCode(
+      `${ENGINE}
+sound, named, levels = json.load(sys.stdin)
+parts = []
+def speak_part(text, length, asks, recording, report, pause):
+    parts.append([text, list(recording)])
+    yield np.array(sound, dtype="float32")
+engine.speak_part = speak_part
+def samples(voice, named):
+    chunks = list(engine.speak("Раз. Два.", voice, named))
+    return [np.frombuffer(chunk, dtype="<i2").tolist() for chunk in chunks]
+custom = [samples(worker.CUSTOM, {**named, "gainDb": level}) for level in levels]
+preset = samples("sveta", None)
+print(json.dumps([custom, preset, parts[:2]]))`,
+      [SOUND, NAMED, levels],
+    );
+    const [custom, preset, parts] = heard;
+    /** `loud` of the worker: the gain, then the bend above 0.8 of full scale. */
+    const loud = (gainDb) =>
+      SOUND.map((sample) => {
+        const scaled = Math.fround(sample) * 10 ** (gainDb / 20);
+        const size = Math.abs(scaled);
+        const bent =
+          size > 0.8
+            ? Math.sign(scaled) * (0.8 + 0.2 * Math.tanh((size - 0.8) / 0.2))
+            : scaled;
+        return Math.round(bent * 32767);
+      });
+    const near = (actual, expected, what) => {
+      assert.equal(actual.length, expected.length, what);
+      for (const [at, sample] of actual.entries())
+        assert.ok(Math.abs(sample - expected[at]) <= 1, `${what}: ${actual}`);
+    };
+    for (const [index, level] of levels.entries()) {
+      // Two sentences, each a part of its own, both at the same level.
+      assert.equal(custom[index].length, 2);
+      for (const chunk of custom[index])
+        near(chunk, loud(level), `${level} dB`);
+    }
+    // At 0 dB it is the sound of the model, and -12 dB is a quarter of it.
+    assert.deepEqual(custom[2][0].slice(0, 3), [3277, -6553, 16384]);
+    assert.deepEqual(custom[0][0].slice(0, 3), [823, -1646, 4115]);
+    // 12 dB would be four times as loud, and never goes beyond full scale.
+    assert.ok(Math.max(...custom[4][0].map(Math.abs)) <= 32767);
+    assert.ok(custom[4][0][2] > 31000);
+    assert.deepEqual(custom[4][0].slice(0, 2), [13045, -26090]);
+    for (const chunk of preset)
+      near(chunk, loud(PRESETS.sveta.gainDb), "sveta");
+    assert.deepEqual(parts, [
+      ["Раз.", [NAMED.refAudio, NAMED.refText]],
+      ["Два.", [NAMED.refAudio, NAMED.refText]],
+    ]);
   });
 });
 
