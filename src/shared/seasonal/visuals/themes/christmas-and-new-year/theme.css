@@ -186,19 +186,29 @@
   --tone-night-cut-lit: oklch(0.3 0.09 268);
   --tone-night-cut-shade: oklch(0.26 0.08 268);
   /* Sheets in the window's own corner, below the sidebar. */
-  --tone-land-far-lit: oklch(0.935 0.03 232);
-  --tone-land-far-shade: oklch(0.95 0.022 232);
+  --tone-land-far-lit: oklch(0.915 0.032 238);
+  --tone-land-far-shade: oklch(0.93 0.028 236);
   --tone-land-far-edge: oklch(1 0 0);
-  --tone-land-middle-lit: oklch(0.965 0.018 231);
-  --tone-land-middle-shade: oklch(0.95 0.024 232);
+  --tone-land-middle-lit: oklch(0.955 0.02 236);
+  --tone-land-middle-shade: oklch(0.925 0.03 238);
   --tone-land-middle-edge: oklch(1 0 0);
   --tone-land-near-lit: oklch(1 0 0);
-  --tone-land-near-shade: oklch(0.975 0.014 231);
+  --tone-land-near-shade: oklch(0.96 0.02 236);
   --tone-land-near-edge: oklch(1 0 0);
-  --tone-land-house-lit: oklch(0.86 0.055 40);
-  --tone-land-house-shade: oklch(0.75 0.07 32);
-  --tone-land-house-edge: oklch(0.97 0.02 60);
+  --tone-land-house-lit: oklch(0.84 0.105 72);
+  --tone-land-house-shade: oklch(0.7 0.115 54);
+  --tone-land-house-edge: oklch(0.96 0.05 84);
+  --tone-land-roof-lit: oklch(1 0 0);
+  --tone-land-roof-shade: oklch(0.91 0.036 242);
+  --tone-land-roof-edge: oklch(1 0 0);
+  --tone-land-brick-lit: oklch(0.68 0.11 40);
+  --tone-land-brick-shade: oklch(0.56 0.11 34);
+  --tone-land-brick-edge: oklch(0.86 0.06 50);
+  --tone-land-iron-lit: oklch(0.5 0.05 258);
+  --tone-land-iron-shade: oklch(0.4 0.05 262);
+  --tone-land-iron-edge: oklch(0.78 0.04 250);
   --christmas-moonlight: oklch(0.86 0.075 236);
+  --christmas-amber: oklch(0.9 0.12 80);
   /* What the lamp lays on the snow above it. */
   --tone-warm-lit: oklch(
     0.84 0.13 58 /
@@ -403,19 +413,29 @@
   --tone-night-edge: oklch(0.72 0.08 262);
   --tone-night-cut-lit: oklch(0.2 0.06 272);
   --tone-night-cut-shade: oklch(0.17 0.05 272);
-  --tone-land-far-lit: oklch(0.275 0.036 238);
-  --tone-land-far-shade: oklch(0.235 0.032 240);
-  --tone-land-far-edge: oklch(0.4 0.04 234);
-  --tone-land-middle-lit: oklch(0.315 0.04 236);
-  --tone-land-middle-shade: oklch(0.25 0.034 239);
-  --tone-land-middle-edge: oklch(0.47 0.045 232);
-  --tone-land-near-lit: oklch(0.37 0.044 234);
-  --tone-land-near-shade: oklch(0.28 0.037 238);
-  --tone-land-near-edge: oklch(0.58 0.045 230);
-  --tone-land-house-lit: oklch(0.44 0.062 34);
-  --tone-land-house-shade: oklch(0.31 0.045 28);
-  --tone-land-house-edge: oklch(0.6 0.07 44);
+  --tone-land-far-lit: oklch(0.72 0.046 250);
+  --tone-land-far-shade: oklch(0.6 0.057 255);
+  --tone-land-far-edge: oklch(0.92 0.025 242);
+  --tone-land-middle-lit: oklch(0.83 0.036 248);
+  --tone-land-middle-shade: oklch(0.7 0.052 253);
+  --tone-land-middle-edge: oklch(0.97 0.014 240);
+  --tone-land-near-lit: oklch(0.94 0.019 244);
+  --tone-land-near-shade: oklch(0.8 0.042 251);
+  --tone-land-near-edge: oklch(0.995 0.004 235);
+  --tone-land-house-lit: oklch(0.76 0.115 66);
+  --tone-land-house-shade: oklch(0.56 0.11 48);
+  --tone-land-house-edge: oklch(0.91 0.075 80);
+  --tone-land-roof-lit: oklch(0.95 0.017 242);
+  --tone-land-roof-shade: oklch(0.8 0.042 250);
+  --tone-land-roof-edge: oklch(0.995 0.004 225);
+  --tone-land-brick-lit: oklch(0.6 0.11 38);
+  --tone-land-brick-shade: oklch(0.46 0.1 30);
+  --tone-land-brick-edge: oklch(0.8 0.08 48);
+  --tone-land-iron-lit: oklch(0.42 0.045 260);
+  --tone-land-iron-shade: oklch(0.31 0.045 264);
+  --tone-land-iron-edge: oklch(0.66 0.05 250);
   --christmas-moonlight: oklch(0.6 0.07 236);
+  --christmas-amber: oklch(0.89 0.125 80);
   --tone-warm-lit: oklch(
     0.76 0.16 54 /
     calc(0.8 - 0.45 * var(--christmas-low))
@@ -469,15 +489,28 @@
     );
 }
 
-/* In the window's corner nothing speaks up, not even the smoke. */
+/* In the window's corner somebody is at home: its windows never go dark, and its smoke
+   takes some of their light along. */
 .christmas-corner {
-  --tone-wisp-lit: oklch(0.84 0.045 240);
-  --tone-wisp-shade: oklch(0.88 0.04 240);
+  --tone-unlit-lit: oklch(0.72 0.12 72);
+  --tone-unlit-shade: oklch(0.62 0.125 62);
+  --tone-wisp-lit: oklch(0.82 0.05 66);
+  --tone-wisp-shade: oklch(0.83 0.035 250);
 }
 :is([data-theme="dark"], .dark) .christmas-corner {
-  --tone-wisp-lit: oklch(0.5 0.03 240 / 0.8);
-  --tone-wisp-shade: oklch(0.4 0.03 240 / 0.3);
-  --tone-wisp-edge: oklch(0.6 0.03 236);
+  --tone-wisp-lit: oklch(0.92 0.045 76 / 0.85);
+  --tone-wisp-shade: oklch(0.74 0.03 250 / 0.42);
+}
+/* A narrow sidebar ends before the corner's snow does. There it thins out and does not
+   stop at a line. */
+@container kit-corner-spare (width < 370px) {
+  .christmas-corner .kit-corner-piece {
+    mask-image: linear-gradient(
+      90deg,
+      #000 calc(100cqw - 22px),
+      transparent 100cqw
+    );
+  }
 }
 /* From here on the panel has room for the village, and the moon is above that. */
 @media (width >= 1540px) {
