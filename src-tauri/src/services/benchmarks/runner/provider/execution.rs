@@ -803,32 +803,18 @@ impl ExecutionBackend for NativeBackend {
         provider: &'a str,
         credits: bool,
     ) -> BoxFuture<'a, Result<Vec<String>>> {
-        Box::pin(async move {
-            let snapshot = crate::services::provider_accounts::snapshot(&self.app)
-                .map_err(|error| BenchmarkError::new("infrastructure_failure", error))?;
-            let default = snapshot.defaults.get(provider);
-            let mut accounts = Vec::new();
-            for account in snapshot
-                .accounts
-                .iter()
-                .filter(|account| account.provider_id == provider && account.enabled)
-            {
-                // A signed-out account is no account to run on, and one
-                // whose last status shows a spent limit has no room.
-                if crate::services::provider_account_status::signed_in(&self.app, account).await
-                    && !crate::services::provider_account_status::usage_spent(
-                        &self.app,
-                        &account.id,
-                        credits,
-                    )
-                    .await
-                {
-                    accounts.push(account.id.clone());
-                }
-            }
-            accounts.sort_by_key(|account| Some(account) != default);
-            Ok(accounts)
-        })
+        Box::pin(self.available_accounts(provider, credits, None))
+    }
+    fn renewal_accounts<'a>(
+        &'a self,
+        configuration: &'a Configuration,
+        credits: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.available_accounts(
+            &configuration.provider_id,
+            credits,
+            Some(&configuration.billing_mode),
+        ))
     }
     fn inventory<'a>(
         &'a self,
@@ -1387,6 +1373,37 @@ struct Admitted {
 }
 
 impl NativeBackend {
+    /// A renewal is an optional handoff. Check the operator's switch and
+    /// keep the original billing mode from the same account snapshot.
+    async fn available_accounts(
+        &self,
+        provider: &str,
+        credits: bool,
+        renewal_billing: Option<&str>,
+    ) -> Result<Vec<String>> {
+        use crate::services::{provider_account_status as status, provider_accounts};
+        let snapshot = provider_accounts::snapshot(&self.app)
+            .map_err(|error| BenchmarkError::new("infrastructure_failure", error))?;
+        if renewal_billing.is_some() && snapshot.automatic_switching.get(provider) != Some(&true) {
+            return Ok(Vec::new());
+        }
+        let mut accounts = Vec::new();
+        for account in snapshot.accounts.iter().filter(|account| {
+            account.provider_id == provider
+                && account.enabled
+                && renewal_billing
+                    .is_none_or(|mode| provider_accounts::billing_mode(account) == mode)
+        }) {
+            if status::signed_in(&self.app, account).await
+                && !status::usage_spent(&self.app, &account.id, credits).await
+            {
+                accounts.push(account.id.clone());
+            }
+        }
+        accounts.sort_by_key(|account| Some(account) != snapshot.defaults.get(provider));
+        Ok(accounts)
+    }
+
     /// `inventory` and `unattended_inventory`: a probe of an `unattended`
     /// one waits out a CLI whose model listing failed to start.
     async fn listed_inventory(
@@ -1520,7 +1537,7 @@ impl NativeBackend {
         sign_in_admitted(attempt);
         let credentials = CredentialWindow::new(grant, status);
         // The pin guards the account the run was planned on. A test the
-        // run moved to another account (its usage limit ran out) runs on
+        // run moved to another account (quota or sign-in renewal) runs on
         // that account's runtime, which lists that account's models, and
         // records it below.
         let request = store.run(&attempt.run_id).await?.request;

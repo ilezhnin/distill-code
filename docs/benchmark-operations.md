@@ -646,7 +646,14 @@ of the account runs in the app, no `grok.exe` runs for Grok (the user's Grok
 sign-in is shared), and no `codex.exe` runs for Codex (which home a Codex
 process uses is not visible). Until then a test the grant still covers goes
 on, and one it does not waits ("renewed once the chats and CLIs running on
-that account stop"). A renewal in the CLI's own window is the refresh every
+that account stop"). When automatic account switching and automatic retries
+are enabled, an ordinary test that has not opened a session can move to
+another signed-in account of the same provider and billing mode. Its model
+list must confirm the selected runtime, profile, model and effort. The new
+account goes through normal admission before any prompt is sent. Only the
+account waiting for renewal pauses for 15 seconds between checks. A test
+with saved workflow steps and a run with a fixed workflow policy keep their
+account. A renewal in the CLI's own window is the refresh every
 CLI of the account makes anyway and is not held back. Codex refreshes a grant
 by itself once it is eight days old, so a Codex lease must end before that as
 before the access token's own expiry.

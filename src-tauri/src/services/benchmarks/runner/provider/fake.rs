@@ -283,6 +283,13 @@ impl ExecutionBackend for FakeBackend {
                 .unwrap_or_default())
         })
     }
+    fn renewal_accounts<'a>(
+        &'a self,
+        configuration: &'a Configuration,
+        credits: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        self.accounts(&configuration.provider_id, credits)
+    }
     fn judge<'a>(
         &'a self,
         store: &'a Store,

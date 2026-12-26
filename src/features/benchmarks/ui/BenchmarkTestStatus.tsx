@@ -385,14 +385,21 @@ export function TestStatusMark({
         !status.stopped && status.until != null && status.until > now
           ? status.until
           : null;
+      const label = waitingLabel(status.reason, status.stopped, until != null);
+      const accountRetry =
+        label === "modelRun.waitingChatUntil" ||
+        label === "modelRun.waitingTestsUntil" ||
+        label === "modelRun.waitingUpdateUntil";
       return (
         <span className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-chart-1">
           <span title={status.reason}>
-            {t(waitingLabel(status.reason, status.stopped, until != null), {
+            {t(label, {
               time:
                 until == null
                   ? undefined
-                  : formatDate(until, { timeStyle: "short" }),
+                  : formatDate(until, {
+                      timeStyle: accountRetry ? "medium" : "short",
+                    }),
             })}
           </span>
           <span

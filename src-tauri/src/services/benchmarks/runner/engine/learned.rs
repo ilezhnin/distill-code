@@ -36,8 +36,9 @@ pub(super) struct Learned {
     pub(super) streaks: HashMap<String, u32>,
     /// Accounts and cells left for the operator.
     pub(super) left: HashSet<String>,
-    /// Accounts whose tests wait for a sign-in, until one is admitted.
-    pub(super) sign_in_waits: HashSet<String>,
+    /// Accounts waiting for a sign-in, until one test is admitted. During
+    /// the hold their queued tests may follow the first to a spare account.
+    pub(super) sign_in_waits: HashMap<String, Option<Arc<super::RenewalHandoff>>>,
     /// How long the run's cases last beside its repository turns, once read
     /// from history.
     pub(super) lengths: Option<Arc<super::Lengths>>,

@@ -74,10 +74,6 @@ export function stateLabel(
   });
 }
 
-/** What a sign-in renewal that waits for other tests records as its reason. */
-const SIGN_IN_BUSY =
-  /still runs on the sign-in|renewed once a sandbox lane is free|sign-in.*renews once|sign-in.*renewed once|sign-in is being updated/i;
-
 /**
  * What a returned test waits for, from the reason the runner recorded; with
  * `timed`, the wording that names when the runner tries it again.
@@ -100,9 +96,16 @@ export function waitingLabel(
   }
   if (stopped) return "modelRun.stopped";
   if (reason === "Waiting for judges") return "modelRun.waitingJudges";
-  // A renewal that waits for other tests on its sign-in names what it waits
-  // for; the time it records is only when the runner asks again.
-  if (SIGN_IN_BUSY.test(reason)) return "modelRun.waitingSignIn";
+  // The runner retries while the account is busy. The retry time does
+  // not predict when the chat, tests or update will finish.
+  if (/chats and CLIs running on that account/i.test(reason))
+    return timed ? "modelRun.waitingChatUntil" : "modelRun.waitingChat";
+  if (/tests running on it finish|still runs on the sign-in/i.test(reason))
+    return timed ? "modelRun.waitingTestsUntil" : "modelRun.waitingTests";
+  if (/sign-in is being updated/i.test(reason))
+    return timed ? "modelRun.waitingUpdateUntil" : "modelRun.waitingUpdate";
+  if (/renewed once a sandbox lane is free/i.test(reason))
+    return "modelRun.waitingSignIn";
   if (/sign-in/i.test(reason))
     return timed ? "modelRun.waitingSignInUntil" : "modelRun.waitingSignIn";
   return "modelRun.waiting";

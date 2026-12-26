@@ -493,10 +493,7 @@ pub(in super::super) fn quota_recovered(run_id: &str, scope: &str) {
     learned::of(run_id, |run| run.quota_since.remove(scope));
 }
 
-/// The error code of a Grok turn held back, before any session, until the
-/// Grok CLI renews the user's sign-in. The run's
-/// cells of that provider wait on their own, as for a quota wait, while its
-/// other providers' cells go on.
+/// A turn held back before a session opened, until its account renews.
 pub(in crate::services::benchmarks) const SIGN_IN_WAIT: &str = "sign_in_wait";
 
 /// A sign-in too short for the turn that the Grok CLI renews only later: the
@@ -506,41 +503,68 @@ pub(in crate::services::benchmarks) const SIGN_IN_WAIT: &str = "sign_in_wait";
 /// [`grok::cli_renewal_window_ms`]: crate::services::provider_account_status::grok::cli_renewal_window_ms
 pub(in super::super) const SIGN_IN_WAIT_REASON: &str = "The Grok sign-in expires too soon for this test, and GROK_AUTH_EARLY_INVALIDATION_SECS in your environment lets the Grok CLI renew it only later; the run continues on its own once it does";
 
-/// How soon a Grok turn that waits for another to leave the sign-in asks
-/// again.
+/// How soon an account waiting for sign-in renewal asks again.
 pub(in super::super) const SIGN_IN_RETRY_MS: i64 = 15 * 1000;
 
 /// How soon a test refused because its account's seats are taken asks
 /// again.
 pub(in super::super) const ACCOUNT_BUSY_RETRY_MS: i64 = 15 * 1000;
 
-/// When a sign-in wait of `provider`'s cells in `run_id` asks again: at the
-/// hold the backend set for a renewal it knows the time of, else shortly, for
-/// a renewal that waits for the account's running sessions. The cell records
-/// it as its wait: a tick lasts while anything of any run flies, and a cell
-/// put back without a time would wait for the next tick, for hours.
-pub(in super::super) fn sign_in_retry(run_id: &str, provider: &str) -> i64 {
-    provider_hold(run_id, provider).unwrap_or_else(|| {
-        let until = now() + SIGN_IN_RETRY_MS;
-        hold_provider_until(run_id, provider, until);
+/// Respect an explicit provider deadline. Otherwise only this account
+/// waits. Record the hold before looking for a spare, so simultaneous
+/// refusals cannot send tests straight back to one another.
+pub(in super::super) fn sign_in_retry(run_id: &str, c: &Configuration) -> i64 {
+    let scope = quota_scope(c);
+    learned::of(run_id, |run| {
+        let at = now();
+        run.sign_in_waits.insert(scope.clone(), None);
+        if let Some(until) = learned::ahead(&mut run.holds, &c.provider_id, at)
+            .or_else(|| learned::ahead(&mut run.holds, &scope, at))
+        {
+            return until;
+        }
+        let until = at + SIGN_IN_RETRY_MS;
+        run.holds.insert(scope, until);
         until
     })
 }
 
-/// A test of `scope` (see [`quota_scope`]) in `run_id` was held back for its
-/// account's sign-in: a renewal that waits for the account's running tests,
-/// or for a chat or CLI that holds the sign-in. Until one test of the account
-/// is admitted ([`sign_in_admitted`]) one of the run's asks at a time (see
-/// `BenchmarkService::waits_for_its_sign_in`): asked by every queued test at each retry, the
-/// account's forty seats prepared forty workspaces every fifteen seconds to
-/// be told the same (11-18: 500 preparations in half an hour of one drain).
-pub(in super::super) fn sign_in_waits(run_id: &str, scope: &str) {
-    learned::of(run_id, |run| run.sign_in_waits.insert(scope.to_owned()));
+/// Only the listing is shared by queued tests during the original hold.
+/// Each test must match the spare account's own runtime, model and options.
+pub(super) struct RenewalHandoff {
+    pub(super) id: String,
+    pub(super) inventory: Vec<InventoryModel>,
+    pub(super) until: i64,
+}
+
+impl RenewalHandoff {
+    pub(super) fn supports(&self, c: &Configuration) -> bool {
+        use crate::services::benchmarks::{effort, task_execution};
+        let mut chosen = c.clone();
+        chosen.account_id = Some(self.id.clone());
+        self.inventory.iter().any(|row| {
+            task_execution::inventory_acknowledges(row, &chosen)
+                && !effort::left_to_the_cli(&chosen, row)
+        })
+    }
+}
+
+/// A renewal handoff must respect quota and operator holds.
+pub(super) fn account_available(run_id: &str, c: &Configuration, id: &str) -> bool {
+    let scope = format!("{}\u{1f}{id}", c.provider_id);
+    c.account_id.as_deref() != Some(id)
+        && !exhausted(run_id, id)
+        && !provider_held(run_id, &scope)
+        && !account_left(run_id, &scope)
+}
+
+pub(super) fn account_left(run_id: &str, scope: &str) -> bool {
+    learned::of(run_id, |run| run.left.contains(scope))
 }
 
 /// Whether tests of `scope` in `run_id` still wait for its sign-in.
 pub(in super::super) fn sign_in_waiting(run_id: &str, scope: &str) -> bool {
-    learned::of(run_id, |run| run.sign_in_waits.contains(scope))
+    learned::of(run_id, |run| run.sign_in_waits.contains_key(scope))
 }
 
 /// A test of `attempt`'s account passed its sign-in, or ran: the account's
@@ -924,10 +948,11 @@ mod tests {
             waiting.reason.as_deref(),
             Some(crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY)
         );
-        let until = provider_hold(&run.id, "fake").expect("a short hold");
+        let until =
+            provider_hold(&run.id, &quota_scope(&waiting.configuration)).expect("a short hold");
         assert!(until <= now() + SIGN_IN_RETRY_MS);
         assert_eq!(waiting.wait_until, Some(until));
-        end_holds(&run.id, Some("fake"));
+        end_holds(&run.id, Some(&quota_scope(&waiting.configuration)));
         expire_saved_waits(&s, &run.id).await;
         for _ in 0..3 {
             s.tick().await.unwrap();

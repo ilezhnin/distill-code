@@ -37,6 +37,19 @@ pub(in crate::services::benchmarks) fn turn_owner(attempt: &Attempt) -> String {
     format!("{}:{}", attempt.id, attempt.started_at.unwrap_or_default())
 }
 
+/// Only a fresh ordinary test may follow an account handoff. A workflow
+/// with saved steps or a research run keeps its selected account.
+pub(super) fn may_move_for_renewal(run: &BenchmarkRun, a: &Attempt) -> bool {
+    run.request.automatic_retry()
+        && run.request.workflow_policy.is_none()
+        && a.configuration.account_id.is_some()
+        && a.configuration.execution_profile != "workflow_policy"
+        && a.workflow_steps.is_empty()
+        && a.started_at.is_none()
+        && !reached_provider(a)
+        && a.evidence_hash.is_none()
+}
+
 impl BenchmarkService {
     /// Runs one attempt to its settlement, as the runner always has.
     pub(in super::super) async fn run_attempt(
@@ -198,6 +211,72 @@ impl BenchmarkService {
         crate::services::benchmarks::workflow::discard_unstarted(&self.store, attempt).await
     }
 
+    /// The account list is local. Recheck the switch, billing and usage on
+    /// each pass over the queue, including for a previously checked spare.
+    pub(super) async fn renewal_accounts(&self, c: &Configuration) -> Vec<String> {
+        let result = async {
+            let credits = crate::services::benchmarks::credits::spend(&self.store.root)
+                .await?
+                .allows();
+            self.backend.renewal_accounts(c, credits).await
+        }
+        .await;
+        result.unwrap_or_else(|error| {
+            log::warn!(
+                "[benchmarks] cannot check alternative accounts during renewal: {}",
+                error.code
+            );
+            Vec::new()
+        })
+    }
+
+    /// Probe only on the refused flight. A listing may take a CLI round
+    /// trip and must never block the scheduler or send a model prompt.
+    pub(super) async fn renewal_spare(
+        &self,
+        run_id: &str,
+        c: &Configuration,
+        until: i64,
+    ) -> Option<String> {
+        for id in self.renewal_accounts(c).await {
+            if !account_available(run_id, c, &id) {
+                continue;
+            }
+            let inventory = match self
+                .backend
+                .unattended_inventory(&c.provider_id, Some(&id), false)
+                .await
+            {
+                Ok(rows) => rows,
+                Err(error) => {
+                    log::warn!(
+                        "[benchmarks] cannot verify an alternative account's models: {}",
+                        error.code
+                    );
+                    continue;
+                }
+            };
+            let spare = RenewalHandoff {
+                id,
+                inventory,
+                until,
+            };
+            if spare.supports(c)
+                && self.renewal_accounts(c).await.contains(&spare.id)
+                && account_available(run_id, c, &spare.id)
+            {
+                let id = spare.id.clone();
+                learned::of(run_id, |state| {
+                    if let Some(slot) = state.sign_in_waits.get_mut(&quota_scope(c)) {
+                        *slot = Some(Arc::new(spare));
+                    }
+                });
+                return Some(id);
+            }
+        }
+        None
+    }
+
     /// Another enabled account of `configuration`'s provider whose limit has
     /// not run out under `run_id`, the default first.
     pub(in super::super) async fn room_elsewhere(
@@ -205,7 +284,6 @@ impl BenchmarkService {
         run_id: &str,
         configuration: &Configuration,
     ) -> Option<String> {
-        let current = configuration.account_id.as_deref();
         let credits = crate::services::benchmarks::credits::spend(&self.store.root)
             .await
             .is_ok_and(|spend| spend.allows());
@@ -214,7 +292,17 @@ impl BenchmarkService {
             .await
             .unwrap_or_default()
             .into_iter()
-            .find(|account| Some(account.as_str()) != current && !exhausted(run_id, account))
+            .filter(|id| {
+                configuration.account_id.as_ref() != Some(id)
+                    && !exhausted(run_id, id)
+                    && !account_left(run_id, &format!("{}\u{1f}{id}", configuration.provider_id))
+            })
+            // Prefer an immediately usable account. If the only one with
+            // quota is renewing, queue there for its short hold instead of
+            // waiting hours for the original account's quota reset.
+            .min_by_key(|id| {
+                provider_held(run_id, &format!("{}\u{1f}{id}", configuration.provider_id))
+            })
     }
 }
 

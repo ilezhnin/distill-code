@@ -453,15 +453,18 @@ impl BenchmarkService {
     async fn wait_unstarted(&self, failure: &FailedTry<'_>, mut failed: Attempt) -> Result<()> {
         let error = failure.error;
         if error.code == SIGN_IN_WAIT {
-            sign_in_waits(
-                &failure.run.id,
-                &quota_scope(&failure.dispatched.configuration),
-            );
+            let run = failure.run;
+            let asked = &failure.dispatched.configuration;
+            let until = sign_in_retry(&run.id, asked);
             requeue(&mut failed, error.message.clone());
-            failed.wait_until = Some(sign_in_retry(
-                &failure.run.id,
-                &failure.dispatched.configuration.provider_id,
-            ));
+            failed.wait_until = Some(until);
+            if may_move_for_renewal(run, &failed) && !provider_held(&run.id, &asked.provider_id) {
+                if let Some(other) = self.renewal_spare(&run.id, asked, until).await {
+                    failed.configuration.account_id = Some(other);
+                    failed.reason = None;
+                    failed.wait_until = Some(now());
+                }
+            }
         } else {
             // Refused for room at whatever stage (the host's preparation
             // queue, a copy, the Windows floors, the broker): the turns of
@@ -608,17 +611,13 @@ impl BenchmarkService {
         Ok(())
     }
 
-    /// The cell waits until the Grok CLI renews the sign-in.
+    /// A try that could not be discarded must keep its account.
     async fn wait_for_sign_in(&self, failure: &FailedTry<'_>, mut failed: Attempt) -> Result<()> {
         let reason = failure.error.message.clone();
-        sign_in_waits(
-            &failure.run.id,
-            &quota_scope(&failure.dispatched.configuration),
-        );
         self.back_in_queue(failure, &mut failed, reason).await?;
         failed.wait_until = Some(sign_in_retry(
             &failure.run.id,
-            &failure.dispatched.configuration.provider_id,
+            &failure.dispatched.configuration,
         ));
         self.store.save_attempt(&failed).await?;
         self.changed().await;

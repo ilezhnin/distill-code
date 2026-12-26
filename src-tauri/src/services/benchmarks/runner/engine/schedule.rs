@@ -350,7 +350,12 @@ impl BenchmarkService {
                 a.configuration.account_id.as_deref().unwrap_or_default()
             )
         };
-        if !account.is_empty() && self.waits_for_its_sign_in(&run.id, &account).await {
+        // A quota handoff can have changed the account since dispatchable.
+        if !account.is_empty()
+            && (left_for_operator(&a)
+                || provider_held(&run.id, &account)
+                || self.waits_for_its_sign_in(&run.id, &account).await)
+        {
             return Ok(false);
         }
         let id = a.id.clone();
@@ -666,13 +671,36 @@ impl BenchmarkService {
         }
         let mut versions: std::collections::HashMap<String, Arc<BenchmarkVersion>> =
             std::collections::HashMap::new();
+        let mut alternatives = std::collections::HashMap::new();
         for pending in run.attempts.iter().filter(|a| {
             a.phase == "pending"
                 && !provider_held(&run.id, &a.configuration.provider_id)
-                && !provider_held(&run.id, &quota_scope(&a.configuration))
                 && !left_for_operator(a)
                 && !pending_waiting(a, &self.store.root.display().to_string(), at)
         }) {
+            let scope = quota_scope(&pending.configuration);
+            let mut pending = pending.clone();
+            if provider_held(&run.id, &scope) {
+                let spare = learned::of(&run.id, |state| {
+                    state.sign_in_waits.get(&scope).cloned().flatten()
+                });
+                let Some(other) = spare.filter(|spare| {
+                    spare.until > at
+                        && may_move_for_renewal(run, &pending)
+                        && account_available(&run.id, &pending.configuration, &spare.id)
+                        && spare.supports(&pending.configuration)
+                }) else {
+                    continue;
+                };
+                if !alternatives.contains_key(&scope) {
+                    let accounts = self.renewal_accounts(&pending.configuration).await;
+                    alternatives.insert(scope.clone(), accounts);
+                }
+                if !alternatives[&scope].contains(&other.id) {
+                    continue;
+                }
+                pending.configuration.account_id = Some(other.id.clone());
+            }
             if !versions.contains_key(&pending.version_id) {
                 let version = self.store.version_shared(&pending.version_id).await?;
                 versions.insert(pending.version_id.clone(), version);
@@ -685,10 +713,10 @@ impl BenchmarkService {
                     &pending.configuration,
                 );
             if !authored {
-                ready.push((pending.clone(), version.clone()));
+                ready.push((pending, version.clone()));
                 continue;
             }
-            let mut excluded = pending.clone();
+            let mut excluded = pending;
             excluded.phase = "terminal".into();
             excluded.outcome = Some("excluded".into());
             excluded.reason = Some("authored by this candidate".into());

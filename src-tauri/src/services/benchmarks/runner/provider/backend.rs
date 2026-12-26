@@ -326,6 +326,15 @@ pub trait ExecutionBackend: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(async { Ok(Vec::new()) })
     }
+    /// Same-billing alternatives permitted by the provider's automatic
+    /// switching setting while the selected account renews its sign-in.
+    fn renewal_accounts<'a>(
+        &'a self,
+        _configuration: &'a Configuration,
+        _credits: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Host errors read "code: reason". Any other text, such as a provider's own

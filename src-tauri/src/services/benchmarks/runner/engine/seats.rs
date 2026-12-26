@@ -331,7 +331,7 @@ impl BenchmarkService {
 
     /// Whether a test of `run_id` on `account` waits for the one that asks
     /// whether the account's sign-in admits tests again (see
-    /// [`sign_in_waits`]): one of the run's own is in flight there. Another
+    /// [`sign_in_retry`]): one of the run's own is in flight there. Another
     /// run's turn on the account keeps nobody from asking.
     pub(in super::super) async fn waits_for_its_sign_in(
         &self,

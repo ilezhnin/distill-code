@@ -330,6 +330,10 @@ it("says when a waiting test is tried again, where the runner knows", async () =
     });
   const until = Date.now() + 10 * 60_000;
   const time = new Date(until).toLocaleTimeString("en", { timeStyle: "short" });
+  const retry = Date.now() + 15_000;
+  const retryTime = new Date(retry).toLocaleTimeString("en", {
+    timeStyle: "medium",
+  });
   const busy =
     "the Flock sign-in this test needs is renewed once the chats and CLIs running on that account stop; this test starts then";
   show({
@@ -344,9 +348,7 @@ it("says when a waiting test is tried again, where the runner knows", async () =
         reason: "The Grok sign-in expires too soon for this test",
         waitUntil: until,
       }),
-      // The runner records when it asks again; the label still names the
-      // test it waits for.
-      waitingOn("a-3", "version-c", { reason: busy, waitUntil: until }),
+      waitingOn("a-3", "version-c", { reason: busy, waitUntil: retry }),
     ],
   });
   expect(await found("Charlie")).toBeInTheDocument();
@@ -356,10 +358,34 @@ it("says when a waiting test is tried again, where the runner knows", async () =
   expect(
     row("Bravo").getByText(`Account sign-in checked again at ${time}`),
   ).toBeInTheDocument();
-  // A wait for another test names what it waits for instead of a time.
   expect(
-    row("Charlie").getByText("Waiting for account sign-in renewal"),
+    row("Charlie").getByText(`Chat or CLI active. Retry ${retryTime}`),
   ).toHaveAttribute("title", busy);
+});
+
+it("distinguishes running tests from an account update without a future retry", async () => {
+  const waiting = { ...attempts()[2], waitUntil: Date.now() - 1 };
+  show({
+    ...run,
+    state: "running",
+    attempts: [
+      {
+        ...waiting,
+        reason:
+          "the Flock sign-in of this account renews once the tests running on it finish; this test starts then",
+      },
+      {
+        ...waiting,
+        id: "a-2",
+        versionId: "version-b",
+        reason:
+          "the account's sign-in is being updated; this test waits for the update to finish",
+      },
+    ],
+  });
+  expect(await found("Charlie")).toBeInTheDocument();
+  expect(row("Charlie").getByText("Other tests active")).toBeInTheDocument();
+  expect(row("Bravo").getByText("Account updating")).toBeInTheDocument();
 });
 
 it("shows a run the usage limit stopped as stopped, for the operator", async () => {

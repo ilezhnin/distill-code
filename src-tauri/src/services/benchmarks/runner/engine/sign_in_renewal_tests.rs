@@ -10,7 +10,186 @@ use crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY;
 use std::sync::atomic::Ordering;
 
 fn release(run: &str) {
-    end_holds(run, Some("fake"));
+    end_holds(run, None);
+}
+
+#[tokio::test]
+async fn renewal_moves_unstarted_tests_to_the_other_account_without_waiting() {
+    let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() = vec!["isolated".into(), "second".into()];
+    backend.busy_sign_ins.store(1, Ordering::SeqCst);
+    let run = service
+        .start_run(serial_request(&service).await)
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        service.tick().await.unwrap();
+    }
+    let done = service.store.run(&run.id).await.unwrap();
+    assert_eq!(done.state, "completed");
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 2);
+    for cell in done.attempts {
+        assert_eq!(cell.configuration.account_id.as_deref(), Some("second"));
+        assert_eq!(cell.configuration.model_id, "fake-pass");
+        assert_eq!(cell.outcome.as_deref(), Some("pass"));
+    }
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn two_renewing_accounts_wait_without_bouncing_or_spending_a_turn() {
+    let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() = vec!["isolated".into(), "second".into()];
+    backend.busy_sign_ins.store(3, Ordering::SeqCst);
+    let mut request = serial_request(&service).await;
+    request.repetitions = 1;
+    let run = service.start_run(request).await.unwrap();
+    for _ in 0..4 {
+        service.tick().await.unwrap();
+    }
+    let waiting = service.store.run(&run.id).await.unwrap();
+    assert_eq!(waiting.state, "running");
+    let cell = &waiting.attempts[0];
+    assert_eq!(cell.configuration.account_id.as_deref(), Some("second"));
+    assert_eq!(cell.reason.as_deref(), Some(BENCHMARK_BRIDGE_BUSY));
+    assert!(cell.wait_until.is_some_and(|at| at > now()));
+    assert_eq!(backend.busy_sign_ins.load(Ordering::SeqCst), 1);
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    backend.busy_sign_ins.store(0, Ordering::SeqCst);
+    release(&run.id);
+    crate::services::benchmarks::runner::tests::expire_saved_waits(&service, &run.id).await;
+    for _ in 0..3 {
+        service.tick().await.unwrap();
+    }
+    assert_eq!(service.store.run(&run.id).await.unwrap().state, "completed");
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn a_renewal_leaves_other_accounts_of_the_same_provider_dispatchable() {
+    let (dir, service, _) = setup().await;
+    let mut request = serial_request(&service).await;
+    let mut other = request.configurations[0].clone();
+    other.id = "second-fail".into();
+    other.account_id = Some("second".into());
+    other.model_id = "fake-fail".into();
+    request.configurations.push(other);
+    request.repetitions = 1;
+    let run = service.start_run(request).await.unwrap();
+    sign_in_retry(&run.id, &run.request.configurations[0]);
+    let ready = service.dispatchable(&run, now()).await.unwrap();
+    assert_eq!(ready.len(), 1);
+    assert_eq!(
+        ready[0].0.configuration.account_id.as_deref(),
+        Some("second")
+    );
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn queued_tests_recheck_the_spare_account_and_their_own_selection() {
+    let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() = vec!["isolated".into(), "second".into()];
+    let mut run = service
+        .start_run(serial_request(&service).await)
+        .await
+        .unwrap();
+    let selected = &run.request.configurations[0];
+    let until = sign_in_retry(&run.id, selected);
+    assert_eq!(
+        service
+            .renewal_spare(&run.id, selected, until)
+            .await
+            .as_deref(),
+        Some("second")
+    );
+    run.attempts[1].configuration.model_id = "not-listed".into();
+    let ready = service.dispatchable(&run, now()).await.unwrap();
+    assert_eq!(ready.len(), 1);
+    assert_eq!(
+        ready[0].0.configuration.account_id.as_deref(),
+        Some("second")
+    );
+    backend.accounts_of.lock().unwrap().clear();
+    assert!(service.dispatchable(&run, now()).await.unwrap().is_empty());
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn renewal_does_not_move_to_an_account_missing_the_selected_effort() {
+    let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() = vec!["isolated".into(), "second".into()];
+    *backend.effort_levels.lock().unwrap() = vec!["high".into()];
+    let mut request = serial_request(&service).await;
+    request.configurations[0].effort = Some("high".into());
+    request.repetitions = 1;
+    let run = service.start_run(request).await.unwrap();
+    *backend.effort_levels.lock().unwrap() = vec!["low".into()];
+    backend.busy_sign_ins.store(1, Ordering::SeqCst);
+    service.tick().await.unwrap();
+    let cell = service.store.run(&run.id).await.unwrap().attempts.remove(0);
+    assert_eq!(cell.configuration.account_id.as_deref(), Some("isolated"));
+    assert!(cell.wait_until.is_some_and(|at| at > now()));
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn renewal_on_the_only_spare_does_not_turn_into_a_long_quota_wait() {
+    let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() =
+        vec!["isolated".into(), "second".into(), "blocked".into()];
+    *backend.spent_accounts.lock().unwrap() = vec!["isolated".into()];
+    let mut request = serial_request(&service).await;
+    request.repetitions = 1;
+    let run = service.start_run(request).await.unwrap();
+    let mut spare = run.request.configurations[0].clone();
+    spare.account_id = Some("second".into());
+    sign_in_retry(&run.id, &spare);
+    let mut blocked = spare.clone();
+    blocked.account_id = Some("blocked".into());
+    leave_for_operator(&run.id, &quota_scope(&blocked));
+    assert_eq!(
+        service
+            .room_elsewhere(&run.id, &run.request.configurations[0])
+            .await,
+        Some("second".into())
+    );
+    service.tick().await.unwrap();
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    end_holds(&run.id, Some(&quota_scope(&spare)));
+    for _ in 0..3 {
+        service.tick().await.unwrap();
+    }
+    let done = service.store.run(&run.id).await.unwrap();
+    assert_eq!(done.state, "completed");
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn renewal_skips_accounts_blocked_for_quota_or_operator_review() {
+    let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() =
+        vec!["isolated".into(), "spent".into(), "blocked".into()];
+    let run = service
+        .start_run(serial_request(&service).await)
+        .await
+        .unwrap();
+    let mut blocked = run.request.configurations[0].clone();
+    blocked.account_id = Some("blocked".into());
+    exhaust(&run.id, "spent", now() + 60_000);
+    leave_for_operator(&run.id, &quota_scope(&blocked));
+    backend.busy_sign_ins.store(1, Ordering::SeqCst);
+    service.tick().await.unwrap();
+    let waiting = service.store.run(&run.id).await.unwrap();
+    assert_eq!(waiting.state, "running");
+    assert!(waiting.attempts.iter().all(|a| {
+        a.configuration.account_id.as_deref() == Some("isolated") && a.phase == "pending"
+    }));
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    dir.close().await;
 }
 
 #[tokio::test]
@@ -38,6 +217,7 @@ async fn a_renewal_wait_is_an_unstarted_admission_until_a_provider_saw_the_try()
 #[tokio::test]
 async fn a_renewal_wait_holds_a_cell_of_a_run_without_automatic_retry() {
     let (dir, service, backend) = setup().await;
+    *backend.accounts_of.lock().unwrap() = vec!["isolated".into(), "second".into()];
     let mut request = serial_request(&service).await;
     request.repetitions = 1;
     request.max_executions = 1;
@@ -51,11 +231,12 @@ async fn a_renewal_wait_holds_a_cell_of_a_run_without_automatic_retry() {
     let waiting = service.store.run(&run.id).await.unwrap();
     assert_eq!(waiting.state, "running");
     let cell = &waiting.attempts[0];
+    assert_eq!(cell.configuration.account_id.as_deref(), Some("isolated"));
     assert_eq!(cell.phase, "pending");
     assert_eq!(cell.outcome, None);
     assert_eq!(cell.reason.as_deref(), Some(BENCHMARK_BRIDGE_BUSY));
     assert!(cell.session_id.is_none() && cell.started_at.is_none());
-    let until = provider_hold(&run.id, "fake").expect("a short hold");
+    let until = provider_hold(&run.id, &quota_scope(&cell.configuration)).expect("a short hold");
     assert!(until <= now() + SIGN_IN_RETRY_MS);
     assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
     release(&run.id);
@@ -257,7 +438,10 @@ async fn a_cell_waiting_for_a_renewal_is_retried_within_a_tick_that_goes_on() {
         let until = cell
             .wait_until
             .expect("the wait records when it asks again");
-        assert_eq!(provider_hold(&cell.run_id, "fake"), Some(until));
+        assert_eq!(
+            provider_hold(&cell.run_id, &quota_scope(&cell.configuration)),
+            Some(until)
+        );
         // Before the wait is over nothing of the run starts again.
         service.fill(&mut flights, &mut tried).await.unwrap();
         assert_eq!(backend.in_flight.load(Ordering::SeqCst), 1);
