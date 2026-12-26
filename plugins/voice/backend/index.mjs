@@ -11,18 +11,25 @@ const manifest = JSON.parse(
   readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
 );
 
-// An older package does not hold these files, and contributes no commands.
-const expressive = Object.hasOwn(manifest.contributes, "command")
+// Only the packages of 0.2.0 and 0.3.0 hold these files and contribute dictation.
+const { command: commands = [] } = manifest.contributes;
+const expressive = commands.some(({ id }) => id === "dictation-start")
   ? await import("./expressive.mjs")
   : undefined;
 
-// Neither does it offer this engine.
 const [{ fields }] = manifest.contributes["settings.schema"];
-const { SileroEngine } = fields.some(({ key }) => key === "sileroVoice")
+const offers = (voices) => fields.some(({ key }) => key === voices);
+// Only those since 0.3.0 offer this engine.
+const { SileroEngine } = offers("sileroVoice")
   ? await import("./tts-silero-adapter.mjs")
+  : {};
+// Only those since 0.4.0 offer this one.
+const { QwenEngine } = offers("qwenVoice")
+  ? await import("./tts-qwen-adapter.mjs")
   : {};
 
 function createEngine({ engine = "nano", ...options }) {
+  if (engine === "qwen") return new QwenEngine(options);
   if (engine === "silero") return new SileroEngine(options);
   if (engine === "nano") return new NanoEngine(options);
   return new expressive.CloneEngine({ engine, ...options });
@@ -34,6 +41,8 @@ runBackend({
   manifest,
   // A package of schema 1 does not hold this file.
   library: manifest.dataSchema >= 2 ? await import("./library.mjs") : undefined,
+  // Nor does one of schema 2 hold this one.
+  upgrade: manifest.dataSchema >= 3 ? await import("./upgrade.mjs") : undefined,
   expressive,
   createEngine,
   createInput: (options) => new expressive.SpeechInput(options),

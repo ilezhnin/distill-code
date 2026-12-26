@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.3.0]
+//   node build/pack.mjs OUT_DIR [--version 0.4.0]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -19,11 +19,14 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { ACCEPTED, PRESETS } from "../backend/tts-qwen-adapter.mjs";
 import { readManifest } from "./manifest.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
 const VOICE = fileURLToPath(new URL("..", import.meta.url));
 const SUMS = "SHA256SUMS";
+/** Models are installed apart, so nothing big belongs in a package. */
+const MAX_BYTES = 5_000_000;
 
 /**
  * What Voice 0.1.0 consists of. Each entry is a path in the package and, where
@@ -78,7 +81,31 @@ const SILERO_FILES = [
   ["backend/tts_silero_worker.py"],
 ];
 
-/** What plugin.json says since 0.2.0, and an older release does not have. */
+/** What brings the data of an older version to schema 3. */
+const UPGRADE_FILES = [
+  ["backend/migrations/migrate-2-to-3.mjs", "migrations/migrate-2-to-3.mjs"],
+  ["backend/upgrade.mjs"],
+];
+
+const presetPath = (name) => `backend/presets/${name}`;
+const LICENCE = presetPath("LICENSE.md");
+const NOTICE = presetPath("NOTICE.md");
+/** The only recordings a package may hold. */
+const RECORDINGS = Object.values(PRESETS).map(({ file }) => presetPath(file));
+
+/** The natural voices. Their model is installed apart and never packed. */
+const QWEN_FILES = [
+  ["backend/stress.json"],
+  ["backend/tts-qwen-adapter.mjs"],
+  ["backend/tts_qwen_stress.py"],
+  ["backend/tts_qwen_worker.py"],
+  [presetPath("presets.json")],
+  [LICENCE],
+  [NOTICE],
+  ...RECORDINGS.map((path) => [path]),
+];
+
+/** What 0.2.0 and 0.3.0 say in plugin.json, and an older release does not. */
 const EXPRESSIVE_PARTS = {
   // A host of API 1.0 refuses a manifest with these members.
   members: ["name", "description"],
@@ -109,8 +136,9 @@ const BEFORE_SILERO = {
 };
 
 /**
- * plugin.json describes the last one. Every older one is for host API 1.0, and
- * lacks the parts `without`.
+ * plugin.json describes the last one, and the files plugin-<version>.json beside
+ * this one those before it. Every older one is made from that of 0.3.0: it is
+ * for host API 1.0, and lacks the parts `without`.
  */
 export const RELEASES = {
   "0.1.0": { dataSchema: 1, files: FILES, without: EXPRESSIVE_PARTS },
@@ -127,9 +155,28 @@ export const RELEASES = {
     dataSchema: 2,
     files: [...FILES, ...LIBRARY_FILES, ...EXPRESSIVE_FILES, ...SILERO_FILES],
   },
+  // Cloned voices and dictation stay in the repository until they can be
+  // installed.
+  "0.3.1": {
+    dataSchema: 3,
+    files: [...FILES, ...LIBRARY_FILES, ...SILERO_FILES, ...UPGRADE_FILES],
+  },
+  "0.4.0": {
+    dataSchema: 4,
+    files: [
+      ...FILES,
+      ...LIBRARY_FILES,
+      ...SILERO_FILES,
+      ...UPGRADE_FILES,
+      ...QWEN_FILES,
+    ],
+  },
 };
 const FIRST = "0.1.0";
-const LAST = "0.3.0";
+const LAST = "0.4.0";
+/** Those whose plugin.json is kept beside this file. */
+const KEPT = ["0.3.0", "0.3.1"];
+const WITH_EXPRESSIVE = "0.3.0";
 
 /**
  * The files whose imports lead out of backend/ while in the repository, and how
@@ -140,6 +187,8 @@ const MOVED = new Map([
   ["backend/library.mjs", 2],
   ["backend/expressive.mjs", 2],
   ["backend/tts-silero-adapter.mjs", 1],
+  ["backend/tts-qwen-adapter.mjs", 1],
+  ["backend/upgrade.mjs", 1],
 ]);
 
 const PRIVATE = [
@@ -175,6 +224,7 @@ function checkName(path) {
     path === "plugin.json" || path === SUMS || path.startsWith("backend/"),
     `${path} has no place in a package.`,
   );
+  if (RECORDINGS.includes(path)) return;
   for (const [pattern, what] of PRIVATE) {
     check(!pattern.test(path), `${path} is ${what} and must not be packed.`);
   }
@@ -206,8 +256,72 @@ const homePaths = () => {
   ];
 };
 
+/** What NOTICE.md has to say, whatever its line breaks. */
+const DUTIES = [
+  [
+    "the binding sentence",
+    "By obtaining, installing, using or redistributing the Voice package (.flockplugin) or any recording in it, you agree to comply with the use restrictions in Section 2 of LICENSE.md.",
+  ],
+  ["duty (a)", "(a) include both LICENSE.md and NOTICE.md, and"],
+  [
+    "duty (b)",
+    "(b) require every recipient, and everyone who redistributes after them, to comply with the use restrictions in Section 2 of LICENSE.md and to include both LICENSE.md and NOTICE.md when they redistribute.",
+  ],
+];
+
+/**
+ * The recordings are under OpenRAIL. Whoever gets the package has to get the
+ * licence with it and be bound to its use restrictions.
+ */
+function checkRecordings(files, { description = "" }) {
+  const recordings = [...files.keys()].filter((path) => path.endsWith(".wav"));
+  if (recordings.length === 0) return;
+  const list = files.get(presetPath("presets.json"));
+  check(list, "The recordings have no presets.json.");
+  const presets = Object.values(JSON.parse(list.toString("utf8")).presets);
+  for (const { file, bytes, sha256: digest } of presets) {
+    const data = files.get(presetPath(file));
+    check(
+      data?.length === bytes && sha256(data) === digest,
+      `${file} is not the recording that presets.json names.`,
+    );
+  }
+  check(
+    presets.length === recordings.length,
+    "A recording is not named in presets.json.",
+  );
+  const licence = files.get(LICENCE);
+  check(licence, "The recordings have no LICENSE.md.");
+  check(
+    sha256(licence) === ACCEPTED.licence,
+    "LICENSE.md is not the licence of the recordings.",
+  );
+  check(files.has(NOTICE), "The recordings have no NOTICE.md.");
+  const notice = files.get(NOTICE).toString("utf8").replace(/\s+/g, " ");
+  for (const { file } of presets) {
+    check(notice.includes(file), `NOTICE.md does not name ${file}.`);
+  }
+  for (const [what, words] of DUTIES) {
+    check(notice.includes(words), `NOTICE.md lacks ${what}.`);
+  }
+  check(
+    !/require the same/i.test(notice),
+    'NOTICE.md says "require the same" and not what is required.',
+  );
+  for (const words of ["OpenRAIL", "binds you", "Section 2"]) {
+    check(
+      description.includes(words),
+      `The description in plugin.json lacks "${words}".`,
+    );
+  }
+}
+
 /** Checks a finished package from its bytes alone. Returns its files. */
 export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
+  check(
+    bytes.length < MAX_BYTES,
+    `The package has ${bytes.length} bytes, and ${MAX_BYTES} are too many.`,
+  );
   const files = readZip(bytes);
   check(files.has(SUMS), `${SUMS} is missing.`);
   check(files.has("plugin.json"), "plugin.json is missing.");
@@ -230,8 +344,10 @@ export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
   }
   for (const path of listed.keys())
     check(files.has(path), `${path} is missing.`);
-  const { backend } = readManifest(files.get("plugin.json"));
-  check(files.has(backend.entry), `${backend.entry} is missing.`);
+  const manifest = readManifest(files.get("plugin.json"));
+  const { entry } = manifest.backend;
+  check(files.has(entry), `${entry} is missing.`);
+  checkRecordings(files, manifest);
   return files;
 }
 
@@ -282,7 +398,7 @@ function beforeSilero({ contributes, ...manifest }) {
   };
 }
 
-/** plugin.json of a release. That of the last one is taken as it is. */
+/** plugin.json of a release. The last one and those kept are taken as they are. */
 function describeRelease(data, version) {
   const last = readManifest(data);
   check(
@@ -290,7 +406,10 @@ function describeRelease(data, version) {
     `plugin.json does not describe ${LAST}.`,
   );
   if (version === LAST) return data;
-  const manifest = beforeSilero(last);
+  const readKept = (kept) =>
+    readFileSync(new URL(`plugin-${kept}.json`, import.meta.url));
+  if (KEPT.includes(version)) return readKept(version);
+  const manifest = beforeSilero(readManifest(readKept(WITH_EXPRESSIVE)));
   const { dataSchema, without = WITHOUT_NOTHING } = RELEASES[version];
   const contributes = {};
   for (const [kind, entries] of Object.entries(manifest.contributes)) {
@@ -348,13 +467,16 @@ export function pack({
     checkName(path);
     check(existsSync(join(root, source)), `${source} is missing.`);
   }
-  for (const entry of readdirSync(join(root, "backend"), {
-    withFileTypes: true,
-  })) {
-    const path = `backend/${entry.name}`;
-    if (entry.name === "__pycache__" || entry.name === "testing") continue;
-    if (entry.isFile() && entry.name.endsWith(".test.mjs")) continue;
-    check(names.has(path), `${path} is not in the list of packed files.`);
+  for (const folder of ["backend", "backend/presets"]) {
+    if (!existsSync(join(root, folder))) continue;
+    for (const { name } of readdirSync(join(root, folder), {
+      withFileTypes: true,
+    })) {
+      const path = `${folder}/${name}`;
+      if (["__pycache__", "testing", "presets"].includes(name)) continue;
+      if (name.endsWith(".test.mjs")) continue;
+      check(names.has(path), `${path} is not in the list of packed files.`);
+    }
   }
   const contents = files
     .map(([path, source = path]) => {

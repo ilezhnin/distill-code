@@ -3,7 +3,7 @@
 // Run: node --test pack.test.mjs
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -35,9 +35,9 @@ const refused = (pattern) => (error) =>
   error instanceof PackError && pattern.test(error.message);
 
 /** A copy of what is packed, to be damaged by a test. */
-function copy(name) {
+function copy(name, files = FILES) {
   const root = join(temp, name);
-  for (const [path, source = path] of FILES) {
+  for (const [path, source = path] of files) {
     mkdirSync(dirname(join(root, source)), { recursive: true });
     cpSync(join(VOICE, source), join(root, source));
   }
@@ -233,8 +233,8 @@ describe("the package of 0.3.0", () => {
     assert.ok([...files.keys()].every((name) => !/\.pt$/.test(name)));
   });
 
-  it("has the plugin.json of this folder, and the same bytes each time", () => {
-    const source = readFileSync(join(VOICE, "plugin.json"));
+  it("keeps the plugin.json it came out with, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "build/plugin-0.3.0.json"));
     assert.deepEqual(files.get("plugin.json"), source);
     const again = pack({ outDir: join(temp, "again"), version: "0.3.0" });
     assert.equal(again.sha256, sha256);
@@ -275,6 +275,339 @@ describe("the package of 0.3.0", () => {
     assert.match(engine.message, /^The speech runtime is not installed/);
     await host.request("deactivate");
     assert.equal(await exited, 0);
+  });
+});
+
+describe("the package of 0.3.1", () => {
+  const outDir = join(temp, "out");
+  const { path, files, sha256 } = pack({ outDir, version: "0.3.1" });
+  const unpack = (name) => {
+    const root = join(temp, name);
+    for (const [file, data] of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), data);
+    }
+    return root;
+  };
+
+  it("has no cloned voices and no dictation, and brings older data along", () => {
+    assert.match(path, /voice-0\.3\.1\.flockplugin$/);
+    const older = pack({ outDir, version: "0.3.0" });
+    const without = (some, others) =>
+      [...some.keys()].filter((name) => !others.has(name));
+    assert.deepEqual(without(older.files, files), [
+      "backend/commands.mjs",
+      "backend/expressive.mjs",
+      "backend/src/capture/capture.mjs",
+      "backend/stt-adapter.mjs",
+      "backend/stt_worker.py",
+      "backend/tts-clone-adapter.mjs",
+      "backend/tts_clone_worker.py",
+    ]);
+    assert.deepEqual(without(files, older.files), [
+      "backend/migrations/migrate-2-to-3.mjs",
+      "backend/upgrade.mjs",
+    ]);
+  });
+
+  it("keeps the plugin.json it came out with, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "build/plugin-0.3.1.json"));
+    assert.deepEqual(files.get("plugin.json"), source);
+    const again = pack({ outDir: join(temp, "again"), version: "0.3.1" });
+    assert.equal(again.sha256, sha256);
+  });
+
+  for (const from of [1, 2])
+    it(`takes over the expressive voice of schema ${from}, from where it is unpacked`, async () => {
+      const root = unpack(`unpacked-0.3.1-${from}`);
+      const dataDir = join(temp, `schema-${from}-to-3`);
+      const cacheDir = join(temp, `cache-${from}`);
+      mkdirSync(dataDir);
+      mkdirSync(cacheDir);
+      const file = join(dataDir, "flock-settings.json");
+      const old = { engine: "voxcpm2", dictation: true, speakMode: "answer" };
+      writeFileSync(file, JSON.stringify(old));
+      const entry = join(root, "backend", "index.mjs");
+      // The app starts one process that migrates, and another one that serves.
+      const first = startBackend(entry);
+      await first.host.request("initialize", { hostApi: "1.3", dataDir });
+      const answer = await first.host.request("migrate", { from, to: 3 });
+      assert.deepEqual(answer, { dataSchema: 3 });
+      await first.host.request("deactivate");
+      assert.equal(await first.exited, 0);
+      const settings = JSON.parse(readFileSync(file, "utf8"));
+      assert.deepEqual(settings, { speakMode: "answer" });
+
+      const { host, exited } = startBackend(entry);
+      const { version } = await host.request("initialize", {
+        hostApi: "1.3",
+        dataDir,
+        cacheDir,
+        settings,
+      });
+      assert.equal(version, "0.3.1");
+      const { engine } = await host.request("activate");
+      assert.match(engine.message, /^Russian voices are not installed/);
+      await assert.rejects(
+        host.request("command.invoke", { command: "speaker-list" }),
+        (error) => error.message === "Voice has no such command",
+      );
+      await host.request("deactivate");
+      assert.equal(await exited, 0);
+      const left = readdirSync(root, { recursive: true, withFileTypes: true });
+      assert.equal(left.filter((e) => e.isFile()).length, files.size);
+    });
+});
+
+describe("the package of 0.4.0", () => {
+  const version = "0.4.0";
+  const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version });
+  const manifest = JSON.parse(files.get("plugin.json"));
+  const textOf = (name) => files.get(`backend/presets/${name}`).toString();
+  const oneLine = (text) => text.replace(/\s+/g, " ");
+  const BINDING =
+    "By obtaining, installing, using or redistributing the Voice package (.flockplugin) or any recording in it, you agree to comply with the use restrictions in Section 2 of LICENSE.md.";
+
+  it("adds the natural voices to 0.3.1, and no model", () => {
+    assert.match(path, /voice-0\.4\.0\.flockplugin$/);
+    const older = pack({ outDir: join(temp, "out"), version: "0.3.1" });
+    const added = [...files.keys()].filter((name) => !older.files.has(name));
+    assert.deepEqual(added.sort(), [
+      "backend/presets/LICENSE.md",
+      "backend/presets/NOTICE.md",
+      "backend/presets/dima-low.wav",
+      "backend/presets/dima-warm.wav",
+      "backend/presets/masha-lively.wav",
+      "backend/presets/presets.json",
+      "backend/presets/sveta.wav",
+      "backend/stress.json",
+      "backend/tts-qwen-adapter.mjs",
+      "backend/tts_qwen_stress.py",
+      "backend/tts_qwen_worker.py",
+    ]);
+    for (const name of older.files.keys()) assert.ok(files.has(name), name);
+    assert.ok(readFileSync(path).length < 5_000_000);
+    for (const [name, data] of files)
+      assert.ok(data.length < 1_500_000, `${name} is too big for a recording`);
+  });
+
+  it("has the plugin.json of this folder, and the same bytes each time", () => {
+    const source = readFileSync(join(VOICE, "plugin.json"));
+    assert.deepEqual(files.get("plugin.json"), source);
+    const again = pack({ outDir: join(temp, "again"), version });
+    assert.equal(again.sha256, sha256);
+  });
+
+  for (const from of [1, 2, 3])
+    it(`takes over the data of schema ${from}, from where it is unpacked`, async () => {
+      const root = join(temp, `unpacked-0.4.0-${from}`);
+      for (const [name, data] of files) {
+        mkdirSync(dirname(join(root, name)), { recursive: true });
+        writeFileSync(join(root, name), data);
+      }
+      const dataDir = join(temp, `schema-${from}-to-4`);
+      const cacheDir = join(temp, `cache-0.4.0-${from}`);
+      mkdirSync(dataDir);
+      mkdirSync(cacheDir);
+      const file = join(dataDir, "flock-settings.json");
+      const old = { speakMode: "answer", sileroVoice: "xenia" };
+      if (from < 3) old.engine = "voxcpm2";
+      writeFileSync(file, JSON.stringify(old));
+      const entry = join(root, "backend", "index.mjs");
+      const first = startBackend(entry);
+      await first.host.request("initialize", { hostApi: "1.4", dataDir });
+      assert.deepEqual(await first.host.request("migrate", { from, to: 4 }), {
+        dataSchema: 4,
+      });
+      await first.host.request("deactivate");
+      assert.equal(await first.exited, 0);
+      const settings = JSON.parse(readFileSync(file, "utf8"));
+      const { engine: _, ...kept } = old;
+      assert.deepEqual(settings, kept);
+      const stored = readFileSync(file, "utf8");
+
+      const { host, exited } = startBackend(entry);
+      const named = { hostApi: "1.4", dataDir, cacheDir, settings };
+      const said = await host.request("initialize", named);
+      assert.deepEqual([said.version, said.hostApi], ["0.4.0", "^1.4"]);
+      const { engine } = await host.request("activate");
+      assert.match(engine.message, /^Russian voices are not installed/);
+      const lines = await host.request("command.invoke", {
+        command: "voice-status",
+      });
+      assert.match(lines[0], /^Natural voices: .* are not installed\./);
+      await assert.rejects(
+        host.request("settings.check", { key: "engine", value: "qwen" }),
+        (error) => error.data.code === "runtime_missing",
+      );
+      await assert.rejects(
+        host.request("command.invoke", { command: "speaker-list" }),
+        (error) => error.message === "Voice has no such command",
+      );
+      await host.request("deactivate");
+      assert.equal(await exited, 0);
+      assert.equal(readFileSync(file, "utf8"), stored);
+      const left = readdirSync(root, { recursive: true, withFileTypes: true });
+      assert.equal(left.filter((e) => e.isFile()).length, files.size);
+    });
+
+  it("binds whoever gets the recordings, wherever its text is read", () => {
+    const readme = readFileSync(join(VOICE, "README.md"), "utf8");
+    const notice = oneLine(textOf("NOTICE.md"));
+    assert.equal(notice.split(BINDING).length, 2);
+    for (const duty of [
+      "(a) include both LICENSE.md and NOTICE.md, and (b) require every recipient, and everyone who redistributes after them, to comply with the use restrictions in Section 2 of LICENSE.md and to include both LICENSE.md and NOTICE.md when they redistribute.",
+      "Licence: OpenRAIL",
+    ])
+      assert.ok(notice.includes(duty), duty);
+    const [, licences, release] = readme.split(
+      /^## (?:Licences|Release text)$/m,
+    );
+    for (const part of [licences, release]) {
+      assert.ok(oneLine(part).includes(BINDING));
+      assert.match(part, /OpenRAIL/);
+    }
+    // The download page gets the notice whole.
+    const quoted = release.replace(/^> ?/gm, "");
+    assert.ok(quoted.includes(textOf("NOTICE.md").trim()));
+    const [{ fields }] = manifest.contributes["settings.schema"];
+    const { description } = fields.find(({ key }) => key === "qwenVoice");
+    for (const text of [manifest.description, description]) {
+      assert.match(text, /OpenRAIL/);
+      assert.match(text, /binds you/);
+      assert.match(text, /Section 2 of (its )?LICENSE\.md/);
+    }
+    assert.ok(manifest.description.length <= 200);
+  });
+
+  /** The package with other files, and with the sums that belong to them. */
+  function rebuilt(change) {
+    const other = new Map([...files].filter(([name]) => name !== "SHA256SUMS"));
+    change(other);
+    const sums = [...other.keys()]
+      .sort()
+      .map((name) => `${digest(other.get(name))}  ${name}\n`);
+    other.set("SHA256SUMS", Buffer.from(sums.join("")));
+    return () => verifyPackage(writeZip([...other]));
+  }
+  const LICENCE = "backend/presets/LICENSE.md";
+  const NOTICE = "backend/presets/NOTICE.md";
+  const MASHA = "backend/presets/masha-lively.wav";
+  const replaced = (name, from, to) => (other) => {
+    const text = other.get(name).toString();
+    assert.match(text, from, `${from} is not in ${name}`);
+    other.set(name, Buffer.from(text.replace(from, to)));
+  };
+
+  it("is accepted when only its sums are written again", () => {
+    assert.doesNotThrow(rebuilt(() => {}));
+  });
+
+  for (const [name, change, message] of [
+    [
+      "without LICENSE.md",
+      (other) => other.delete(LICENCE),
+      /have no LICENSE\.md/,
+    ],
+    [
+      "with one changed byte in LICENSE.md",
+      (other) => {
+        const data = Buffer.from(other.get(LICENCE));
+        data[100] ^= 1;
+        other.set(LICENCE, data);
+      },
+      /not the licence of the recordings/,
+    ],
+    ["without NOTICE.md", (other) => other.delete(NOTICE), /have no NOTICE/],
+    [
+      "with a notice that only asks for the same",
+      replaced(
+        NOTICE,
+        /\(b\) require every recipient[\s\S]*?redistribute\./,
+        "(b) require the same of the recipient.",
+      ),
+      /lacks duty \(b\)/,
+    ],
+    [
+      "with a notice that asks for the same as well",
+      (other) =>
+        other.set(
+          NOTICE,
+          Buffer.from(`${other.get(NOTICE)}\nRequire the same of others.\n`),
+        ),
+      /"require the same"/,
+    ],
+    [
+      "with a notice without duty (a)",
+      replaced(NOTICE, /\(a\) include[^\n]*\n/, ""),
+      /lacks duty \(a\)/,
+    ],
+    [
+      "with a notice without duty (b)",
+      replaced(NOTICE, /, and\s*\(b\)[\s\S]*?redistribute\./, "."),
+      /lacks duty/,
+    ],
+    [
+      "with a notice that binds nobody",
+      replaced(NOTICE, /By obtaining[\s\S]*?LICENSE\.md\./, ""),
+      /lacks the binding sentence/,
+    ],
+    [
+      "with a notice that leaves out a recording",
+      replaced(NOTICE, /, sveta\.wav/, ""),
+      /does not name sveta\.wav/,
+    ],
+    ...["OpenRAIL", "binds you", "Section 2"].map((words) => [
+      `with a description without "${words}"`,
+      (other) => {
+        const description = manifest.description.replace(words, "...");
+        const text = JSON.stringify({ ...manifest, description });
+        other.set("plugin.json", Buffer.from(text));
+      },
+      new RegExp(`plugin\\.json lacks "${words}"`),
+    ]),
+    [
+      "with another recording",
+      (other) => other.set(MASHA, Buffer.from("RIFF")),
+      /masha-lively\.wav is not the recording/,
+    ],
+    [
+      "with a recording that is not in the list",
+      (other) => other.set("backend/presets/me.wav", other.get(MASHA)),
+      /me\.wav is a private or generated file/,
+    ],
+    [
+      "without the list of the recordings",
+      (other) => other.delete("backend/presets/presets.json"),
+      /have no presets\.json/,
+    ],
+    [
+      "with a model",
+      (other) => other.set("backend/model.safetensors", Buffer.from("x")),
+      /private or generated file/,
+    ],
+    [
+      "that is too big",
+      (other) => other.set("backend/rpc.mjs", randomBytes(5_000_000)),
+      /5000000 are too many/,
+    ],
+  ])
+    it(`is refused ${name}`, () => {
+      assert.throws(rebuilt(change), refused(message));
+    });
+
+  it("is not built from a folder where the licence is missing or changed", () => {
+    const outDir = join(temp, "unlicensed");
+    const list = RELEASES[version].files;
+    const root = copy("unlicensed-source", list);
+    const licence = join(root, LICENCE);
+    const text = readFileSync(licence);
+    writeFileSync(licence, `${text}\n`);
+    assert.throws(() => pack({ outDir, root, version }), refused(/licence of/));
+    rmSync(licence);
+    assert.throws(() => pack({ outDir, root, version }), PackError);
+    writeFileSync(licence, text);
+    pack({ outDir, root, version });
   });
 });
 
@@ -352,7 +685,7 @@ describe("the builder refuses", () => {
   });
 
   it("a version that is not planned", () => {
-    for (const version of ["0.1.2", "0.3.1", "", "toString"])
+    for (const version of ["0.1.2", "0.3.2", "0.4.1", "", "toString"])
       assert.throws(
         () => pack({ outDir, version }),
         refused(/There is no version/),
@@ -362,7 +695,7 @@ describe("the builder refuses", () => {
   it("a manifest that is not the one of the last version", () => {
     const root = copy("other-manifest");
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
-    const other = text.replace('"dataSchema": 2', '"dataSchema": 1');
+    const other = text.replace('"dataSchema": 4', '"dataSchema": 3');
     writeFileSync(join(root, "plugin.json"), other);
     assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
   });
@@ -411,7 +744,12 @@ describe("the check of a finished package finds", () => {
 });
 
 describe("the manifest", () => {
-  const manifest = JSON.parse(readFileSync(join(VOICE, "plugin.json"), "utf8"));
+  const readJson = (path) =>
+    JSON.parse(readFileSync(join(VOICE, path), "utf8"));
+  /** That of 0.3.0, which shows more of the rules than the one after it. */
+  const manifest = readJson("build/plugin-0.3.0.json");
+  const manifest031 = readJson("build/plugin-0.3.1.json");
+  const last = readJson("plugin.json");
   const read = (value) => readManifest(Buffer.from(JSON.stringify(value)));
   const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
 
@@ -575,6 +913,119 @@ describe("the manifest", () => {
       "dictation-start": true,
       "dictation-stop": true,
     });
+  });
+
+  it("of 0.3.1 offers only what can be installed", () => {
+    const { contributes, ...rest } = read(manifest031);
+    assert.deepEqual(rest, {
+      id: "voice",
+      version: "0.3.1",
+      name: "Voice",
+      description: "Reads replies aloud.",
+      hostApi: "^1.3",
+      minApp: "0.6.2",
+      dataSchema: 3,
+      backend: { kind: "node", entry: "backend/index.mjs" },
+      permissions: [
+        "ui",
+        "chat.events:text",
+        "chat.message:read",
+        "device.audio",
+        "process.spawn",
+      ],
+      activation: ["chat.enabled", "command"],
+    });
+    const ids = Object.entries(contributes).map(([kind, entries]) => [
+      kind,
+      entries.map(({ id }) => id),
+    ]);
+    assert.deepEqual(Object.fromEntries(ids), {
+      "chat.toggle": ["speak-replies"],
+      "message.action": ["speak"],
+      "chat.status": ["speech"],
+      "settings.schema": ["settings"],
+    });
+    assert.doesNotMatch(
+      JSON.stringify(manifest031),
+      /voxcpm|chatterbox|clon|dictat|recogni|speaker|clip|record|microphone|cuda|"device"|chat\.input/i,
+    );
+  });
+
+  it("of 0.3.1 has the settings of the two voice types and no other", () => {
+    const [{ fields }] = manifest031.contributes["settings.schema"];
+    const silero = { key: "engine", is: "silero" };
+    const nano = { key: "engine", is: "nano" };
+    assert.deepEqual(
+      fields.map(({ key, visibleWhen, default: value }) => [
+        key,
+        value,
+        visibleWhen,
+      ]),
+      [
+        ["engine", "silero", undefined],
+        ["sileroVoice", "ru_ekaterina", silero],
+        ["voice", "olga", nano],
+        ["speed", 1, nano],
+        ["speakMode", "live", undefined],
+      ],
+    );
+    const [engine, ...others] = fields;
+    assert.deepEqual(engine.options, [
+      { value: "silero", label: "Russian voices" },
+      { value: "nano", label: "Compact" },
+    ]);
+    // What stays is as it was, so a choice made in 0.3.0 still fits.
+    const [before] = manifest.contributes["settings.schema"];
+    for (const field of others)
+      assert.deepEqual(
+        field,
+        before.fields.find(({ key }) => key === field.key),
+      );
+    for (const kind of ["chat.toggle", "message.action"])
+      assert.deepEqual(
+        manifest031.contributes[kind],
+        manifest.contributes[kind],
+      );
+  });
+
+  it("of 0.4.0 asks for no more rights than 0.3.1, and says what binds", () => {
+    const { contributes, description, ...rest } = read(last);
+    const { contributes: before, description: _, ...older } = manifest031;
+    const changed = { version: "0.4.0", hostApi: "^1.4", dataSchema: 4 };
+    assert.deepEqual(rest, { ...older, ...changed });
+    assert.equal(
+      description,
+      "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
+    );
+    const { command, "settings.schema": settings, ...others } = contributes;
+    const { "settings.schema": __, ...kept } = before;
+    assert.deepEqual(others, kept);
+    assert.deepEqual(
+      command.map(({ id, label, fields }) => [id, label, fields]),
+      [["voice-status", "Check voice types", undefined]],
+    );
+    assert.deepEqual(
+      settings.map(({ id }) => id),
+      ["settings"],
+    );
+  });
+
+  it("of 0.4.0 adds the natural voices to the settings and changes no other", () => {
+    const fieldsOf = ({ contributes }) =>
+      contributes["settings.schema"][0].fields;
+    const [engine, qwenVoice, ...others] = fieldsOf(last);
+    const [oldEngine, ...before] = fieldsOf(manifest031);
+    assert.deepEqual(others, before);
+    assert.deepEqual(engine.options, [
+      { value: "qwen", label: "Natural voices" },
+      ...oldEngine.options,
+    ]);
+    assert.equal(engine.default, "silero");
+    assert.match(engine.description, /6\.5 GB of free memory/);
+    assert.deepEqual(
+      [qwenVoice.key, qwenVoice.default, qwenVoice.visibleWhen],
+      ["qwenVoice", "masha-lively", { key: "engine", is: "qwen" }],
+    );
   });
 
   for (const [name, change] of Object.entries({

@@ -40,7 +40,7 @@ const MEMBERS = {
   version: [true, (version) => isText(version) && SEMVER.test(version)],
   name: [false, (name) => isLine(name, 64)],
   description: [false, (description) => isLine(description, 200)],
-  hostApi: [true, (range) => /^\^1\.[03]$/.test(range)],
+  hostApi: [true, (range) => /^\^1\.[034]$/.test(range)],
   minApp: [true, (version) => isText(version) && SEMVER.test(version)],
   dataSchema: [true, isSize],
   backend: [true, isObject],

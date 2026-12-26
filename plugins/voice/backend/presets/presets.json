@@ -1,0 +1,50 @@
+{
+  "dataset": "langswap/dialogs-ru-emotional-conversations",
+  "revision": "5dd116a5f3ae6ada90119b2ff1e38dc2d9b34120",
+  "presets": {
+    "masha-lively": {
+      "file": "masha-lively.wav",
+      "bytes": 610024,
+      "sha256": "85b4a0289c2590c3398edeaae0b8d9591e528c6e02b2f3caf7b45f34acec0a13",
+      "transcript": "Отлично. Я свяжусь с ребятами и всё уточню. Главное, чтобы все были на связи и не изменили своих планов в последний момент.",
+      "gainDb": 1.8,
+      "source": {
+        "file": "wavs/masha_dima_part8_123.wav",
+        "sha256": "ef3db48ed4255d679a2a2d2b41004456052bcb823200d9c3c9743fb4a9433c29"
+      }
+    },
+    "dima-warm": {
+      "file": "dima-warm.wav",
+      "bytes": 627370,
+      "sha256": "54fae72128aee6f67057ebc7cdb0f5c634a43b7c164af464562d0a5f96466f14",
+      "transcript": "Да, стараюсь каждый день приходить сюда на пробежку. Это помогает держать форму и расслабляться.",
+      "gainDb": 0.7,
+      "source": {
+        "file": "wavs/masha_dima_part1_313.wav",
+        "sha256": "7f3ebdd5acd1d5097fdd739e537d1fb471175ec3f57dacfbaa38911a15708294"
+      }
+    },
+    "sveta": {
+      "file": "sveta.wav",
+      "bytes": 558636,
+      "sha256": "d665d618d9d5156f83733505c36677a309f8d6618f45bb63b3e139617967dad7",
+      "transcript": "Да, история - это ключ к пониманию прошлого и настоящего. А тебе нравится изучать историю?",
+      "gainDb": 4.3,
+      "source": {
+        "file": "wavs/masha_sveta_part9_932.wav",
+        "sha256": "dcdd262a7a6f706a79d6fcb6b92a9bf0c7a7e095a2511dbc445ae8e6f616bb7d"
+      }
+    },
+    "dima-low": {
+      "file": "dima-low.wav",
+      "bytes": 918278,
+      "sha256": "f69379541a55554c602bc88a70c4741ab41bdc9a8e2c4cff67003a964d40f62b",
+      "transcript": "И я думаю, что теперь, когда мы снова нашли общий язык, у нас есть возможность восстановить то, что у нас было раньше, но в новом контексте.",
+      "gainDb": 4.3,
+      "source": {
+        "file": "wavs/masha_dima_part9_373.wav",
+        "sha256": "f99b6e7e6e8664496b55c05fb01d98415b747da24156e82a18233f2582702701"
+      }
+    }
+  }
+}

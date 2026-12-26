@@ -31,6 +31,11 @@ const MAX_SENTENCE = 300;
 
 const HIDDEN = { visible: false, text: "", tone: "neutral" };
 const SPEAKING = { visible: true, text: "Speaking", tone: "neutral" };
+const LOADING = {
+  visible: true,
+  text: "Loading the voice, up to 30 seconds",
+  tone: "neutral",
+};
 const BUSY = {
   visible: true,
   text: "Another chat is being spoken",
@@ -112,15 +117,18 @@ function readFolder(path, name) {
 /**
  * @param {object} options
  * @param {object} options.manifest The content of plugin.json.
- * @param {(options: { baseDir: string, engine?: string, device?: string }) => object} options.createEngine
- *   Makes `SileroEngine`, `NanoEngine`, `CloneEngine` or one like them, as the
- *   settings `engine` and `device` say. `check` gets the built-in voice that is
- *   chosen, and throws a `VoiceError` when it cannot speak with it.
+ * @param {(options: { baseDir: string, engine?: string, device?: string, log: (code: string) => void }) => object} options.createEngine
+ *   Makes `QwenEngine`, `SileroEngine`, `NanoEngine`, `CloneEngine` or one like
+ *   them, as the settings `engine` and `device` say. `check` gets the built-in
+ *   voice that is chosen, and throws a `VoiceError` when it cannot speak with it.
+ *   One that has to load a model first also has `probe`, `prepare` and `isWarm`.
  * @param {(options: { baseDir: string }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} options.createSink
  * @param {typeof import("./library.mjs")} [options.library] Keeps the data
  *   since dataSchema 2. Voice of schema 1 saves nothing and has none.
+ * @param {typeof import("./upgrade.mjs")} [options.upgrade] Brings older data to
+ *   dataSchema 3. Voice of an older schema has none.
  * @param {typeof import("./expressive.mjs")} [options.expressive] Cloned voices
- *   and dictation, which exist since 0.2.0. It needs `library`.
+ *   and dictation, which 0.2.0 and 0.3.0 have. It needs `library`.
  * @param {(options: { baseDir: string, recognizer: string }) => { close(): Promise<void> } & import("../src/capture/capture.mjs").Input} [options.createInput]
  *   Goes with `expressive`.
  * @param {(code: string) => void} options.log
@@ -133,6 +141,7 @@ export function runBackend({
   createEngine,
   createSink,
   library,
+  upgrade,
   expressive,
   createInput,
   log,
@@ -227,10 +236,15 @@ export function runBackend({
       show(chat, { visible: true, ...failure });
       if (state === "failed" && reading) quietly(endReading(reading, failure));
     } else if (state === "playing") show(chat, SPEAKING);
-    else if (["spoken", "interrupted", "cancelled"].includes(state)) {
+    else if (state === "synthesizing") {
+      // Behind one that plays, nobody waits for the model.
+      const isWaiting = active.engine.isWarm === false;
+      if (isWaiting && speechPill.get(chat) !== SPEAKING) show(chat, LOADING);
+    } else if (["spoken", "interrupted", "cancelled"].includes(state)) {
       const { utterances } = active.queue.snapshot();
       const goesOn = utterances.some((utterance) => utterance.chat === chat);
-      if (!goesOn && speechPill.get(chat) === SPEAKING) show(chat, HIDDEN);
+      const isOurs = [SPEAKING, LOADING].includes(speechPill.get(chat));
+      if (!goesOn && isOurs) show(chat, HIDDEN);
       if (reading) checkOver(reading);
     }
   }
@@ -396,8 +410,8 @@ export function runBackend({
   const isSilenced = ({ stopped, silenced }, message) =>
     stopped || silenced.has(message);
 
-  /** Gives `chat` the floor unless another chat is speaking or about to. */
-  function takeFloor(chat) {
+  /** Whether no other chat is speaking or about to. */
+  function isFloorFree(chat) {
     const { queue, turns } = active;
     const { chat: holder, utterances } = queue.snapshot();
     if (holder === chat) return true;
@@ -408,13 +422,28 @@ export function runBackend({
         ({ message }) => !isSilenced(turn, message),
       );
     const isSpeaking = utterances.length > 0 || allReadings().some(isHeard);
-    if (isSpeaking || [...turns.values()].some(holds)) {
+    return !isSpeaking && ![...turns.values()].some(holds);
+  }
+
+  /** Gives `chat` the floor unless another chat is speaking or about to. */
+  function takeFloor(chat) {
+    if (!isFloorFree(chat)) {
       show(chat, BUSY);
       return false;
     }
     // A stop that fails is told by the utterance it was for.
-    queue.switchChat(chat).catch(() => {});
+    quietly(active.queue.switchChat(chat));
     return true;
+  }
+
+  /**
+   * A model that takes long to load does so while the reply is thought out. What
+   * goes wrong is told with the first sentence.
+   */
+  function prepareTurn(params) {
+    readIds(params, "chat", "turn");
+    if (params.replay === true || !isFloorFree(params.chat)) return;
+    active.engine.prepare?.(builtInVoice(active.settings));
   }
 
   function turnOf(params) {
@@ -618,13 +647,46 @@ export function runBackend({
 
   // --- commands ---------------------------------------------------------------
 
+  /** A refusal of the engine is read by the operator, so it names no path. */
+  function refusePathless(error) {
+    if (!(error instanceof VoiceError)) throw error;
+    throw new VoiceError(error.code, withoutPath(error.message));
+  }
+
   /** Throws without a path when the engine lacks a part. */
   function checkEngine() {
     try {
       active.engine.check(builtInVoice(active.settings));
     } catch (error) {
+      refusePathless(error);
+    }
+  }
+
+  /** A line for each voice type: whether it could speak now, or why not. */
+  async function tellStatus(_params, signal) {
+    const { settings, baseDir } = active;
+    const [{ fields }] = manifest.contributes["settings.schema"];
+    const { options } = fields.find(({ key }) => key === "engine");
+    const lines = [];
+    for (const { value, label } of options) {
+      const asked = { ...settings, engine: value };
+      const isUsed = value === settings.engine;
+      const engine = isUsed ? active.engine : makeEngine(asked, baseDir);
+      const state = await stateOf(engine, builtInVoice(asked), signal);
+      lines.push(`${label}: ${state}`);
+      if (engine.summary) lines.push(engine.summary);
+    }
+    return lines;
+  }
+
+  async function stateOf(engine, voice, signal) {
+    try {
+      engine.check(voice);
+      const details = await engine.probe?.({ signal });
+      return details ? `Ready. ${details}` : "Ready.";
+    } catch (error) {
       if (!(error instanceof VoiceError)) throw error;
-      throw new VoiceError(error.code, withoutPath(error.message));
+      return withoutPath(error.message);
     }
   }
 
@@ -790,6 +852,7 @@ export function runBackend({
           return readMessage(params, signal);
         },
     "speak-replies": switchChat,
+    "voice-status": tellStatus,
   };
   // The second action of an older package.
   if (!isNumbered) COMMANDS.stop = () => silenceAll({ fade: true });
@@ -815,7 +878,27 @@ export function runBackend({
     part.close().catch((error) => log(`close ${error?.code ?? "failed"}`));
 
   const makeEngine = ({ engine, device }, baseDir) =>
-    createEngine({ baseDir, engine, device });
+    createEngine({ baseDir, engine, device, log });
+
+  /**
+   * Whether Voice could speak with this setting right now. It changes nothing:
+   * the host saves the value only after a yes, and then tells it.
+   */
+  async function checkSetting({ key, value }, signal) {
+    const { settings: before, baseDir } = active;
+    const settings = readSettings(manifest, { ...before, [key]: value });
+    const voice = builtInVoice(settings);
+    const isSame = settings.engine === before.engine;
+    if (isSame && voice.name === builtInVoice(before).name) return;
+    // Making an engine starts nothing, so one that is only asked needs no close.
+    const engine = isSame ? active.engine : makeEngine(settings, baseDir);
+    try {
+      engine.check(voice);
+      await engine.probe?.({ signal });
+    } catch (error) {
+      refusePathless(error);
+    }
+  }
 
   function changeSetting({ key, value }) {
     const before = active.settings;
@@ -889,12 +972,25 @@ export function runBackend({
    */
   function migrate({ from, to, dataDir = named.dataDir }) {
     if (active) throw new VoiceError("active", "Voice is active already");
-    if (!library || from !== 1 || to !== manifest.dataSchema) {
+    // The first one takes schema 1 to 2, and each next one a schema further.
+    // Schema 4 has the same files as 3. It keeps an older Voice away from
+    // settings that it does not know.
+    const steps = [library?.migrate1to2, upgrade?.migrate2to3, () => {}];
+    const isServed =
+      Number.isInteger(from) &&
+      from >= 1 &&
+      from < to &&
+      to === manifest.dataSchema &&
+      to <= steps.length + 1 &&
+      steps.slice(from - 1, to - 1).every(Boolean);
+    if (!isServed) {
       const text = "Voice cannot take its data from this schema to that one";
       throw new VoiceError("unsupported_migration", text);
     }
     const data = readFolder(dataDir, "dataDir");
-    fromLibrary(() => library.migrate1to2(data));
+    for (const step of steps.slice(from - 1, to - 1)) {
+      fromLibrary(() => step(data));
+    }
     return { dataSchema: to };
   }
 
@@ -998,15 +1094,16 @@ export function runBackend({
       const found = segmentOf(params);
       if (found) closeSegment(found.entry);
     },
+    "turn.started": prepareTurn,
     "turn.stopping": stopTurn,
     "turn.ended": endTurn,
     // Voice has nothing to do for these.
     "feed.state": () => null,
     "feed.reset": () => null,
-    "turn.started": () => null,
     "history.changed": () => null,
   };
   const SERVED = {
+    "settings.check": checkSetting,
     "settings.changed": changeSetting,
     "command.invoke": invoke,
     "chat.revoked": leaveChat,

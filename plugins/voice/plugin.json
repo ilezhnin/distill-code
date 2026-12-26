@@ -1,11 +1,11 @@
 {
   "id": "voice",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "Voice",
-  "description": "Reads replies aloud and turns what you say into messages.",
-  "hostApi": "^1.3",
+  "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
+  "hostApi": "^1.4",
   "minApp": "0.6.2",
-  "dataSchema": 2,
+  "dataSchema": 4,
   "backend": {
     "kind": "node",
     "entry": "backend/index.mjs"
@@ -14,7 +14,6 @@
     "ui",
     "chat.events:text",
     "chat.message:read",
-    "chat.input",
     "device.audio",
     "process.spawn"
   ],
@@ -44,261 +43,6 @@
         "label": "Voice",
         "icon": "volume",
         "optional": true
-      },
-      {
-        "id": "dictation",
-        "label": "Dictation",
-        "icon": "audio",
-        "optional": true
-      }
-    ],
-    "command": [
-      {
-        "id": "speaker-add",
-        "label": "Add speaker",
-        "description": "Create a speaker whose recordings a cloned voice can follow.",
-        "group": "Speakers",
-        "advanced": false,
-        "optional": true,
-        "fields": [
-          {
-            "key": "name",
-            "label": "Name",
-            "type": "string",
-            "required": true
-          }
-        ]
-      },
-      {
-        "id": "speaker-list",
-        "label": "Show speakers",
-        "description": "List the speakers, their recordings and where they speak.",
-        "group": "Speakers",
-        "advanced": false,
-        "optional": true,
-        "fields": [
-          {
-            "key": "speaker",
-            "label": "Speaker ID",
-            "description": "Leave empty for all. One speaker is shown with full transcripts.",
-            "type": "string"
-          }
-        ]
-      },
-      {
-        "id": "speaker-bind",
-        "label": "Choose who speaks",
-        "description": "Pick the speaker for this chat or for all other chats.",
-        "group": "Speakers",
-        "advanced": false,
-        "optional": true,
-        "requiresChatOn": {
-          "key": "to",
-          "is": "chat"
-        },
-        "fields": [
-          {
-            "key": "speaker",
-            "label": "Speaker ID",
-            "description": "Show speakers lists the IDs. Leave empty to remove the choice.",
-            "type": "string"
-          },
-          {
-            "key": "to",
-            "label": "Speaks in",
-            "type": "select",
-            "default": "chat",
-            "options": [
-              {
-                "value": "chat",
-                "label": "This chat"
-              },
-              {
-                "value": "default",
-                "label": "Chats without their own speaker"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "clip-import",
-        "label": "Add recording",
-        "description": "Give a speaker a WAV recording for one emotion.",
-        "group": "Recordings",
-        "advanced": false,
-        "optional": true,
-        "fields": [
-          {
-            "key": "speaker",
-            "label": "Speaker ID",
-            "description": "Show speakers lists the IDs.",
-            "type": "string",
-            "required": true
-          },
-          {
-            "key": "emotion",
-            "label": "Emotion",
-            "type": "select",
-            "required": true,
-            "default": "neutral",
-            "options": [
-              {
-                "value": "neutral",
-                "label": "Neutral"
-              },
-              {
-                "value": "warm",
-                "label": "Warm"
-              },
-              {
-                "value": "excited",
-                "label": "Excited"
-              },
-              {
-                "value": "serious",
-                "label": "Serious"
-              },
-              {
-                "value": "sad",
-                "label": "Sad"
-              },
-              {
-                "value": "playful",
-                "label": "Playful"
-              }
-            ]
-          },
-          {
-            "key": "transcript",
-            "label": "What is said",
-            "description": "The exact words of the recording.",
-            "type": "string",
-            "required": true
-          },
-          {
-            "key": "path",
-            "label": "WAV file",
-            "description": "The full path of a file on this computer.",
-            "type": "string",
-            "placeholder": "D:\\Recordings\\hello.wav",
-            "required": true
-          }
-        ]
-      },
-      {
-        "id": "clip-purge",
-        "label": "Delete recording for good",
-        "description": "Remove a recording and its transcript. This cannot be undone.",
-        "group": "Recordings",
-        "advanced": true,
-        "optional": true,
-        "fields": [
-          {
-            "key": "clip",
-            "label": "Recording ID",
-            "description": "The sha256 of the recording in Show speakers.",
-            "type": "string",
-            "required": true
-          }
-        ]
-      },
-      {
-        "id": "emotion-resolve",
-        "label": "Check the recording for an emotion",
-        "description": "Show which recording would be used, without speaking.",
-        "group": "Recordings",
-        "advanced": true,
-        "optional": true,
-        "requiresChatOn": {
-          "key": "speaker",
-          "is": ""
-        },
-        "fields": [
-          {
-            "key": "emotion",
-            "label": "Emotion",
-            "type": "select",
-            "required": true,
-            "default": "neutral",
-            "options": [
-              {
-                "value": "neutral",
-                "label": "Neutral"
-              },
-              {
-                "value": "warm",
-                "label": "Warm"
-              },
-              {
-                "value": "excited",
-                "label": "Excited"
-              },
-              {
-                "value": "serious",
-                "label": "Serious"
-              },
-              {
-                "value": "sad",
-                "label": "Sad"
-              },
-              {
-                "value": "playful",
-                "label": "Playful"
-              }
-            ]
-          },
-          {
-            "key": "speaker",
-            "label": "Speaker ID",
-            "description": "Leave empty for the speaker of this chat.",
-            "type": "string"
-          }
-        ]
-      },
-      {
-        "id": "dictation-start",
-        "label": "Start dictation",
-        "description": "Listen to the microphone and write down what you say.",
-        "group": "Dictation",
-        "advanced": false,
-        "optional": true,
-        "requiresChatOn": true,
-        "fields": [
-          {
-            "key": "mode",
-            "label": "Listening",
-            "type": "select",
-            "default": "push-to-talk",
-            "options": [
-              {
-                "value": "push-to-talk",
-                "label": "Until I finish dictation"
-              },
-              {
-                "value": "hands-free",
-                "label": "Hands-free, sentence by sentence"
-              }
-            ]
-          },
-          {
-            "key": "send",
-            "label": "Send right away",
-            "description": "Send each utterance instead of writing it into the draft.",
-            "type": "boolean",
-            "default": false
-          }
-        ]
-      },
-      {
-        "id": "dictation-stop",
-        "label": "Finish dictation",
-        "description": "Stop listening. Text that did not reach the chat is shown.",
-        "group": "Dictation",
-        "advanced": false,
-        "optional": true,
-        "requiresChatOn": true,
-        "fields": []
       }
     ],
     "settings.schema": [
@@ -309,26 +53,52 @@
           {
             "key": "engine",
             "label": "Voice type",
-            "description": "Russian voices and Compact are built in. The others follow the recordings of a speaker.",
+            "description": "Natural voices need an NVIDIA graphics card with 6.5 GB of free memory. The others run on the processor.",
             "type": "select",
             "group": "Reading aloud",
             "default": "silero",
             "options": [
               {
+                "value": "qwen",
+                "label": "Natural voices"
+              },
+              {
                 "value": "silero",
                 "label": "Russian voices"
               },
               {
-                "value": "voxcpm2",
-                "label": "Expressive, graphics card"
-              },
-              {
-                "value": "chatterbox",
-                "label": "Cloned from a recording"
-              },
-              {
                 "value": "nano",
                 "label": "Compact"
+              }
+            ]
+          },
+          {
+            "key": "qwenVoice",
+            "label": "Voice",
+            "description": "Model under Apache-2.0, but part of its training texts has no stated licence: check before commercial use. Voices from Dialogs, OpenRAIL: using them binds you to Section 2 of LICENSE.md.",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "qwen"
+            },
+            "default": "masha-lively",
+            "options": [
+              {
+                "value": "masha-lively",
+                "label": "Masha, lively"
+              },
+              {
+                "value": "dima-warm",
+                "label": "Dima, warm"
+              },
+              {
+                "value": "sveta",
+                "label": "Sveta"
+              },
+              {
+                "value": "dima-low",
+                "label": "Dima, calm"
               }
             ]
           },
@@ -407,27 +177,6 @@
             ]
           },
           {
-            "key": "device",
-            "label": "Cloned voices run on",
-            "type": "select",
-            "group": "Reading aloud",
-            "visibleWhen": {
-              "key": "engine",
-              "is": ["voxcpm2", "chatterbox"]
-            },
-            "default": "cuda",
-            "options": [
-              {
-                "value": "cuda",
-                "label": "NVIDIA graphics card"
-              },
-              {
-                "value": "cpu",
-                "label": "Processor, slow"
-              }
-            ]
-          },
-          {
             "key": "speed",
             "label": "Speed",
             "type": "number",
@@ -458,37 +207,15 @@
                 "label": "The final answer only"
               }
             ]
-          },
-          {
-            "key": "dictation",
-            "label": "Dictation",
-            "description": "Let Voice listen to the microphone when you start dictation.",
-            "type": "boolean",
-            "group": "Dictation",
-            "default": false
-          },
-          {
-            "key": "recognizer",
-            "label": "Speech recognition",
-            "type": "select",
-            "group": "Dictation",
-            "visibleWhen": {
-              "key": "dictation",
-              "is": true
-            },
-            "default": "gigaam",
-            "options": [
-              {
-                "value": "gigaam",
-                "label": "GigaAM-v4"
-              },
-              {
-                "value": "whisper",
-                "label": "Whisper"
-              }
-            ]
           }
         ]
+      }
+    ],
+    "command": [
+      {
+        "id": "voice-status",
+        "label": "Check voice types",
+        "description": "Tells for each voice type whether it can speak now, or why not."
       }
     ]
   },
