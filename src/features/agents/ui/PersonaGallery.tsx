@@ -2,6 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { IconArrowDownToArc, IconPlus } from "@tabler/icons-react";
+import {
+  ADD_TILE_CLASS,
+  GalleryAddButton,
+  GALLERY_GRID_CLASS,
+} from "@/shared/ui/portrait-tile";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { AgentTileButton } from "@/shared/ui/agent-tile-button";
@@ -247,23 +252,12 @@ export function PersonaGallery({
     return [...builtins, ...custom];
   }, [personas]);
 
-  // Cards stay a fixed size when the sidebar collapses; `justify-between`
-  // puts the extra width between them, so the outer columns stay on the page
-  // gutters. Mirrors SkillsGrid. Every tile pads its portrait by 8px (`p-2`,
-  // the active ring's room); `-mx-2` hangs that padding into the gutters so
-  // the portraits themselves sit on the gutter lines.
-  const gridClass = cn(
-    "-mx-2 grid gap-x-8 gap-y-10",
-    "grid-cols-2 sm:grid-cols-3",
-    "xl:grid-cols-[repeat(4,minmax(0,16rem))] xl:justify-between",
-  );
-
   if (isLoading) {
     return (
       <div
         role="status"
         aria-label={t("gallery.loading")}
-        className={gridClass}
+        className={GALLERY_GRID_CLASS}
       >
         <SkeletonCard />
         <SkeletonCard />
@@ -338,11 +332,8 @@ export function PersonaGallery({
   }
 
   return (
-    <div {...dropHandlers} className={gridClass}>
-      <div
-        ref={addTileRef}
-        className="agents-gallery-card-enter flex min-h-40 w-full items-center justify-center p-4"
-      >
+    <div {...dropHandlers} className={GALLERY_GRID_CLASS}>
+      <div ref={addTileRef} className={ADD_TILE_CLASS}>
         <AnimatePresence mode="wait" initial={false}>
           {showAddActions ? (
             <motion.div
@@ -382,29 +373,11 @@ export function PersonaGallery({
               </AgentAddChoiceButton>
             </motion.div>
           ) : (
-            <motion.button
+            <GalleryAddButton
               key="add-trigger"
-              type="button"
-              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.82 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={
-                shouldReduceMotion ? undefined : { opacity: 0, scale: 0.82 }
-              }
-              transition={{
-                duration: shouldReduceMotion ? 0 : 0.2,
-                ease: [0.22, 1, 0.36, 1],
-              }}
-              aria-label={t("gallery.addAgentAria")}
+              label={t("gallery.addAgentAria")}
               onClick={() => setShowAddActions(true)}
-              className={cn(
-                "group flex size-full min-h-32 items-center justify-center rounded-md bg-card/70 p-4 dark:bg-background/25",
-                "text-muted-foreground transition-colors duration-200",
-                "hover:bg-card hover:text-foreground dark:hover:bg-background/45",
-                "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-              )}
-            >
-              <IconPlus className="size-8 stroke-[1.25]" aria-hidden="true" />
-            </motion.button>
+            />
           )}
         </AnimatePresence>
       </div>

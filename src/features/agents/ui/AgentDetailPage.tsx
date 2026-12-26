@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { MessageResponse } from "@/shared/ui/ai-elements/message";
 import { AvatarMedia } from "@/shared/ui/avatar-media";
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { SIDEBAR_RAISED_MENU_CONTENT_CLASS } from "@/shared/ui/sidebar-tokens";
@@ -43,11 +42,7 @@ import {
 } from "@/features/agents/ui/AgentIdentityRail";
 import { AgentModelRankingSummary } from "@/features/agents/ui/AgentModelRankingSummary";
 import { AgentPermissionsSummary } from "@/features/agents/ui/AgentPermissionsSummary";
-import {
-  AVATAR_CUSTOMIZE_LABEL_CLASS,
-  AVATAR_CUSTOMIZE_SURFACE_CLASS,
-  AVATAR_CUSTOMIZE_TRIGGER_CLASS,
-} from "@/features/agents/ui/avatarCustomizeMotion";
+import { AvatarCustomize } from "@/features/agents/ui/avatarCustomizeMotion";
 import { pickAgentAvatarImagePath } from "@/features/agents/lib/avatarFilePicker";
 import { deleteUserAvatar, importAgentAvatarFile } from "@/shared/api/avatars";
 
@@ -186,7 +181,12 @@ export function AgentDetailPage({
   }, [avatarSavePending, isEditable, onAvatarUpdate, persona, t]);
 
   const avatarPreview = (
-    <div className={AVATAR_CUSTOMIZE_SURFACE_CLASS}>
+    <AvatarCustomize
+      label={t("editor.changeAvatar")}
+      ariaLabel={t("editor.customizeAvatar")}
+      disabled={avatarSavePending}
+      onChoose={isEditable ? handleChooseAvatarFile : undefined}
+    >
       <div
         className="h-full w-full"
         style={{ viewTransitionName: avatarTransitionName }}
@@ -207,28 +207,7 @@ export function AgentDetailPage({
           />
         )}
       </div>
-
-      {isEditable ? (
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t("editor.customizeAvatar")}
-            className={AVATAR_CUSTOMIZE_TRIGGER_CLASS}
-            disabled={avatarSavePending}
-            onClick={() => void handleChooseAvatarFile()}
-          />
-          <Badge
-            variant="secondary"
-            className={AVATAR_CUSTOMIZE_LABEL_CLASS}
-            aria-hidden="true"
-          >
-            {t("editor.changeAvatar")}
-          </Badge>
-        </>
-      ) : null}
-    </div>
+    </AvatarCustomize>
   );
 
   const profileActions = (

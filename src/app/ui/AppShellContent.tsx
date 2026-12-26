@@ -9,6 +9,7 @@ import { BenchmarksView } from "@/features/benchmarks/ui/BenchmarksView";
 import type { BenchmarkLocation } from "@/features/benchmarks/lib/benchmarkNavigation";
 import { SkillsView } from "@/features/skills/ui/SkillsView";
 import { AgentsView } from "@/features/agents/ui/AgentsView";
+import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import { PluginSidebarView } from "@/features/plugins/ui/PluginSidebarView";
 import { ProjectsView } from "@/features/projects/ui/ProjectsView";
 import { SearchView } from "@/features/search/ui/SearchView";
@@ -94,6 +95,7 @@ interface AppShellContentProps {
     query?: string,
   ) => void;
   onStartChatFromProject: (project: ProjectInfo) => void;
+  onNavigatePluginView: (target: PluginViewTarget) => void;
   onCreatePluginChat: () => Promise<string | null>;
   isPluginChatAvailable: (sessionId: string) => boolean;
   onStartChatWithSkill: (skill: SkillInfo, projectId?: string | null) => void;
@@ -141,6 +143,7 @@ export function AppShellContent({
   onSelectSession,
   onSelectSearchResult,
   onStartChatFromProject,
+  onNavigatePluginView,
   onCreatePluginChat,
   isPluginChatAvailable,
   onStartChatWithSkill,
@@ -213,6 +216,7 @@ export function AppShellContent({
     onSkillsBreadcrumbLabelChange,
     onStartAgentBuilderSession,
     onStartChatFromProject,
+    onNavigatePluginView,
     onCreatePluginChat,
     isPluginChatAvailable,
     onStartChatWithSkill,
@@ -291,6 +295,7 @@ interface RenderRouteContentOptions {
     query?: string,
   ) => void;
   onStartChatFromProject: (project: ProjectInfo) => void;
+  onNavigatePluginView: (target: PluginViewTarget) => void;
   onCreatePluginChat: () => Promise<string | null>;
   isPluginChatAvailable: (sessionId: string) => boolean;
   onStartChatWithSkill: (skill: SkillInfo, projectId?: string | null) => void;
@@ -342,6 +347,7 @@ function renderRouteContent({
   onSkillsBreadcrumbLabelChange,
   onStartAgentBuilderSession,
   onStartChatFromProject,
+  onNavigatePluginView,
   onCreatePluginChat,
   isPluginChatAvailable,
   onStartChatWithSkill,
@@ -400,6 +406,8 @@ function renderRouteContent({
         <PluginSidebarView
           pluginId={location.pluginId}
           viewId={location.viewId}
+          itemId={location.itemId}
+          onNavigate={onNavigatePluginView}
           onCreateChat={onCreatePluginChat}
           onOpenChat={onSelectSession}
           isChatAvailable={isPluginChatAvailable}

@@ -105,7 +105,14 @@ export type PluginSettingField =
     });
 
 /** One field of a command's form. A required one must be filled in. */
-export type PluginCommandField = PluginSettingField & { required?: boolean };
+export type PluginCommandField = { required?: boolean } & (
+  | Exclude<PluginSettingField, { type: "string" }>
+  | (Extract<PluginSettingField, { type: "string" }> &
+      (
+        | { multiline?: boolean; fileExtensions?: never }
+        | { fileExtensions: string[]; multiline?: never }
+      ))
+);
 
 /** A command the plugin runs on request, as its manifest declares it. */
 export interface PluginCommandDescriptor {
@@ -122,7 +129,7 @@ export interface PluginCommandDescriptor {
   requiresChatOn?: true | PluginRule;
 }
 
-/** One tab of the dialog that configures an item of a sidebar view. */
+/** One tab on a sidebar item page. */
 export interface PluginSidebarViewSection {
   title: string;
   /** Ids of the plugin's commands the tab lists. */
@@ -133,7 +140,7 @@ export interface PluginSidebarViewSection {
  * A page the plugin adds to the sidebar: a list of its own items. The page
  * reads the items from `listCommand`, run with no chat. That command answers
  * a list, or an object with `items`, of
- * `{ id, name?, subtitle?, primary?, count?, quiet?, chatId? }`.
+ * `{ id, name?, subtitle?, primary?, count?, quiet?, chatId?, avatar? }`.
  */
 export interface PluginSidebarViewDescriptor {
   id: string;
@@ -151,11 +158,21 @@ export interface PluginSidebarViewDescriptor {
   secondarySectionDescription?: string;
   listCommand: string;
   createCommand?: string;
+  detailCommand?: string;
+  avatarCommand?: string;
+  primaryCommand?: string;
+  deleteCommand?: string;
   /** Run in the chat an item is opened in, with `bindChat: true`. */
   startChatCommand?: string;
   /** The member of a command's `args` that carries the item's id. */
   itemArg?: string;
   configureSections?: PluginSidebarViewSection[];
+}
+
+export interface PluginSidebarItemSectionDescriptor
+  extends PluginSidebarViewSection {
+  id: string;
+  detailCommand?: string;
 }
 
 export interface PluginContributions {
@@ -165,6 +182,7 @@ export interface PluginContributions {
   settings: PluginSettingField[];
   commands: PluginCommandDescriptor[];
   sidebarViews: PluginSidebarViewDescriptor[];
+  sidebarItemSections?: PluginSidebarItemSectionDescriptor[];
 }
 
 /** An installed plugin as the host reports it. */

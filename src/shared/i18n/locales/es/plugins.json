@@ -145,7 +145,9 @@
     "needsChatMark": "Necesita un chat",
     "needsChat": "Esto necesita un chat. Abre uno, activa {{name}} en él y vuelve a ejecutarlo.",
     "offInChat": "{{name}} está desactivado en \"{{chat}}\".",
-    "turnOnHere": "Activar en este chat"
+    "turnOnHere": "Activar en este chat",
+    "browse": "Examinar",
+    "browseFailed": "No se pudo abrir el selector de archivos."
   },
   "info": {
     "enforced": "Permitido por ti, controlado por Flock",
@@ -173,9 +175,7 @@
     "emptyDescription": "Crea el primer elemento para empezar.",
     "loading": "Cargando…",
     "loadFailed": "No se pudo leer la lista.",
-    "primaryTitle": "Principal",
     "primaryBadge": "PRINCIPAL",
-    "secondaryTitle": "Adicionales",
     "messages_one": "{{count}} mensaje",
     "messages_other": "{{count}} mensajes",
     "quiet": "El modo silencioso está activado",
@@ -184,11 +184,25 @@
     "startChatWith": "Iniciar un chat con {{name}}",
     "starting": "Abriendo el chat…",
     "startFailed": "No se inició el chat.",
-    "configure": "Configurar",
-    "configureItem": "Configurar {{name}}",
-    "configureTitle": "Configurar {{name}}",
-    "configureDescription": "Un cambio se guarda al ejecutar su acción.",
     "openPreview": "Abrir {{label}}: {{name}}",
-    "more": "+{{count}}"
+    "more": "+{{count}}",
+    "view": "Ver",
+    "viewItem": "Ver {{name}}",
+    "options": "Opciones de {{name}}",
+    "back": "Volver a {{label}}",
+    "makePrimary": "Establecer como principal",
+    "delete": "Eliminar",
+    "deleteTitle": "¿Eliminar {{name}}?",
+    "deleteDescription": "Se eliminarán el elemento y sus ajustes.",
+    "changeAvatar": "Cambiar avatar",
+    "images": "Imágenes",
+    "avatarFailed": "No se pudo cambiar el avatar.",
+    "reading": "Cargando los ajustes actuales…",
+    "detailFailed": "No se pudieron leer los ajustes actuales.",
+    "missing": "Este elemento ya no está disponible.",
+    "actionMissing": "Esta acción ya no está disponible.",
+    "chatRequired": "Abre el chat de este elemento y activa {{name}} allí.",
+    "overview": "Resumen",
+    "noSettings": "Este elemento no tiene ajustes adicionales."
   }
 }

@@ -63,7 +63,14 @@ export function PluginActionsTab({
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
   const setEnabled = usePluginStore((state) => state.setEnabled);
 
-  const { commands } = plugin.contributions;
+  const { sidebarViews, sidebarItemSections } = plugin.contributions;
+  const internal = new Set([
+    ...sidebarViews.flatMap((view) => [view.detailCommand, view.avatarCommand]),
+    ...(sidebarItemSections ?? []).map((section) => section.detailCommand),
+  ]);
+  const commands = plugin.contributions.commands.filter(
+    (command) => !internal.has(command.id),
+  );
   const opened = commands.find((command) => command.id === openedId);
   const wanted = query.trim().toLocaleLowerCase();
   const found = commands.filter(({ label, description, group }) =>

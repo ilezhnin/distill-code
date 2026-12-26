@@ -102,6 +102,34 @@ function draw({
   return renderWithProviders(<Tab sessionId={sessionId} />);
 }
 
+it("keeps internal reads and image updates out of the action list", () => {
+  draw({
+    contributions: {
+      ...plugin().contributions,
+      sidebarViews: [
+        {
+          id: "shelf",
+          label: "Shelf",
+          listCommand: "list",
+          detailCommand: "follow",
+          avatarCommand: "reset",
+        },
+      ],
+      sidebarItemSections: [
+        {
+          id: "tab",
+          title: "Tab",
+          commands: ["create"],
+          detailCommand: "bind",
+        },
+      ],
+    },
+  });
+  expect(screen.getByText("Create thing")).toBeInTheDocument();
+  for (const text of ["Follow chat", "Bind thing", "Reset", "More actions"])
+    expect(screen.queryByText(text)).toBeNull();
+});
+
 const rowOf = (label: string) => {
   const row = screen.getByText(label).closest("button");
   if (!row) throw new Error(`no row for ${label}`);

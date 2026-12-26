@@ -1,3 +1,4 @@
+import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import type { DesignSystemSection } from "@/features/design-system/ui/designSystemSections";
 import type { SectionId } from "@/features/settings/ui/settingsSections";
 import type { AppNavigationLocation, AppView } from "../types/appNavigation";
@@ -11,7 +12,7 @@ export function getAppNavigationLocation(
   agentsPersonaId: string | null,
   designSystemSection: DesignSystemSection,
   benchmarkLocation: BenchmarkLocation = { section: "leaderboard" },
-  pluginView: { pluginId: string; viewId: string } | null = null,
+  pluginView: PluginViewTarget | null = null,
 ): AppNavigationLocation {
   switch (view) {
     case "chat":

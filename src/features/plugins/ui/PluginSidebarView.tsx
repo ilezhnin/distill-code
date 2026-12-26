@@ -1,117 +1,81 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MessageSquare, Moon, Plus, Settings2 } from "lucide-react";
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Card, CardContent } from "@/shared/ui/card";
-import { PageHeader, PageShell } from "@/shared/ui/page-shell";
+import { PageShell } from "@/shared/ui/page-shell";
+import {
+  ADD_TILE_CLASS,
+  GALLERY_GRID_CLASS,
+  GalleryAddButton,
+} from "@/shared/ui/portrait-tile";
 import type { PluginInfo, PluginSidebarViewDescriptor } from "../api/plugins";
+import type { PluginViewTarget } from "../contributions/PluginSidebarNav";
 import {
   DEFAULT_ITEM_ARG,
   findSidebarView,
-  primaryItem,
   type PluginSidebarItem,
 } from "../lib/sidebarViewItems";
 import {
-  usePluginSidebarViewItems,
+  sidebarViewKey,
   usePluginSidebarViewStore,
 } from "../stores/pluginSidebarViewStore";
 import { isPluginActiveInChat, usePluginStore } from "../stores/pluginStore";
 import {
-  PluginSidebarConfigureDialog,
   PluginSidebarCreateDialog,
-  hasConfigureSections,
+  PluginSidebarDeleteDialog,
 } from "./PluginSidebarItemDialogs";
-import { PluginSidebarItemMark } from "./PluginSidebarItemMark";
+import {
+  PluginSidebarItemCard,
+  type SidebarItemActions,
+} from "./PluginSidebarItemCard";
+import { PluginSidebarItemPage } from "./PluginSidebarItemPage";
 
-export interface PluginSidebarViewProps {
-  pluginId: string;
-  viewId: string;
-  /** Makes a new chat without opening it, and answers its id. */
+export interface PluginSidebarViewProps extends PluginViewTarget {
+  onNavigate: (target: PluginViewTarget) => void;
   onCreateChat: () => Promise<string | null>;
   onOpenChat: (sessionId: string) => void;
-  /** Whether the chat an item is bound to can still be opened. */
   isChatAvailable?: (sessionId: string) => boolean;
-}
-
-/** The small print beside an item's name: its count and the quiet mark. */
-function ItemFacts({ item }: { item: PluginSidebarItem }) {
-  const { t } = useTranslation("plugins");
-  return (
-    <>
-      {item.count !== undefined ? (
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {t("sidebarView.messages", { count: item.count })}
-        </span>
-      ) : null}
-      {item.quiet ? (
-        <span
-          role="img"
-          aria-label={t("sidebarView.quiet")}
-          title={t("sidebarView.quiet")}
-          className="inline-flex text-muted-foreground"
-        >
-          <Moon aria-hidden="true" className="size-3.5" />
-        </span>
-      ) : null}
-    </>
-  );
-}
-
-function SectionHeading({
-  title,
-  description,
-}: {
-  title: string;
-  description?: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <h2 className="text-sm font-medium">{title}</h2>
-      {description ? (
-        <p className="text-sm text-muted-foreground">{description}</p>
-      ) : null}
-    </div>
-  );
 }
 
 function LoadedView({
   plugin,
   view,
+  itemId,
+  onNavigate,
   onCreateChat,
   onOpenChat,
   isChatAvailable,
 }: {
   plugin: PluginInfo;
   view: PluginSidebarViewDescriptor;
-} & Pick<
-  PluginSidebarViewProps,
-  "onCreateChat" | "onOpenChat" | "isChatAvailable"
->) {
+} & Omit<PluginSidebarViewProps, "pluginId" | "viewId">) {
   const { t } = useTranslation("plugins");
-  const entry = usePluginSidebarViewItems(plugin.id, view);
+  const entry = usePluginSidebarViewStore(
+    (state) => state.entries[sidebarViewKey(plugin.id, view.id)],
+  );
   const load = usePluginSidebarViewStore((state) => state.load);
   const runCommand = usePluginStore((state) => state.runCommand);
   const setChatEnabled = usePluginStore((state) => state.setChatEnabled);
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
   const [creating, setCreating] = useState(false);
-  const [configuring, setConfiguring] = useState<PluginSidebarItem | null>(
-    null,
-  );
+  const [deleting, setDeleting] = useState<PluginSidebarItem | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-
+  const target = { pluginId: plugin.id, viewId: view.id };
+  const back = () => onNavigate(target);
   const refresh = () => void load(plugin.id, view);
-  // The page shows what the plugin has now, not what an earlier visit read.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read once per page
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh on entry, independent of unrelated snapshot changes
   useEffect(() => {
     void load(plugin.id, view);
-  }, [load, plugin.id, view.id]);
+  }, [load, plugin.id, view.id, view.listCommand]);
+  useEffect(() => {
+    setFailure(null);
+    setDeleting(null);
+    if (itemId) setCreating(false);
+  }, [itemId]);
 
   const createCommand = plugin.contributions.commands.find(
     (command) => command.id === view.createCommand,
   );
-  const canConfigure = hasConfigureSections(plugin, view);
   const createLabel = view.createLabel ?? t("sidebarView.create");
 
   const create = async () => {
@@ -175,195 +139,154 @@ function LoadedView({
   };
 
   const items = entry?.items ?? [];
-  const primary = primaryItem(items);
-  const others = items.filter((item) => item !== primary);
-  const loading = entry === undefined || entry.state === "loading";
 
-  const actions = (item: PluginSidebarItem, featured: boolean) => (
-    <div className="flex shrink-0 flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        size="sm"
-        variant={featured ? "primary" : "outline"}
-        disabled={busy || starting !== null}
-        feedbackState={starting === item.id ? "loading" : "idle"}
-        loadingLabel={t("sidebarView.starting")}
-        aria-label={t("sidebarView.startChatWith", { name: item.name })}
-        onClick={() => void startChat(item)}
-      >
-        <MessageSquare aria-hidden="true" />
-        {featured ? t("sidebarView.startChat") : t("sidebarView.chat")}
-      </Button>
-      {canConfigure ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label={t("sidebarView.configureItem", { name: item.name })}
-          onClick={() => setConfiguring(item)}
-        >
-          <Settings2 aria-hidden="true" />
-          {t("sidebarView.configure")}
-        </Button>
-      ) : null}
-    </div>
-  );
+  const loading = !entry || entry.state === "loading";
+  const selected = items.find((item) => item.id === itemId);
+  const { primaryCommand, deleteCommand } = view;
+  const apply = async (item: PluginSidebarItem, actionId: string) => {
+    setFailure(null);
+    const outcome = await runCommand({
+      pluginId: plugin.id,
+      actionId,
+      sessionId: "",
+      args: { [view.itemArg ?? DEFAULT_ITEM_ARG]: item.id },
+    });
+    if (!outcome.ok) {
+      setFailure(outcome.message ?? t("commands.failed"));
+      return;
+    }
+    if (actionId === view.deleteCommand) {
+      setDeleting(null);
+      if (itemId === item.id) back();
+    }
+    refresh();
+  };
+  const actions = (item: PluginSidebarItem): SidebarItemActions => ({
+    item,
+    busy: busy || starting !== null,
+    starting: starting === item.id,
+    onChat: () => void startChat(item),
+    onPrimary:
+      primaryCommand && !item.primary
+        ? () => void apply(item, primaryCommand)
+        : undefined,
+    onDelete: view.deleteCommand
+      ? () => {
+          setFailure(null);
+          setDeleting(item);
+        }
+      : undefined,
+  });
+  const problem =
+    failure && !deleting ? (
+      <p role="alert" className="text-sm text-destructive">
+        {failure}
+      </p>
+    ) : null;
+  const confirmation =
+    deleting && deleteCommand ? (
+      <PluginSidebarDeleteDialog
+        name={deleting.name}
+        busy={busy}
+        failure={failure}
+        onCancel={() => {
+          setFailure(null);
+          setDeleting(null);
+        }}
+        onConfirm={() => void apply(deleting, deleteCommand)}
+      />
+    ) : null;
+
+  if (selected)
+    return (
+      <>
+        <PluginSidebarItemPage
+          key={selected.id}
+          plugin={plugin}
+          view={view}
+          {...actions(selected)}
+          onBack={back}
+          onChanged={refresh}
+          problem={problem}
+        />
+        {confirmation}
+      </>
+    );
 
   return (
-    <PageShell>
-      <PageHeader
-        title={view.label}
-        description={view.description}
-        actions={
-          createCommand && items.length > 0 ? (
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => void create()}
-            >
-              <Plus aria-hidden="true" />
-              {createLabel}
-            </Button>
-          ) : undefined
-        }
-      />
-
-      {failure ? (
-        <p role="alert" className="text-sm text-destructive">
-          {failure}
-        </p>
-      ) : null}
-
+    <PageShell
+      contentWidth="full"
+      contentAlign={
+        (entry?.state === "ready" || items.length > 0) && items.length <= 4
+          ? "center"
+          : "top"
+      }
+      contentClassName="agents-gallery-transition-surface pb-40"
+      showTopFade
+      showBottomFade={false}
+    >
+      <h1 className="sr-only">{view.label}</h1>
+      {problem}
       {entry?.state === "error" ? (
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3">
-            <p role="alert" className="text-sm text-destructive">
-              {entry.message ?? t("sidebarView.loadFailed")}
-            </p>
-            <Button type="button" size="sm" variant="outline" onClick={refresh}>
-              {t("page.retry")}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : items.length === 0 ? (
-        loading ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {t("sidebarView.loading")}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {entry.message ?? t("sidebarView.loadFailed")}
           </p>
-        ) : (
-          <Card data-slot="plugin-sidebar-view-empty">
-            <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+          <Button type="button" variant="outline" onClick={refresh}>
+            {t("page.retry")}
+          </Button>
+        </div>
+      ) : loading && (!items.length || itemId) ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("sidebarView.loading")}
+        </p>
+      ) : itemId ? (
+        <p role="alert">{t("sidebarView.missing")}</p>
+      ) : (
+        <section aria-label={view.label} className="space-y-6">
+          {!items.length && (
+            <div className="space-y-1">
               <h2 className="text-base font-medium">
                 {view.emptyTitle ?? t("sidebarView.emptyTitle")}
               </h2>
-              <p className="max-w-md text-sm text-muted-foreground">
-                {view.emptyDescription ?? t("sidebarView.emptyDescription")}
+              <p className="text-sm text-muted-foreground">
+                {view.emptyDescription ??
+                  view.description ??
+                  t("sidebarView.emptyDescription")}
               </p>
-              {createCommand ? (
-                <Button
-                  type="button"
+            </div>
+          )}
+          <div data-slot="plugin-gallery" className={GALLERY_GRID_CLASS}>
+            {createCommand && (
+              <div className={ADD_TILE_CLASS}>
+                <GalleryAddButton
                   disabled={busy}
+                  label={createLabel}
                   onClick={() => void create()}
-                >
-                  <Plus aria-hidden="true" />
-                  {createLabel}
-                </Button>
-              ) : null}
-            </CardContent>
-          </Card>
-        )
-      ) : (
-        <>
-          {primary ? (
-            <section
-              className="space-y-3"
-              aria-label={
-                view.primarySectionTitle ?? t("sidebarView.primaryTitle")
-              }
-            >
-              <SectionHeading
-                title={
-                  view.primarySectionTitle ?? t("sidebarView.primaryTitle")
-                }
-                description={view.primarySectionDescription}
+                />
+              </div>
+            )}
+            {items.map((item) => (
+              <PluginSidebarItemCard
+                key={item.id}
+                {...actions(item)}
+                onView={() => onNavigate({ ...target, itemId: item.id })}
               />
-              <Card data-slot="plugin-sidebar-view-primary">
-                <CardContent className="flex flex-col gap-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">
-                      {t("sidebarView.primaryBadge")}
-                    </Badge>
-                    <div className="flex items-center gap-2">
-                      <ItemFacts item={primary} />
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4">
-                    <PluginSidebarItemMark item={primary} size="lg" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-lg font-medium">
-                        {primary.name}
-                      </p>
-                      {primary.subtitle ? (
-                        <p className="truncate text-sm text-muted-foreground">
-                          {primary.subtitle}
-                        </p>
-                      ) : null}
-                    </div>
-                    {actions(primary, true)}
-                  </div>
-                </CardContent>
-              </Card>
-            </section>
-          ) : null}
-
-          {others.length > 0 ? (
-            <section
-              className="space-y-3"
-              aria-label={
-                view.secondarySectionTitle ?? t("sidebarView.secondaryTitle")
-              }
-            >
-              <SectionHeading
-                title={
-                  view.secondarySectionTitle ?? t("sidebarView.secondaryTitle")
-                }
-                description={view.secondarySectionDescription}
-              />
-              <Card data-slot="plugin-sidebar-view-list">
-                <CardContent className="p-0">
-                  <ul className="divide-y">
-                    {others.map((item) => (
-                      <li
-                        key={item.id}
-                        className="flex flex-wrap items-center gap-3 px-4 py-3"
-                      >
-                        <PluginSidebarItemMark item={item} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-medium">
-                              {item.name}
-                            </p>
-                            <ItemFacts item={item} />
-                          </div>
-                          {item.subtitle ? (
-                            <p className="truncate text-xs text-muted-foreground">
-                              {item.subtitle}
-                            </p>
-                          ) : null}
-                        </div>
-                        {actions(item, false)}
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            </section>
-          ) : null}
-        </>
+            ))}
+          </div>
+        </section>
       )}
-
-      {createCommand ? (
+      {itemId && (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={back}
+        >
+          {t("sidebarView.back", { label: view.label })}
+        </Button>
+      )}
+      {createCommand && creating && (
         <PluginSidebarCreateDialog
           plugin={plugin}
           view={view}
@@ -372,41 +295,24 @@ function LoadedView({
           onOpenChange={setCreating}
           onCreated={refresh}
         />
-      ) : null}
-      <PluginSidebarConfigureDialog
-        plugin={plugin}
-        view={view}
-        item={configuring}
-        onOpenChange={(open) => {
-          if (!open) setConfiguring(null);
-        }}
-        onChanged={refresh}
-      />
+      )}
+      {confirmation}
     </PageShell>
   );
 }
 
-/**
- * The page of a plugin's sidebar view: the items the plugin lists, one of
- * them featured, with a chat and a dialog of settings for each. It shows
- * nothing once the plugin stops running: the app leaves the page then.
- */
 export function PluginSidebarView({
   pluginId,
   viewId,
   ...handlers
 }: PluginSidebarViewProps) {
   const plugins = usePluginStore((state) => state.plugins);
-  const found = useMemo(
-    () => findSidebarView(plugins, pluginId, viewId),
-    [plugins, pluginId, viewId],
-  );
+  const found = findSidebarView(plugins, pluginId, viewId);
   if (!found) return null;
   return (
     <LoadedView
-      key={`${pluginId}/${viewId}`}
-      plugin={found.plugin}
-      view={found.view}
+      key={sidebarViewKey(pluginId, viewId)}
+      {...found}
       {...handlers}
     />
   );

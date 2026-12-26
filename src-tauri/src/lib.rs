@@ -566,6 +566,7 @@ pub fn run() {
             commands::agents::read_agent_source_file,
             commands::avatars::get_cached_avatars_for_refs,
             commands::avatars::import_user_avatar_data_url,
+            commands::avatars::import_user_avatar_file,
             commands::avatars::import_agent_avatar_file,
             commands::avatars::delete_user_avatar,
             commands::cache::clear_local_media_caches,

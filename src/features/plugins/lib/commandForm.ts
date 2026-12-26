@@ -85,9 +85,17 @@ export type FormValues = Record<string, PluginSettingValue | undefined>;
 
 export function initialValues(
   fields: readonly PluginCommandField[],
+  seed?: Readonly<FormValues>,
 ): FormValues {
   const values: FormValues = {};
-  for (const field of fields) values[field.key] = field.default;
+  for (const field of fields) {
+    const value = seed?.[field.key];
+    const valid =
+      field.type === "select"
+        ? field.options.some((option) => option.value === value)
+        : typeof value === field.type;
+    values[field.key] = valid ? value : field.default;
+  }
   return values;
 }
 
@@ -99,16 +107,29 @@ export function initialValues(
 export function commandArgs(
   fields: readonly PluginCommandField[],
   values: FormValues,
+  edited?: Readonly<FormValues>,
 ):
   | { ok: true; args?: Record<string, PluginSettingValue> }
   | { ok: false; field: PluginCommandField; reason: "required" | "number" } {
   const args: Record<string, PluginSettingValue> = {};
   for (const field of fields) {
     const value = values[field.key];
-    const empty =
-      value === undefined || (typeof value === "string" && value.trim() === "");
-    if (empty) {
-      if (field.required) return { ok: false, field, reason: "required" };
+    const blank = typeof value === "string" && value.trim() === "";
+    if (field.required && (value === undefined || blank)) {
+      return { ok: false, field, reason: "required" };
+    }
+    if (value === undefined) continue;
+    if (
+      blank &&
+      !(field.type === "string" && field.multiline && value !== "")
+    ) {
+      if (
+        field.type === "string" &&
+        edited &&
+        Object.hasOwn(edited, field.key)
+      ) {
+        args[field.key] = "";
+      }
       continue;
     }
     if (field.type === "number") {

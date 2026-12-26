@@ -122,6 +122,10 @@ import {
   startPluginStateSync,
   usePluginStore,
 } from "@/features/plugins/stores/pluginStore";
+import {
+  sidebarViewKey,
+  usePluginSidebarViewStore,
+} from "@/features/plugins/stores/pluginSidebarViewStore";
 import { findSidebarView } from "@/features/plugins/lib/sidebarViewItems";
 import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import {
@@ -666,6 +670,13 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   const [agentsPersonaId, setAgentsPersonaId] = useState<string | null>(null);
   const [pluginViewTarget, setPluginViewTarget] =
     useState<PluginViewTarget | null>(null);
+  const pluginItemLabel = usePluginSidebarViewStore((state) => {
+    if (!pluginViewTarget?.itemId || activeView !== "plugin-view") return null;
+    const { pluginId, viewId, itemId } = pluginViewTarget;
+    return state.entries[sidebarViewKey(pluginId, viewId)]?.items.find(
+      (item) => item.id === itemId,
+    )?.name;
+  });
   // The label of the open plugin page, or nothing once its plugin stops
   // running or no longer has the page.
   const pluginViewLabel = usePluginStore((state) =>
@@ -3767,6 +3778,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         setPluginViewTarget({
           pluginId: location.pluginId,
           viewId: location.viewId,
+          itemId: location.itemId,
         });
         setActiveView("plugin-view");
         return;
@@ -3974,6 +3986,15 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
             ]
           : [current("agents", t("sidebar:navigation.agents"))];
       case "plugin-view":
+        if (pluginItemLabel && pluginViewTarget && pluginViewLabel) {
+          const { pluginId, viewId } = pluginViewTarget;
+          return [
+            parent("plugin-view", pluginViewLabel, () =>
+              navigatePluginView({ pluginId, viewId }),
+            ),
+            current("plugin-item", pluginItemLabel),
+          ];
+        }
         return [current("plugin-view", pluginViewLabel ?? "")];
       case "design-system": {
         const designSystemSectionLabel = DESIGN_SYSTEM_SECTIONS.find(
@@ -4039,6 +4060,9 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     agentsPersonaId,
     handleNavigate,
     pluginViewLabel,
+    pluginViewTarget,
+    pluginItemLabel,
+    navigatePluginView,
     openDesignSystem,
     openSettings,
     projects,
@@ -4382,6 +4406,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
               onSelectSession={handleSelectSession}
               onSelectSearchResult={handleSelectSearchResult}
               onStartChatFromProject={handleStartChatFromProject}
+              onNavigatePluginView={navigatePluginView}
               onCreatePluginChat={createPluginChat}
               isPluginChatAvailable={isPluginChatAvailable}
               onStartChatWithSkill={handleStartChatWithSkill}

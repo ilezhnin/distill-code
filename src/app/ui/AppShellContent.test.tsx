@@ -7,6 +7,7 @@ const pages = vi.hoisted(() => ({
   skills: vi.fn(),
   agents: vi.fn(),
   benchmarks: vi.fn(),
+  plugin: vi.fn(),
 }));
 const paints = vi.hoisted(() => ({
   jobs: [] as { run: () => void; cancel: ReturnType<typeof vi.fn> }[],
@@ -16,6 +17,12 @@ vi.mock("../lib/scheduleAfterNextPaint", () => ({
     const cancel = vi.fn();
     paints.jobs.push({ run, cancel });
     return cancel;
+  },
+}));
+vi.mock("@/features/plugins/ui/PluginSidebarView", () => ({
+  PluginSidebarView: (props: unknown) => {
+    pages.plugin(props);
+    return <div>Library</div>;
   },
 }));
 vi.mock("@/features/skills/ui/SkillsView", () => ({
@@ -50,6 +57,29 @@ function StagedContent({ location }: { location: AppNavigationLocation }) {
   const staged = useStagedAppContentLocation(location);
   return <AppShellContent {...props} {...staged} />;
 }
+
+it("routes item profiles and restores the gallery without losing the view target", () => {
+  const gallery = {
+    view: "plugin-view",
+    pluginId: "sample-plugin",
+    viewId: "shelf",
+  } satisfies AppNavigationLocation;
+  const rendered = render(<StagedContent location={gallery} />);
+  for (const itemId of ["first", "second", undefined, "first"]) {
+    rendered.rerender(<StagedContent location={{ ...gallery, itemId }} />);
+    act(() => {
+      for (const job of paints.jobs.splice(0)) job.run();
+    });
+    expect(pages.plugin).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        pluginId: gallery.pluginId,
+        viewId: gallery.viewId,
+        itemId,
+        onNavigate: props.onNavigatePluginView,
+      }),
+    );
+  }
+});
 
 const modelPage = {
   view: "benchmarks",
@@ -181,6 +211,7 @@ const props = {
   onSelectSession: noop,
   onSelectSearchResult: noop,
   onStartChatFromProject: noop,
+  onNavigatePluginView: noop,
   onCreatePluginChat: async () => null,
   isPluginChatAvailable: () => true,
   onStartChatWithSkill: noop,

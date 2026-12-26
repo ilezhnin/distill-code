@@ -84,6 +84,10 @@ export async function importUserAvatarDataUrl({
   });
 }
 
+export function importUserAvatarFile({ sourcePath }: { sourcePath: string }) {
+  return invoke<string>("import_user_avatar_file", { sourcePath });
+}
+
 export async function importAgentAvatarFile({
   agentPath,
   sourcePath,

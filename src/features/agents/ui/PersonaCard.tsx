@@ -1,21 +1,19 @@
-import { memo, useState } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   IconCopy,
-  IconDots,
   IconDownload,
   IconShare,
   IconPencil,
   IconTrash,
 } from "@tabler/icons-react";
-import { cn } from "@/shared/lib/cn";
-import { AgentTileButton } from "@/shared/ui/agent-tile-button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/shared/ui/dropdown-menu";
+  PortraitTile,
+  PortraitTileMenu,
+  PORTRAIT_IMAGE_CLASS,
+} from "@/shared/ui/portrait-tile";
+import { AgentTileButton } from "@/shared/ui/agent-tile-button";
+import { DropdownMenuItem } from "@/shared/ui/dropdown-menu";
 import { useAvatarImage, useAvatarMedia } from "@/shared/hooks/useAvatarSrc";
 import type { Persona } from "@/shared/types/agents";
 import {
@@ -61,7 +59,6 @@ export const PersonaCard = memo(function PersonaCard({
   isActive = false,
 }: PersonaCardProps) {
   const { t } = useTranslation(["agents", "common"]);
-  const [menuOpen, setMenuOpen] = useState(false);
 
   const avatarMedia = useAvatarMedia(persona.avatar);
   const avatarImage = useAvatarImage(persona.avatar);
@@ -74,144 +71,86 @@ export const PersonaCard = memo(function PersonaCard({
   const isDeletable = canDeletePersona(persona);
   const avatarTransitionName = getAgentAvatarTransitionName(persona.id);
 
-  const optionsMenu = (
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <DropdownMenuTrigger asChild>
-        <AgentTileButton
-          type="button"
-          size="icon-xs"
-          aria-label={t("card.options")}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-          className={cn(
-            "size-7 shrink-0 opacity-0 pointer-events-none",
-            "transition-[opacity,background-color,color,backdrop-filter] duration-200",
-            "group-hover:pointer-events-auto group-hover:opacity-100",
-            "focus-visible:pointer-events-auto focus-visible:opacity-100",
-            "data-[state=open]:pointer-events-auto data-[state=open]:opacity-100",
-          )}
-        >
-          <IconDots className="size-3.5" />
-        </AgentTileButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        variant="raised"
-        align="end"
-        alignOffset={-2}
-        sideOffset={4}
-        className="shadow-mini"
-      >
-        {isEditable && (
-          <DropdownMenuItem onSelect={() => onEdit?.(persona)}>
-            <IconPencil className="size-3.5" />
-            {t("common:actions.edit")}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={() => onDuplicate?.(persona)}>
-          <IconCopy className="size-3.5" />
-          {t("common:actions.duplicate")}
-        </DropdownMenuItem>
-
-        {onShare ? (
-          <DropdownMenuItem onSelect={() => onShare(persona)}>
-            <IconShare className="size-3.5" />
-            {t("share.action")}
-          </DropdownMenuItem>
-        ) : onExport ? (
-          <DropdownMenuItem onSelect={() => void onExport(persona)}>
-            <IconDownload className="size-3.5" />
-            {t("common:actions.export")}
-          </DropdownMenuItem>
-        ) : null}
-
-        {isDeletable && (
-          <DropdownMenuItem
-            variant="destructive"
-            onSelect={() => onDelete?.(persona)}
-          >
-            <IconTrash className="size-3.5" />
-            {t("common:actions.delete")}
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-
-  const hoverActionsOverlay =
-    onSelect || onStartChat ? (
-      <div
-        className={cn(
-          "pointer-events-none absolute inset-x-0 bottom-6 z-10 flex items-center justify-center gap-2 opacity-0",
-          "transition-opacity duration-200",
-          "group-hover:opacity-100 focus-within:opacity-100",
-        )}
-      >
-        {onSelect ? (
-          <AgentTileButton
-            type="button"
-            size="sm"
-            onClick={() => onSelect(persona)}
-            aria-label={t("card.viewAria", { name: persona.displayName })}
-            className="pointer-events-auto"
-          >
-            {t("card.view")}
-          </AgentTileButton>
-        ) : null}
-        {onStartChat ? (
-          <AgentTileButton
-            type="button"
-            size="sm"
-            onClick={() => onStartChat(persona)}
-            aria-label={t("card.chatAria", { name: persona.displayName })}
-            className="pointer-events-auto"
-          >
-            {t("card.chat")}
-          </AgentTileButton>
-        ) : null}
-      </div>
-    ) : null;
-
   return (
-    <div
-      className={cn(
-        "group relative flex w-full flex-col gap-4",
-        "rounded-md bg-transparent p-2",
-        "transition-colors duration-200",
-        isActive && "bg-card ring-1 ring-border",
-      )}
-    >
-      <div className="relative">
-        <div
-          className="relative aspect-square w-full overflow-hidden rounded-sm"
-          style={{ viewTransitionName: avatarTransitionName }}
-        >
-          <img
-            alt={staticAvatarSrc ? persona.displayName : ""}
-            aria-hidden={staticAvatarSrc ? undefined : true}
-            src={staticAvatarSrc ?? fallbackIconSrc}
-            loading="lazy"
-            decoding="async"
-            className={cn(
-              "pointer-events-none absolute inset-0 size-full object-contain transition-transform duration-300",
-              "group-hover:scale-[1.02]",
-            )}
-          />
-        </div>
-        {hoverActionsOverlay}
-      </div>
+    <PortraitTile
+      title={persona.displayName}
+      description={getRealPersonaDescription(persona) ?? persona.systemPrompt}
+      avatarTransitionName={avatarTransitionName}
+      isActive={isActive}
+      portrait={
+        <img
+          alt={staticAvatarSrc ? persona.displayName : ""}
+          aria-hidden={staticAvatarSrc ? undefined : true}
+          src={staticAvatarSrc ?? fallbackIconSrc}
+          loading="lazy"
+          decoding="async"
+          className={PORTRAIT_IMAGE_CLASS}
+        />
+      }
+      actions={
+        onSelect || onStartChat ? (
+          <>
+            {onSelect ? (
+              <AgentTileButton
+                type="button"
+                size="sm"
+                onClick={() => onSelect(persona)}
+                aria-label={t("card.viewAria", { name: persona.displayName })}
+                className="pointer-events-auto"
+              >
+                {t("card.view")}
+              </AgentTileButton>
+            ) : null}
+            {onStartChat ? (
+              <AgentTileButton
+                type="button"
+                size="sm"
+                onClick={() => onStartChat(persona)}
+                aria-label={t("card.chatAria", { name: persona.displayName })}
+                className="pointer-events-auto"
+              >
+                {t("card.chat")}
+              </AgentTileButton>
+            ) : null}
+          </>
+        ) : null
+      }
+      menu={
+        <PortraitTileMenu label={t("card.options")}>
+          {isEditable && (
+            <DropdownMenuItem onSelect={() => onEdit?.(persona)}>
+              <IconPencil className="size-3.5" />
+              {t("common:actions.edit")}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => onDuplicate?.(persona)}>
+            <IconCopy className="size-3.5" />
+            {t("common:actions.duplicate")}
+          </DropdownMenuItem>
 
-      <div className="flex flex-col gap-1">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-base font-normal leading-5 text-foreground">
-            {persona.displayName}
-          </span>
-          {optionsMenu}
-        </div>
+          {onShare ? (
+            <DropdownMenuItem onSelect={() => onShare(persona)}>
+              <IconShare className="size-3.5" />
+              {t("share.action")}
+            </DropdownMenuItem>
+          ) : onExport ? (
+            <DropdownMenuItem onSelect={() => void onExport(persona)}>
+              <IconDownload className="size-3.5" />
+              {t("common:actions.export")}
+            </DropdownMenuItem>
+          ) : null}
 
-        <p className="line-clamp-3 max-w-[28ch] text-xs font-normal leading-4 text-muted-foreground">
-          {getRealPersonaDescription(persona) ?? persona.systemPrompt}
-        </p>
-      </div>
-    </div>
+          {isDeletable && (
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => onDelete?.(persona)}
+            >
+              <IconTrash className="size-3.5" />
+              {t("common:actions.delete")}
+            </DropdownMenuItem>
+          )}
+        </PortraitTileMenu>
+      }
+    />
   );
 });

@@ -11,12 +11,17 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::descriptors;
+use super::descriptors::{
+    self, COMMAND, ITEM_COMMANDS, ITEM_FORMS_SINCE, SIDEBAR_ITEM_SECTION, SIDEBAR_VIEW,
+};
 use super::types::{is_slug, ApiVersion, Object, Permission, PluginId};
 use crate::services::flock_root::reject_document_links;
 use crate::services::windows_names::reject_unusable_windows_name;
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+pub(super) const MAX_VIEW_LABEL_CHARS: usize = 60;
+pub(super) const MAX_VIEW_SECTIONS: usize = 6;
+pub(super) const MAX_VIEW_SECTION_COMMANDS: usize = 12;
 /// The most characters of the name a plugin shows to people.
 const MAX_NAME_CHARS: usize = 64;
 /// The most characters of the line that says what a plugin is for.
@@ -343,7 +348,13 @@ impl Manifest {
 
         let mut contributions: Vec<Contribution> = Vec::new();
         for (kind, descriptors) in body.contributes {
-            let available = host.contributions.contains(&kind.as_str());
+            let available = host.contributions.contains(&kind.as_str())
+                && (kind != SIDEBAR_ITEM_SECTION || api.includes(ITEM_FORMS_SINCE));
+            if available && kind == SIDEBAR_ITEM_SECTION && descriptors.len() > MAX_VIEW_SECTIONS {
+                return Err(Invalid(format!(
+                    "A plugin can declare at most {MAX_VIEW_SECTIONS} sidebar.itemSection entries"
+                )));
+            }
             for Descriptor {
                 id,
                 optional,
@@ -357,6 +368,11 @@ impl Manifest {
                     return Err(Invalid(format!("two contributions have the id {id:?}")));
                 }
                 if !available && !optional {
+                    if kind == SIDEBAR_ITEM_SECTION && !api.includes(ITEM_FORMS_SINCE) {
+                        return Err(Unsupported(format!(
+                            "{kind} {id:?} requires host API {ITEM_FORMS_SINCE} or newer"
+                        )));
+                    }
                     return Err(Unsupported(format!(
                         "contribution {id:?} is required, and this app has no {kind:?}"
                     )));
@@ -369,6 +385,10 @@ impl Manifest {
                     descriptor: written,
                 });
             }
+        }
+
+        if api.includes(ITEM_FORMS_SINCE) {
+            check_sidebar(&contributions).map_err(Invalid)?;
         }
 
         Ok(Self {
@@ -384,6 +404,90 @@ impl Manifest {
             data_schema: body.data_schema,
         })
     }
+}
+
+/// Whether `key` can name a member of a command's `args`.
+pub(super) fn is_arg_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 40
+        && key
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
+}
+
+/// Resolve references only after reading every contribution, within this package.
+fn check_sidebar(contributions: &[Contribution]) -> Result<(), String> {
+    let commands: std::collections::BTreeMap<_, _> = contributions
+        .iter()
+        .filter(|entry| entry.available && entry.kind == COMMAND)
+        .map(|entry| (entry.id.as_str(), &entry.descriptor))
+        .collect();
+    for entry in contributions.iter().filter(|entry| entry.available) {
+        let descriptor = &entry.descriptor;
+        let section = entry.kind == SIDEBAR_ITEM_SECTION;
+        if !section
+            && (entry.kind != SIDEBAR_VIEW
+                || !ITEM_COMMANDS
+                    .iter()
+                    .any(|member| descriptor.get(*member).is_some()))
+        {
+            continue;
+        }
+        let owner = format!("{} {:?}", entry.kind, entry.id);
+        let check = |member: &str, value: &Value| -> Result<(), String> {
+            let command = value
+                .as_str()
+                .and_then(|id| commands.get(id))
+                .ok_or_else(|| {
+                    format!("{owner}: {member} must name a local command, got {value}")
+                })?;
+            if let Some(label) = command.get("label") {
+                descriptors::check_line("label", label, MAX_VIEW_LABEL_CHARS)
+                    .map_err(|why| format!("{owner}: command {value}: {why}"))?;
+            }
+            for field in command["fields"].as_array().into_iter().flatten() {
+                if !field["key"].as_str().is_some_and(is_arg_key) {
+                    return Err(format!(
+                        "{owner}: command {value} has an invalid argument key {}",
+                        field["key"]
+                    ));
+                }
+            }
+            Ok(())
+        };
+        if section {
+            descriptors::check_line("title", &descriptor["title"], MAX_VIEW_LABEL_CHARS)
+                .map_err(|why| format!("{owner}: {why}"))?;
+            let ids = descriptor["commands"]
+                .as_array()
+                .filter(|ids| (1..=MAX_VIEW_SECTION_COMMANDS).contains(&ids.len()))
+                .ok_or_else(|| {
+                    format!("{owner}: expected 1 to {MAX_VIEW_SECTION_COMMANDS} commands")
+                })?;
+            for id in ids {
+                check("commands", id)?;
+            }
+            if let Some(detail) = descriptor.get("detailCommand") {
+                check("detailCommand", detail)?;
+            }
+        } else {
+            if let Some(label) = descriptor.get("label") {
+                descriptors::check_line("label", label, MAX_VIEW_LABEL_CHARS)
+                    .map_err(|why| format!("{owner}: {why}"))?;
+            }
+            if let Some(arg) = descriptor.get("itemArg") {
+                if !arg.as_str().is_some_and(is_arg_key) {
+                    return Err(format!("{owner}: itemArg is not a valid argument key"));
+                }
+            }
+            for member in ITEM_COMMANDS {
+                if let Some(id) = descriptor.get(member) {
+                    check(member, id)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Backend {
@@ -438,6 +542,112 @@ mod tests {
         api: &[ApiVersion(1, 1)],
         contributions: &["settings.page", "composer.action"],
     };
+
+    const SIDEBAR_HOST: Host<'static> = Host {
+        app: &APP,
+        api: &[ApiVersion(1, 4), ApiVersion(1, 5)],
+        contributions: &[COMMAND, SIDEBAR_VIEW, SIDEBAR_ITEM_SECTION],
+    };
+
+    fn sidebar(contributes: Value) -> Result<Manifest, ManifestError> {
+        let written = with("contributes", contributes);
+        Manifest::read(written.to_string().as_bytes(), None, SIDEBAR_HOST)
+    }
+
+    #[test]
+    fn sidebar_commands_resolve_locally_in_either_declaration_order() {
+        let sections = r#""sidebar.itemSection":[{"id":"tab","title":"Tab","commands":["edit"],"detailCommand":"edit"}]"#;
+        let commands = r#""command":[{"id":"edit"}]"#;
+        for members in [
+            format!("{sections},{commands}"),
+            format!("{commands},{sections}"),
+        ] {
+            let written = with("contributes", json!({})).to_string().replace(
+                r#""contributes":{}"#,
+                &format!(r#""contributes":{{{members}}}"#),
+            );
+            let read = Manifest::read(written.as_bytes(), None, SIDEBAR_HOST).unwrap();
+            assert_eq!(read.contributions.len(), 2);
+        }
+        let good = json!({
+            "command": [{"id": "list"}, {"id": "edit", "fields": [{"key": "itemId", "type": "string"}]}],
+            "sidebar.view": [{"id": "page", "listCommand": "list", "itemArg": "itemId", "detailCommand": "edit"}],
+            "sidebar.itemSection": [{"id": "tab", "title": "Tab", "commands": ["edit"], "detailCommand": "edit"}]
+        });
+        sidebar(good.clone()).unwrap();
+        for invalid in [
+            json!("missing"),
+            json!("other:edit"),
+            json!("tab"),
+            json!({"plugin": "other", "id": "edit"}),
+            json!(null),
+        ] {
+            for member in ITEM_COMMANDS {
+                let mut bad = good.clone();
+                bad[SIDEBAR_VIEW][0][member] = invalid.clone();
+                let error = sidebar(bad).unwrap_err().to_string();
+                assert!(
+                    error.contains(member) && error.contains("local command"),
+                    "{error}"
+                );
+            }
+            for (member, value) in [("commands", json!([invalid])), ("detailCommand", invalid)] {
+                let mut bad = good.clone();
+                bad[SIDEBAR_ITEM_SECTION][0][member] = value;
+                let error = sidebar(bad).unwrap_err().to_string();
+                assert!(
+                    error.contains(member) && error.contains("local command"),
+                    "{error}"
+                );
+            }
+        }
+        for arg in ["", "a.b", "a b", &"k".repeat(41)] {
+            let mut bad = good.clone();
+            bad[SIDEBAR_VIEW][0]["itemArg"] = json!(arg);
+            assert!(sidebar(bad).unwrap_err().to_string().contains("itemArg"));
+            let mut bad = good.clone();
+            bad[COMMAND][1]["fields"][0]["key"] = json!(arg);
+            assert!(sidebar(bad)
+                .unwrap_err()
+                .to_string()
+                .contains("argument key"));
+        }
+        for label in ["", " A", "a\nb", &"a".repeat(61)] {
+            for (kind, index, member) in [
+                (SIDEBAR_ITEM_SECTION, 0, "title"),
+                (SIDEBAR_VIEW, 0, "label"),
+                (COMMAND, 1, "label"),
+            ] {
+                let mut bad = good.clone();
+                bad[kind][index][member] = json!(label);
+                assert!(sidebar(bad).unwrap_err().to_string().contains(member));
+            }
+        }
+    }
+
+    #[test]
+    fn item_sections_are_bounded_and_need_api_1_5() {
+        let tabs = |count: usize, commands: usize| {
+            let sections: Vec<_> = (0..count).map(|i| json!({
+                "id": format!("tab-{i}"), "title": "é".repeat(60), "commands": vec!["edit"; commands]
+            })).collect();
+            json!({"command": [{"id": "edit"}], "sidebar.itemSection": sections})
+        };
+        sidebar(tabs(6, 12)).unwrap();
+        for invalid in [tabs(7, 1), tabs(1, 13), tabs(1, 0)] {
+            assert!(matches!(sidebar(invalid), Err(ManifestError::Invalid(_))));
+        }
+        let mut written = with("contributes", tabs(1, 1));
+        written["hostApi"] = json!("~1.4");
+        let read = |value: &Value| Manifest::read(value.to_string().as_bytes(), None, SIDEBAR_HOST);
+        assert!(matches!(read(&written), Err(ManifestError::Unsupported(_))));
+        written["contributes"][SIDEBAR_ITEM_SECTION][0]["optional"] = json!(true);
+        let old = read(&written).unwrap();
+        assert!(old
+            .contributions
+            .iter()
+            .any(|c| c.kind == SIDEBAR_ITEM_SECTION && !c.available));
+    }
 
     /// Every member the package format has.
     fn echo() -> Value {

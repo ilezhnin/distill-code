@@ -17,6 +17,7 @@ use crate::services::agent_host::protocol;
 
 /// The longest line either side may send.
 pub const MAX_LINE_BYTES: usize = 256 * 1024;
+const _: () = assert!(super::context::MAX_PACK_BYTES < MAX_LINE_BYTES);
 /// How many requests a backend may have open at once.
 const MAX_OPEN_CALLS: usize = 32;
 /// Withdraws a request, in either direction. It is the only message without an

@@ -29,9 +29,14 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 use super::broker;
 use super::chat_feed::{self, ChatFeed};
 use super::context::{ContextPacks, TurnAccount};
-use super::descriptors::{self, COMMAND, MAX_GROUP_CHARS, MESSAGE_ACTION, SETTINGS};
+use super::descriptors::{
+    self, COMMAND, ITEM_COMMANDS, MAX_GROUP_CHARS, MESSAGE_ACTION, SETTINGS, SIDEBAR_ITEM_SECTION,
+    SIDEBAR_VIEW,
+};
 use super::drafts::Drafts;
-use super::manifest::{Host, Manifest};
+use super::manifest::{
+    is_arg_key, Host, Manifest, MAX_VIEW_LABEL_CHARS, MAX_VIEW_SECTIONS, MAX_VIEW_SECTION_COMMANDS,
+};
 use super::package::MANIFEST;
 use super::permissions::{ActionOn, Authority};
 use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
@@ -40,25 +45,25 @@ use super::types::{safe_line, unique, ApiVersion, PluginId, Refusal};
 use crate::services::agent_host::protocol;
 
 /// The host API this app serves.
-const API: [ApiVersion; 4] = [
+const API: [ApiVersion; 5] = [
     ApiVersion(1, 0),
     ApiVersion(1, 2),
     ApiVersion(1, 3),
     ApiVersion(1, 4),
+    ApiVersion(1, 5),
 ];
 /// The switch of a plugin in a chat's toolbar.
 const TOGGLE: &str = "chat.toggle";
 const STATUS_PILL: &str = "chat.status";
-/// A page the plugin adds to the app's sidebar: a list of its own items.
-const SIDEBAR_VIEW: &str = "sidebar.view";
 /// The contribution types this app has.
-const CONTRIBUTIONS: [&str; 6] = [
+const CONTRIBUTIONS: [&str; 7] = [
     TOGGLE,
     MESSAGE_ACTION,
     STATUS_PILL,
     SETTINGS,
     COMMAND,
     SIDEBAR_VIEW,
+    SIDEBAR_ITEM_SECTION,
 ];
 /// The contribution types whose id `command.invoke` can name.
 const INVOKED: [&str; 3] = [TOGGLE, MESSAGE_ACTION, COMMAND];
@@ -124,13 +129,8 @@ const NOTICE_WINDOW: Duration = Duration::from_secs(10);
 const DEFAULT_TURNS: usize = 20;
 /// The most fields a command's form has.
 const MAX_COMMAND_FIELDS: usize = 12;
-/// How long a title or label of a sidebar view may be, and a description.
-const MAX_VIEW_LABEL_CHARS: usize = 60;
+/// How long the description of a sidebar view may be.
 const MAX_VIEW_TEXT_CHARS: usize = 200;
-/// How many tabs the dialog of a sidebar view's item may have, and how many
-/// commands one tab lists.
-const MAX_VIEW_SECTIONS: usize = 6;
-const MAX_VIEW_SECTION_COMMANDS: usize = 12;
 
 pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -295,6 +295,8 @@ pub struct PluginContributions {
     pub commands: Vec<Value>,
     /// The pages it adds to the sidebar.
     pub sidebar_views: Vec<Value>,
+    /// Tabs this plugin contributes to sidebar items.
+    pub sidebar_item_sections: Vec<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -625,7 +627,10 @@ impl Plugin {
                     view.insert("previewInSidebar".into(), true.into());
                 }
                 view.insert("listCommand".into(), list.into());
-                for member in ["createCommand", "startChatCommand"] {
+                for member in ["createCommand", "startChatCommand"]
+                    .into_iter()
+                    .chain(ITEM_COMMANDS)
+                {
                     if let Some(id) = written[member].as_str().filter(|id| known(id)) {
                         view.insert(member.into(), id.into());
                     }
@@ -657,6 +662,24 @@ impl Plugin {
                     view.insert("configureSections".into(), sections.into());
                 }
                 Some(Value::Object(view))
+            })
+            .collect()
+    }
+
+    /// The manifest has checked the limits and resolved each command locally.
+    fn sidebar_item_sections(&self) -> Vec<Value> {
+        self.contributed(SIDEBAR_ITEM_SECTION)
+            .into_iter()
+            .map(|written| {
+                let mut section = json!({
+                    "id": written["id"],
+                    "title": written["title"],
+                    "commands": written["commands"],
+                });
+                if let Some(detail) = written.get("detailCommand") {
+                    section["detailCommand"] = detail.clone();
+                }
+                section
             })
             .collect()
     }
@@ -757,6 +780,7 @@ impl Plugin {
                 settings: self.fields(),
                 commands: self.commands(),
                 sidebar_views: self.sidebar_views(),
+                sidebar_item_sections: self.sidebar_item_sections(),
             },
             settings_values: self.settings_values(),
         }
@@ -918,15 +942,6 @@ fn invocation(
         members.insert("chat".into(), chat.into());
     }
     members
-}
-
-/// Whether `key` can name a member of a command's `args`.
-fn is_arg_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.len() <= 40
-        && key
-            .chars()
-            .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
 }
 
 /// What the plugin's switch is told beside its id and the chat.
@@ -1700,10 +1715,9 @@ impl Inner {
                 json!({ "bound": false })
             }
             _ => {
-                let blocks = params.get("blocks").unwrap_or(&Value::Null);
                 let held = self
                     .context
-                    .set(plugin, chat, blocks, params.get("allowedAccounts"))
+                    .set_params(plugin, chat, params)
                     .map_err(invalid)?;
                 let mut answer = json!({ "stored": true, "blocks": held });
                 if let Some(account) = account {
@@ -3477,6 +3491,44 @@ lines.on('line', async (line) => {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn context_set_refuses_one_extra_byte_without_replacing_the_pack_or_losing_the_pipe() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        assert_eq!(
+            called(&host, "context.bind", json!({})).await["bound"],
+            true
+        );
+        let mut params = json!({
+            "chat": "c1", "allowedAccounts": ["example:local"],
+            "blocks": [
+                {"text": "🦊".repeat(32_000)}, {"text": "я".repeat(32_000)},
+                {"text": "\"".repeat(25_000)}, {"text": ""}
+            ]
+        });
+        let remaining = 245_760 - serde_json::to_vec(&params).unwrap().len();
+        params["blocks"][3]["text"] = json!("x".repeat(remaining));
+        assert_eq!(serde_json::to_vec(&params).unwrap().len(), 245_760);
+        assert_eq!(
+            called(&host, "context.set", params.clone()).await["blocks"],
+            4
+        );
+        let context = &host.manager.inner.context;
+        let previous = context.prompt_block("c1", None).unwrap();
+        params["blocks"][3]["text"] = json!("y".repeat(remaining + 1));
+        let refused = called(&host, "context.set", params).await;
+        assert_eq!(refused["error"]["code"], -32602);
+        assert!(refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("245760"));
+        assert_eq!(context.prompt_block("c1", None), Some(previous));
+        assert_eq!(
+            called(&host, "context.set", json!({"blocks": []})).await["blocks"],
+            0
+        );
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_pack_names_the_accounts_it_is_for_without_withholding_a_block() {
         let host = host();
         let manager = &host.manager;
@@ -4018,11 +4070,13 @@ lines.on('line', async (line) => {
             contributions: &CONTRIBUTIONS,
         };
         for (wanted, agreed) in [
-            ("^1.0", ApiVersion(1, 4)),
-            ("^1.1", ApiVersion(1, 4)),
-            ("^1.2", ApiVersion(1, 4)),
-            ("^1.3", ApiVersion(1, 4)),
-            ("^1.4", ApiVersion(1, 4)),
+            ("^1.0", ApiVersion(1, 5)),
+            ("^1.1", ApiVersion(1, 5)),
+            ("^1.2", ApiVersion(1, 5)),
+            ("^1.3", ApiVersion(1, 5)),
+            ("^1.4", ApiVersion(1, 5)),
+            ("^1.5", ApiVersion(1, 5)),
+            ("~1.4", ApiVersion(1, 4)),
             ("~1.3", ApiVersion(1, 3)),
             ("~1.2", ApiVersion(1, 2)),
             ("~1.0", ApiVersion(1, 0)),
@@ -4035,7 +4089,11 @@ lines.on('line', async (line) => {
             assert_eq!(read.api, agreed, "{wanted}");
             // Only one that takes nothing older is asked about its settings.
             let asked = read.oldest_api.includes(CHECKS_SINCE);
-            assert_eq!(asked, wanted == "^1.4", "{wanted}");
+            assert_eq!(
+                asked,
+                matches!(wanted, "^1.4" | "^1.5" | "~1.4"),
+                "{wanted}"
+            );
         }
         for method in [
             "settings.check",
@@ -4046,6 +4104,52 @@ lines.on('line', async (line) => {
             "chat.send",
         ] {
             assert!(READY.contains(&method), "{method}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sidebar_item_sections_are_display_only_and_projected_for_1_5() {
+        for wanted in ["^1.5", "~1.4"] {
+            let host = hosted(|manifest| {
+                manifest["hostApi"] = json!(wanted);
+                let contributes = &mut manifest["contributes"];
+                for member in ITEM_COMMANDS {
+                    contributes[SIDEBAR_VIEW][0][member] = json!("form");
+                }
+                contributes[SIDEBAR_ITEM_SECTION] = json!([
+                    {"id": "tab", "title": "Tab", "commands": ["form"], "detailCommand": "seen", "optional": true, "secret": 1},
+                    {"id": "extra", "title": "Extra", "commands": ["args"], "optional": true}
+                ]);
+                contributes[COMMAND][6]["fields"][0]["multiline"] = json!(true);
+            }, &[]).await;
+            let wire = serde_json::to_value(host.manager.snapshot()).unwrap();
+            let shown = &wire["plugins"][0]["contributions"];
+            let current = wanted == "^1.5";
+            for member in ITEM_COMMANDS {
+                assert_eq!(
+                    shown["sidebarViews"][0].get(member),
+                    current.then_some(&json!("form"))
+                );
+            }
+            assert_eq!(
+                shown["commands"][6]["fields"][0].get("multiline"),
+                current.then_some(&json!(true))
+            );
+            let expected = if current {
+                json!([
+                    {"id": "tab", "title": "Tab", "commands": ["form"], "detailCommand": "seen"},
+                    {"id": "extra", "title": "Extra", "commands": ["args"]}
+                ])
+            } else {
+                json!([])
+            };
+            assert_eq!(shown["sidebarItemSections"], expected);
+            assert!(host.manager.inner.plugins()["echo"]
+                .invoked("tab")
+                .is_none());
+            assert!(!READY.contains(&SIDEBAR_ITEM_SECTION));
+            assert!(host.manager.inner.plugins()["echo"].checks_settings());
+            host.manager.shutdown().await;
         }
     }
 

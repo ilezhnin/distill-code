@@ -10,13 +10,13 @@ import { usePluginStore } from "../stores/pluginStore";
 import { PluginSidebarItemMark } from "../ui/PluginSidebarItemMark";
 import { contributionIconComponent } from "./contributionIcon";
 
-/** How many other items the preview shows as marks before it counts them. */
-const MAX_PREVIEW_MARKS = 3;
+const MAX_PREVIEW_ITEMS = 4;
 
 /** One plugin's sidebar view, as the sidebar and the page address it. */
 export interface PluginViewTarget {
   pluginId: string;
   viewId: string;
+  itemId?: string;
 }
 
 function Preview({
@@ -26,66 +26,59 @@ function Preview({
 }: {
   plugin: PluginInfo;
   view: PluginSidebarViewDescriptor;
-  onOpen: () => void;
+  onOpen: (itemId?: string) => void;
 }) {
   const { t } = useTranslation("plugins");
   const entry = usePluginSidebarViewItems(plugin.id, view);
   const items = entry?.items ?? [];
   if (items.length === 0) return null;
   const first = primaryItem(items) ?? items[0];
-  const others = items.filter((item) => item !== first);
-  const shown = others.slice(0, MAX_PREVIEW_MARKS);
-  const more = others.length - shown.length;
+  const shown = [first, ...items.filter((item) => item !== first)].slice(
+    0,
+    MAX_PREVIEW_ITEMS,
+  );
+  const more = items.length - shown.length;
+  const rowClass = cn(
+    "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs",
+    "outline-none transition-colors hover:bg-accent focus-visible:ring-1 focus-visible:ring-sidebar-ring",
+  );
   return (
-    <button
-      type="button"
-      data-slot="plugin-sidebar-preview"
-      aria-label={t("sidebarView.openPreview", {
-        label: view.label,
-        name: first.name,
-      })}
-      className={cn(
-        "mx-1.5 mt-0.5 mb-1 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-md border bg-background/60 px-2 py-1.5 text-left",
-        "outline-none transition-colors hover:bg-accent focus-visible:ring-1 focus-visible:ring-sidebar-ring",
-      )}
-      onClick={onOpen}
-    >
-      <PluginSidebarItemMark item={first} size="xs" />
-      <span className="min-w-0 flex-1 truncate text-xs font-medium">
-        {first.name}
-      </span>
-      {first.count !== undefined ? (
-        <span
-          title={t("sidebarView.messages", { count: first.count })}
-          className="shrink-0 text-[10px] tabular-nums text-muted-foreground"
+    <div data-slot="plugin-sidebar-preview" className="mx-1.5 mt-0.5 mb-1 pl-4">
+      {shown.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          aria-label={t("sidebarView.openPreview", {
+            label: view.label,
+            name: item.name,
+          })}
+          className={rowClass}
+          onClick={() => onOpen(item.id)}
         >
-          {first.count}
-        </span>
-      ) : null}
-      {first.quiet ? (
-        <Moon
-          aria-hidden="true"
-          className="size-3 shrink-0 text-muted-foreground"
-        />
-      ) : null}
-      {shown.length > 0 ? (
-        <span className="flex shrink-0 items-center -space-x-1.5">
-          {shown.map((item) => (
-            <PluginSidebarItemMark
-              key={item.id}
-              item={item}
-              size="xs"
-              className="ring-1 ring-background"
-            />
-          ))}
-          {more > 0 ? (
-            <span className="pl-2.5 text-[10px] tabular-nums text-muted-foreground">
-              {t("sidebarView.more", { count: more })}
+          <PluginSidebarItemMark item={item} size="xs" />
+          <span className="min-w-0 flex-1 truncate">{item.name}</span>
+          {item.count !== undefined && (
+            <span
+              title={t("sidebarView.messages", { count: item.count })}
+              className="shrink-0 text-[10px] tabular-nums text-muted-foreground"
+            >
+              {item.count}
             </span>
-          ) : null}
-        </span>
-      ) : null}
-    </button>
+          )}
+          {item.quiet && (
+            <Moon
+              aria-hidden="true"
+              className="size-3 shrink-0 text-muted-foreground"
+            />
+          )}
+        </button>
+      ))}
+      {more > 0 && (
+        <button type="button" className={rowClass} onClick={() => onOpen()}>
+          {t("sidebarView.more", { count: more })}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -131,7 +124,13 @@ export function PluginSidebarNav({
                   onClick={open}
                 />
                 {view.previewInSidebar && !collapsed ? (
-                  <Preview plugin={plugin} view={view} onOpen={open} />
+                  <Preview
+                    plugin={plugin}
+                    view={view}
+                    onOpen={(itemId) =>
+                      onOpen?.(itemId ? { ...target, itemId } : target)
+                    }
+                  />
                 ) : null}
               </Fragment>
             );

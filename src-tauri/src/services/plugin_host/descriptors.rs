@@ -1,4 +1,4 @@
-//! What host API 1.3 added inside the descriptors of a package, and the
+//! Versioned members inside the descriptors of a package, and the
 //! values a field of a form can have.
 //!
 //! [`check`] refuses a package that gets one of these members wrong, before
@@ -17,7 +17,16 @@ pub const SETTINGS: &str = "settings.schema";
 /// A command the plugin runs on request.
 pub const COMMAND: &str = "command";
 
-/// The version that brought the members read here.
+pub const SIDEBAR_VIEW: &str = "sidebar.view";
+pub const SIDEBAR_ITEM_SECTION: &str = "sidebar.itemSection";
+pub const ITEM_COMMANDS: [&str; 4] = [
+    "detailCommand",
+    "avatarCommand",
+    "primaryCommand",
+    "deleteCommand",
+];
+pub const ITEM_FORMS_SINCE: ApiVersion = ApiVersion(1, 5);
+/// The version that brought action labels and form rules.
 const SINCE: ApiVersion = ApiVersion(1, 3);
 const MAX_ACTION_LABEL_CHARS: usize = 60;
 /// The most characters of the name fields and commands are grouped under.
@@ -48,6 +57,12 @@ pub fn takes(field: &Value, value: &Value) -> bool {
 /// Holds the contribution `id` of the type `kind` to what `api` says about
 /// its members, or says which one is wrong.
 pub fn check(api: ApiVersion, kind: &str, id: &str, descriptor: &Value) -> Result<(), String> {
+    if api.includes(ITEM_FORMS_SINCE) && matches!(kind, COMMAND | SETTINGS) {
+        for field in fields(descriptor) {
+            check_input(kind, field)
+                .map_err(|reason| format!("{kind} {id:?}: field {}: {reason}", field["key"]))?;
+        }
+    }
     if !api.includes(SINCE) {
         return Ok(());
     }
@@ -58,6 +73,43 @@ pub fn check(api: ApiVersion, kind: &str, id: &str, descriptor: &Value) -> Resul
         _ => Ok(()),
     }
     .map_err(|reason| format!("{kind} {id:?}: {reason}"))
+}
+
+fn check_input(kind: &str, field: &Value) -> Result<(), &'static str> {
+    let multiline = field.get("multiline");
+    let extensions = field.get("fileExtensions");
+    if multiline.is_none() && extensions.is_none() {
+        return Ok(());
+    }
+    if kind != COMMAND || field["type"] != "string" {
+        return Err("multiline and fileExtensions require a string field of a command");
+    }
+    if let Some(multiline) = multiline {
+        if extensions.is_some() {
+            return Err("multiline and fileExtensions cannot be combined");
+        }
+        if !multiline.is_boolean() {
+            return Err("multiline is true or false");
+        }
+    }
+    if let Some(extensions) = extensions {
+        let valid = extensions.as_array().is_some_and(|list| {
+            (1..=16).contains(&list.len())
+                && list.iter().enumerate().all(|(index, value)| {
+                    !list[..index].contains(value)
+                        && value.as_str().is_some_and(|ext| {
+                            (1..=16).contains(&ext.len())
+                                && ext
+                                    .bytes()
+                                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                        })
+                })
+        });
+        if !valid {
+            return Err("fileExtensions needs 1 to 16 distinct extensions of 1 to 16 lowercase ASCII letters or digits");
+        }
+    }
+    Ok(())
 }
 
 fn check_action(action: &Value) -> Result<(), String> {
@@ -125,7 +177,7 @@ fn fields(descriptor: &Value) -> Vec<&Value> {
 }
 
 /// One line of 1 to `limit` characters, without blanks around it.
-fn check_line(member: &str, text: &Value, limit: usize) -> Result<(), String> {
+pub(super) fn check_line(member: &str, text: &Value, limit: usize) -> Result<(), String> {
     let fits = text.as_str().is_some_and(|text| {
         (1..=limit).contains(&text.chars().count())
             && text == text.trim()
@@ -172,6 +224,24 @@ fn check_rule(rule: &Value, fields: &[&Value], which: &str, empty: bool) -> Resu
 /// Leaves in `descriptor` of the type `kind` what counts in `api`. A rule
 /// that stays lists its values, also when the package wrote a single one.
 pub fn agreed(api: ApiVersion, kind: &str, descriptor: &mut Map<String, Value>) {
+    if !api.includes(ITEM_FORMS_SINCE) {
+        match kind {
+            SIDEBAR_VIEW => {
+                for member in ITEM_COMMANDS {
+                    descriptor.remove(member);
+                }
+            }
+            SETTINGS | COMMAND => {
+                if let Some(Value::Array(fields)) = descriptor.get_mut("fields") {
+                    for field in fields.iter_mut().filter_map(Value::as_object_mut) {
+                        field.remove("multiline");
+                        field.remove("fileExtensions");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     let known = api.includes(SINCE);
     match kind {
         MESSAGE_ACTION if !known => {
@@ -245,6 +315,80 @@ mod tests {
     use super::*;
 
     const V1_2: ApiVersion = ApiVersion(1, 2);
+
+    #[test]
+    fn command_input_hints_need_api_1_5_and_a_string() {
+        let extensions: Vec<_> = (0..16).map(|index| format!("{index:016}")).collect();
+        let command = json!({"requiresChatOn": true, "fields": [
+            {"key": "text", "type": "string", "multiline": true},
+            {"key": "line", "type": "string", "multiline": false},
+            {"key": "path", "type": "string", "fileExtensions": ["a", "png", "mp3"]},
+            {"key": "more", "type": "string", "fileExtensions": extensions},
+        ]});
+        let mut kept = command.clone();
+        check(ITEM_FORMS_SINCE, COMMAND, "edit", &command).unwrap();
+        agreed(ITEM_FORMS_SINCE, COMMAND, kept.as_object_mut().unwrap());
+        assert_eq!(kept, command);
+        for kind in [COMMAND, SETTINGS] {
+            for minor in [0, 2, 3, 4] {
+                let api = ApiVersion(1, minor);
+                let mut old = command.clone();
+                check(api, kind, "edit", &old).unwrap();
+                agreed(api, kind, old.as_object_mut().unwrap());
+                for field in old["fields"].as_array().unwrap() {
+                    assert!(field.get("multiline").is_none());
+                    assert!(field.get("fileExtensions").is_none());
+                }
+                if kind == COMMAND {
+                    assert_eq!(old.get("requiresChatOn").is_some(), minor >= 3);
+                }
+            }
+        }
+        for field in [
+            json!({"type": "string", "multiline": 1}),
+            json!({"type": "string", "multiline": null}),
+            json!({"type": "string", "multiline": false, "fileExtensions": ["txt"]}),
+            json!({"type": "number", "multiline": true}),
+            json!({"type": "select", "fileExtensions": ["txt"]}),
+        ] {
+            let form = json!({"fields": [field]});
+            assert!(check(ITEM_FORMS_SINCE, COMMAND, "edit", &form).is_err());
+        }
+        for field in command["fields"].as_array().unwrap() {
+            let form = json!({"fields": [field]});
+            assert!(check(ITEM_FORMS_SINCE, SETTINGS, "edit", &form).is_err());
+        }
+    }
+
+    #[test]
+    fn only_bounded_distinct_plain_extensions_are_allowed() {
+        let many: Vec<_> = (0..17).map(|i| i.to_string()).collect();
+        for extensions in [
+            json!(many),
+            json!(null),
+            json!("txt"),
+            json!([]),
+            json!([1]),
+            json!([""]),
+            json!(["x".repeat(17)]),
+            json!(["txt", "txt"]),
+            json!(["PNG"]),
+            json!([".png"]),
+            json!(["p.ng"]),
+            json!(["p/ng"]),
+            json!(["p\\ng"]),
+            json!(["*"]),
+            json!(["a?"]),
+            json!(["é"]),
+        ] {
+            let form = json!({"fields": [{"key": "path", "type": "string", "fileExtensions": extensions}]});
+            let error = check(ITEM_FORMS_SINCE, COMMAND, "pick", &form).unwrap_err();
+            assert!(
+                error.contains("fileExtensions") && error.contains("path"),
+                "{error}"
+            );
+        }
+    }
 
     fn refused(kind: &str, descriptor: Value) -> String {
         // An older agreement never looks at these members.

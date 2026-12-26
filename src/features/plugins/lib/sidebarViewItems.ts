@@ -1,3 +1,4 @@
+import { isUserAvatarRef } from "@/shared/avatars/catalog";
 import type { PluginInfo, PluginSidebarViewDescriptor } from "../api/plugins";
 
 /** One item a plugin lists on its sidebar page. */
@@ -5,7 +6,7 @@ export interface PluginSidebarItem {
   id: string;
   name: string;
   subtitle?: string;
-  /** The item the page features above the others. */
+  avatar?: string;
   primary: boolean;
   /** How many messages it has, when the plugin counts them. */
   count?: number;
@@ -13,6 +14,14 @@ export interface PluginSidebarItem {
   quiet: boolean;
   /** The chat it is already bound to. */
   chatId?: string;
+}
+
+export function isSidebarAvatar(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value === value.trim() &&
+    isUserAvatarRef(value)
+  );
 }
 
 const MAX_ITEMS = 200;
@@ -62,6 +71,7 @@ export function readSidebarItems(result: unknown): PluginSidebarItem[] {
       primary,
       quiet: (entry.quiet ?? entry.quietMode) === true,
     };
+    if (isSidebarAvatar(entry.avatar)) item.avatar = entry.avatar;
     const subtitle = line(entry.subtitle, MAX_SUBTITLE_CHARS);
     if (subtitle) item.subtitle = subtitle;
     const count = entry.count ?? entry.messageCount;

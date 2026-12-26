@@ -1,8 +1,18 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import * as api from "../api/plugins";
-import { PluginSidebarNav } from "../contributions/PluginSidebarNav";
+import {
+  PluginSidebarNav,
+  type PluginViewTarget,
+} from "../contributions/PluginSidebarNav";
 import { readSidebarItems } from "../lib/sidebarViewItems";
 import { resetPluginSidebarViewStore } from "../stores/pluginSidebarViewStore";
 import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
@@ -101,9 +111,14 @@ function renderView() {
     onOpenChat: vi.fn(),
     isChatAvailable: vi.fn(() => true),
   };
-  renderWithProviders(
-    <PluginSidebarView pluginId="sample-plugin" viewId="shelf" {...props} />,
-  );
+  function Page() {
+    const [target, navigate] = useState<PluginViewTarget>({
+      pluginId: "sample-plugin",
+      viewId: "shelf",
+    });
+    return <PluginSidebarView {...target} {...props} onNavigate={navigate} />;
+  }
+  renderWithProviders(<Page />);
   return props;
 }
 
@@ -189,13 +204,27 @@ describe("plugin sidebar views", () => {
     });
     expect(within(preview).getByText("Mira Vale")).toBeInTheDocument();
     expect(within(preview).getByText("MV")).toBeInTheDocument();
-    // Three more marks, and the rest as a count.
+    // Each row opens its own item. The count opens the whole gallery.
     expect(
-      preview.querySelectorAll('[data-slot="plugin-sidebar-item-mark"]'),
+      document.querySelectorAll('[data-slot="plugin-sidebar-item-mark"]'),
     ).toHaveLength(4);
-    expect(within(preview).getByText("+2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "+2" }));
+    expect(onOpen).toHaveBeenLastCalledWith({
+      pluginId: "sample-plugin",
+      viewId: "shelf",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open Shelf: Sol" }));
+    expect(onOpen).toHaveBeenLastCalledWith({
+      pluginId: "sample-plugin",
+      viewId: "shelf",
+      itemId: "b",
+    });
     fireEvent.click(preview);
-    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith({
+      pluginId: "sample-plugin",
+      viewId: "shelf",
+      itemId: "a",
+    });
   });
 
   it("shows no preview in a collapsed sidebar", async () => {
@@ -242,36 +271,50 @@ describe("plugin sidebar views", () => {
     expect(screen.queryByText("The shelf is empty")).toBeNull();
   });
 
-  it("features the primary item above the others", async () => {
+  it("shows a single square gallery with an add tile and item facts", async () => {
     answerCommands({ items: ITEMS });
     setPlugins([plugin()]);
     renderView();
-    const primary = within(
-      await screen.findByRole("region", { name: "Main thing" }),
+    const gallery = await screen.findByRole("region", { name: "Shelf" });
+    const grid = gallery.querySelector('[data-slot="plugin-gallery"]');
+    if (!grid) throw new Error("Missing gallery");
+    expect(grid).toHaveClass(
+      "-mx-2",
+      "grid",
+      "gap-x-8",
+      "gap-y-10",
+      "grid-cols-2",
+      "sm:grid-cols-3",
+      "xl:grid-cols-[repeat(4,minmax(0,16rem))]",
+      "xl:justify-between",
     );
-    expect(primary.getByText("PRIMARY")).toBeInTheDocument();
-    expect(primary.getByText("Mira Vale")).toBeInTheDocument();
-    expect(primary.getByText("Keeper")).toBeInTheDocument();
-    expect(primary.getByText("12 messages")).toBeInTheDocument();
-    expect(primary.getByText("MV")).toBeInTheDocument();
+    expect(grid.children).toHaveLength(7);
+    expect(grid.firstElementChild).toContainElement(
+      screen.getByRole("button", { name: "Add a thing" }),
+    );
+    expect(grid.closest(".my-auto")).toBeNull();
     expect(
-      primary.getByRole("button", { name: "Start a chat with Mira Vale" }),
-    ).toHaveTextContent("Start chat");
+      grid.querySelectorAll(
+        '[data-slot="plugin-sidebar-item-mark"].aspect-square',
+      ),
+    ).toHaveLength(6);
+    for (const label of [
+      "PRIMARY",
+      "Mira Vale",
+      "Keeper",
+      "12 messages",
+      "MV",
+      "1 message",
+      "Runner",
+    ])
+      expect(within(gallery).getByText(label)).toBeInTheDocument();
     expect(
-      primary.getByRole("button", { name: "Configure Mira Vale" }),
-    ).toBeInTheDocument();
-
-    const others = within(screen.getByRole("region", { name: "Other things" }));
-    expect(others.getAllByRole("listitem")).toHaveLength(5);
-    const sol = within(others.getByText("Sol").closest("li") as HTMLElement);
-    expect(sol.getByText("Runner")).toBeInTheDocument();
-    expect(sol.getByRole("img", { name: "Quiet mode is on" })).toBeVisible();
-    expect(
-      sol.getByRole("button", { name: "Start a chat with Sol" }),
+      screen.getByRole("button", { name: "Start a chat with Mira Vale" }),
     ).toHaveTextContent("Chat");
-    expect(others.getByText("1 message")).toBeInTheDocument();
-    expect(others.queryByText("Mira Vale")).toBeNull();
-    // Nothing a plugin answered is shown as raw data.
+    expect(
+      screen.getByRole("button", { name: "View Sol" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Quiet mode is on" })).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[{}]|"id"/);
   });
 
@@ -279,21 +322,18 @@ describe("plugin sidebar views", () => {
     answerCommands({ items: ITEMS }, { rename: null });
     setPlugins([plugin()]);
     renderView();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Configure Sol" }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Configure Sol" }),
-    );
-    expect(dialog.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByRole("heading", { name: "Sol" });
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Basics",
       "Manner",
     ]);
-    expect(dialog.queryByRole("textbox", { name: /Thing/ })).toBeNull();
-    fireEvent.change(dialog.getByRole("textbox", { name: "Name" }), {
+    expect(screen.queryByRole("textbox", { name: /Thing/ })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Sol the Second" },
     });
-    fireEvent.click(dialog.getByRole("button", { name: "Run Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run Rename" }));
     await waitFor(() =>
       expect(api.invokePluginAction).toHaveBeenCalledWith({
         pluginId: "sample-plugin",
@@ -332,14 +372,11 @@ describe("plugin sidebar views", () => {
       }),
     ]);
     renderView();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Configure Sol" }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Configure Sol" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByRole("heading", { name: "Sol" });
     const run = async (name: string, invocation: object) => {
-      const button = dialog.getByRole("button", { name });
+      const button = screen.getByRole("button", { name });
       await waitFor(() => expect(button).toBeEnabled());
       fireEvent.click(button);
       await waitFor(() =>
@@ -352,7 +389,7 @@ describe("plugin sidebar views", () => {
     };
     await run("Hush", { actionId: "hush", args: { thing: "b" } });
     await run("Tally", { actionId: "tally" });
-    fireEvent.change(dialog.getByRole("textbox", { name: "Word" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Word" }), {
       target: { value: "lamp" },
     });
     await run("Run Seek", { actionId: "seek", args: { word: "lamp" } });
@@ -370,13 +407,10 @@ describe("plugin sidebar views", () => {
     });
     setPlugins([plugin()]);
     renderView();
-    for (const name of ["Main thing", "Other things"]) {
-      const section = within(await screen.findByRole("region", { name }));
-      expect(section.getByText("12 messages")).toBeInTheDocument();
-      expect(
-        section.getByRole("img", { name: "Quiet mode is on" }),
-      ).toBeInTheDocument();
-    }
+    expect(await screen.findAllByText("12 messages")).toHaveLength(2);
+    expect(
+      screen.getAllByRole("img", { name: "Quiet mode is on" }),
+    ).toHaveLength(2);
 
     renderNav();
     const preview = await screen.findByRole("button", {
@@ -472,7 +506,7 @@ describe("plugin sidebar views", () => {
     setPlugins([plugin()]);
     renderView();
     await screen.findByText("Mira Vale");
-    setPlugins([plugin({ status: "disabled" })]);
+    act(() => setPlugins([plugin({ status: "disabled" })]));
     await waitFor(() => expect(screen.queryByText("Mira Vale")).toBeNull());
   });
 });

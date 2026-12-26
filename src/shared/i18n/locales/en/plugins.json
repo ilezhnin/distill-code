@@ -145,7 +145,9 @@
     "needsChatMark": "Needs a chat",
     "needsChat": "This needs a chat. Open one, turn on {{name}} there, then run this again.",
     "offInChat": "{{name}} is off in \"{{chat}}\".",
-    "turnOnHere": "Turn on in this chat"
+    "turnOnHere": "Turn on in this chat",
+    "browse": "Browse",
+    "browseFailed": "Could not open the file picker."
   },
   "info": {
     "enforced": "Allowed by you, enforced by Flock",
@@ -173,9 +175,7 @@
     "emptyDescription": "Create the first item to get started.",
     "loading": "Loading…",
     "loadFailed": "The list could not be read.",
-    "primaryTitle": "Primary",
     "primaryBadge": "PRIMARY",
-    "secondaryTitle": "Additional",
     "messages_one": "{{count}} message",
     "messages_other": "{{count}} messages",
     "quiet": "Quiet mode is on",
@@ -184,11 +184,25 @@
     "startChatWith": "Start a chat with {{name}}",
     "starting": "Opening the chat…",
     "startFailed": "The chat was not started.",
-    "configure": "Configure",
-    "configureItem": "Configure {{name}}",
-    "configureTitle": "Configure {{name}}",
-    "configureDescription": "A change is saved when you run its action.",
     "openPreview": "Open {{label}}: {{name}}",
-    "more": "+{{count}}"
+    "more": "+{{count}}",
+    "view": "View",
+    "viewItem": "View {{name}}",
+    "options": "Options for {{name}}",
+    "back": "Back to {{label}}",
+    "makePrimary": "Make primary",
+    "delete": "Delete",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteDescription": "This will remove the item and its settings.",
+    "changeAvatar": "Change avatar",
+    "images": "Images",
+    "avatarFailed": "Could not change the avatar.",
+    "reading": "Loading current settings…",
+    "detailFailed": "Could not read the current settings.",
+    "missing": "This item is no longer available.",
+    "actionMissing": "This action is no longer available.",
+    "chatRequired": "Open this item's chat and turn on {{name}} there.",
+    "overview": "Overview",
+    "noSettings": "This item has no additional settings."
   }
 }

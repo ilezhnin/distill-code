@@ -32,23 +32,27 @@ export function usePluginCommandRun({
   plugin,
   command,
   fixedArgs,
+  seed,
   onSucceeded,
 }: {
   plugin: PluginInfo;
   command: PluginCommandDescriptor;
+  seed?: Readonly<FormValues>;
   fixedArgs?: Readonly<Record<string, PluginSettingValue>>;
   onSucceeded?: (result: unknown) => void;
 }) {
   const { t } = useTranslation("plugins");
   const fields = (command.fields ?? []).filter(
-    (field) => !fixedArgs || !(field.key in fixedArgs),
+    (field) => !fixedArgs || !Object.hasOwn(fixedArgs, field.key),
   );
-  const [values, setValues] = useState<FormValues>(() => initialValues(fields));
+  // Reapply only the operator's edits when a live read finishes.
+  const [edits, setEdits] = useState<FormValues>({});
+  const values = { ...initialValues(fields, seed), ...edits };
   const [run, setRun] = useState<PluginCommandRun | null>(null);
   const runCommand = usePluginStore((state) => state.runCommand);
 
   const change = (key: string, value: PluginSettingValue) => {
-    setValues((current) => ({ ...current, [key]: value }));
+    setEdits((current) => ({ ...current, [key]: value }));
     if (run?.state === "invalid" || run?.state === "refused") setRun(null);
   };
 
@@ -57,7 +61,7 @@ export function usePluginCommandRun({
    * and not at all when it is `null`. A wrong field is told of first.
    */
   const start = async (sessionId: string | null) => {
-    const built = commandArgs(fields, values);
+    const built = commandArgs(fields, values, seed ? edits : undefined);
     if (!built.ok) {
       const { field } = built;
       let message = t("commands.required", { field: field.label });

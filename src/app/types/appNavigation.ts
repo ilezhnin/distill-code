@@ -1,3 +1,4 @@
+import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import type { SectionId } from "@/features/settings/ui/settingsSections";
 import type { DesignSystemSection } from "@/features/design-system/ui/designSystemSections";
 import type { BenchmarkLocation } from "@/features/benchmarks/lib/benchmarkNavigation";
@@ -22,7 +23,7 @@ export type AppNavigationLocation =
   | { view: "skills"; skillId: string | null }
   | ({ view: "benchmarks" } & BenchmarkLocation)
   | { view: "agents"; personaId: string | null }
-  | { view: "plugin-view"; pluginId: string; viewId: string }
+  | ({ view: "plugin-view" } & PluginViewTarget)
   | { view: "projects" }
   | { view: "search" }
   | { view: "session-history" }

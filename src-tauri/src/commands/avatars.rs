@@ -98,6 +98,15 @@ pub async fn import_user_avatar_data_url(
 }
 
 #[tauri::command]
+pub async fn import_user_avatar_file(
+    app: AppHandle,
+    source_path: String,
+) -> Result<String, String> {
+    let (bytes, mime_type, _) = load_image_avatar(&source_path)?;
+    write_user_avatar_with_poster(&app, &bytes, mime_type, None, None)
+}
+
+#[tauri::command]
 pub async fn import_agent_avatar_file(
     app: AppHandle,
     agent_path: String,
@@ -105,11 +114,16 @@ pub async fn import_agent_avatar_file(
 ) -> Result<String, String> {
     let trusted_roots = trusted_agent_roots(&app)?;
     let agent_path = validate_agent_source_path_with_roots(&agent_path, &trusted_roots.trusted)?;
-    let source_path = validate_imported_image_avatar_path(&source_path)?;
+    let (bytes, mime_type, extension) = load_image_avatar(&source_path)?;
+    write_agent_image_avatar(&app, &agent_path, &bytes, mime_type, extension)
+}
+
+fn load_image_avatar(source_path: &str) -> Result<(Vec<u8>, &'static str, &'static str), String> {
+    let source_path = validate_imported_image_avatar_path(source_path)?;
     let bytes = read_imported_image_avatar(&source_path)?;
     let (mime_type, extension) = imported_image_avatar_format(&bytes)
         .ok_or_else(|| "Avatar file must be a PNG, JPEG, GIF, or WebP image.".to_string())?;
-    write_agent_image_avatar(&app, &agent_path, &bytes, mime_type, extension)
+    Ok((bytes, mime_type, extension))
 }
 
 fn decode_imported_avatar_data_url(data_url: &str) -> Result<(Vec<u8>, &'static str), String> {
@@ -910,6 +924,64 @@ mod tests {
         fs::create_dir_all(&paths.meta).unwrap();
         fs::create_dir_all(&paths.media).unwrap();
         (dir, paths)
+    }
+
+    #[test]
+    fn image_files_round_trip_as_owned_user_avatar_refs() {
+        let (dir, paths) = temp_user_avatar_paths();
+        let source = dir.path().join("chosen.dat");
+        for (signature, mime, ext) in [
+            (PNG_SIGNATURE.as_slice(), "image/png", "png"),
+            (JPEG_SIGNATURE.as_slice(), "image/jpeg", "jpg"),
+            (GIF87A_SIGNATURE.as_slice(), "image/gif", "gif"),
+            (GIF89A_SIGNATURE.as_slice(), "image/gif", "gif"),
+            (b"RIFF1234WEBP".as_slice(), "image/webp", "webp"),
+        ] {
+            fs::write(&source, signature).unwrap();
+            let (bytes, detected, _) = load_image_avatar(source.to_str().unwrap()).unwrap();
+            assert_eq!(detected, mime);
+            let id = format!("gloopie-{}", Uuid::new_v4());
+            let reference =
+                write_user_avatar_at(&paths, &id, &bytes, detected, None, None).unwrap();
+            assert_eq!(reference, format!("user-avatar:{id}"));
+            let parsed = parse_user_avatar_ref(&reference).unwrap().unwrap();
+            let manifest = read_user_avatar_manifest(&paths, &parsed).unwrap();
+            assert_eq!(manifest.path, format!("{id}.{ext}"));
+            assert_eq!(manifest.mime_type, mime);
+            assert!(manifest.agent_source_path.is_none() && manifest.poster_path.is_none());
+            assert_eq!(
+                fs::read(paths.media.join(manifest.path)).unwrap(),
+                signature
+            );
+            delete_user_avatar_at(&paths, &reference).unwrap();
+            assert!(source.exists());
+        }
+    }
+
+    #[test]
+    fn image_file_import_checks_signature_and_ten_mib_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("chosen.png");
+        let path = source.to_str().unwrap();
+        for invalid in ["", dir.path().to_str().unwrap(), path] {
+            assert!(load_image_avatar(invalid).is_err());
+        }
+        for invalid in [
+            b"".as_slice(),
+            WEBM_SIGNATURE.as_slice(),
+            b"RIFF1234WAVE",
+            b"bad",
+        ] {
+            fs::write(&source, invalid).unwrap();
+            assert!(load_image_avatar(path).is_err());
+        }
+        fs::write(&source, PNG_SIGNATURE).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&source).unwrap();
+        file.set_len(10 * 1024 * 1024).unwrap();
+        assert_eq!(load_image_avatar(path).unwrap().0.len(), 10 * 1024 * 1024);
+        file.set_len(10 * 1024 * 1024 + 1).unwrap();
+        assert!(load_image_avatar(path).is_err());
+        assert!(read_imported_image_avatar(&source).is_err());
     }
 
     fn seed_user_avatar(paths: &UserAvatarPaths, id: &str) -> PathBuf {

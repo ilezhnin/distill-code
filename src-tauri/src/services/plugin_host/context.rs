@@ -18,7 +18,7 @@
 //! chat, or its backend ends.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -26,9 +26,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 /// How many blocks a pack holds.
 pub const MAX_BLOCKS: usize = 8;
 /// How long one block's text may be, in characters.
-pub const MAX_BLOCK_CHARS: usize = 8_000;
+pub const MAX_BLOCK_CHARS: usize = 32_000;
 /// How long the texts of a pack may be together, in characters.
-pub const MAX_PACK_CHARS: usize = 24_000;
+pub const MAX_PACK_CHARS: usize = 96_000;
+/// Compact UTF-8 JSON, leaving room for the RPC envelope on the pipe.
+pub(super) const MAX_PACK_BYTES: usize = 240 * 1024;
 /// How long a block's label may be, in characters.
 pub const MAX_LABEL_CHARS: usize = 80;
 /// How many accounts a block, or a pack, may name.
@@ -215,6 +217,27 @@ impl ContextPacks {
         chats.len() != before
     }
 
+    /// Count all of context.set's params, including chat, account lists and JSON escapes.
+    pub(super) fn set_params(
+        &self,
+        plugin: &str,
+        chat: &str,
+        params: &Map<String, Value>,
+    ) -> Result<usize, String> {
+        let bytes = serde_json::to_vec(params).map_err(|error| error.to_string())?;
+        if bytes.len() > MAX_PACK_BYTES {
+            return Err(format!(
+                "context.set params exceed {MAX_PACK_BYTES} UTF-8 bytes"
+            ));
+        }
+        self.set(
+            plugin,
+            chat,
+            params.get("blocks").unwrap_or(&Value::Null),
+            params.get("allowedAccounts"),
+        )
+    }
+
     /// Replaces the context pack of `chat` with `blocks`, a list of
     /// `{label?, text, allowedAccounts?}`. A block with `allowedAccounts`
     /// goes only to turns of the provider accounts it names (see
@@ -226,7 +249,7 @@ impl ContextPacks {
     /// Only the plugin that keeps the chat may, and a pack
     /// over a bound is refused whole. The pack stands until it is replaced or
     /// the chat is let go. Answers how many blocks it holds.
-    pub fn set(
+    fn set(
         &self,
         plugin: &str,
         chat: &str,
@@ -489,6 +512,32 @@ mod tests {
         packs.set("keeper", "c1", &blocks, None).unwrap();
         packs.release("keeper", "c1");
         assert_eq!(packs.prompt_block("c1", None), None);
+    }
+
+    #[test]
+    fn text_limits_count_unicode_scalars_separately_from_json_bytes() {
+        let packs = ContextPacks::default();
+        packs.bind("keeper", "c1").unwrap();
+        let store = |blocks| {
+            let params = json!({"chat": "c1", "blocks": blocks});
+            packs.set_params("keeper", "c1", params.as_object().unwrap())
+        };
+        for scalar in ["я", "🦊", "\"", "\\"] {
+            assert_eq!(store(json!([{"text": scalar.repeat(32_000)}])), Ok(1));
+            assert!(store(json!([{"text": scalar.repeat(32_001)}]))
+                .unwrap_err()
+                .contains("32000"));
+        }
+        let mut full = Value::Array(vec![json!({"text": "ж".repeat(32_000)}); 3]);
+        assert_eq!(store(full.clone()), Ok(3));
+        full.as_array_mut().unwrap().push(json!({"text": "🦊"}));
+        assert!(store(full).unwrap_err().contains("96000"));
+        for scalar in ["🦊", "\u{1}"] {
+            let blocks = Value::Array(vec![json!({"text": scalar.repeat(32_000)}); 2]);
+            assert!(store(blocks).unwrap_err().contains("245760"));
+        }
+        assert_eq!(store(Value::Array(vec![json!({"text":"a"}); 8])), Ok(8));
+        assert!(store(Value::Array(vec![json!({"text":"a"}); 9])).is_err());
     }
 
     #[test]
