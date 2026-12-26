@@ -45,6 +45,14 @@ vi.mock("../api/plugins", async (importOriginal) => ({
   setPluginSetting: vi.fn(),
 }));
 
+// Radix Select asks for what jsdom does not have.
+if (!HTMLElement.prototype.hasPointerCapture) {
+  HTMLElement.prototype.hasPointerCapture = () => false;
+}
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}
+
 function renderWith(plugins: api.PluginInfo[]) {
   vi.mocked(api.listPlugins).mockResolvedValue(
     sampleSnapshot({ plugins, chatEnabled: {} }),
@@ -428,6 +436,127 @@ describe("PluginsSettingsSection", () => {
       fireEvent.blur(speed);
       expect(await screen.findByText("Enter 4 or less.")).toBeInTheDocument();
       expect(api.setPluginSetting).toHaveBeenCalledTimes(1);
+    });
+
+    describe("a setting that is refused", () => {
+      const reason = "The large engine is not installed.";
+      const row = (control: HTMLElement) =>
+        control.closest('[data-slot="settings-row"]') as HTMLElement;
+
+      it("says why under its field, which shows what is kept", async () => {
+        renderWith([withSettings()]);
+        vi.mocked(api.setPluginSetting).mockRejectedValue(reason);
+        await openDetail();
+
+        const auto = screen.getByRole("switch", { name: "Start by itself" });
+        fireEvent.click(auto);
+
+        // The only one on the page: no banner repeats it.
+        const said = await screen.findByRole("alert");
+        expect(said).toHaveTextContent(reason);
+        expect(row(auto)).toContainElement(said);
+        expect(auto).toHaveAccessibleDescription(reason);
+        expect(auto).toHaveAttribute("aria-checked", "false");
+        expect(auto).toBeEnabled();
+        const speed = screen.getByRole("spinbutton", { name: "Speed" });
+        expect(speed).not.toHaveAccessibleDescription();
+        expect(usePluginStore.getState().failures).toEqual({});
+      });
+
+      it("leaves a list on the entry that is kept", async () => {
+        const user = userEvent.setup();
+        renderWith([withSettings({ settingsValues: { engine: "nano" } })]);
+        vi.mocked(api.setPluginSetting).mockRejectedValue(reason);
+        await openDetail();
+
+        const engine = screen.getByRole("combobox", { name: "Engine" });
+        await user.click(engine);
+        await user.click(await screen.findByRole("option", { name: "Large" }));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(reason);
+        expect(api.setPluginSetting).toHaveBeenCalledWith(
+          "sample-plugin",
+          "engine",
+          "large",
+        );
+        expect(engine).toHaveTextContent("Nano");
+        expect(engine).toHaveAccessibleDescription(reason);
+      });
+
+      it("keeps what was typed until the next try", async () => {
+        const values = { engine: "large", host: "box:1" };
+        const plugin = withSettings({ settingsValues: values });
+        renderWith([plugin]);
+        vi.mocked(api.setPluginSetting).mockRejectedValueOnce(reason);
+        await openDetail();
+
+        const host = screen.getByRole("textbox", { name: "Address" });
+        const type = (value: string) => {
+          fireEvent.change(host, { target: { value } });
+          fireEvent.blur(host);
+        };
+        type("box:2");
+        expect(await screen.findByRole("alert")).toHaveTextContent(reason);
+        expect(host).toHaveValue("box:2");
+        expect(host).toBeInvalid();
+        expect(host).toHaveAccessibleDescription(reason);
+
+        vi.mocked(api.setPluginSetting).mockResolvedValueOnce({
+          ...plugin,
+          settingsValues: { ...values, host: "box:3" },
+        });
+        type("box:3");
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        await waitFor(() => expect(host).toBeEnabled());
+        expect(host).toHaveValue("box:3");
+        expect(host).toBeValid();
+      });
+
+      it("asks a plugin that is off, and says so when no reason came", async () => {
+        renderWith([withSettings({ status: "disabled" })]);
+        vi.mocked(api.setPluginSetting).mockRejectedValue("");
+        await openDetail();
+
+        const auto = screen.getByRole("switch", { name: "Start by itself" });
+        expect(auto).toBeEnabled();
+        fireEvent.click(auto);
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "The setting of Sample Plugin was not saved.",
+        );
+      });
+
+      it("mentions a check only when it takes a while", async () => {
+        renderWith([withSettings()]);
+        let refuse: (reason: string) => void = () => {};
+        vi.mocked(api.setPluginSetting).mockReturnValue(
+          new Promise((_, reject) => {
+            refuse = reject;
+          }),
+        );
+        await openDetail();
+        const auto = screen.getByRole("switch", { name: "Start by itself" });
+        const checking =
+          "Sample Plugin is checking this. It takes 5 seconds at most.";
+
+        vi.useFakeTimers();
+        try {
+          fireEvent.click(auto);
+          act(() => void vi.advanceTimersByTime(299));
+          expect(screen.queryByText(checking)).not.toBeInTheDocument();
+          act(() => void vi.advanceTimersByTime(1));
+          expect(within(row(auto)).getByRole("status")).toHaveTextContent(
+            checking,
+          );
+          expect(auto).toHaveAccessibleDescription(checking);
+
+          await act(async () => refuse(reason));
+          expect(screen.queryByText(checking)).not.toBeInTheDocument();
+          expect(auto).toHaveAccessibleDescription(reason);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
 
     it("hides what does not apply and keeps its value", async () => {

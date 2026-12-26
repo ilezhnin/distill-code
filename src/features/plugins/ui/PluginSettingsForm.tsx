@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/cn";
 import { Input } from "@/shared/ui/input";
@@ -21,13 +21,20 @@ import type {
   PluginSettingValue,
 } from "../api/plugins";
 import { grouped, settingValues, visibleSettings } from "../lib/pluginRules";
-import { usePluginStore } from "../stores/pluginStore";
+import { pluginDisplayName, usePluginStore } from "../stores/pluginStore";
+
+/** A check that is over sooner is not mentioned: it would only flicker. */
+const CHECKING_SHOWN_AFTER_MS = 300;
 
 interface FieldProps<Field extends PluginSettingField> {
   field: Field;
   value: PluginSettingValue | undefined;
   disabled: boolean;
   labelId: string;
+  /** What is said under the field at the moment, when something is. */
+  noticeId: string | undefined;
+  /** The draft is one the host did not keep. */
+  refused: boolean;
   onCommit: (value: PluginSettingValue) => void;
 }
 
@@ -39,6 +46,8 @@ function TextSettingField({
   value,
   disabled,
   labelId,
+  noticeId,
+  refused,
   onCommit,
 }: FieldProps<TextField>) {
   const { t } = useTranslation("plugins");
@@ -84,7 +93,8 @@ function TextSettingField({
       <Input
         type={field.type === "number" ? "number" : "text"}
         aria-labelledby={labelId}
-        aria-invalid={invalid ? true : undefined}
+        aria-describedby={noticeId}
+        aria-invalid={invalid || refused ? true : undefined}
         value={draft}
         disabled={disabled}
         placeholder={field.type === "string" ? field.placeholder : undefined}
@@ -106,6 +116,24 @@ function TextSettingField({
   );
 }
 
+/** Whether `running` has been true for longer than `ms`. */
+function useLasting(running: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => setLasting(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [running, ms]);
+  return lasting;
+}
+
+/**
+ * One setting. The plugin may refuse a value before it is saved: the reason
+ * is said under the field, which still shows what is kept.
+ */
 function SettingField({
   plugin,
   field,
@@ -115,21 +143,48 @@ function SettingField({
   field: PluginSettingField;
   value: PluginSettingValue | undefined;
 }) {
+  const { t } = useTranslation("plugins");
+  const name = pluginDisplayName(plugin);
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
   const setSetting = usePluginStore((state) => state.setSetting);
-  const commit = (next: PluginSettingValue) =>
-    void setSetting(plugin.id, field.key, next);
+  const [asking, setAsking] = useState(false);
+  const checking = useLasting(asking, CHECKING_SHOWN_AFTER_MS);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const id = useId();
+  const noticeId = refusal || checking ? id : undefined;
+
+  const commit = async (next: PluginSettingValue) => {
+    setRefusal(null);
+    setAsking(true);
+    const outcome = await setSetting(plugin.id, field.key, next);
+    setAsking(false);
+    if (!outcome.ok) {
+      setRefusal(outcome.message ?? t("failure.setting", { name }));
+    }
+  };
 
   return (
     <SettingsRow
       density="compact"
       label={field.label}
       description={field.description}
+      details={
+        refusal ? (
+          <p id={id} role="alert" className="text-xs text-destructive">
+            {refusal}
+          </p>
+        ) : checking ? (
+          <p id={id} role="status" className="text-xs text-muted-foreground">
+            {t("settingsForm.checking", { name })}
+          </p>
+        ) : null
+      }
       action={({ labelId }) => {
         if (field.type === "boolean") {
           return (
             <Switch
               aria-labelledby={labelId}
+              aria-describedby={noticeId}
               checked={value === true}
               disabled={busy}
               onCheckedChange={commit}
@@ -143,7 +198,11 @@ function SettingField({
               disabled={busy}
               onValueChange={commit}
             >
-              <SelectTrigger size="sm" aria-labelledby={labelId}>
+              <SelectTrigger
+                size="sm"
+                aria-labelledby={labelId}
+                aria-describedby={noticeId}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -162,6 +221,8 @@ function SettingField({
             value={value}
             disabled={busy}
             labelId={labelId}
+            noticeId={noticeId}
+            refused={refusal !== null}
             onCommit={commit}
           />
         );

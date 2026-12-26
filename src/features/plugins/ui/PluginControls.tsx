@@ -17,7 +17,6 @@ const FAILURE_KEYS = {
   restart: "failure.restart",
   uninstall: "failure.uninstall",
   chatToggle: "failure.chatToggle",
-  setting: "failure.setting",
 } as const satisfies Record<PluginFailure["operation"], string>;
 
 /** Turns a plugin on or off for the whole app. */

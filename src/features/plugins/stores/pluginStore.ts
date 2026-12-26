@@ -29,10 +29,13 @@ export type PluginOperation =
   | "command"
   | "setting";
 
+/** What a form asks for, and shows the outcome of where it was asked. */
+type FormOperation = Extract<PluginOperation, "command" | "setting">;
+
 /** A refused or failed operation, kept until the next try or dismissal. */
 export interface PluginFailure {
-  /** A command's outcome belongs to the form it was run from. */
-  operation: Exclude<PluginOperation, "command">;
+  /** A command's or a setting's outcome belongs to the form it came from. */
+  operation: Exclude<PluginOperation, FormOperation>;
   /** The host's own words, when it gave any. */
   message: string | null;
   /** The chat the operation was for, when it was for one. */
@@ -49,11 +52,20 @@ export interface PluginActionFailure {
   stop?: number;
 }
 
+/** Why something a form asked for was not done. */
+interface PluginRefusal {
+  ok: false;
+  /** The host's own words, when it gave any. */
+  message: string | null;
+}
+
 /** How a command the operator ran ended. */
 export type PluginCommandOutcome =
   | { ok: true; result: unknown }
-  /** The host's own words, when it gave any. */
-  | { ok: false; message: string | null };
+  | PluginRefusal;
+
+/** Whether the host kept a setting the operator chose, or why not. */
+export type PluginSettingOutcome = { ok: true } | PluginRefusal;
 
 type PluginFailureScope = Pick<PluginFailure, "sessionId">;
 
@@ -117,11 +129,15 @@ interface PluginStoreActions {
   runCommand: (
     invocation: PluginActionInvocation,
   ) => Promise<PluginCommandOutcome>;
+  /**
+   * Has the host keep a setting, which the plugin may refuse. The outcome is
+   * the caller's to show, as with a command.
+   */
   setSetting: (
     pluginId: string,
     key: string,
     value: PluginSettingValue,
-  ) => Promise<boolean>;
+  ) => Promise<PluginSettingOutcome>;
   dismissFailure: (pluginId: string) => void;
   dismissInstallFailure: () => void;
 }
@@ -274,6 +290,25 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         },
       }));
       return false;
+    }
+  }
+
+  /** Runs what a form asked for on a plugin that is not busy. */
+  async function runForForm<T>(
+    pluginId: string,
+    operation: FormOperation,
+    call: () => Promise<T>,
+  ): Promise<{ ok: true; result: T } | PluginRefusal> {
+    if (get().pending[pluginId]) return { ok: false, message: null };
+    set((state) => ({
+      pending: { ...state.pending, [pluginId]: operation },
+    }));
+    try {
+      return { ok: true, result: await call() };
+    } catch (error) {
+      return { ok: false, message: pluginErrorText(error) };
+    } finally {
+      set((state) => ({ pending: without(state.pending, pluginId) }));
     }
   }
 
@@ -441,28 +476,18 @@ export const usePluginStore = create<PluginStore>((set, get) => {
       return failure === null;
     },
 
-    runCommand: async (invocation) => {
-      const { pluginId } = invocation;
-      if (get().pending[pluginId]) return { ok: false, message: null };
-      set((state) => ({
-        pending: { ...state.pending, [pluginId]: "command" },
-      }));
-      try {
-        return { ok: true, result: await invokePluginAction(invocation) };
-      } catch (error) {
-        return { ok: false, message: pluginErrorText(error) };
-      } finally {
-        set((state) => ({ pending: without(state.pending, pluginId) }));
-      }
-    },
-
-    setSetting: (pluginId, key, value) =>
-      run(
-        pluginId,
-        "setting",
-        () => setPluginSetting(pluginId, key, value),
-        applyPlugin,
+    runCommand: (invocation) =>
+      runForForm(invocation.pluginId, "command", () =>
+        invokePluginAction(invocation),
       ),
+
+    setSetting: async (pluginId, key, value) => {
+      const outcome = await runForForm(pluginId, "setting", async () => {
+        const plugin = await setPluginSetting(pluginId, key, value);
+        set((state) => applyPlugin(state, plugin));
+      });
+      return outcome.ok ? { ok: true } : outcome;
+    },
 
     dismissFailure: (pluginId) =>
       set((state) => ({ failures: without(state.failures, pluginId) })),

@@ -120,7 +120,8 @@
   "settingsForm": {
     "notANumber": "Introduce un número.",
     "belowMin": "Introduce {{min}} o más.",
-    "aboveMax": "Introduce {{max}} o menos."
+    "aboveMax": "Introduce {{max}} o menos.",
+    "checking": "{{name}} lo está comprobando. Tarda 5 segundos como máximo."
   },
   "commands": {
     "running": "Ejecutando…",

@@ -14,6 +14,7 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -28,7 +29,20 @@ use crate::services::process::{apply_no_window_async, StrictJob};
 
 /// How long the backend may take to accept one line. One that stopped reading
 /// its stdin is ended instead of holding the host.
-const WRITE_LIMIT: Duration = Duration::from_secs(10);
+pub(super) const WRITE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+/// The least time a call is written with. A write that is cut off ends the
+/// process, and a healthy one must not end because a call reached it in the
+/// last moment.
+const LEAST_WRITE: Duration = Duration::from_millis(100);
+/// How long a line may hold the pipe past the deadline of an open check.
+pub(super) const WITHDRAW_LIMIT: Duration =
+    Duration::from_millis(if cfg!(test) { 500 } else { 250 });
+/// The most that one `$/cancel` of a check may take.
+const CANCEL_CAP: Duration = WITHDRAW_LIMIT;
+/// When nothing of a check is left, counted from its own deadline. A fixed
+/// point in time: no other line and no other `$/cancel` moves it.
+pub(super) const WITHDRAW_CUTOFF: Duration =
+    Duration::from_millis(if cfg!(test) { 1000 } else { 500 });
 const READ_CHUNK_BYTES: usize = 16 * 1024;
 
 /// The variables a backend gets, when this process has them. Everything else
@@ -187,6 +201,12 @@ pub enum Order {
         method: &'static str,
         params: Map<String, Value>,
         limit: Duration,
+        /// When the caller stops waiting, queue and pipe included. `None`:
+        /// `limit` from the moment the order leaves the queue.
+        deadline: Option<tokio::time::Instant>,
+        /// The call is worth nothing without its caller and is not written
+        /// once nobody waits. `true` for `settings.check` only.
+        cancel_if_abandoned: bool,
         answer: oneshot::Sender<Result<Value, Failure>>,
     },
     /// Tell it something it does not answer. One it may not hear is dropped.
@@ -212,7 +232,42 @@ pub enum Ended {
 struct Waiting {
     method: &'static str,
     deadline: tokio::time::Instant,
+    /// It is a check, as its order said.
+    cancel_if_abandoned: bool,
     answer: oneshot::Sender<Result<Value, Failure>>,
+}
+
+/// Until when the next line may be written. `until` is its own limit. Only an
+/// open check shortens it: without one this is `until`, whatever else is
+/// waited for.
+fn allowed(until: tokio::time::Instant, waiting: &HashMap<u64, Waiting>) -> tokio::time::Instant {
+    waiting
+        .values()
+        .filter(|call| call.cancel_if_abandoned)
+        .map(|call| call.deadline + WITHDRAW_LIMIT)
+        .fold(until, tokio::time::Instant::min)
+}
+
+/// The overdue call to withdraw next, and until when its `$/cancel` may be
+/// written: `None` once its cutoff has come. Checks go first, the earliest
+/// deadline in front. `now` is handed in, so a test needs no clock.
+fn next_late(
+    waiting: &HashMap<u64, Waiting>,
+    now: tokio::time::Instant,
+) -> Option<(u64, Option<tokio::time::Instant>)> {
+    let (is_other, deadline, number) = waiting
+        .iter()
+        .filter(|(_, call)| call.deadline <= now)
+        .map(|(number, call)| (!call.cancel_if_abandoned, call.deadline, *number))
+        .min()?;
+    if is_other {
+        return Some((number, Some(allowed(now + WRITE_LIMIT, waiting))));
+    }
+    let cutoff = deadline + WITHDRAW_CUTOFF;
+    if now >= cutoff {
+        return Some((number, None));
+    }
+    Some((number, Some(cutoff.min(now + CANCEL_CAP))))
 }
 
 /// How a backend ended.
@@ -325,13 +380,25 @@ impl Running {
     /// Writes one line to the backend. A line over the limit is not sent. A
     /// backend that does not take it in time is ended.
     pub async fn send(&mut self, line: String) -> Result<(), Failure> {
+        self.send_until(line, tokio::time::Instant::now() + WRITE_LIMIT)
+            .await
+    }
+
+    /// [`Running::send`] with the point in time at which the backend must
+    /// have taken the line. A duration would start to count some time after
+    /// the clock was read; a point in time does not move.
+    async fn send_until(
+        &mut self,
+        line: String,
+        until: tokio::time::Instant,
+    ) -> Result<(), Failure> {
         if line.len() > MAX_LINE_BYTES || line.contains('\n') {
             return Err(Failure::TooLong);
         }
         let Some(stdin) = self.stdin.as_mut() else {
             return Err(Failure::Exited);
         };
-        let written = tokio::time::timeout(WRITE_LIMIT, async {
+        let written = tokio::time::timeout_at(until, async {
             stdin.write_all(line.as_bytes()).await?;
             stdin.write_all(b"\n").await?;
             stdin.flush().await
@@ -448,19 +515,63 @@ impl Running {
         &mut self.broker
     }
 
+    /// Writes one line of the serving loop, in the time an open check leaves
+    /// it.
+    async fn pass(&mut self, line: String, waiting: &HashMap<u64, Waiting>) -> Result<(), Failure> {
+        let until = allowed(tokio::time::Instant::now() + WRITE_LIMIT, waiting);
+        self.send_until(line, until).await
+    }
+
+    /// Withdraws every call whose time is up. It looks again after each write:
+    /// a check that ended meanwhile is taken now, with a cutoff of its own.
+    /// So at its own deadline + [`WITHDRAW_CUTOFF`] at the latest the
+    /// `$/cancel` of a check is written, or the process is told to end.
+    async fn withdraw_late(&mut self, waiting: &mut HashMap<u64, Waiting>) -> Result<(), Failure> {
+        while let Some((number, until)) = next_late(waiting, tokio::time::Instant::now()) {
+            if let Some(call) = waiting.remove(&number) {
+                let _ = call.answer.send(Err(Failure::Timeout(call.method)));
+            }
+            let Some(line) = self.broker.cancel(number) else {
+                continue;
+            };
+            let written = match until {
+                Some(until) => self.send_until(line, until).await,
+                // The cutoff has come: nothing is written.
+                None => Err(Failure::Broken),
+            };
+            if let Err(failure) = written {
+                // For a broken pipe too: `end` gets there only after the
+                // authority.
+                self.job.kill();
+                return Err(failure);
+            }
+        }
+        Ok(())
+    }
+
     /// Serves the backend until the owner stops it or it is gone. The pipe is
     /// read the whole time, so a call of the backend is carried out and
     /// answered while calls of the host are still open, and the other way
     /// round. The authority is held only between two waits, never across one.
+    ///
+    /// `alive` goes out with the first sign that the backend ends, before
+    /// anything is waited for: what it said until then is not acted on any
+    /// more, although its queue is still open.
     pub async fn serve(
         mut self,
         authority: Arc<Mutex<Authority>>,
         mut orders: mpsc::UnboundedReceiver<Order>,
         service: Arc<dyn Service>,
+        alive: Arc<AtomicBool>,
     ) -> Ended {
         let (prepared, mut finished) = mpsc::unbounded_channel::<(Call, Result<Value, Value>)>();
         let mut waiting: HashMap<u64, Waiting> = HashMap::new();
         let failure = loop {
+            // Before anything else is written, whatever is queued: `select!`
+            // picks at random among what is ready.
+            if let Err(failure) = self.withdraw_late(&mut waiting).await {
+                break failure;
+            }
             let next = waiting.values().map(|call| call.deadline).min();
             let timeout = async {
                 match next {
@@ -485,16 +596,30 @@ impl Running {
                         break failure;
                     }
                 }
+                // The process itself is gone. Something it started may keep
+                // the pipe open, so the loop reads on to its end.
+                _ = self.child.wait(), if alive.load(Ordering::Acquire) => {
+                    alive.store(false, Ordering::Release);
+                }
                 order = orders.recv() => match order {
                     None => {
+                        alive.store(false, Ordering::Release);
                         let mut authority = authority.lock().await;
                         return Ended::Stopped(self.stop(&mut authority, Duration::ZERO).await);
                     }
                     Some(Order::Stop { grace }) => {
+                        alive.store(false, Ordering::Release);
                         let mut authority = authority.lock().await;
                         return Ended::Stopped(self.stop(&mut authority, grace).await);
                     }
-                    Some(Order::Call { method, params, limit, answer }) => {
+                    Some(Order::Call {
+                        method,
+                        params,
+                        limit,
+                        deadline,
+                        cancel_if_abandoned,
+                        answer,
+                    }) => {
                         let called = {
                             let authority = authority.lock().await;
                             self.broker.call(method, params, &authority)
@@ -504,10 +629,29 @@ impl Running {
                                 let _ = answer.send(Err(Failure::Refused(refusal)));
                             }
                             Ok((call, line)) => {
-                                let deadline = tokio::time::Instant::now() + limit;
-                                match self.send(line).await {
+                                let now = tokio::time::Instant::now();
+                                let deadline = deadline.unwrap_or(now + limit);
+                                let remaining = deadline.saturating_duration_since(now);
+                                if remaining < LEAST_WRITE
+                                    || (cancel_if_abandoned && answer.is_closed())
+                                {
+                                    // Not one byte of it was written.
+                                    self.broker.forget(call);
+                                    let _ = answer.send(Err(Failure::Timeout(method)));
+                                    continue;
+                                }
+                                let until = allowed(deadline.min(now + WRITE_LIMIT), &waiting);
+                                match self.send_until(line, until).await {
                                     Ok(()) => {
-                                        waiting.insert(call, Waiting { method, deadline, answer });
+                                        waiting.insert(
+                                            call,
+                                            Waiting {
+                                                method,
+                                                deadline,
+                                                cancel_if_abandoned,
+                                                answer,
+                                            },
+                                        );
                                     }
                                     // The host's own line was too long: the
                                     // backend did nothing wrong and goes on.
@@ -516,7 +660,9 @@ impl Running {
                                         let _ = answer.send(Err(Failure::TooLong));
                                     }
                                     Err(failure) => {
-                                        waiting.insert(call, Waiting { method, deadline, answer });
+                                        if deadline <= tokio::time::Instant::now() {
+                                            let _ = answer.send(Err(Failure::Timeout(method)));
+                                        }
                                         break failure;
                                     }
                                 }
@@ -531,7 +677,7 @@ impl Running {
                         // A refusal means the plugin may not hear this any
                         // more: it was switched off for the chat meanwhile.
                         if let Ok(line) = line {
-                            match self.send(line).await {
+                            match self.pass(line, &waiting).await {
                                 Ok(()) => {}
                                 Err(Failure::TooLong) => log::warn!(
                                     "[plugin-host] {method} was too long for one message and was not told"
@@ -550,7 +696,7 @@ impl Running {
                         })
                     };
                     if let Some(reply) = reply {
-                        match self.send(reply).await {
+                        match self.pass(reply, &waiting).await {
                             Ok(()) => service.answered(&*authority.lock().await),
                             // The broker answers within the limit. A line it
                             // did not bound is not the backend's fault.
@@ -561,31 +707,16 @@ impl Running {
                         }
                     }
                 }
-                () = timeout => {
-                    let now = tokio::time::Instant::now();
-                    let late: Vec<u64> = waiting
-                        .iter()
-                        .filter(|(_, call)| call.deadline <= now)
-                        .map(|(number, _)| *number)
-                        .collect();
-                    let mut broken = None;
-                    for number in late {
-                        if let Some(call) = waiting.remove(&number) {
-                            let _ = call.answer.send(Err(Failure::Timeout(call.method)));
-                        }
-                        if let Some(line) = self.broker.cancel(number) {
-                            if let Err(failure) = self.send(line).await {
-                                broken = Some(failure);
-                                break;
-                            }
-                        }
-                    }
-                    if let Some(failure) = broken {
-                        break failure;
-                    }
-                }
+                // The next round withdraws what is late.
+                () = timeout => {}
             }
         };
+        // The sign goes out and the job is ended before anything is waited
+        // for. A line that found the pipe broken has not ended it yet, and
+        // `end` gets there only after the authority, which someone else may
+        // hold past the cutoff of an open check.
+        alive.store(false, Ordering::Release);
+        self.job.kill();
         // Whoever still waits learns from the closed channel that it is gone.
         drop(waiting);
         let mut authority = authority.lock().await;
@@ -629,10 +760,10 @@ impl Running {
                         Ok(Err(error)) => Err(Failure::Plugin(call.method, said(&error))),
                     });
                 }
-                Event::Cancelled { reply, .. } => self.send(reply).await?,
+                Event::Cancelled { reply, .. } => self.pass(reply, waiting).await?,
                 Event::Refused { reply, .. } => {
                     if let Some(reply) = reply {
-                        self.send(reply).await?;
+                        self.pass(reply, waiting).await?;
                     }
                 }
                 Event::Broken => {
@@ -807,6 +938,113 @@ mod tests {
         backoff.started(start);
         assert_eq!(backoff.crashed(start + Backoff::STABLE), seconds(1));
     }
+
+    const fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    fn open_call(deadline: tokio::time::Instant, cancel_if_abandoned: bool) -> Waiting {
+        Waiting {
+            method: "settings.check",
+            deadline,
+            cancel_if_abandoned,
+            answer: oneshot::channel().0,
+        }
+    }
+
+    /// Withdraws checks with these deadlines on a pipe that takes `takes` for
+    /// one `$/cancel`, on points in time without a clock. When each of them
+    /// was settled, in the order of the deadlines, and when `kill()` came.
+    fn withdrawn(deadlines: [Duration; 3], takes: Duration) -> ([Duration; 3], Option<Duration>) {
+        let start = tokio::time::Instant::now();
+        let mut waiting: HashMap<u64, Waiting> = (0..)
+            .zip(deadlines)
+            .map(|(number, deadline)| (number, open_call(start + deadline, true)))
+            .collect();
+        let mut settled = [Duration::MAX; 3];
+        let mut now = start;
+        loop {
+            let Some((number, until)) = next_late(&waiting, now) else {
+                // The loop sleeps until the next deadline.
+                match waiting.values().map(|call| call.deadline).min() {
+                    Some(next) => now = next,
+                    None => return (settled, None),
+                }
+                continue;
+            };
+            waiting.remove(&number);
+            let killed = match until {
+                Some(until) if now + takes <= until => {
+                    now += takes;
+                    settled[number as usize] = now - start;
+                    continue;
+                }
+                Some(until) => until - start,
+                None => now - start,
+            };
+            // `kill()` settles this one and all that are still open.
+            for open in &mut settled {
+                *open = (*open).min(killed);
+            }
+            return (settled, Some(killed));
+        }
+    }
+
+    #[test]
+    fn no_check_outlives_its_own_cutoff() {
+        let together = [ms(0); 3];
+        let staggered = [ms(0), ms(0), ms(200)];
+        for deadlines in [together, staggered] {
+            for takes in (0..=600).map(ms) {
+                let (settled, _) = withdrawn(deadlines, takes);
+                for (settled, deadline) in settled.into_iter().zip(deadlines) {
+                    assert!(
+                        settled <= deadline + WITHDRAW_CUTOFF,
+                        "{takes:?} for each of {deadlines:?}: {settled:?}"
+                    );
+                }
+            }
+        }
+        let at = |settled: [u64; 3], killed| (settled.map(ms), Some(ms(killed)));
+        assert_eq!(withdrawn(together, ms(450)), at([450, 900, 1000], 1000));
+        assert_eq!(withdrawn(staggered, ms(450)), at([450, 900, 1200], 1200));
+        // The limits of a test are twice those of the app. So this is what the
+        // app does in half the time: 240 ms for each `$/cancel`, written at
+        // 240 and 480 ms, ended at 500 ms, or at 700 ms when the third check
+        // ends 200 ms after the others.
+        let later = [ms(0), ms(0), ms(400)];
+        assert_eq!(withdrawn(together, ms(480)), at([480, 960, 1000], 1000));
+        assert_eq!(withdrawn(later, ms(480)), at([480, 960, 1400], 1400));
+        // A blocked pipe, and one that moves.
+        assert_eq!(withdrawn(together, ms(501)), at([500; 3], 500));
+        assert_eq!(
+            withdrawn(together, ms(50)),
+            ([ms(50), ms(100), ms(150)], None)
+        );
+    }
+
+    #[test]
+    fn only_an_open_check_shortens_the_time_of_a_line() {
+        let now = tokio::time::Instant::now();
+        let until = now + WRITE_LIMIT;
+        let mut waiting = HashMap::from([(1, open_call(now, false))]);
+        assert_eq!(allowed(until, &waiting), until);
+        // Another call that is late goes after the checks and has the limit
+        // of any line.
+        assert_eq!(next_late(&waiting, now), Some((1, Some(until))));
+        waiting.insert(3, open_call(now + ms(20), true));
+        waiting.insert(2, open_call(now + ms(10), true));
+        assert_eq!(allowed(until, &waiting), now + ms(10) + WITHDRAW_LIMIT);
+        assert_eq!(allowed(now, &waiting), now);
+        let later = now + ms(20);
+        assert_eq!(
+            next_late(&waiting, later),
+            Some((2, Some(later + CANCEL_CAP)))
+        );
+        // Its cutoff has come: nothing is written any more.
+        let cutoff = now + ms(10) + WITHDRAW_CUTOFF;
+        assert_eq!(next_late(&waiting, cutoff), Some((2, None)));
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -867,6 +1105,9 @@ lines.on('line', (line) => {
       return answer(message.id, null);
     case 'flood':
       return process.stdout.write('x'.repeat(300 * 1024) + '\n');
+    case 'sleep':
+      return answer(message.id, null, () =>
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000));
     default:
       return answer(message.id, null);
   }
@@ -1135,6 +1376,50 @@ lines.on('line', (line) => {
         let mut running = start(&mut plugin, STEP).await.unwrap();
         running.ping(&plugin.authority, STEP).await.unwrap();
         assert!(running.stop(&mut plugin.authority, STEP).await.clean);
+    }
+
+    /// Withdraws a check whose deadline passed `overdue` ago from a backend
+    /// that reads no more and whose pipe is full: how long that took.
+    async fn withdraw_blocked(overdue: Duration) -> Duration {
+        let mut plugin = plugin("");
+        let mut running = start(&mut plugin, STEP).await.unwrap();
+        invoke(&mut running, &plugin.authority, "sleep")
+            .await
+            .unwrap();
+        running.send("x".repeat(64 * 1024 - 1)).await.unwrap();
+        let (number, _) = running
+            .broker()
+            .call("ping", Map::new(), &plugin.authority)
+            .unwrap();
+        let (answer, mut answered) = oneshot::channel();
+        let now = tokio::time::Instant::now();
+        let check = Waiting {
+            method: "settings.check",
+            deadline: now - overdue,
+            cancel_if_abandoned: true,
+            answer,
+        };
+        let mut waiting = HashMap::from([(number, check)]);
+        let ended = running.withdraw_late(&mut waiting).await;
+        let took = now.elapsed();
+        assert_eq!(ended, Err(Failure::Broken));
+        let told = answered.try_recv().unwrap();
+        assert_eq!(told, Err(Failure::Timeout("settings.check")));
+        assert!(waiting.is_empty());
+        running.crashed(&mut plugin.authority).await;
+        took
+    }
+
+    #[tokio::test]
+    async fn a_blocked_cancel_has_what_is_left_until_the_cutoff() {
+        // The timer tick and the scheduler of Windows, and nothing else.
+        const SLACK: Duration = Duration::from_millis(300);
+        let left = Duration::from_millis(100);
+        let took = withdraw_blocked(WITHDRAW_CUTOFF - left).await;
+        assert!(took >= left && took <= left + SLACK, "{took:?}");
+        // Nothing is left: ended at once.
+        let took = withdraw_blocked(WITHDRAW_CUTOFF + left).await;
+        assert!(took < left, "{took:?}");
     }
 
     #[tokio::test]

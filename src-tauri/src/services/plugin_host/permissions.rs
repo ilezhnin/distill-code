@@ -38,13 +38,14 @@ enum Access {
 /// Some rows have a check of their own beside the table: a call that names a
 /// message ([`Authority::use_of`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
 /// `chat.send` ([`STARTS_WORK`]).
-const METHODS: [(&str, Direction, ApiVersion, Access, bool); 26] = {
+const METHODS: [(&str, Direction, ApiVersion, Access, bool); 27] = {
     use Access::{Implicit, Lifecycle, Needs, Teardown};
     use Direction::{ToHost, ToPlugin};
     use Permission::{ChatEvents, ChatHistory, ChatInput, ChatMessage, ChatSend, Notify, Ui};
     const V1_0: ApiVersion = ApiVersion(1, 0);
     const V1_1: ApiVersion = ApiVersion(1, 1);
     const V1_2: ApiVersion = ApiVersion(1, 2);
+    const V1_4: ApiVersion = ApiVersion(1, 4);
     [
         ("initialize", ToPlugin, V1_0, Lifecycle, false),
         ("activate", ToPlugin, V1_0, Lifecycle, false),
@@ -52,6 +53,7 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 26] = {
         ("ping", ToPlugin, V1_0, Lifecycle, false),
         ("deactivate", ToPlugin, V1_0, Teardown, false),
         ("command.invoke", ToPlugin, V1_0, Needs(Ui), false),
+        ("settings.check", ToPlugin, V1_4, Implicit, false),
         ("settings.changed", ToPlugin, V1_0, Implicit, false),
         ("chat.revoked", ToPlugin, V1_0, Implicit, false),
         ("chat.event", ToPlugin, V1_0, Needs(ChatEvents), true),
@@ -660,7 +662,7 @@ mod tests {
     use serde_json::json;
     use Direction::{ToHost, ToPlugin};
 
-    const NEWEST: ApiVersion = ApiVersion(1, 3);
+    const NEWEST: ApiVersion = ApiVersion(1, 4);
     const LIFECYCLE: [&str; 5] = ["initialize", "activate", "migrate", "ping", "deactivate"];
 
     fn all() -> BTreeSet<Permission> {
@@ -854,6 +856,7 @@ mod tests {
             &LIFECYCLE[..],
             &[
                 "command.invoke",
+                "settings.check",
                 "settings.changed",
                 "chat.revoked",
                 "chat.event",
@@ -889,13 +892,19 @@ mod tests {
             "context.release",
             "context.set",
         ];
+        // Listed first: the table has it with the other calls to a plugin.
+        let since_1_4 = ["settings.check"];
         assert_eq!(
             missing(ApiVersion(1, 0)),
-            [&since_1_1[..], &since_1_2].concat()
+            [&since_1_4[..], &since_1_1, &since_1_2].concat()
         );
-        assert_eq!(missing(ApiVersion(1, 1)), since_1_2);
-        assert_eq!(missing(ApiVersion(1, 2)), [""; 0]);
-        assert_eq!(missing(ApiVersion(1, 3)), [""; 0]);
+        assert_eq!(
+            missing(ApiVersion(1, 1)),
+            [&since_1_4[..], &since_1_2].concat()
+        );
+        assert_eq!(missing(ApiVersion(1, 2)), since_1_4);
+        assert_eq!(missing(ApiVersion(1, 3)), since_1_4);
+        assert_eq!(missing(ApiVersion(1, 4)), [""; 0]);
         // A new major has nothing until a row says so.
         assert_eq!(missing(ApiVersion(2, 5)).len(), METHODS.len());
     }

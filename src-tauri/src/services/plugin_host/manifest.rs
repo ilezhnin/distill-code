@@ -66,6 +66,9 @@ pub struct Manifest {
     pub version: Version,
     /// The host API version both sides will speak.
     pub api: ApiVersion,
+    /// The oldest version this app serves that the plugin takes as well. One
+    /// that would run with it knows nothing of what came later.
+    pub oldest_api: ApiVersion,
     pub backend: Backend,
     /// What the plugin asks for. The operator decides what it gets.
     pub permissions: BTreeSet<Permission>,
@@ -296,19 +299,19 @@ impl Manifest {
 
         let wanted = VersionReq::parse(&header.host_api)
             .map_err(|error| Invalid(format!("hostApi {:?}: {error}", header.host_api)))?;
-        let api = host
-            .api
-            .iter()
-            .copied()
-            .filter(|api| wanted.matches(&Version::new(api.0, api.1, 0)))
-            .max()
-            .ok_or_else(|| {
-                let served: Vec<String> = host.api.iter().map(ApiVersion::to_string).collect();
-                Incompatible(format!(
-                    "{id} {version} needs host API {wanted}, this app has [{}]",
-                    served.join(", ")
-                ))
-            })?;
+        let taken = || {
+            host.api
+                .iter()
+                .copied()
+                .filter(|api| wanted.matches(&Version::new(api.0, api.1, 0)))
+        };
+        let (Some(api), Some(oldest_api)) = (taken().max(), taken().min()) else {
+            let served: Vec<String> = host.api.iter().map(ApiVersion::to_string).collect();
+            return Err(Incompatible(format!(
+                "{id} {version} needs host API {wanted}, this app has [{}]",
+                served.join(", ")
+            )));
+        };
         let min_app = Version::parse(&header.min_app)
             .map_err(|error| Invalid(format!("minApp {:?}: {error}", header.min_app)))?;
         if host.app.cmp_precedence(&min_app).is_lt() {
@@ -374,6 +377,7 @@ impl Manifest {
             description,
             version,
             api,
+            oldest_api,
             backend,
             permissions,
             contributions,
@@ -831,6 +835,32 @@ mod tests {
                 &with("hostApi", json!(wanted)),
                 HOST,
                 ManifestError::Invalid,
+            );
+        }
+    }
+
+    #[test]
+    fn the_oldest_host_api_a_plugin_takes_is_read_beside_the_agreed_one() {
+        // The app's list is in no order, and neither end of it is assumed.
+        let served = [2, 4, 0, 3, 1].map(|minor| ApiVersion(1, minor));
+        for (wanted, oldest, agreed) in [
+            ("^1.0", 0, 4),
+            ("^1.3", 3, 4),
+            ("~1.2", 2, 2),
+            (">=1.1, <1.4", 1, 3),
+            ("^1.4", 4, 4),
+        ] {
+            let mut manifest = with("hostApi", json!(wanted));
+            manifest["permissions"] = json!([]);
+            let host = Host {
+                api: &served,
+                ..HOST
+            };
+            let read = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
+            assert_eq!(
+                (read.oldest_api, read.api),
+                (ApiVersion(1, oldest), ApiVersion(1, agreed)),
+                "{wanted}"
             );
         }
     }

@@ -354,7 +354,9 @@ describe("pluginStore", () => {
       samplePlugin({ settingsValues: { speed: 2 } }),
     );
 
-    await state().setSetting("sample-plugin", "speed", 2);
+    await expect(
+      state().setSetting("sample-plugin", "speed", 2),
+    ).resolves.toEqual({ ok: true });
 
     expect(api.setPluginSetting).toHaveBeenCalledWith(
       "sample-plugin",
@@ -362,6 +364,27 @@ describe("pluginStore", () => {
       2,
     );
     expect(state().plugins[0].settingsValues).toEqual({ speed: 2 });
+  });
+
+  it("hands a refused setting back and keeps no failure of it", async () => {
+    state().applySnapshot(sampleSnapshot());
+    vi.mocked(api.setPluginSetting).mockRejectedValue("That does not run here");
+
+    const refused = state().setSetting("sample-plugin", "speed", 2);
+    expect(state().pending).toEqual({ "sample-plugin": "setting" });
+    // One thing at a time: the second one never reaches the host.
+    await expect(
+      state().setSetting("sample-plugin", "speed", 3),
+    ).resolves.toEqual({ ok: false, message: null });
+
+    await expect(refused).resolves.toEqual({
+      ok: false,
+      message: "That does not run here",
+    });
+    expect(api.setPluginSetting).toHaveBeenCalledTimes(1);
+    expect(state().pending).toEqual({});
+    expect(state().failures).toEqual({});
+    expect(state().plugins).toEqual([samplePlugin()]);
   });
 
   it("drops failures of plugins the host no longer lists", async () => {

@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, Mutex};
@@ -39,7 +40,12 @@ use super::types::{safe_line, unique, ApiVersion, PluginId, Refusal};
 use crate::services::agent_host::protocol;
 
 /// The host API this app serves.
-const API: [ApiVersion; 3] = [ApiVersion(1, 0), ApiVersion(1, 2), ApiVersion(1, 3)];
+const API: [ApiVersion; 4] = [
+    ApiVersion(1, 0),
+    ApiVersion(1, 2),
+    ApiVersion(1, 3),
+    ApiVersion(1, 4),
+];
 /// The switch of a plugin in a chat's toolbar.
 const TOGGLE: &str = "chat.toggle";
 const STATUS_PILL: &str = "chat.status";
@@ -63,6 +69,7 @@ const READY: &[&str] = &[
     "migrate",
     "deactivate",
     "command.invoke",
+    "settings.check",
     "settings.changed",
     "chat.revoked",
     "chat.event",
@@ -83,6 +90,20 @@ const READY: &[&str] = &[
 const SETTINGS_FILE: &str = "flock-settings.json";
 /// How long an answer to `command.invoke` may take. A test can wait it out.
 const INVOKE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
+/// The version from which a plugin is asked before a setting is saved.
+const CHECKS_SINCE: ApiVersion = ApiVersion(1, 4);
+/// From the click to the answer. A test can wait it out.
+const CHECK_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+/// Why a setting was not saved, when the plugin itself did not say so.
+const NOT_RUNNING: &str = "It is not running, so it cannot check this setting. \
+    Turn it on or restart it first, or choose the default.";
+const NO_ANSWER: &str = "It did not say within 5 seconds whether this works. Nothing was changed.";
+const NO_REASON: &str = "It refused this setting without saying why. Nothing was changed.";
+const STOPPED: &str = "It stopped while it checked this setting. Nothing was changed.";
+const ANOTHER_CHANGE: &str =
+    "Another plugin change is still open. Nothing was changed. Finish it and try again.";
+const ANOTHER_SETTING: &str =
+    "Another setting was changed meanwhile. Nothing was changed here, try again.";
 const MIGRATE_LIMIT: Duration = Duration::from_secs(60);
 /// How long the operator may take to answer an install question.
 const QUESTION_LIMIT: Duration = Duration::from_secs(600);
@@ -356,8 +377,31 @@ pub struct PluginHostSnapshot {
 
 /// A backend that is served.
 struct Backend {
+    /// The number of this one process.
+    id: u64,
     orders: mpsc::UnboundedSender<Order>,
     task: tokio::task::JoinHandle<()>,
+    /// Goes out with the first sign that the process ends. Its queue is open
+    /// and this entry is here until everything it left is cleared away.
+    alive: Arc<AtomicBool>,
+}
+
+/// Which process was asked about a setting, and about which settings.
+struct Checked {
+    turn: u64,
+    backend_id: u64,
+    orders: mpsc::UnboundedSender<Order>,
+    settings: Map<String, Value>,
+}
+
+/// What a setting needs before it may be stored.
+enum Leave {
+    /// Nothing: the plugin also runs with a host that asks no questions.
+    NotNeeded,
+    /// Nothing: the plugin does not run, and this is the field's default.
+    Default,
+    /// The yes of this process.
+    Yes(Checked),
 }
 
 struct Plugin {
@@ -397,6 +441,26 @@ struct Invoked {
 }
 
 impl Plugin {
+    /// Whether it is asked before a setting is saved. The oldest version it
+    /// takes decides, not the agreed one: a plugin from before the check may
+    /// well agree on a version that has it, and would not know the question.
+    fn checks_settings(&self) -> bool {
+        self.manifest
+            .as_ref()
+            .is_some_and(|manifest| manifest.oldest_api.includes(CHECKS_SINCE))
+    }
+
+    /// The process that said yes is the one that is served, and nothing says
+    /// that it ends.
+    fn still_serves(&self, checked: &Checked) -> bool {
+        self.turn == checked.turn
+            && self.backend.as_ref().is_some_and(|backend| {
+                backend.id == checked.backend_id
+                    && backend.alive.load(Ordering::Acquire)
+                    && !backend.orders.is_closed()
+            })
+    }
+
     /// The descriptors of its contributions of `kind` this app shows, with
     /// the members that count in the agreed version of the host API.
     fn contributed(&self, kind: &str) -> Vec<Value> {
@@ -882,6 +946,52 @@ fn check_setting(field: &Value, value: &Value) -> Result<(), String> {
             field["key"]
         ))
     }
+}
+
+/// Whether `value` is the default of the settings field `field`. A number is
+/// compared as one: the window sends 1 for the default 1.0.
+fn is_default(field: &Value, value: &Value) -> bool {
+    let default = &field["default"];
+    default == value || (default.is_number() && default.as_f64() == value.as_f64())
+}
+
+/// Calls `method` and waits until `deadline`, whatever holds the queue or the
+/// pipe. The serving loop then finds that nobody waits and withdraws the call.
+async fn ask(
+    orders: &mpsc::UnboundedSender<Order>,
+    method: &'static str,
+    params: Map<String, Value>,
+    deadline: tokio::time::Instant,
+) -> Result<Value, Failure> {
+    let (answer, answered) = oneshot::channel();
+    orders
+        .send(Order::Call {
+            method,
+            params,
+            limit: CHECK_LIMIT,
+            deadline: Some(deadline),
+            cancel_if_abandoned: true,
+            answer,
+        })
+        .map_err(|_| Failure::Exited)?;
+    match tokio::time::timeout_at(deadline, answered).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err(Failure::Exited),
+        Err(_) => Err(Failure::Timeout(method)),
+    }
+}
+
+/// Why a setting is not saved when its check did not end with a yes.
+fn no_leave(failure: Failure) -> PluginError {
+    PluginError::Refused(match failure {
+        // The plugin's own refusal, which the operator reads in place.
+        Failure::Plugin(_, Some(said)) => said,
+        Failure::Plugin(_, None) => NO_REASON.into(),
+        Failure::Timeout(_) => NO_ANSWER.into(),
+        Failure::Exited | Failure::Broken => STOPPED.into(),
+        Failure::Refused(refusal) => return not_allowed(refusal),
+        other => return PluginError::Failed(describe(&other)),
+    })
 }
 
 /// What the operator reads when the host itself refuses a call.
@@ -1407,7 +1517,9 @@ impl PluginManager {
         answered
     }
 
-    /// Stores one setting the operator chose and tells the backend.
+    /// Stores one setting the operator chose and tells the backend. A plugin
+    /// that can check a setting is asked first: without its yes nothing is
+    /// stored.
     pub async fn set_setting(
         &self,
         id: &str,
@@ -1415,23 +1527,76 @@ impl PluginManager {
         value: Value,
     ) -> Result<PluginInfo, PluginError> {
         let id = parse(id)?;
+        let deadline = tokio::time::Instant::now() + CHECK_LIMIT;
+        // The plugin may be another one, or run again, once the registry is
+        // free: then it is looked at anew, once.
+        for _ in 0..2 {
+            if let Some(info) = self.try_setting(&id, key, &value, deadline).await? {
+                return Ok(info);
+            }
+        }
+        Err(PluginError::Refused(ANOTHER_CHANGE.into()))
+    }
+
+    /// [`PluginManager::set_setting`] once. `None` when what was true of the
+    /// plugin before the registry was free no longer is, and nothing was
+    /// stored.
+    async fn try_setting(
+        &self,
+        id: &PluginId,
+        key: &str,
+        value: &Value,
+        deadline: tokio::time::Instant,
+    ) -> Result<Option<PluginInfo>, PluginError> {
         let inner = &self.inner;
-        let registry = inner.registry.lock().await;
+        let leave = inner.leave(id, key, value)?;
+        // The registry stays free while the plugin thinks: one that hangs can
+        // be switched off at once.
+        if let Leave::Yes(checked) = &leave {
+            let mut params = Map::new();
+            params.insert("key".into(), key.into());
+            params.insert("value".into(), value.clone());
+            ask(&checked.orders, "settings.check", params, deadline)
+                .await
+                .map_err(no_leave)?;
+        }
+        let registry = match &leave {
+            Leave::NotNeeded => inner.registry.lock().await,
+            // An install holds it for as long as its question is open.
+            Leave::Default | Leave::Yes(_) => {
+                tokio::time::timeout_at(deadline, inner.registry.lock())
+                    .await
+                    .map_err(|_| PluginError::Refused(ANOTHER_CHANGE.into()))?
+            }
+        };
+        match &leave {
+            Leave::Yes(_) => {}
+            Leave::NotNeeded | Leave::Default => {
+                let now = inner.leave(id, key, value)?;
+                if std::mem::discriminant(&now) != std::mem::discriminant(&leave) {
+                    return Ok(None);
+                }
+            }
+        }
         let (record, mut settings) = {
             let plugins = inner.plugins();
             let plugin = plugins
                 .get(&id.to_string())
                 .ok_or_else(|| PluginError::NotInstalled(id.to_string()))?;
-            let fields = plugin.fields();
-            let field = fields
-                .iter()
-                .find(|field| field["key"] == key)
-                .ok_or_else(|| PluginError::Refused(format!("{id} has no setting {key:?}")))?;
-            check_setting(field, &value).map_err(PluginError::Refused)?;
+            if let Leave::Yes(checked) = &leave {
+                // A start, a stop and another setting need the registry, so
+                // none of them fits between here and the write.
+                if !plugin.still_serves(checked) {
+                    return Err(PluginError::Refused(STOPPED.into()));
+                }
+                if plugin.settings != checked.settings {
+                    return Err(PluginError::Refused(ANOTHER_SETTING.into()));
+                }
+            }
             (plugin.record.clone(), plugin.settings.clone())
         };
         let data = registry
-            .current_data(&id, &record)
+            .current_data(id, &record)
             .ok_or_else(|| PluginError::Failed(format!("{id} has no data folder")))?;
         settings.insert(key.to_string(), value.clone());
         write_settings(&data, &settings).map_err(PluginError::Failed)?;
@@ -1444,7 +1609,7 @@ impl PluginManager {
             if let Some(backend) = &plugin.backend {
                 let mut params = Map::new();
                 params.insert("key".into(), key.into());
-                params.insert("value".into(), value);
+                params.insert("value".into(), value.clone());
                 let _ = backend.orders.send(Order::Notify {
                     method: "settings.changed",
                     params,
@@ -1453,7 +1618,7 @@ impl PluginManager {
         }
         drop(registry);
         inner.emit();
-        inner.info(&id)
+        inner.info(id).map(Some)
     }
 }
 
@@ -1749,6 +1914,35 @@ impl Inner {
         })
     }
 
+    /// What `value` needs before it may be stored as the setting `key`, as
+    /// the plugin is now. One the setting does not take needs nothing more.
+    fn leave(&self, id: &PluginId, key: &str, value: &Value) -> Result<Leave, PluginError> {
+        let plugins = self.plugins();
+        let plugin = plugins
+            .get(&id.to_string())
+            .ok_or_else(|| PluginError::NotInstalled(id.to_string()))?;
+        let fields = plugin.fields();
+        let field = fields
+            .iter()
+            .find(|field| field["key"] == key)
+            .ok_or_else(|| PluginError::Refused(format!("{id} has no setting {key:?}")))?;
+        check_setting(field, value).map_err(PluginError::Refused)?;
+        if !plugin.checks_settings() {
+            return Ok(Leave::NotNeeded);
+        }
+        match &plugin.backend {
+            Some(backend) => Ok(Leave::Yes(Checked {
+                turn: plugin.turn,
+                backend_id: backend.id,
+                orders: backend.orders.clone(),
+                settings: plugin.settings.clone(),
+            })),
+            // The way out when a stored value keeps the plugin from starting.
+            None if is_default(field, value) => Ok(Leave::Default),
+            None => Err(PluginError::Refused(NOT_RUNNING.into())),
+        }
+    }
+
     fn named(&self, id: &PluginId, error: RegistryError) -> PluginError {
         match error {
             RegistryError::NotInstalled => PluginError::NotInstalled(id.to_string()),
@@ -1917,9 +2111,11 @@ impl Inner {
                     orders: orders.clone(),
                 });
                 let turn = unique();
+                let alive = Arc::new(AtomicBool::new(true));
+                let sign = alive.clone();
                 let (inner, id) = (self.clone(), id.clone());
                 let task = tokio::spawn(async move {
-                    match running.serve(authority, inbox, service).await {
+                    match running.serve(authority, inbox, service, sign).await {
                         Ended::Crashed(failure) => {
                             inner.crashed(id, turn, describe(&failure)).await;
                         }
@@ -1938,11 +2134,18 @@ impl Inner {
                             method: "command.invoke",
                             params: invocation(TOGGLE, &toggle, chat, switched(true)),
                             limit: INVOKE_LIMIT,
+                            deadline: None,
+                            cancel_if_abandoned: false,
                             answer,
                         });
                     }
                 }
-                plugin.backend = Some(Backend { orders, task });
+                plugin.backend = Some(Backend {
+                    id: unique(),
+                    orders,
+                    task,
+                    alive,
+                });
                 plugin.turn = turn;
                 plugin.status = PluginStatus::Enabled;
                 plugin.detail = None;
@@ -2139,6 +2342,8 @@ impl Inner {
                 method: "command.invoke",
                 params: invocation(kind, command, chat, members),
                 limit: INVOKE_LIMIT,
+                deadline: None,
+                cancel_if_abandoned: false,
                 answer,
             })
             .map_err(|_| gone())?;
@@ -2462,8 +2667,10 @@ impl Service for Served {
 mod tests {
     use super::super::chat_feed::tests::{long_chat, update};
     use super::super::package::fixture;
+    use super::super::supervisor::{WITHDRAW_CUTOFF, WITHDRAW_LIMIT, WRITE_LIMIT};
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::services::process::{process_is_alive, ProcessId};
+    use std::sync::atomic::AtomicUsize;
 
     const STEP: Duration = Duration::from_secs(20);
 
@@ -3811,10 +4018,12 @@ lines.on('line', async (line) => {
             contributions: &CONTRIBUTIONS,
         };
         for (wanted, agreed) in [
-            ("^1.0", ApiVersion(1, 3)),
-            ("^1.1", ApiVersion(1, 3)),
-            ("^1.2", ApiVersion(1, 3)),
-            ("^1.3", ApiVersion(1, 3)),
+            ("^1.0", ApiVersion(1, 4)),
+            ("^1.1", ApiVersion(1, 4)),
+            ("^1.2", ApiVersion(1, 4)),
+            ("^1.3", ApiVersion(1, 4)),
+            ("^1.4", ApiVersion(1, 4)),
+            ("~1.3", ApiVersion(1, 3)),
             ("~1.2", ApiVersion(1, 2)),
             ("~1.0", ApiVersion(1, 0)),
         ] {
@@ -3824,8 +4033,12 @@ lines.on('line', async (line) => {
             });
             let read = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
             assert_eq!(read.api, agreed, "{wanted}");
+            // Only one that takes nothing older is asked about its settings.
+            let asked = read.oldest_api.includes(CHECKS_SINCE);
+            assert_eq!(asked, wanted == "^1.4", "{wanted}");
         }
         for method in [
+            "settings.check",
             "chat.setDraft",
             "chat.submitAsOperator",
             "chat.turns",
@@ -5033,5 +5246,973 @@ lines.on('line', async (line) => {
             PluginStatus::Disabled
         );
         manager.shutdown().await;
+    }
+
+    /// Reads its pipe itself, one line at a time, and does what the value it
+    /// is asked about says: `yes`, `no`, `exit` and so on, one step after the
+    /// other. While it sleeps it takes nothing off the pipe. Every line it
+    /// takes is written to `lines.jsonl` in its data folder, which outlives
+    /// the process.
+    const CHECKER: &str = r#"
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const sleep = (ms) => ms > 0 && Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+let rest = Buffer.alloc(0);
+const take = (most) => {
+  const chunk = Buffer.alloc(most);
+  let length = 0;
+  try { length = fs.readSync(0, chunk, 0, most, null); } catch { length = 0; }
+  if (length === 0) process.exit(0);
+  rest = Buffer.concat([rest, chunk.subarray(0, length)]);
+};
+const next = () => {
+  let end;
+  while ((end = rest.indexOf(10)) < 0) take(65536);
+  const line = rest.subarray(0, end).toString();
+  rest = rest.subarray(end + 1);
+  return JSON.parse(line);
+};
+const send = (message) => fs.writeSync(1, JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+const checks = [];
+const held = [];
+let data = null;
+const note = (line) => fs.appendFileSync(path.join(data, 'lines.jsonl'), JSON.stringify(line) + '\n');
+const run = (id, program) => {
+  for (const step of String(program).split(';')) {
+    const [verb, number] = step.trim().split(' ');
+    switch (verb) {
+      case 'no':
+        send({ id, error: { code: -32000,
+          message: 'The model\nis missing. See C:\\Users\\mira\\model.bin' } });
+        break;
+      case 'mute': break;
+      case 'hold': held.push(id); break;
+      case 'release': for (const open of held.splice(0)) send({ id: open, result: null }); break;
+      case 'sleep': sleep(Number(number)); break;
+      case 'at': sleep(Number(number) - Date.now()); break;
+      // Room in a full pipe for one `$/cancel` with its line break.
+      case 'take': take(1 + JSON.stringify(
+        { jsonrpc: '2.0', method: '$/cancel', params: { id: Math.max(...checks) } }).length); break;
+      case 'exit': process.exit(1); break;
+      // Its pipe ends with it, and its job does not.
+      case 'leave': {
+        const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],
+          { detached: true, stdio: 'ignore' });
+        note({ method: 'left', pid: child.pid });
+        process.exit(1);
+      }
+      default: send({ id, result: null });
+    }
+  }
+};
+for (;;) {
+  const { method, params = {}, id } = next();
+  if (method === 'initialize') data = params.dataDir;
+  const settings = path.join(data, 'flock-settings.json');
+  const { value, key, command, chat, args, on, id: called } = params;
+  const shown = typeof value === 'string' && value.length > 200 ? value.length : value;
+  note({
+    pid: process.pid, method, id, key, value: shown, command, chat, args, on, called,
+    settings: params.settings,
+    file: method === 'settings.changed' && fs.existsSync(settings)
+      ? JSON.parse(fs.readFileSync(settings, 'utf8')) : undefined,
+  });
+  if (method === 'settings.check') checks.push(id);
+  if (method === 'deactivate') {
+    send({ id, result: null });
+    process.exit(0);
+  }
+  if (method === 'migrate' || id === undefined) continue;
+  if (method === 'settings.check') run(id, value);
+  else if (method === 'command.invoke' && args) run(id, args.do);
+  else send({ id, result: null });
+}
+"#;
+
+    /// A package file of plugin `echo` with the backend [`CHECKER`], for the
+    /// versions `host_api` of the host API.
+    fn checker(folder: &Path, version: &str, host_api: &str) -> PathBuf {
+        let manifest = json!({
+            "id": "echo", "version": version, "hostApi": host_api, "minApp": "1.0.0",
+            "dataSchema": 1, "backend": { "kind": "node", "entry": "backend/main.js" },
+            "permissions": ["ui"],
+            "contributes": {
+                "chat.toggle": [{ "id": "switch", "label": "Echo" }],
+                "command": [{ "id": "do", "label": "Do" }],
+                "settings.schema": [{ "id": "settings", "fields": [
+                    { "key": "engine", "type": "string", "default": "plain" },
+                    { "key": "second", "type": "string", "default": "plain" },
+                    { "key": "speed", "type": "number", "default": 1.0, "min": 0.5, "max": 2 },
+                ] }],
+            },
+        })
+        .to_string();
+        let bytes = fixture::package_of(&[
+            (MANIFEST, manifest.as_bytes()),
+            ("backend/main.js", CHECKER.as_bytes()),
+        ]);
+        let name = format!("echo-{version}-{}.flockplugin", unique());
+        fixture::write(folder, &name, &bytes).0
+    }
+
+    /// A host with [`checker`] installed and one setting kept already, which
+    /// the plugin has heard of: there is a settings file to compare.
+    async fn checking(host_api: &str) -> Host {
+        let host = host();
+        let file = checker(host.root.path(), "1.0.0", host_api);
+        host.manager.install(&file, answer(true)).await.unwrap();
+        host.manager
+            .set_setting("echo", "second", json!("kept"))
+            .await
+            .unwrap();
+        taken(&data_of(&host).await, "settings.changed", 1).await;
+        host
+    }
+
+    /// The folder of the data the plugin works on now.
+    async fn data_of(host: &Host) -> PathBuf {
+        let id = PluginId::parse("echo").unwrap();
+        let record = host.manager.inner.plugins()["echo"].record.clone();
+        let registry = host.manager.inner.registry.lock().await;
+        registry.current_data(&id, &record).unwrap()
+    }
+
+    /// Every line a backend took off its pipe, oldest first.
+    fn lines(data: &Path) -> Vec<Value> {
+        let text = std::fs::read_to_string(data.join("lines.jsonl")).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    }
+
+    fn lines_of(data: &Path, method: &str) -> Vec<Value> {
+        let mut lines = lines(data);
+        lines.retain(|line| line["method"] == method);
+        lines
+    }
+
+    /// The most the timer tick and the scheduler of Windows add to a point in
+    /// time, and nothing else.
+    const SLACK: Duration = Duration::from_millis(300);
+    /// A line this long blocks the pipe until the backend reads.
+    const LONG: usize = 200 * 1024;
+    /// What the pipe of a backend holds.
+    const PIPE: usize = 64 * 1024;
+
+    fn on_time(took: Duration, point: Duration) {
+        assert!(
+            took >= point && took <= point + SLACK,
+            "{took:?} instead of {point:?}"
+        );
+    }
+
+    fn echo() -> PluginId {
+        PluginId::parse("echo").unwrap()
+    }
+
+    fn refusal(text: &str) -> Result<PluginInfo, PluginError> {
+        Err(PluginError::Refused(text.into()))
+    }
+
+    /// The clock the backend has as well, in ms.
+    fn clock() -> u64 {
+        let now = std::time::SystemTime::now();
+        let since = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+        since.as_millis() as u64
+    }
+
+    fn stored(data: &Path) -> Vec<u8> {
+        std::fs::read(data.join(SETTINGS_FILE)).unwrap()
+    }
+
+    /// The lines of `method` once the backend has taken `count` of them.
+    async fn taken(data: &Path, method: &str, count: usize) -> Vec<Value> {
+        let start = Instant::now();
+        loop {
+            let lines = lines_of(data, method);
+            if lines.len() >= count {
+                return lines;
+            }
+            let all = self::lines(data);
+            assert!(start.elapsed() < STEP, "{method} is missing: {all:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Chooses a setting beside the test: the answer, and how long it took.
+    fn setting(
+        host: &Host,
+        key: &'static str,
+        value: impl Into<String>,
+    ) -> tokio::task::JoinHandle<(Result<PluginInfo, PluginError>, Duration)> {
+        let manager = host.manager.clone();
+        let value = Value::String(value.into());
+        let start = Instant::now();
+        tokio::spawn(async move {
+            let answer = manager.set_setting("echo", key, value).await;
+            (answer, start.elapsed())
+        })
+    }
+
+    /// Has the backend do `program` as a command, beside the test.
+    fn does(
+        host: &Host,
+        program: impl Into<String>,
+    ) -> tokio::task::JoinHandle<Result<Value, PluginError>> {
+        let manager = host.manager.clone();
+        let args = json!({ "do": program.into() }).as_object().cloned();
+        tokio::spawn(async move {
+            manager
+                .invoke_with("echo", "do", "", None, args, None, None)
+                .await
+        })
+    }
+
+    /// The text that makes the line of a notice, with its line break,
+    /// `bytes` long.
+    fn padding(bytes: usize) -> String {
+        let bare = json!({ "key": "pad", "value": "" });
+        let bare = protocol::notification("settings.changed", bare);
+        "x".repeat(bytes - bare.len() - 1)
+    }
+
+    fn notice(bytes: usize) -> Order {
+        let params = json!({ "key": "pad", "value": padding(bytes) });
+        Order::Notify {
+            method: "settings.changed",
+            params: params.as_object().unwrap().clone(),
+        }
+    }
+
+    /// The process of the plugin that is served now.
+    struct Process {
+        turn: u64,
+        id: u64,
+        orders: mpsc::UnboundedSender<Order>,
+        alive: Arc<AtomicBool>,
+    }
+
+    fn process(host: &Host) -> Process {
+        let plugins = host.manager.inner.plugins();
+        let plugin = &plugins["echo"];
+        let backend = plugin.backend.as_ref().expect("the backend runs");
+        Process {
+            turn: plugin.turn,
+            id: backend.id,
+            orders: backend.orders.clone(),
+            alive: backend.alive.clone(),
+        }
+    }
+
+    /// When the serving loop told `process` to end, counted from `since`. Its
+    /// sign goes out together with that, and not when Windows reports the exit.
+    async fn ended(process: &Process, since: Instant) -> Duration {
+        while process.alive.load(Ordering::Acquire) {
+            assert!(since.elapsed() < STEP, "the process was not ended");
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        since.elapsed()
+    }
+
+    /// Waits until nothing of the process that crashed is left.
+    async fn cleared(host: &Host) {
+        let start = Instant::now();
+        while host.manager.inner.plugins()["echo"].backend.is_some() {
+            assert!(start.elapsed() < STEP, "the crash was not seen");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Waits until the plugin is served by another process than `before`.
+    async fn restarted(host: &Host, before: &Process) {
+        let start = Instant::now();
+        loop {
+            let backend = host.manager.inner.plugins()["echo"]
+                .backend
+                .as_ref()
+                .map(|backend| backend.id);
+            if backend.is_some_and(|id| id != before.id) {
+                return;
+            }
+            assert!(start.elapsed() < STEP, "it was not started again");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Its own words, as the operator reads them: one line without a path.
+    const ITS_WORDS: &str = "The model is missing. See [path]";
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setting_the_plugin_refuses_is_not_saved() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+
+        let refused = host
+            .manager
+            .set_setting("echo", "engine", json!("no"))
+            .await;
+
+        assert_eq!(refused, refusal(ITS_WORDS));
+        assert_eq!(stored(&data), before);
+        let info = host.manager.get("echo").unwrap();
+        assert_eq!(info.settings_values["engine"], "plain");
+        // It was asked, and heard of no change: its next line is a command.
+        does(&host, "yes").await.unwrap().unwrap();
+        let heard = lines(&data);
+        let [.., check, command] = &heard[..] else {
+            panic!("{heard:?}");
+        };
+        assert_eq!(check["method"], "settings.check");
+        assert_eq!(
+            (&check["key"], &check["value"]),
+            (&json!("engine"), &json!("no"))
+        );
+        assert_eq!(command["method"], "command.invoke");
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_accepted_setting_is_in_the_file_before_the_plugin_hears_of_it() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let info = host
+            .manager
+            .set_setting("echo", "engine", json!("yes"))
+            .await
+            .unwrap();
+        assert_eq!(info.settings_values["engine"], "yes");
+        taken(&data, "settings.changed", 2).await;
+        let heard = lines(&data);
+        let [.., asked, told] = &heard[..] else {
+            panic!("{heard:?}");
+        };
+        for (line, method) in [(asked, "settings.check"), (told, "settings.changed")] {
+            assert_eq!(line["method"], method);
+            assert_eq!(line["key"], "engine");
+            assert_eq!(line["value"], "yes");
+        }
+        assert_eq!(told["file"], json!({ "engine": "yes", "second": "kept" }));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugin_that_takes_an_older_host_api_is_told_and_never_asked() {
+        for host_api in ["^1.0", "^1.3", "~1.2"] {
+            let host = checking(host_api).await;
+            let data = data_of(&host).await;
+            let info = host
+                .manager
+                .set_setting("echo", "engine", json!("no"))
+                .await
+                .unwrap();
+            assert_eq!(info.settings_values["engine"], "no", "{host_api}");
+            let told = taken(&data, "settings.changed", 2).await;
+            assert_eq!(told[1]["value"], "no", "{host_api}");
+            // Switched off, it takes a setting for its next start.
+            host.manager.set_enabled("echo", false).await.unwrap();
+            let info = host
+                .manager
+                .set_setting("echo", "engine", json!("later"))
+                .await
+                .unwrap();
+            assert_eq!(info.settings_values["engine"], "later", "{host_api}");
+            assert_eq!(lines_of(&data, "settings.check"), [Value::Null; 0]);
+            host.manager.shutdown().await;
+        }
+    }
+
+    /// Runs every package in the folder `FLOCK_TEST_PLUGIN_PACKAGES` names
+    /// that was built before the check, changes each of its settings and
+    /// starts it anew on them. Without the folder the test says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn packages_from_before_the_check_keep_their_settings_as_before() {
+        let Some(packages) = std::env::var_os("FLOCK_TEST_PLUGIN_PACKAGES").map(PathBuf::from)
+        else {
+            eprintln!("FLOCK_TEST_PLUGIN_PACKAGES names no folder: no real package was run");
+            return;
+        };
+        for entry in std::fs::read_dir(packages).unwrap() {
+            let file = entry.unwrap().path();
+            if file.extension().is_none_or(|kind| kind != "flockplugin") {
+                continue;
+            }
+            let host = host();
+            let manager = &host.manager;
+            let info = manager.install(&file, answer(true)).await.unwrap();
+            let id = info.id.as_str();
+            assert!(!manager.inner.plugins()[id].checks_settings(), "{file:?}");
+            let mut chosen = Map::new();
+            for field in &info.contributions.settings {
+                let key = field["key"].as_str().unwrap();
+                let options = field["options"].as_array().into_iter().flatten();
+                let other = options
+                    .map(|option| &option["value"])
+                    .find(|value| **value != info.settings_values[key]);
+                let value = other.unwrap_or(&info.settings_values[key]).clone();
+                manager.set_setting(id, key, value.clone()).await.unwrap();
+                chosen.insert(key.into(), value);
+            }
+            let info = manager.restart(id).await.unwrap();
+            assert_eq!(info.status, PluginStatus::Enabled, "{file:?}");
+            assert_eq!(info.settings_values, chosen, "{file:?}");
+            println!("{id} {}: {} settings", info.version, chosen.len());
+            manager.shutdown().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_plugin_that_does_not_run_takes_only_the_default() {
+        let host = checking("^1.4").await;
+        let manager = &host.manager;
+        let data = data_of(&host).await;
+        let set = |key: &'static str, value: Value| manager.set_setting("echo", key, value);
+        set("engine", json!("yes")).await.unwrap();
+
+        manager.set_enabled("echo", false).await.unwrap();
+        let before = stored(&data);
+        assert_eq!(set("engine", json!("other")).await, refusal(NOT_RUNNING));
+        assert_eq!(stored(&data), before);
+        let info = set("engine", json!("plain")).await.unwrap();
+        assert_eq!(info.settings_values["engine"], "plain");
+        // The window sends 1 for the default 1.0.
+        set("speed", json!(1)).await.unwrap();
+        assert_eq!(set("speed", json!(2)).await, refusal(NOT_RUNNING));
+
+        // The same while it waits to be started again after a crash.
+        manager.set_enabled("echo", true).await.unwrap();
+        let process = process(&host);
+        assert!(does(&host, "exit").await.unwrap().is_err());
+        cleared(&host).await;
+        let before = stored(&data);
+        assert_eq!(set("engine", json!("other")).await, refusal(NOT_RUNNING));
+        assert_eq!(stored(&data), before);
+        set("engine", json!("plain")).await.unwrap();
+        restarted(&host, &process).await;
+        manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_check_whose_time_ran_out_in_the_queue_is_never_sent() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+        let sleeps = format!("yes; at {}", clock() + 1500);
+        does(&host, sleeps).await.unwrap().unwrap();
+        assert!(process.orders.send(notice(LONG)).is_ok());
+
+        let (refused, after) = setting(&host, "engine", "yes").await.unwrap();
+
+        assert_eq!(refused, refusal(NO_ANSWER));
+        on_time(after, CHECK_LIMIT);
+        // The queue moves again, and the plugin lives on and answers.
+        does(&host, "yes").await.unwrap().unwrap();
+        assert_eq!(lines_of(&data, "settings.check").len(), 1);
+        assert_eq!(stored(&data), before);
+        assert!(process.alive.load(Ordering::Acquire));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_write_ends_with_the_deadline_of_its_call() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let asks = |text: String| {
+            let params = json!({ "key": "engine", "value": text });
+            params.as_object().unwrap().clone()
+        };
+
+        // The check itself does not fit into the pipe.
+        let process = process(&host);
+        does(&host, "yes; sleep 60000").await.unwrap().unwrap();
+        let start = Instant::now();
+        let deadline = tokio::time::Instant::now() + CHECK_LIMIT;
+        let long = asks("x".repeat(LONG));
+        let refused = ask(&process.orders, "settings.check", long, deadline).await;
+        on_time(start.elapsed(), CHECK_LIMIT);
+        assert_eq!(refused, Err(Failure::Timeout("settings.check")));
+        on_time(ended(&process, start).await, CHECK_LIMIT);
+        assert_eq!(stored(&data), before);
+        restarted(&host, &process).await;
+
+        // The same line of a call without a deadline has its whole limit.
+        let process = self::process(&host);
+        does(&host, "yes; sleep 60000").await.unwrap().unwrap();
+        let (answer, _answered) = oneshot::channel();
+        let start = Instant::now();
+        let order = Order::Call {
+            method: "settings.check",
+            params: asks("x".repeat(LONG)),
+            limit: INVOKE_LIMIT,
+            deadline: None,
+            cancel_if_abandoned: false,
+            answer,
+        };
+        assert!(process.orders.send(order).is_ok());
+        on_time(ended(&process, start).await, WRITE_LIMIT);
+        host.manager.restart("echo").await.unwrap();
+
+        // With next to nothing left it is not written, and nothing ends.
+        let process = self::process(&host);
+        let sent = lines_of(&data, "settings.check").len();
+        let soon = tokio::time::Instant::now() + Duration::from_millis(60);
+        let refused = ask(&process.orders, "settings.check", asks("yes".into()), soon).await;
+        assert_eq!(refused, Err(Failure::Timeout("settings.check")));
+        does(&host, "yes").await.unwrap().unwrap();
+        assert_eq!(lines_of(&data, "settings.check").len(), sent);
+        assert!(process.alive.load(Ordering::Acquire));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_check_nobody_answers_is_withdrawn() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+
+        let (refused, after) = setting(&host, "engine", "mute").await.unwrap();
+        let refused_at = Instant::now();
+        let withdrawn = taken(&data, "$/cancel", 1).await;
+        let late = refused_at.elapsed();
+
+        assert_eq!(refused, refusal(NO_ANSWER));
+        on_time(after, CHECK_LIMIT);
+        assert!(late <= Duration::from_millis(200), "{late:?}");
+        let check = lines_of(&data, "settings.check").pop().unwrap();
+        assert_eq!(withdrawn[0]["called"], check["id"]);
+        assert_eq!(stored(&data), before);
+        let info = host.manager.get("echo").unwrap();
+        assert_eq!(info.settings_values["engine"], "plain");
+        does(&host, "yes").await.unwrap().unwrap();
+        assert!(process.alive.load(Ordering::Acquire));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_line_behind_a_check_does_not_outlast_it() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+
+        // It takes the check and then nothing any more.
+        let process = process(&host);
+        let start = Instant::now();
+        let check = setting(&host, "engine", "mute; sleep 60000");
+        taken(&data, "settings.check", 2).await;
+        assert!(process.orders.send(notice(LONG)).is_ok());
+        let (refused, after) = check.await.unwrap();
+        assert_eq!(refused, refusal(NO_ANSWER));
+        on_time(after, CHECK_LIMIT);
+        on_time(ended(&process, start).await, CHECK_LIMIT + WITHDRAW_LIMIT);
+        assert_eq!(stored(&data), before);
+        restarted(&host, &process).await;
+
+        // It reads again soon enough: the line whole, then the withdrawal,
+        // and only then what was queued before the check ran out of time.
+        let process = self::process(&host);
+        let check = setting(&host, "engine", format!("mute; at {}", clock() + 1100));
+        taken(&data, "settings.check", 3).await;
+        assert!(process.orders.send(notice(LONG)).is_ok());
+        let queued = does(&host, "yes");
+        let (refused, after) = check.await.unwrap();
+        assert_eq!(refused, refusal(NO_ANSWER));
+        on_time(after, CHECK_LIMIT);
+        queued.await.unwrap().unwrap();
+        let heard = lines(&data);
+        let [.., check, line, withdrawn, command] = &heard[..] else {
+            panic!("{heard:?}");
+        };
+        assert_eq!(check["method"], "settings.check");
+        assert_eq!(line["value"], json!(padding(LONG).len()));
+        assert_eq!(withdrawn["method"], "$/cancel");
+        assert_eq!(withdrawn["called"], check["id"]);
+        assert_eq!(command["method"], "command.invoke");
+        assert!(process.alive.load(Ordering::Acquire));
+        assert_eq!(stored(&data), before);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_line_with_no_check_before_it_has_its_whole_limit() {
+        // The second one leaves a call open that is not a check.
+        for program in ["yes; sleep 60000", "mute; sleep 60000"] {
+            let host = checking("^1.4").await;
+            let data = data_of(&host).await;
+            let process = process(&host);
+            let command = does(&host, program);
+            taken(&data, "command.invoke", 1).await;
+            let start = Instant::now();
+            assert!(process.orders.send(notice(LONG)).is_ok());
+            on_time(ended(&process, start).await, WRITE_LIMIT);
+            assert_eq!(command.await.unwrap().is_ok(), program.starts_with("yes"));
+            restarted(&host, &process).await;
+            host.manager.shutdown().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_blocked_cancel_ends_with_the_cutoff() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+        let start = Instant::now();
+        let check = setting(&host, "engine", "mute");
+        taken(&data, "settings.check", 2).await;
+        does(&host, "yes; sleep 60000").await.unwrap().unwrap();
+        assert!(process.orders.send(notice(PIPE)).is_ok());
+
+        let (refused, after) = check.await.unwrap();
+
+        assert_eq!(refused, refusal(NO_ANSWER));
+        on_time(after, CHECK_LIMIT);
+        on_time(ended(&process, start).await, CHECK_LIMIT + WITHDRAW_LIMIT);
+        assert_eq!(stored(&data), before);
+        assert_eq!(lines_of(&data, "$/cancel"), [Value::Null; 0]);
+        restarted(&host, &process).await;
+        host.manager.shutdown().await;
+    }
+
+    /// Three checks the backend takes and leaves open, the third one `later`
+    /// than the others, and then a notice that fills its pipe to the last
+    /// byte. What it does from then on is up to `program`, which gets the
+    /// moment of the first check on the clock both sides have.
+    async fn slow_pipe(
+        later: Duration,
+        program: impl Fn(u64) -> String,
+    ) -> (Host, PathBuf, Process, Instant) {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+        let (clock, start) = (clock(), Instant::now());
+        let mut checks = vec![
+            setting(&host, "engine", "mute"),
+            setting(&host, "second", "mute"),
+        ];
+        if !later.is_zero() {
+            tokio::time::sleep_until((start + later).into()).await;
+        }
+        checks.push(setting(&host, "engine", "mute"));
+        taken(&data, "settings.check", 4).await;
+        does(&host, program(clock)).await.unwrap().unwrap();
+        assert!(process.orders.send(notice(PIPE)).is_ok());
+        for check in checks {
+            let (refused, after) = check.await.unwrap();
+            assert_eq!(refused, refusal(NO_ANSWER));
+            on_time(after, CHECK_LIMIT);
+        }
+        assert_eq!(stored(&data), before);
+        (host, data, process, start)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_slow_pipe_ends_at_the_cutoff() {
+        let ms = Duration::from_millis;
+        // One `$/cancel` every 400 ms: two get through, the third does not.
+        let (host, _, process, start) = slow_pipe(Duration::ZERO, |first| {
+            let (one, two) = (first + 1400, first + 1800);
+            format!("yes; at {one}; take; at {two}; take; sleep 60000")
+        })
+        .await;
+        on_time(ended(&process, start).await, CHECK_LIMIT + WITHDRAW_CUTOFF);
+        restarted(&host, &process).await;
+        host.manager.shutdown().await;
+
+        // The third check ends while the first two are withdrawn, and has a
+        // cutoff of its own.
+        let (host, _, process, start) = slow_pipe(ms(200), |first| {
+            let (one, two) = (first + 1400, first + 1800);
+            format!("yes; at {one}; take; at {two}; take; sleep 60000")
+        })
+        .await;
+        on_time(
+            ended(&process, start).await,
+            CHECK_LIMIT + ms(200) + WITHDRAW_CUTOFF,
+        );
+        restarted(&host, &process).await;
+        host.manager.shutdown().await;
+
+        // Nothing gets through.
+        let (host, _, process, start) =
+            slow_pipe(Duration::ZERO, |_| "yes; sleep 60000".into()).await;
+        on_time(ended(&process, start).await, CHECK_LIMIT + WITHDRAW_LIMIT);
+        restarted(&host, &process).await;
+        host.manager.shutdown().await;
+
+        // All three get through, and the plugin lives on.
+        let (host, data, process, _) = slow_pipe(Duration::ZERO, |first| {
+            let [one, two, three] = [1050, 1100, 1150].map(|after| first + after);
+            format!("yes; at {one}; take; at {two}; take; at {three}; take")
+        })
+        .await;
+        let withdrawn = taken(&data, "$/cancel", 3).await;
+        let sorted = |lines: Vec<Value>, member: &str| {
+            let mut ids: Vec<u64> = lines
+                .iter()
+                .map(|line| line[member].as_u64().unwrap())
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        let checks = lines_of(&data, "settings.check").split_off(1);
+        assert_eq!(sorted(withdrawn, "called"), sorted(checks, "id"));
+        does(&host, "yes").await.unwrap().unwrap();
+        assert!(process.alive.load(Ordering::Acquire));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_broken_pipe_is_ended_before_the_authority_is_free() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+        let authority = host.manager.inner.authority(&echo()).unwrap();
+        let start = Instant::now();
+        // The process goes and leaves another one behind in its job. The
+        // line that is written at that moment finds nobody at the pipe.
+        let program = format!("mute; at {}; leave", clock() + 600);
+        let check = setting(&host, "engine", program);
+        taken(&data, "settings.check", 2).await;
+        assert!(process.orders.send(notice(LONG)).is_ok());
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let held = authority.lock().await;
+
+        let left = taken(&data, "left", 1).await;
+        let left = left[0]["pid"].as_u64().unwrap() as ProcessId;
+        on_time(ended(&process, start).await, Duration::from_millis(600));
+        while process_is_alive(left) {
+            assert!(
+                start.elapsed() < CHECK_LIMIT + WITHDRAW_CUTOFF,
+                "the job was not ended while the authority was held"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        let (refused, _) = check.await.unwrap();
+        assert_eq!(refused, refusal(STOPPED));
+        assert_eq!(stored(&data), before);
+        drop(held);
+        restarted(&host, &process).await;
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_nobody_waits_for_is_still_written() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let process = process(&host);
+        for (program, cancel_if_abandoned) in [("yes dropped", true), ("yes kept", false)] {
+            let (answer, answered) = oneshot::channel();
+            drop(answered);
+            let members = json!({ "args": { "do": program } });
+            let order = Order::Call {
+                method: "command.invoke",
+                params: invocation(COMMAND, "do", "", members.as_object().unwrap().clone()),
+                limit: INVOKE_LIMIT,
+                deadline: None,
+                cancel_if_abandoned,
+                answer,
+            };
+            assert!(process.orders.send(order).is_ok());
+        }
+        does(&host, "yes last").await.unwrap().unwrap();
+        let written: Vec<Value> = lines_of(&data, "command.invoke")
+            .into_iter()
+            .map(|line| line["args"]["do"].clone())
+            .collect();
+        assert_eq!(written, ["yes kept", "yes last"]);
+
+        // Nobody waits for the answers of a new process that is told of the
+        // chats its plugin is on for either.
+        for chat in ["c1", "c2"] {
+            host.manager
+                .set_chat_enabled("echo", chat, true)
+                .await
+                .unwrap();
+        }
+        host.manager.restart("echo").await.unwrap();
+        does(&host, "yes").await.unwrap().unwrap();
+        let mut heard = lines(&data);
+        let started = heard
+            .iter()
+            .rposition(|line| line["method"] == "initialize")
+            .unwrap();
+        let mut told: Vec<Value> = heard
+            .split_off(started)
+            .into_iter()
+            .filter(|line| line["command"] == "switch")
+            .map(|line| json!([line["chat"], line["on"]]))
+            .collect();
+        told.sort_by_key(Value::to_string);
+        assert_eq!(told, [json!(["c1", true]), json!(["c2", true])]);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_yes_is_not_taken_while_the_dead_process_is_cleared_away() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+        let inner = &host.manager.inner;
+        let authority = inner.authority(&echo()).unwrap();
+        let registry = inner.registry.lock().await;
+        let check = setting(&host, "engine", "yes; sleep 300; exit");
+        taken(&data, "settings.check", 2).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let held = authority.lock().await;
+        ended(&process, Instant::now()).await;
+
+        // The gap: everything but its sign of life says that it runs.
+        {
+            let plugins = inner.plugins();
+            let plugin = &plugins["echo"];
+            let backend = plugin.backend.as_ref().unwrap();
+            assert_eq!((plugin.turn, backend.id), (process.turn, process.id));
+            assert!(!backend.orders.is_closed());
+            assert!(!backend.alive.load(Ordering::Acquire));
+        }
+        // It has its yes and waits for the registry only.
+        assert!(!check.is_finished());
+        drop(registry);
+        let (refused, after) = check.await.unwrap();
+        assert_eq!(refused, refusal(STOPPED));
+        assert!(after < CHECK_LIMIT, "{after:?}");
+        assert_eq!(stored(&data), before);
+        drop(held);
+        restarted(&host, &process).await;
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_backend_that_exits_during_the_check_saves_nothing() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let process = process(&host);
+        let (refused, after) = setting(&host, "engine", "exit").await.unwrap();
+        assert_eq!(refused, refusal(STOPPED));
+        assert!(after < CHECK_LIMIT, "{after:?}");
+        assert_eq!(stored(&data), before);
+        restarted(&host, &process).await;
+        let hello = lines_of(&data, "initialize").pop().unwrap();
+        assert_eq!(hello["settings"]["engine"], "plain");
+        assert_eq!(hello["settings"]["second"], "kept");
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_yes_of_a_process_that_is_gone_is_not_taken() {
+        for starts_again in [false, true] {
+            let host = checking("^1.4").await;
+            let data = data_of(&host).await;
+            let before = stored(&data);
+            let process = process(&host);
+            let inner = &host.manager.inner;
+            let registry = inner.registry.lock().await;
+            let program = if starts_again { "yes" } else { "yes; exit" };
+            let check = setting(&host, "engine", program);
+            taken(&data, "settings.check", 2).await;
+            if starts_again {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                inner.stop(&echo()).await;
+                inner.start(&registry, &echo()).await.unwrap();
+                let other = self::process(&host);
+                assert_ne!((other.turn, other.id), (process.turn, process.id));
+            } else {
+                cleared(&host).await;
+            }
+            // It has its yes and waits for the registry only.
+            assert!(!check.is_finished());
+            drop(registry);
+            let (refused, _) = check.await.unwrap();
+            assert_eq!(refused, refusal(STOPPED), "{program}");
+            assert_eq!(stored(&data), before);
+            restarted(&host, &process).await;
+            host.manager.shutdown().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_check_does_not_hold_the_registry() {
+        for change in ["off", "restart", "rollback"] {
+            let host = checking("^1.4").await;
+            let manager = &host.manager;
+            if change == "rollback" {
+                let newer = checker(host.root.path(), "1.1.0", "^1.4");
+                manager.install(&newer, answer(true)).await.unwrap();
+            }
+            let data = data_of(&host).await;
+            let before = stored(&data);
+            let sent = lines_of(&data, "settings.check").len();
+            let check = setting(&host, "engine", "mute");
+            taken(&data, "settings.check", sent + 1).await;
+            let changed = match change {
+                "off" => manager.set_enabled("echo", false).await,
+                "restart" => manager.restart("echo").await,
+                _ => manager.rollback("echo").await,
+            };
+            let info = changed.unwrap();
+            let (refused, after) = check.await.unwrap();
+            assert_eq!(refused, refusal(STOPPED), "{change}");
+            assert!(after < CHECK_LIMIT, "{change}: {after:?}");
+            assert_eq!(info.settings_values["engine"], "plain", "{change}");
+            assert_eq!(stored(&data), before, "{change}");
+            manager.shutdown().await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_setting_saved_during_the_check_refuses_the_first() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let first = setting(&host, "engine", "hold");
+        taken(&data, "settings.check", 2).await;
+        host.manager
+            .set_setting("echo", "second", json!("yes"))
+            .await
+            .unwrap();
+        does(&host, "release; yes").await.unwrap().unwrap();
+        let (refused, _) = first.await.unwrap();
+        assert_eq!(refused, refusal(ANOTHER_SETTING));
+        let kept: Value = serde_json::from_slice(&stored(&data)).unwrap();
+        assert_eq!(kept, json!({ "second": "yes" }));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_open_install_question_refuses_a_setting_that_had_its_yes() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = stored(&data);
+        let (answers, answered) = oneshot::channel::<bool>();
+        let (shows, shown) = oneshot::channel::<()>();
+        let newer = checker(host.root.path(), "1.1.0", "^1.4");
+        let manager = host.manager.clone();
+        let install = tokio::spawn(async move {
+            let confirm: Confirm = Box::new(move |_| {
+                let _ = shows.send(());
+                Box::pin(async move { answered.await.unwrap_or(false) })
+            });
+            manager.install(&newer, confirm).await
+        });
+        shown.await.unwrap();
+
+        let (refused, after) = setting(&host, "engine", "yes").await.unwrap();
+
+        assert_eq!(refused, refusal(ANOTHER_CHANGE));
+        on_time(after, CHECK_LIMIT);
+        let check = lines_of(&data, "settings.check").pop().unwrap();
+        assert_eq!(check["value"], "yes");
+        answers.send(false).unwrap();
+        assert_eq!(install.await.unwrap(), Err(PluginError::Cancelled));
+        assert_eq!(stored(&data), before);
+        host.manager.shutdown().await;
     }
 }

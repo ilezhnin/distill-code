@@ -120,7 +120,8 @@
   "settingsForm": {
     "notANumber": "Enter a number.",
     "belowMin": "Enter {{min}} or more.",
-    "aboveMax": "Enter {{max}} or less."
+    "aboveMax": "Enter {{max}} or less.",
+    "checking": "{{name}} is checking this. It takes 5 seconds at most."
   },
   "commands": {
     "running": "Running…",
