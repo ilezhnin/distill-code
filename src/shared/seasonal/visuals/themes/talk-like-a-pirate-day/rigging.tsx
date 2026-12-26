@@ -147,12 +147,13 @@ function Yard() {
 function Ladder({ rungs, step }: { rungs: number; step: number }) {
   const long = rungs * step + 10;
   const drift = (y: number) => 5 * Math.sin((y / long) * Math.PI * 0.9);
-  const side = (across: number): Point[] =>
-    [0, 0.25, 0.5, 0.75, 1].map((share) => [
+  // Each rope begins behind the yard, just below the furled sail.
+  const side = (across: number, begin: number): Point[] =>
+    [begin, 0.25, 0.5, 0.75, 1].map((share) => [
       across + drift(share * long),
       share * long,
     ]);
-  const [left, right] = [side(-13), side(13)];
+  const [left, right] = [side(-13, 0.03), side(13, 0.025)];
   return (
     <Paper viewBox={`-26 -4 60 ${long + 24}`}>
       <Cast step={3} glow={[1, 0]}>
@@ -278,7 +279,7 @@ const LitEdge = ({ x, y, reach }: LitEdgeProps) => (
  * In the chat the braces have to meet their cleats on the rim. */
 export function Rigging({ low }: { low: boolean }) {
   const y = yardAt(HOOK);
-  const lean = 8;
+  const swing = { sway: 5.6, gust: 3, caught: 4 };
   const drop = 24;
   return (
     <MarginPiece
@@ -289,7 +290,7 @@ export function Rigging({ low }: { low: boolean }) {
       least={0.42}
     >
       <span className="pirate-rig" data-low={low || undefined}>
-        <Swung x={HOOK} y={y} lean={lean}>
+        <Swung x={HOOK} y={y} {...swing}>
           <Lamp
             hues={HUES}
             x={0}
@@ -299,11 +300,11 @@ export function Rigging({ low }: { low: boolean }) {
           />
         </Swung>
         {!low && <LitEdge x={HOOK} y={y + drop + HEART} reach={410} />}
-        <Swung x={62} y={yardAt(62)} lean={2.8} late={1.3}>
+        <Swung x={62} y={yardAt(62)} sway={2} gust={1.4} caught={1.4}>
           <Ladder rungs={6} step={22} />
         </Swung>
         <Yard />
-        <Swung x={HOOK} y={y} lean={lean}>
+        <Swung x={HOOK} y={y} {...swing}>
           <Hanging drop={drop} />
           <Sling />
         </Swung>
@@ -328,7 +329,13 @@ export function Lone({ low }: { low: boolean }) {
       least={0.42}
     >
       <span className="pirate-rig pirate-lone">
-        <Swung x={x} y={0} lean={low ? 6 : 7.6}>
+        <Swung
+          x={x}
+          y={0}
+          sway={low ? 3.8 : 4.6}
+          gust={low ? 2 : 2.6}
+          caught={low ? 3 : 3.8}
+        >
           <Lamp hues={HUES} x={0} y={y} reach={250} />
           <Hanging drop={drop} />
           <Paper viewBox={`-8 -8 16 ${drop + 16}`}>

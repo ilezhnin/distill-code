@@ -2,6 +2,7 @@
 // draw them, and one house where somebody still sits at a screen.
 import {
   Cast,
+  Firelight,
   Paper,
   type Point,
   polygon,
@@ -60,6 +61,12 @@ const middle =
 const near = steps([3, 3, 2, 2, 2, 3, 3, 2, 2, 1, 1], 34);
 
 const HOUSE = { x: 132, base: HEIGHT - 6 * STEP };
+const PANE = rect({
+  x: HOUSE.x + 6,
+  y: HOUSE.base - 14,
+  width: 7,
+  height: 7,
+});
 
 export const Corner = () => (
   <SidebarCorner className="programmers-corner" height={HEIGHT}>
@@ -90,16 +97,7 @@ export const Corner = () => (
             )
             .join("")}
         />
-        <Sheet
-          tone="window"
-          edge={0}
-          d={rect({
-            x: HOUSE.x + 6,
-            y: HOUSE.base - 14,
-            width: 7,
-            height: 7,
-          })}
-        />
+        <Sheet tone="unlit" edge={0} d={PANE} />
       </Cast>
       <Cast step={2}>
         <Sheet tone="land-middle" d={middle} />
@@ -108,5 +106,10 @@ export const Corner = () => (
         <Sheet tone="land-near" d={near} />
       </Cast>
     </Paper>
+    <Firelight room="late">
+      <Paper viewBox={`${HOUSE.x + 5} ${HOUSE.base - 15} 9 9`}>
+        <Sheet tone="window" edge={0} d={PANE} />
+      </Paper>
+    </Firelight>
   </SidebarCorner>
 );

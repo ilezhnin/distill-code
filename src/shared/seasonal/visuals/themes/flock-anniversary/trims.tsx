@@ -3,12 +3,16 @@
 // and on the composer.
 import {
   Cast,
+  cut,
   disc,
   Emblem,
+  Firelight,
+  Flame,
   Fold,
   flame,
   Glow,
   Hang,
+  Hanging,
   Line,
   Mat,
   Paper,
@@ -20,10 +24,9 @@ import {
   ToastTint,
 } from "../../kit";
 import { Dart, Perched } from "./birds";
-import { Bunting } from "./bunting";
+import { Loose, Twine } from "./bunting";
 import { Card } from "./card";
 import { skin } from "./envelope";
-import { Fire } from "./fire";
 import { Gift } from "./gift";
 
 const PAPER = "anniversary-paper";
@@ -36,14 +39,14 @@ export const ChatRim = () => (
       <Perched x={112} base={0} scale={0.94} lean={13} />
       <Perched x={186} base={0} scale={0.88} flip />
     </Stand>
-    {/* The coral one is in the air already. */}
-    <Pivot x={236} y={-1} className="anniversary-hover">
-      <Paper viewBox="-8 -7 18 14">
+    {/* The coral one is in the air already. A gust lifts its beak, and it rises. */}
+    <Hanging x={225} y={0.6} thread={0} swing={6} sway={4}>
+      <Paper viewBox="1 -9 22 16">
         <Cast step={2}>
-          <Dart x={0} y={0} unit={1.02} turn={-14} lead />
+          <Dart x={11} y={-1.6} unit={1.02} turn={-14} lead />
         </Cast>
       </Paper>
-    </Pivot>
+    </Hanging>
     <Stand side="right" width={150}>
       <Perched x={44} base={0} scale={0.88} lean={-6} />
       <Perched x={70} base={0} scale={0.92} flip />
@@ -51,7 +54,11 @@ export const ChatRim = () => (
   </Rim>
 );
 
-/** A bulb of coloured paper. */
+/** The paper of a bulb. */
+const bulb = (x: number) =>
+  `M${x - 1.5} 2.2C${x - 3.6} 4 ${x - 3.4} 8.4 ${x} 9.6C${x + 3.4} 8.4 ${x + 3.6} 4 ${x + 1.5} 2.2Z`;
+
+/** A bulb of coloured paper that hardly glows. Its light lies over it, see Shine. */
 const Bulb = ({ x, tone }: { x: number; tone: string }) => (
   <Cast step={1}>
     <Sheet
@@ -64,69 +71,84 @@ const Bulb = ({ x, tone }: { x: number; tone: string }) => (
         [x - 1.3, 2.4],
       ])}
     />
-    <Sheet
-      tone={tone}
-      d={`M${x - 1.5} 2.2C${x - 3.6} 4 ${x - 3.4} 8.4 ${x} 9.6C${x + 3.4} 8.4 ${x + 3.6} 4 ${x + 1.5} 2.2Z`}
-    />
-    <Sheet tone="core" edge={0} d={disc(x, 6, 1, 1.5)} />
+    <Sheet tone={tone} d={bulb(x)} />
+    <Sheet tone="unlit" edge={0} d={bulb(x)} />
   </Cast>
 );
 
-/** The light of some bulbs. It swells and sinks on its own. */
-const Shine = ({ at, seconds }: { at: readonly number[]; seconds: number }) => (
+const BULBS = [
+  { x: 22, tone: "gold" },
+  { x: 50, tone: "sky" },
+  { x: 88, tone: "lead" },
+  { x: 118, tone: "linen" },
+  { x: 150, tone: "violet" },
+] as const;
+/** Seconds from one bulb to the next: one after the other they swell and sink, and when
+ * the last one has had its turn the first begins again. */
+const TURN = 8;
+const Shine = ({
+  x,
+  tone,
+  order,
+}: {
+  x: number;
+  tone: string;
+  order: number;
+}) => (
   <Card
     smooth
-    move="anniversary-swell"
-    timing={{
-      animationDuration: `${seconds}s`,
-      animationDelay: `${-0.4 * seconds}s`,
-    }}
-    box={[at[0] - 11, -5, at[at.length - 1] - at[0] + 22, 22]}
+    move="anniversary-bulb"
+    timing={{ animationDelay: `${(order - BULBS.length) * TURN}s` }}
+    box={[x - 11, -5, 22, 22]}
   >
-    {at.map((x) => (
-      <Sheet
-        key={x}
-        tone="halo"
-        edge={0}
-        lamp={[x, 5.6, 10]}
-        d={disc(x, 5.6, 10)}
-      />
-    ))}
+    <Sheet
+      tone="shine"
+      edge={0}
+      lamp={[x, 5.6, 10]}
+      d={cut(disc(x, 5.6, 10), bulb(x))}
+    />
+    <Sheet tone={tone} d={bulb(x)} />
+    <Sheet tone="core" edge={0} d={disc(x, 6, 1, 1.5)} />
   </Card>
 );
 
+/** The two garlands beside the bulbs. */
+const LONG = {
+  from: [176, 0],
+  to: [262, 0],
+  sag: 6,
+  count: 8,
+  size: [8, 9.4],
+  bare: [0.05, 0.05],
+} as const;
+const SHORT = {
+  from: [262, 0],
+  to: [312, 0],
+  sag: 4,
+  count: 4,
+  size: [8, 9.4],
+  first: 3,
+  bare: [0.08, 0.08],
+} as const;
+
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Shine at={[22, 88, 150]} seconds={43} />
-    <Shine at={[50, 118]} seconds={59} />
     <Paper viewBox="0 0 170 17">
-      <Bulb x={22} tone="gold" />
-      <Bulb x={50} tone="sky" />
-      <Bulb x={88} tone="lead" />
-      <Bulb x={118} tone="linen" />
-      <Bulb x={150} tone="violet" />
+      {BULBS.map((one) => (
+        <Bulb key={one.x} {...one} />
+      ))}
     </Paper>
-    <Card smooth move="anniversary-breeze" box={[172, -2, 144, 20]}>
+    {BULBS.map((one, order) => (
+      <Shine key={one.x} {...one} order={order} />
+    ))}
+    <Paper viewBox="172 -2 144 20">
       <Cast step={1}>
-        <Bunting
-          from={[176, 0]}
-          to={[262, 0]}
-          sag={6}
-          count={8}
-          size={[8, 9.4]}
-          bare={[0.05, 0.05]}
-        />
-        <Bunting
-          from={[262, 0]}
-          to={[312, 0]}
-          sag={4}
-          count={4}
-          size={[8, 9.4]}
-          first={3}
-          bare={[0.08, 0.08]}
-        />
+        <Twine {...LONG} />
+        <Twine {...SHORT} />
       </Cast>
-    </Card>
+    </Paper>
+    <Loose of={LONG} groups={[1, 1, 2, 2, 1, 1]} swing={7} sway={8.6} />
+    <Loose of={SHORT} swing={7} sway={8.6} />
   </Hang>
 );
 
@@ -145,21 +167,34 @@ const Post = ({ x, height }: { x: number; height: number }) => (
   />
 );
 
+const GARLAND = {
+  from: [58, -15.8],
+  to: [142, -13.8],
+  sag: 6.4,
+  count: 8,
+  size: [7.6, 8.4],
+  bare: [0.05, 0.05],
+  width: 0.7,
+} as const;
+
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={200}>
+    <Stand
+      width={200}
+      life={
+        <Loose
+          of={GARLAND}
+          groups={[2, 1, 1, 1, 1, 2]}
+          swing={7}
+          sway={9.6}
+          up={1}
+        />
+      }
+    >
       <Cast step={1}>
         <Post x={58} height={16.6} />
         <Post x={142} height={14.6} />
-        <Bunting
-          from={[58, -15.8]}
-          to={[142, -13.8]}
-          sag={6.4}
-          count={8}
-          size={[7.6, 8.4]}
-          bare={[0.05, 0.05]}
-          width={0.7}
-        />
+        <Twine {...GARLAND} />
       </Cast>
       <Gift
         x={24}
@@ -294,22 +329,23 @@ const Candlelight = () => (
       size={[58, 18.8]}
       strength={1}
     />
+    {/* A part of it stays, or all of it would waver more than a candle does. */}
     <Glow
       color="var(--anniversary-coral)"
       x={0}
       y={0}
       size={[34, 18.8]}
-      strength={1}
-      pulse="flicker"
+      strength={0.3}
     />
-  </Pivot>
-);
-
-const Flicker = () => (
-  <Pivot x={0} y={-6.2} className="anniversary-wick anniversary-flicker">
-    <Paper viewBox="-3 -7 6 8">
-      <Fire base={0} height={5.4} />
-    </Paper>
+    <Firelight flame="cupcake">
+      <Glow
+        color="var(--anniversary-coral)"
+        x={0}
+        y={0}
+        size={[34, 18.8]}
+        strength={0.86}
+      />
+    </Firelight>
   </Pivot>
 );
 
@@ -318,7 +354,13 @@ export const Composer = () => (
     <ComposerWing />
     <Rim className={PAPER}>
       <Candlelight />
-      <Stand side="right" width={150}>
+      <Stand
+        side="right"
+        width={150}
+        life={
+          <Flame x={50} y={-14.2} height={5.4} heart="core" name="cupcake" />
+        }
+      >
         <Cast step={1}>
           <Sheet
             tone="cloud-far"
@@ -334,7 +376,6 @@ export const Composer = () => (
           />
         </Cast>
       </Stand>
-      <Flicker />
     </Rim>
   </>
 );

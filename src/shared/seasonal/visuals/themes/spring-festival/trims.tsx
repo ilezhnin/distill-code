@@ -9,6 +9,7 @@ import {
   Glow,
   grass,
   Hang,
+  Hanging,
   hill,
   Line,
   Mat,
@@ -24,6 +25,7 @@ import {
 } from "../../kit";
 import { pennant, ribbon, sprays, sun, tent } from "./cuts";
 import { Blossom, Cowslip, Tulip } from "./flowers";
+import { even, Standing } from "./wind";
 
 const PAPER = "spring-paper";
 
@@ -78,6 +80,7 @@ const Ladybird = ({ x, y, size }: { x: number; y: number; size: number }) => (
   </Cast>
 );
 
+/** The breeze gets under the canvas, and the pennant on its top follows late. */
 function FairTent({
   x,
   width,
@@ -90,29 +93,37 @@ function FairTent({
   tone: string;
 }) {
   const { cloth, stripes, door, top } = tent({
-    x,
+    x: 1,
     base: 0.4,
     width,
     height,
     stripes: 2,
   });
   return (
-    <Cast step={1}>
-      <Fold
-        tone={tone}
-        edge={0}
-        {...pennant({
-          x: top[0],
-          y: top[1] - 1.2,
-          turn: -90,
-          length: 4.4,
-          width: 2.4,
-        })}
-      />
-      <Fold tone="cream" {...cloth} />
-      <Fold tone={tone} edge={0} {...stripes} />
-      <Sheet tone="dark" edge={0} d={door} />
-    </Cast>
+    <Standing
+      x={x - 1}
+      sway={5}
+      box="-10 -18 22 20"
+      late={
+        <Hanging x={top[0]} y={top[1] - 1.2} thread={0} swing={-14} sway={13}>
+          <Paper viewBox="-1 -3 8 6">
+            <Cast step={1}>
+              <Fold
+                tone={tone}
+                edge={0}
+                {...pennant({ x: 0, y: 0, turn: -90, length: 4.4, width: 2.4 })}
+              />
+            </Cast>
+          </Paper>
+        </Hanging>
+      }
+    >
+      <Cast step={1}>
+        <Fold tone="cream" {...cloth} />
+        <Fold tone={tone} edge={0} {...stripes} />
+        <Sheet tone="dark" edge={0} d={door} />
+      </Cast>
+    </Standing>
   );
 }
 
@@ -144,7 +155,7 @@ const smallRibbons = [
 ] as const;
 const risen = sun({ x: SMALL.x + 7.4, y: -6.2, r: 6.4, petals: 12 });
 
-const SmallMaypole = () => (
+const SmallPole = () => (
   <>
     <Cast step={1}>
       <Fold tone="ray" edge={0} {...risen.petals} />
@@ -154,6 +165,12 @@ const SmallMaypole = () => (
       <Sheet tone="birch" edge={0} d={smallPole} />
       <Sheet tone="rose" edge={0} d={smallBand} />
     </Cast>
+  </>
+);
+
+/** The wreath and its ribbons swing around the pole. The grass hides the pegs. */
+const SmallWreath = () => (
+  <Standing x={SMALL.x} sway={6.2} box="-10 -14 20 16">
     <Cast step={1}>
       {smallRibbons.map(([tone, from, peg]) => (
         <Fold
@@ -162,9 +179,9 @@ const SmallMaypole = () => (
           edge={0.2}
           {...ribbon(
             [
-              [SMALL.x + from, SMALL.top + 3],
-              [SMALL.x + from + (peg - from) * 0.36, SMALL.top + 9],
-              [SMALL.x + peg, 0],
+              [from, SMALL.top + 3],
+              [from + (peg - from) * 0.36, SMALL.top + 9],
+              [peg, 0],
             ],
             1.5,
             { twists: 0.6, phase: from < 0 ? 0 : 0.7 },
@@ -173,34 +190,37 @@ const SmallMaypole = () => (
       ))}
     </Cast>
     <Cast step={1}>
-      <Sheet
-        tone="leaf"
-        edge={0.2}
-        d={disc(SMALL.x, SMALL.top + 2.8, 4.1, 1.5)}
-      />
+      <Sheet tone="leaf" edge={0.2} d={disc(0, SMALL.top + 2.8, 4.1, 1.5)} />
       <Sheet
         tone="rose"
         edge={0}
-        d={[-3.2, 0.1, 3.2]
-          .map((dx) => disc(SMALL.x + dx, SMALL.top + 3, 1.05))
-          .join("")}
+        d={[-3.2, 0.1, 3.2].map((dx) => disc(dx, SMALL.top + 3, 1.05)).join("")}
       />
       <Sheet
         tone="lemon"
         edge={0}
-        d={[-1.6, 1.7]
-          .map((dx) => disc(SMALL.x + dx, SMALL.top + 3.4, 0.95))
-          .join("")}
+        d={[-1.6, 1.7].map((dx) => disc(dx, SMALL.top + 3.4, 0.95)).join("")}
       />
     </Cast>
-    <Tulip
-      x={SMALL.x}
-      base={SMALL.top + 1.6}
-      height={4}
-      size={3.8}
-      tone="rose"
+  </Standing>
+);
+
+const Gate = () => (
+  <Cast step={1}>
+    <Sheet
+      tone="wood"
+      d={fence({
+        from: 86,
+        to: 134,
+        base: 0,
+        height: 8.6,
+        step: 5.4,
+        slat: 1.9,
+        wild: 0.4,
+        seed: "gate",
+      })}
     />
-  </>
+  </Cast>
 );
 
 export const SidebarRim = () => (
@@ -215,7 +235,15 @@ export const SidebarRim = () => (
         pulse="breath"
       />
     </span>
-    <Stand width={210}>
+    <Stand
+      width={210}
+      life={
+        <>
+          <FairTent x={33} width={16} height={15.4} tone="rose" />
+          <SmallWreath />
+        </>
+      }
+    >
       <Turf
         tone="bank"
         crest={[
@@ -227,23 +255,17 @@ export const SidebarRim = () => (
           [210, 1],
         ]}
       />
-      <FairTent x={33} width={16} height={15.4} tone="rose" />
-      <SmallMaypole />
-      <Cast step={1}>
-        <Sheet
-          tone="wood"
-          d={fence({
-            from: 86,
-            to: 134,
-            base: 0,
-            height: 8.6,
-            step: 5.4,
-            slat: 1.9,
-            wild: 0.4,
-            seed: "gate",
-          })}
-        />
-      </Cast>
+      <SmallPole />
+    </Stand>
+    <Stand width={210}>
+      <Tulip
+        x={SMALL.x}
+        base={SMALL.top + 1.6}
+        height={4}
+        size={3.8}
+        tone="rose"
+      />
+      <Gate />
       <Turf
         crest={[
           [4, 1],
@@ -255,7 +277,30 @@ export const SidebarRim = () => (
         blades={tuft(16, 7, "s1") + tuft(146, 6, "s2")}
       />
     </Stand>
-    <Stand side="right" width={130}>
+    <Stand
+      side="right"
+      width={130}
+      life={
+        <Standing x={80} sway={4.8} box="-12 -16 24 18">
+          <Tulip
+            x={2}
+            base={0}
+            height={10.6}
+            size={5.4}
+            tone="cream"
+            lean={9}
+          />
+          <Tulip
+            x={-4}
+            base={0}
+            height={14}
+            size={6.6}
+            tone="apricot"
+            lean={-6}
+          />
+        </Standing>
+      }
+    >
       <Turf
         crest={[
           [0, 1],
@@ -265,15 +310,81 @@ export const SidebarRim = () => (
         ]}
         blades={tuft(58, 7, "s3") + tuft(96, 6, "s4", -0.2)}
       />
-      <Tulip x={82} base={0} height={10.6} size={5.4} tone="cream" lean={9} />
-      <Tulip x={76} base={0} height={14} size={6.6} tone="apricot" lean={-6} />
     </Stand>
   </Rim>
 );
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={320}>
+    <Stand
+      width={320}
+      life={
+        <>
+          <Standing x={38} y={-1} sway={5.6} box="-14 -17 28 18">
+            <Cowslip
+              x={-5}
+              base={0}
+              height={11.4}
+              size={4.4}
+              lean={-24}
+              bells={5}
+            />
+            <Tulip
+              x={7}
+              base={0}
+              height={12.4}
+              size={6.4}
+              tone="apricot"
+              lean={-9}
+            />
+          </Standing>
+          <Standing x={62} sway={3.2} swing={1} box="-18 -19 38 20">
+            <Tulip
+              x={3}
+              base={0}
+              height={13.6}
+              size={6.6}
+              tone="cream"
+              lean={8}
+            />
+            <Tulip
+              x={-7}
+              base={0}
+              height={16.8}
+              size={7.8}
+              tone="rose"
+              lean={-2}
+            />
+            <Cowslip
+              x={13}
+              base={0}
+              height={10.2}
+              size={4.2}
+              lean={26}
+              bells={5}
+            />
+          </Standing>
+          <Standing x={182} y={-1} sway={6.4} box="-14 -15 28 16">
+            <Tulip
+              x={4}
+              base={0}
+              height={11}
+              size={5.8}
+              tone="lemon"
+              lean={7}
+            />
+            <Cowslip
+              x={-5}
+              base={0}
+              height={9.4}
+              size={4}
+              lean={-24}
+              bells={5}
+            />
+          </Standing>
+        </>
+      }
+    >
       <Turf
         tone="bank"
         crest={[
@@ -286,20 +397,8 @@ export const ChatRim = () => (
           [318, 1],
         ]}
       />
-      <Cowslip x={33} base={-1} height={11.4} size={4.4} lean={-24} bells={5} />
-      <Tulip
-        x={45}
-        base={-1}
-        height={12.4}
-        size={6.4}
-        tone="apricot"
-        lean={-9}
-      />
-      <Tulip x={65} base={-1} height={13.6} size={6.6} tone="cream" lean={8} />
-      <Tulip x={55} base={-1} height={16.8} size={7.8} tone="rose" lean={-2} />
-      <Cowslip x={75} base={-1} height={10.2} size={4.2} lean={26} bells={5} />
-      <Tulip x={186} base={-1} height={11} size={5.8} tone="lemon" lean={7} />
-      <Cowslip x={177} base={-1} height={9.4} size={4} lean={-24} bells={5} />
+    </Stand>
+    <Stand width={320}>
       <Turf
         crest={[
           [8, 1],
@@ -318,7 +417,30 @@ export const ChatRim = () => (
       />
       <Ladybird x={124} y={-1.4} size={7.4} />
     </Stand>
-    <Stand side="right" width={150}>
+    <Stand
+      side="right"
+      width={150}
+      life={
+        <Standing x={78} sway={4.8} box="-16 -18 32 20">
+          <Tulip
+            x={6}
+            base={-0.6}
+            height={14.6}
+            size={6.8}
+            tone="cream"
+            lean={7}
+          />
+          <Cowslip
+            x={-8}
+            base={-0.6}
+            height={10.6}
+            size={4.2}
+            lean={-20}
+            bells={5}
+          />
+        </Standing>
+      }
+    >
       <Turf
         tone="bank"
         crest={[
@@ -328,22 +450,8 @@ export const ChatRim = () => (
           [150, 1],
         ]}
       />
-      <Tulip
-        x={84}
-        base={-0.6}
-        height={14.6}
-        size={6.8}
-        tone="cream"
-        lean={7}
-      />
-      <Cowslip
-        x={70}
-        base={-0.6}
-        height={10.6}
-        size={4.2}
-        lean={-20}
-        bells={5}
-      />
+    </Stand>
+    <Stand side="right" width={150}>
       <Turf
         crest={[
           [14, 1],
@@ -357,35 +465,56 @@ export const ChatRim = () => (
   </Rim>
 );
 
+const COLOURS = ["rose", "cream", "apricot", "sky", "lemon"];
+/** The swag and the place in it of the pennants that are sewn on loosely and flutter. */
+const LOOSE = ["0/1", "0/3", "1/1", "2/1"];
 const swags = [
   { cord: rope([16, 0], [104, 0], 5.4), at: [0.14, 0.32, 0.5, 0.68, 0.86] },
   { cord: rope([104, 0], [160, 0], 3.6), at: [0.24, 0.5, 0.76] },
   { cord: rope([206, 0], [250, 0], 3.4), at: [0.3, 0.6] },
-];
-const COLOURS = ["rose", "cream", "apricot", "sky", "lemon"];
+].map(({ cord, at }, swag) => ({
+  cord: cord.d,
+  pennants: at.map((share, index) => ({
+    ...cord.at(share),
+    tone: COLOURS[(index + swag * 2) % COLOURS.length],
+    loose: LOOSE.includes(`${swag}/${index}`),
+  })),
+}));
+
+const Flag = ({ tone, turn, x, y }: Place & { tone: string }) => (
+  <Fold
+    tone={tone}
+    {...pennant({ x, y, turn: turn - 90, length: 9, width: 6.6 })}
+  />
+);
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
+    {swags.flatMap(({ pennants }) =>
+      pennants
+        .filter(({ loose }) => loose)
+        .map(({ x, y, ...flag }) => {
+          const [left, top] = [even(x), even(y)];
+          return (
+            <Hanging key={x} x={left} y={top} thread={0} swing={8} sway={9}>
+              <Paper viewBox="-8 -4 16 18">
+                <Cast step={1}>
+                  <Flag x={x - left} y={y - top} {...flag} />
+                </Cast>
+              </Paper>
+            </Hanging>
+          );
+        }),
+    )}
     <Paper viewBox="0 0 260 16">
-      {swags.map(({ cord, at }, swag) => (
-        <Cast key={cord.d} step={1}>
-          {at.map((share, index) => {
-            const { x, y, turn } = cord.at(share);
-            return (
-              <Fold
-                key={share}
-                tone={COLOURS[(index + swag * 2) % COLOURS.length]}
-                {...pennant({
-                  x,
-                  y,
-                  turn: turn - 90,
-                  length: 9,
-                  width: 6.6,
-                })}
-              />
-            );
-          })}
-          <Line tone="thread" width={0.9} d={cord.d} />
+      {swags.map(({ cord, pennants }) => (
+        <Cast key={cord} step={1}>
+          {pennants
+            .filter(({ loose }) => !loose)
+            .map(({ loose, ...flag }) => (
+              <Flag key={flag.x} {...flag} />
+            ))}
+          <Line tone="thread" width={0.9} d={cord} />
         </Cast>
       ))}
     </Paper>
@@ -396,7 +525,49 @@ export const ChatHang = () => (
  * colours and stays low to the right of its flowers. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={280}>
+    <Stand
+      width={280}
+      life={
+        <>
+          <Standing x={40} y={-1} sway={4.4} box="-14 -21 32 22">
+            <Tulip
+              x={-4}
+              base={0}
+              height={18.5}
+              size={8.4}
+              tone="cream"
+              lean={8}
+            />
+            <Cowslip
+              x={5}
+              base={0}
+              height={12.4}
+              size={4.8}
+              lean={22}
+              bells={5}
+            />
+          </Standing>
+          <Standing x={18} y={-1} sway={3.4} box="-20 -27 34 28">
+            <Tulip
+              x={-6}
+              base={0}
+              height={17}
+              size={8}
+              tone="apricot"
+              lean={-9}
+            />
+            <Tulip
+              x={6}
+              base={0}
+              height={24.4}
+              size={10.4}
+              tone="rose"
+              lean={-2}
+            />
+          </Standing>
+        </>
+      }
+    >
       <Turf
         tone="bank"
         crest={[
@@ -409,10 +580,8 @@ export const ComposerWing = () => (
           [278, 1],
         ]}
       />
-      <Tulip x={12} base={-1} height={17} size={8} tone="apricot" lean={-9} />
-      <Tulip x={36} base={-1} height={18.5} size={8.4} tone="cream" lean={8} />
-      <Tulip x={24} base={-1} height={24.4} size={10.4} tone="rose" lean={-2} />
-      <Cowslip x={45} base={-1} height={12.4} size={4.8} lean={22} bells={5} />
+    </Stand>
+    <Stand width={280}>
       <Turf
         crest={[
           [2, 1],
@@ -434,7 +603,23 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Stand side="right" width={220}>
+      <Stand
+        side="right"
+        width={220}
+        life={
+          <Standing x={180} y={-1} sway={4.2} box="-18 -19 34 20">
+            <Tulip x={6} base={0} height={17} size={8} tone="cream" lean={6} />
+            <Cowslip
+              x={-10}
+              base={0}
+              height={12.4}
+              size={4.8}
+              lean={-22}
+              bells={5}
+            />
+          </Standing>
+        }
+      >
         <Turf
           tone="bank"
           crest={[
@@ -445,15 +630,8 @@ export const Composer = () => (
             [220, 1],
           ]}
         />
-        <Tulip x={186} base={-1} height={17} size={8} tone="cream" lean={6} />
-        <Cowslip
-          x={170}
-          base={-1}
-          height={12.4}
-          size={4.8}
-          lean={-22}
-          bells={5}
-        />
+      </Stand>
+      <Stand side="right" width={220}>
         <Turf
           crest={[
             [30, 1],

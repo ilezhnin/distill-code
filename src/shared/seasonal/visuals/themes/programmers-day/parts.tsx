@@ -1,6 +1,15 @@
 // Small things of the occasion that several edges and scenes share. They stand on
 // y 0 and are drawn for a height of 6 to 18 px.
-import { Cast, cut, disc, Line, polygon, Sheet } from "../../kit";
+import {
+  Cast,
+  cut,
+  disc,
+  Hanging,
+  Line,
+  Paper,
+  polygon,
+  Sheet,
+} from "../../kit";
 import { Shine, Strip } from "./lit";
 import { rect } from "./punch";
 import { tape } from "./ribbon";
@@ -154,33 +163,40 @@ export const Resistor = ({ x, y }: { x: number; y: number }) => (
   </>
 );
 
-/** A lamp on two legs, `size` 1 is 10 px high. */
-export function Diode({
+interface DiodeProps {
+  readonly x: number;
+  readonly y?: number;
+  readonly size?: number;
+  readonly on?: "amber" | "phosphor";
+  /** How far its light reaches, 0 where the edge has no room for it or where the halo
+   * is drawn by itself. */
+  readonly halo?: number;
+}
+
+/** The light around a diode. */
+export const DiodeHalo = ({
   x,
   y = 0,
   size = 1,
   on = "amber",
   halo = 13,
-}: {
-  x: number;
-  y?: number;
-  size?: number;
-  on?: "amber" | "phosphor";
-  /** How far its light reaches, 0 where the edge has no room for it. */
-  halo?: number;
-}) {
+}: DiodeProps) => (
+  <Shine
+    x={x}
+    y={y - 6 * size}
+    r={halo * size}
+    color={`var(--programmers-${on === "amber" ? "ember" : "phosphor"})`}
+  />
+);
+
+/** A lamp on two legs, `size` 1 is 10 px high. */
+export function Diode({ halo = 13, ...lamp }: DiodeProps) {
+  const { x, y = 0, size = 1, on = "amber" } = lamp;
   const p = (px: number, py: number) =>
     `${(x + px * size).toFixed(2)} ${(y + py * size).toFixed(2)}`;
   return (
     <>
-      {halo > 0 && (
-        <Shine
-          x={x}
-          y={y - 6 * size}
-          r={halo * size}
-          color={`var(--programmers-${on === "amber" ? "ember" : "phosphor"})`}
-        />
-      )}
+      {halo > 0 && <DiodeHalo {...lamp} halo={halo} />}
       <Line
         tone="lead"
         width={0.8 * size}
@@ -196,8 +212,14 @@ export function Diode({
   );
 }
 
-/** A strip of tape that lies on the edge. The end that nothing holds curls up. */
-export function Ribbon({ from, to }: { from: number; to: number }) {
+interface RibbonProps {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** A strip of tape along the edge that curls up at the end that nothing holds, in two
+ * pieces: what lies, and the curl. Its light and its holes run on from one to the other. */
+function ribbon({ from, to }: RibbonProps) {
   const [radius, angle] = [11, 1];
   const [way, long] = [Math.sign(to - from), Math.abs(to - from)];
   const flat = long - radius * Math.sin(angle);
@@ -210,12 +232,55 @@ export function Ribbon({ from, to }: { from: number; to: number }) {
       across: [0, 0, 12],
     } as const;
   });
+  const runs = (part: typeof bends) =>
+    tape(part, { step: 3.8, hole: 0.75, tilt: 0.33 });
+  // The outline goes through every third place, so the curl begins at one of those.
+  const start = Math.floor(flat / 6) * 3;
+  const { at: foot } = bends[start];
+  const [whole] = runs(bends);
+  const holes = whole.holes.split(/(?=M)/);
+  const piece = (part: typeof bends, curled: boolean) => ({
+    ...whole,
+    // Its deeper side lies on top, or it is lost on a white composer.
+    back: !whole.back,
+    band: runs(part)[0].band,
+    holes: holes
+      .filter(
+        (hole) =>
+          (Number.parseFloat(hole.slice(1)) - foot[0]) * way > 0 === curled,
+      )
+      .join(""),
+  });
+  return {
+    way,
+    foot,
+    // It goes on for a bit below the curl, so that no slit opens where that turns.
+    flat: piece(bends.slice(0, start + 2), false),
+    curl: piece(bends.slice(start), true),
+  };
+}
+
+export const Ribbon = (strip: RibbonProps) => (
+  <Cast step={1}>
+    <Strip run={ribbon(strip).flat} />
+  </Cast>
+);
+
+/** The curled end of the same strip. The draught lifts it a little. */
+export function RibbonEnd(strip: RibbonProps) {
+  const { way, foot, curl } = ribbon(strip);
+  const [x, y] = [foot[0], -1];
+  // The shorter it is, the more it has to turn, or nobody sees it.
+  const sway = 62 / Math.abs(strip.to - x);
   return (
-    <Cast step={1}>
-      {tape(bends, { step: 3.8, hole: 0.75, tilt: 0.33 }).map((run) => (
-        // Its deeper side lies on top, or it is lost on a white composer.
-        <Strip key={run.band} run={{ ...run, back: !run.back }} />
-      ))}
-    </Cast>
+    <Hanging x={x} y={y} thread={0} swing={4 * way} sway={sway}>
+      <Paper viewBox={way > 0 ? "-1 -9 13 12" : "-12 -9 13 12"}>
+        <g transform={`translate(${-x} ${-y})`}>
+          <Cast step={1}>
+            <Strip run={curl} />
+          </Cast>
+        </g>
+      </Paper>
+    </Hanging>
   );
 }

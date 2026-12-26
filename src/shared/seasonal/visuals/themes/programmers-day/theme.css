@@ -123,6 +123,8 @@
   --tone-land-roof-lit: oklch(0.82 0.07 190);
   --tone-land-roof-shade: oklch(0.75 0.075 196);
   --tone-land-roof-edge: oklch(0.95 0.03 190);
+  --tone-unlit-lit: oklch(0.5 0.06 150);
+  --tone-unlit-shade: oklch(0.43 0.06 150);
   --tone-window-lit: oklch(0.93 0.13 88);
   --tone-window-shade: oklch(0.86 0.15 74);
   --tone-putty-back-lit: oklch(0.86 0.03 78);
@@ -305,6 +307,8 @@
   --tone-land-roof-lit: oklch(0.38 0.055 190);
   --tone-land-roof-shade: oklch(0.33 0.05 196);
   --tone-land-roof-edge: oklch(0.52 0.06 186);
+  --tone-unlit-lit: oklch(0.42 0.06 60);
+  --tone-unlit-shade: oklch(0.37 0.06 50);
   --tone-window-lit: oklch(0.9 0.13 86);
   --tone-window-shade: oklch(0.8 0.15 70);
   --tone-putty-back-lit: oklch(0.68 0.036 76);
@@ -382,28 +386,21 @@
   }
 }
 
-/* Without motion there is one wisp over the mug. */
-.programmers-steam {
-  opacity: 0.5;
-}
-.programmers-steam ~ .programmers-steam {
-  opacity: 0;
-}
 @media (prefers-reduced-motion: no-preference) {
   .programmers-cursor {
-    animation: programmers-breathe 43s ease-in-out infinite;
-  }
-  .programmers-steam {
-    animation: programmers-rise 72s linear infinite;
-  }
-  .programmers-steam ~ .programmers-steam {
-    animation-delay: -9s;
+    animation: programmers-breathe 40s ease-in-out infinite;
   }
   .programmers-nod {
-    animation: programmers-nod 47s linear infinite;
+    animation: programmers-nod 48s linear infinite;
   }
-  .programmers-slow {
-    animation: programmers-breathe 71s ease-in-out -20s infinite;
+  .programmers-breath-rack {
+    animation: programmers-breathe 72s ease-in-out -16s infinite;
+  }
+  .programmers-breath-desk {
+    animation: programmers-breathe 64s ease-in-out -40s infinite;
+  }
+  .programmers-breath-diode {
+    animation: programmers-breathe 56s ease-in-out -24s infinite;
   }
 }
 /* Four breaths in one long loop, because the end of each loop wakes the app. */
@@ -424,35 +421,6 @@
   66%,
   90% {
     opacity: 0.3;
-  }
-}
-/* Four wisps in one loop, for the same reason. */
-@keyframes programmers-rise {
-  0%,
-  25.01%,
-  50.01%,
-  75.01% {
-    opacity: 0;
-    translate: 0 5px;
-  }
-  7.5%,
-  32.5%,
-  57.5%,
-  82.5% {
-    opacity: 0.55;
-  }
-  13.75%,
-  38.75%,
-  63.75%,
-  88.75% {
-    opacity: 0.45;
-  }
-  25%,
-  50%,
-  75%,
-  100% {
-    opacity: 0;
-    translate: 3px -20px;
   }
 }
 /* It listens, and now and then a sentence makes it think. */
@@ -484,7 +452,7 @@
 }
 
 /* Light over the drawing of a rim. */
-.programmers-slow {
+.programmers-breath {
   position: absolute;
   inset: 0;
   display: block;

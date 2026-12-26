@@ -2,7 +2,7 @@
 // panel, and five wishes, a paper chain and the lantern hang in it.
 import { Cast, Fold, Lamp, Line, MarginPiece, Paper, Sheet } from "../../kit";
 import { type Bunch, bunch, cane } from "./bamboo";
-import { Blown } from "./wind";
+import { Blown, Cane, Tied } from "./wind";
 import { chain, Lantern, Streamer, Wish } from "./wishes";
 
 const [WIDTH, HEIGHT] = [440, 340];
@@ -108,15 +108,6 @@ const farBunches = [
 ];
 const frontBunches = [
   bunch({
-    x: 126,
-    y: 61,
-    turn: 300,
-    reach: 20,
-    count: 5,
-    length: 48,
-    seed: "h",
-  }),
-  bunch({
     x: 344,
     y: 74,
     turn: 66,
@@ -163,16 +154,26 @@ const lampBunches = [
     length: 42,
     seed: "i",
   }),
-  bunch({
-    x: 262,
-    y: 46,
-    turn: 58,
-    reach: 18,
-    count: 5,
-    length: 46,
-    seed: "j",
-  }),
 ];
+/** Two sprays that sway by themselves. The 0 0 of each is its place on the cane. */
+const spray = bunch({
+  x: 0,
+  y: 0,
+  turn: 300,
+  reach: 20,
+  count: 5,
+  length: 48,
+  seed: "h",
+});
+const lampSpray = bunch({
+  x: 0,
+  y: 0,
+  turn: 58,
+  reach: 18,
+  count: 5,
+  length: 46,
+  seed: "j",
+});
 /** The hand at the tip is loose. Its 0 0 is the end of the cane. */
 const tip = bunch({
   x: 0,
@@ -194,7 +195,9 @@ function Leaves({ tone, all }: { tone: string; all: readonly Bunch[] }) {
   ));
 }
 
-const links = chain([306, 58], [421, 158], 34, 13);
+/** The paper chain, from the middle between its holds. */
+const CHAIN = [363.5, 108] as const;
+const links = chain([-57.5, -50], [57.5, 50], 34, 13);
 
 /** From the middle of a cane's root to a place in the box. */
 const seen = ([x, y]: readonly [number, number]) =>
@@ -224,7 +227,14 @@ export function Canopy() {
         reach={400}
         edge
       />
-      <Blown x={FAR_ROOT[0]} y={FAR_ROOT[1]} as="cane" lean={[0, -1.1]}>
+      <Cane
+        x={FAR_ROOT[0]}
+        y={FAR_ROOT[1]}
+        rest={0.3}
+        swing={0.7}
+        sway={0.4}
+        late={5}
+      >
         <Paper viewBox={seen(FAR_ROOT)}>
           <g transform={`translate(${-FAR_ROOT[0]} ${-FAR_ROOT[1]})`}>
             <Leaves tone="leaf-far" all={farBunches} />
@@ -233,15 +243,19 @@ export function Canopy() {
             </Cast>
           </g>
         </Paper>
-      </Blown>
-      <Blown x={rootX} y={rootY} as="cane" lean={[0, -1.3]} late={0.4}>
-        <Paper viewBox={seen(ROOT)}>
-          <g transform={`translate(${-rootX} ${-rootY})`}>
+      </Cane>
+      <Cane x={rootX} y={rootY} rest={0.35} swing={0.8} sway={0.42} late={14}>
+        <Tied {...on(...CHAIN)} slope={41} swing={0.4} sway={0.5}>
+          <Paper viewBox="-70 -62 140 134">
             <Cast step={2}>
               {links.map(({ d, flat }) => (
                 <Sheet key={d} tone={flat ? "rose" : "link"} edge={0.4} d={d} />
               ))}
             </Cast>
+          </Paper>
+        </Tied>
+        <Paper viewBox={seen(ROOT)}>
+          <g transform={`translate(${-rootX} ${-rootY})`}>
             <Cast step={3}>
               <Fold tone="cane" {...front} />
             </Cast>
@@ -249,7 +263,17 @@ export function Canopy() {
             <Leaves tone="leaf-lamp" all={lampBunches} />
           </g>
         </Paper>
-        <Blown {...on(82, 86)} as="leaf" lean={[-2, 9]} late={2.4}>
+        <Blown {...on(126, 61)} swing={4} sway={2.6}>
+          <Paper viewBox="-80 -50 110 110">
+            <Leaves tone="leaf" all={[spray]} />
+          </Paper>
+        </Blown>
+        <Blown {...on(262, 46)} rest={-1.2} swing={1.4} sway={2.4}>
+          <Paper viewBox="-30 -50 110 110">
+            <Leaves tone="leaf-lamp" all={[lampSpray]} />
+          </Paper>
+        </Blown>
+        <Blown {...on(82, 86)} rest={1.7} swing={7} sway={1.5}>
           <Paper viewBox="-70 -40 90 110">
             <Leaves tone="leaf" all={[tip]} />
           </Paper>
@@ -257,9 +281,10 @@ export function Canopy() {
         <Blown
           {...on(104, 73)}
           thread={32}
-          lean={[3, 17]}
-          late={2.2}
-          turn={0.6}
+          rest={6.2}
+          swing={6.8}
+          sway={1.3}
+          turn={[0.6, 2]}
         >
           <Wish
             tone="indigo"
@@ -272,9 +297,10 @@ export function Canopy() {
         <Blown
           {...on(146, 53)}
           thread={76}
-          lean={[2, 13]}
-          late={1.8}
-          turn={0.7}
+          rest={5}
+          swing={7}
+          sway={1.6}
+          turn={[0.7, 5]}
         >
           <Wish
             tone="honey"
@@ -288,9 +314,10 @@ export function Canopy() {
         <Blown
           {...on(170, 47)}
           thread={34}
-          lean={[2, 15]}
-          late={1.5}
-          turn={0.66}
+          rest={5.5}
+          swing={7}
+          sway={1.9}
+          turn={[0.66, 8]}
         >
           <Wish
             tone="rose"
@@ -301,14 +328,14 @@ export function Canopy() {
             glow={[1, 0]}
           />
         </Blown>
-        <Blown {...on(222, 42)} thread={60} lean={[0.5, 5]} late={1.2}>
-          <Blown x={-11} y={38} lean={[0, 14]} late={1.5}>
+        <Blown {...on(222, 42)} thread={60} rest={1.7} swing={3.4} sway={1.6}>
+          <Blown x={-11} y={38} rest={3.8} swing={7} sway={2.5}>
             <Streamer tone="tail" length={66} />
           </Blown>
-          <Blown x={13} y={38} lean={[0, 15]} late={1.7}>
+          <Blown x={13} y={38} rest={4.1} swing={7.5} sway={2.6}>
             <Streamer tone="tail" length={58} wave={-3} />
           </Blown>
-          <Blown x={1} y={44} lean={[0, 16]} late={1.6}>
+          <Blown x={1} y={44} rest={4.3} swing={8} sway={2.3}>
             <Streamer tone="rose" length={78} wave={3.4} />
           </Blown>
           <Lantern />
@@ -316,9 +343,10 @@ export function Canopy() {
         <Blown
           {...on(282, 49)}
           thread={36}
-          lean={[2, 14]}
-          late={0.8}
-          turn={0.7}
+          rest={5.2}
+          swing={7}
+          sway={1.75}
+          turn={[0.7, 1]}
         >
           <Wish
             tone="cream"
@@ -332,9 +360,10 @@ export function Canopy() {
         <Blown
           {...on(318, 59)}
           thread={72}
-          lean={[1, 12]}
-          late={0.5}
-          turn={0.62}
+          rest={4}
+          swing={6.5}
+          sway={1.7}
+          turn={[0.62, 9]}
         >
           <Wish
             tone="violet"
@@ -344,7 +373,7 @@ export function Canopy() {
             glow={[-1, 0]}
           />
         </Blown>
-      </Blown>
+      </Cane>
     </MarginPiece>
   );
 }

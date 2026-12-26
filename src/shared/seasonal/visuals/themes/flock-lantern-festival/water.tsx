@@ -1,24 +1,36 @@
 // The answer in the lower left corner: a footbridge over still water, lanterns that float
 // out under it to the far shore, and reeds in front.
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   Cast,
   curve,
   disc,
+  Firelight,
+  Flame,
   Glow,
   grass,
+  Hanging,
   hill,
   Line,
   MarginPiece,
+  Paper,
+  Pivot,
   type Point,
   polygon,
   Sheet,
   seededRandom,
 } from "../../kit";
-import { broken, type Floating, FloatingLantern, spark } from "./floating";
-import { Moving } from "./hover";
+import {
+  broken,
+  type Floating,
+  FloatingLantern,
+  LanternPaper,
+  spark,
+  wick,
+} from "./floating";
 import { loose, ripple, type Tongue, tide } from "./ripples";
 import { RiverSwarm } from "./swarm";
+import { Blown, Placed } from "./wind";
 
 /** The drawing runs from START to END. A narrow strip has only room for its right part,
  * from the end of the bridge on, so the piece is that part and the rest lies to the left
@@ -221,8 +233,8 @@ const islet = hill(
 );
 
 const near: Floating[] = [
-  { x: 306, y: 221, size: 28 },
   { x: 238, y: 207, size: 20 },
+  { x: 306, y: 221, size: 28 },
 ];
 const middle: Floating[] = [
   { x: 322, y: 179, size: 14.5 },
@@ -248,9 +260,11 @@ const distant = [
 /** Still, on the part of the river that only Home shows. */
 const HOME_LANTERN: Floating = { x: -86, y: 212, size: 17 };
 
-/** Some of the far lights twinkle: they are larger here and fade in and out. */
+/** Some of the far lights twinkle: they are larger and waver. They are lanterns too. */
+const twinkles = ([x]: (typeof distant)[number], index: number) =>
+  index % 2 === 1 && x > 90;
 const shimmer = distant
-  .filter(([x], index) => index % 2 && x > 90)
+  .filter(twinkles)
   .map(
     ([x, y, r]) =>
       spark(x, y + 0.4, r * 1.35) + ripple(x, y + r * 1.8, r * 3, 0.8),
@@ -262,7 +276,7 @@ const shimmer = distant
   )
   .join("");
 
-/** Reeds and a cattail that lean over the water. */
+/** Reeds that lean over the water. */
 const reeds =
   grass({
     x: 30,
@@ -273,16 +287,6 @@ const reeds =
     thick: 3.6,
     lean: 0.2,
     seed: "reed-tall",
-  }) +
-  grass({
-    x: -30,
-    base: FLOOR,
-    width: 56,
-    height: 78,
-    blades: 7,
-    thick: 2.8,
-    lean: -0.24,
-    seed: "reed-home",
   }) +
   grass({
     x: 78,
@@ -305,6 +309,16 @@ const reeds =
     lean: 0.4,
     seed: "reed-end",
   });
+const homeReeds = grass({
+  x: -30,
+  base: FLOOR,
+  width: 56,
+  height: 78,
+  blades: 7,
+  thick: 2.8,
+  lean: -0.24,
+  seed: "reed-home",
+});
 const cattail = (foot: number, tip: number, top: number, long: number) => {
   const stalk = curve([
     [foot, FLOOR],
@@ -325,42 +339,106 @@ const cattail = (foot: number, tip: number, top: number, long: number) => {
     ),
   };
 };
-const cattails = [
-  cattail(46, 60, 112, 19),
-  cattail(56, 82, 142, 16),
-  cattail(20, 18, 136, 17),
-];
+const cattails = [cattail(46, 60, 112, 19), cattail(56, 82, 142, 16)];
+/** It stands so close to the end of the bridge that it would knock against it. */
+const stiff = cattail(20, 18, 136, 17);
 
-/** It drifts with its light on the water below it. */
-const FloatingNear = ({ at, seconds }: { at: Floating; seconds: number }) => {
-  const one = { x: 0, y: 0, size: at.size };
-  const half = Math.ceil(at.size * 0.86);
-  return (
-    <Moving
-      kind="drift"
-      seconds={seconds}
-      x={at.x - PIECE}
-      y={at.y}
-      box={[
-        -half,
-        -Math.ceil(at.size * 1.2),
-        half * 2,
-        Math.ceil(at.size * 2.6),
-      ]}
-      grain
-    >
+/** The path of a lantern on the water as it is when its flame is low. A Shine lies over
+ * it. */
+const Path = ({ of: one, lines }: { of: Floating; lines?: number }) => (
+  <Sheet
+    tone="path"
+    edge={0}
+    lamp={[one.x, one.y, one.size * 1.8]}
+    d={broken(one, lines)}
+  />
+);
+const RIVER = [START, 0, END - START, HEIGHT] as const;
+/** The light of a lantern that the river has already: its paper once more and its path on
+ * the water, which waver as its own flame does. */
+const Shine = ({
+  of: one,
+  lines,
+  box,
+  open,
+}: {
+  of: Floating;
+  lines?: number;
+  /** That of the Paper below it, or it would lie half a pixel beside the lantern. */
+  box: readonly number[];
+  /** Its flame burns in front of the paper as a Flame. */
+  open?: boolean;
+}) => (
+  <Firelight flame={`float-${one.size}`}>
+    <Paper viewBox={box.join(" ")} grain>
       <Sheet
         tone="glint"
         edge={0}
-        lamp={[0, 0, at.size * 1.7]}
-        d={broken(one, 6)}
+        lamp={[one.x, one.y, one.size * 1.8]}
+        d={broken(one, lines)}
       />
-      <Cast step={1}>
-        <FloatingLantern {...one} />
-      </Cast>
-    </Moving>
+      <LanternPaper {...one} open={open} />
+    </Paper>
+  </Firelight>
+);
+
+/** It drifts with its light on the water below it. In the nearest one the flame itself is
+ * large enough to see. */
+const FloatingNear = ({
+  at,
+  className,
+  nearest,
+}: {
+  at: Floating;
+  className: string;
+  nearest?: boolean;
+}) => {
+  const one = { x: 0, y: 0, size: at.size };
+  const half = Math.ceil(at.size * 0.86);
+  const box = [
+    -half,
+    -Math.ceil(at.size * 1.2),
+    half * 2,
+    Math.ceil(at.size * 2.6),
+  ];
+  return (
+    <Pivot x={at.x - PIECE} y={at.y} className={className}>
+      <Paper viewBox={box.join(" ")} grain>
+        <Path of={one} lines={6} />
+        <Cast step={1}>
+          <FloatingLantern {...one} dim />
+        </Cast>
+      </Paper>
+      <Shine of={one} lines={6} box={box} open={nearest} />
+      {nearest && (
+        <Flame {...wick(one)} tone="core" name={`float-${at.size}`} />
+      )}
+    </Pivot>
   );
 };
+
+/** Reeds around their foot at `[x, y]`. */
+const Reeds = ({
+  foot: [x, y],
+  box,
+  swing,
+  sway,
+  children,
+}: {
+  foot: Point;
+  box: readonly number[];
+  swing: number;
+  sway: number;
+  children: ReactNode;
+}) => (
+  <Hanging x={x - PIECE} y={y} thread={0} tone="cord" swing={swing} sway={sway}>
+    <Pivot x={-x} y={-y}>
+      <Paper viewBox={box.join(" ")} grain>
+        <Cast step={2}>{children}</Cast>
+      </Paper>
+    </Pivot>
+  </Hanging>
+);
 
 /** The four sheets of the river, from the far shore to the front. The upper tongue of
  * each is the longest: it hides the foot of what stands behind it. */
@@ -417,14 +495,12 @@ export const Water = () => (
       size={[440, 230]}
       strength={0.62}
     />
-    <RiverSwarm x={-PIECE} />
-    <Moving
-      kind="river"
-      x={-PIECE}
-      y={0}
-      box={[START, 0, END - START, HEIGHT]}
-      grain
-    >
+    <span className="lantern-home">
+      <Blown at={[150, 620]} swing={-0.26} sway={0.2}>
+        <RiverSwarm x={-PIECE} />
+      </Blown>
+    </span>
+    <Placed kind="river" x={-PIECE} y={0} box={RIVER} grain>
       {looseEnds.map(({ tone, d }) => (
         <Sheet key={tone} tone={tone} edge={0} d={d} />
       ))}
@@ -467,8 +543,12 @@ export const Water = () => (
       <Sheet
         tone="pane"
         edge={0}
-        d={distant.map(([x, y, r]) => spark(x, y, r)).join("")}
+        d={distant
+          .filter((light, index) => !twinkles(light, index))
+          .map(([x, y, r]) => spark(x, y, r))
+          .join("")}
       />
+      <Sheet tone="path" edge={0} lamp={[250, 130, 200]} d={shimmer} />
       <Line tone="rail" width={1.6} d={line(20.6, 210)} />
       <Line tone="rail" width={1.3} d={braces} />
       <Cast step={2}>
@@ -525,30 +605,19 @@ export const Water = () => (
         }
       />
       {middle.map((one) => (
-        <Sheet
-          key={one.x}
-          tone="glint"
-          edge={0}
-          lamp={[one.x, one.y, one.size * 1.9]}
-          d={broken(one)}
-        />
-      ))}
-      {middle.map((one) => (
-        <Cast key={one.x} step={1}>
-          <FloatingLantern {...one} />
-        </Cast>
+        <Fragment key={one.x}>
+          <Path of={one} />
+          <Cast step={1}>
+            <FloatingLantern {...one} dim />
+          </Cast>
+        </Fragment>
       ))}
       <Cast step={2}>
         <Sheet tone="tide4" d={tide4} />
       </Cast>
-      <Sheet
-        tone="glint"
-        edge={0}
-        lamp={[HOME_LANTERN.x, HOME_LANTERN.y, HOME_LANTERN.size * 1.8]}
-        d={broken(HOME_LANTERN)}
-      />
+      <Path of={HOME_LANTERN} />
       <Cast step={1}>
-        <FloatingLantern {...HOME_LANTERN} />
+        <FloatingLantern {...HOME_LANTERN} dim />
       </Cast>
       <Cast step={2}>
         <Sheet
@@ -566,13 +635,47 @@ export const Water = () => (
         />
       </Cast>
       <Cast step={2}>
-        {cattails.map(({ stalk }) => (
-          <Line key={stalk} tone="reed" width={1.5} d={stalk} />
-        ))}
-        {cattails.map(({ head }) => (
-          <Sheet key={head} tone="cattail" d={head} />
-        ))}
-        <Sheet tone="reed" d={reeds} />
+        <Line tone="reed" width={1.5} d={stiff.stalk} />
+        <Sheet tone="cattail" d={stiff.head} />
+      </Cast>
+    </Placed>
+    <Pivot x={-PIECE} y={0}>
+      {middle.map((one) => (
+        <Shine key={one.x} of={one} box={RIVER} />
+      ))}
+      <Firelight flame="far shore">
+        <Paper viewBox={RIVER.join(" ")}>
+          <Sheet tone="pane" edge={0} d={shimmer} />
+        </Paper>
+      </Firelight>
+    </Pivot>
+    <Pivot x={-PIECE} y={0} className="lantern-home">
+      <Shine of={HOME_LANTERN} box={RIVER} />
+    </Pivot>
+    <FloatingNear at={near[0]} className="lantern-drift lantern-drift-far" />
+    <FloatingNear at={near[1]} className="lantern-drift" nearest />
+    <span className="lantern-home">
+      <Reeds foot={[-30, FLOOR]} box={[-86, 172, 82, 90]} swing={-3} sway={1.6}>
+        <Sheet tone="reed" d={homeReeds} />
+      </Reeds>
+    </span>
+    {/* They stand in each other, so the wind takes them together. */}
+    <Reeds
+      foot={[56, FLOOR]}
+      box={[-20, 104, 184, 158]}
+      swing={-1.1}
+      sway={0.6}
+    >
+      {cattails.map(({ stalk }) => (
+        <Line key={stalk} tone="reed" width={1.5} d={stalk} />
+      ))}
+      {cattails.map(({ head }) => (
+        <Sheet key={head} tone="cattail" d={head} />
+      ))}
+      <Sheet tone="reed" d={reeds} />
+    </Reeds>
+    <Placed kind="bank" x={-PIECE} y={0} box={[-96, 226, 280, 32]} grain>
+      <Cast step={2}>
         <Sheet
           tone="bank"
           d={hill(
@@ -589,17 +692,6 @@ export const Water = () => (
           )}
         />
       </Cast>
-    </Moving>
-    <FloatingNear at={near[1]} seconds={53} />
-    <FloatingNear at={near[0]} seconds={61} />
-    <Moving
-      kind="shimmer"
-      seconds={47}
-      x={-PIECE}
-      y={0}
-      box={[90, 118, 260, 44]}
-    >
-      <Sheet tone="pane" edge={0} d={shimmer} />
-    </Moving>
+    </Placed>
   </MarginPiece>
 );

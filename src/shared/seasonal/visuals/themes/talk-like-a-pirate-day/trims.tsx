@@ -5,13 +5,16 @@ import {
   cut,
   disc,
   Emblem,
+  Firelight,
   Fold,
   Glow,
   Hang,
+  Hanging,
   hill,
   Line,
   Mat,
   Paper,
+  Pivot,
   polygon,
   Rim,
   Sheet,
@@ -110,16 +113,44 @@ const Cleat = ({ x, base }: { x: number; base: number }) => (
   </Cast>
 );
 
+/** Where the chest stands, how large it is drawn, and where it is not quite shut. */
+const CHEST = "translate(106 -2.6) scale(0.82)";
+const CRACK = "M-12.4 -9.6L-11.8 -11.4L13.6 -13.4L12.6 -9.2Z";
+
+/** What shines out of the chest, below its lid and its sides. */
+const ChestLight = () => (
+  <Stand
+    width={254}
+    life={
+      <Firelight room="chest">
+        <Pivot x={107} y={-8}>
+          <Glow
+            color="var(--pirate-amber)"
+            x={0}
+            y={0}
+            size={[84, 26]}
+            strength={0.95}
+          />
+        </Pivot>
+        <Paper viewBox="95 -14 24 5">
+          <g transform={CHEST}>
+            <Sheet tone="shine-solid" edge={0} d={CRACK} />
+          </g>
+        </Paper>
+      </Firelight>
+    }
+  >
+    <g transform={CHEST}>
+      <Sheet tone="smoulder" edge={0} d={CRACK} />
+    </g>
+  </Stand>
+);
+
 /** The chest, not quite shut. Its foot is at (x, base). */
 const Chest = ({ x, base }: { x: number; base: number }) => {
   const at = (dx: number, dy: number) => `${x + dx} ${base + dy}`;
   return (
     <Cast step={1}>
-      <Sheet
-        tone="shine-solid"
-        edge={0}
-        d={`M${at(-12.4, -9.6)}L${at(-11.8, -11.4)}L${at(13.6, -13.4)}L${at(12.6, -9.2)}Z`}
-      />
       <Fold
         tone="hull"
         lit={`M${at(-13, -9)}H${x + 3}V${base}H${x - 12.2}Z`}
@@ -142,21 +173,12 @@ const Chest = ({ x, base }: { x: number; base: number }) => {
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <span className="pirate-chest-light">
-      <Glow
-        color="var(--pirate-amber)"
-        x={0}
-        y={0}
-        size={[84, 26]}
-        strength={0.95}
-        pulse="breath"
-      />
-    </span>
+    <ChestLight />
     <Stand width={254}>
       <Board from={2} to={240} joints={[74, 168]} />
       <Coil x={27} base={-2.8} />
       <Cleat x={63} base={-3} />
-      <g transform="translate(106 -2.6) scale(0.82)">
+      <g transform={CHEST}>
         <Chest x={0} base={0} />
       </g>
       <Rope
@@ -245,9 +267,10 @@ const Bollard = ({ x, base }: { x: number; base: number }) => (
 
 /** The stopper knot of a line that was left hanging, the pennant, and in a chat that has
  * no margin for the lantern of the picture a small one. */
+const LOW = "translate(-7 1.6) scale(0.5)";
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Swung x={151} y={0} lean={5} late={1.1}>
+    <Swung x={151.5} y={0} sway={6} gust={4} caught={2.5}>
       <Paper viewBox="-6 -1 12 17">
         <Cast step={2}>
           <Rope
@@ -267,7 +290,7 @@ export const ChatHang = () => (
         </Cast>
       </Paper>
     </Swung>
-    <Swung x={122} y={0} lean={6} late={1.6}>
+    <Swung x={122} y={0} sway={5.6} gust={5} caught={3}>
       <Paper viewBox="-7 -1 14 17">
         <Cast step={2}>
           <Fold
@@ -280,11 +303,23 @@ export const ChatHang = () => (
       </Paper>
     </Swung>
     <span className="pirate-low-lamp">
-      <Swung x={199} y={0} lean={8}>
+      <Swung x={199} y={0} sway={5.6} gust={5} caught={4}>
         <Paper viewBox="-9 -1 18 18">
           <Line tone="rope" width={1.4} d="M0-1V3" />
-          <g transform="translate(-7 1.6) scale(0.5)">
-            <SmallLantern />
+          <g transform={LOW}>
+            <SmallLantern lit={false} />
+          </g>
+        </Paper>
+        <Firelight flame="low">
+          <Paper viewBox="-5 7 10 7">
+            <g transform={LOW}>
+              <SmallGlass />
+            </g>
+          </Paper>
+        </Firelight>
+        <Paper viewBox="-9 -1 18 18">
+          <g transform={LOW}>
+            <SmallFrame />
           </g>
         </Paper>
       </Swung>
@@ -303,86 +338,105 @@ export const LowLight = () => (
       size={[420, 250]}
       strength={0.4}
     />
-    <Glow
-      color="var(--pirate-amber)"
-      x={0}
-      y={0}
-      size={[190, 44]}
-      strength={1}
-      pulse="breath"
-    />
+    <Firelight flame="low">
+      <Glow
+        color="var(--pirate-amber)"
+        x={0}
+        y={0}
+        size={[190, 44]}
+        strength={1}
+      />
+    </Firelight>
   </span>
 );
 
-/** A palm for places where a frond has no room for teeth. */
+/** A palm for places where a frond has no room for teeth. It bends around its foot. */
 function SmallPalm({
   x,
   base,
   height,
   lean = 0,
+  sway,
 }: {
   x: number;
   base: number;
   height: number;
   lean?: number;
+  sway: number;
 }) {
-  const [cx, cy] = [x + lean, base - height * 0.74];
+  // Around its foot, which is a bit inside the island and above the water behind it.
+  const [cx, cy] = [lean, -0.1 - height * 0.74];
   const r = height * 0.52;
   const blade = (dx: number, rise: number, dy: number) =>
     `M${cx} ${cy}Q${cx + dx * 0.5} ${cy - rise} ${cx + dx} ${cy + dy}Q${cx + dx * 0.44} ${cy - rise * 0.34} ${cx} ${cy + 0.7}Z`;
+  const wide = Math.ceil(r + Math.abs(lean) + 1);
+  const high = Math.ceil(height * 1.3);
   return (
-    <>
-      <Line
-        tone="trunk"
-        width={Math.max(1.2, height * 0.095)}
-        d={`M${x} ${base + 0.6}Q${x + lean * 0.2} ${base - height * 0.4} ${cx} ${cy}`}
-      />
-      <Sheet
-        tone="palm"
-        edge={0.35}
-        d={blade(-r, r * 0.72, r * 0.42) + blade(-r * 0.62, r * 1.3, -r * 0.42)}
-      />
-      <Sheet
-        tone="palm-dark"
-        edge={0.35}
-        d={
-          blade(r, r * 0.72, r * 0.46) +
-          blade(r * 0.6, r * 1.34, -r * 0.44) +
-          blade(r * 0.42, r * 0.3, r * 0.66)
-        }
-      />
-    </>
+    <Hanging x={x} y={base + 0.1} thread={0} tone="palm" swing={4} sway={sway}>
+      <Paper viewBox={`${-wide} ${-high} ${wide * 2} ${high + 1}`}>
+        <Cast step={1}>
+          <Line
+            tone="trunk"
+            width={Math.max(1.2, height * 0.095)}
+            d={`M0 0Q${lean * 0.2} ${-0.1 - height * 0.4} ${cx} ${cy}`}
+          />
+          <Sheet
+            tone="palm"
+            edge={0.35}
+            d={
+              blade(-r, r * 0.72, r * 0.42) +
+              blade(-r * 0.62, r * 1.3, -r * 0.42)
+            }
+          />
+          <Sheet
+            tone="palm-dark"
+            edge={0.35}
+            d={
+              blade(r, r * 0.72, r * 0.46) +
+              blade(r * 0.6, r * 1.34, -r * 0.44) +
+              blade(r * 0.42, r * 0.3, r * 0.66)
+            }
+          />
+        </Cast>
+      </Paper>
+    </Hanging>
   );
 }
 
+/** She drifts with the water and pitches on it. Her 0 0 is the water at her middle. */
 function SmallShip({ x, base }: { x: number; base: number }) {
-  const at = (dx: number, dy: number) => `${x + dx} ${base + dy}`;
+  const at = (dx: number, dy: number) => `${dx} ${dy}`;
   return (
-    <Cast step={1}>
-      <Line
-        tone="hull"
-        width={0.8}
-        d={`M${at(-2.6, -3)}V${base - 13.4}M${at(3, -3)}V${base - 15.6}`}
-      />
-      <Fold
-        tone="canvas"
-        lit={`M${at(-2.8, -13)}Q${at(-9, -8)} ${at(-7, -4.4)}L${at(-2.8, -4.4)}ZM${at(2.8, -14.8)}Q${at(-3.6, -9)} ${at(-1.2, -4.4)}L${at(2.8, -4.4)}Z`}
-        shade={`M${at(3.4, -13)}Q${at(8.4, -8.6)} ${at(8, -4.6)}L${at(3.4, -4.4)}Z`}
-      />
-      <Sheet
-        tone="berry"
-        edge={0}
-        d={`M${at(3, -17.4)}Q${at(0, -17.8)} ${at(-2.8, -16)}Q${at(0, -15.6)} ${at(3, -14.6)}Z`}
-      />
-      <Sheet
-        tone="hull"
-        d={`M${at(-10, -4)}Q${at(0, -1.6)} ${at(9.4, -5)}L${at(7.6, 1)}H${x - 6.6}Z`}
-      />
-    </Cast>
+    <Pivot x={x} y={base} className="pirate-bob">
+      <Paper viewBox="-12 -19 24 21">
+        <Cast step={1}>
+          <Line
+            tone="hull"
+            width={0.8}
+            d={`M${at(-2.6, -3)}V-13.4M${at(3, -3)}V-15.6`}
+          />
+          <Fold
+            tone="canvas"
+            lit={`M${at(-2.8, -13)}Q${at(-9, -8)} ${at(-7, -4.4)}L${at(-2.8, -4.4)}ZM${at(2.8, -14.8)}Q${at(-3.6, -9)} ${at(-1.2, -4.4)}L${at(2.8, -4.4)}Z`}
+            shade={`M${at(3.4, -13)}Q${at(8.4, -8.6)} ${at(8, -4.6)}L${at(3.4, -4.4)}Z`}
+          />
+          <Sheet
+            tone="berry"
+            edge={0}
+            d={`M${at(3, -17.4)}Q${at(0, -17.8)} ${at(-2.8, -16)}Q${at(0, -15.6)} ${at(3, -14.6)}Z`}
+          />
+          <Sheet
+            tone="hull"
+            d={`M${at(-10, -4)}Q${at(0, -1.6)} ${at(9.4, -5)}L${at(7.6, 1)}H-6.6Z`}
+          />
+        </Cast>
+      </Paper>
+    </Pivot>
   );
 }
 
-/** Water along an edge, from one flat end to the other. */
+/** Water along an edge, from one flat end to the other. It slides to and fro, and its foot
+ * stays on the edge. */
 const Water = ({
   from,
   to,
@@ -394,31 +448,51 @@ const Water = ({
   to: number;
   tone: string;
   rise: number;
-  seed: string;
+  seed: "reef" | "sound" | "cape" | "skerry";
 }) => (
-  <Cast step={1}>
-    <Sheet
-      tone={tone}
-      d={surf({
-        from,
-        to: to - 12,
-        base: -1.1,
-        floor: 1,
-        step: 17,
-        rise,
-        seed,
-        curl: 0,
-        fade: 26,
-        fadeEnd: 30,
-      })}
-    />
-  </Cast>
+  <Pivot x={from} y={0} className={`pirate-lap pirate-lap-${seed}`}>
+    <Paper viewBox={`0 -8 ${to - from + 8} 9`}>
+      <Cast step={1}>
+        <Sheet
+          tone={tone}
+          d={surf({
+            from: 0,
+            to: to - from - 12,
+            base: -1.1,
+            floor: 1,
+            step: 17,
+            rise,
+            seed,
+            curl: 0,
+            fade: 26,
+            fadeEnd: 30,
+          })}
+        />
+      </Cast>
+    </Paper>
+  </Pivot>
 );
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={222}>
-      <Water from={0} to={216} tone="sea-far" rise={4} seed="reef" />
+    <Stand
+      width={222}
+      life={<Water from={1} to={217} tone="sea-far" rise={4} seed="reef" />}
+    >
+      {null}
+    </Stand>
+    <Stand
+      width={222}
+      life={
+        <>
+          <SmallPalm x={39} base={-4.4} height={11} lean={-3.8} sway={6} />
+          <SmallPalm x={50} base={-4.6} height={8.8} lean={3.2} sway={7} />
+          <SmallShip x={116} base={0.2} />
+          <SmallPalm x={176} base={-3} height={10.6} lean={-2.6} sway={6} />
+          <Water from={4} to={206} tone="sea-middle" rise={2.4} seed="sound" />
+        </>
+      }
+    >
       <Cast step={1}>
         <Sheet
           tone="sand"
@@ -433,14 +507,11 @@ export const SidebarRim = () => (
             1,
           )}
         />
-        <SmallPalm x={39} base={-4.4} height={11.4} lean={-3.8} />
-        <SmallPalm x={50} base={-4.6} height={8.8} lean={3.2} />
         <Fold
           tone="rock"
           {...stone({ x: 65, base: 0, width: 9, height: 6, seed: "reef" })}
         />
       </Cast>
-      <SmallShip x={116} base={0.2} />
       <Cast step={1}>
         <Sheet
           tone="sand"
@@ -454,12 +525,22 @@ export const SidebarRim = () => (
             1,
           )}
         />
-        <SmallPalm x={176} base={-3} height={10.6} lean={-2.6} />
       </Cast>
-      <Water from={4} to={206} tone="sea-middle" rise={2.4} seed="sound" />
     </Stand>
-    <Stand side="right" width={130}>
-      <Water from={0} to={128} tone="sea-far" rise={3.6} seed="cape" />
+    <Stand
+      side="right"
+      width={130}
+      life={<Water from={0} to={128} tone="sea-far" rise={3.6} seed="cape" />}
+    >
+      {null}
+    </Stand>
+    <Stand
+      side="right"
+      width={130}
+      life={
+        <Water from={14} to={120} tone="sea-middle" rise={2.4} seed="skerry" />
+      }
+    >
       <Cast step={1}>
         <Fold
           tone="rock"
@@ -477,7 +558,6 @@ export const SidebarRim = () => (
           {...stone({ x: 75, base: 0, width: 11, height: 6.4, seed: "skerry" })}
         />
       </Cast>
-      <Water from={14} to={120} tone="sea-middle" rise={2.4} seed="skerry" />
     </Stand>
   </Rim>
 );
@@ -516,20 +596,61 @@ const Turns = ({ x, y, wide = 7 }: { x: number; y: number; wide?: number }) => (
   </>
 );
 
+/** The lamp of the mooring. It hangs from the arm on its post. */
+const MooringLamp = () => (
+  <Hanging x={32.5} y={-21.4} thread={0} tone="bronze" swing={-3.4} sway={6.6}>
+    <Paper viewBox="-5 -1 10 15">
+      <Cast step={1}>
+        <Line tone="bronze" width={0.8} d="M0 0V2.4" />
+        <Sheet tone="ember" edge={0} d="M-3 4.8H3L2 11H-2Z" />
+        <Sheet
+          tone="bronze"
+          edge={0}
+          d="M-3.8 5.2L0 1.8 3.8 5.2ZM-2.6 10.6H2.6V12.4H-2.6ZM-.4 4.8H.4V11H-.4Z"
+        />
+      </Cast>
+    </Paper>
+    <Firelight flame="mooring">
+      <Paper viewBox="-3 5 6 6">
+        <Sheet
+          tone="glass"
+          edge={0}
+          d="M-2.9 5.2H-.4V10.6H-2ZM.4 5.2H2.9L2 10.6H.4Z"
+        />
+      </Paper>
+    </Firelight>
+  </Hanging>
+);
+
 /** The left wing of the composer. A scene plays behind it. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <span className="pirate-post-light">
-      <Glow
-        color="var(--pirate-amber)"
-        x={0}
-        y={0}
-        size={[56, 32]}
-        strength={0.9}
-        pulse="breath"
-      />
-    </span>
-    <Stand width={90}>
+    <Stand
+      width={90}
+      life={
+        <Pivot x={32.5} y={-13}>
+          <Glow
+            color="var(--pirate-amber)"
+            x={0}
+            y={0}
+            size={[56, 32]}
+            strength={0.4}
+          />
+          <Firelight flame="mooring">
+            <Glow
+              color="var(--pirate-amber)"
+              x={0}
+              y={0}
+              size={[56, 32]}
+              strength={0.69}
+            />
+          </Firelight>
+        </Pivot>
+      }
+    >
+      {null}
+    </Stand>
+    <Stand width={90} life={<MooringLamp />}>
       <Cast step={1}>
         <Rope
           width={2.4}
@@ -560,13 +681,6 @@ export const ComposerWing = () => (
       </Cast>
       <Cast step={1}>
         <Line tone="bronze" width={1.3} d="M25-21.4H34.4" />
-        <Line tone="bronze" width={0.8} d="M33.4-21.4V-19" />
-        <Sheet tone="glass" edge={0} d="M30.4-16.6H36.4L35.4-10.4H31.4Z" />
-        <Sheet
-          tone="bronze"
-          edge={0}
-          d="M29.6-16.2L33.4-19.6 37.2-16.2ZM30.8-10.8H36V-9H30.8ZM33-16.6H33.8V-10.4H33Z"
-        />
       </Cast>
       <Cast step={1}>
         <Rope
@@ -662,22 +776,24 @@ export const ToastRim = () => (
   </Rim>
 );
 
-/** The lantern of the picture on a square of 28. */
-const SmallLantern = () => (
-  <Cast step={2}>
-    <Sheet tone="brass" d={cut(disc(14, 3.2, 2.8), disc(14, 3.2, 1.5))} />
-    <Fold
-      tone="bronze"
-      lit="M14 5.2V11.4L4.2 12.2C7.6 10.8 10.4 8.8 11.6 5.8Z"
-      shade="M14 5.2 16.4 5.8C17.6 8.8 20.4 10.8 23.8 12.2L14 11.4Z"
-    />
-    <Sheet tone="glass" edge={0} lamp={[14, 18, 10]} d="M6 12H22L20 23H8Z" />
-    <Sheet tone="shine" edge={0} lamp={[14, 18, 6.5]} d="M6 12H22L20 23H8Z" />
-    <Sheet
-      tone="bronze"
-      edge={0}
-      d="M5.2 11.8H7.2L9.2 23H7.4ZM22.8 11.8H20.8L18.8 23H20.6ZM10.6 11.8H12L12.4 23H11.2ZM17.4 11.8H16L15.6 23H16.8Z"
-    />
+const GLASS = "M6 12H22L20 23H8Z";
+const SmallGlass = () => (
+  <>
+    <Sheet tone="glass" edge={0} lamp={[14, 18, 10]} d={GLASS} />
+    <Sheet tone="shine" edge={0} lamp={[14, 18, 6.5]} d={GLASS} />
+  </>
+);
+/** What lies in front of the glass. Below a light the bars stay away: they would shine
+ * through it. */
+const SmallFrame = ({ bars = true }: { bars?: boolean }) => (
+  <>
+    {bars && (
+      <Sheet
+        tone="bronze"
+        edge={0}
+        d="M5.2 11.8H7.2L9.2 23H7.4ZM22.8 11.8H20.8L18.8 23H20.6ZM10.6 11.8H12L12.4 23H11.2ZM17.4 11.8H16L15.6 23H16.8Z"
+      />
+    )}
     <Sheet
       tone="brass"
       d="M4 11.4Q14 9.8 24 11.4L23.8 13.4Q14 11.8 4.2 13.4Z"
@@ -687,6 +803,25 @@ const SmallLantern = () => (
       lit="M6.6 22.4H14V25H7.4ZM9.4 25H14V27.6Z"
       shade="M14 22.4H21.4L20.6 25H14ZM14 25H18.6L14 27.6Z"
     />
+  </>
+);
+
+/** The lantern of the picture on a square of 28. Where its light lives, that lies over an
+ * unlit glass. */
+const SmallLantern = ({ lit = true }: { lit?: boolean }) => (
+  <Cast step={2}>
+    <Sheet tone="brass" d={cut(disc(14, 3.2, 2.8), disc(14, 3.2, 1.5))} />
+    <Fold
+      tone="bronze"
+      lit="M14 5.2V11.4L4.2 12.2C7.6 10.8 10.4 8.8 11.6 5.8Z"
+      shade="M14 5.2 16.4 5.8C17.6 8.8 20.4 10.8 23.8 12.2L14 11.4Z"
+    />
+    {lit ? (
+      <SmallGlass />
+    ) : (
+      <Sheet tone="ember-near" edge={0} lamp={[14, 18, 10]} d={GLASS} />
+    )}
+    <SmallFrame bars={lit} />
   </Cast>
 );
 

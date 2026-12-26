@@ -3,8 +3,10 @@
 import {
   Cast,
   disc,
+  Firelight,
   Fold,
   grass,
+  Hanging,
   hill,
   Line,
   Paper,
@@ -62,19 +64,33 @@ const near =
     )
     .join("");
 
-/** `[x, foot, height, lean, golden]`, from the back to the front. */
-const TULIPS: readonly (readonly [number, number, number, number, boolean])[] =
+/** `[x, foot, height, lean, golden]`, from the back to the front. Those in one group
+ * stand close together and bend as one. */
+const TULIPS: readonly (readonly (readonly [
+  number,
+  number,
+  number,
+  number,
+  boolean,
+])[])[] = [
   [
     [262, 149, 13, 0.8, true],
     [246, 147, 16, -0.8, false],
-    [212, 142, 17, 0.8, false],
+  ],
+  [[212, 142, 17, 0.8, false]],
+  [
     [104, 126, 21, 1.2, true],
     [88, 126, 27, -1.6, false],
+  ],
+  [
     [14, 128, 24, -1.4, true],
-    [70, 126, 34, 1.4, false],
     [30, 127, 35, 1.6, false],
-    [50, 127, 28, -1.2, true],
-  ];
+  ],
+  [
+    [70, 126, 34, 1.4, false],
+    [52, 127, 28, -1.2, true],
+  ],
+];
 
 /** The bowl around its bearing, pointed straight up. */
 const Bowl = () => (
@@ -117,6 +133,17 @@ const Bowl = () => (
     </Cast>
   </>
 );
+
+const PANES = [201, 210, 219, 228, 237]
+  .map((left) =>
+    polygon([
+      [left, 97.4],
+      [left + 5.4, 97.4],
+      [left + 5.4, 103.4],
+      [left, 103.4],
+    ]),
+  )
+  .join("");
 
 /** The tower under the bearing, and the house of those who listen. */
 function Station() {
@@ -193,22 +220,37 @@ function Station() {
             [193, 93.6],
           ])}
         />
-        <Sheet
-          tone="window"
-          edge={0}
-          d={[201, 210, 219, 228, 237]
-            .map((left) =>
-              polygon([
-                [left, 97.4],
-                [left + 5.4, 97.4],
-                [left + 5.4, 103.4],
-                [left, 103.4],
-              ]),
-            )
-            .join("")}
-        />
+        <Sheet tone="unlit" edge={0} d={PANES} />
       </Cast>
     </>
+  );
+}
+
+/** Tulips that bend in the wind around their feet. */
+function Tulips({ group }: { group: (typeof TULIPS)[number] }) {
+  const [x, y] = [0, 1].map(
+    (part) =>
+      group.reduce((sum, tulip) => sum + Number(tulip[part]), 0) / group.length,
+  );
+  const high = Math.max(...group.map(([, foot, height]) => height + y - foot));
+  const wide = Math.max(...group.map(([left]) => Math.abs(left - x))) + 12;
+  return (
+    <Hanging x={x} y={y} thread={0} tone="stalk" swing={high > 20 ? -4.4 : -6}>
+      <Paper viewBox={`${-wide} ${-high - 1} ${wide * 2} ${high + 3}`}>
+        {group.map(([left, foot, height, lean, golden]) => (
+          <g key={left} transform={`translate(${left - x} ${foot - y})`}>
+            <Cast step={1}>
+              <Tulip
+                x={0}
+                height={height}
+                lean={lean}
+                tone={golden ? "tulip-gold" : undefined}
+              />
+            </Cast>
+          </g>
+        ))}
+      </Paper>
+    </Hanging>
   );
 }
 
@@ -221,26 +263,24 @@ export const Corner = () => (
     </Pivot>
     <Paper viewBox={BOX}>
       <Station />
+    </Paper>
+    <Firelight room="listeners">
+      <Paper viewBox="201 97 42 7">
+        <Sheet tone="window" edge={0} d={PANES} />
+      </Paper>
+    </Firelight>
+    <Paper viewBox={BOX} style={{ position: "absolute", inset: 0 }}>
       <Cast step={2}>
         <Sheet tone="steppe-far" d={far} />
       </Cast>
       <Cast step={2}>
         <Sheet tone="steppe" d={near} />
       </Cast>
-      {TULIPS.map(([x, foot, height, lean, golden]) => (
-        <g key={x} transform={`translate(${x} ${foot})`}>
-          <Cast step={1}>
-            <Tulip
-              x={0}
-              height={height}
-              lean={lean}
-              tone={golden ? "tulip-gold" : undefined}
-            />
-          </Cast>
-        </g>
-      ))}
     </Paper>
-    <Pivot x={246} y={57} className="cosmos-beacon">
+    {TULIPS.map((group) => (
+      <Tulips key={group[0][0]} group={group} />
+    ))}
+    <Pivot x={246} y={57} className="cosmos-lamp">
       <Paper viewBox="-3 -3 6 6">
         <Sheet tone="lamp" edge={0} d={disc(0, 0, 2.3)} />
       </Paper>

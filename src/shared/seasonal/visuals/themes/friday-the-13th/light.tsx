@@ -6,6 +6,8 @@ import { at, type Point } from "../../kit";
 /** How a light fades, as shares of its radius and of its strength. */
 const FALL = [
   [0, 1],
+  [0.02, 0.98],
+  [0.06, 0.94],
   [0.12, 0.88],
   [0.26, 0.6],
   [0.42, 0.33],
@@ -14,16 +16,24 @@ const FALL = [
   [1, 0],
 ] as const;
 
+/** The strength of a part of a light. Parts whose shares add up to 1 lie over each other
+ * as the whole light: one stands still, and one wavers in a Firelight above it. */
+const part = (alpha: number, share: number) =>
+  Number((1 - (1 - alpha) ** share).toFixed(4));
+
 /** A soft light around a place, with no edge that shows. */
 export function Bloom({
   color,
   strength = 1,
+  share = 1,
   x,
   y,
   r,
 }: {
   readonly color: string;
   readonly strength?: number;
+  /** See `part`. */
+  readonly share?: number;
   readonly x: number;
   readonly y: number;
   /** One radius, or a wide and a high one for a pool of light on the ground. */
@@ -34,12 +44,12 @@ export function Bloom({
   return (
     <>
       <radialGradient id={id}>
-        {FALL.map(([offset, share]) => (
+        {FALL.map(([offset, left]) => (
           <stop
             key={offset}
             offset={offset}
             stopColor={color}
-            stopOpacity={share * strength}
+            stopOpacity={part(left * strength, share)}
           />
         ))}
       </radialGradient>
@@ -92,6 +102,7 @@ export function Beam({
   end: low,
   from,
   to,
+  share = 1,
   corners,
 }: {
   readonly color: string;
@@ -100,6 +111,8 @@ export function Beam({
   /** Alpha at the lamp and at the ground. */
   readonly from: number;
   readonly to: number;
+  /** See `part`. */
+  readonly share?: number;
   /** Left and right end of the mouth, then right and left on the ground. */
   readonly corners: readonly [Point, Point, Point, Point];
 }) {
@@ -125,7 +138,7 @@ export function Beam({
             key={offset}
             offset={offset}
             stopColor={`color-mix(in oklab, ${color}, ${low} ${offset * 100}%)`}
-            stopOpacity={to + (from - to) * (1 - offset) ** 1.7}
+            stopOpacity={part(to + (from - to) * (1 - offset) ** 1.7, share)}
           />
         ))}
       </linearGradient>

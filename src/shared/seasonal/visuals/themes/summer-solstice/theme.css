@@ -329,24 +329,51 @@
 .solstice-backlit {
   --glow: var(--tone-blade-edge);
 }
-/* Each group of flowers leans around the ground between its feet. */
-.solstice-nod {
+/* A chain between two holds, see bending.tsx: pressed flat outside of what turns, and
+   stretched back inside of it. */
+.solstice-tied,
+.solstice-untied {
   position: absolute;
-  inset: 0;
+  top: 0;
   display: block;
-  transform-origin: 20% 100%;
+  transform-origin: 0 0;
 }
-.solstice-nod[data-flowers="bells"] {
-  transform-origin: 57% 100%;
+.solstice-tied {
+  scale: 1 0.1;
 }
-.solstice-nod[data-flowers="poppy"] {
-  transform-origin: 88% 100%;
+.solstice-untied {
+  left: 0;
+  scale: 1 10;
+}
+.solstice-untied > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * 1px);
+  left: calc(var(--kit-left) * 1px);
+}
+.solstice-glimmer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 0 0;
+}
+.solstice-glimmer > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--unit));
+  left: calc(var(--kit-left) * var(--unit));
 }
 
+/* Clouds go with the same wind as all else, far and level. */
 .solstice-cloud {
+  --kit-push: calc(12 * var(--kit-unit, 1px));
+  --kit-swing: calc(8 * var(--kit-unit, 1px));
+  --mirror-y: 0;
   position: absolute;
   inset: 0;
   display: block;
+}
+.solstice-cloud[data-bank="high"] {
+  --kit-push: calc(8 * var(--kit-unit, 1px));
 }
 /* A swallow is a point on its way. Its box is ten px of the drawing, so the way in
    percent shrinks with the piece while the keyframes stay constant. */
@@ -370,7 +397,7 @@
   width: 100%;
   height: 100%;
 }
-.solstice-riser-way {
+.solstice-riser {
   position: absolute;
   top: calc(var(--size) * var(--unit) / -2);
   left: calc(var(--size) * var(--unit) / -2);
@@ -422,49 +449,52 @@
 @media (prefers-reduced-motion: no-preference) {
   /* The two fans breathe apart from each other, so the light is never the same. */
   .solstice-rays {
-    animation: solstice-breathe 52s var(--seasonal-ease-breath) infinite;
+    animation: solstice-breathe 56s var(--seasonal-ease-breath) infinite;
   }
   .solstice-rays[data-late] {
-    animation-duration: 67s;
-    animation-delay: -29s;
+    animation-duration: 72s;
+    animation-delay: -32s;
   }
   .solstice-gate-glow {
-    animation: solstice-breathe 41s var(--seasonal-ease-breath) infinite;
+    animation: solstice-breathe 40s var(--seasonal-ease-breath) infinite;
   }
-  /* One wind for the meadow: it reaches the flowers from the left to the right. */
-  .solstice-nod {
-    animation: solstice-nod 58s var(--seasonal-ease-gust) -21s infinite;
+  .solstice-glimmer {
+    animation: solstice-glimmer 48s ease-in-out var(--late) infinite;
   }
-  .solstice-nod[data-flowers="bells"] {
-    animation-delay: -20.2s;
-  }
-  .solstice-nod[data-flowers="poppy"] {
-    animation-delay: -19.6s;
-  }
+  /* The wind of the kit: its gusts, and its slow wandering in a time of their own. */
   .solstice-cloud {
-    animation: solstice-sail 180s ease-in-out -40s infinite alternate;
+    animation:
+      kit-gust 576s -575.4s infinite,
+      kit-sway 288s -96s infinite;
   }
-  .solstice-cloud[data-bank="near"] {
-    animation-duration: 140s;
-    animation-delay: -95s;
+  .solstice-cloud[data-bank="low"] {
+    animation:
+      kit-gust 576s -576s infinite,
+      kit-sway 264s -184s infinite;
   }
   .solstice-firefly {
     animation: solstice-spark var(--time) ease-in-out var(--late) infinite;
   }
-  .solstice-riser-way {
-    animation: solstice-rise var(--time) ease-in-out var(--late) infinite;
+  .solstice-riser {
+    animation:
+      solstice-spark var(--time) ease-in-out var(--late) infinite,
+      solstice-rise var(--way-time) ease-in-out var(--way-late) infinite;
   }
-  .solstice-riser-way[data-way="back"] {
-    animation-direction: reverse;
+  .solstice-riser[data-way="back"] {
+    animation-direction: normal, reverse;
   }
   /* On a new page the birds are in the middle of their dive after 20 s. */
   .solstice-swallow {
-    animation: solstice-swallow-first 84s linear -70s infinite;
+    animation: solstice-swallow-first 88s linear -72s infinite;
   }
+  /* Their loops have no step at 0%, so the style here is what the browser starts from:
+     until its first dive a bird is out of sight. */
   .solstice-swallow[data-bird="second"] {
+    opacity: 0;
     animation-name: solstice-swallow-second;
   }
   .solstice-swallow[data-bird="third"] {
+    opacity: 0;
     animation-name: solstice-swallow-third;
   }
 }
@@ -476,30 +506,36 @@
     opacity: 1;
   }
 }
-@keyframes solstice-nod {
-  from {
-    rotate: -0.6deg;
-  }
-  to {
-    rotate: 4.2deg;
-  }
+/* Water never moves twice alike: ten swells of uneven length and depth. */
+/* biome-ignore format: one swell a line */
+@keyframes solstice-glimmer {
+  0%, 100% { transform: scaleX(1); opacity: 1; }
+  4.5% { transform: scaleX(0.78); opacity: 0.55; }
+  10% { transform: scaleX(1.02); opacity: 0.96; }
+  15.5% { transform: scaleX(0.86); opacity: 0.68; }
+  20% { transform: scaleX(1.04); opacity: 1; }
+  26.5% { transform: scaleX(0.74); opacity: 0.5; }
+  32% { transform: scaleX(0.97); opacity: 0.9; }
+  36% { transform: scaleX(0.84); opacity: 0.7; }
+  42.5% { transform: scaleX(1.05); opacity: 1; }
+  47.5% { transform: scaleX(0.8); opacity: 0.6; }
+  54% { transform: scaleX(1); opacity: 0.94; }
+  59% { transform: scaleX(0.76); opacity: 0.52; }
+  64.5% { transform: scaleX(0.98); opacity: 0.88; }
+  69% { transform: scaleX(0.88); opacity: 0.74; }
+  75.5% { transform: scaleX(1.04); opacity: 1; }
+  81% { transform: scaleX(0.75); opacity: 0.54; }
+  87.5% { transform: scaleX(1.01); opacity: 0.95; }
+  94% { transform: scaleX(0.84); opacity: 0.66; }
 }
-@keyframes solstice-sail {
-  from {
-    translate: -1.8% 0;
-  }
-  to {
-    translate: 1.8% 0;
-  }
-}
-/* Ten lights in one loop: up in about 1.2 s, held for 2 s, and out in 2.5 s. It shrinks
-   while it goes out, because a large dim core is a grey disc. The loop is long because
-   each end of one wakes the main thread. */
+/* Eight lights in one loop: each comes in about 2 s, stays for 2 s and goes in 3 s. It
+   shrinks while it goes out, because a large dim core is a grey disc. The loop is long
+   because each end of one wakes the main thread. */
 /* biome-ignore format: dark, bright and less bright */
 @keyframes solstice-spark {
-  0%, 1.5%, 8%, 11%, 17.5%, 20.5%, 27%, 30.5%, 37%, 40.5%, 47%, 51%, 57.5%, 60.5%, 67%, 71%, 77.5%, 80%, 86.5%, 90%, 96.5%, 100% { opacity: 0; scale: 0.4; }
-  2.8%, 5.2%, 21.8%, 24.2%, 41.8%, 44.2%, 61.8%, 64.2%, 72.3%, 74.7%, 91.3%, 93.7% { opacity: 1; scale: 1; }
-  12.3%, 14.7%, 31.8%, 34.2%, 52.3%, 54.7%, 81.3%, 83.7% { opacity: 0.9; scale: 0.88; }
+  0%, 0.5%, 8.5%, 11%, 19%, 24%, 32.2%, 37.5%, 45.4%, 48.5%, 56.8%, 62%, 70.2%, 75.5%, 83.4%, 87%, 95%, 100% { opacity: 0; scale: 0.4; }
+  2.9%, 4.9%, 26.2%, 28.4%, 51%, 53%, 64.4%, 66.6%, 89.4%, 91.4% { opacity: 1; scale: 1; }
+  13.4%, 15.4%, 40%, 41.8%, 78%, 79.8% { opacity: 0.9; scale: 0.88; }
 }
 /* Small loops out of the grass and back into it, each one a little different. */
 @keyframes solstice-rise {

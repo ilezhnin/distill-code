@@ -4,6 +4,7 @@ import {
   Cast,
   disc,
   Emblem,
+  Firelight,
   Fold,
   Glow,
   Hang,
@@ -11,9 +12,11 @@ import {
   Line,
   Mat,
   Paper,
+  Pivot,
   polygon,
   Rim,
   Sheet,
+  Smoke,
   Stand,
   star,
   ToastTint,
@@ -58,16 +61,30 @@ const Craters = ({
   </>
 );
 
-/** The open lid of the rover: a round plate with solar cells on its hinge. */
-const lid = (d: string) => put(d, { x: 11.4, y: -13.2, turn: -48 });
+/** The rover, and where the lid on its back has its hinge. */
+const ROVER = 84;
+const HINGE = { x: 8, y: -9.6 } as const;
+/** The open lid around its hinge: a round plate with solar cells. */
+const lid = (d: string) =>
+  put(d, { x: 11.4 - HINGE.x, y: -13.2 - HINGE.y, turn: -48 });
+/** It turns after the sun, as slowly as a machine on the Moon does. */
+const Lid = () => (
+  <Pivot x={ROVER + HINGE.x} y={HINGE.y} className="cosmos-lid">
+    <Paper viewBox="-1 -9 9 10">
+      <Cast step={1}>
+        <Sheet tone="hull" edge={0.4} d={lid(disc(0, 0, 5, 2.5))} />
+        <Sheet tone="cells" edge={0} d={lid(disc(0, 0, 4.1, 1.75))} />
+        <Line tone="cells-line" width={0.45} d={lid("M0 -1.7L0 1.7")} />
+      </Cast>
+    </Paper>
+  </Pivot>
+);
 const WHEELS = [-6.4, 0, 6.4];
+const LAMPS = disc(-7.4, -8.7, 0.9) + disc(-4.8, -8.9, 0.9);
 
 const Rover = ({ x }: { x: number }) => (
   <g transform={`translate(${x} 0)`}>
     <Cast step={1}>
-      <Sheet tone="hull" edge={0.4} d={lid(disc(0, 0, 5, 2.5))} />
-      <Sheet tone="cells" edge={0} d={lid(disc(0, 0, 4.1, 1.75))} />
-      <Line tone="cells-line" width={0.45} d={lid("M0 -1.7L0 1.7")} />
       <Line tone="truss" width={0.7} d="M-5.6 -10V-14.6M-1.8 -10V-12.6" />
       <Sheet
         tone="hull"
@@ -85,11 +102,7 @@ const Rover = ({ x }: { x: number }) => (
         lit="M-9.2 -10.2C-6 -11 6 -11 9.2 -10.2L8.4 -7L-8.4 -7Z"
         shade="M-8.4 -7L8.4 -7L6.4 -3.4C3 -2.8 -3 -2.8 -6.4 -3.4Z"
       />
-      <Sheet
-        tone="city"
-        edge={0}
-        d={disc(-7.4, -8.7, 0.9) + disc(-4.8, -8.9, 0.9)}
-      />
+      <Sheet tone="unlit" edge={0} d={LAMPS} />
     </Cast>
     <Cast step={1}>
       <Sheet
@@ -104,6 +117,17 @@ const Rover = ({ x }: { x: number }) => (
       />
     </Cast>
   </g>
+);
+
+/** The two lamps of the rover. */
+const RoverLight = () => (
+  <Firelight room="rover">
+    <Paper viewBox={`${ROVER - 8.4} -9.9 4.6 2.2`}>
+      <g transform={`translate(${ROVER} 0)`}>
+        <Sheet tone="city" edge={0} d={LAMPS} />
+      </g>
+    </Paper>
+  </Firelight>
 );
 
 const Flag = ({ x }: { x: number }) => (
@@ -159,7 +183,7 @@ const EarthRise = ({ x }: { x: number }) => {
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={206}>
+    <Stand width={206} life={<Lid />}>
       <Ground
         tone="moon-far"
         crest={[
@@ -174,7 +198,9 @@ export const SidebarRim = () => (
         ]}
       />
       <Flag x={36} />
-      <Rover x={84} />
+    </Stand>
+    <Stand width={206} life={<RoverLight />}>
+      <Rover x={ROVER} />
       <Ground
         tone="moon-near"
         crest={[
@@ -288,27 +314,101 @@ function Panel({
     </Cast>
   );
 }
-const Dish = ({ x, y, size = 1 }: { x: number; y: number; size?: number }) => (
-  <g transform={`translate(${x} ${y}) scale(${size})`}>
-    <Cast step={1}>
-      <Line tone="truss" width={0.9} d="M0 7V0M0 0L4.6 -3.8" />
-      <Fold
-        tone="hull"
-        edge={0.4}
-        lit="M-3.6 -5.4C-5 -1.4 -2.6 2.6 1 3.4L-0.8 -0.4Z"
-        shade="M-3.6 -5.4L-0.8 -0.4L1 3.4C2.2 3.6 3.6 3.4 4.4 2.8Z"
-      />
-      <Sheet tone="gold" edge={0} d={disc(4.6, -3.8, 0.9)} />
-    </Cast>
-  </g>
+interface DishProps {
+  readonly x: number;
+  readonly y: number;
+  readonly size?: number;
+}
+const Mast = ({ x, y, size = 1 }: DishProps) => (
+  <Line tone="truss" width={0.9 * size} d={`M${x} ${y + 7 * size}V${y}`} />
 );
+/** The bowl of a dish and what it listens with, around the top of its mast. */
+const Bowl = () => (
+  <Cast step={1}>
+    <Line tone="truss" width={0.9} d="M0 0L4.6 -3.8" />
+    <Fold
+      tone="hull"
+      edge={0.4}
+      lit="M-3.6 -5.4C-5 -1.4 -2.6 2.6 1 3.4L-0.8 -0.4Z"
+      shade="M-3.6 -5.4L-0.8 -0.4L1 3.4C2.2 3.6 3.6 3.4 4.4 2.8Z"
+    />
+    <Sheet tone="gold" edge={0} d={disc(4.6, -3.8, 0.9)} />
+  </Cast>
+);
+const Dish = ({ x, y, size = 1 }: DishProps) => (
+  <>
+    <Mast x={x} y={y} size={size} />
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
+      <Bowl />
+    </g>
+  </>
+);
+/** One that turns on its mast: somebody flies by up there. */
+const Listener = ({
+  x,
+  y,
+  size = 1,
+  className,
+}: DishProps & { className: string }) => (
+  <Pivot x={x} y={y} className={className}>
+    <Paper viewBox={[-5, -6, 11, 10].map((side) => side * size).join(" ")}>
+      <g transform={`scale(${size})`}>
+        <Bowl />
+      </g>
+    </Paper>
+  </Pivot>
+);
+
+/** A small lamp that breathes in a time of its own. */
+const Lamplet = ({
+  x,
+  y,
+  r,
+  pace,
+}: {
+  x: number;
+  y: number;
+  r: number;
+  pace: "b" | "c";
+}) => (
+  <Pivot x={x} y={y} className={`cosmos-lamp cosmos-lamp-${pace}`}>
+    <Paper viewBox={`${-r} ${-r} ${r * 2} ${r * 2}`}>
+      <Sheet tone="lamp" edge={0} d={disc(0, 0, r)} />
+    </Paper>
+  </Pivot>
+);
+/** The windows of the two modules where somebody lives. */
+const CABIN = ports(44, 4, -4, 1.9, 7.6);
+const LAB = ports(158, 5, -2.2, 1.2, 6.6);
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={330}>
+    <Stand
+      width={330}
+      life={<Listener x={62} y={-9.4} className="cosmos-listener" />}
+    >
       <Panel x={92} y={-3.4} long={46} cells={6} />
       <Panel x={206} y={-1.6} long={52} cells={7} />
-      <Dish x={62} y={-9.4} />
+      <Mast x={62} y={-9.4} />
+    </Stand>
+    <Stand
+      width={330}
+      life={
+        <>
+          <Firelight room="cabin">
+            <Paper viewBox="42 -6 27 4">
+              <Sheet tone="window" edge={0} d={CABIN} />
+            </Paper>
+          </Firelight>
+          <Firelight room="lab">
+            <Paper viewBox="156 -4 30 4">
+              <Sheet tone="window" edge={0} d={LAB} />
+            </Paper>
+          </Firelight>
+          <Lamplet x={322} y={-1.2} r={1.3} pace="b" />
+        </>
+      }
+    >
       <Cast step={1}>
         <Sheet tone="hull" d={hull(18, 32, 5)} />
         <Sheet tone="hull" d={hull(140, 206, 5.4)} />
@@ -340,17 +440,13 @@ export const ChatRim = () => (
           d="M37 -8V1M74 -8V1M150 -5V1M192 -5V1M30.4 -1.6H36.6M84.8 -1.6H92"
         />
       </Cast>
-      <Sheet
-        tone="window"
-        edge={0}
-        d={ports(44, 4, -4, 1.9, 7.6) + ports(158, 5, -2.2, 1.2, 6.6)}
-      />
+      <Sheet tone="unlit" edge={0} d={CABIN + LAB} />
       <Line
         tone="truss"
         width={0.6}
         d="M92 -1.4L98 1L104 -1.4L110 1L116 -1.4L122 1L128 -1.4L134 1L140 -1.4M92 -1.4H140M292 -0.8H322"
       />
-      <Sheet tone="lamp" edge={0} d={disc(322, -1.2, 1.3) + disc(24, -6, 1)} />
+      <Sheet tone="lamp" edge={0} d={disc(24, -6, 1)} />
     </Stand>
     <Stand side="right" width={150}>
       <Panel x={74} y={-2} long={34} cells={5} />
@@ -432,13 +528,16 @@ const worlds = {
     />
   ),
 };
+/** `[x, thread, how far it sways, world]`. A round one on a short thread has to sway
+ * further, or nobody sees it. */
 const hung = [
-  [34, 3.4, "star"],
-  [50, 5.6, "moon"],
-  [66, 4, "red"],
-  [158, 5.8, "ringed"],
-  [178, 3.2, "earth"],
+  [34, 3.4, 6.4, "star"],
+  [50, 5.6, 5.6, "moon"],
+  [66, 4, 8.6, "red"],
+  [158, 5.8, 5.8, "ringed"],
+  [178, 3.2, 8.8, "earth"],
 ] as const satisfies readonly (readonly [
+  number,
   number,
   number,
   keyof typeof worlds,
@@ -446,8 +545,8 @@ const hung = [
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    {hung.map(([x, thread, world]) => (
-      <Hanging key={x} x={x} thread={thread} tone="orbit" swing={6}>
+    {hung.map(([x, thread, sway, world]) => (
+      <Hanging key={x} x={x} thread={thread} tone="orbit" swing={5} sway={sway}>
         <Paper viewBox="-9 -1 18 11">
           <Cast step={1}>{worlds[world]}</Cast>
         </Paper>
@@ -455,6 +554,30 @@ export const ChatHang = () => (
     ))}
   </Hang>
 );
+
+/** Tulips that bend in the wind as one, around the point (x, 0) on the edge. */
+const Bending = ({
+  x,
+  swing,
+  tulips,
+}: {
+  x: number;
+  swing: number;
+  /** Their x counts from the point. */
+  tulips: readonly Parameters<typeof Tulip>[0][];
+}) => (
+  <Hanging x={x} thread={0} tone="stalk" swing={-swing} sway={swing * 0.8}>
+    <Paper viewBox="-8 -12 16 14">
+      <Cast step={1}>
+        {tulips.map((tulip) => (
+          <Tulip key={tulip.x} {...tulip} />
+        ))}
+      </Cast>
+    </Paper>
+  </Hanging>
+);
+
+const TOWER = PAD.x - 12.6;
 
 /** The left wing of the composer: the pad among the tulips. The rocket and its arms are
  * a sheet of their own, because one of the scenes flies them away. */
@@ -479,8 +602,29 @@ export const Steppe = ({ rocket = true }: { rocket?: boolean }) => (
         </Cast>
       </Paper>
     )}
-    <Stand width={300}>
-      <g transform={`translate(${PAD.x - 12.6} 0)`}>
+    <Stand
+      width={300}
+      life={
+        <>
+          {/* The golden one stands between the red one and the tower. It bends with the
+              red one and leans to it, so it touches neither. */}
+          <Bending
+            x={7.4}
+            swing={8}
+            tulips={[
+              { x: 0, height: 11, lean: -1 },
+              { x: 5, height: 8, lean: -0.4, tone: "tulip-gold" },
+            ]}
+          />
+          <Bending
+            x={46}
+            swing={10}
+            tulips={[{ x: 0, height: 8.4, lean: 1 }]}
+          />
+        </>
+      }
+    >
+      <g transform={`translate(${TOWER} 0)`}>
         <Tower />
       </g>
       <Ground
@@ -507,11 +651,8 @@ export const Steppe = ({ rocket = true }: { rocket?: boolean }) => (
           ])}
         />
       </Cast>
-      <Cast step={1}>
-        <Tulip x={7.4} height={11} lean={-1} />
-        <Tulip x={12.4} height={8} lean={0.8} tone="tulip-gold" />
-        <Tulip x={46} height={8.4} lean={1} />
-      </Cast>
+    </Stand>
+    <Stand width={300}>
       <Ground
         tone="steppe"
         crest={[
@@ -547,11 +688,66 @@ export const Steppe = ({ rocket = true }: { rocket?: boolean }) => (
 );
 export const ComposerWing = () => <Steppe />;
 
+/** The rocket is full and waits: cold white vapour drifts off its side. The scenes do
+ * not draw it, and it goes when the rocket flies. */
+const Vapour = () => (
+  <Rim className={PAPER}>
+    <span className="cosmos-vapour">
+      <Stand
+        width={64}
+        life={
+          <Smoke
+            tone="vapour"
+            x={PAD.x + 1.4}
+            y={-13.2}
+            rise={3.6}
+            drift={17}
+            size={3.8}
+          />
+        }
+      >
+        {null}
+      </Stand>
+    </span>
+  </Rim>
+);
+/** The lamp on top of the service tower. */
+const TowerLamp = () => (
+  <Rim className={PAPER}>
+    <Stand width={64} life={<Lamplet x={TOWER} y={-19.2} r={1.1} pace="c" />}>
+      {null}
+    </Stand>
+  </Rim>
+);
+
 export const Composer = () => (
   <>
+    <Vapour />
     <ComposerWing />
+    <TowerLamp />
     <Rim className={PAPER}>
-      <Stand side="right" width={240}>
+      <Stand
+        side="right"
+        width={240}
+        life={
+          <>
+            <Listener x={196} y={-8.6} size={0.95} className="cosmos-seeker" />
+            <Bending
+              x={166}
+              swing={10}
+              tulips={[{ x: 0, height: 8, lean: -0.8, tone: "tulip-gold" }]}
+            />
+            <Bending
+              x={177}
+              swing={8}
+              tulips={[
+                { x: -3, height: 10.6, lean: 0.8 },
+                { x: 4, height: 7.4, lean: 1 },
+              ]}
+            />
+          </>
+        }
+      >
         <Ground
           tone="steppe-far"
           crest={[
@@ -563,12 +759,9 @@ export const Composer = () => (
             [240, 1],
           ]}
         />
-        <Dish x={196} y={-8.6} size={0.95} />
-        <Cast step={1}>
-          <Tulip x={166} height={8} lean={-0.8} tone="tulip-gold" />
-          <Tulip x={174} height={10.6} lean={0.8} />
-          <Tulip x={181} height={7.4} lean={1} />
-        </Cast>
+        <Mast x={196} y={-8.6} size={0.95} />
+      </Stand>
+      <Stand side="right" width={240}>
         <Ground
           tone="steppe"
           crest={[

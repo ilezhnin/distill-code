@@ -6,6 +6,7 @@ import {
   cut,
   disc,
   Emblem,
+  Firelight,
   Fold,
   Glow,
   grass,
@@ -27,7 +28,7 @@ import {
 } from "../../kit";
 import { blade, bunch, cane, join } from "./bamboo";
 import { kiriko } from "./kiriko";
-import { Blown } from "./wind";
+import { Bending, Blown, Tied } from "./wind";
 import { chain, Skin } from "./wishes";
 
 const PAPER = "tanabata-paper";
@@ -183,113 +184,132 @@ const tuft = (x: number, height: number, seed: string) =>
 
 /** Where the strip of the wind bell is tied, below its glass. */
 const BELL = [56, -7.4] as const;
-/** The strip catches the wind, and the bell above it rings. */
+/** The strip catches the wind, and the bell above it rings. It is so short that it has
+ * to swing far. */
 const BellStrip = () => (
-  <span className="tanabata-eaves">
-    <Blown x={BELL[0]} y={BELL[1]} as="leaf" lean={[4, 34]} late={4.4}>
-      <Paper viewBox="-3 0 6 8">
-        <Line tone="thread" width={0.6} d="M0 0V1.6" />
-        <Sheet
-          tone="rose"
-          edge={0}
-          d={polygon([
-            [-1.1, 1.2],
-            [1.1, 1.2],
-            [1.1, 6],
-            [-1.1, 6],
-          ])}
-        />
-      </Paper>
-    </Blown>
-  </span>
+  <Blown x={BELL[0]} y={BELL[1]} rest={12} swing={14} sway={13}>
+    <Paper viewBox="-3 0 6 8">
+      <Line tone="thread" width={0.6} d="M0 0V1.6" />
+      <Sheet
+        tone="rose"
+        edge={0}
+        d={polygon([
+          [-1.1, 1.2],
+          [1.1, 1.2],
+          [1.1, 5.7],
+          [-1.1, 5.7],
+        ])}
+      />
+    </Paper>
+  </Blown>
 );
 
-/** A veranda on short legs: the paper doors are lit, a blind is half way down, and a
- * wind bell hangs from the eaves. */
-function Veranda() {
-  const [left, right] = [26, 104];
-  const [deck, eaves] = [-3.4, -13];
-  const door = (from: number, to: number) =>
-    polygon([
-      [from, eaves],
-      [to, eaves],
-      [to, deck],
-      [from, deck],
-    ]);
-  const slats = [0, 1, 2, 3, 4]
-    .map((row) => `M${left + 3} ${eaves + 1.2 + row * 1.25}H${left + 21}`)
-    .join("");
-  return (
-    <Cast step={1}>
-      <Sheet
-        tone="wood"
-        d={[left + 3, 52, 78, right - 3]
-          .map((x) =>
-            polygon([
-              [x - 1.2, deck],
-              [x + 1.2, deck],
-              [x + 1.2, 1],
-              [x - 1.2, 1],
-            ]),
-          )
-          .join("")}
-      />
-      <Sheet tone="room" edge={0} d={door(left + 2, right - 2)} />
+const [LEFT, RIGHT] = [26, 104];
+const [DECK, EAVES] = [-3.4, -13];
+const door = (from: number, to: number) =>
+  polygon([
+    [from, EAVES],
+    [to, EAVES],
+    [to, DECK],
+    [from, DECK],
+  ]);
+const beam = (x: number, width: number, top: number, foot: number) =>
+  polygon([
+    [x, top],
+    [x + width, top],
+    [x + width, foot],
+    [x, foot],
+  ]);
+const room = door(LEFT + 2, RIGHT - 2);
+
+/** The light behind the paper doors and in the open room between them. */
+const Lit = () => (
+  <Firelight room="veranda">
+    <Paper viewBox="0 -18 230 19">
+      <Sheet tone="room" edge={0} d={room} />
       <Sheet
         tone="shoji"
         edge={0}
-        d={door(left + 40, left + 57) + door(left + 58.4, right - 3)}
+        d={door(LEFT + 40, LEFT + 57) + door(LEFT + 58.4, RIGHT - 3)}
       />
+    </Paper>
+  </Firelight>
+);
+
+/** A veranda on short legs: the paper doors are lit, a blind is half way down, and a
+ * wind bell hangs from the eaves. It stands around its light. */
+function Veranda() {
+  const slats = [0, 1, 2, 3, 4]
+    .map((row) => `M${LEFT + 3} ${EAVES + 1.2 + row * 1.25}H${LEFT + 21}`)
+    .join("");
+  return (
+    <>
       <Line
         tone="wood"
         width={0.6}
         d={[45.6, 51.3, 63.8, 69.3]
-          .map((x) => `M${left + x} ${eaves}V${deck}`)
+          .map((x) => `M${LEFT + x} ${EAVES}V${DECK}`)
           .join("")
-          .concat(`M${left + 40} ${eaves + 4.8}H${right - 3}`)}
+          .concat(`M${LEFT + 40} ${EAVES + 4.8}H${RIGHT - 3}`)}
       />
       <Line tone="blind" width={0.8} d={slats} />
-      <Sheet
-        tone="wood"
-        d={[left + 1, left + 38.6, right - 3]
-          .map((x) =>
-            polygon([
-              [x, eaves],
-              [x + 2, eaves],
-              [x + 2, deck],
-              [x, deck],
-            ]),
-          )
-          .join("")}
-      />
-      <Sheet
-        tone="deck"
-        d={polygon([
-          [left - 6, deck],
-          [right + 6, deck],
-          [right + 6, deck + 1.9],
-          [left - 6, deck + 1.9],
-        ])}
-      />
       <Cast step={1}>
         <Sheet
-          tone="roof"
-          d={`M${left - 11} -12.4C${left - 4} -13.4 ${left} -16 ${left + 5} -18H${right - 5}C${right} -16 ${right + 4} -13.4 ${right + 11} -12.4L${right + 10} -11.2H${left - 10}Z`}
+          tone="wood"
+          d={[LEFT + 1, LEFT + 38.6, RIGHT - 3]
+            .map((x) => beam(x, 2, EAVES, DECK))
+            .join("")}
+        />
+        <Sheet
+          tone="deck"
+          d={beam(LEFT - 6, RIGHT - LEFT + 12, DECK, DECK + 1.9)}
+        />
+        <Cast step={1}>
+          <Sheet
+            tone="roof"
+            d={`M${LEFT - 11} -12.4C${LEFT - 4} -13.4 ${LEFT} -16 ${LEFT + 5} -18H${RIGHT - 5}C${RIGHT} -16 ${RIGHT + 4} -13.4 ${RIGHT + 11} -12.4L${RIGHT + 10} -11.2H${LEFT - 10}Z`}
+          />
+        </Cast>
+        <Line tone="thread" width={0.6} d={`M${BELL[0]} -11.4V${BELL[1]}`} />
+        <Sheet
+          tone="bell"
+          edge={0.4}
+          d={`M${LEFT + 27.4} -7.6C${LEFT + 27.2} -11.4 ${LEFT + 32.8} -11.4 ${LEFT + 32.6} -7.6Z`}
         />
       </Cast>
-      <Line tone="thread" width={0.6} d={`M${BELL[0]} -11.4V${BELL[1]}`} />
-      <Sheet
-        tone="bell"
-        edge={0.4}
-        d={`M${left + 27.4} -7.6C${left + 27.2} -11.4 ${left + 32.8} -11.4 ${left + 32.6} -7.6Z`}
-      />
-    </Cast>
+    </>
   );
 }
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={230}>
+    <Stand
+      width={230}
+      life={
+        <>
+          <Bending x={9.5} y={1} swing={0} sway={4.4} box={[-6, -21, 20, 3]}>
+            <Shoot
+              x={7}
+              height={12.6}
+              lean={1.2}
+              thick={1.6}
+              hands={[[0.64, 244, 6.5]]}
+            />
+            <Shoot
+              x={11.4}
+              height={17.3}
+              lean={2.2}
+              thick={1.9}
+              hands={[
+                [0.5, 240, 7],
+                [0.82, 244, 8],
+              ]}
+            />
+          </Bending>
+          <Lit />
+        </>
+      }
+    >
       <Moss
         tone="moss-far"
         crest={[
@@ -301,23 +321,17 @@ export const SidebarRim = () => (
           [230, 1],
         ]}
       />
-      <Shoot
-        x={7}
-        height={12.6}
-        lean={1.2}
-        thick={1.6}
-        hands={[[0.64, 244, 6.8]]}
-      />
-      <Shoot
-        x={11.4}
-        height={17.6}
-        lean={2.2}
-        thick={1.9}
-        hands={[
-          [0.5, 240, 7],
-          [0.82, 244, 8],
-        ]}
-      />
+      <Cast step={1}>
+        <Sheet
+          tone="wood"
+          d={[LEFT + 3, 52, 78, RIGHT - 3]
+            .map((x) => beam(x - 1.2, 2.4, DECK + 1.8, 1))
+            .join("")}
+        />
+        <Sheet tone="unlit" edge={0} d={room} />
+      </Cast>
+    </Stand>
+    <Stand width={230} life={<BellStrip />}>
       <Veranda />
       <Cast step={1}>
         <Fold
@@ -341,8 +355,31 @@ export const SidebarRim = () => (
         ]}
       />
     </Stand>
-    <BellStrip />
-    <Stand side="right" width={120}>
+    <Stand
+      side="right"
+      width={120}
+      life={
+        <Bending x={87.6} y={1} swing={3} sway={4.1} box={[66, -21, 104, 3]}>
+          <Shoot
+            x={91}
+            height={12.4}
+            lean={-1.4}
+            thick={1.6}
+            hands={[[0.66, 114, 8]]}
+          />
+          <Shoot
+            x={85}
+            height={17.4}
+            lean={-2.4}
+            thick={1.9}
+            hands={[
+              [0.52, 116, 8.6],
+              [0.82, 242, 8.6],
+            ]}
+          />
+        </Bending>
+      }
+    >
       <Moss
         tone="moss-far"
         crest={[
@@ -352,23 +389,8 @@ export const SidebarRim = () => (
           [120, 1],
         ]}
       />
-      <Shoot
-        x={91}
-        height={12.4}
-        lean={-1.4}
-        thick={1.6}
-        hands={[[0.66, 114, 8]]}
-      />
-      <Shoot
-        x={85}
-        height={17.4}
-        lean={-2.4}
-        thick={1.9}
-        hands={[
-          [0.52, 116, 8.6],
-          [0.82, 242, 8.6],
-        ]}
-      />
+    </Stand>
+    <Stand side="right" width={120}>
       <Moss
         crest={[
           [20, 1],
@@ -383,7 +405,42 @@ export const SidebarRim = () => (
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={330}>
+    <Stand
+      width={330}
+      life={
+        <>
+          <Bending x={24} y={1} swing={4} sway={5.2} box={[8, -18, 34, 3]}>
+            <Shoot
+              x={24}
+              height={14.4}
+              lean={1.6}
+              thick={1.9}
+              hands={[[0.64, 246, 9.6]]}
+            />
+          </Bending>
+          <Bending x={34} y={1} swing={3.4} sway={4.4} box={[24, -21, 54, 3]}>
+            <Shoot
+              x={38}
+              height={12.8}
+              lean={2.2}
+              thick={1.7}
+              tone="leaf-far"
+              hands={[[0.66, 112, 8.6]]}
+            />
+            <Shoot
+              x={30.4}
+              height={17.7}
+              lean={3}
+              thick={2.3}
+              hands={[
+                [0.44, 120, 9.6],
+                [0.8, 118, 10],
+              ]}
+            />
+          </Bending>
+        </>
+      }
+    >
       <Moss
         tone="moss-far"
         crest={[
@@ -396,31 +453,8 @@ export const ChatRim = () => (
           [326, 1],
         ]}
       />
-      <Shoot
-        x={38}
-        height={12.8}
-        lean={2.2}
-        thick={1.7}
-        tone="leaf-far"
-        hands={[[0.66, 112, 8.6]]}
-      />
-      <Shoot
-        x={24}
-        height={14.4}
-        lean={1.6}
-        thick={1.9}
-        hands={[[0.64, 246, 9.6]]}
-      />
-      <Shoot
-        x={30.4}
-        height={17.7}
-        lean={3}
-        thick={2.3}
-        hands={[
-          [0.44, 120, 9.6],
-          [0.8, 118, 10],
-        ]}
-      />
+    </Stand>
+    <Stand width={330}>
       <Fence from={56} to={116} height={15.4} step={12} />
       <Shoot
         x={135}
@@ -469,7 +503,31 @@ export const ChatRim = () => (
         ]}
       />
     </Stand>
-    <Stand side="right" width={170}>
+    <Stand
+      side="right"
+      width={170}
+      life={
+        <Bending x={122} y={1} swing={3} sway={4.4} box={[100, -21, 140, 3]}>
+          <Shoot
+            x={126}
+            height={12.6}
+            lean={-1.6}
+            thick={1.7}
+            hands={[[0.64, 114, 8.6]]}
+          />
+          <Shoot
+            x={119.6}
+            height={17.3}
+            lean={-2.6}
+            thick={2.1}
+            hands={[
+              [0.5, 118, 9],
+              [0.82, 242, 9.4],
+            ]}
+          />
+        </Bending>
+      }
+    >
       <Moss
         tone="moss-far"
         crest={[
@@ -481,23 +539,8 @@ export const ChatRim = () => (
         ]}
       />
       <Fence from={66} to={102} height={11} step={12} />
-      <Shoot
-        x={126}
-        height={12.6}
-        lean={-1.6}
-        thick={1.7}
-        hands={[[0.64, 114, 8.6]]}
-      />
-      <Shoot
-        x={119.6}
-        height={17.6}
-        lean={-2.6}
-        thick={2.1}
-        hands={[
-          [0.5, 118, 9],
-          [0.82, 242, 9.4],
-        ]}
-      />
+    </Stand>
+    <Stand side="right" width={170}>
       <Moss
         crest={[
           [20, 1],
@@ -522,37 +565,36 @@ function tag(x: number, y: number, length: number, lean: number) {
     polygon([p(0, 0.34), p(0.24, 0.52), p(0, 0.72), p(-0.24, 0.52)]),
   );
 }
-/** Wishes on a thread below the edge: `[share, tone, length]`. */
-function Garland({
-  from,
-  to,
-  sag,
-  tags,
-}: {
-  from: number;
-  to: number;
-  sag: number;
-  tags: readonly (readonly [number, string, number])[];
-}) {
-  const line = rope([from, -0.5], [to, -0.5], sag);
-  return (
-    <Cast step={2}>
-      <Line tone="thread" width={0.8} d={line.d} />
-      {tags.map(([share, tone, length]) => {
-        const { x, y } = line.at(share);
-        return (
-          <Sheet
-            key={share}
-            tone={tone}
-            edge={0.4}
-            d={tag(x, y + 0.4, length, 0.7)}
-          />
-        );
-      })}
-    </Cast>
-  );
-}
-const rings = chain([172, 0.5], [262, 0.5], 9, 6.4);
+const Tag = ({ tone, length }: { tone: string; length: number }) => (
+  <Cast step={2}>
+    <Sheet tone={tone} edge={0.4} d={tag(0, 0, length, 0.7)} />
+  </Cast>
+);
+type Tags = readonly (readonly [share: number, tone: string, length: number])[];
+
+/** Two threads with wishes below the edge. On the long one each wish sways alone, and
+ * the short one swings with all of its wishes. */
+const long = rope([34, -0.5], [156, -0.5], 4);
+const longTags: Tags = [
+  [0.12, "indigo", 11.4],
+  [0.24, "honey", 12.6],
+  [0.74, "cream", 12.4],
+  [0.88, "violet", 10.6],
+];
+const SHORT = 316;
+const short = rope([-36, -0.5], [36, -0.5], 3);
+const shortTags: Tags = [
+  [0.24, "honey", 11],
+  [0.42, "indigo", 13],
+  [0.8, "rose", 11],
+];
+const Thread = ({ d }: { d: string }) => (
+  <Cast step={2}>
+    <Line tone="thread" width={0.8} d={d} />
+  </Cast>
+);
+const CHAIN = 217;
+const rings = chain([-45, 0.5], [45, 0.5], 9, 6.4);
 
 /** The lantern of the picture once more: a narrow window has no room for the big one.
  * It hangs from the middle of the first garland. */
@@ -575,19 +617,37 @@ const SmallLight = () => (
       size={[68, 17]}
       strength={0.9}
     />
-    <Glow
-      color="var(--tanabata-apricot)"
-      x={0}
-      y={0}
-      size={[34, 17]}
-      strength={1}
-      pulse="breath"
-    />
   </Pivot>
 );
+const SMALL_VIEW = "-9 0 18 17";
+/** Its light wavers over what it leaves when the candle burns low, and takes the glow
+ * around it along. */
 const SmallLantern = () => (
-  <Blown {...SMALL} lean={[1, 13]} late={3}>
-    <Paper viewBox="-9 0 18 17" className="tanabata-lamp">
+  <Blown {...SMALL} rest={4.2} swing={5} sway={6.4}>
+    <Paper viewBox={SMALL_VIEW} className="tanabata-lamp">
+      <g transform="translate(0 6.2)">
+        <Skin box={small} low />
+      </g>
+    </Paper>
+    <Firelight flame="small lantern">
+      <Pivot x={0} y={6.2}>
+        <Glow
+          color="var(--tanabata-apricot)"
+          x={0}
+          y={0}
+          size={[34, 17]}
+          strength={1}
+        />
+      </Pivot>
+      <Paper viewBox={SMALL_VIEW} className="tanabata-lamp">
+        <Cast step={1}>
+          <g transform="translate(0 6.2)">
+            <Skin box={small} />
+          </g>
+        </Cast>
+      </Paper>
+    </Firelight>
+    <Paper viewBox={SMALL_VIEW} className="tanabata-lamp">
       <Cast step={1}>
         <Line tone="cap" width={1.2} d="M0 0V2.4" />
         <Line
@@ -596,9 +656,6 @@ const SmallLantern = () => (
           d="M-2.6 10.4L-3 12.6M2.6 10.4L2.2 12.6"
         />
         <Line tone="rose" width={1.3} d="M0 10.8C-.7 12 .6 12.6-.1 13.7" />
-        <g transform="translate(0 6.2)">
-          <Skin box={small} />
-        </g>
       </Cast>
     </Paper>
   </Blown>
@@ -608,33 +665,46 @@ export const ChatHang = () => (
   <Hang className={PAPER}>
     <SmallLight />
     <Paper viewBox="0 0 372 17">
-      <Garland
-        from={34}
-        to={156}
-        sag={4}
-        tags={[
-          [0.1, "indigo", 11.4],
-          [0.24, "honey", 12.6],
-          [0.74, "cream", 12.4],
-          [0.88, "violet", 10.6],
-        ]}
-      />
-      <Cast step={2}>
-        {rings.map(({ d, flat }) => (
-          <Sheet key={d} tone={flat ? "rose" : "link"} edge={0.3} d={d} />
-        ))}
-      </Cast>
-      <Garland
-        from={280}
-        to={352}
-        sag={3}
-        tags={[
-          [0.24, "honey", 11],
-          [0.42, "indigo", 13],
-          [0.8, "rose", 11],
-        ]}
-      />
+      <Thread d={long.d} />
     </Paper>
+    {longTags.map(([share, tone, length]) => {
+      const { x, y } = long.at(share);
+      return (
+        <Blown
+          key={share}
+          x={Number(x.toFixed(1))}
+          y={Number((y + 0.4).toFixed(1))}
+          swing={2.6}
+          sway={1 + 62 / length}
+        >
+          <Paper viewBox="-14 -1 20 16">
+            <Tag tone={tone} length={length} />
+          </Paper>
+        </Blown>
+      );
+    })}
+    <Tied x={CHAIN} y={0} swing={0.4} sway={0.68}>
+      <Paper viewBox="-52 -4 104 21">
+        <Cast step={2}>
+          {rings.map(({ d, flat }) => (
+            <Sheet key={d} tone={flat ? "rose" : "link"} edge={0.3} d={d} />
+          ))}
+        </Cast>
+      </Paper>
+    </Tied>
+    <Tied x={SHORT} y={0} swing={0.4} sway={0.55}>
+      <Paper viewBox="-40 -1 80 18">
+        <Thread d={short.d} />
+        {shortTags.map(([share, tone, length]) => {
+          const { x, y } = short.at(share);
+          return (
+            <g key={share} transform={`translate(${x} ${y + 0.4})`}>
+              <Tag tone={tone} length={length} />
+            </g>
+          );
+        })}
+      </Paper>
+    </Tied>
     <SmallLantern />
   </Hang>
 );
@@ -643,7 +713,42 @@ export const ChatHang = () => (
  * puppets, so it brings its own colours. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <>
+          <Bending x={7.6} y={1} swing={1.2} sway={3.2} box={[-6, -25, 18, 3]}>
+            <Shoot
+              x={7.6}
+              height={21}
+              lean={2}
+              thick={1.9}
+              hands={[[0.66, 244, 8.4]]}
+            />
+          </Bending>
+          <Bending x={14} y={1} swing={2.4} sway={3.4} box={[6, -29, 34, 3]}>
+            <Shoot
+              x={17}
+              height={17.4}
+              lean={2.4}
+              thick={1.7}
+              tone="leaf-far"
+              hands={[[0.62, 112, 8]]}
+            />
+            <Shoot
+              x={12}
+              height={24.6}
+              lean={3}
+              thick={2.3}
+              hands={[
+                [0.56, 122, 10],
+                [0.84, 118, 10.5],
+              ]}
+            />
+          </Bending>
+        </>
+      }
+    >
       <Moss
         tone="moss-far"
         crest={[
@@ -656,31 +761,8 @@ export const ComposerWing = () => (
           [298, 1],
         ]}
       />
-      <Shoot
-        x={17}
-        height={17.4}
-        lean={2.4}
-        thick={1.7}
-        tone="leaf-far"
-        hands={[[0.62, 112, 8]]}
-      />
-      <Shoot
-        x={7.6}
-        height={21}
-        lean={2}
-        thick={1.9}
-        hands={[[0.66, 244, 8.4]]}
-      />
-      <Shoot
-        x={12}
-        height={24.6}
-        lean={3}
-        thick={2.3}
-        hands={[
-          [0.56, 122, 10],
-          [0.84, 118, 10.5],
-        ]}
-      />
+    </Stand>
+    <Stand width={300}>
       <Fence from={24} to={46} height={11.4} step={11} />
       <Cast step={1}>
         <Sheet tone="moss" d={tuft(5, 6, "h") + tuft(50, 4.4, "i")} />

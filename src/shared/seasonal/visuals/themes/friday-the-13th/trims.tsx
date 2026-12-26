@@ -6,6 +6,7 @@ import {
   cut,
   disc,
   Emblem,
+  Firelight,
   Fold,
   fence,
   Glow,
@@ -15,10 +16,12 @@ import {
   Line,
   Mat,
   Paper,
+  Pivot,
   type Point,
   polygon,
   Rim,
   Sheet,
+  Smoke,
   Stand,
   ToastTint,
 } from "../../kit";
@@ -35,55 +38,64 @@ const Street = ({ crest }: { crest: readonly Point[] }) => (
   </Cast>
 );
 
-const Lamp = ({
-  x,
-  height,
-  base = 0,
+type SmallLamp = ReturnType<typeof smallLamp>;
+const LampLight = ({
+  lamp: { light, pool },
+  share,
 }: {
-  x: number;
-  height: number;
-  base?: number;
-}) => {
-  const { post, head, bulb, light, pool } = smallLamp(x, base, height);
-  return (
-    <>
-      <Bloom color="var(--friday-beam)" {...pool} />
-      <Beam
-        color="var(--friday-amber)"
-        end="var(--friday-brass)"
-        from={0.4}
-        to={0.22}
-        corners={light}
-      />
-      <Cast step={1}>
-        <Sheet tone="iron" d={post} />
-        <Sheet tone="mouth" edge={0} d={head.mouth} />
-        <Fold tone="hood" {...head.skin} />
-      </Cast>
-      <Sheet tone="bulb" edge={0} d={bulb} />
-    </>
-  );
-};
+  lamp: SmallLamp;
+  /** Of the whole light, see light.tsx. */
+  share?: number;
+}) => (
+  <>
+    <Bloom color="var(--friday-beam)" share={share} {...pool} />
+    <Beam
+      color="var(--friday-amber)"
+      end="var(--friday-brass)"
+      from={0.4}
+      to={0.22}
+      share={share}
+      corners={light}
+    />
+  </>
+);
+const LampPost = ({ lamp: { post, head, bulb } }: { lamp: SmallLamp }) => (
+  <>
+    <Cast step={1}>
+      <Sheet tone="iron" d={post} />
+      <Sheet tone="mouth" edge={0} d={head.mouth} />
+      <Fold tone="hood" {...head.skin} />
+    </Cast>
+    <Sheet tone="bulb" edge={0} d={bulb} />
+  </>
+);
 
-/** A narrow house that leans. `lit` shows its window. */
-function House({
-  x,
-  wide,
-  high,
-  lean,
-  chimney,
-  lit,
-}: {
+interface HouseProps {
   x: number;
   wide: number;
   high: number;
   lean: number;
   chimney?: boolean;
+  /** Its window is lit, and the light lies in a Firelight above it. */
   lit?: boolean;
-}) {
-  const eaves = -high * 0.56;
+}
+const eavesOf = ({ high }: HouseProps) => -high * 0.56;
+/** `less` is what lies under a light: smaller, or it had a dark ring. */
+const windowOf = (house: HouseProps, less = 0) => {
+  const { x, wide, lean } = house;
+  const [wx, wy] = [x + wide * 0.3 + lean * 0.2, eavesOf(house) * 0.86];
+  return polygon([
+    [wx + less, wy + less],
+    [wx + wide * 0.36 - less, wy - 0.4 + less],
+    [wx + wide * 0.36 - less, wy + 3.8 - less],
+    [wx + less, wy + 4 - less],
+  ]);
+};
+/** A narrow house that leans. */
+function House(house: HouseProps) {
+  const { x, wide, high, lean, chimney, lit } = house;
+  const eaves = eavesOf(house);
   const side = x + wide * (lean > 0 ? 0.12 : 0.62);
-  const [wx, wy] = [x + wide * 0.3 + lean * 0.2, eaves * 0.86];
   return (
     <Cast step={1}>
       {chimney && (
@@ -108,14 +120,9 @@ function House({
         ])}
       />
       <Sheet
-        tone={lit ? "pane" : "shut"}
+        tone={lit ? "pane-low" : "shut"}
         edge={0}
-        d={polygon([
-          [wx, wy],
-          [wx + wide * 0.36, wy - 0.4],
-          [wx + wide * 0.36, wy + 3.8],
-          [wx, wy + 4],
-        ])}
+        d={windowOf(house, lit ? 0.4 : 0)}
       />
       <Sheet
         tone="roof"
@@ -132,9 +139,39 @@ function House({
   );
 }
 
+/** Here somebody is still up. */
+const AWAKE = { x: 34, wide: 11, high: 17.4, lean: -1.6, lit: true };
+
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={206}>
+    <Stand
+      width={206}
+      life={
+        <>
+          <Firelight room="roofs">
+            <Paper viewBox="36 -10 6 8">
+              <Sheet tone="pane" edge={0} d={windowOf(AWAKE)} />
+            </Paper>
+          </Firelight>
+          <Smoke
+            tone="wisp"
+            x={53.7}
+            y={-13.5}
+            rise={0.47}
+            drift={13}
+            size={2.4}
+          />
+          <Smoke
+            tone="wisp"
+            x={111.7}
+            y={-12.6}
+            rise={0.8}
+            drift={16}
+            size={3}
+          />
+        </>
+      }
+    >
       <Street
         crest={[
           [0, 1],
@@ -145,7 +182,7 @@ export const SidebarRim = () => (
         ]}
       />
       <House x={18} wide={12} high={14} lean={2} />
-      <House x={34} wide={11} high={17.4} lean={-1.6} lit />
+      <House {...AWAKE} />
       <House x={50} wide={15} high={13.4} lean={1.4} chimney />
       <House x={72} wide={11} high={16} lean={2.2} />
       <House x={104} wide={12} high={12} lean={-1.8} chimney />
@@ -231,7 +268,21 @@ const arrows =
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={330}>
+    <Stand
+      width={330}
+      life={
+        <Pivot x={0} y={0} className="friday-drift">
+          <Paper viewBox="160 -10 134 11">
+            <Cast step={1}>
+              <Sheet
+                tone="fume"
+                d={wisps([164, 244, -2.8, 5], [190, 290, 0.4, 4.6])}
+              />
+            </Cast>
+          </Paper>
+        </Pivot>
+      }
+    >
       <Street
         crest={[
           [0, 1],
@@ -259,12 +310,6 @@ export const ChatRim = () => (
         <Line tone="iron" width={1.3} d={open.stick} />
         <Sheet tone="iron" edge={0} d={open.spike} />
         <Fold tone="ribbon" {...open.canopy} />
-      </Cast>
-      <Cast step={1}>
-        <Sheet
-          tone="fume"
-          d={wisps([164, 244, -2.8, 5], [190, 290, 0.4, 4.6])}
-        />
       </Cast>
     </Stand>
     {/* It ends before the ribbon of the mirror, which hangs from the bare edge. */}
@@ -328,7 +373,7 @@ const mirror = (() => {
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Hanging x={86} thread={0} swing={9}>
+    <Hanging x={86} y={0.1} thread={0} swing={8} sway={5.2}>
       <Paper viewBox="-9 -1 20 17">
         <Cast step={2}>
           <Fold tone="shoe" {...shoe.iron} />
@@ -337,7 +382,7 @@ export const ChatHang = () => (
         <Sheet tone="silver" edge={0.2} d={disc(0, 1.8, 1.3)} />
       </Paper>
     </Hanging>
-    <Hanging x={168} thread={0} swing={6}>
+    <Hanging x={168} y={0.15} thread={0} swing={6} sway={4.4}>
       <Paper viewBox="-8 -1 18 17">
         <Sheet tone="back" edge={0} d={mirror.back} />
         {mirror.pieces.map(({ tone, d }) => (
@@ -395,11 +440,27 @@ const rails =
     [48.6, -2.8],
     [15.4, -2.4],
   ]);
-const nails =
-  PLANKS.flatMap(([x, , lean]) => [
-    disc(x + 3.4 + lean * 0.7, -9, 0.6),
-    disc(x + 3.4 + lean * 0.2, -3.7, 0.6),
-  ]).join("") + disc(43.4, -10.2, 0.6);
+const nails = PLANKS.flatMap(([x, , lean]) => [
+  disc(x + 3.4 + lean * 0.7, -9, 0.6),
+  disc(x + 3.4 + lean * 0.2, -3.7, 0.6),
+]).join("");
+/** Beside the one nail of the last plank, on a whole pixel of every screen. */
+const NAIL = { x: 44, y: -11 };
+const SlippedPlank = () => (
+  <Hanging {...NAIL} thread={0} swing={5} sway={6.6}>
+    <Paper viewBox={`${38 - NAIL.x} ${-17 - NAIL.y} 16 20`}>
+      <g transform={`translate(${-NAIL.x} ${-NAIL.y})`}>
+        <Cast step={1}>
+          <Sheet tone="board" d={slipped} />
+        </Cast>
+        <Sheet tone="nail" edge={0} d={disc(43.4, -10.2, 0.6)} />
+      </g>
+    </Paper>
+  </Hanging>
+);
+const wingLamp = smallLamp(6.4, 0, 23.4);
+/** How much of its light wavers. */
+const LIVELY = 0.6;
 
 /** The left wing of the composer. The cat of the scenes comes out from behind it. A
  * narrow window has no room for the picture, so its lamp stands here once more. */
@@ -415,7 +476,19 @@ export const ComposerWing = () => (
         pulse="breath"
       />
     </span>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <>
+          <SlippedPlank />
+          <Firelight flame="wing">
+            <Paper viewBox="0 -25 34 26">
+              <LampLight lamp={wingLamp} share={LIVELY} />
+            </Paper>
+          </Firelight>
+        </>
+      }
+    >
       {/* It fades before the slot ends, 25 px above the edge and at its left end. */}
       <Halo x={18} y={-12} r={[22, 13]} />
       <Street
@@ -431,11 +504,11 @@ export const ComposerWing = () => (
       <Cast step={1}>
         <Sheet tone="board" d={planks} />
       </Cast>
-      <Cast step={1}>
-        <Sheet tone="board" d={slipped} />
-      </Cast>
       <Sheet tone="nail" edge={0} d={nails} />
-      <Lamp x={6.4} height={23.4} />
+      <LampLight lamp={wingLamp} share={1 - LIVELY} />
+    </Stand>
+    <Stand width={300}>
+      <LampPost lamp={wingLamp} />
     </Stand>
   </Rim>
 );
@@ -621,6 +694,7 @@ const crack = polygon([
   [21, -1],
 ]);
 
+const matLamp = smallLamp(5.4, 32.4, 13);
 export const Avatar = () => (
   <Mat className={PAPER} tone="mat">
     <Sheet tone="crack" edge={0.3} d={crack} />
@@ -639,6 +713,7 @@ export const Avatar = () => (
         )}
       />
     </Cast>
-    <Lamp x={5.4} height={13} base={32.4} />
+    <LampLight lamp={matLamp} />
+    <LampPost lamp={matLamp} />
   </Mat>
 );

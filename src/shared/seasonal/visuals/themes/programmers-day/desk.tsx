@@ -5,13 +5,14 @@ import {
   cut,
   disc,
   Glow,
+  Hanging,
   Lamp,
-  Line,
   Paper,
   Pivot,
   type Point,
   polygon,
   Sheet,
+  Smoke,
   trace,
 } from "../../kit";
 import { DuckBody, DuckHead, NECK } from "./duck";
@@ -261,12 +262,6 @@ const Mug = () => (
   </Cast>
 );
 
-/** Steam as two curls. Each one rises and is gone before the next one. */
-const WISPS = [
-  "M-2 2C-6.6 -5 5.4 -10.6 .4 -18C-2.6 -23 1.6 -27 3.4 -31C3.8 -27 5.6 -23.6 3.8 -18.6C8.4 -10 -3.4 -6 2 2Z",
-  "M1 2C5.4 -4 -5 -9 -1 -16C2.4 -21.4 -1 -25 -2.6 -28.6C-3.6 -25 -6 -21.4 -4 -16.4C-8.4 -8.4 1.4 -5 -2.4 2Z",
-];
-
 /** What did not compile the first time. */
 const BASKET = { x: 134, base: 291, width: 38, height: 34 };
 const CURL = tape(
@@ -482,14 +477,16 @@ export const Desk = () => (
               />
             </Paper>
           </Pivot>
-          {whole &&
-            WISPS.map((d) => (
-              <Pivot key={d} className="programmers-steam" x={83} y={TOP - 32}>
-                <Paper viewBox="-9 -33 18 36">
-                  <Sheet tone="steam" edge={0} d={d} />
-                </Paper>
-              </Pivot>
-            ))}
+          {whole && (
+            <Smoke
+              tone="steam"
+              x={83}
+              y={TOP - 24}
+              rise={34}
+              drift={5}
+              size={6.5}
+            />
+          )}
           <Pivot
             className="programmers-nod"
             x={DUCK.x + NECK[0] - left}
@@ -506,12 +503,22 @@ export const Desk = () => (
             size={190}
             strength={0.55}
           />
+          <Hanging
+            x={lamp - left + 24}
+            y={LAMP_Y + 26}
+            thread={22}
+            tone="chain"
+            swing={4}
+            sway={3.8}
+          >
+            <Paper viewBox="-3 -3 6 6">
+              <Cast step={1}>
+                <Sheet tone="brass" d={disc(0, 0, 2.5)} />
+              </Cast>
+            </Paper>
+          </Hanging>
           <Paper viewBox={viewBox}>
             <g transform={`translate(${lamp} ${LAMP_Y})`}>
-              <Line tone="chain" width={0.9} d="M24 26L24 47" />
-              <Cast step={1}>
-                <Sheet tone="brass" d={disc(24, 48, 2.5)} />
-              </Cast>
               <Shade />
             </g>
           </Paper>

@@ -178,6 +178,12 @@
   --tone-pane-shade: oklch(0.92 0.14 84);
   --tone-glint-lit: oklch(0.93 0.14 84);
   --tone-glint-shade: oklch(0.86 0.12 40 / 0.35);
+  /* What stays on the water of the light above, and what a lantern loses when its flame
+     sinks. */
+  --tone-path-lit: oklch(0.93 0.14 84 / 0.5);
+  --tone-path-shade: oklch(0.86 0.12 40 / 0.18);
+  --tone-unlit-lit: oklch(0.5 0.12 40 / 0.46);
+  --tone-unlit-shade: oklch(0.5 0.12 40 / 0.2);
 }
 :is([data-theme="dark"], .dark) .lantern-paper {
   --ink: oklch(0.17 0.05 290);
@@ -355,6 +361,10 @@
   --tone-pane-shade: oklch(0.88 0.15 80);
   --tone-glint-lit: oklch(0.9 0.13 82);
   --tone-glint-shade: oklch(0.6 0.16 36 / 0.3);
+  --tone-path-lit: oklch(0.9 0.13 82 / 0.56);
+  --tone-path-shade: oklch(0.6 0.16 36 / 0.18);
+  --tone-unlit-lit: oklch(0.3 0.1 30 / 0.25);
+  --tone-unlit-shade: oklch(0.3 0.1 30 / 0.1);
 }
 .lantern-eye {
   fill: var(--lantern-eye);
@@ -366,22 +376,22 @@
   --tone-side-lit: oklch(0.84 0.13 74);
   --tone-side-shade: oklch(0.64 0.145 38);
 }
-/* A drawing that moves by itself, see hover.tsx. */
-.lantern-moving {
+/* A drawing that is wider than its piece, see wind.tsx. */
+.lantern-placed {
   position: absolute;
   top: calc(var(--y) * var(--kit-unit, 1px));
   left: calc(var(--x) * var(--kit-unit, 1px));
   display: block;
 }
 /* The shadow of a lamp falls into its own light, so it is warm. */
-.lantern-moving[data-kind="hover"] {
+.lantern-near {
   --ink: oklch(0.46 0.12 28);
 }
-:is([data-theme="dark"], .dark) .lantern-moving[data-kind="hover"] {
+:is([data-theme="dark"], .dark) .lantern-near {
   --ink: oklch(0.2 0.07 20);
 }
 /* The river thins out at both ends. Eased, or the end of the fade shows as a line. */
-.lantern-moving[data-kind="river"] {
+.lantern-placed[data-kind="river"] {
   mask-image: linear-gradient(
     90deg,
     rgb(0 0 0 / 0.12),
@@ -397,17 +407,20 @@
 /* The farthest lanterns fly up to 84px beside their piece, on the side of the text. In a
    chat they need a strip that is wide enough for that too. */
 @container kit-spare (width < 210px) {
-  .seasonal-chat-stage [data-side="right"] .lantern-moving[data-kind="swarm"] {
+  .seasonal-chat-stage [data-side="right"] .lantern-placed[data-kind="swarm"] {
+    display: none;
+  }
+}
+/* The river's own lantern on Home lies beyond the edge of a chat, and only a very wide one
+   shows it. */
+@container kit-spare (width < 560px) {
+  .seasonal-chat-stage .lantern-home > .kit-firelight {
     display: none;
   }
 }
 /* They rise: the field falls and is turned upside down, see atmosphere.tsx. */
 .lantern-paper .kit-particles {
   --mirror-y: -1;
-}
-.lantern-tuft {
-  position: absolute;
-  inset: 0;
 }
 /* The light of the lantern on the composer's right wing, which stands 112px from the end. */
 .lantern-pool {
@@ -421,23 +434,19 @@
     .lantern-tuft {
     animation: lantern-gust 15s;
   }
-  .lantern-moving[data-kind="hover"] {
-    animation:
-      lantern-hover var(--time) var(--seasonal-ease-breath) var(--late) infinite,
-      lantern-lean calc(var(--time) * 1.37) var(--seasonal-ease-breath)
-      var(--late) infinite;
+  /* The river carries the two lanterns in front, each in its own time. */
+  .lantern-drift {
+    --way: 3.2;
+    animation: lantern-drift 64s var(--seasonal-ease-breath) -24s infinite;
   }
-  .lantern-moving[data-kind="drift"] {
-    animation: lantern-drift var(--time) var(--seasonal-ease-breath) var(--late)
-      infinite;
+  .lantern-drift-far {
+    --way: 2.8;
+    animation-duration: 56s;
+    animation-delay: -40s;
   }
-  .lantern-moving[data-kind="swarm"] {
-    animation: lantern-swarm var(--time) var(--seasonal-ease-breath) var(--late)
-      infinite;
-  }
-  .lantern-moving[data-kind="shimmer"] {
-    animation: lantern-shimmer var(--time) var(--seasonal-ease-flicker)
-      var(--late) infinite;
+  /* What stands still in a chat, which has enough that lives. */
+  .seasonal-chat-stage .lantern-home :is(.kit-firelight, .kit-hanging) {
+    animation: none;
   }
 }
 @keyframes lantern-gust {
@@ -459,45 +468,12 @@
     rotate: 0deg;
   }
 }
-/* Shares of the drawing, so that a smaller piece moves less. */
-@keyframes lantern-hover {
-  from {
-    translate: 0 1.8%;
-  }
-  to {
-    translate: 0 -2.4%;
-  }
-}
-@keyframes lantern-lean {
-  from {
-    rotate: -0.8deg;
-  }
-  to {
-    rotate: 1deg;
-  }
-}
 @keyframes lantern-drift {
   from {
-    translate: -7% 0.6%;
+    translate: calc(var(--way) * -0.85 * var(--unit)) 0;
   }
   to {
-    translate: 9% -0.6%;
-  }
-}
-@keyframes lantern-swarm {
-  from {
-    translate: -1.2% 0.9%;
-  }
-  to {
-    translate: 1.4% -1.4%;
-  }
-}
-@keyframes lantern-shimmer {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.1;
+    translate: calc(var(--way) * 1.15 * var(--unit)) 0;
   }
 }
 /* A toast is glass. In the dark the great lantern would shine through its text. */

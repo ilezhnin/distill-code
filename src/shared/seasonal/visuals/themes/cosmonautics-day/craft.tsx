@@ -1,6 +1,15 @@
 // Things that fly: the satellite, the ringed planet and the station.
 import { Fragment } from "react";
-import { Cast, disc, Fold, Line, polygon, Sheet } from "../../kit";
+import {
+  Cast,
+  disc,
+  Firelight,
+  Fold,
+  Line,
+  Paper,
+  polygon,
+  Sheet,
+} from "../../kit";
 import { band, dots, lune, put, ring, tube } from "./shapes";
 
 /** The first satellite flies to the right and trails its four antennas. Each tapers
@@ -118,7 +127,8 @@ const windows = dots([
   [-1.5, -1.6, 1.25],
 ]);
 
-/** The station around 0 0, about 62 by 54. */
+/** The station around 0 0, about 62 by 54. Its windows are dark, the light in them is
+ * in StationLight. */
 export function Station() {
   return (
     <Cast step={3}>
@@ -151,7 +161,16 @@ export function Station() {
           [8.6, 6],
         ])}
       />
-      <Sheet tone="city" edge={0} d={windows} />
+      <Sheet tone="unlit" edge={0} d={windows} />
     </Cast>
   );
 }
+
+/** Somebody is awake behind these windows. */
+export const StationLight = () => (
+  <Firelight room="orbit">
+    <Paper viewBox="-12 -3 12 3">
+      <Sheet tone="city" edge={0} d={windows} />
+    </Paper>
+  </Firelight>
+);

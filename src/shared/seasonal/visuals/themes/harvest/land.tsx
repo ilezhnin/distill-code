@@ -9,11 +9,14 @@ import {
   house,
   leaf,
   Paper,
+  Pivot,
   type Point,
   polygon,
   Sheet,
+  Smoke,
 } from "../../kit";
 import { pebble, type Sheaf, sheaf } from "./cuts";
+import { Lit } from "./wind";
 
 /** The floor of the set, and where the moon stands on the field. */
 const FLOOR = 322;
@@ -134,7 +137,7 @@ export const Ground = ({ crest }: { crest: readonly Point[] }) => (
 );
 
 /** What lies to the left of the picture: a farm with one house still lit. `far` is the
- * right end of the hills behind it. */
+ * right end of the hills behind it. `Evening` lies over it. */
 export const Farm = ({ far }: { far: readonly Point[] }) => (
   <>
     <Cast step={2}>
@@ -169,9 +172,19 @@ export const Farm = ({ far }: { far: readonly Point[] }) => (
     </Cast>
     <Cast step={2}>
       <Sheet tone="farm" d={farmhouse.chimney + farmhouse.wall} />
-      <Sheet tone="pane" edge={0} d={farmhouse.panes} />
+      <Sheet tone="unlit" edge={0} d={farmhouse.panes} />
       <Sheet tone="roof" d={farmhouse.roof} />
     </Cast>
+  </>
+);
+
+/** Somebody is at home on the farm. */
+export const Evening = () => (
+  <>
+    <Lit room="farmhouse" box="-274 268 24 12">
+      <Sheet tone="pane" edge={0} d={farmhouse.panes} />
+    </Lit>
+    <Smoke x={-254} y={254.8} rise={25} drift={15} size={5.4} />
   </>
 );
 
@@ -186,34 +199,39 @@ export const LeftStooks = () => (
 /** The land alone, for the corner of a window whose chat has the moon. Nothing goes on
  * to the right of it there, so the field has a crest and comes down to the floor. */
 export const Land = () => (
-  <Paper grain viewBox="-424 214 428 108">
-    <Farm
-      far={[
-        [-128, 263],
-        [-92, 270],
-        [-52, 288],
-        [-22, 309],
-        [-2, 322],
-      ]}
-    />
-    <Field
-      crest={[
-        ...leftField.slice(0, 4),
-        [-190, 273],
-        [-140, 272],
-        [-96, 278],
-        [-54, 293],
-        [-22, 311],
-        [4, 322],
-      ]}
-      from={-90}
-      to={-4}
-    />
-    <LeftStooks />
-    <Ground
-      crest={[...leftGround.slice(0, 3), [-160, 305], [-90, 311], [-20, 322]]}
-    />
-  </Paper>
+  <>
+    <Paper grain viewBox="-424 214 428 108">
+      <Farm
+        far={[
+          [-128, 263],
+          [-92, 270],
+          [-52, 288],
+          [-22, 309],
+          [-2, 322],
+        ]}
+      />
+      <Field
+        crest={[
+          ...leftField.slice(0, 4),
+          [-190, 273],
+          [-140, 272],
+          [-96, 278],
+          [-54, 293],
+          [-22, 311],
+          [4, 322],
+        ]}
+        from={-90}
+        to={-4}
+      />
+      <LeftStooks />
+      <Ground
+        crest={[...leftGround.slice(0, 3), [-160, 305], [-90, 311], [-20, 322]]}
+      />
+    </Paper>
+    <Pivot x={424} y={-214}>
+      <Evening />
+    </Pivot>
+  </>
 );
 
 /** A moon small enough for a pin, with two of its seas. */

@@ -1,8 +1,10 @@
 // The lamp of the picture: a bent street lamp, its light cut into the fog, a ladder
 // against its post, and somebody below it who does not mind.
+import type { ReactNode } from "react";
 import {
   Cast,
   disc,
+  Firelight,
   Fold,
   fence,
   hill,
@@ -304,6 +306,11 @@ export const LampInGlass = () => (
   </g>
 );
 
+/** All that the lamp gives: its light wavers as one, also what the fog has of it. */
+const Light = ({ children }: { children: ReactNode }) => (
+  <Firelight flame="street">{children}</Firelight>
+);
+
 /** It circles the bulb on its way in loops.css. */
 const Moth = ({ name }: { name: "near" | "far" }) => (
   <Pivot x={bx - 4} y={by + 12} className={`friday-moth friday-moth-${name}`}>
@@ -327,34 +334,43 @@ export const StreetLamp = () => (
     least={0.3}
   >
     <Lamp hues={HUES} x={bx - 8} y={by + 26} reach={410} edge />
-    <Paper viewBox={BOX}>
-      <Beam
-        color="var(--friday-beam)"
-        end="var(--friday-ember)"
-        from={0.5}
-        to={0.12}
-        corners={down(outer)}
-      />
-      <Beam
-        color="var(--friday-heart)"
-        end="var(--friday-ember)"
-        from={0.55}
-        to={0.06}
-        corners={down(inner)}
-      />
-    </Paper>
+    <Light>
+      <Paper viewBox={BOX}>
+        <Beam
+          color="var(--friday-beam)"
+          end="var(--friday-ember)"
+          from={0.5}
+          to={0.12}
+          corners={down(outer)}
+        />
+        <Beam
+          color="var(--friday-heart)"
+          end="var(--friday-ember)"
+          from={0.55}
+          to={0.06}
+          corners={down(inner)}
+        />
+      </Paper>
+    </Light>
     <span className="friday-wide">
       <Paper viewBox={WIDE_BOX}>
         <Cast step={2}>
           <Sheet tone="town" d={town} />
         </Cast>
-        <Sheet tone="pane" edge={0} d={awake} />
+        <Sheet tone="pane-low" edge={0} d={awake} />
       </Paper>
+      <Firelight room="town">
+        <Paper viewBox="360 262 12 12">
+          <Sheet tone="pane" edge={0} d={awake} />
+        </Paper>
+      </Firelight>
     </span>
     <Bank name="back" tone="fog" {...BANKS.back} />
-    <span className="friday-cone" style={cone}>
-      <Bank name="back" tone="haze" {...BANKS.back} />
-    </span>
+    <Light>
+      <span className="friday-cone" style={cone}>
+        <Bank name="back" tone="haze" {...BANKS.back} />
+      </span>
+    </Light>
     <span className="friday-wide">
       <Paper grain viewBox={WIDE_BOX}>
         <Cast step={2}>
@@ -385,9 +401,15 @@ export const StreetLamp = () => (
         <Fold tone="enamel" {...head.skin} />
         <Sheet tone="enamel" d={head.brim} />
       </Cast>
-      <Bloom color="var(--friday-heart)" x={bx} y={by + 5} r={36} />
-      <Sheet tone="bulb" edge={0} d={disc(bx - 1, by + 4.4, 9)} />
+      {/* Smaller than the bulb, or it had a dark ring. */}
+      <Sheet tone="bulb-low" edge={0} d={disc(bx - 1, by + 4.4, 7.8)} />
     </Paper>
+    <Light>
+      <Paper viewBox="164 48 86 74">
+        <Bloom color="var(--friday-heart)" x={bx} y={by + 5} r={36} />
+        <Sheet tone="bulb" edge={0} d={disc(bx - 1, by + 4.4, 9)} />
+      </Paper>
+    </Light>
     <CatTail />
     <Paper grain viewBox={BOX}>
       <Cat />
@@ -398,8 +420,10 @@ export const StreetLamp = () => (
       <Bank name="far" tone="fog" {...BANKS.far} />
     </span>
     <Bank name="low" tone="fog" {...BANKS.low} />
-    <span className="friday-cone" style={cone}>
-      <Bank name="low" tone="haze" {...BANKS.low} />
-    </span>
+    <Light>
+      <span className="friday-cone" style={cone}>
+        <Bank name="low" tone="haze" {...BANKS.low} />
+      </span>
+    </Light>
   </MarginPiece>
 );

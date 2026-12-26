@@ -1,9 +1,9 @@
 // The sky full of lanterns that are too far away to be more than lights. They are drawn and
-// not particles: at that distance a whole sheet of them drifts as one.
+// not particles: at that distance a whole sheet of them is one thing in the wind.
 import type { ReactNode } from "react";
 import { Cast, Sheet, seededRandom } from "../../kit";
 import { spark } from "./floating";
-import { Moving } from "./hover";
+import { Placed } from "./wind";
 
 interface Stream {
   readonly seed: string;
@@ -57,22 +57,22 @@ const sky = sheets(
 
 /** Out of the river's own light, up and away over the hills. */
 export const RiverSwarm = ({ x }: { x: number }) => (
-  <Moving kind="swarm" seconds={71} x={x} y={0} box={[150, -216, 262, 344]}>
+  <Placed kind="swarm" x={x} y={0} box={[150, -216, 262, 344]}>
     <Cast step={1}>
       <Sheet tone="swarm" edge={0} lamp={[286, 110, 330]} d={river.lights} />
     </Cast>
     <Sheet tone="dust" edge={0} lamp={[286, 110, 330]} d={river.dust} />
-  </Moving>
+  </Placed>
 );
 
 /** Those that left earlier are already up beside the great lantern. `children` is the
  * one of them that is near enough to be more than a light. */
 export const SkySwarm = ({ children }: { children: ReactNode }) => (
-  <Moving kind="swarm" seconds={83} x={0} y={0} box={[-84, -10, 200, 240]}>
+  <Placed kind="swarm" x={0} y={0} box={[-84, -10, 200, 240]}>
     <Cast step={1}>
       <Sheet tone="swarm" edge={0} lamp={[110, 300, 330]} d={sky.lights} />
     </Cast>
     <Sheet tone="dust" edge={0} lamp={[110, 300, 330]} d={sky.dust} />
     {children}
-  </Moving>
+  </Placed>
 );

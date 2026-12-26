@@ -75,7 +75,7 @@ export const HarvestStage = ({ placement }: SeasonalAtmosphereProps) => (
       </SidebarCorner>
     )}
     <span className="harvest-dusk">
-      <Moonrise />
+      <Moonrise placement={placement} />
     </span>
     <Rail />
     <Air />

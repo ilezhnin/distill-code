@@ -50,8 +50,11 @@ const thread = (spoke: number, ring: number) => {
 
 /** On Home a veil lies under the top bar. There the web hangs this much lower. */
 export const DROP = 40;
-/** The same threads above the edge, up to the bar. A panel cuts them off. */
-const CARRIERS = "M14 0L-26 -40M82 0L78 -40M160 0L197 -40M258 0L266 -40";
+/** The same threads above the edge, up to the bar, and a bit beyond the other edge: the
+ * web trembles, and no end may show. A panel cuts them off. */
+const CARRIERS =
+  "M14 0L-26 -40M82 0L78 -40M160 0L197 -40M258 0L266 -40" +
+  "M0 58L-6 56.8M0 126L-6 129.3M0 214L-6 223.2M0 214L-6 220.1";
 /** The threads that carry it. */
 export const SPOKES =
   ends.map((_, spoke) => `M${at(...HUB)}L${at(...ends[spoke])}`).join("") +

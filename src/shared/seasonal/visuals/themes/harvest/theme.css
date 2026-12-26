@@ -117,6 +117,12 @@
   --tone-roof-edge: oklch(0.86 0.06 56);
   --tone-pane-lit: oklch(0.93 0.13 90);
   --tone-pane-shade: oklch(0.82 0.16 70);
+  /* A pane behind its light, smoke at dusk, and the thread of what is in the air. */
+  --tone-unlit-lit: oklch(0.42 0.06 48);
+  --tone-unlit-shade: oklch(0.34 0.055 40);
+  --tone-smoke-lit: oklch(0.72 0.03 40);
+  --tone-smoke-shade: oklch(0.65 0.04 35);
+  --tone-air-lit: transparent;
   --tone-stubble-lit: oklch(0.8 0.115 72);
   --tone-stubble-shade: oklch(0.67 0.115 58);
   --tone-stubble-edge: oklch(0.96 0.05 88);
@@ -275,6 +281,11 @@
   --tone-roof-edge: oklch(0.7 0.09 54);
   --tone-pane-lit: oklch(0.94 0.1 90);
   --tone-pane-shade: oklch(0.82 0.15 70);
+  --tone-unlit-lit: oklch(0.4 0.05 50);
+  --tone-unlit-shade: oklch(0.3 0.045 40);
+  --tone-smoke-lit: oklch(0.8 0.03 50);
+  --tone-smoke-shade: oklch(0.66 0.04 40);
+  --tone-air-lit: transparent;
   --tone-stubble-lit: oklch(0.6 0.1 66);
   --tone-stubble-shade: oklch(0.44 0.085 48);
   --tone-stubble-edge: oklch(0.82 0.08 80);
@@ -407,10 +418,9 @@
   display: block;
 }
 /* The wheat stands before a light: it throws no shadow on it. */
-.harvest-behind,
-.harvest-tall,
-.harvest-low {
+.harvest-wheat {
   --ink: transparent;
+  display: contents;
 }
 /* A panel this wide has room for the large moon, and there is one moon in a window. */
 @container kit-rim (width >= 1187px) {
@@ -423,57 +433,28 @@
   height: calc(8 * var(--kit-unit));
   opacity: 0.8;
 }
+/* The wind is the kit's. What has a way of its own ends on its beat of 8s, too. */
 @media (prefers-reduced-motion: no-preference) {
-  /* Three depths of wheat lean in the same wind, never together. */
-  .harvest-behind,
-  .harvest-tall,
-  .harvest-low {
-    transform-origin: 12% 97%;
-    animation: harvest-sway 67s var(--seasonal-ease-gust) -21s infinite;
-  }
-  .harvest-tall {
-    --harvest-lean: 1.5deg;
-    animation-duration: 73s;
-    animation-delay: -23.4s;
-  }
-  .harvest-low {
-    --harvest-lean: 2.1deg;
-    animation-duration: 61s;
-    animation-delay: -18.7s;
-  }
   .harvest-geese {
-    animation: harvest-geese 113s linear -38s infinite;
+    animation: harvest-geese 112s linear -40s infinite;
   }
   .harvest-mote {
-    animation: harvest-mote 18s linear infinite;
+    animation: harvest-mote 64s linear infinite;
   }
   .harvest-cloud-back,
   .harvest-cloud-front {
-    animation: harvest-cloud 59s ease-in-out -20s infinite alternate;
+    animation: harvest-cloud 56s ease-in-out -16s infinite alternate;
   }
   .harvest-cloud-front {
     --harvest-drift: 7%;
-    animation-duration: 47s;
-    animation-delay: -31s;
+    animation-duration: 48s;
+    animation-delay: -32s;
   }
-}
-@property --harvest-lean {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 1.1deg;
 }
 @property --harvest-drift {
   syntax: "<percentage>";
   inherits: false;
   initial-value: -4%;
-}
-@keyframes harvest-sway {
-  from {
-    rotate: 0deg;
-  }
-  to {
-    rotate: var(--harvest-lean);
-  }
 }
 @keyframes harvest-cloud {
   from {
@@ -488,7 +469,7 @@
   0%,
   18% {
     opacity: 0;
-    translate: -111% 25%;
+    transform: translate(-111%, 25%);
   }
   26% {
     opacity: 1;
@@ -499,20 +480,33 @@
   72%,
   100% {
     opacity: 0;
-    translate: 155% -39%;
+    transform: translate(155%, -39%);
   }
 }
+/* Four ways through the light. */
 @keyframes harvest-mote {
-  from {
+  0%,
+  25.001%,
+  50.001%,
+  75.001% {
     opacity: 0;
-    translate: 0 0;
+    transform: translate(0, 0);
   }
-  30%,
-  65% {
+  7.5%,
+  16.25%,
+  32.5%,
+  41.25%,
+  57.5%,
+  66.25%,
+  82.5%,
+  91.25% {
     opacity: 0.9;
   }
-  to {
+  25%,
+  50%,
+  75%,
+  100% {
     opacity: 0;
-    translate: 860% -620%;
+    transform: translate(860%, -620%);
   }
 }

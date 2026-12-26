@@ -334,7 +334,7 @@ export const ComposerWing = () => (
     <Stand
       width={280}
       life={
-        <Hanging x={33} y={-12} thread={1.4} swing={4} sway={9}>
+        <Hanging x={33} y={-12} thread={1.4} swing={4} sway={6}>
           <CandleLantern
             width={9.4}
             height={7}

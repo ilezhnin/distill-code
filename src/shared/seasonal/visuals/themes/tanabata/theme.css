@@ -52,6 +52,8 @@
   --tone-link-edge: oklch(0.98 0.05 84);
   --tone-flame-lit: oklch(1 0 0);
   --tone-flame-shade: oklch(0.99 0.05 98);
+  --tone-low-lit: oklch(0.57 0.17 42 / 0.3);
+  --tone-low-shade: oklch(0.52 0.17 30 / 0.36);
   --tone-cap-lit: oklch(0.5 0.075 340);
   --tone-cap-shade: oklch(0.38 0.07 330);
   --tone-cap-edge: oklch(0.8 0.07 20);
@@ -168,6 +170,8 @@
   --tone-room-shade: oklch(0.72 0.14 48);
   --tone-shoji-lit: oklch(0.98 0.05 96);
   --tone-shoji-shade: oklch(0.91 0.11 82);
+  --tone-unlit-lit: oklch(0.5 0.09 40);
+  --tone-unlit-shade: oklch(0.42 0.08 30);
   --tone-blind-lit: oklch(0.64 0.09 112);
   --tone-bell-lit: oklch(0.87 0.07 226);
   --tone-bell-shade: oklch(0.68 0.12 244);
@@ -274,6 +278,8 @@
   --tone-link-edge: oklch(1 0 0);
   --tone-flame-lit: oklch(1 0 0);
   --tone-flame-shade: oklch(0.99 0.04 98);
+  --tone-low-lit: oklch(0.56 0.15 48 / 0.29);
+  --tone-low-shade: oklch(0.48 0.15 34 / 0.33);
   --tone-cap-lit: oklch(0.45 0.075 345);
   --tone-cap-shade: oklch(0.3 0.06 335);
   --tone-cap-edge: oklch(0.74 0.09 30);
@@ -386,6 +392,8 @@
   --tone-room-shade: oklch(0.56 0.15 38);
   --tone-shoji-lit: oklch(0.97 0.07 94);
   --tone-shoji-shade: oklch(0.87 0.13 76);
+  --tone-unlit-lit: oklch(0.42 0.09 36);
+  --tone-unlit-shade: oklch(0.34 0.08 26);
   --tone-blind-lit: oklch(0.5 0.075 118);
   --tone-bell-lit: oklch(0.9 0.05 224);
   --tone-bell-shade: oklch(0.66 0.105 246);
@@ -460,13 +468,6 @@
   );
 }
 
-/* A point on the edge of the sidebar: what hangs from the eaves counts from there. */
-.tanabata-eaves {
-  position: absolute;
-  bottom: 1px;
-  left: 0;
-}
-
 .tanabata-card {
   position: absolute;
   inset: 0;
@@ -506,73 +507,75 @@
   height: 26px;
 }
 
-/* Things in the wind, see wind.tsx. The span is only a point, the fastening, and
-   everything turns around it. */
-@property --tanabata-calm {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-@property --tanabata-gust {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
+/* Things in the wind, see wind.tsx. Each of these spans is only a point: the fastening,
+   and everything turns around it. */
 @property --tanabata-thin {
   syntax: "<number>";
-  inherits: false;
+  inherits: true;
   initial-value: 1;
 }
-.tanabata-blown,
-.tanabata-hung,
-.tanabata-thread {
+.tanabata-leaning,
+.tanabata-cane,
+.tanabata-tied,
+.tanabata-untied {
   --unit: var(--kit-unit, 1px);
   position: absolute;
+  top: 0;
+  left: 0;
   display: block;
 }
-.tanabata-blown {
+/* The 0 0 of these two is that of the box around them, so what they hold keeps its place. */
+.tanabata-leaning,
+.tanabata-tied {
+  transform-origin: calc(var(--x) * var(--unit)) calc(var(--y) * var(--unit));
+}
+.tanabata-leaning {
+  rotate: var(--tanabata-rest);
+}
+.tanabata-tied {
+  rotate: var(--tanabata-slope);
+  scale: 1 0.1;
+}
+.tanabata-cane {
   top: calc(var(--y) * var(--unit));
   left: calc(var(--x) * var(--unit));
-  rotate: var(--tanabata-rest);
   transform-origin: 0 0;
 }
-.tanabata-thread {
-  left: -0.5px;
-  width: 1px;
-  height: calc((var(--thread) + 1) * var(--unit));
-  background: var(--tone-thread-lit);
-  opacity: 0.85;
+.tanabata-untied {
+  transform: scaleY(10) rotate(calc(var(--tanabata-slope) * -1));
+  transform-origin: 0 0;
 }
-.tanabata-hung {
-  top: calc(var(--thread) * var(--unit));
-}
-.tanabata-hung > .kit-paper {
+:is(.tanabata-cane, .tanabata-untied) > .kit-paper {
   position: absolute;
   top: calc(var(--kit-top) * var(--unit));
   left: calc(var(--kit-left) * var(--unit));
 }
-@media (prefers-reduced-motion: no-preference) {
-  .tanabata-blown {
-    animation: tanabata-blow 84s var(--tanabata-ease-wish) var(--late) infinite;
-  }
-  .tanabata-blown[data-as="cane"] {
-    animation-timing-function: var(--tanabata-ease-cane);
-  }
-  .tanabata-blown[data-as="leaf"] {
-    animation-timing-function: var(--tanabata-ease-leaf);
-  }
-  .tanabata-blown[data-turn] {
-    animation:
-      tanabata-blow 84s var(--tanabata-ease-wish) var(--late) infinite,
-      tanabata-twirl 84s var(--tanabata-ease-turn) var(--late) infinite;
-  }
+
+/* The stars of the river, in two sheets that take turns, see river.tsx. */
+.tanabata-twinkle {
+  position: absolute;
+  inset: 0;
+  display: block;
 }
-@keyframes tanabata-blow {
-  from {
-    rotate: var(--tanabata-calm);
+@media (prefers-reduced-motion: no-preference) {
+  .tanabata-cane {
+    animation:
+      kit-hang 576s linear infinite,
+      kit-dangle 184s linear var(--tanabata-late) infinite;
   }
-  to {
-    rotate: var(--tanabata-gust);
+  /* A strip that also turns on its thread, long after the gust. */
+  .tanabata-leaning[data-turn] > .kit-hanging {
+    animation:
+      kit-hang 576s linear var(--gust-late) infinite,
+      kit-dangle var(--loop) linear var(--late) infinite,
+      tanabata-twirl 88s var(--tanabata-ease-turn) var(--tanabata-late) infinite;
+  }
+  .tanabata-twinkle {
+    animation: tanabata-twinkle 64s ease-in-out infinite;
+  }
+  .tanabata-twinkle + .tanabata-twinkle {
+    animation-duration: 80s;
+    animation-delay: -40s;
   }
 }
 @keyframes tanabata-twirl {
@@ -581,5 +584,39 @@
   }
   to {
     scale: var(--tanabata-thin) 1;
+  }
+}
+/* Slower than breath, and no two waves alike. */
+@keyframes tanabata-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  9% {
+    opacity: 0.42;
+  }
+  21% {
+    opacity: 0.94;
+  }
+  30% {
+    opacity: 0.55;
+  }
+  43% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.36;
+  }
+  66% {
+    opacity: 0.88;
+  }
+  74% {
+    opacity: 0.6;
+  }
+  83% {
+    opacity: 0.98;
+  }
+  92% {
+    opacity: 0.5;
   }
 }

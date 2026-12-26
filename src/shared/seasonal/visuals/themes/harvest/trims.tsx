@@ -28,14 +28,17 @@ import {
   acorn,
   apple,
   birchLeaf,
+  boxOf,
   cob,
   ear,
   husk,
   oakLeaf,
+  type Stalk,
   sheaf,
   stalk,
 } from "./cuts";
 import { Disc } from "./land";
+import { Lit, Standing } from "./wind";
 
 const PAPER = "harvest-paper";
 
@@ -325,61 +328,81 @@ const Scarecrow = ({ x }: { x: number }) => (
   </Cast>
 );
 
+/** What lives on the farm stands behind the last strip of stubble. */
 const Farm = () => (
-  <Stand width={230}>
-    <Stubble
-      tone="stubble"
-      crest={[
-        [0, 1],
-        [16, -2.6],
-        [54, -3.6],
-        [110, -3],
-        [166, -4],
-        [204, -1.6],
-        [230, 1],
-      ]}
-    />
-    <Cast step={1}>
-      <Fold tone="grove" {...tree(63, 18)} />
-      <Fold tone="grove" {...tree(71, 13)} />
-      <Fold tone="grove" {...tree(10, 11)} />
-    </Cast>
-    <Cast step={1}>
-      <Sheet tone="farm" d={shed.wall} />
-      <Sheet tone="pane" edge={0} d={shed.panes} />
-      <Sheet tone="roof" d={shed.roof} />
-    </Cast>
-    <Cast step={1}>
-      <Sheet tone="apple" d={barn.wall} />
-      <Sheet
-        tone="hole"
-        edge={0}
-        d={polygon(
-          [
-            [36.6, 0],
-            [36.6, -6],
-            [43.4, -6],
-            [43.4, 0],
-          ],
-          0.6,
-        )}
+  <>
+    <Stand
+      width={230}
+      life={
+        <>
+          <Lit room="shed" box="20 -6 8 6">
+            <Sheet tone="pane" edge={0} d={shed.panes} />
+          </Lit>
+          <Standing x={66} sway={5} box="-10 -20 20 22">
+            <Cast step={1}>
+              <Fold tone="grove" {...tree(-3, 18)} />
+              <Fold tone="grove" {...tree(5, 13)} />
+            </Cast>
+          </Standing>
+          <Standing x={166} sway={5.2} box="-10 -20 20 22">
+            <Scarecrow x={1} />
+          </Standing>
+        </>
+      }
+    >
+      <Stubble
+        tone="stubble"
+        crest={[
+          [0, 1],
+          [16, -2.6],
+          [54, -3.6],
+          [110, -3],
+          [166, -4],
+          [204, -1.6],
+          [230, 1],
+        ]}
       />
-      <Sheet tone="roof" d={barn.roof} />
-    </Cast>
-    <Bundle x={94} height={11.5} ears={5} />
-    <Bundle x={105} height={9.5} ears={5} />
-    <Bundle x={129} height={8} ears={5} />
-    <Scarecrow x={167} />
-    <Stubble
-      crest={[
-        [4, 1],
-        [40, -1.2],
-        [92, -1],
-        [150, -1.4],
-        [218, 1],
-      ]}
-    />
-  </Stand>
+      <Cast step={1}>
+        <Fold tone="grove" {...tree(10, 11)} />
+      </Cast>
+      <Cast step={1}>
+        <Sheet tone="farm" d={shed.wall} />
+        <Sheet tone="unlit" edge={0} d={shed.panes} />
+        <Sheet tone="roof" d={shed.roof} />
+      </Cast>
+      <Cast step={1}>
+        <Sheet tone="apple" d={barn.wall} />
+        <Sheet
+          tone="hole"
+          edge={0}
+          d={polygon(
+            [
+              [36.6, 0],
+              [36.6, -6],
+              [43.4, -6],
+              [43.4, 0],
+            ],
+            0.6,
+          )}
+        />
+        <Sheet tone="roof" d={barn.roof} />
+      </Cast>
+      <Bundle x={94} height={11.5} ears={5} />
+      <Bundle x={105} height={9.5} ears={5} />
+      <Bundle x={129} height={8} ears={5} />
+    </Stand>
+    <Stand width={230}>
+      <Stubble
+        crest={[
+          [4, 1],
+          [40, -1.2],
+          [92, -1],
+          [150, -1.4],
+          [218, 1],
+        ]}
+      />
+    </Stand>
+  </>
 );
 
 /** Half the width of a heap of hay, from its foot at 0 to its top at 1. */
@@ -488,17 +511,7 @@ const shucks = [
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Paper viewBox="0 0 150 16">
-      <Cast step={1}>
-        <Line tone="thread" width={0.8} d="M91 0V4M113 0V2" />
-        <Fold tone="oak" {...oakLeaf(12, 158, 91, 2.4)} />
-      </Cast>
-      <Nut x={95} y={3.6} length={8.4} turn={-8} />
-      <Cast step={1}>
-        <Fold tone="birch" {...birchLeaf(10, 194, 113, 1.6)} />
-      </Cast>
-    </Paper>
-    <Hanging x={62} thread={0.8} swing={4}>
+    <Hanging x={62} thread={0.8} swing={6} sway={5.4}>
       <Paper viewBox="-7 -1 14 17">
         <Cast step={1}>
           <Sheet tone="cob" edge={0} d={maize.core} />
@@ -510,60 +523,110 @@ export const ChatHang = () => (
         </Cast>
       </Paper>
     </Hanging>
+    <Hanging x={92.8} thread={0} swing={5} sway={6.2}>
+      <Paper viewBox="-6.8 0 14 16">
+        <Cast step={1}>
+          <Line tone="thread" width={0.8} d="M-1.8 0V4" />
+          <Fold tone="oak" {...oakLeaf(12, 158, -1.8, 2.4)} />
+        </Cast>
+        <Nut x={2.2} y={3.6} length={8.4} turn={-8} />
+      </Paper>
+    </Hanging>
+    <Hanging x={113} thread={0} swing={8} sway={7.6}>
+      <Paper viewBox="-7 0 14 14">
+        <Cast step={1}>
+          <Line tone="thread" width={0.8} d="M0 0V2" />
+          <Fold tone="birch" {...birchLeaf(10, 194, 0, 1.6)} />
+        </Cast>
+      </Paper>
+    </Hanging>
   </Hang>
 );
 
 const small = { rows: 5, awn: 0.38, plump: 0.54, thick: 1.5 };
 /** With its awns the tallest ear ends 25 px above the edge. Without a scene the slot
  * is no higher than that and would cut it. */
-const clump = [
-  stalk({
-    x: 23,
-    base: 1,
-    height: 16,
-    lean: 5,
-    bend: 56,
-    length: 11.4,
-    nod: 22,
-    ...small,
-  }),
-  stalk({
-    x: 13.6,
-    base: 1,
-    height: 13,
-    lean: -4,
-    bend: -40,
-    length: 10.4,
-    nod: -20,
-    ...small,
-  }),
-  stalk({
-    x: 29,
-    base: 1,
-    height: 10,
-    lean: 14,
-    bend: 58,
-    length: 10.6,
-    nod: 22,
-    ...small,
-  }),
-  stalk({
-    x: 15.6,
-    base: 1,
-    height: 15.4,
-    lean: 0,
-    bend: 40,
-    length: 11.8,
-    nod: 20,
-    ...small,
-  }),
-];
+const clump = {
+  first: [
+    stalk({
+      x: 0.2,
+      base: 1,
+      height: 13,
+      lean: -4,
+      bend: -40,
+      length: 10.4,
+      nod: -20,
+      ...small,
+    }),
+    stalk({
+      x: 2.2,
+      base: 1,
+      height: 15.4,
+      lean: 0,
+      bend: 40,
+      length: 11.8,
+      nod: 20,
+      ...small,
+    }),
+  ],
+  second: [
+    stalk({
+      x: 1,
+      base: 1,
+      height: 16,
+      lean: 5,
+      bend: 56,
+      length: 11.4,
+      nod: 22,
+      ...small,
+    }),
+  ],
+  // Its ear lies on the apple, so it stays.
+  resting: [
+    stalk({
+      x: 29,
+      base: 1,
+      height: 10,
+      lean: 14,
+      bend: 58,
+      length: 10.6,
+      nod: 22,
+      ...small,
+    }),
+  ],
+};
+const Stalks = ({ of }: { of: readonly Stalk[] }) =>
+  of.map(({ straw, core, awns, grains }) => (
+    <Cast key={straw} step={1}>
+      <Sheet tone="straw" edge={0.3} d={straw + core} />
+      <Line tone="wheat" width={0.45} d={awns} />
+      <Fold tone="wheat" {...grains} />
+    </Cast>
+  ));
+const around = (stalks: readonly Stalk[]) =>
+  boxOf(2, ...stalks.flatMap(({ straw, awns }) => [straw, awns]));
 
 /** The left wing of the composer. The scenes draw it once more in front of their
  * puppets, so it brings its own colours. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <Standing
+          x={14}
+          sway={2.8}
+          box={around(clump.first)}
+          late={
+            <Standing x={8} sway={0.8} box={around(clump.second)}>
+              <Stalks of={clump.second} />
+            </Standing>
+          }
+        >
+          <Stalks of={clump.first} />
+        </Standing>
+      }
+    >
       <Stubble
         tone="stubble"
         crest={[
@@ -576,13 +639,9 @@ export const ComposerWing = () => (
           [298, 1],
         ]}
       />
-      {clump.map(({ straw, core, awns, grains }) => (
-        <Cast key={straw} step={1}>
-          <Sheet tone="straw" edge={0.3} d={straw + core} />
-          <Line tone="wheat" width={0.45} d={awns} />
-          <Fold tone="wheat" {...grains} />
-        </Cast>
-      ))}
+    </Stand>
+    <Stand width={300}>
+      <Stalks of={clump.resting} />
       <Fruit x={41} y={-3.4} r={4.2} turn={12} />
       <Stubble
         crest={[

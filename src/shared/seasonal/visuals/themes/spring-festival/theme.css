@@ -6,10 +6,6 @@
  */
 .spring-paper {
   border-radius: inherit;
-  /* Three gusts in 48 s, each with a swing back that dies away: 0 is calm, 1 the
-     strongest. All that moves around the maypole shares it. */
-  /* biome-ignore format: baked curve */
-  --spring-wind: linear(0, 0 5.52%, 0.02 5.94%, 0.096 6.25%, 0.239 6.56%, 0.426 6.87%, 0.777 7.4%, 0.893 7.6%, 0.969 7.81%, 1 8.02%, 0.991 8.23%, 0.953 8.44%, 0.889 8.65%, 0.795 8.85%, 0.59 9.17%, 0.04 9.79%, -0.202 10.1%, -0.362 10.42%, -0.422 10.73%, -0.409 10.94%, -0.324 11.25%, 0.007 11.98%, 0.127 12.29%, 0.201 12.6%, 0.221 12.81%, 0.218 13.02%, 0.178 13.33%, -0.077 14.48%, -0.117 15%, -0.087 15.52%, 0.037 16.56%, 0.061 17.08%, -0.032 19.17%, 0.017 21.35%, -0.009 23.44%, 0.002 36.56%, 0.029 36.88%, 0.107 37.19%, 0.281 37.6%, 0.654 38.33%, 0.756 38.65%, 0.78 38.85%, 0.744 39.27%, 0.62 39.69%, 0.46 40%, 0.031 40.63%, -0.157 40.94%, -0.282 41.25%, -0.329 41.56%, -0.319 41.77%, -0.253 42.08%, 0.006 42.81%, 0.099 43.13%, 0.157 43.44%, 0.172 43.65%, 0.139 44.17%, -0.06 45.31%, -0.091 45.83%, -0.068 46.35%, 0.029 47.4%, 0.048 47.92%, -0.025 50.1%, 0.013 52.19%, -0.007 54.27%, 0.003 67.4%, 0.034 67.71%, 0.126 68.02%, 0.331 68.44%, 0.772 69.17%, 0.892 69.48%, 0.92 69.69%, 0.912 69.9%, 0.877 70.1%, 0.818 70.31%, 0.732 70.52%, 0.543 70.83%, 0.037 71.46%, -0.185 71.77%, -0.333 72.08%, -0.388 72.4%, -0.376 72.6%, -0.298 72.92%, 0.007 73.65%, 0.117 73.96%, 0.185 74.27%, 0.203 74.48%, 0.201 74.69%, 0.164 75%, -0.071 76.15%, -0.108 76.67%, -0.08 77.19%, 0.034 78.23%, 0.056 78.75%, -0.03 80.94%, 0.016 83.02%, -0.008 85.1%, 0);
   --ink: oklch(0.4 0.075 282);
   --glow: oklch(0.9 0.13 88);
   --tone-thread-lit: oklch(0.6 0.05 112);
@@ -254,65 +250,27 @@
   --ink: oklch(0.3 0.1 35);
 }
 
-/* The wind around the maypole. The ribbons that nobody has pegged swing out, and
-   their ends follow late. */
-.spring-swing {
-  animation: spring-swing 48s var(--spring-wind) infinite;
+/* The petals of the morning sun open a little and close again. */
+.spring-rays {
+  animation: spring-rays 16s ease-in-out -8s infinite alternate;
 }
-.spring-wind-late {
-  animation-delay: 0.16s;
-}
-.spring-wind-later {
-  animation-delay: 0.32s;
-}
-.spring-swing > .spring-swing {
-  animation-delay: 0.45s;
-}
-.spring-wind-late > .spring-swing {
-  animation-delay: 0.61s;
-}
-@keyframes spring-swing {
+@keyframes spring-rays {
+  from {
+    transform: none;
+  }
   to {
-    rotate: -12deg;
+    transform: scale(1.05);
   }
 }
-/* A stretched ribbon keeps both its ends: only its distance from the straight line
-   between the wreath and the peg changes. */
-.spring-billow {
-  animation: spring-billow 48s var(--spring-wind) infinite;
-}
-.spring-billow-right {
-  animation-name: spring-billow-right;
-  animation-delay: 0.3s;
-}
-@keyframes spring-billow {
-  to {
-    transform: matrix(1.2256, 0.1108, 0.1108, 1.0544, 0, 0);
-  }
-}
-@keyframes spring-billow-right {
-  to {
-    transform: matrix(0.7724, 0.1092, 0.1092, 0.9476, 0, 0);
-  }
-}
-/* Sheared and not turned, so the feet stay in the grass. */
-.spring-nod {
-  animation: spring-nod 48s var(--spring-wind) 0.2s infinite;
-}
-@keyframes spring-nod {
-  to {
-    transform: skewX(-2.6deg);
-  }
-}
-/* A seed that a gust lifts out of the meadow. Its box is as high as the window, so
-   that its way always ends above the top edge. */
+/* A seed that a breath of wind lifts out of the meadow. Its box is as high as the
+   window, so that its way always ends above the top edge. After its flight it rests. */
 .spring-lift {
   position: absolute;
   bottom: 0;
   left: 0;
   display: block;
   transform-origin: 0 100%;
-  animation: spring-lift 48s linear infinite;
+  animation: spring-lift 96s linear infinite;
 }
 .spring-lift > .kit-paper {
   --side: calc(var(--size) * max(0.45px, var(--kit-unit)));
@@ -331,33 +289,33 @@
 }
 /* biome-ignore format: baked path */
 @keyframes spring-lift {
-  0% { translate: 0% 0%; rotate: 4deg; opacity: 1; }
-  0.78% { translate: 9% -3.07%; rotate: 22.6deg; }
-  2.12% { translate: 20.8% -5.34%; rotate: 19.7deg; }
-  3.82% { translate: 32.1% -7.53%; rotate: 15.9deg; }
-  5.8% { translate: 42.5% -9.95%; rotate: 8.5deg; }
-  8.01% { translate: 50.9% -12.35%; rotate: -1deg; }
-  10.44% { translate: 54.9% -14.58%; rotate: -3.3deg; }
-  13.05% { translate: 51.4% -16.74%; rotate: 4.1deg; }
-  15.84% { translate: 46.4% -19.57%; rotate: 12.5deg; }
-  18.79% { translate: 44% -23.38%; rotate: 9.9deg; }
-  21.89% { translate: 47.9% -27.96%; rotate: -1.3deg; }
-  25.14% { translate: 59.9% -32.56%; rotate: -4deg; }
-  28.52% { translate: 77.3% -36.45%; rotate: 7.1deg; }
-  32.03% { translate: 93.8% -39.66%; rotate: 12.6deg; }
-  35.66% { translate: 102.8% -43.16%; rotate: 1.4deg; }
-  39.41% { translate: 101.7% -47.93%; rotate: -4.5deg; }
-  43.28% { translate: 94.9% -53.82%; rotate: 7.9deg; }
-  47.25% { translate: 91.9% -59.48%; rotate: 11.5deg; }
-  51.34% { translate: 100.7% -63.9%; rotate: -2.4deg; }
-  55.53% { translate: 120.5% -67.86%; rotate: -0.7deg; }
-  59.81% { translate: 141.3% -73.07%; rotate: 12.7deg; }
-  64.2% { translate: 151.1% -79.82%; rotate: 3.5deg; }
-  68.68% { translate: 147.1% -86.3%; rotate: -4.2deg; }
-  73.25% { translate: 139.9% -91.2%; rotate: 10.6deg; }
-  77.91% { translate: 144.3% -95.9%; rotate: 6.7deg; }
-  82.66% { translate: 164.5% -102.44%; rotate: -4.9deg; opacity: 1; }
-  87.5%, 100% { translate: 188.4% -110.07%; rotate: 9.8deg; opacity: 0; }
+  0% { transform: translate(0%, 0%) rotate(4deg); opacity: 1; }
+  0.37% { transform: translate(9%, -3.07%) rotate(22.6deg); }
+  1.01% { transform: translate(20.8%, -5.34%) rotate(19.7deg); }
+  1.82% { transform: translate(32.1%, -7.53%) rotate(15.9deg); }
+  2.76% { transform: translate(42.5%, -9.95%) rotate(8.5deg); }
+  3.81% { transform: translate(50.9%, -12.35%) rotate(-1deg); }
+  4.97% { transform: translate(54.9%, -14.58%) rotate(-3.3deg); }
+  6.21% { transform: translate(51.4%, -16.74%) rotate(4.1deg); }
+  7.54% { transform: translate(46.4%, -19.57%) rotate(12.5deg); }
+  8.95% { transform: translate(44%, -23.38%) rotate(9.9deg); }
+  10.42% { transform: translate(47.9%, -27.96%) rotate(-1.3deg); }
+  11.97% { transform: translate(59.9%, -32.56%) rotate(-4deg); }
+  13.58% { transform: translate(77.3%, -36.45%) rotate(7.1deg); }
+  15.25% { transform: translate(93.8%, -39.66%) rotate(12.6deg); }
+  16.98% { transform: translate(102.8%, -43.16%) rotate(1.4deg); }
+  18.77% { transform: translate(101.7%, -47.93%) rotate(-4.5deg); }
+  20.61% { transform: translate(94.9%, -53.82%) rotate(7.9deg); }
+  22.50% { transform: translate(91.9%, -59.48%) rotate(11.5deg); }
+  24.45% { transform: translate(100.7%, -63.9%) rotate(-2.4deg); }
+  26.44% { transform: translate(120.5%, -67.86%) rotate(-0.7deg); }
+  28.48% { transform: translate(141.3%, -73.07%) rotate(12.7deg); }
+  30.57% { transform: translate(151.1%, -79.82%) rotate(3.5deg); }
+  32.70% { transform: translate(147.1%, -86.3%) rotate(-4.2deg); }
+  34.88% { transform: translate(139.9%, -91.2%) rotate(10.6deg); }
+  37.10% { transform: translate(144.3%, -95.9%) rotate(6.7deg); }
+  39.36% { transform: translate(164.5%, -102.44%) rotate(-4.9deg); opacity: 1; }
+  41.67%, 100% { transform: translate(188.4%, -110.07%) rotate(9.8deg); opacity: 0; }
 }
 /* From this width on the kit has seeds beside the text, and the text stays clear. */
 @container kit (width >= 960px) {

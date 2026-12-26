@@ -9,11 +9,12 @@
 }
 .pirate-paper,
 .pirate-puppets {
-  /* Baked sums of sines. They close without a seam and take over a minute. */
-  /* biome-ignore format: baked path */
-  --pirate-ease-roll: linear(0.613, 0.779 0.67%, 0.871 1.21%, 0.908 1.67%, 0.903 2.13%, 0.851 2.63%, 0.746 3.17%, 0.535 3.96%, 0.271 4.92%, 0.16 5.46%, 0.099 5.96%, 0.085 6.42%, 0.113 6.88%, 0.187 7.38%, 0.328 8%, 0.714 9.42%, 0.833 10%, 0.894 10.5%, 0.91 11%, 0.879 11.5%, 0.797 12.04%, 0.644 12.71%, 0.291 14.04%, 0.174 14.63%, 0.109 15.17%, 0.095 15.67%, 0.125 16.17%, 0.205 16.71%, 0.353 17.38%, 0.721 18.79%, 0.835 19.38%, 0.897 19.92%, 0.91 20.42%, 0.877 20.92%, 0.796 21.46%, 0.643 22.13%, 0.263 23.54%, 0.145 24.13%, 0.085 24.63%, 0.07 25.12%, 0.102 25.62%, 0.18 26.13%, 0.327 26.75%, 0.757 28.25%, 0.875 28.79%, 0.942 29.29%, 0.96 29.75%, 0.934 30.21%, 0.857 30.71%, 0.727 31.25%, 0.403 32.29%, 0.195 33%, 0.086 33.5%, 0.027 33.96%, 0.015 34.42%, 0.05 34.88%, 0.129 35.33%, 0.271 35.88%, 0.76 37.38%, 0.898 37.92%, 0.972 38.38%, 0.999 38.79%, 0.985 39.21%, 0.924 39.67%, 0.808 40.17%, 0.6 40.83%, 0.253 41.88%, 0.112 42.42%, 0.035 42.88%, 0.007 43.29%, 0.019 43.71%, 0.079 44.17%, 0.191 44.67%, 0.408 45.38%, 0.731 46.38%, 0.867 46.92%, 0.94 47.38%, 0.968 47.83%, 0.949 48.29%, 0.885 48.75%, 0.762 49.29%, 0.462 50.29%, 0.26 51%, 0.145 51.54%, 0.089 52%, 0.074 52.46%, 0.102 52.92%, 0.177 53.42%, 0.32 54.04%, 0.677 55.38%, 0.796 55.96%, 0.857 56.46%, 0.876 56.96%, 0.85 57.46%, 0.777 58%, 0.622 58.75%, 0.342 59.96%, 0.235 60.58%, 0.183 61.12%, 0.176 61.67%, 0.216 62.25%, 0.313 62.92%, 0.658 64.67%, 0.749 65.33%, 0.787 65.92%, 0.779 66.5%, 0.724 67.13%, 0.602 67.92%, 0.347 69.33%, 0.264 70%, 0.23 70.63%, 0.243 71.21%, 0.306 71.88%, 0.445 72.75%, 0.665 74%, 0.743 74.67%, 0.771 75.25%, 0.755 75.83%, 0.691 76.46%, 0.552 77.29%, 0.327 78.5%, 0.243 79.17%, 0.213 79.75%, 0.229 80.29%, 0.291 80.88%, 0.422 81.63%, 0.685 82.92%, 0.774 83.54%, 0.81 84.08%, 0.8 84.63%, 0.745 85.17%, 0.626 85.83%, 0.292 87.33%, 0.201 87.92%, 0.16 88.46%, 0.168 88.96%, 0.224 89.5%, 0.342 90.13%, 0.717 91.67%, 0.82 92.25%, 0.866 92.75%, 0.866 93.25%, 0.819 93.75%, 0.723 94.29%, 0.524 95.08%, 0.273 96.04%, 0.162 96.63%, 0.111 97.13%, 0.107 97.58%, 0.149 98.08%, 0.245 98.63%, 0.425 99.33%, 0.613);
+  /* A baked sum of sines. It closes without a seam and takes over a minute. */
   /* biome-ignore format: baked path */
   --pirate-ease-swell: linear(0.658, 0.745 0.83%, 0.78 1.58%, 0.77 2.33%, 0.711 3.17%, 0.569 4.33%, 0.361 5.92%, 0.275 6.88%, 0.24 7.75%, 0.25 8.67%, 0.313 9.71%, 0.454 11.13%, 0.695 13.29%, 0.777 14.37%, 0.801 15.29%, 0.778 16.13%, 0.709 16.96%, 0.579 17.92%, 0.215 20.04%, 0.118 20.83%, 0.078 21.5%, 0.083 22.13%, 0.131 22.75%, 0.228 23.42%, 0.4 24.25%, 0.78 25.87%, 0.908 26.58%, 0.979 27.21%, 1 27.79%, 0.976 28.38%, 0.903 29%, 0.769 29.71%, 0.454 31%, 0.23 31.96%, 0.107 32.67%, 0.042 33.29%, 0.023 33.92%, 0.051 34.54%, 0.132 35.25%, 0.284 36.13%, 0.663 38%, 0.793 38.83%, 0.867 39.58%, 0.895 40.33%, 0.879 41.08%, 0.813 41.92%, 0.684 42.92%, 0.272 45.46%, 0.161 46.38%, 0.109 47.17%, 0.105 47.92%, 0.147 48.63%, 0.237 49.38%, 0.398 50.29%, 0.762 52.08%, 0.878 52.83%, 0.939 53.5%, 0.951 54.13%, 0.917 54.75%, 0.833 55.42%, 0.683 56.21%, 0.28 58%, 0.152 58.75%, 0.087 59.38%, 0.068 60%, 0.095 60.62%, 0.176 61.33%, 0.337 62.25%, 0.639 63.79%, 0.755 64.58%, 0.815 65.29%, 0.829 66%, 0.797 66.75%, 0.702 67.71%, 0.425 69.88%, 0.338 70.88%, 0.3 71.83%, 0.306 72.88%, 0.368 74.21%, 0.602 77.54%, 0.66 78.88%, 0.665 79.96%, 0.622 81.04%, 0.517 82.33%, 0.352 84.13%, 0.306 85.08%, 0.31 85.92%, 0.361 86.79%, 0.487 87.96%, 0.663 89.46%, 0.721 90.29%, 0.73 91.04%, 0.694 91.79%, 0.604 92.67%, 0.323 94.71%, 0.253 95.5%, 0.232 96.21%, 0.255 96.92%, 0.328 97.71%, 0.506 98.96%, 0.658);
+  /* The same, a quarter of a wave ahead. */
+  /* biome-ignore format: baked path */
+  --pirate-ease-heave: linear(0.715, 0.711 0.06%, 0.569 1.22%, 0.361 2.81%, 0.275 3.77%, 0.24 4.64%, 0.25 5.56%, 0.313 6.60%, 0.454 8.02%, 0.695 10.18%, 0.777 11.26%, 0.801 12.18%, 0.778 13.02%, 0.709 13.85%, 0.579 14.81%, 0.215 16.93%, 0.118 17.72%, 0.078 18.39%, 0.083 19.02%, 0.131 19.64%, 0.228 20.31%, 0.4 21.14%, 0.78 22.76%, 0.908 23.47%, 0.979 24.10%, 1 24.68%, 0.976 25.27%, 0.903 25.89%, 0.769 26.60%, 0.454 27.89%, 0.23 28.85%, 0.107 29.56%, 0.042 30.18%, 0.023 30.81%, 0.051 31.43%, 0.132 32.14%, 0.284 33.02%, 0.663 34.89%, 0.793 35.72%, 0.867 36.47%, 0.895 37.22%, 0.879 37.97%, 0.813 38.81%, 0.684 39.81%, 0.272 42.35%, 0.161 43.27%, 0.109 44.06%, 0.105 44.81%, 0.147 45.52%, 0.237 46.27%, 0.398 47.18%, 0.762 48.97%, 0.878 49.72%, 0.939 50.39%, 0.951 51.02%, 0.917 51.64%, 0.833 52.31%, 0.683 53.10%, 0.28 54.89%, 0.152 55.64%, 0.087 56.27%, 0.068 56.89%, 0.095 57.51%, 0.176 58.22%, 0.337 59.14%, 0.639 60.68%, 0.755 61.47%, 0.815 62.18%, 0.829 62.89%, 0.797 63.64%, 0.702 64.60%, 0.425 66.77%, 0.338 67.77%, 0.3 68.72%, 0.306 69.77%, 0.368 71.10%, 0.602 74.43%, 0.66 75.77%, 0.665 76.85%, 0.622 77.93%, 0.517 79.22%, 0.352 81.02%, 0.306 81.97%, 0.31 82.81%, 0.361 83.68%, 0.487 84.85%, 0.663 86.35%, 0.721 87.18%, 0.73 87.93%, 0.694 88.68%, 0.604 89.56%, 0.323 91.60%, 0.253 92.39%, 0.232 93.10%, 0.255 93.81%, 0.328 94.60%, 0.506 95.85%, 0.658 96.89%, 0.745 97.72%, 0.78 98.47%, 0.77 99.22%, 0.715);
   --ink: oklch(0.36 0.07 236);
   --glow: oklch(0.83 0.15 66);
   --tone-brass-lit: oklch(0.87 0.13 86);
@@ -31,6 +32,14 @@
   --tone-bronze-right-lit: oklch(0.38 0.062 38);
   --tone-bronze-right-shade: oklch(0.31 0.055 32);
   --tone-bronze-right-edge: oklch(0.6 0.08 56);
+  --tone-ember-lit: oklch(0.843 0.155 79);
+  --tone-ember-shade: oklch(0.64 0.176 47);
+  --tone-ember-near-lit: oklch(0.865 0.142 81);
+  --tone-ember-near-shade: oklch(0.645 0.175 48);
+  --tone-ember-far-lit: oklch(0.9 0.13 88);
+  --tone-ember-far-shade: oklch(0.82 0.15 78);
+  --tone-smoulder-lit: oklch(0.52 0.09 60);
+  --tone-smoulder-shade: oklch(0.47 0.085 52);
   --tone-glass-lit: oklch(0.91 0.15 84);
   --tone-glass-shade: oklch(0.7 0.185 50);
   --tone-glass-edge: oklch(1 0 0);
@@ -197,6 +206,14 @@
   --tone-bronze-right-lit: oklch(0.36 0.05 44);
   --tone-bronze-right-shade: oklch(0.28 0.044 36);
   --tone-bronze-right-edge: oklch(0.56 0.07 58);
+  --tone-ember-lit: oklch(0.832 0.148 77);
+  --tone-ember-shade: oklch(0.585 0.162 45);
+  --tone-ember-near-lit: oklch(0.855 0.138 79);
+  --tone-ember-near-shade: oklch(0.59 0.164 46);
+  --tone-ember-far-lit: oklch(0.9 0.13 88);
+  --tone-ember-far-shade: oklch(0.82 0.15 78);
+  --tone-smoulder-lit: oklch(0.47 0.08 58);
+  --tone-smoulder-shade: oklch(0.42 0.075 50);
   --tone-glass-lit: oklch(0.9 0.14 82);
   --tone-glass-shade: oklch(0.64 0.17 48);
   --tone-glass-edge: oklch(1 0 0);
@@ -418,18 +435,13 @@
     linear-gradient(#000 0 0) content-box exclude,
     linear-gradient(#000 0 0);
 }
-/* Only a point, the fastening, and everything turns around it. At rest it is caught
-   in the middle of a roll. */
+/* What hangs on the ship. Without motion it is caught in the middle of a swing. */
 .pirate-swung {
-  --unit: var(--kit-unit, 1px);
-  position: absolute;
-  top: calc(var(--y) * var(--unit));
-  left: calc(var(--x) * var(--unit));
-  display: block;
-  rotate: calc(var(--pirate-lean) * 0.5);
-  transform-origin: 0 0;
+  display: contents;
 }
-.pirate-swung > .kit-paper,
+.pirate-swung > .kit-hanging {
+  rotate: var(--pirate-caught);
+}
 .pirate-lantern > .kit-paper {
   position: absolute;
   top: calc(var(--kit-top) * var(--unit));
@@ -441,26 +453,10 @@
   top: calc(var(--drop) * var(--unit));
 }
 
-/* Where the chest is not quite shut, and where the lamp of the mooring hangs. Both
-   lights are flat: they have to end below the top of their slots, which clip them. */
-.pirate-chest-light,
-.pirate-post-light {
-  position: absolute;
-  bottom: 9px;
-  left: 107px;
-  width: 0;
-  height: 0;
-}
-.pirate-post-light {
-  bottom: 14px;
-  left: 33.4px;
-}
-
 /* Sheets of water that slide against each other, and what floats between them. */
 .pirate-row,
 .pirate-ship,
 .pirate-pitch,
-.pirate-stern,
 .pirate-bottle {
   --unit: var(--kit-unit, 1px);
   position: absolute;
@@ -468,17 +464,19 @@
 }
 .pirate-row {
   --pirate-way: calc(8 * var(--unit));
+  --time: 72s;
   --late: 0s;
   top: calc(150 * var(--unit));
   left: calc(-20 * var(--unit));
 }
 .pirate-row-1 {
   --pirate-way: calc(10 * var(--unit));
-  --late: -4.6s;
+  --time: 80s;
+  --late: -24s;
 }
 .pirate-row-2 {
   --pirate-way: calc(12 * var(--unit));
-  --late: -8.1s;
+  --late: -40s;
 }
 /* The middle of her hull at the water: she pitches around it. */
 .pirate-ship {
@@ -488,7 +486,9 @@
 .pirate-pitch {
   --pirate-way: calc(3.4 * var(--unit));
   --pirate-lean: 2.6deg;
-  --late: -5.4s;
+  /* The time of the row in front of her. */
+  --time: 80s;
+  --late: -24s;
   rotate: -1.2deg;
   transform-origin: 0 0;
 }
@@ -497,11 +497,6 @@
   top: calc(var(--kit-top) * var(--unit));
   left: calc(var(--kit-left) * var(--unit));
 }
-.pirate-stern {
-  top: calc(var(--y) * var(--unit));
-  left: calc(var(--x) * var(--unit));
-}
-
 /* Under the sidebar, while a chat covers the rest of the window. */
 .pirate-corner {
   position: absolute;
@@ -512,8 +507,17 @@
   height: 150px;
 }
 .pirate-row.pirate-deep {
+  --time: 80s;
+  --late: -56s;
   top: 60px;
   left: -30px;
+}
+.pirate-row-1.pirate-deep {
+  --time: 72s;
+  --late: -16s;
+}
+.pirate-row-2.pirate-deep {
+  --late: -8s;
 }
 .pirate-bottle {
   top: 113px;
@@ -522,26 +526,60 @@
 .pirate-pitch.pirate-deep {
   --pirate-way: 2.6px;
   --pirate-lean: 7deg;
-  --late: -7.4s;
+  --time: 72s;
+  --late: -56s;
   rotate: -9deg;
 }
 
+/* Along the sidebar: water that only slides, because its foot stays on the edge, and the
+   ship on it. */
+.pirate-lap {
+  --pirate-way: 3px;
+  --time: 72s;
+  --late: -8s;
+}
+/* Its left end stands at the edge of the slot: a longer way would cut its shadow. */
+.pirate-lap-reef {
+  --pirate-way: 2.5px;
+}
+.pirate-lap-sound {
+  --pirate-way: -3.6px;
+  --time: 80s;
+  --late: -32s;
+}
+.pirate-lap-cape {
+  --time: 80s;
+  --late: -64s;
+}
+.pirate-lap-skerry {
+  --pirate-way: -3.6px;
+  --late: -48s;
+}
+.pirate-bob {
+  --pirate-way: 2.6px;
+  --pirate-lean: 3deg;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .pirate-swung {
-    animation: pirate-roll 71s var(--pirate-ease-roll) calc(var(--late) - 4s)
-      infinite;
-  }
   /* Water goes round in long ellipses: across, and up a quarter of a wave later. */
   .pirate-row {
     animation:
-      pirate-slide 74s var(--pirate-ease-swell) var(--late) infinite,
-      pirate-heave 74s var(--pirate-ease-swell) calc(var(--late) - 2.3s)
-      infinite;
+      pirate-slide var(--time) var(--pirate-ease-swell) var(--late) infinite,
+      pirate-heave var(--time) var(--pirate-ease-heave) var(--late) infinite;
   }
   .pirate-pitch {
     animation:
-      pirate-ride 74s var(--pirate-ease-swell) var(--late) infinite,
-      pirate-roll 74s var(--pirate-ease-swell) calc(var(--late) - 1.7s) infinite;
+      pirate-ride var(--time) var(--pirate-ease-swell) var(--late) infinite,
+      pirate-roll var(--time) var(--pirate-ease-heave) var(--late) infinite;
+  }
+  .pirate-lap {
+    animation: pirate-slide var(--time) var(--pirate-ease-swell) var(--late)
+      infinite;
+  }
+  .pirate-bob {
+    animation:
+      pirate-slide 72s var(--pirate-ease-swell) -8s infinite,
+      pirate-roll 72s var(--pirate-ease-heave) -8s infinite;
   }
   .pirate-pitch.pirate-deep {
     animation-name: pirate-ride, pirate-tilt;

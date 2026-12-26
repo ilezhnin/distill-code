@@ -34,6 +34,20 @@ export function globe(x: number, y: number, r: number) {
     };
   };
 
+  /** The edge of a shifted circle between the two places where it meets the limb. */
+  const crossing = (circle: ReturnType<typeof shifted>, reach: number) => {
+    const steps = 14;
+    // Seen from the middle of the shifted circle the two ends lie nearer together.
+    const half = Math.asin((r * Math.sin(reach * RADIANS)) / circle.r);
+    return Array.from({ length: steps + 1 }, (_, index): Point => {
+      const turn = SUNRISE * RADIANS - half + (2 * half * index) / steps;
+      return [
+        circle.x + Math.sin(turn) * circle.r,
+        circle.y - Math.cos(turn) * circle.r,
+      ];
+    });
+  };
+
   return {
     r,
     /** Half of it is up. */
@@ -48,20 +62,21 @@ export function globe(x: number, y: number, r: number) {
       return disc(sheet.x, sheet.y, sheet.r);
     },
 
+    /** What the globe leaves of that sheet: a sickle that runs out in a point at both
+     * ends. For light that lies over the globe. */
+    sickle(thick: number, reach: number): string {
+      const steps = 14;
+      const limb = Array.from({ length: steps + 1 }, (_, index) =>
+        over(SUNRISE + reach - (2 * reach * index) / steps, 0),
+      );
+      const outer = curve(crossing(shifted(thick, reach), reach));
+      return `${outer}${curve(limb).replace(/^M[^C]*/, "")}Z`;
+    },
+
     /** The part of the globe where it is not day yet: it begins `deep` px under the
      * sunrise and touches the limb `reach` degrees to both sides. */
     shadow(deep: number, reach: number): string {
-      const edge = shifted(-deep, reach);
-      const steps = 14;
-      // Seen from the middle of the shifted circle the two ends lie nearer together.
-      const half = Math.asin((r * Math.sin(reach * RADIANS)) / edge.r);
-      const day = Array.from({ length: steps + 1 }, (_, index): Point => {
-        const turn = SUNRISE * RADIANS - half + (2 * half * index) / steps;
-        return [
-          edge.x + Math.sin(turn) * edge.r,
-          edge.y - Math.cos(turn) * edge.r,
-        ];
-      });
+      const day = crossing(shifted(-deep, reach), reach);
       const back = Array.from({ length: 31 }, (_, index) =>
         over(SUNRISE + reach + ((360 - 2 * reach) * index) / 30, 0),
       );

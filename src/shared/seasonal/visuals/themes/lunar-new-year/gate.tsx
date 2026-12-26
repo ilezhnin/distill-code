@@ -390,7 +390,7 @@ const FALLEN = [
 ] as const;
 
 /** The one small light, in the tree. */
-const LIGHT = { x: 150.3, y: 139 };
+const LIGHT = { x: 149.9, y: 139 };
 
 /** Lower left. The gate is a whole circle, and the crown breaks the outline. */
 export function Gate({ free }: { readonly free: boolean }) {

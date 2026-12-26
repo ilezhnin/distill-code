@@ -78,6 +78,11 @@
   --tone-slit-shade: oklch(0.78 0.165 62);
   --tone-pane-lit: oklch(0.95 0.1 94);
   --tone-pane-shade: oklch(0.83 0.15 72);
+  /* What is left of a light when it dips. */
+  --tone-pane-low-lit: oklch(0.785 0.115 84);
+  --tone-pane-low-shade: oklch(0.685 0.14 64);
+  --tone-slit-low-lit: oklch(0.8 0.12 82);
+  --tone-slit-low-shade: oklch(0.675 0.145 56);
   --tone-tube-lit: oklch(0.6 0.08 270);
   --tone-tube-shade: oklch(0.42 0.1 274);
   --tone-tube-edge: oklch(0.85 0.06 270);
@@ -246,6 +251,10 @@
   --tone-slit-shade: oklch(0.72 0.165 54);
   --tone-pane-lit: oklch(0.95 0.09 94);
   --tone-pane-shade: oklch(0.8 0.15 70);
+  --tone-pane-low-lit: oklch(0.8 0.1 84);
+  --tone-pane-low-shade: oklch(0.67 0.135 64);
+  --tone-slit-low-lit: oklch(0.8 0.105 84);
+  --tone-slit-low-shade: oklch(0.615 0.145 50);
   --tone-tube-lit: oklch(0.86 0.03 245);
   --tone-tube-shade: oklch(0.52 0.07 265);
   --tone-tube-edge: oklch(0.98 0.01 240);
@@ -404,36 +413,62 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .perseids-goose {
-    animation: perseids-glide 74s linear infinite;
+    animation: perseids-glide 72s linear infinite;
   }
   .perseids-wing {
-    animation: perseids-beat-right 74s linear infinite;
+    animation: perseids-beat-right 72s linear infinite;
   }
   .perseids-wing[data-side="left"] {
     animation-name: perseids-beat-left;
   }
-  .perseids-shine[data-of="lamp"] {
-    animation: perseids-breathe 52s var(--seasonal-ease-breath) infinite;
+  .perseids-breath {
+    animation: perseids-breath 48s ease-in-out -16s infinite;
   }
-  .perseids-shine[data-of="fire"] {
-    animation: perseids-flicker 47s var(--seasonal-ease-flicker) -13s infinite;
+  /* loops.css times them. Here they end on the beat of the kit. */
+  .perseids-paper .perseids-meteor:is([data-line="left"], [data-line="right"]) {
+    animation-duration: 120s;
   }
-}
-/* Both curves of the kit lead there and back again. */
-@keyframes perseids-breathe {
-  from {
-    opacity: 0.6;
-  }
-  to {
-    opacity: 1;
+  .perseids-paper .perseids-meteor[data-line="rim"] {
+    animation-duration: 80s;
   }
 }
-@keyframes perseids-flicker {
-  from {
-    opacity: 1;
+/* Nine breaths of a sleeper who is awake. After each one it lies still for a moment. */
+@keyframes perseids-breath {
+  0%,
+  3.4%,
+  10%,
+  14.6%,
+  21%,
+  25.8%,
+  32.6%,
+  36.4%,
+  44%,
+  47.6%,
+  55.4%,
+  59%,
+  65.6%,
+  70.4%,
+  76.4%,
+  81%,
+  88%,
+  92.2%,
+  100% {
+    transform: scaleY(1);
   }
-  to {
-    opacity: 0.55;
+  6.2%,
+  40.2%,
+  84.4% {
+    transform: scaleY(1.18);
+  }
+  17.6%,
+  51.2%,
+  73.2% {
+    transform: scaleY(1.17);
+  }
+  28.8%,
+  62%,
+  95.6% {
+    transform: scaleY(1.2);
   }
 }
 

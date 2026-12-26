@@ -220,6 +220,10 @@
   --tone-cheek-lit: oklch(0.8 0.12 34 / 0.75);
   --tone-cheek-shade: oklch(0.76 0.13 30 / 0.75);
   --tone-smile-lit: oklch(0.46 0.12 30);
+  --tone-unlit-lit: oklch(0.34 0.06 62);
+  --tone-unlit-shade: oklch(0.29 0.055 56);
+  --tone-vapour-lit: oklch(0.84 0.035 246);
+  --tone-vapour-shade: oklch(0.74 0.05 250);
   --cosmos-tint: oklch(0.9 0.06 236 / 0.8);
   --cosmos-edge: oklch(0.78 0.13 76 / 0.9);
 }
@@ -438,6 +442,10 @@
   --tone-cheek-lit: oklch(0.76 0.13 34 / 0.75);
   --tone-cheek-shade: oklch(0.72 0.14 30 / 0.75);
   --tone-smile-lit: oklch(0.42 0.12 30);
+  --tone-unlit-lit: oklch(0.33 0.05 62);
+  --tone-unlit-shade: oklch(0.27 0.045 58);
+  --tone-vapour-lit: oklch(0.95 0.012 240);
+  --tone-vapour-shade: oklch(0.8 0.03 246);
   --cosmos-tint: oklch(0.46 0.13 256 / 0.6);
   --cosmos-edge: oklch(0.88 0.12 86 / 0.9);
 }
@@ -459,10 +467,10 @@
 
 /* The satellite turns with a point in the middle of the Earth. */
 :is(.cosmos-pass, .cosmos-hop) {
-  rotate: 15deg;
+  transform: rotate(15deg);
 }
 .cosmos-ball {
-  rotate: -15deg;
+  transform: rotate(-15deg);
 }
 /* The light of the dawn lies along the edge of the Earth, at SUNRISE in globe.ts. */
 .cosmos-flare {
@@ -480,6 +488,12 @@
   .cosmos-dayspring {
     display: none;
   }
+}
+/* A box of its own, so that the vapour can go with the rocket. */
+.cosmos-vapour {
+  position: absolute;
+  inset: 0;
+  display: block;
 }
 /* The dish looks after it. */
 .cosmos-dish {
@@ -514,60 +528,93 @@
   }
 }
 
+/* All loops end on a beat of 8 s, see BEAT in kit/field.ts. */
 @media (prefers-reduced-motion: no-preference) {
   /* Once around in two minutes. After a few seconds it comes over the sun. */
   .cosmos-pass {
-    animation: cosmos-pass 128s linear -52s infinite;
+    animation: cosmos-pass 128s linear -56s infinite;
   }
   .cosmos-pass .cosmos-ball {
-    animation: cosmos-ball 128s linear -52s infinite;
+    animation: cosmos-ball 128s linear -56s infinite;
   }
   /* On Home it comes out of the shadow of the Earth and goes back into it. */
   .cosmos-hop {
-    animation: cosmos-hop 84s linear -18s infinite;
+    animation: cosmos-hop 88s linear -16s infinite;
   }
   .cosmos-hop .cosmos-ball {
-    animation: cosmos-hop-ball 84s linear -18s infinite;
+    animation: cosmos-hop-ball 88s linear -16s infinite;
   }
+  .cosmos-dawn {
+    animation: cosmos-dawn 56s var(--seasonal-ease-breath) -8s infinite;
+  }
+  /* Machines turn, stop, listen for a while and turn on. */
   .cosmos-dish {
-    animation: cosmos-dish 71s ease-in-out -24s infinite alternate;
+    animation: cosmos-dish 64s ease-in-out -8s infinite;
   }
-  .cosmos-beacon {
-    animation: cosmos-beacon 5.2s ease-in-out infinite alternate;
+  .cosmos-listener {
+    animation: cosmos-listener 56s ease-in-out -16s infinite;
+  }
+  .cosmos-seeker {
+    animation: cosmos-listener 72s ease-in-out -40s infinite;
+  }
+  .cosmos-lid {
+    animation: cosmos-lid 64s ease-in-out -24s infinite;
+  }
+  /* Four slow breaths in each loop. */
+  .cosmos-lamp {
+    animation: cosmos-lamp 32s var(--seasonal-ease-breath) infinite;
+  }
+  .cosmos-lamp-b {
+    animation-duration: 40s;
+    animation-delay: -8s;
+  }
+  .cosmos-lamp-c {
+    animation-duration: 48s;
+    animation-delay: -32s;
   }
   .cosmos-planet {
-    animation: cosmos-float 52s var(--seasonal-ease-breath) infinite;
+    animation: cosmos-float 56s var(--seasonal-ease-breath) infinite;
   }
   .cosmos-moon {
-    animation: cosmos-moon 74s ease-in-out -20s infinite alternate;
+    animation: cosmos-moon 72s ease-in-out -24s infinite alternate;
   }
   /* It crosses its corner in 40 seconds and then stays away for as long. */
   .cosmos-comet {
-    animation: cosmos-comet 80s linear -2s infinite;
+    animation: cosmos-comet 80s linear infinite;
   }
   .cosmos-berth {
     animation: cosmos-glide 96s ease-in-out -48s infinite alternate;
   }
+  /* In a narrow strip the station is so small that a window is a px wide and mostly its
+     edge. Its light dims further there, so that one sees as much of it as elsewhere. */
+  @container kit-spare (width < 90px) {
+    .cosmos-station > .kit-firelight {
+      animation-name: cosmos-awake;
+    }
+  }
 }
+/* The moments of kit-hearth, 2.85 times as deep. */
+/* biome-ignore format: baked path */
+@keyframes cosmos-awake { 0% { opacity: 0.95; } 2.3% { opacity: 0.58; } 4.553% { opacity: 0.93; } 8.126% { opacity: 0.56; } 11.713% { opacity: 0.92; } 15.597% { opacity: 0.54; } 19.335% { opacity: 0.90; } 22.308% { opacity: 0.54; } 24.256% { opacity: 0.92; } 28.086% { opacity: 0.55; } 30.855% { opacity: 0.98; } 33.789% { opacity: 0.53; } 35.511% { opacity: 0.99; } 38.972% { opacity: 0.55; } 42.561% { opacity: 0.91; } 46.212% { opacity: 0.54; } 48.636% { opacity: 0.91; } 52.107% { opacity: 0.51; } 55.759% { opacity: 0.97; } 57.463% { opacity: 0.57; } 59.966% { opacity: 0.93; } 61.88% { opacity: 0.52; } 64.899% { opacity: 0.95; } 68.551% { opacity: 0.57; } 72.339% { opacity: 0.97; } 75.146% { opacity: 0.49; } 78.195% { opacity: 1.00; } 81.115% { opacity: 0.50; } 84.342% { opacity: 0.97; } 86.179% { opacity: 0.56; } 88.068% { opacity: 0.99; } 90.989% { opacity: 0.53; } 93.284% { opacity: 0.99; } 96.803% { opacity: 0.58; } 100% { opacity: 0.95; } }
 @keyframes cosmos-pass {
   from {
-    rotate: -62deg;
+    transform: rotate(-62deg);
   }
   to {
-    rotate: 66deg;
+    transform: rotate(66deg);
   }
 }
 @keyframes cosmos-ball {
   from {
-    rotate: 62deg;
+    transform: rotate(62deg);
   }
   to {
-    rotate: -66deg;
+    transform: rotate(-66deg);
   }
 }
 @keyframes cosmos-hop {
   from {
-    rotate: -31deg;
+    transform: rotate(-31deg);
     opacity: 0;
   }
   8% {
@@ -577,37 +624,103 @@
     opacity: 1;
   }
   80% {
-    rotate: 47deg;
+    transform: rotate(47deg);
     opacity: 0;
   }
   to {
-    rotate: 47deg;
+    transform: rotate(47deg);
     opacity: 0;
   }
 }
 @keyframes cosmos-hop-ball {
   from {
-    rotate: 31deg;
+    transform: rotate(31deg);
   }
   80%,
   to {
-    rotate: -47deg;
+    transform: rotate(-47deg);
   }
 }
-@keyframes cosmos-dish {
-  from {
-    rotate: 34deg;
-  }
-  to {
-    rotate: 46deg;
-  }
-}
-@keyframes cosmos-beacon {
+@keyframes cosmos-dawn {
   from {
     opacity: 1;
   }
   to {
-    opacity: 0.35;
+    opacity: 0.4;
+  }
+}
+@keyframes cosmos-dish {
+  0%,
+  8% {
+    rotate: 36deg;
+  }
+  21%,
+  34% {
+    rotate: 46deg;
+  }
+  45%,
+  56% {
+    rotate: 39deg;
+  }
+  64%,
+  72% {
+    rotate: 43deg;
+  }
+  86%,
+  100% {
+    rotate: 36deg;
+  }
+}
+@keyframes cosmos-listener {
+  0%,
+  6% {
+    rotate: -13deg;
+  }
+  17%,
+  28% {
+    rotate: 9deg;
+  }
+  38%,
+  50% {
+    rotate: -6deg;
+  }
+  62%,
+  72% {
+    rotate: 13deg;
+  }
+  88%,
+  100% {
+    rotate: -13deg;
+  }
+}
+@keyframes cosmos-lid {
+  0%,
+  8% {
+    rotate: 0deg;
+  }
+  24%,
+  36% {
+    rotate: 15deg;
+  }
+  50%,
+  60% {
+    rotate: 5deg;
+  }
+  72%,
+  80% {
+    rotate: 12deg;
+  }
+  94%,
+  100% {
+    rotate: 0deg;
+  }
+}
+@keyframes cosmos-lamp {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.5;
   }
 }
 @keyframes cosmos-float {
@@ -654,8 +767,9 @@
 
 /* While liftoff plays, its puppets are the rocket and the arms of the trim. The two
    change places as soon as the scene is quite there, and back before it goes. */
-[data-seasonal-slot="composer"]:has(.cosmos-launch) .cosmos-standing {
-  animation: cosmos-flown 14s step-end infinite;
+[data-seasonal-slot="composer"]:has(.cosmos-launch)
+  :is(.cosmos-standing, .cosmos-vapour) {
+  animation: cosmos-flown 14s step-end both;
 }
 @keyframes cosmos-flown {
   from {

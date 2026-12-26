@@ -59,20 +59,18 @@ const wrapped = {
 
 /** `head` is the paper of its face, `tone` that of its wings. */
 export const Sleeper = ({
-  x = 0,
   size = 1,
   tone,
   head,
   awake,
 }: {
-  x?: number;
   size?: number;
   tone: string;
   head: string;
   awake?: boolean;
 }) => (
   <Cast step={1}>
-    <g transform={`translate(${x} 0) scale(${size})`}>
+    <g transform={`scale(${size})`}>
       <Sheet tone={head} d={wrapped.head} />
       <Sheet tone="lid" edge={0} d={wrapped.ears} />
       {awake ? (

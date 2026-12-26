@@ -1,20 +1,22 @@
 // The small paper on the app's edges, one hill at night: on the chat somebody lies in
 // the grass and counts, on the sidebar the camp is lit, and on the composer stands the
-// telescope.
+// telescope. The pines nod in the wind, and every light wavers with the paper around it.
 import { useId } from "react";
 import {
   arch,
   Cast,
   disc,
   Emblem,
+  Firelight,
+  Flame,
   Fold,
   fir,
-  flame,
   Hang,
   Hanging,
   hill,
   Mat,
   Paper,
+  Pivot,
   type Point,
   polygon,
   Rim,
@@ -25,6 +27,7 @@ import {
   ToastTint,
 } from "../../kit";
 import { crescent, dome, lamp, tail, telescope, tent, tube } from "./gear";
+import { Nodding, within } from "./nodding";
 import { Meteor } from "./sky";
 
 const PAPER = "perseids-paper";
@@ -76,41 +79,75 @@ function Scope(place: Parameters<typeof telescope>[0]) {
     </Cast>
   );
 }
+/** An even px. Only there a drawing of its own has the very pixels at 150% that it had as a
+ * part of a larger one. */
+const even = (px: number) => Math.floor(px / 2) * 2;
+/** Pines that nod as one, because they stand close together: `[x, height]`. `beside` are
+ * the ends of the row they were cut from, where it is longer. */
+function NoddingPines({
+  trees,
+  beside = [],
+  sway,
+  tone = "pine",
+}: {
+  trees: readonly (readonly [number, number])[];
+  beside?: readonly (readonly [number, number])[];
+  sway: number;
+  tone?: "pine" | "pine-far";
+}) {
+  const edges = (row: typeof trees) =>
+    [
+      Math.min(...row.map(([x, height]) => x - height * 0.28)),
+      Math.min(...row.map(([, height]) => -height)),
+      Math.max(...row.map(([x, height]) => x + height * 0.28)),
+      1,
+    ] as const;
+  const [left, top, right, bottom] = edges(trees);
+  return (
+    <Nodding
+      x={Number(((left + right) / 2).toFixed(1))}
+      y={1}
+      sway={sway}
+      box={[even(left) - 2, even(top) - 2, even(right) + 4, bottom + 1]}
+    >
+      <Pines
+        tone={tone}
+        d={pines(...trees) + within(...edges([...trees, ...beside]))}
+      />
+    </Nodding>
+  );
+}
+
 /** What a light lays on the paper around it: wide and low, because the slot of a rim ends
- * 18px above the edge and that of the composer 25px. Only a flame, `of`, breathes. */
+ * 18px above the edge and that of the composer 25px. A part of it may waver over the rest:
+ * two whose shares add up to 1 are as bright as one. */
 function Shine({
-  of,
   x,
   y,
   r,
   slot = 17.6,
+  share = 1,
 }: {
-  of?: "lamp" | "fire";
   x: number;
   y: number;
   r: number;
   slot?: number;
+  share?: number;
 }) {
   const id = useId();
   return (
     <>
       <radialGradient id={id}>
-        <stop offset="0" stopColor="var(--perseids-shine)" stopOpacity="0.9" />
-        <stop
-          offset="0.25"
-          stopColor="var(--perseids-shine)"
-          stopOpacity="0.46"
-        />
-        <stop
-          offset="0.55"
-          stopColor="var(--perseids-shine)"
-          stopOpacity="0.14"
-        />
-        <stop offset="1" stopColor="var(--perseids-shine)" stopOpacity="0" />
+        {SHINE.map(([offset, opacity]) => (
+          <stop
+            key={offset}
+            offset={offset}
+            stopColor="var(--perseids-shine)"
+            stopOpacity={Number((1 - (1 - opacity) ** share).toFixed(3))}
+          />
+        ))}
       </radialGradient>
       <ellipse
-        className="perseids-shine"
-        data-of={of}
         cx={x}
         cy={y}
         rx={r}
@@ -120,44 +157,12 @@ function Shine({
     </>
   );
 }
-function Lantern({
-  x,
-  size,
-  base = 0.2,
-}: {
-  x: number;
-  size: number;
-  base?: number;
-}) {
-  const { glass, metal } = lamp({ x, base, size });
-  return (
-    <>
-      <Shine of="lamp" x={x} y={base - size * 0.45} r={size * 1.8} />
-      <Cast step={1}>
-        <Sheet tone="pane" edge={0} d={glass} />
-        <Sheet tone="brass" edge={0} d={metal} />
-      </Cast>
-    </>
-  );
-}
-function Tent({
-  x,
-  size,
-  base = 0.2,
-}: {
-  x: number;
-  size: number;
-  base?: number;
-}) {
-  const { side, gable, door } = tent({ x, base, size });
-  return (
-    <Cast step={1}>
-      <Sheet tone="tent-side" d={side} />
-      <Sheet tone="tent" d={gable} />
-      <Sheet tone="pane" edge={0} d={door} />
-    </Cast>
-  );
-}
+const SHINE = [
+  [0, 0.9],
+  [0.25, 0.46],
+  [0.55, 0.14],
+  [1, 0],
+] as const;
 
 /** The seams of the bag as `[x, y]`: thick at the chest, thin at the knees, and the feet
  * stand up. Even quilts would make a caterpillar of it. */
@@ -177,7 +182,7 @@ const quilts = SEAMS.slice(1).map(([to, end], index) => {
   return `M${from} .2L${from} ${start}Q${(from + to) / 2} ${Math.min(start, end) - 1.6} ${to} ${end}${foot}Z`;
 });
 
-/** The goose in its sleeping bag, with its head up for the next one. */
+/** The goose with its head up for the next one. */
 const Watcher = () => (
   <>
     <Cast step={1}>
@@ -206,26 +211,77 @@ const Watcher = () => (
       />
       <path className="perseids-eye" d={disc(85.2, -13.9, 0.85)} />
     </Cast>
-    <Cast step={1}>
-      {quilts.map((d) => (
-        <Sheet key={d} tone="bag" edge={0.3} d={d} />
-      ))}
-    </Cast>
-    <Cast step={1}>
-      <Sheet
-        tone="bag-in"
-        d="M86.6 .2L86.8 -8.4Q88.6 -9.6 90.6 -8.8L90.8 .2Z"
-      />
-    </Cast>
   </>
 );
+/** Its sleeping bag, which rises and sinks with its breath. */
+const Bag = () => (
+  <Pivot x={134} y={0.2} className="perseids-breath">
+    <Paper viewBox="-50 -12.2 54 13.2">
+      <g transform="translate(-134 -0.2)">
+        <Cast step={1}>
+          {quilts.map((d) => (
+            <Sheet key={d} tone="bag" edge={0.3} d={d} />
+          ))}
+        </Cast>
+        <Cast step={1}>
+          <Sheet
+            tone="bag-in"
+            d="M86.6 .2L86.8 -8.4Q88.6 -9.6 90.6 -8.8L90.8 .2Z"
+          />
+        </Cast>
+      </g>
+    </Paper>
+  </Pivot>
+);
+
+const LANTERN = { x: 147, base: 0.2, size: 9.8 };
+const { glass, metal } = lamp(LANTERN);
+/** Half of each shine is still, the rest wavers with its light. */
+const LIVELY = 0.5;
+const lanternShine = {
+  x: LANTERN.x,
+  y: LANTERN.base - LANTERN.size * 0.45,
+  r: LANTERN.size * 1.8,
+};
 
 /** It lies here for the meteors. Beside a narrow chat there is no sky, and one line
  * flies over the edge instead. */
 export const ChatRim = () => (
   <Rim className={PAPER}>
     <Meteor line="rim" />
-    <Stand width={340}>
+    <Stand
+      width={340}
+      life={
+        <>
+          <NoddingPines
+            sway={5}
+            trees={[
+              [14, 12.4],
+              [25, 16.8],
+            ]}
+            beside={[[49, 9]]}
+          />
+          <NoddingPines
+            sway={5.6}
+            trees={[
+              [37, 14.6],
+              [49, 9],
+            ]}
+            beside={[
+              [14, 12.4],
+              [25, 16.8],
+            ]}
+          />
+          <Bag />
+          <Firelight flame="lantern">
+            <Paper viewBox="128 -18 38 19">
+              <Shine {...lanternShine} share={LIVELY} />
+              <Sheet tone="pane" edge={0} d={glass} />
+            </Paper>
+          </Firelight>
+        </>
+      }
+    >
       <Ground
         tone="crest"
         crest={[
@@ -240,9 +296,16 @@ export const ChatRim = () => (
         ]}
       />
       <Pines tone="pine-far" d={pines([60, 10.4], [214, 10], [222, 13.6])} />
-      <Pines d={pines([14, 12.4], [25, 16.8], [37, 14.6], [49, 9])} />
       <Watcher />
-      <Lantern x={147} size={9.8} />
+      <Shine {...lanternShine} share={1 - LIVELY} />
+      <Cast step={1}>
+        <Sheet tone="pane-low" edge={0} d={glass} />
+      </Cast>
+    </Stand>
+    <Stand width={340}>
+      <Cast step={1}>
+        <Sheet tone="brass" edge={0} d={metal} />
+      </Cast>
       <Ground
         tone="slope"
         crest={[
@@ -283,26 +346,63 @@ export const ChatRim = () => (
 );
 
 const FIRE = 96;
-const fire = {
-  logs:
-    polygon([
-      [FIRE - 6, 0.6],
-      [FIRE - 5.4, -1],
-      [FIRE + 5, -2.6],
-      [FIRE + 5.8, -1],
-    ]) +
-    polygon([
-      [FIRE + 6, 0.6],
-      [FIRE + 5.4, -1],
-      [FIRE - 5, -2.6],
-      [FIRE - 5.8, -1],
-    ]),
-  outer: flame({ x: FIRE, base: -1.4, height: 11, lean: 0.12 }),
-  inner: flame({ x: FIRE + 0.2, base: -1.4, height: 6 }),
-};
+const logs =
+  polygon([
+    [FIRE - 6, 0.6],
+    [FIRE - 5.4, -1],
+    [FIRE + 5, -2.6],
+    [FIRE + 5.8, -1],
+  ]) +
+  polygon([
+    [FIRE + 6, 0.6],
+    [FIRE + 5.4, -1],
+    [FIRE - 5, -2.6],
+    [FIRE - 5.8, -1],
+  ]);
+const fireShine = { x: FIRE, y: -5, r: 18 };
+const bivouac = tent({ x: 46, base: 0.4, size: 15 });
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={250}>
+    <Stand
+      width={250}
+      life={
+        <>
+          <NoddingPines
+            tone="pine-far"
+            sway={5.8}
+            trees={[
+              [124, 10],
+              [133, 14.6],
+            ]}
+          />
+          <NoddingPines
+            sway={5}
+            trees={[
+              [12, 13],
+              [22, 16.6],
+            ]}
+          />
+          <Firelight flame="tent">
+            <Paper viewBox="40 -14 12 15">
+              <Sheet tone="pane" edge={0} d={bivouac.door} />
+            </Paper>
+          </Firelight>
+          <Firelight flame="fire">
+            <Paper viewBox={`${FIRE - 18} -18 36 32`}>
+              <Shine {...fireShine} share={LIVELY} />
+            </Paper>
+          </Firelight>
+          <Flame
+            name="fire"
+            tone="tent"
+            heart="pane"
+            x={FIRE}
+            y={-1.4}
+            height={11}
+          />
+        </>
+      }
+    >
       <Ground
         tone="crest"
         crest={[
@@ -314,14 +414,16 @@ export const SidebarRim = () => (
           [250, 1],
         ]}
       />
-      <Pines tone="pine-far" d={pines([124, 10], [133, 14.6])} />
-      <Pines d={pines([12, 13], [22, 16.6])} />
-      <Tent x={46} size={15} base={0.4} />
-      <Shine of="fire" x={FIRE} y={-5} r={18} />
       <Cast step={1}>
-        <Sheet tone="tent" edge={0} d={fire.outer} />
-        <Sheet tone="pane" edge={0} d={fire.inner} />
-        <Sheet tone="log" edge={0} d={fire.logs} />
+        <Sheet tone="tent-side" d={bivouac.side} />
+        <Sheet tone="tent" d={bivouac.gable} />
+        <Sheet tone="pane-low" edge={0} d={bivouac.door} />
+      </Cast>
+      <Shine {...fireShine} share={1 - LIVELY} />
+    </Stand>
+    <Stand width={250}>
+      <Cast step={1}>
+        <Sheet tone="log" edge={0} d={logs} />
       </Cast>
       <Ground
         tone="slope"
@@ -371,14 +473,14 @@ const comet = {
  * together are the emblem of a faith and of several flags. */
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Hanging x={60} thread={3.4} swing={5}>
+    <Hanging x={60} thread={3.4} swing={5} sway={7}>
       <Paper viewBox="-7 0 14 12">
         <Cast step={1}>
           <Fold tone="moon" {...moon} />
         </Cast>
       </Paper>
     </Hanging>
-    <Hanging x={96} thread={5.6} swing={4}>
+    <Hanging x={96} thread={5.6} swing={4} sway={5.4}>
       <Paper viewBox="-18 -1 24 12">
         <Cast step={1}>
           <Fold tone="plume" {...comet.tail} />
@@ -393,7 +495,18 @@ export const ChatHang = () => (
  * of the scenes, and both scenes draw this wing once more in front of their puppets. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <NoddingPines
+          sway={3.6}
+          trees={[
+            [23, 15],
+            [12, 24],
+          ]}
+        />
+      }
+    >
       <Ground
         tone="crest"
         crest={[
@@ -406,7 +519,8 @@ export const ComposerWing = () => (
           [298, 1],
         ]}
       />
-      <Pines d={pines([23, 15], [12, 24])} />
+    </Stand>
+    <Stand width={300}>
       <Scope x={41.5} base={0.4} size={15} turn={-56} />
       <Ground
         tone="slope"
@@ -453,29 +567,86 @@ const house = {
     [8.2, 9.8, 1.4],
   ]),
 };
+const houseShine = {
+  x: DOME.x - 4,
+  y: DOME.base - 4.8,
+  r: 19,
+  slot: 24.6,
+};
+const HOUSE_LIVELY = 0.58;
 /** The observatory in small. It shows beside a narrow chat, where the large one has no
- * room. */
+ * room. Its light wavers, and what stands before the slit lies over it. */
 const House = () => (
-  <>
-    <Shine x={DOME.x - 4} y={DOME.base - 4.8} r={19} slot={24.6} />
-    <Cast step={1}>
-      <Sheet tone="wall" d={house.wall} />
-      <Sheet tone="pane" edge={0} d={house.windows} />
-      {house.skin.map(({ tone, d }) => (
-        <Sheet key={d} tone={tone} edge={0} d={d} />
-      ))}
-      <Sheet tone="slit" edge={0} d={house.slit} />
-      <Fold tone="tube" edge={0} {...house.barrel} />
-      <Sheet tone="dome1" edge={0} d={house.shutters.near} />
-      <Sheet tone="ring" edge={0.3} d={house.ring} />
-    </Cast>
-  </>
+  <span className="perseids-house">
+    <Stand
+      side="right"
+      width={250}
+      life={
+        <Firelight flame="house">
+          <Paper viewBox="162 -26 40 30">
+            <Shine {...houseShine} share={HOUSE_LIVELY} />
+          </Paper>
+        </Firelight>
+      }
+    >
+      <Shine {...houseShine} share={1 - HOUSE_LIVELY} />
+    </Stand>
+    <Stand
+      side="right"
+      width={250}
+      life={
+        <>
+          <Firelight flame="house">
+            <Paper viewBox="176 -18 20 19">
+              <Sheet tone="slit" edge={0} d={house.slit} />
+            </Paper>
+          </Firelight>
+          <Firelight flame="house">
+            <Paper viewBox="176 -18 20 19">
+              <Sheet tone="pane" edge={0} d={house.windows} />
+            </Paper>
+          </Firelight>
+          <Pivot x={0} y={0}>
+            <Paper viewBox="174 -20 24 20">
+              <Fold tone="tube" edge={0} {...house.barrel} />
+              <Sheet tone="dome1" edge={0} d={house.shutters.near} />
+            </Paper>
+          </Pivot>
+        </>
+      }
+    >
+      <Cast step={1}>
+        <Sheet tone="wall" d={house.wall} />
+        <Sheet tone="pane-low" edge={0} d={house.windows} />
+        {house.skin.map(({ tone, d }) => (
+          <Sheet key={d} tone={tone} edge={0} d={d} />
+        ))}
+        <Sheet tone="slit-low" edge={0} d={house.slit} />
+        <Fold tone="tube" edge={0} {...house.barrel} />
+        <Sheet tone="dome1" edge={0} d={house.shutters.near} />
+        <Sheet tone="ring" edge={0.3} d={house.ring} />
+      </Cast>
+    </Stand>
+  </span>
 );
 export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Stand side="right" width={250}>
+      <Stand
+        side="right"
+        width={250}
+        life={
+          <NoddingPines
+            tone="pine-far"
+            sway={5.4}
+            trees={[
+              [212, 11],
+              [221, 15.4],
+            ]}
+          />
+        }
+      >
         <Ground
           tone="crest"
           crest={[
@@ -487,7 +658,6 @@ export const Composer = () => (
             [250, 1],
           ]}
         />
-        <Pines tone="pine-far" d={pines([212, 11], [221, 15.4])} />
         <g className="perseids-boulders">
           {boulders.map((boulder) => (
             <Cast key={boulder.lit} step={1}>
@@ -495,9 +665,9 @@ export const Composer = () => (
             </Cast>
           ))}
         </g>
-        <g className="perseids-house">
-          <House />
-        </g>
+      </Stand>
+      <House />
+      <Stand side="right" width={250}>
         <Ground
           tone="slope"
           crest={[

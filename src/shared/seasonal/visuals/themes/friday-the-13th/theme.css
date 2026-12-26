@@ -22,6 +22,8 @@
   --tone-mouth-shade: oklch(0.83 0.165 76);
   --tone-bulb-lit: oklch(1 0.03 100);
   --tone-bulb-shade: oklch(0.93 0.145 92);
+  --tone-bulb-low-lit: oklch(0.62 0.13 70);
+  --tone-bulb-low-shade: oklch(0.56 0.13 62);
   --friday-heart: oklch(0.96 0.13 94);
   --friday-beam: oklch(0.86 0.15 84);
   --friday-ember: oklch(0.88 0.11 66);
@@ -93,6 +95,12 @@
   --tone-pane-shade: oklch(0.86 0.16 82);
   --tone-shut-lit: oklch(0.42 0.06 290);
   --tone-shut-shade: oklch(0.38 0.06 290);
+  /* Below a lit window: how dark it is when its light sinks. */
+  --tone-pane-low-lit: oklch(0.42 0.06 290);
+  --tone-pane-low-shade: oklch(0.38 0.06 290);
+  /* Smoke of the chimneys. */
+  --tone-wisp-lit: oklch(0.72 0.05 298);
+  --tone-wisp-shade: oklch(0.64 0.06 293);
   --tone-board-lit: oklch(0.6 0.06 298);
   --tone-board-shade: oklch(0.44 0.065 292);
   --tone-board-edge: oklch(0.88 0.035 300);
@@ -200,6 +208,8 @@
   --tone-mouth-shade: oklch(0.82 0.165 74);
   --tone-bulb-lit: oklch(1 0.02 100);
   --tone-bulb-shade: oklch(0.95 0.13 94);
+  --tone-bulb-low-lit: oklch(0.6 0.12 70);
+  --tone-bulb-low-shade: oklch(0.54 0.12 60);
   --friday-heart: oklch(0.94 0.13 92);
   --friday-beam: oklch(0.86 0.15 84);
   --friday-ember: oklch(0.68 0.16 42);
@@ -265,6 +275,10 @@
   --tone-pane-shade: oklch(0.84 0.16 78);
   --tone-shut-lit: oklch(0.24 0.04 288);
   --tone-shut-shade: oklch(0.22 0.04 288);
+  --tone-pane-low-lit: oklch(0.42 0.06 290);
+  --tone-pane-low-shade: oklch(0.37 0.06 290);
+  --tone-wisp-lit: oklch(0.8 0.035 300);
+  --tone-wisp-shade: oklch(0.68 0.045 294);
   --tone-board-lit: oklch(0.56 0.05 298);
   --tone-board-shade: oklch(0.4 0.05 292);
   --tone-board-edge: oklch(0.78 0.04 302);
@@ -455,28 +469,50 @@
     translate: none;
   }
   .friday-moth-near {
-    animation: friday-moth-near 58s linear -11s infinite;
+    animation: friday-moth-near 56s linear -8s infinite;
   }
   .friday-moth-far {
-    animation: friday-moth-far 71s linear -40s infinite;
+    animation: friday-moth-far 72s linear -40s infinite;
   }
   .friday-moth-near > .friday-wings {
-    animation: friday-beat 24s var(--friday-wings) -3s infinite;
+    animation: friday-beat 24s var(--friday-wings) -8s infinite;
   }
   .friday-moth-far > .friday-wings {
-    animation: friday-beat 26s var(--friday-wings) -15s infinite;
+    animation: friday-beat 32s var(--friday-wings) -16s infinite;
   }
   .friday-tail {
-    animation: friday-tail 41s ease-in-out -6s infinite;
+    animation: friday-tail 40s ease-in-out -8s infinite;
   }
   .friday-bank-back {
-    animation: friday-slide-back 97s ease-in-out -31s infinite;
+    animation: friday-slide-back 96s -32s infinite;
   }
   .friday-bank-low {
-    animation: friday-slide-low 83s ease-in-out -52s infinite;
+    animation: friday-slide-low 80s -48s infinite;
   }
   .friday-bank-far {
-    animation: friday-slide-far 113s ease-in-out -20s infinite;
+    animation: friday-slide-far 112s -24s infinite;
+  }
+  .friday-drift {
+    animation: friday-drift 64s -24s infinite;
+  }
+  /* The fog turns back without standing still. */
+  .friday-bank,
+  .friday-drift {
+    animation-timing-function: cubic-bezier(0.25, 0, 0.75, 1);
+  }
+  /* A lamp is no flame: its light wavers as quietly as that of a room. */
+  .friday-paper .kit-margin .kit-firelight[data-of="flame"] {
+    animation-name: kit-hearth;
+  }
+}
+/* The low fog on the edge of the chat. */
+@keyframes friday-drift {
+  0%,
+  100% {
+    transform: translate(-4px, 0);
+  }
+  46% {
+    transform: translate(16px, 0);
   }
 }
 @keyframes friday-beat {

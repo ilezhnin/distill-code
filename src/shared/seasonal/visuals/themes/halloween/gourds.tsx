@@ -1,5 +1,5 @@
 // Gourds that nobody has carved. They stand beside the lamp and take its light.
-import { Cast, disc, Fold, Line, Sheet } from "../../kit";
+import { Cast, disc, Fold, Line, Paper, Sheet } from "../../kit";
 import { placed, rib } from "./shapes";
 
 type Lamp = readonly [x: number, y: number, reach: number];
@@ -62,6 +62,30 @@ const GRIN =
 const STEM =
   "M-5 -68C-3 -76 -5 -84 -11 -92L1 -97C4 -88 7 -78 13 -70C8 -66 0 -65 -5 -68Z";
 
+/** The holes of a lit one: `fire` for good, or `dim` under a Grin that wavers. */
+const Holes = ({ tone, d }: { tone: "fire" | "dim"; d: string }) => (
+  <>
+    <g transform="translate(0 0.35)">
+      <Sheet tone="rim" edge={0} d={d} />
+    </g>
+    <Sheet tone={tone} edge={0} d={d} />
+  </>
+);
+
+/** A box around (x, 0) for what lies over a drawing. All its numbers are even: that is a
+ * whole px of the display at 150 % too, so both have the same edges. */
+export const over = (x: number, wide: number, high: number) =>
+  [Math.floor((x - wide / 2) / 2), -high / 2, wide / 2 + 1, high / 2 + 1]
+    .map((half) => 2 * half)
+    .join(" ");
+
+/** The fire in the face of a dim Gourd, for a Firelight in the same place. */
+export const Grin = ({ x, width }: { x: number; width: number }) => (
+  <Paper viewBox={over(x, 18, 18)}>
+    <Sheet tone="fire" edge={0} d={placed(GRIN, x, 0, width / 100)} />
+  </Paper>
+);
+
 /**
  * A small gourd that stands on (x, base), for the trim. With a grin it is lit. It
  * holds from 7 px, with the grin from 15.
@@ -71,13 +95,13 @@ export function Gourd({
   base = 1,
   width,
   tone = "gourd",
-  grin = false,
+  grin,
 }: {
   x: number;
   base?: number;
   width: number;
   tone?: "gourd" | "ghost";
-  grin?: boolean;
+  grin?: "fire" | "dim";
 }) {
   const k = width / 100;
   const cut = (across: number, top: number, foot: number, half: number) =>
@@ -97,14 +121,7 @@ export function Gourd({
       />
       <Sheet tone={`${tone}1`} d={cut(0, 72, 0, 19)} edge={edge} />
       <Sheet tone="stem" edge={0.3} d={placed(STEM, x, base, k)} />
-      {grin && (
-        <>
-          <g transform="translate(0 0.35)">
-            <Sheet tone="rim" edge={0} d={placed(GRIN, x, base, k)} />
-          </g>
-          <Sheet tone="fire" edge={0} d={placed(GRIN, x, base, k)} />
-        </>
-      )}
+      {grin && <Holes tone={grin} d={placed(GRIN, x, base, k)} />}
     </Cast>
   );
 }

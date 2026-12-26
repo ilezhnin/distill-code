@@ -1,5 +1,5 @@
 // A small brig under sail, bow to the left. 0 0 is the water at the middle of her hull.
-import { Cast, Fold, Line, Paper, polygon, Sheet } from "../../kit";
+import { Cast, Fold, Hanging, Line, Paper, polygon, Sheet } from "../../kit";
 
 const SHIP = { left: -74, top: -128, width: 134, height: 146 } as const;
 
@@ -56,7 +56,80 @@ const hull = {
     "M-45.4-7.4C-22-2 30-4.4 47-10L45.6-2C43 6 40 11 36 15H-31C-38 10-42.6 2-45.4-7.4Z",
 };
 
+/** The pennant on a mast: it streams from its hoist at 0 0, and a gust lifts it. */
+const PENNANTS = [
+  {
+    x: MAIN,
+    y: -113.2,
+    sway: 4.4,
+    d: "M0-2.8C-8-5.8-13 .6-21-2.2L-17.4 .8-19.6 4.6C-13 6.2-7 .8 0 2.8Z",
+  },
+  {
+    x: FORE,
+    y: -94,
+    sway: 6,
+    d: "M0-2C-5-4-8 0-13-1.6L-11 .6-13 2.6C-8 4-5 .6 0 2Z",
+  },
+] as const;
+
+/** The peak of the sail at her stern, which nothing but its gaff holds. */
+const PEAK = { x: MIZZEN + 5, y: -62 };
+
+/** What the wind moves on her: the pennants and the sail at her stern. */
+const Aloft = () => (
+  <>
+    <Hanging {...PEAK} thread={0} tone="stay" swing={-1.4} sway={2.4}>
+      <Paper viewBox="-14 -1 27 41">
+        <Cast step={1}>
+          <Fold
+            tone="canvas"
+            lit="M-12 36L0 0Q-2 20 0 34Q-6 38-12 36Z"
+            shade="M0 0Q11 16 11 32Q5 32 0 34Q-2 20 0 0Z"
+          />
+        </Cast>
+      </Paper>
+    </Hanging>
+    {PENNANTS.map(({ x, y, sway, d }) => (
+      <Hanging
+        key={x}
+        x={x}
+        y={y}
+        thread={0}
+        tone="stay"
+        swing={-5}
+        sway={sway}
+      >
+        <Paper viewBox="-23 -7 24 15">
+          <Cast step={3}>
+            <Sheet tone="berry" d={d} />
+          </Cast>
+        </Paper>
+      </Hanging>
+    ))}
+  </>
+);
+
+const LAMP = "M48.4-39.4H53.2L52.4-33H49.2Z";
+
 export const Ship = () => (
+  <>
+    <Hull />
+    <Aloft />
+    <Paper viewBox="46 -46 12 26">
+      <Cast step={3}>
+        <Line tone="hull" width={1} d="M48.4-23.4L50.4-33" />
+        <Sheet tone="ember-far" edge={0} d={LAMP} />
+        <Sheet
+          tone="bronze"
+          edge={0}
+          d="M47.4-39.2L50.8-43.4 54.2-39.2ZM48.4-33.4H53.2V-31.8H48.4Z"
+        />
+      </Cast>
+    </Paper>
+  </>
+);
+
+const Hull = () => (
   <Paper viewBox={`${SHIP.left} ${SHIP.top} ${SHIP.width} ${SHIP.height}`}>
     <Cast step={3}>
       <Line
@@ -83,11 +156,6 @@ export const Ship = () => (
         lit={`M-66-27.4L${FORE - 4}-71Q-40-44-31.5-27.4-48-22-66-27.4Z`}
         shade={`M${FORE - 4}-71Q-32-50-24-31L-31.5-27.4Q-40-44${FORE - 4}-71Z`}
       />
-      <Fold
-        tone="canvas"
-        lit={`M${MIZZEN - 7}-26L${MIZZEN + 5}-62Q${MIZZEN + 3}-42 ${MIZZEN + 5}-28Q${MIZZEN - 1}-24 ${MIZZEN - 7}-26Z`}
-        shade={`M${MIZZEN + 5}-62Q${MIZZEN + 16}-46 ${MIZZEN + 16}-30Q${MIZZEN + 10}-30 ${MIZZEN + 5}-28Q${MIZZEN + 3}-42 ${MIZZEN + 5}-62Z`}
-      />
       {SAILS.map(([x, top, foot, wide]) => (
         <Cast key={`${x}/${top}`} step={1}>
           <Fold tone="canvas" {...square(x, top, foot, wide)} />
@@ -112,23 +180,14 @@ export const Ship = () => (
           d="M-26.6-.6H-23.8V2H-26.6ZM-14.6 0H-11.8V2.6H-14.6ZM-2.6.2H.2V2.8H-2.6ZM9.4 0H12.2V2.6H9.4Z"
         />
       </Cast>
-      <Sheet
-        tone="berry"
-        d={`M${MAIN}-116C${MAIN - 8}-119 ${MAIN - 13}-112.6 ${MAIN - 21}-115.4L${MAIN - 17.4}-112.4-10.6-108.6C${MAIN - 13}-107 ${MAIN - 7}-112.4 ${MAIN}-110.4Z`}
-      />
-      <Sheet
-        tone="berry"
-        d={`M${FORE}-96C${FORE - 5}-98 ${FORE - 8}-94 ${FORE - 13}-95.6L${FORE - 11}-93.4 ${FORE - 13}-91.4C${FORE - 8}-90 ${FORE - 5}-93.4 ${FORE}-92Z`}
-      />
-      <Line tone="hull" width={1} d="M48.4-23.4L50.4-33" />
-      <Sheet tone="flame" edge={0} d="M48.4-39.4H53.2L52.4-33H49.2Z" />
-      <Sheet
-        tone="bronze"
-        edge={0}
-        d="M47.4-39.2L50.8-43.4 54.2-39.2ZM48.4-33.4H53.2V-31.8H48.4Z"
-      />
     </Cast>
   </Paper>
 );
 /** The lantern on her stern. */
 export const STERN = [50.8, -36] as const;
+/** Its glass while the flame burns, around that point. */
+export const SternLamp = () => (
+  <Paper viewBox="-3 -4 6 8">
+    <Sheet tone="flame" edge={0} d="M-2.35-3.2H2.35L1.6 2.6H-1.6Z" />
+  </Paper>
+);

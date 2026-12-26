@@ -3,6 +3,7 @@ import {
   Cast,
   curve,
   cut,
+  Firelight,
   Line,
   Paper,
   type Point,
@@ -138,45 +139,63 @@ export function Wish({
   );
 }
 
-/** The faces of a paper box and the stars in them. `lamp` lights them from inside. */
+/** The faces of a paper box and the stars in them. `lamp` lights them from inside, and
+ * a `low` one is what the bright one lies on when the candle in it burns low. */
 export const Skin = ({
   box: { faces, stars },
   lamp,
+  low,
 }: {
   box: Kiriko;
   lamp?: readonly [x: number, y: number, reach: number];
+  low?: boolean;
 }) => (
   <>
     {faces.map(({ tone, d }) => (
       <Sheet key={d} tone={`lamp${tone}`} edge={0} lamp={lamp} d={d} />
     ))}
     <Sheet tone="flame" edge={0} d={stars} />
+    {low && (
+      <Sheet tone="low" edge={0} d={faces.map(({ d }) => d).join("") + stars} />
+    )}
   </>
 );
 
 const box = kiriko(30);
 
-/** The lantern: the lamp of the picture. */
+/** The lantern: the lamp of the picture. Its skin lies over the same skin with less
+ * light in it, so it wavers and never goes out. */
 export function Lantern() {
   const { top, foot } = box;
   const y = 5 - top;
+  const [view, at] = [`-34 0 68 ${foot - top + 12}`, `translate(0 ${y})`];
+  const lamp = [2, 3, 31] as const;
   return (
-    <Paper viewBox={`-34 0 68 ${foot - top + 12}`} className="tanabata-lamp">
-      <Cast step={3}>
-        <g transform={`translate(0 ${y})`}>
-          <Sheet
-            tone="cap"
-            d={polygon([
-              [-1.4, top - 6],
-              [1.4, top - 6],
-              [1.4, top + 5],
-              [-1.4, top + 5],
-            ])}
-          />
-          <Skin box={box} lamp={[2, 3, 31]} />
-        </g>
-      </Cast>
-    </Paper>
+    <>
+      <Paper viewBox={view} className="tanabata-lamp">
+        <Cast step={3}>
+          <g transform={at}>
+            <Sheet
+              tone="cap"
+              d={polygon([
+                [-1.4, top - 6],
+                [1.4, top - 6],
+                [1.4, top + 5],
+                [-1.4, top + 5],
+              ])}
+            />
+            <Skin box={box} lamp={lamp} low />
+          </g>
+        </Cast>
+      </Paper>
+      <Firelight flame="lantern">
+        <Paper viewBox={view}>
+          <g transform={at}>
+            <Skin box={box} lamp={lamp} />
+          </g>
+        </Paper>
+      </Firelight>
+    </>
   );
 }
 

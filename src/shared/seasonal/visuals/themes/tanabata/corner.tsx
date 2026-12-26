@@ -2,6 +2,7 @@
 // and one lit paper door.
 import {
   Cast,
+  Firelight,
   Fold,
   hill,
   Line,
@@ -12,6 +13,7 @@ import {
   SidebarCorner,
 } from "../../kit";
 import { bunch, cane, join } from "./bamboo";
+import { Bending } from "./wind";
 
 const [WIDTH, HEIGHT] = [430, 150];
 const land = (crest: readonly Point[]) => hill(crest, HEIGHT);
@@ -52,9 +54,24 @@ const grove = [
   };
 });
 
+const VIEW = `0 0 ${WIDTH} ${HEIGHT}`;
+/** The paper doors, and `inset` px smaller the room behind them, which must not look out
+ * around their light. */
+const doors = (inset = 0) =>
+  [153, 165]
+    .map((from) =>
+      polygon([
+        [from + inset, 118 - inset],
+        [from + inset, 105 + inset],
+        [from + 10 - inset, 105 + inset],
+        [from + 10 - inset, 118 - inset],
+      ]),
+    )
+    .join("");
+
 export const Corner = () => (
   <SidebarCorner>
-    <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
+    <Paper viewBox={VIEW}>
       <Cast step={2}>
         <Sheet
           tone="land-far"
@@ -68,6 +85,8 @@ export const Corner = () => (
           ])}
         />
       </Cast>
+    </Paper>
+    <Bending x={48} y={150} swing={0} sway={0.9} box={[-8, -20, 140, 152]}>
       <Cast step={2}>
         {grove.map(({ stem, leaves, twigs }) => (
           <g key={twigs}>
@@ -77,6 +96,8 @@ export const Corner = () => (
           </g>
         ))}
       </Cast>
+    </Bending>
+    <Paper viewBox={VIEW} style={{ position: "absolute", inset: 0 }}>
       <Cast step={2}>
         <Sheet
           tone="land-near"
@@ -87,23 +108,7 @@ export const Corner = () => (
             [180, 130],
           ])}
         />
-        <Sheet
-          tone="shoji"
-          edge={0}
-          d={polygon([
-            [153, 118],
-            [153, 105],
-            [163, 105],
-            [163, 118],
-          ]).concat(
-            polygon([
-              [165, 118],
-              [165, 105],
-              [175, 105],
-              [175, 118],
-            ]),
-          )}
-        />
+        <Sheet tone="unlit" edge={0} d={doors(0.4)} />
         <Sheet
           tone="roof"
           d="M138 103C146 100 151 95 155 89H173C177 95 182 100 190 103L189 105H139Z"
@@ -123,5 +128,10 @@ export const Corner = () => (
         />
       </Cast>
     </Paper>
+    <Firelight room="hut">
+      <Paper viewBox={VIEW}>
+        <Sheet tone="shoji" edge={0} d={doors()} />
+      </Paper>
+    </Firelight>
   </SidebarCorner>
 );

@@ -1,20 +1,23 @@
 // The answer in the lower right corner: the rows of waves of a toy theatre, a brig that
 // rides between them, and the island she is looking for.
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   bough,
   Cast,
   disc,
+  Firelight,
   Fold,
   Glow,
   grass,
+  Hanging,
   hill,
   MarginPiece,
   Paper,
+  Pivot,
   Sheet,
 } from "../../kit";
 import { frond, surf } from "./shapes";
-import { STERN, Ship } from "./ship";
+import { STERN, Ship, SternLamp } from "./ship";
 
 const [WIDTH, HEIGHT] = [360, 236];
 const FLOOR = HEIGHT + 12;
@@ -65,7 +68,15 @@ const FRONDS = [
   { turn: -34, length: 36, droop: 13 },
   { turn: 34, length: 35, droop: 13 },
   { turn: 2, length: 29, droop: 4 },
-].map((leaf) => ({ ...PALM, ...leaf }));
+].map((leaf) => ({ x: 0, y: 0, ...leaf }));
+/** The fronds that bend together. Each group has its hold a bit beside the others, so
+ * it keeps a time of its own. */
+const CROWN = [
+  { x: PALM.x - 0.3, sway: 2.7, fronds: FRONDS.filter(({ turn }) => turn < 0) },
+  { x: PALM.x + 0.3, sway: 2.7, fronds: FRONDS.filter(({ turn }) => turn > 2) },
+  { x: PALM.x, sway: 4.2, fronds: FRONDS.filter(({ turn }) => turn === 2) },
+];
+const TUFT = { x: 312, y: 182 };
 
 function Island() {
   return (
@@ -87,37 +98,59 @@ function Island() {
         />
       </Cast>
       <Cast step={2}>
-        <Sheet
-          tone="palm"
-          d={grass({
-            x: 312,
-            base: 182,
-            width: 24,
-            height: 17,
-            blades: 7,
-            thick: 2.4,
-            seed: "shore",
-          })}
-        />
-      </Cast>
-      <Cast step={2}>
         <Sheet tone="trunk" d={trunk} />
-        {FRONDS.map((leaf) => (
-          <Cast key={leaf.turn} step={1}>
-            <Fold tone="palm" {...frond(leaf)} />
-          </Cast>
-        ))}
-        <Sheet
-          tone="trunk"
-          d={
-            disc(PALM.x - 4, PALM.y + 4.4, 3) +
-            disc(PALM.x + 3.6, PALM.y + 5, 3.1)
-          }
-        />
       </Cast>
     </Paper>
   );
 }
+
+/** What of the island bends in the wind: the tuft on the shore and the crown of the palm. */
+const Green = () => (
+  <>
+    <Hanging {...TUFT} thread={0} tone="palm" swing={3.4} sway={7.6}>
+      <Paper grain viewBox="-20 -24 40 28">
+        <Cast step={2}>
+          <Sheet
+            tone="palm"
+            d={grass({
+              x: 0,
+              base: 0,
+              width: 24,
+              height: 17,
+              blades: 7,
+              thick: 2.4,
+              seed: "shore",
+            })}
+          />
+        </Cast>
+      </Paper>
+    </Hanging>
+    {CROWN.map(({ x, sway, fronds }, group) => (
+      <Hanging
+        key={x}
+        x={x}
+        y={PALM.y}
+        thread={0}
+        tone="palm"
+        swing={2.6}
+        sway={sway}
+      >
+        <Paper grain viewBox="-52 -48 104 96">
+          <Cast step={2}>
+            {fronds.map((leaf) => (
+              <Cast key={leaf.turn} step={1}>
+                <Fold tone="palm" {...frond(leaf)} />
+              </Cast>
+            ))}
+            {group === CROWN.length - 1 && (
+              <Sheet tone="trunk" d={disc(-4, 4.4, 3) + disc(3.6, 5, 3.1)} />
+            )}
+          </Cast>
+        </Paper>
+      </Hanging>
+    ))}
+  </>
+);
 
 /** She rises with the row in front of her and dips her bow into the next one. */
 const Riding = ({ children }: { children: ReactNode }) => (
@@ -125,13 +158,11 @@ const Riding = ({ children }: { children: ReactNode }) => (
     <span className="pirate-pitch">{children}</span>
   </span>
 );
-const Lit = ({ children }: { children: ReactNode }) => (
-  <span
-    className="pirate-stern"
-    style={{ "--x": STERN[0], "--y": STERN[1] } as CSSProperties}
-  >
-    {children}
-  </span>
+/** The light of the lantern on her stern. It wavers with its flame. */
+const SternLight = ({ children }: { children: ReactNode }) => (
+  <Pivot x={STERN[0]} y={STERN[1]}>
+    <Firelight flame="stern">{children}</Firelight>
+  </Pivot>
 );
 
 /** Lower right, on the side the ship comes from. */
@@ -159,28 +190,38 @@ export function Sea() {
         strength={0.6}
       />
       <Island />
+      <Green />
       <Row order={0} tone="sea-far" />
       <Riding>
-        <Lit>
+        <SternLight>
           <Glow
             color="var(--pirate-amber)"
             x={0}
             y={0}
             size={120}
             strength={0.8}
-            pulse="breath"
           />
-        </Lit>
+        </SternLight>
         <Ship />
-        <Lit>
+        <Pivot x={STERN[0]} y={STERN[1]}>
           <Glow
             color="var(--pirate-core)"
             x={0}
             y={0}
             size={44}
-            strength={0.7}
+            strength={0.36}
           />
-        </Lit>
+        </Pivot>
+        <SternLight>
+          <SternLamp />
+          <Glow
+            color="var(--pirate-core)"
+            x={0}
+            y={0}
+            size={44}
+            strength={0.53}
+          />
+        </SternLight>
       </Riding>
       <Row order={1} tone="sea-middle" />
       <Row order={2} tone="sea-near" />

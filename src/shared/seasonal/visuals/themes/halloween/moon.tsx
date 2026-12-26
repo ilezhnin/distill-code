@@ -1,6 +1,15 @@
 // The answer in the other corner: a thin moon that got caught in a web, and two bats
 // that have come to look at it.
-import { Cast, disc, Glow, Line, MarginPiece, Paper, Sheet } from "../../kit";
+import {
+  Cast,
+  disc,
+  Glow,
+  Hanging,
+  Line,
+  MarginPiece,
+  Paper,
+  Sheet,
+} from "../../kit";
 import { Bat } from "./bats";
 import { crescent } from "./shapes";
 import { DEW, SPOKES, SPUN } from "./web";
@@ -34,18 +43,21 @@ export const MoonCorner = ({ drop }: { drop: number }) => {
         strength={0.5}
         pulse="breath"
       />
-      <Paper grain viewBox={`0 ${-drop} 270 ${height}`}>
-        <Line tone="web" width={0.6} d={SPUN} />
-        <g transform="translate(97 84)">
-          <Cast step={3}>
-            <Sheet tone="moon" d={moon} />
-          </Cast>
-        </g>
-        <Line tone="web" width={0.8} d={SPOKES} />
-        {DEW.map(([x, y]) => (
-          <Sheet key={`${x} ${y}`} tone="dew" edge={0} d={disc(x, y, 1.5)} />
-        ))}
-      </Paper>
+      {/* It trembles around the corner that it is fastened in, and takes the moon along. */}
+      <Hanging x={0} y={drop} thread={0} tone="web" swing={0.6} sway={0.4}>
+        <Paper grain viewBox={`0 ${-drop} 270 ${height}`}>
+          <Line tone="web" width={0.6} d={SPUN} />
+          <g transform="translate(97 84)">
+            <Cast step={3}>
+              <Sheet tone="moon" d={moon} />
+            </Cast>
+          </g>
+          <Line tone="web" width={0.8} d={SPOKES} />
+          {DEW.map(([x, y]) => (
+            <Sheet key={`${x} ${y}`} tone="dew" edge={0} d={disc(x, y, 1.5)} />
+          ))}
+        </Paper>
+      </Hanging>
       <Bat x={188} y={122 + drop} size={1} turn={-14} name="near" />
       <Bat x={236} y={178 + drop} size={0.58} turn={-22} name="far" />
     </MarginPiece>

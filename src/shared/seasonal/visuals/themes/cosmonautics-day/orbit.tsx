@@ -10,7 +10,7 @@ import {
   type Point,
   Sheet,
 } from "../../kit";
-import { RingedPlanet, Station } from "./craft";
+import { RingedPlanet, Station, StationLight } from "./craft";
 import { lune, put } from "./shapes";
 
 const [WIDTH, HEIGHT] = [500, 470];
@@ -115,6 +115,7 @@ export const Orbit = () => (
         <Paper viewBox="-32 -30 56 60">
           <Station />
         </Paper>
+        <StationLight />
       </span>
     </span>
   </MarginPiece>

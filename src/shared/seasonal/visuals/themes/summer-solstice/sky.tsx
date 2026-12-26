@@ -2,6 +2,7 @@
 // below, and three swallows that dive past them and climb back out of sight.
 import type { CSSProperties } from "react";
 import { Cast, Glow, MarginPiece, Paper, polygon, Sheet } from "../../kit";
+import { keepTime } from "../../kit/clock";
 
 /** The clouds begin low in their box, because the app veils the top 56 px of Home. */
 const [WIDTH, HEIGHT] = [336, 204];
@@ -35,24 +36,25 @@ const cloud = (
   ),
   light: [x + width * 0.58, foot + 3, width * 0.56] as const,
 });
+/** Two that lie close together drift together. */
 const banks = {
-  far: [
+  high: [
     cloud(84, 86, 212, [
       [40, 40, 8],
       [112, 58, 13],
       [174, 38, 7],
     ]),
-    cloud(126, 154, 190, [
-      [52, 52, 10],
-      [124, 66, 7],
-    ]),
-  ],
-  near: [
     cloud(18, 106, 300, [
       [52, 52, 7],
       [128, 64, 11],
       [206, 62, 15],
       [262, 38, 7],
+    ]),
+  ],
+  low: [
+    cloud(126, 154, 190, [
+      [52, 52, 10],
+      [124, 66, 7],
     ]),
     cloud(46, 169, 178, [
       [42, 42, 6],
@@ -62,11 +64,16 @@ const banks = {
   ],
 } as const;
 
-/** Without grain: at some display scales its filter cuts a soft shadow in a line, and
- * these shadows lie on the bare panel. */
+/** It drifts in the one wind of the kit, so it needs the clock of the kit. Without grain:
+ * at some display scales its filter cuts a soft shadow in a line, and these shadows lie
+ * on the bare panel. */
 function Bank({ name }: { name: keyof typeof banks }) {
   return (
-    <span className="solstice-cloud" data-bank={name}>
+    <span
+      className="solstice-cloud"
+      data-bank={name}
+      onAnimationStart={keepTime}
+    >
       <Paper
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         style={{ "--kit-edge": "0.7px" } as CSSProperties}
@@ -100,8 +107,8 @@ export const EveningClouds = () => (
       size={[400, 200]}
       strength={0.5}
     />
-    <Bank name="far" />
-    <Bank name="near" />
+    <Bank name="high" />
+    <Bank name="low" />
   </MarginPiece>
 );
 

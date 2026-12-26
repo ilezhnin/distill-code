@@ -20,14 +20,32 @@ import {
 import { Duck } from "./duck";
 import { Shade } from "./lamp";
 import { Shine } from "./lit";
-import { board, Chip, Diode, KeyCap, Resistor, Ribbon, Trace } from "./parts";
+import {
+  board,
+  Chip,
+  Diode,
+  DiodeHalo,
+  KeyCap,
+  Resistor,
+  Ribbon,
+  RibbonEnd,
+  Trace,
+} from "./parts";
 import { card, holes, rect } from "./punch";
 
 const PAPER = "programmers-paper";
 
-/** Light over the drawing of a rim that comes and goes. */
-const Breathing = ({ children }: { children: ReactNode }) => (
-  <span className="programmers-slow">{children}</span>
+/** Light over the drawing of a rim that comes and goes. Each lamp has its own pace. */
+const Breathing = ({
+  lamp,
+  children,
+}: {
+  lamp: "rack" | "desk" | "diode";
+  children: ReactNode;
+}) => (
+  <span className={`programmers-breath programmers-breath-${lamp}`}>
+    {children}
+  </span>
 );
 
 /** A diskette that leans on the key beside it. */
@@ -65,7 +83,7 @@ const Diskette = ({ x }: { x: number }) => (
 );
 
 /** Where the signal ends up. */
-const LAST = { x: 262, y: -2.2 };
+const LAST = { x: 262, y: -2.2, size: 0.86 };
 /** The cable leaves the board beyond everything that hangs in the picture. */
 const CABLE = { from: 312, clip: 352, plug: 376 };
 
@@ -96,7 +114,14 @@ export const ChatRim = () => (
       />
       <Chip x={118} y={-2.4} width={25} />
       <Resistor x={162} y={-2.6} />
-      <Diode x={LAST.x} y={LAST.y} size={0.86} />
+    </Stand>
+    <Breathing lamp="diode">
+      <Stand width={396}>
+        <DiodeHalo {...LAST} />
+      </Stand>
+    </Breathing>
+    <Stand width={396}>
+      <Diode {...LAST} halo={0} />
       <Duck x={40} y={1} size={0.4} />
       <KeyCap x={65} width={14} height={10.5} tone="putty" />
       <KeyCap x={80.6} width={15.6} height={12.6} tone="coral" />
@@ -144,7 +169,7 @@ export const ChatHang = () => (
         />
       </Cast>
     </Paper>
-    <Hanging x={CABLE.plug} thread={3.4} tone="cable" swing={6}>
+    <Hanging x={CABLE.plug} thread={3.4} tone="cable" swing={6} sway={4.9}>
       <Paper viewBox="-5 0 10 12">
         <Cast step={2}>
           <Sheet
@@ -246,13 +271,74 @@ const lamps = (
         })
       : "",
   ).join("");
+/** The foot of the printer's paper, inside the printer, and of what grows in the pot. */
+const SHEET = { x: 141, y: -4 };
+const PLANT = { x: 81.6, y: -5 };
 const RACK = { x: 45, y: -14.4 };
 const steady = lamps(RACK.x, RACK.y, 5, 4, (index) => index % 3 === 0);
 const slow = lamps(RACK.x, RACK.y, 5, 4, (index) => index % 3 === 1);
 
+/** What the printer has printed so far. */
+const Listing = () => (
+  <Cast step={1}>
+    <Sheet
+      tone="paper"
+      d={polygon([
+        [135, -17],
+        [149, -17],
+        [147.4, -5],
+        [133.4, -5],
+      ])}
+    />
+    <Sheet
+      tone="mint"
+      edge={0}
+      d={[-15.6, -11.8]
+        .map((y) =>
+          polygon([
+            [134.8 - (y + 17) * 0.12, y],
+            [148.8 - (y + 17) * 0.12, y],
+            [148.6 - (y + 17) * 0.12, y + 1.9],
+            [134.6 - (y + 17) * 0.12, y + 1.9],
+          ]),
+        )
+        .join("")}
+    />
+  </Cast>
+);
+
+const Leaves = () => (
+  <Cast step={1}>
+    <Sheet
+      tone="leaf"
+      d={[
+        [78, -9],
+        [81.4, -13],
+        [84.8, -9.6],
+        [81.6, -8],
+      ]
+        .map(([x, y]) =>
+          rect({ x: x - 1.9, y: y - 1.9, width: 3.8, height: 3.8 }, 0.6),
+        )
+        .join("")}
+    />
+  </Cast>
+);
+
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={216}>
+    <Stand
+      width={216}
+      life={
+        <Hanging {...SHEET} thread={0} swing={0} sway={4.4}>
+          <Paper viewBox="-8 -14 17 14">
+            <g transform={`translate(${-SHEET.x} ${-SHEET.y})`}>
+              <Listing />
+            </g>
+          </Paper>
+        </Hanging>
+      }
+    >
       <Cast step={1}>
         <Sheet
           tone="front"
@@ -312,30 +398,9 @@ export const SidebarRim = () => (
           d={rect({ x: 101.8, y: -13.4, width: 8.4, height: 5.4 }, 0.8)}
         />
       </Cast>
+    </Stand>
+    <Stand width={216}>
       <Cast step={1}>
-        <Sheet
-          tone="paper"
-          d={polygon([
-            [135, -17],
-            [149, -17],
-            [147.4, -5],
-            [133.4, -5],
-          ])}
-        />
-        <Sheet
-          tone="mint"
-          edge={0}
-          d={[-15.6, -11.8]
-            .map((y) =>
-              polygon([
-                [134.8 - (y + 17) * 0.12, y],
-                [148.8 - (y + 17) * 0.12, y],
-                [148.6 - (y + 17) * 0.12, y + 1.9],
-                [134.6 - (y + 17) * 0.12, y + 1.9],
-              ]),
-            )
-            .join("")}
-        />
         <Sheet
           tone="putty"
           d={rect({ x: 128, y: -8, width: 25, height: 6.4 }, 1.4)}
@@ -359,7 +424,7 @@ export const SidebarRim = () => (
         />
       </Cast>
     </Stand>
-    <Breathing>
+    <Breathing lamp="rack">
       <Stand width={70}>
         <Sheet tone="phosphor" edge={0} d={slow} />
       </Stand>
@@ -388,20 +453,21 @@ export const SidebarRim = () => (
           d={rect({ x: 51, y: -8, width: 15, height: 2.4 }, 0.4)}
         />
       </Cast>
+    </Stand>
+    <Stand
+      side="right"
+      width={120}
+      life={
+        <Hanging {...PLANT} thread={0} swing={-5} sway={7.4}>
+          <Paper viewBox="-7 -11 13 11">
+            <g transform={`translate(${-PLANT.x} ${-PLANT.y})`}>
+              <Leaves />
+            </g>
+          </Paper>
+        </Hanging>
+      }
+    >
       <Cast step={1}>
-        <Sheet
-          tone="leaf"
-          d={[
-            [78, -9],
-            [81.4, -13],
-            [84.8, -9.6],
-            [81.6, -8],
-          ]
-            .map(([x, y]) =>
-              rect({ x: x - 1.9, y: y - 1.9, width: 3.8, height: 3.8 }, 0.6),
-            )
-            .join("")}
-        />
         <Sheet
           tone="coral"
           d={polygon([
@@ -416,12 +482,15 @@ export const SidebarRim = () => (
   </Rim>
 );
 
+const LEFT_TAPE = { from: 38, to: 306 };
+const RIGHT_TAPE = { from: 172, to: 22 };
+
 /** The left wing of the composer. The scenes draw it once more in front of their
  * puppets, so it brings its own colours. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={312}>
-      <Ribbon from={38} to={306} />
+    <Stand width={312} life={<RibbonEnd {...LEFT_TAPE} />}>
+      <Ribbon {...LEFT_TAPE} />
       <Cast step={1}>
         <Sheet
           tone="rose"
@@ -521,11 +590,11 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Stand side="right" width={220}>
-        <Ribbon from={172} to={22} />
+      <Stand side="right" width={220} life={<RibbonEnd {...RIGHT_TAPE} />}>
+        <Ribbon {...RIGHT_TAPE} />
         <Roll x={170} r={8} />
       </Stand>
-      <Breathing>
+      <Breathing lamp="desk">
         <Stand side="right" width={220}>
           <Shine
             x={LAMP.x}

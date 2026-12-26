@@ -3,7 +3,7 @@
 import {
   arch,
   Cast,
-  disc,
+  Firelight,
   Glow,
   grass,
   hill,
@@ -12,6 +12,7 @@ import {
   polygon,
   Sheet,
   SidebarCorner,
+  Smoke,
 } from "../../kit";
 import { cat, catTail, headstone, pickets } from "./shapes";
 import { grow } from "./tree";
@@ -27,29 +28,32 @@ const house = {
     "M-20 3L-22.5 -36L-6 -48L18 -40L19 3Z" +
     "M11 -40L11.5 -62L27 -60L27.5 -33L18.5 -23L16 -30Z",
   door: arch({ x: 7, base: 3, width: 10, height: 20 }),
-  // Two panes across and two down, with the bars between them.
-  panes:
-    disc(-4, -52, 3) +
-    arch({ x: 19.4, base: -44, width: 6, height: 9.5 }) +
-    [
-      [-15.6, -25.4],
-      [-11.4, -25.6],
-      [-15.2, -20.4],
-      [-11, -20.6],
-    ]
-      .map(([x, y]) =>
-        polygon([
-          [x, y],
-          [x + 3.2, y - 0.2],
-          [x + 3.4, y + 4],
-          [x + 0.2, y + 4.2],
-        ]),
-      )
-      .join(""),
+  /** In the tower. Its light is another one and burns still. */
+  tower: arch({ x: 19.4, base: -44, width: 6, height: 9.5 }),
   roof:
     "M-30 -29.5C-17 -38 -10 -51 -5.5 -79C-4 -81 -2 -81 -0.5 -79C4 -58 13 -45 27 -35.5C9 -39.5 -11 -37 -30 -29.5Z" +
     "M5.5 -58C13 -64 17 -75 20.5 -96C23.5 -76 28 -65 34.5 -56.5C25 -61 15 -61.5 5.5 -58Z",
 };
+
+/** The panes of the lower window: two across and two down, with the bars between them.
+ * Without light they are `less` px smaller on each side, so no dark line frames the lit
+ * ones. */
+const panes = (less = 0) =>
+  [
+    [-15.6, -25.4],
+    [-11.4, -25.6],
+    [-15.2, -20.4],
+    [-11, -20.6],
+  ]
+    .map(([x, y]) =>
+      polygon([
+        [x + less, y + less],
+        [x + 3.2 - less, y - 0.2 + less],
+        [x + 3.4 - less, y + 4 - less],
+        [x + 0.2 + less, y + 4.2 - less],
+      ]),
+    )
+    .join("");
 
 const crest: readonly Point[] = [
   [-4, 98],
@@ -79,7 +83,7 @@ const near = [
 /** From the door to the lane. */
 const path =
   "M101 74C103 83 119 86 123 95C126 102 118 108 114 114L132 114C136 106 137 99 132 92C127 84 112 82 110 74.5Z";
-const wood = grow({
+const { wood } = grow({
   line: [
     [33, 128],
     [31, 98],
@@ -166,13 +170,16 @@ const grave = headstone(162, ground(162) + 3, 14, 17, 1.6);
 
 export const Corner = () => (
   <SidebarCorner height={ROOM}>
+    {/* It rises behind the roof. */}
+    <Smoke tone="haze" x={80.4} y={15} rise={28} drift={9} size={5.6} />
     <Paper viewBox={`0 0 430 ${HEIGHT}`}>
       <g transform="translate(98 75)">
         <Cast step={2}>
           <Sheet tone="land-roof" d={house.chimney} />
           <Sheet tone="land-wall" d={house.wall} />
           <Sheet tone="land-roof" edge={0} d={house.door} />
-          <Sheet tone="pane" edge={0} d={house.panes} />
+          <Sheet tone="pane" edge={0} d={house.tower} />
+          <Sheet tone="unlit" edge={0} d={panes(0.4)} />
           <Sheet tone="land-roof" d={house.roof} />
         </Cast>
       </g>
@@ -195,13 +202,19 @@ export const Corner = () => (
         <Sheet tone="land-near" d={near} />
       </Cast>
     </Paper>
-    <Glow
-      color="var(--halloween-window)"
-      x={22}
-      y={36}
-      size={120}
-      strength={0.45}
-      pulse="breath"
-    />
+    <Firelight room="crooked house">
+      <Paper viewBox="80 48 12 14">
+        <g transform="translate(98 75)">
+          <Sheet tone="pane" edge={0} d={panes()} />
+        </g>
+      </Paper>
+      <Glow
+        color="var(--halloween-window)"
+        x={22}
+        y={36}
+        size={120}
+        strength={0.45}
+      />
+    </Firelight>
   </SidebarCorner>
 );

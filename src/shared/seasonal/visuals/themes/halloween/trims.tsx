@@ -6,6 +6,7 @@ import {
   at,
   Cast,
   Emblem,
+  Firelight,
   Fold,
   Glow,
   grass,
@@ -19,11 +20,12 @@ import {
   polygon,
   Rim,
   Sheet,
+  Smoke,
   Stand,
   ToastTint,
 } from "../../kit";
 import { Sleeper } from "./bats";
-import { Gourd, Shine } from "./gourds";
+import { Gourd, Grin, over, Shine } from "./gourds";
 import { headstone, maple, pickets } from "./shapes";
 import { grow, type Limb } from "./tree";
 
@@ -104,69 +106,72 @@ const Fence = ({ d }: { d: string }) => (
   </Cast>
 );
 
-/** The old tree again, as a sapling of `height` px on (x, 1). */
-function Sapling({ x, height }: { x: number; height: number }) {
-  const p = ([across, up]: Point): Point => [
-    x + across * height,
-    1 - up * height,
-  ];
+/** The old tree again, as a sapling of `height` px on 0 0. */
+function sapling(height: number) {
+  const p = ([across, up]: Point): Point => [across * height, -up * height];
   const limb = (
     thick: number,
     line: readonly Point[],
     forks: Limb["forks"] = [],
   ): Limb => ({ line: line.map(p), thick: thick * height, thin: 0.45, forks });
-  return (
-    <Cast step={1}>
-      <Sheet
-        tone="twigs"
-        edge={0.35}
-        d={grow(
+  return grow(
+    limb(
+      0.15,
+      [
+        [0.02, -0.02],
+        [-0.03, 0.24],
+        [0.05, 0.46],
+        [-0.04, 0.7],
+        [0.02, 1],
+      ],
+      [
+        [
+          0.3,
           limb(
-            0.15,
+            0.085,
             [
-              [0.02, -0.02],
-              [-0.03, 0.24],
-              [0.05, 0.46],
-              [-0.04, 0.7],
-              [0.02, 1],
+              [-0.17, 0.5],
+              [-0.32, 0.55],
+              [-0.36, 0.76],
             ],
-            [
-              [
-                0.3,
-                limb(
-                  0.085,
-                  [
-                    [-0.17, 0.5],
-                    [-0.32, 0.55],
-                    [-0.36, 0.76],
-                  ],
-                  [[0.55, limb(0.05, [[-0.44, 0.52]])]],
-                ),
-              ],
-              [
-                0.42,
-                limb(
-                  0.085,
-                  [
-                    [0.2, 0.58],
-                    [0.24, 0.74],
-                    [0.38, 0.86],
-                  ],
-                  [[0.5, limb(0.05, [[0.38, 0.66]])]],
-                ),
-              ],
-              [
-                0.66,
-                limb(0.055, [
-                  [-0.18, 0.84],
-                  [-0.16, 0.98],
-                ]),
-              ],
-            ],
+            [[0.55, limb(0.05, [[-0.44, 0.52]])]],
           ),
-        )}
-      />
-    </Cast>
+        ],
+        [
+          0.42,
+          limb(
+            0.085,
+            [
+              [0.2, 0.58],
+              [0.24, 0.74],
+              [0.38, 0.86],
+            ],
+            [[0.5, limb(0.05, [[0.38, 0.66]])]],
+          ),
+        ],
+        [
+          0.66,
+          limb(0.055, [
+            [-0.18, 0.84],
+            [-0.16, 0.98],
+          ]),
+        ],
+      ],
+    ),
+  ).wood;
+}
+
+/** One that the wind bends. */
+function Sapling({ x, height }: { x: number; height: number }) {
+  const [wide, high] = [height * 0.46, height + 1];
+  return (
+    <Hanging x={x} y={1} thread={0} tone="web" swing={-5} sway={5}>
+      <Paper viewBox={`${-wide} ${-high} ${2 * wide} ${high}`}>
+        <Cast step={1}>
+          <Sheet tone="twigs" edge={0.35} d={sapling(height)} />
+        </Cast>
+      </Paper>
+    </Hanging>
   );
 }
 
@@ -187,9 +192,9 @@ const Fallen = ({
   </Cast>
 );
 
-/** The heavy end of the chat's rim: the graveyard, and who keeps watch in it. */
-const Graveyard = () => (
-  <Stand width={330}>
+/** The far ground of the graveyard, with the tree on it. */
+const Moor = () => (
+  <Stand width={330} life={<Sapling x={24} height={17} />}>
     <Shine x={143} y={-3} r={62} flat={0.23} />
     <Turf
       lamp={143}
@@ -203,7 +208,20 @@ const Graveyard = () => (
         [330, 1],
       ]}
     />
-    <Sapling x={24} height={17} />
+  </Stand>
+);
+
+/** The heavy end of the chat's rim: the graveyard, and who keeps watch in it. Its ground
+ * lies over the lip of the lit pumpkin, so that is a Stand in front. */
+const Graveyard = () => (
+  <Stand
+    width={330}
+    life={
+      <Firelight flame="graveyard">
+        <Grin x={143} width={17.4} />
+      </Firelight>
+    }
+  >
     <Stone x={43} base={-2} width={9.5} height={12} lean={-1.8} />
     <Fence
       d={pickets(
@@ -222,9 +240,14 @@ const Graveyard = () => (
         1.9,
       )}
     />
-    <Gourd x={143} base={0} width={17.4} grin />
+    <Gourd x={143} base={0} width={17.4} grin="dim" />
     <Gourd x={156.5} base={0} width={9.5} tone="ghost" />
     <Stone x={190} base={-1} width={8.5} height={10} lean={1.6} />
+  </Stand>
+);
+
+const Lawn = () => (
+  <Stand width={330}>
     <Turf
       lamp={143}
       crest={[
@@ -287,65 +310,104 @@ const Patch = () => (
   </Stand>
 );
 
-/** The breathing part of a lit pumpkin's light. Its `Shine` lies still in the paper. */
-const Halo = ({ width }: { width: number }) => (
-  <span className="halloween-halo">
-    <Glow
-      color="var(--halloween-heart)"
-      x={0}
-      y={0}
-      size={[width, 30]}
-      strength={0.5}
-      pulse="breath"
-    />
-  </span>
+interface LightProps {
+  /** Whose fire it is: the name of its Grin's Firelight. */
+  readonly flame: string;
+  readonly width: number;
+}
+
+/** The light in the air around a lit pumpkin. It wavers with the face. Its `Shine` lies
+ * still in the paper. */
+const Halo = ({ flame, width }: LightProps) => (
+  <Firelight flame={flame}>
+    <span className="halloween-halo">
+      <Glow
+        color="var(--halloween-heart)"
+        x={0}
+        y={0}
+        size={[width, 30]}
+        strength={0.5}
+      />
+    </span>
+  </Firelight>
 );
 
-/** What falls on the panel below it, for the slot that hangs there. Two glows of the
- * same width breathe in step, so it takes the width of its halo. */
-const Pool = ({ width }: { width: number }) => (
-  <span className="halloween-pool">
-    <Glow
-      color="var(--halloween-copper)"
-      x={0}
-      y={0}
-      size={[width * 1.75, 20]}
-      strength={0.6}
-    />
-    <Glow
-      color="var(--halloween-heart)"
-      x={0}
-      y={0}
-      size={[width, 18]}
-      strength={0.7}
-      pulse="breath"
-    />
-  </span>
+/** What falls on the panel below it, for the slot that hangs there. */
+const Pool = ({ flame, width }: LightProps) => (
+  <>
+    <span className="halloween-pool">
+      <Glow
+        color="var(--halloween-copper)"
+        x={0}
+        y={0}
+        size={[width * 1.75, 20]}
+        strength={0.6}
+      />
+    </span>
+    <Firelight flame={flame}>
+      <span className="halloween-pool">
+        <Glow
+          color="var(--halloween-heart)"
+          x={0}
+          y={0}
+          size={[width, 18]}
+          strength={0.7}
+        />
+      </span>
+    </Firelight>
+  </>
 );
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Halo width={130} />
+    <Halo flame="graveyard" width={130} />
+    <Moor />
     <Graveyard />
+    <Lawn />
     <Patch />
   </Rim>
 );
 
-/** A crooked house of the street, `size` px wide on (x, 0). */
-function Hut({
-  x,
-  size,
-  flip = 1,
-}: {
-  x: number;
-  size: number;
-  flip?: 1 | -1;
-}) {
-  const k = size / 10;
-  const p = (across: number, up: number): Point => [
-    x + across * k * flip,
-    -up * k,
+interface HutProps {
+  readonly x: number;
+  readonly size: number;
+  readonly flip?: 1 | -1;
+}
+
+/** The places of a hut that is 10 px wide. */
+const plot =
+  ({ x, size, flip = 1 }: HutProps) =>
+  (across: number, up: number): Point => [
+    x + (across * size * flip) / 10,
+    (-up * size) / 10,
   ];
+
+/** Its window and its door. */
+function panes(hut: HutProps) {
+  const p = plot(hut);
+  return (
+    polygon([p(-2.7, 2), p(-3, 4.6), p(-0.7, 4.8), p(-0.5, 2)]) +
+    arch({
+      x: p(1.9, 0)[0],
+      base: 0,
+      width: 0.19 * hut.size,
+      height: 0.38 * hut.size,
+    })
+  );
+}
+
+/** Somebody is up in it. */
+const HutLight = (hut: HutProps) => (
+  <Firelight room={`hut ${hut.x}`}>
+    <Paper viewBox={over(hut.x, 14, 8)}>
+      <Sheet tone="pane" edge={0} d={panes(hut)} />
+    </Paper>
+  </Firelight>
+);
+
+/** A crooked house of the street, `size` px wide on (x, 0). Its light is in HutLight. */
+function Hut(hut: HutProps) {
+  const p = plot(hut);
   return (
     <Cast step={1}>
       <Sheet
@@ -357,19 +419,7 @@ function Hut({
         tone="hut"
         d={polygon([p(-3.8, -1), p(-4.4, 6), p(3.4, 7), p(3.8, -1)])}
       />
-      <Sheet
-        tone="pane"
-        edge={0}
-        d={
-          polygon([p(-2.7, 2), p(-3, 4.6), p(-0.7, 4.8), p(-0.5, 2)]) +
-          arch({
-            x: x + 1.9 * k * flip,
-            base: 0,
-            width: 1.9 * k,
-            height: 3.8 * k,
-          })
-        }
-      />
+      <Sheet tone="unlit" edge={0} d={panes(hut)} />
       <Sheet
         tone="hut-roof"
         d={`M${p(-6, 5.2).join(" ")}Q${p(-2.2, 7.4).join(" ")} ${p(-0.4, 13.4).join(" ")}L${p(0.5, 13.3).join(" ")}Q${p(2, 8).join(" ")} ${p(5.4, 6).join(" ")}Q${p(0, 7).join(" ")} ${p(-6, 5.2).join(" ")}Z`}
@@ -378,8 +428,24 @@ function Hut({
   );
 }
 
-const Street = () => (
-  <Stand width={214}>
+const HOMES = [
+  { x: 26, size: 12.5 },
+  { x: 47, size: 9.5, flip: -1 },
+] as const;
+
+/** The houses, and behind them the far ground. */
+const Homes = () => (
+  <Stand
+    width={214}
+    life={
+      <>
+        {HOMES.map((hut) => (
+          <HutLight key={hut.x} {...hut} />
+        ))}
+        <Smoke tone="wisp" x={49.7} y={-9.4} rise={4} drift={17} size={2.8} />
+      </>
+    }
+  >
     <Shine x={26} y={-5} r={22} flat={0.55} />
     <Shine x={47} y={-4} r={16} flat={0.5} />
     <Turf
@@ -392,9 +458,20 @@ const Street = () => (
         [214, 1],
       ]}
     />
-    <Hut x={26} size={12.5} />
-    <Hut x={47} size={9.5} flip={-1} />
-    <Sapling x={69} height={17} />
+    {HOMES.map((hut) => (
+      <Hut key={hut.x} {...hut} />
+    ))}
+  </Stand>
+);
+
+/** What stands before the houses and their smoke. */
+const Lane = () => (
+  <Stand width={214}>
+    <g transform="translate(69 1)">
+      <Cast step={1}>
+        <Sheet tone="twigs" edge={0.35} d={sapling(17)} />
+      </Cast>
+    </g>
     <Fence
       d={pickets(
         [
@@ -455,54 +532,46 @@ const Yardside = () => (
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Street />
+    <Homes />
+    <Lane />
     <Yardside />
   </Rim>
 );
 
-/** Bats sleep in small groups under the edge, each group in its own draught. One of
- * them is awake. */
-const flocks: readonly {
-  readonly x: number;
-  readonly bats: readonly (readonly [x: number, size: number, awake?: true])[];
-}[] = [
-  {
-    x: 282,
-    bats: [
-      [0, 0.66],
-      [11, 0.56],
-    ],
-  },
-  {
-    x: 342,
-    bats: [
-      [0, 0.55],
-      [10.5, 0.68, true],
-      [21.5, 0.52],
-    ],
-  },
-  { x: 446, bats: [[0, 0.58]] },
+type Bat = readonly [x: number, size: number];
+
+/** Bats sleep in three groups under the edge. In each group the wind rocks one. */
+const rocked: readonly Bat[] = [
+  [282, 0.66],
+  [363.5, 0.52],
+  [446, 0.58],
+];
+const still: readonly Bat[] = [
+  [293, 0.56],
+  [342, 0.55],
 ];
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Pool width={130} />
-    {flocks.map(({ x, bats }) => (
-      <Hanging key={x} x={x} thread={0} tone="web" swing={4}>
-        <Paper viewBox="-8 -1 40 18">
-          {bats.map(([along, size, awake]) => (
-            <Sleeper
-              key={along}
-              x={along}
-              size={size}
-              tone="sleeper"
-              head="twigs"
-              awake={awake}
-            />
-          ))}
+    <Pool flame="graveyard" width={130} />
+    {rocked.map(([x, size]) => (
+      <Hanging key={x} x={x} thread={0} tone="web" swing={4} sway={7}>
+        <Paper viewBox="-6 -2 12 20">
+          <Sleeper size={size} tone="sleeper" head="twigs" />
         </Paper>
       </Hanging>
     ))}
+    <Paper viewBox="286 -2 74 20">
+      {still.map(([x, size]) => (
+        <g key={x} transform={`translate(${x} 0)`}>
+          <Sleeper size={size} tone="sleeper" head="twigs" />
+        </g>
+      ))}
+      {/* One is awake and keeps watch. */}
+      <g transform="translate(352.5 0)">
+        <Sleeper size={0.68} tone="sleeper" head="twigs" awake />
+      </g>
+    </Paper>
   </Hang>
 );
 
@@ -512,7 +581,7 @@ export const ChatHang = () => (
  */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={264}>
+    <Stand width={264} life={<Sapling x={19} height={23} />}>
       <Turf
         tone="turf-far"
         crest={[
@@ -523,7 +592,8 @@ export const ComposerWing = () => (
           [264, 1],
         ]}
       />
-      <Sapling x={19} height={23} />
+    </Stand>
+    <Stand width={264}>
       <Stone x={37} base={-1.5} width={10} height={12.5} lean={1.9} />
       <Turf
         crest={[
@@ -546,8 +616,17 @@ export const ComposerWing = () => (
   </Rim>
 );
 
-const RightWing = () => (
-  <Stand side="right" width={190}>
+/** Who keeps watch on the composer. */
+const Watch = () => (
+  <Stand
+    side="right"
+    width={190}
+    life={
+      <Firelight flame="watch">
+        <Grin x={82} width={17.4} />
+      </Firelight>
+    }
+  >
     <Shine x={82} y={-3} r={62} flat={0.23} />
     <Turf
       lamp={82}
@@ -560,8 +639,14 @@ const RightWing = () => (
         [190, 1],
       ]}
     />
-    <Gourd x={82} base={0} width={17.4} grin />
+    <Gourd x={82} base={0} width={17.4} grin="dim" />
     <Gourd x={95.5} base={0} width={9.5} tone="ghost" />
+  </Stand>
+);
+
+/** The ground before it. */
+const Verge = () => (
+  <Stand side="right" width={190}>
     <Turf
       lamp={82}
       crest={[
@@ -585,15 +670,16 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Halo width={150} />
-      <RightWing />
+      <Halo flame="watch" width={150} />
+      <Watch />
+      <Verge />
     </Rim>
   </>
 );
 
 export const ComposerHang = () => (
   <Hang className={PAPER}>
-    <Pool width={150} />
+    <Pool flame="watch" width={150} />
   </Hang>
 );
 
@@ -651,7 +737,7 @@ export const ToastEmblem = () => (
       <Sheet tone="badge" d={night} />
     </Cast>
     <Shine x={13.4} y={15} r={11.5} flat={0.9} />
-    <Gourd x={13.4} base={21.6} width={19} grin />
+    <Gourd x={13.4} base={21.6} width={19} grin="fire" />
   </Emblem>
 );
 

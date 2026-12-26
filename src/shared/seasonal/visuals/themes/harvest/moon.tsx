@@ -7,6 +7,7 @@ import {
   Fold,
   Glow,
   GlowDot,
+  Hanging,
   hill,
   Lamp,
   Line,
@@ -18,8 +19,10 @@ import {
   Sheet,
   seededRandom,
 } from "../../kit";
+import type { SeasonalAtmosphereProps } from "../../theme";
 import {
   apple,
+  boxOf,
   ear,
   frame,
   join,
@@ -29,6 +32,7 @@ import {
   stalk,
 } from "./cuts";
 import {
+  Evening,
   Farm,
   Field,
   Ground,
@@ -37,6 +41,7 @@ import {
   leftGround,
   Stook,
 } from "./land";
+import { Standing } from "./wind";
 
 const [WIDTH, HEIGHT] = [540, 320];
 const BOX = `0 0 ${WIDTH} ${HEIGHT}`;
@@ -170,20 +175,32 @@ const ground: readonly Point[] = [
   [420, 322],
 ];
 
+/** Clouds and chaff hang from one point high above, as on a long thread that nobody sees.
+ * So the one wind takes them along. */
+const SKY = { x: 298, y: -310, thread: 430 };
+const Aloft = ({ children }: { children: ReactNode }) => (
+  <Hanging {...SKY} tone="air" swing={0.9} sway={0.5}>
+    {children}
+  </Hanging>
+);
+
 /** A part that moves as one. It is a layer, so its box is as tight as it can be. */
 function Moving({
   name,
   box: [x, y, width, height],
+  from = { x: 0, y: 0 },
   children,
 }: {
   name: string;
   box: readonly [number, number, number, number];
+  /** The place that everything around it counts from. */
+  from?: { readonly x: number; readonly y: number };
   children: ReactNode;
 }) {
   return (
     <span
       className={`harvest-moving harvest-${name}`}
-      style={{ "--x": x, "--y": y } as CSSProperties}
+      style={{ "--x": x - from.x, "--y": y - from.y } as CSSProperties}
     >
       <Paper grain viewBox={`${x} ${y} ${width} ${height}`}>
         {children}
@@ -191,6 +208,7 @@ function Moving({
     </span>
   );
 }
+const AIR = { x: SKY.x, y: SKY.y + SKY.thread };
 
 /** A sheet of the set that reaches out to the left of its box. */
 const Wide = ({ children }: { children: ReactNode }) => (
@@ -205,137 +223,185 @@ interface Ripe extends Stalk {
   /** Its ear stands before the disc, where gold bristles would drown in the light. */
   readonly onMoon?: boolean;
 }
-
-/** Stalks that sway together: later ones stand in front. */
-function Tuft({
-  name,
-  stalks,
-  tone,
-}: {
-  name: string;
-  stalks: readonly Ripe[];
-  tone: "wheat" | "chaff";
-}) {
-  return (
-    <Moving name={name} box={[-4, 24, 282, 292]}>
-      <Cast step={2} glow={tone === "wheat" ? [1, 0] : undefined}>
-        {stalks.map(({ straw, core, blades, awns, grains, onMoon }) => (
-          <Cast key={straw} step={1}>
-            {blades && <Sheet tone="straw" d={blades} />}
-            <Sheet tone="straw" d={straw + core} />
-            <Line
-              tone={onMoon ? "awn" : tone}
-              width={onMoon ? 0.85 : 0.6}
-              d={awns}
-            />
-            <Fold tone={tone} {...grains} />
-          </Cast>
-        ))}
-      </Cast>
-    </Moving>
-  );
+interface Bending {
+  /** Its foot. The kit takes the time of a thing from its place, and with these places
+   * a wave runs through the wheat from the left to the right. */
+  readonly x: number;
+  readonly base: number;
+  readonly sway: number;
+  readonly tone: "wheat" | "chaff";
+  /** Drawn around the foot. */
+  readonly cut: Ripe;
 }
 
-/** Chaff that glows while it drifts through the light of the moon. */
+/** Each stalk bends for itself: later ones stand in front. */
+const Wheat = ({ stalks }: { stalks: readonly Bending[] }) => (
+  <span className="harvest-wheat">
+    {stalks.map(({ x, base, sway, tone, cut }) => (
+      <Standing
+        key={x}
+        x={x}
+        y={base}
+        sway={sway}
+        swing={sway * 2}
+        box={boxOf(4, cut.straw, cut.blades, cut.awns)}
+        grain
+      >
+        <Cast step={2} glow={tone === "wheat" ? [1, 0] : undefined}>
+          <Cast step={1}>
+            {cut.blades && <Sheet tone="straw" d={cut.blades} />}
+            <Sheet tone="straw" d={cut.straw + cut.core} />
+            <Line
+              tone={cut.onMoon ? "awn" : tone}
+              width={cut.onMoon ? 0.85 : 0.6}
+              d={cut.awns}
+            />
+            <Fold tone={tone} {...cut.grains} />
+          </Cast>
+        </Cast>
+      </Standing>
+    ))}
+  </span>
+);
+
+/** Chaff that glows while it drifts through the light of the moon. In one loop each mote
+ * goes its way four times, so that all loops end on the beat of the kit. */
+const BEAT = 8;
 const motes = (() => {
   const random = seededRandom("harvest-motes");
   return Array.from({ length: 10 }, (_, index) => {
-    const seconds = 14 + random() * 8;
+    const beats = Math.round((4 * (14 + random() * 8)) / BEAT);
     return {
       // Beside the disc: on it nobody would see them.
-      "--x": 262 + ((index * 0.618) % 1) * 120,
-      "--y": 120 + random() * 140,
-      animationDuration: `${seconds.toFixed(1)}s`,
-      animationDelay: `${(-random() * seconds).toFixed(1)}s`,
+      "--x": 262 + ((index * 0.618) % 1) * 120 - AIR.x,
+      "--y": 120 + random() * 140 - AIR.y,
+      animationDuration: `${beats * BEAT}s`,
+      animationDelay: `${-BEAT * (1 + Math.floor(random() * beats))}s`,
     } as CSSProperties;
   });
 })();
-const Motes = () =>
-  motes.map((style) => (
-    <span
-      key={style.animationDelay}
-      className="harvest-moving harvest-mote"
-      style={style}
-    >
-      <GlowDot core="var(--harvest-mote)" halo="var(--harvest-halo)" />
-    </span>
-  ));
+const Motes = () => (
+  <Aloft>
+    {motes.map((style, index) => (
+      <span
+        // biome-ignore lint/suspicious/noArrayIndexKey: the motes never change
+        key={index}
+        className="harvest-moving harvest-mote"
+        style={style}
+      >
+        <GlowDot core="var(--harvest-mote)" halo="var(--harvest-halo)" />
+      </span>
+    ))}
+  </Aloft>
+);
 
 /** They all rise from the lower left corner and lean over the moon. */
-const behind = [
-  stalk({
-    x: 40,
-    base: 306,
-    height: 226,
-    lean: 7,
-    bend: 34,
-    length: 46,
-    nod: 40,
-  }),
+const wheat: readonly Bending[] = [
   {
-    ...stalk({
-      x: 80,
-      base: 306,
-      height: 124,
-      lean: 24,
-      bend: 66,
+    x: 39.2,
+    base: 306,
+    sway: 0.8,
+    tone: "chaff",
+    cut: stalk({
+      x: 0.8,
+      base: 0,
+      height: 226,
+      lean: 7,
+      bend: 34,
       length: 46,
-      nod: 30,
+      nod: 40,
     }),
-    onMoon: true,
   },
-];
-const tall = [
-  stalk({
-    x: 12,
+  {
+    x: 80.8,
     base: 306,
-    height: 214,
-    lean: 1,
-    bend: 30,
-    length: 60,
-    nod: 36,
-    leaves: [[0.4, 78, 126]],
-  }),
-  {
-    ...stalk({
-      x: 30,
-      base: 306,
-      height: 262,
-      lean: 13,
-      bend: 66,
-      length: 64,
-      nod: 30,
-      leaves: [[0.26, 84, 112]],
-    }),
-    onMoon: true,
+    sway: 1.3,
+    tone: "chaff",
+    cut: {
+      ...stalk({
+        x: -0.8,
+        base: 0,
+        height: 124,
+        lean: 24,
+        bend: 66,
+        length: 46,
+        nod: 30,
+      }),
+      onMoon: true,
+    },
   },
-];
-const low = [
   {
-    ...stalk({
-      x: 50,
-      base: 308,
-      height: 158,
-      lean: 9,
-      bend: 70,
-      length: 62,
-      nod: 32,
-      leaves: [
-        [0.34, 66, 104],
-        [0.5, 44, -100],
-      ],
+    x: 12.8,
+    base: 306,
+    sway: 0.8,
+    tone: "wheat",
+    cut: stalk({
+      x: -0.8,
+      base: 0,
+      height: 214,
+      lean: 1,
+      bend: 30,
+      length: 60,
+      nod: 36,
+      leaves: [[0.4, 78, 126]],
     }),
-    onMoon: true,
   },
-  stalk({
+  {
+    x: 29.6,
+    base: 306,
+    sway: 0.75,
+    tone: "wheat",
+    cut: {
+      ...stalk({
+        x: 0.4,
+        base: 0,
+        height: 262,
+        lean: 13,
+        bend: 66,
+        length: 64,
+        nod: 30,
+        leaves: [[0.26, 84, 112]],
+      }),
+      onMoon: true,
+    },
+  },
+  {
+    x: 49.2,
+    base: 308,
+    sway: 1.1,
+    tone: "wheat",
+    cut: {
+      ...stalk({
+        x: 0.8,
+        base: 0,
+        height: 158,
+        lean: 9,
+        bend: 70,
+        length: 62,
+        nod: 32,
+        leaves: [
+          [0.34, 66, 104],
+          [0.5, 44, -100],
+        ],
+      }),
+      onMoon: true,
+    },
+  },
+  {
     x: 22,
     base: 308,
-    height: 116,
-    lean: -2,
-    bend: 52,
-    length: 54,
-    nod: 34,
-  }),
+    sway: 1.21,
+    tone: "wheat",
+    cut: stalk({
+      x: 0,
+      base: 0,
+      height: 116,
+      lean: -2,
+      bend: 52,
+      length: 54,
+      nod: 34,
+    }),
+  },
 ];
 
 const BASKET = { x: 272, base: 308, width: 92, height: 43 };
@@ -473,7 +539,9 @@ const dropped = ear(
   { length: 40, nod: 8, awn: 0.34 },
 );
 
-export function Moonrise() {
+export function Moonrise({
+  placement,
+}: Pick<SeasonalAtmosphereProps, "placement">) {
   return (
     <MarginPiece
       side="left"
@@ -519,16 +587,18 @@ export function Moonrise() {
       <Moving name="geese" box={[116, 98, 90, 56]}>
         <Sheet tone="goose" edge={0} d={skein} />
       </Moving>
-      <Moving name="cloud-back" box={[204, 100, 188, 34]}>
-        <Cast step={1}>
-          <Sheet tone="cloud" d={cloudBack} />
-        </Cast>
-      </Moving>
-      <Moving name="cloud-front" box={[174, 120, 134, 32]}>
-        <Cast step={2}>
-          <Sheet tone="cloud" d={cloudFront} />
-        </Cast>
-      </Moving>
+      <Aloft>
+        <Moving name="cloud-back" box={[204, 100, 188, 34]} from={AIR}>
+          <Cast step={1}>
+            <Sheet tone="cloud" d={cloudBack} />
+          </Cast>
+        </Moving>
+        <Moving name="cloud-front" box={[174, 120, 134, 32]} from={AIR}>
+          <Cast step={2}>
+            <Sheet tone="cloud" d={cloudFront} />
+          </Cast>
+        </Moving>
+      </Aloft>
       <Wide>
         <Farm
           far={[
@@ -546,9 +616,9 @@ export function Moonrise() {
           <Stook key={cut.band} cut={cut} />
         ))}
       </Wide>
-      <Tuft name="behind" stalks={behind} tone="chaff" />
-      <Tuft name="tall" stalks={tall} tone="wheat" />
-      <Tuft name="low" stalks={low} tone="wheat" />
+      {/* In a chat the farm lies beyond the panel's edge. */}
+      {placement === "shell" && <Evening />}
+      <Wheat stalks={wheat} />
       <Motes />
       <Wide>
         <Ground crest={ground} />

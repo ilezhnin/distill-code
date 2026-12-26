@@ -200,7 +200,7 @@ const hung = [-19, 17, -2].map((turn, index) =>
 );
 
 const Favour = () => (
-  <Hanging x={121} y={ROD + 2} thread={27} swing={1.6}>
+  <Hanging x={121} y={ROD + 2} thread={27} swing={1.5}>
     <Paper viewBox="-32 -4 64 98">
       <Cast step={2}>
         <Sheet tone="straw" edge={0} d={loop.back} />
@@ -287,7 +287,7 @@ const tie = curve([
 ]);
 
 const Maize = () => (
-  <Hanging x={179} y={ROD + 2} thread={9} swing={1.9}>
+  <Hanging x={179} y={ROD + 2} thread={9} swing={1.7}>
     <Paper viewBox="-42 -14 86 104">
       <Cast step={2}>
         {shucksBehind.map((cut) => (

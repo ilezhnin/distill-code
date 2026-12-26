@@ -4,6 +4,7 @@ import {
   Cast,
   curve,
   disc,
+  Firelight,
   hill,
   lantern,
   Line,
@@ -101,6 +102,12 @@ const caps =
     [199, 89.6],
     [193, 89.6],
   ]);
+/** Its light on the water. A part of it stays when the flame sinks. */
+const path =
+  ripple(196, 121, 9, 1) +
+  ripple(197.4, 125.4, 7.4, 1) +
+  ripple(195.4, 130.4, 5.4, 0.9) +
+  ripple(196.6, 136, 3.4, 0.8);
 const stake = polygon([
   [83, 126],
   [84, 92],
@@ -153,6 +160,7 @@ export const Corner = () => (
           lamp={[196, 83, 15]}
           d={light.lit + light.shade}
         />
+        <Sheet tone="unlit" edge={0} d={light.lit + light.shade} />
         <Sheet tone="ring" edge={0} d={caps} />
       </Cast>
       <Cast step={2}>
@@ -168,17 +176,18 @@ export const Corner = () => (
           }
         />
       </Cast>
-      <Sheet
-        tone="glint"
-        edge={0}
-        lamp={[196, 118, 32]}
-        d={
-          ripple(196, 121, 9, 1) +
-          ripple(197.4, 125.4, 7.4, 1) +
-          ripple(195.4, 130.4, 5.4, 0.9) +
-          ripple(196.6, 136, 3.4, 0.8)
-        }
-      />
+      <Sheet tone="path" edge={0} lamp={[196, 118, 32]} d={path} />
     </Paper>
+    <Firelight flame="boat">
+      <Paper viewBox="184 70 24 70">
+        <Sheet
+          tone="glow-honey"
+          lamp={[196, 83, 15]}
+          d={light.lit + light.shade}
+        />
+        <Sheet tone="ring" edge={0} d={caps} />
+        <Sheet tone="glint" edge={0} lamp={[196, 118, 32]} d={path} />
+      </Paper>
+    </Firelight>
   </SidebarCorner>
 );

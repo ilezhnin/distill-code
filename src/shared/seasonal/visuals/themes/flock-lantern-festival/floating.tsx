@@ -19,30 +19,33 @@ export interface Floating {
   readonly dark?: boolean;
 }
 
-/** From 9 px. What is smaller is only a light, see `spark`. */
-export function FloatingLantern({ x, y, size, dark }: Floating) {
-  const p = (dx: number, dy: number): Point => [x + dx * size, y + dy * size];
-  // The near corner stands a little to the right, so the left side is the wide one.
-  const [left, near, right, back] = [-0.5, 0.12, 0.5, -0.12];
+// The near corner stands a little to the right, so the left side is the wide one.
+const [left, near, right, back] = [-0.5, 0.12, 0.5, -0.12];
+const corners =
+  ({ x, y, size }: Floating) =>
+  (dx: number, dy: number): Point => [x + dx * size, y + dy * size];
+
+/** Where its flame stands on the raft, and how high it burns. */
+export const wick = ({ x, y, size }: Floating) => ({
+  x: x - 0.14 * size,
+  y: y - 0.14 * size,
+  height: size * 0.46,
+});
+
+/** Its four sheets of paper without the raft. `open` leaves the flame out. */
+export function LanternPaper({
+  x,
+  y,
+  size,
+  dark,
+  open,
+}: Floating & { readonly open?: boolean }) {
+  const p = corners({ x, y, size });
+  const fire = wick({ x, y, size });
   const stock = (name: string) => (dark ? `${name}-dark` : name);
   const lamp = [x + 0.02 * size, y - 0.12 * size, size * 1.12] as const;
   return (
     <>
-      <Sheet
-        tone="raft"
-        edge={size < 14 ? 0 : 0.5}
-        d={polygon(
-          [
-            p(left - 0.12, -0.1),
-            p(back, -0.22),
-            p(right + 0.12, -0.12),
-            p(right + 0.12, 0.02),
-            p(near, 0.2),
-            p(left - 0.12, 0.05),
-          ],
-          size * 0.03,
-        )}
-      />
       <Sheet
         tone={stock("inside")}
         edge={0}
@@ -76,18 +79,63 @@ export function FloatingLantern({ x, y, size, dark }: Floating) {
           p(near, 0.03),
         ])}
       />
-      {size >= 12 && !dark && (
+      {size >= 12 && !dark && !open && (
         <Sheet
           tone="core"
           edge={0}
           lamp={[lamp[0], lamp[1], size * 0.44]}
-          d={flame({
-            x: x - 0.14 * size,
-            base: y - 0.14 * size,
-            height: size * 0.46,
-          })}
+          d={flame({ x: fire.x, base: fire.y, height: fire.height })}
         />
       )}
+    </>
+  );
+}
+
+/** What dims the paper for a light over it that wavers. */
+const Dim = (one: Floating) => {
+  const p = corners(one);
+  return (
+    <Sheet
+      tone="unlit"
+      edge={0}
+      d={polygon([
+        p(left, -1.02),
+        p(back, -1.14),
+        p(right, -1.05),
+        p(right - 0.03, -0.1),
+        p(near, 0.03),
+        p(left + 0.03, -0.08),
+      ])}
+    />
+  );
+};
+
+/** From 9 px. What is smaller is only a light, see `spark`. With `dim` its LanternPaper
+ * has to lie over it once more, in a Firelight. */
+export function FloatingLantern({
+  dim,
+  ...one
+}: Floating & { readonly dim?: boolean }) {
+  const p = corners(one);
+  return (
+    <>
+      <Sheet
+        tone="raft"
+        edge={one.size < 14 ? 0 : 0.5}
+        d={polygon(
+          [
+            p(left - 0.12, -0.1),
+            p(back, -0.22),
+            p(right + 0.12, -0.12),
+            p(right + 0.12, 0.02),
+            p(near, 0.2),
+            p(left - 0.12, 0.05),
+          ],
+          one.size * 0.03,
+        )}
+      />
+      <LanternPaper {...one} />
+      {dim && <Dim {...one} />}
     </>
   );
 }

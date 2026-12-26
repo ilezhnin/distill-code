@@ -8,24 +8,22 @@ interface Ember {
   readonly drift: number;
   readonly rise: number;
   readonly size: number;
-  /** One way up. */
-  readonly seconds: number;
-  /** Share of its way at time zero, and for good where nothing may move. */
+  /** One loop of five ways up, and how long ago it began, in beats of 8 s. */
+  readonly loop: number;
+  readonly late: number;
+  /** Share of its way where nothing may move. */
   readonly at: number;
 }
 
 const embers: readonly Ember[] = [
-  { x: -30, drift: -34, rise: 176, size: 13, seconds: 15, at: 0.42 },
-  { x: -12, drift: 18, rise: 214, size: 8, seconds: 19, at: 0.7 },
-  { x: 6, drift: -16, rise: 150, size: 16, seconds: 13, at: 0.6 },
-  { x: 22, drift: 30, rise: 196, size: 10, seconds: 17, at: 0.88 },
-  { x: -22, drift: 8, rise: 236, size: 7, seconds: 23, at: 0.55 },
-  { x: 34, drift: -8, rise: 128, size: 11, seconds: 14, at: 0.3 },
-  { x: -2, drift: -44, rise: 190, size: 9, seconds: 21, at: 0.05 },
+  { x: -30, drift: -34, rise: 176, size: 13, loop: 10, late: 1, at: 0.42 },
+  { x: -12, drift: 18, rise: 214, size: 8, loop: 12, late: 2, at: 0.7 },
+  { x: 6, drift: -16, rise: 150, size: 16, loop: 8, late: 3, at: 0.6 },
+  { x: 22, drift: 30, rise: 196, size: 10, loop: 11, late: 4, at: 0.88 },
+  { x: -22, drift: 8, rise: 236, size: 7, loop: 14, late: 5, at: 0.55 },
+  { x: 34, drift: -8, rise: 128, size: 11, loop: 9, late: 6, at: 0.3 },
+  { x: -2, drift: -44, rise: 190, size: 9, loop: 13, late: 0, at: 0.05 },
 ];
-
-/** How often a spark goes up in one loop of `halloween-ember`. */
-const RISES = 5;
 
 export const Embers = ({ x, y }: { x: number; y: number }) => (
   <Pivot x={x} y={y}>
@@ -41,8 +39,8 @@ export const Embers = ({ x, y }: { x: number; y: number }) => (
             "--halloween-rest": ember.at,
             width: ember.size,
             height: ember.size,
-            animationDuration: `${RISES * ember.seconds}s`,
-            animationDelay: `${-ember.at * ember.seconds}s`,
+            animationDuration: `${8 * ember.loop}s`,
+            animationDelay: `${-8 * ember.late}s`,
           } as CSSProperties
         }
       >

@@ -1,7 +1,9 @@
 // The window's own corner under the sidebar: the far end of the lake, where the light of
 // the night only just arrives.
 import { Cast, hill, Paper, polygon, Sheet, SidebarCorner } from "../../kit";
-import { fringe, glints } from "./cuts";
+import { Bending } from "./bending";
+import { fringe, glints, type Strip, type Swath, swath } from "./cuts";
+import { Glimmer } from "./glimmer";
 
 const [WIDTH, HEIGHT] = [430, 132];
 
@@ -63,7 +65,7 @@ const tuft = fringe({
 /** A tongue of land that lies in the water. */
 const spit =
   "M-8 86C24 81 62 84 92 91C118 97 146 101 176 104.4C150 107 118 109 92 114L-8 133Z";
-const reeds = fringe({
+const reeds: Strip = {
   crest: [
     [-8, 118],
     [60, 119],
@@ -78,7 +80,9 @@ const reeds = fringe({
   step: 4.4,
   lean: 0.12,
   seed: "reeds",
-});
+};
+/** The tall ones bend, all others are too low for the wind. */
+const clump: Swath = [6, 48];
 
 export const Shore = () => (
   <SidebarCorner height={HEIGHT}>
@@ -87,14 +91,26 @@ export const Shore = () => (
         <Sheet tone="land-far" d={fells} />
       </Cast>
       <Sheet tone="land-water" edge={0.6} d={water} />
-      <Sheet tone="land-glint" edge={0} d={path} />
       <Cast step={1}>
         <Sheet tone="land-middle" d={spit} />
         <Sheet tone="land-near" d={tuft} />
         <Sheet tone="land-middle" d={point} />
       </Cast>
+    </Paper>
+    <Glimmer x={209} y={103} box={[170, 95, 252, 112]} late={5}>
+      <Sheet tone="land-glint" edge={0} d={path} />
+    </Glimmer>
+    <Bending x={27} y={120} swing={5} sway={4.4} box={[2, 80, 54, 124]}>
       <Cast step={2}>
-        <Sheet tone="land-near" d={reeds} />
+        <Sheet tone="land-near" d={swath(reeds, clump)} />
+      </Cast>
+    </Bending>
+    <Paper
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      style={{ position: "absolute", inset: 0 }}
+    >
+      <Cast step={2}>
+        <Sheet tone="land-near" d={fringe(reeds, clump)} />
       </Cast>
     </Paper>
   </SidebarCorner>

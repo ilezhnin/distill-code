@@ -7,6 +7,7 @@ import {
   disc,
   Fold,
   grass,
+  Hanging,
   hill,
   Lamp,
   leaf,
@@ -19,9 +20,9 @@ import {
   polygon,
   Sheet,
 } from "../../kit";
-import { cn } from "@/shared/lib/cn";
 import { guy, pennant, ribbon, sprays, sun, tent, tulip } from "./cuts";
 import { Blossom, Cowslip, FlyingSeed, Tulip } from "./flowers";
+import { Standing } from "./wind";
 
 const [WIDTH, HEIGHT] = [440, 330];
 const FLOOR = HEIGHT + 2;
@@ -218,8 +219,8 @@ const before: readonly Pinned[] = [
     phase: 0.1,
   },
 ];
-/** The outer two belly out in a gust, between the wreath and their pegs. */
-const billowing: readonly Pinned[] = [
+/** The outer two tug at their pegs with every breath. The wreath hides their ends. */
+const tugging: readonly Pinned[] = [
   { tone: "sky", from: 172, peg: [18, 296], sag: 2, twists: 1.7, phase: 0 },
   { tone: "rose", from: 8, peg: [304, 303], sag: 2, twists: 1.8, phase: 0 },
 ];
@@ -251,30 +252,27 @@ const Pins = ({ pins }: { pins: readonly Pinned[] }) =>
     </Cast>
   ));
 
-/** A stretched ribbon in the wind, drawn from its place on the wreath. */
-function Billow({ pin, left }: { pin: Pinned; left: number }) {
+/** A stretched ribbon in the wind, drawn from its peg up to its place on the wreath. */
+function Tug({ pin, left }: { pin: Pinned; left: number }) {
   const { tone, from, peg, sag, twists, phase } = pin;
   const [x, y] = on(from);
-  const end: Point = [peg[0] - x, peg[1] - y];
-  const start = Math.min(0, end[0]) - 6;
+  const start: Point = [x - peg[0], y - peg[1]];
   return (
-    <Pivot
-      x={x + left}
-      y={y}
-      className={cn("spring-billow", end[0] > 0 && "spring-billow-right")}
+    <Standing
+      grain
+      x={peg[0] + left}
+      y={peg[1]}
+      sway={0.76}
+      swing={0.5}
+      box={`${Math.min(0, start[0]) - 6} ${start[1] - 4} ${Math.abs(start[0]) + 12} ${10 - start[1]}`}
     >
-      <Paper
-        grain
-        viewBox={`${start} -4 ${Math.abs(end[0]) + 12} ${end[1] + 10}`}
-      >
-        <Cast step={2} glow={towardsSun(peg[0])}>
-          <Fold
-            tone={tone}
-            {...ribbon(guy([0, 0], end, sag), WIDE, { twists, phase })}
-          />
-        </Cast>
-      </Paper>
-    </Pivot>
+      <Cast step={2} glow={towardsSun(peg[0])}>
+        <Fold
+          tone={tone}
+          {...ribbon(guy(start, [0, 0], sag), WIDE, { twists, phase })}
+        />
+      </Cast>
+    </Standing>
   );
 }
 
@@ -352,8 +350,9 @@ interface LooseProps {
    * one piece. */
   readonly upper: readonly Point[];
   readonly lower?: readonly Point[];
-  /** The gust comes from the left and reaches the next one a little later. */
-  readonly wind?: string;
+  /** Degrees it sways, and leans in the strongest gust. */
+  readonly sway: number;
+  readonly swing: number;
 }
 
 /** A ribbon that nobody has pegged yet. It has a joint where it turns over, as thin
@@ -363,10 +362,12 @@ function Loose({
   from,
   upper,
   lower,
-  wind,
+  sway,
+  swing,
   left,
 }: LooseProps & { left: number }) {
-  const [x, y] = on(from);
+  // A hanging thing gets its pace from its place. With these no two are alike.
+  const [x, y] = on(from).map((value) => Number(value.toFixed(1)));
   const [kneeX, kneeY] = upper[upper.length - 1];
   const box = (points: readonly Point[]) => {
     const xs = points.map(([px]) => px);
@@ -374,7 +375,7 @@ function Loose({
     return `${west} -4 ${east - west} ${points[points.length - 1][1] + 10}`;
   };
   return (
-    <Pivot x={x + left} y={y} className={cn("spring-swing", wind)}>
+    <Hanging x={x + left} y={y} thread={0} swing={swing} sway={sway}>
       <Paper viewBox={box(upper)}>
         <Cast step={2} glow={[1, 0]}>
           <Fold
@@ -388,7 +389,7 @@ function Loose({
         </Cast>
       </Paper>
       {lower && (
-        <Pivot x={kneeX} y={kneeY} className="spring-swing">
+        <Hanging x={kneeX} y={kneeY} thread={0} swing={swing} sway={sway}>
           <Paper viewBox={box(lower)}>
             <Cast step={2} glow={[1, 0]}>
               <Fold
@@ -397,15 +398,17 @@ function Loose({
               />
             </Cast>
           </Paper>
-        </Pivot>
+        </Hanging>
       )}
-    </Pivot>
+    </Hanging>
   );
 }
 const loose: readonly LooseProps[] = [
   {
     tone: "lemon",
     from: 156,
+    sway: 2.8,
+    swing: 5,
     upper: [
       [0, 0],
       [-3, 22],
@@ -422,7 +425,8 @@ const loose: readonly LooseProps[] = [
   {
     tone: "sky",
     from: 76,
-    wind: "spring-wind-late",
+    sway: 2.4,
+    swing: 5,
     upper: [
       [0, 0],
       [4, 24],
@@ -439,7 +443,8 @@ const loose: readonly LooseProps[] = [
   {
     tone: "apricot",
     from: 26,
-    wind: "spring-wind-later",
+    sway: 2,
+    swing: 5,
     upper: [
       [0, 0],
       [5, 18],
@@ -452,43 +457,32 @@ const loose: readonly LooseProps[] = [
   },
 ];
 
-const LOOP = 48;
-/** The seeds that each gust lifts out of the meadow, by the moment it begins on the
- * curve in theme.css: where they wait behind the front hill, how large they are, how
- * far across and how high they fly in units and percent, and how late they let go. */
+const LOOP = 96;
+/** The seeds that a breath of wind lifts out of the meadow: where they wait behind the
+ * front hill, how large they are, and how far across and how high they fly in units and
+ * percent. One lets go every eight seconds. */
 const lifted = (
   [
-    [
-      2.6,
-      [74, 25, 92, 100, 0.3],
-      [148, 17, 150, 112, 0.6],
-      [246, 28, 60, 106, 0.9],
-      [300, 15, 118, 118, 1.3],
-    ],
-    [
-      17.4,
-      [46, 18, 120, 108, 0.4],
-      [118, 27, 64, 116, 0.8],
-      [206, 21, 134, 102, 0.6],
-      [282, 24, 84, 110, 1.4],
-    ],
-    [
-      32.2,
-      [96, 22, 134, 104, 0.5],
-      [172, 26, 78, 118, 0.9],
-      [262, 17, 110, 100, 0.7],
-      [326, 23, 52, 112, 1.2],
-    ],
+    [74, 25, 92, 100],
+    [262, 17, 110, 100],
+    [148, 17, 150, 112],
+    [282, 24, 84, 110],
+    [118, 27, 64, 116],
+    [300, 15, 118, 118],
+    [172, 26, 78, 118],
+    [46, 18, 120, 108],
+    [246, 28, 60, 106],
+    [96, 22, 134, 104],
+    [326, 23, 52, 112],
+    [206, 21, 134, 102],
   ] as const
-).flatMap(([gust, ...seeds]) =>
-  seeds.map(([x, size, across, high, late]) => ({
-    x,
-    size,
-    across,
-    high,
-    delay: gust + late - LOOP,
-  })),
-);
+).map(([x, size, across, high], index) => ({
+  x,
+  size,
+  across,
+  high,
+  delay: index * 8 - LOOP,
+}));
 const Lifted = ({ left }: { left: number }) =>
   lifted.map(({ x, size, across, high, delay }, index) => (
     <Pivot key={delay} x={x + left} y={FLOOR + 4}>
@@ -500,7 +494,7 @@ const Lifted = ({ left }: { left: number }) =>
             "--size": size,
             width: `calc(${across} * var(--kit-unit))`,
             height: `${high}vh`,
-            animationDelay: `${delay.toFixed(2)}s`,
+            animationDelay: `${delay}s`,
           } as CSSProperties
         }
       >
@@ -510,16 +504,75 @@ const Lifted = ({ left }: { left: number }) =>
   ));
 
 const finial = tulip({ x: POLE.x, y: POLE.top + 2, size: 22 });
-const morning = sun(SUN);
-/** The front tulips nod as one group, so their feet share a line. */
-const BED = { x: 64, y: 313 };
-const bed = [
-  { x: 22, base: 311, height: 33, size: 14, tone: "lemon", lean: -14 },
-  { x: 84, base: 312, height: 35, size: 15, tone: "apricot", lean: 9 },
-  { x: 43, base: 313, height: 45, size: 17, tone: "apricot", lean: -9 },
-  { x: 64, base: 312, height: 57, size: 20.5, tone: "rose", lean: -3 },
-  { x: 103, base: 315, height: 44, size: 17.5, tone: "cream", lean: 9 },
+/** Its petals breathe around the face, so they count from its middle. */
+const morning = {
+  petals: sun({ ...SUN, x: 0, y: 0 }).petals,
+  face: sun(SUN).face,
+};
+/** The front tulips in two groups, so that no foot is far from the one they bend
+ * around. The groups stand so far apart that no gust lays their leaves together. */
+const beds = [
+  {
+    x: 34,
+    sway: 3.9,
+    box: "-30 -52 60 58",
+    tulips: [
+      { x: 22, base: 311, height: 33, size: 14, tone: "lemon", lean: -14 },
+      { x: 43, base: 313, height: 45, size: 17, tone: "apricot", lean: -9 },
+    ],
+  },
+  {
+    x: 78,
+    sway: 2.7,
+    box: "-40 -66 84 72",
+    tulips: [
+      { x: 86.5, base: 312, height: 35, size: 15, tone: "apricot", lean: 9 },
+      { x: 66.5, base: 312, height: 57, size: 20.5, tone: "rose", lean: -3 },
+      { x: 105.5, base: 315, height: 44, size: 17.5, tone: "cream", lean: 9 },
+    ],
+  },
 ];
+const BED = 313;
+
+/** Where the threads of the wreath are tied to the pole. */
+const KNOT = { x: POLE.x, y: POLE.top + 6 };
+/** The front of the wreath swings on its threads. The rest of the hoop is behind it. */
+const Wreath = ({ left }: { left: number }) => (
+  <Hanging x={KNOT.x + left} y={KNOT.y} thread={0} swing={1.6} sway={2.5}>
+    <Paper grain viewBox="-66 -6 132 74">
+      <g transform={`translate(${-KNOT.x} ${-KNOT.y})`}>
+        <Line
+          tone="thread"
+          width={0.9}
+          d={[176, 4, 70, 114]
+            .map(
+              (turn) =>
+                `M${KNOT.x} ${KNOT.y}L${on(turn)
+                  .map((value) => value.toFixed(2))
+                  .join(" ")}`,
+            )
+            .join("")}
+        />
+        <Cast step={2}>
+          <Line tone="stem" width={1.8} d={hoop(0, 180)} />
+          {[...wreath(188, 92, 12, "left"), ...wreath(-8, 88, 12, "right")].map(
+            (folded) => (
+              <Fold key={folded.lit} tone="leaf" {...folded} />
+            ),
+          )}
+        </Cast>
+        <Blossom tone="cream" at={on(182)} r={7.6} petals={11} />
+        <Blossom tone="lemon" at={on(156)} r={6.4} turn={30} heart="apricot" />
+        <Blossom tone="rose" at={on(132)} r={8.6} turn={12} />
+        <Blossom tone="cream" at={on(103)} r={7.4} petals={11} />
+        <Blossom tone="apricot" at={on(78)} r={8} turn={40} heart="rose" />
+        <Blossom tone="rose" at={on(50)} r={7.4} turn={-20} />
+        <Blossom tone="cream" at={on(25)} r={7.8} petals={11} />
+        <Blossom tone="lemon" at={on(-2)} r={6.8} turn={8} heart="apricot" />
+      </g>
+    </Paper>
+  </Hanging>
+);
 
 export function Maypole({ free }: { readonly free: boolean }) {
   const left = free ? SLOPE : 0;
@@ -546,10 +599,14 @@ export function Maypole({ free }: { readonly free: boolean }) {
         reach={free ? 290 : 410}
         edge
       />
+      <Pivot x={SUN.x + left} y={SUN.y} className="spring-rays">
+        <Paper className="spring-sun" viewBox="-62 -62 124 124">
+          <Cast step={2}>
+            <Fold tone="ray" {...morning.petals} />
+          </Cast>
+        </Paper>
+      </Pivot>
       <Paper className="spring-sun" viewBox={box}>
-        <Cast step={2}>
-          <Fold tone="ray" {...morning.petals} />
-        </Cast>
         <Cast step={2}>
           <Fold tone="sun" {...morning.face} />
         </Cast>
@@ -580,42 +637,15 @@ export function Maypole({ free }: { readonly free: boolean }) {
         <Daisies />
         <Pins pins={before} />
       </Paper>
-      {billowing.map((pin) => (
-        <Billow key={pin.from} pin={pin} left={left} />
+      {tugging.map((pin) => (
+        <Tug key={pin.from} pin={pin} left={left} />
       ))}
       {loose.map((one) => (
         <Loose key={one.tone} {...one} left={left} />
       ))}
       <Lifted left={left} />
+      <Wreath left={left} />
       <Paper grain viewBox={box}>
-        <Line
-          tone="thread"
-          width={0.9}
-          d={[176, 4, 70, 114]
-            .map(
-              (turn) =>
-                `M${POLE.x} ${POLE.top + 6}L${on(turn)
-                  .map((value) => value.toFixed(2))
-                  .join(" ")}`,
-            )
-            .join("")}
-        />
-        <Cast step={2}>
-          <Line tone="stem" width={1.8} d={hoop(0, 180)} />
-          {[...wreath(188, 92, 12, "left"), ...wreath(-8, 88, 12, "right")].map(
-            (folded) => (
-              <Fold key={folded.lit} tone="leaf" {...folded} />
-            ),
-          )}
-        </Cast>
-        <Blossom tone="cream" at={on(182)} r={7.6} petals={11} />
-        <Blossom tone="lemon" at={on(156)} r={6.4} turn={30} heart="apricot" />
-        <Blossom tone="rose" at={on(132)} r={8.6} turn={12} />
-        <Blossom tone="cream" at={on(103)} r={7.4} petals={11} />
-        <Blossom tone="apricot" at={on(78)} r={8} turn={40} heart="rose" />
-        <Blossom tone="rose" at={on(50)} r={7.4} turn={-20} />
-        <Blossom tone="cream" at={on(25)} r={7.8} petals={11} />
-        <Blossom tone="lemon" at={on(-2)} r={6.8} turn={8} heart="apricot" />
         <Cast step={2} glow={[1, 1]}>
           {[-68, 68].map((turn) => (
             <Fold
@@ -636,30 +666,13 @@ export function Maypole({ free }: { readonly free: boolean }) {
           </Cast>
         </Cast>
         <Cast step={2}>
-          {billowing.map(({ from, peg }) => (
+          {tugging.map(({ from, peg }) => (
             <Peg key={from} at={peg} />
           ))}
         </Cast>
         <Cast step={2}>
           <Sheet tone="front" d={front} />
         </Cast>
-        <Cowslip
-          x={182}
-          base={316}
-          height={29}
-          size={8.8}
-          lean={-26}
-          bells={5}
-        />
-        <Cowslip x={199} base={317} height={39} size={10.4} />
-        <Cowslip
-          x={216}
-          base={319}
-          height={24}
-          size={8.4}
-          lean={28}
-          bells={5}
-        />
         <Tulip
           x={279}
           base={321}
@@ -678,13 +691,32 @@ export function Maypole({ free }: { readonly free: boolean }) {
           bells={5}
         />
       </Paper>
-      <Pivot x={BED.x + left} y={BED.y} className="spring-nod">
-        <Paper grain viewBox="-64 -66 126 72">
-          {bed.map(({ x, base, ...flower }) => (
-            <Tulip key={x} x={x - BED.x} base={base - BED.y} {...flower} />
+      <Standing grain x={199 + left} y={317} sway={3.8} box="-35 -47 70 56">
+        <Cowslip
+          x={-17}
+          base={-1}
+          height={29}
+          size={8.8}
+          lean={-26}
+          bells={5}
+        />
+        <Cowslip x={0} base={0} height={39} size={10.4} />
+        <Cowslip x={17} base={2} height={24} size={8.4} lean={28} bells={5} />
+      </Standing>
+      {beds.map(({ x: foot, sway, box, tulips }) => (
+        <Standing
+          key={foot}
+          grain
+          x={foot + left}
+          y={BED}
+          sway={sway}
+          box={box}
+        >
+          {tulips.map(({ x, base, ...flower }) => (
+            <Tulip key={x} x={x - foot} base={base - BED} {...flower} />
           ))}
-        </Paper>
-      </Pivot>
+        </Standing>
+      ))}
     </MarginPiece>
   );
 }

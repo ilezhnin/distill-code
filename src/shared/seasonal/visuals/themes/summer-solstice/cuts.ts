@@ -41,26 +41,28 @@ export function slits(
 
 const fixed = (value: number) => value.toFixed(2);
 
-/**
- * A strip of grass as one sheet: ground from `crest` down to `floor`, and its upper edge
- * cut into blades. `tall` says how high they stand at a place, `step` how close.
- */
-export function fringe({
-  crest,
-  floor,
-  tall,
-  step = 4.4,
-  lean = 0,
-  seed = "fringe",
-}: {
+export interface Strip {
+  /** The ground from its left to its right end, and where the sheet ends below it. */
   readonly crest: readonly Point[];
   readonly floor: number;
+  /** How high the blades stand at a place, and how close they are. */
   readonly tall: (x: number) => number;
   readonly step?: number;
   /** How far all blades bend to the right, as a share of their height. */
   readonly lean?: number;
   readonly seed?: string;
-}): string {
+}
+/** A piece of a strip between two places. */
+export type Swath = readonly [from: number, to: number];
+/** What stays of the blades where a swath is cut out of a strip. */
+const STUBBLE = 0.42;
+
+/** The blades of a strip from the left to the right. Each one goes on where the last one
+ * ended. `share` says how much of its height a blade keeps. */
+function blades(
+  { crest, tall, step = 4.4, lean = 0, seed = "fringe" }: Strip,
+  share: (middle: number) => number = () => 1,
+) {
   const random = seededRandom(seed);
   const [left, right] = [crest[0][0], (crest.at(-1) as Point)[0]];
   const ground = (x: number) => {
@@ -69,23 +71,59 @@ export function fringe({
       crest.findIndex(([at]) => at >= x),
     );
     const [[x0, y0], [x1, y1]] = [crest[next - 1], crest[next]];
-    const share = (x - x0) / (x1 - x0);
-    return y0 + (y1 - y0) * share * share * (3 - 2 * share);
+    const part = (x - x0) / (x1 - x0);
+    return y0 + (y1 - y0) * part * part * (3 - 2 * part);
   };
-  let d = `M${fixed(left)} ${fixed(floor)}L${fixed(left)} ${fixed(ground(left))}`;
+  const row: {
+    readonly middle: number;
+    readonly foot: Point;
+    readonly end: Point;
+    readonly d: string;
+  }[] = [];
   for (let x = left; x < right - 0.01; ) {
     const end = Math.min(right, x + step * (0.75 + random() * 0.5));
-    const height = tall((x + end) / 2) * (0.55 + random() * 0.6);
-    const away = (lean + (random() - 0.5) * 0.5) * height;
     const middle = (x + end) / 2;
+    const height = tall(middle) * (0.55 + random() * 0.6) * share(middle);
+    const away = (lean + (random() - 0.5) * 0.5) * height;
     const [foot, next] = [ground(x), ground(end)];
     const tip = `${fixed(middle + away)} ${fixed(ground(middle) - height)}`;
-    // Each side of a blade is one soft stroke, so that it bends over near its end.
-    d += `Q${fixed(x + away * 0.12)} ${fixed(foot - height * 0.6)} ${tip}Q${fixed(end + away * 0.2)} ${fixed(next - height * 0.52)} ${fixed(end)} ${fixed(next)}`;
+    row.push({
+      middle,
+      foot: [x, foot],
+      end: [end, next],
+      // Each side of a blade is one soft stroke, so that it bends over near its end.
+      d: `Q${fixed(x + away * 0.12)} ${fixed(foot - height * 0.6)} ${tip}Q${fixed(end + away * 0.2)} ${fixed(next - height * 0.52)} ${fixed(end)} ${fixed(next)}`,
+    });
     x = end;
   }
-  return `${d}L${fixed(right)} ${fixed(floor)}Z`;
+  return row;
 }
+const sheetOf = (row: ReturnType<typeof blades>, floor: number) => {
+  const [[left, foot], [right]] = [row[0].foot, row[row.length - 1].end];
+  return `M${fixed(left)} ${fixed(floor)}L${fixed(left)} ${fixed(foot)}${row.map(({ d }) => d).join("")}L${fixed(right)} ${fixed(floor)}Z`;
+};
+const within = (middle: number, [from, to]: Swath) =>
+  middle > from && middle < to;
+
+/**
+ * A strip of grass as one sheet: ground from `crest` down to `floor`, and its upper edge
+ * cut into blades. Where a swath of it moves by itself only stubble stays, and that
+ * hides the feet of the swath behind it.
+ */
+export const fringe = (strip: Strip, ...mown: readonly Swath[]) =>
+  sheetOf(
+    blades(strip, (middle) =>
+      mown.some((swath) => within(middle, swath)) ? STUBBLE : 1,
+    ),
+    strip.floor,
+  );
+
+/** The blades of a swath as a sheet of their own, at the place they have in the strip
+ * and as high as there. */
+export const swath = (strip: Strip, place: Swath) => {
+  const row = blades(strip).filter(({ middle }) => within(middle, place));
+  return sheetOf(row, Math.max(...row.map(({ foot }) => foot[1])) + 1);
+};
 
 /** An oval with teeth along its edge: the fur of a bee, or the leaves of a birch. */
 export const jagged = (

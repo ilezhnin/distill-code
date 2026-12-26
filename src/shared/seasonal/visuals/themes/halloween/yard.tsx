@@ -4,6 +4,7 @@ import { type ReactNode, useId } from "react";
 import {
   Cast,
   disc,
+  Firelight,
   Fold,
   Glow,
   grass,
@@ -15,13 +16,14 @@ import {
   Paper,
   type Point,
   Sheet,
+  trace,
 } from "../../kit";
 import { Sleeper } from "./bats";
 import { Embers } from "./embers";
 import { Bottle, Ghost } from "./gourds";
-import { JackFire, JackShell } from "./jack";
+import { JackFire, JackHoles, JackShell } from "./jack";
 import { headstone, maple, pickets } from "./shapes";
-import { TREE } from "./tree";
+import { TREE, TWIGS } from "./tree";
 
 /** The set is a square. Its floor is the edge of the panel. */
 const SIZE = 300;
@@ -41,19 +43,28 @@ const back = hill(
   ],
   FLOOR,
 );
-const front = hill(
-  [
-    [-30, FLOOR],
-    [-4, 292],
-    [30, 279],
-    [80, 268],
-    [140, 262],
-    [210, 258],
-    [262, 252],
-    [304, 244],
-  ],
-  FLOOR,
-);
+const crest: readonly Point[] = [
+  [-30, FLOOR],
+  [-4, 292],
+  [30, 279],
+  [80, 268],
+  [140, 262],
+  [210, 258],
+  [262, 252],
+  [304, 244],
+];
+const front = hill(crest, FLOOR);
+/** The air above the front of the mound: the bloom of the flame ends on its crest. */
+const AIR = `polygon(${[
+  { x: SIZE + 4, y: -80 },
+  { x: -80, y: -80 },
+  { x: -80, y: FLOOR },
+  ...trace(crest, 8),
+]
+  .map(({ x, y }) =>
+    [x, y].map((px) => `${((px / SIZE) * 100).toFixed(2)}%`).join(" "),
+  )
+  .join(", ")})`;
 const weeds = [
   grass({ x: 270, base: 253, width: 26, height: 21, blades: 6, thick: 2.2 }),
   grass({ x: 238, base: 257, width: 15, height: 11, blades: 4, thick: 2 }),
@@ -77,7 +88,7 @@ const fallen = [
 /** Light that lies on the ground: a disc seen from the side. */
 const Pool = ({ tone, r }: { tone: string; r: number }) => (
   <g transform="translate(112 281) scale(1 0.2)">
-    <Sheet tone={tone} edge={0} lamp={[0, 0, r]} d={disc(0, 0, r)} />
+    <Sheet tone={tone} edge={0} lamp={[0, 0, r]} d={disc(0, 0, r * 0.98)} />
   </g>
 );
 
@@ -100,8 +111,57 @@ const Glint = ({ d, x, y }: { d: string; x: number; y: number }) => (
   </g>
 );
 
+/** The ends of the old limbs, behind the wood that they grow from. */
+const Twigs = () =>
+  TWIGS.map(({ x, y, d }) => (
+    <Hanging key={d} x={x} y={y} thread={0} tone="web" swing={-3} sway={2.2}>
+      <Paper grain viewBox="-56 -72 112 84">
+        <g transform="translate(-1.2 0.9)">
+          <Sheet
+            tone="glint"
+            edge={0}
+            lamp={[FLAME[0] - x, FLAME[1] - y, 300]}
+            d={d}
+          />
+        </g>
+        <Cast step={2}>
+          {/* The light of the room falls on them as on the rest of the tree. */}
+          <Sheet tone="bark" edge={0} lamp={[126 - x, 32 - y, 300]} d={d} />
+        </Cast>
+      </Paper>
+    </Hanging>
+  ));
+
+/** All that the flame of the pumpkin lights: its face, the air and the ground. */
+const JackLight = () => (
+  <Firelight flame="jack">
+    <Paper viewBox={`0 0 ${SIZE} ${SIZE}`}>
+      <g transform={`translate(${JACK[0]} ${JACK[1]})`}>
+        <JackFire />
+      </g>
+    </Paper>
+    <span className="halloween-air" style={{ clipPath: AIR }}>
+      <Glow
+        color="var(--halloween-bloom)"
+        x={38}
+        y={80}
+        size={180}
+        strength={0.55}
+      />
+    </span>
+    <Paper grain viewBox={`0 0 ${SIZE} ${SIZE}`}>
+      <On sheet={front}>
+        <Pool tone="pool3" r={190} />
+        <Pool tone="pool2" r={130} />
+        <Pool tone="pool1" r={72} />
+      </On>
+    </Paper>
+  </Firelight>
+);
+
 const Mound = () => (
   <>
+    <Twigs />
     <Paper grain viewBox={`0 0 ${SIZE} ${SIZE}`}>
       <Glint d={TREE} x={-1.2} y={0.9} />
       <Cast step={2}>
@@ -114,34 +174,24 @@ const Mound = () => (
         <JackShell />
       </g>
     </Paper>
-    <Hanging x={182} y={140} thread={0} tone="web" swing={5}>
+    <Hanging x={182} y={140} thread={0} tone="web" swing={5} sway={6}>
       <Paper viewBox="-8 -2 16 28">
         <Sleeper tone="bat" head="weed" />
       </Paper>
     </Hanging>
     <Paper viewBox={`0 0 ${SIZE} ${SIZE}`}>
       <g transform={`translate(${JACK[0]} ${JACK[1]})`}>
-        <JackFire />
+        <JackHoles />
       </g>
     </Paper>
-    <Glow
-      color="var(--halloween-bloom)"
-      x={38}
-      y={80}
-      size={180}
-      strength={0.55}
-      pulse="flicker"
-    />
     <Paper grain viewBox={`0 0 ${SIZE} ${SIZE}`}>
       <Cast step={2}>
         <Sheet tone="weed" d={weeds} />
         <Sheet tone="soil1" d={front} />
       </Cast>
-      <On sheet={front}>
-        <Pool tone="pool3" r={190} />
-        <Pool tone="pool2" r={130} />
-        <Pool tone="pool1" r={72} />
-      </On>
+    </Paper>
+    <JackLight />
+    <Paper grain viewBox={`0 0 ${SIZE} ${SIZE}`}>
       <Cast step={1}>
         {fallen.map(({ tone, cut }) => (
           <Fold key={cut.lit} tone={tone} {...cut} />

@@ -1,5 +1,5 @@
 // The window's own corner under the sidebar: folded mountains and the pines below them,
-// where nobody has lit anything.
+// where nobody has lit anything. Only the wind is there.
 import {
   Cast,
   Fold,
@@ -13,6 +13,7 @@ import {
   Sheet,
   SidebarCorner,
 } from "../../kit";
+import { Nodding, within } from "./nodding";
 
 const [WIDTH, HEIGHT] = [430, 168];
 /** What the corner of the kit keeps free for it, from the bottom up. */
@@ -85,6 +86,9 @@ const tree = (x: number, base: number, height: number) =>
     width: height * 0.52,
     tiers: height > 45 ? 4 : 3,
   });
+/** How far the light of each wood reaches, with the trees that nod before it. */
+const WOOD = within(-10, 88, 392, HEIGHT);
+const NEAR = within(-10, 72, 312, HEIGHT);
 const wood =
   hill(
     [
@@ -98,12 +102,10 @@ const wood =
     ],
     HEIGHT,
   ) +
-  tree(60, 129, 30) +
-  tree(74, 132, 44) +
-  tree(89, 134, 29) +
   tree(150, 142, 24) +
   tree(163, 144, 35) +
-  tree(250, 152, 22);
+  tree(250, 152, 22) +
+  WOOD;
 const near =
   hill(
     [
@@ -115,22 +117,43 @@ const near =
     ],
     HEIGHT,
   ) +
-  tree(10, 146, 74) +
-  tree(31, 148, 47) +
-  tree(118, 156, 32);
+  tree(118, 156, 32) +
+  NEAR;
+/** They stand behind the crest of their own wood. */
+const threesome =
+  tree(60, 129, 30) + tree(74, 132, 44) + tree(89, 134, 29) + WOOD;
+const pair = tree(10, 146, 74) + tree(31, 148, 47) + NEAR;
+
+const TOP = HEIGHT - ROOM;
+const BOX = `0 ${TOP} ${WIDTH} ${ROOM}`;
+const over = { position: "absolute", inset: 0 } as const;
 
 export const Valley = () => (
   <SidebarCorner>
-    <Paper viewBox={`0 ${HEIGHT - ROOM} ${WIDTH} ${ROOM}`}>
+    <Paper viewBox={BOX}>
       <Cast step={2}>
         <Fold tone="peak" {...far} />
       </Cast>
       <Cast step={2}>
         <Fold tone="peak-near" {...middle} />
       </Cast>
+    </Paper>
+    <Nodding x={74} y={132} top={TOP} sway={2} box={[48, 84, 100, 140]}>
+      <Cast step={2}>
+        <Sheet tone="wood" d={threesome} />
+      </Cast>
+    </Nodding>
+    <Paper viewBox={BOX} style={over}>
       <Cast step={2}>
         <Sheet tone="wood" d={wood} />
       </Cast>
+    </Paper>
+    <Nodding x={14} y={147} top={TOP} sway={1.3} box={[-12, 68, 48, 154]}>
+      <Cast step={2}>
+        <Sheet tone="wood-near" d={pair} />
+      </Cast>
+    </Nodding>
+    <Paper viewBox={BOX} style={over}>
       <Cast step={2}>
         <Sheet tone="wood-near" d={near} />
       </Cast>

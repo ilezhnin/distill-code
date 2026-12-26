@@ -1,4 +1,4 @@
-// The one flame of the occasion: the burner, every candle and the light that the coral
+// The flame of the scenes: the candle on the string and the light that the coral
 // bird carries.
 import { flame, Sheet } from "../../kit";
 

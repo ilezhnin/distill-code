@@ -110,12 +110,12 @@ const dust = Array.from({ length: PRICKS }, (_, index) => {
     ];
   const out = (random() + random() - 1) * half * 0.85;
   const size = 0.45 + random() ** 3 * 0.95;
-  return disc(
+  return [
     x + across[0] * out + (random() - 0.5) * 7,
     y + across[1] * out + (random() - 0.5) * 7,
     size,
-  );
-}).join("");
+  ] as const;
+}).map((place) => ({ place, d: disc(...place) }));
 const sparks = (
   [
     [180, 212, 3.4],
@@ -124,12 +124,18 @@ const sparks = (
     [224, 102, 3.4],
     [268, 78, 2.6],
   ] as const
-)
-  .map(([x, y, r]) => {
-    const { lit, shade } = star({ x, y, r, points: 4, inner: 0.3 });
-    return lit + shade;
-  })
-  .join("");
+).map(([x, y, r]) => {
+  const { lit, shade } = star({ x, y, r, points: 4, inner: 0.3 });
+  return { place: [x, y, r] as const, d: lit + shade };
+});
+/** Every sixth star stays, and the others twinkle in two sheets. Below the pine and
+ * the hills all of them stay: their paper lies over the river, and under the sheets. */
+const stars = [[], [], []] as [still: string[], one: string[], other: string[]];
+[...sparks, ...dust].forEach(({ place: [x, y, r], d }, index) => {
+  const free = x - r > 160 && y + r < 215;
+  stars[free && index % 6 !== 5 ? 1 + (index % 2) : 0].push(d);
+});
+const [still, ...twinkling] = stars.map((sheet) => sheet.join(""));
 /** The last pin-pricks: around the river, and ahead of it where it runs out. */
 const strays = [
   ...Array.from({ length: 26 }, () => {
@@ -294,7 +300,7 @@ export function StarRiver() {
         </Cast>
       </Paper>
       <Paper grain viewBox={box}>
-        <Sheet tone="prick" edge={0} d={dust + sparks} />
+        <Sheet tone="prick" edge={0} d={still} />
         <Cast step={3}>
           <Sheet tone="hill-far" d={farHill} />
         </Cast>
@@ -311,6 +317,13 @@ export function StarRiver() {
           <Sheet tone="hill" d={nearHill} />
         </Cast>
       </Paper>
+      {twinkling.map((d) => (
+        <span key={d} className="tanabata-twinkle">
+          <Paper viewBox={box}>
+            <Sheet tone="prick" edge={0} d={d} />
+          </Paper>
+        </span>
+      ))}
       <Glow
         color="var(--tanabata-violet)"
         {...percent(...WEAVER)}

@@ -17,9 +17,19 @@ import {
   polygon,
   Sheet,
 } from "../../kit";
-import { fringe, gate, glints, slits } from "./cuts";
+import { Bending } from "./bending";
+import {
+  fringe,
+  gate,
+  glints,
+  type Strip,
+  type Swath,
+  slits,
+  swath,
+} from "./cuts";
 import { Risers } from "./fireflies";
 import { Bell, Bud, Daisy, Poppy, Stem } from "./flowers";
+import { Glimmer } from "./glimmer";
 
 const [WIDTH, HEIGHT] = [372, 300];
 const SUN: Point = [186, 204];
@@ -339,22 +349,31 @@ const crest: readonly Point[] = [
   [312, 279],
   [373, 275],
 ];
-const behind = fringe({
+const behind: Strip = {
   crest,
   floor: FLOOR,
   tall: (x) => clumps(x) * 1.25,
   step: 4.6,
   lean: -0.08,
   seed: "blades behind",
-});
-const near = fringe({
+};
+const near: Strip = {
   crest: crest.map(([x, y]): Point => [x, y + 4]),
   floor: FLOOR,
   tall: clumps,
   step: 3.7,
   lean: 0.1,
   seed: "blades in front",
-});
+};
+/** The two clumps at the feet of the stones bend by themselves. */
+const tufts: readonly Swath[] = [
+  [70, 96],
+  [306, 340],
+];
+const lawn = {
+  behind: fringe(behind, ...tufts),
+  near: fringe(near, ...tufts),
+};
 
 function Meadow() {
   const id = useId();
@@ -374,26 +393,30 @@ function Meadow() {
   );
 }
 
-/** Flowers on a sheet of their own, which leans in the wind around their feet. */
+/** One flower or a sheaf of them. The lower it is, the further it has to bend. */
 function Nodding({
-  name,
+  foot,
+  box,
+  sway = 1 + 100 / (foot[1] - box[1]),
   children,
 }: {
-  name: "daisies" | "bells" | "poppy";
+  foot: Point;
+  box: readonly [left: number, top: number, right: number, bottom: number];
+  sway?: number;
   children: ReactNode;
 }) {
   return (
-    <span className="solstice-nod" data-flowers={name}>
-      <Paper viewBox={VIEW} style={{ "--kit-edge": "0.7px" } as CSSProperties}>
+    <Bending x={foot[0]} y={foot[1]} swing={5} sway={sway} box={box}>
+      <g style={{ "--kit-edge": "0.7px" } as CSSProperties}>
         <Cast step={2}>{children}</Cast>
-      </Paper>
-    </span>
+      </g>
+    </Bending>
   );
 }
 
 const Flowers = () => (
   <>
-    <Nodding name="daisies">
+    <Nodding foot={[94, 300]} box={[65, 231, 100, 302]}>
       <Stem
         line={[
           [94, 300],
@@ -402,6 +425,9 @@ const Flowers = () => (
         ]}
         leaves={[[89.6, 276, 40, 13]]}
       />
+      <Daisy x={79} y={245} r={11.5} turn={8} />
+    </Nodding>
+    <Nodding foot={[58, 300]} box={[43, 252, 65, 302]}>
       <Stem
         line={[
           [58, 300],
@@ -409,10 +435,9 @@ const Flowers = () => (
           [54, 264],
         ]}
       />
-      <Daisy x={79} y={245} r={11.5} turn={8} />
       <Daisy x={54} y={263} r={8.5} />
     </Nodding>
-    <Nodding name="bells">
+    <Nodding foot={[212, 300]} box={[194, 256, 240, 302]}>
       <Stem
         line={[
           [212, 300],
@@ -434,7 +459,8 @@ const Flowers = () => (
       <Bell x={230.4} y={261.4} r={6.6} turn={-8} />
       <Bell x={204.6} y={271.4} r={5.4} turn={10} />
     </Nodding>
-    <Nodding name="poppy">
+    {/* The stone is close. */}
+    <Nodding foot={[334, 299]} box={[312, 214, 366, 301]} sway={1.7}>
       <Stem
         line={[
           [324, 298],
@@ -452,6 +478,10 @@ const Flowers = () => (
         ]}
         width={1}
       />
+      <Poppy x={328} y={236} r={13} turn={-6} />
+      <Bud x={359} y={253} r={5.4} turn={-8} />
+    </Nodding>
+    <Nodding foot={[304, 300]} box={[293, 246, 313, 302]}>
       <Stem
         line={[
           [304, 300],
@@ -459,10 +489,53 @@ const Flowers = () => (
           [303, 257],
         ]}
       />
-      <Poppy x={328} y={236} r={13} turn={-6} />
-      <Bud x={359} y={253} r={5.4} turn={-8} />
       <Daisy x={303} y={256} r={8} turn={14} />
     </Nodding>
+  </>
+);
+
+/** Grass with the sun behind it: the blades at the back have a lemon edge. */
+const Backlit = ({ d }: { d: string }) => (
+  <g className="solstice-backlit">
+    <Cast step={1} glow={[0, -1]}>
+      <Sheet tone="blade" edge={0} lamp={[SUN[0], 262, 190]} d={d} />
+    </Cast>
+  </g>
+);
+const Front = ({ d }: { d: string }) => (
+  <g className="solstice-backlit">
+    <Cast step={1}>
+      <Sheet tone="grass" d={d} />
+    </Cast>
+  </g>
+);
+
+/** The front grass: the blades at the back, two clumps that bend, and the front row,
+ * whose stubble hides their feet. */
+const FrontGrass = () => (
+  <>
+    <Paper grain viewBox={VIEW}>
+      <Backlit d={lawn.behind} />
+    </Paper>
+    {tufts.map((place) => {
+      const [from, to] = place;
+      return (
+        <Bending
+          key={from}
+          x={(from + to) / 2}
+          y={286}
+          swing={6}
+          sway={5.6}
+          box={[from - 4, 244, to + 4, 292]}
+        >
+          <Backlit d={swath(behind, place)} />
+          <Front d={swath(near, place)} />
+        </Bending>
+      );
+    })}
+    <Paper grain viewBox={VIEW}>
+      <Front d={lawn.near} />
+    </Paper>
   </>
 );
 
@@ -497,12 +570,14 @@ export const MidnightSun = () => (
     </Paper>
     <Paper grain viewBox={VIEW}>
       <Sheet tone="lake" edge={0.5} lamp={[SUN[0], 240, 120]} d={lake} />
-      <Sheet tone="glint" edge={0} d={path} />
       <Sheet tone="ring" edge={0.5} lamp={[SUN[0], 226, 176]} d={ring} />
       <Cast step={1}>
         <Sheet tone="haze" lamp={[SUN[0], 243, 176]} d={shore + shoreRight} />
       </Cast>
     </Paper>
+    <Glimmer x={186} y={246} box={[154, 241, 218, 251]} late={2}>
+      <Sheet tone="glint" edge={0} d={path} />
+    </Glimmer>
   </MarginPiece>
 );
 
@@ -516,16 +591,7 @@ export const StandingStones = () => (
       <Line tone="carved" width={1.4} d={spiral} />
     </Paper>
     <Flowers />
-    <Paper grain viewBox={VIEW}>
-      <g className="solstice-backlit">
-        <Cast step={1} glow={[0, -1]}>
-          <Sheet tone="blade" edge={0} lamp={[SUN[0], 262, 190]} d={behind} />
-        </Cast>
-        <Cast step={1}>
-          <Sheet tone="grass" d={near} />
-        </Cast>
-      </g>
-    </Paper>
+    <FrontGrass />
     <Risers
       from={0}
       places={[
@@ -599,6 +665,8 @@ export function LowMeadow() {
         <g clipPath={`url(#${id}land)`}>
           <path className="solstice-dusk" data-far="" d={evening} />
         </g>
+      </Paper>
+      <Bending x={133} y={56} swing={6} sway={5.6} box={[116, 24, 150, 58]}>
         <Cast step={1}>
           <Stem
             line={[
@@ -620,7 +688,7 @@ export function LowMeadow() {
           <Daisy x={126} y={33} r={6.8} turn={10} petals={10} />
           <Daisy x={142.4} y={39.4} r={5.4} petals={9} />
         </Cast>
-      </Paper>
+      </Bending>
       <Risers
         from={3}
         places={[

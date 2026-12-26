@@ -19,6 +19,7 @@ import {
 } from "../../kit";
 import { pennant, ribbon, sprays } from "./cuts";
 import { Blossom } from "./flowers";
+import { even } from "./wind";
 
 /** The right 365 px of the box stay empty: toasts land there. */
 const [WIDTH, HEIGHT] = [586, 196];
@@ -29,6 +30,8 @@ const DROP = 52;
 const flowers = rope([LEFT, TOP], [RIGHT, TOP], 52);
 const cord = rope([LEFT, TOP], [RIGHT, TOP], 98);
 const heart = flowers.at(0.5);
+/** The large blossom sways with its ribbon around this place. */
+const HEART = { x: even(heart.x), y: even(heart.y) };
 
 /** Leaves from both ends to the middle, where the large blossom sits. */
 const foliage = [0, 1].flatMap((end) =>
@@ -150,11 +153,11 @@ const tassel = join(
 );
 
 const LooseEnd = ({ y }: { y: number }) => (
-  <Hanging x={LEFT} y={y} thread={44} swing={4}>
+  <Hanging x={LEFT} y={y} thread={44} swing={1.9}>
     <Paper viewBox="-26 -4 52 40">
       <Loose tone="lemon" side={-1} />
     </Paper>
-    <Hanging x={0} thread={36} swing={6}>
+    <Hanging x={0} thread={36} swing={2.5}>
       <Paper viewBox="-8 -4 36 56">
         <Loose tone="cream" side={1} />
         <Cast step={2}>
@@ -187,25 +190,38 @@ export function Garland({ low }: { readonly low: boolean }) {
         size={[430, 340]}
         strength={0.5}
       />
+      {pennants.map(([share, length, tone]) => {
+        const { x, y, turn } = cord.at(share);
+        const [left, top] = [even(x), even(y)];
+        return (
+          <Hanging
+            key={share}
+            x={left}
+            y={top + drop}
+            thread={0}
+            swing={90 / length}
+            sway={92 / length}
+          >
+            <Paper grain viewBox="-44 -24 88 70">
+              <Cast step={2}>
+                <Fold
+                  tone={tone}
+                  {...pennant({
+                    x: x - left,
+                    y: y - top,
+                    turn: turn - 90,
+                    length,
+                    width: length * 0.72,
+                    tail: 0.24,
+                  })}
+                />
+              </Cast>
+            </Paper>
+          </Hanging>
+        );
+      })}
       <Paper grain viewBox={box}>
         <Cast step={2}>
-          {pennants.map(([share, length, tone]) => {
-            const { x, y, turn } = cord.at(share);
-            return (
-              <Fold
-                key={share}
-                tone={tone}
-                {...pennant({
-                  x,
-                  y,
-                  turn: turn - 90,
-                  length,
-                  width: length * 0.72,
-                  tail: 0.24,
-                })}
-              />
-            );
-          })}
           <Line tone="thread" width={1.3} d={cord.d} />
         </Cast>
       </Paper>
@@ -231,20 +247,26 @@ export function Garland({ low }: { readonly low: boolean }) {
             />
           );
         })}
-        <Cast step={2}>
-          <Ends
-            at={[heart.x, heart.y + 8]}
-            size={46}
-            width={7.4}
-            spread={[-0.36, 0.3]}
-          />
-        </Cast>
-        <Cast step={2}>
-          <Blossom tone="rose" at={[heart.x, heart.y]} r={24} turn={-8} />
-        </Cast>
         <Bow x={LEFT} size={18} from={-drop} />
         <Bow x={RIGHT} size={15} from={-drop} />
       </Paper>
+      <Hanging x={HEART.x} y={HEART.y + drop} thread={0} swing={1.8} sway={1.7}>
+        <Paper grain viewBox="-30 -30 60 92">
+          <g transform={`translate(${-HEART.x} ${-HEART.y})`}>
+            <Cast step={2}>
+              <Ends
+                at={[heart.x, heart.y + 8]}
+                size={46}
+                width={7.4}
+                spread={[-0.36, 0.3]}
+              />
+            </Cast>
+            <Cast step={2}>
+              <Blossom tone="rose" at={[heart.x, heart.y]} r={24} turn={-8} />
+            </Cast>
+          </g>
+        </Paper>
+      </Hanging>
     </MarginPiece>
   );
 }

@@ -5,10 +5,13 @@ import {
   curve,
   cut,
   disc,
+  Firelight,
+  Flame,
   Fold,
   type Folded,
   Glow,
   MarginPiece,
+  Paper,
   type Point,
   polygon,
   Sheet,
@@ -16,7 +19,6 @@ import {
 import { Perched } from "./birds";
 import { Bunting } from "./bunting";
 import { Card } from "./card";
-import { Fire } from "./fire";
 import { Gift } from "./gift";
 
 const [WIDTH, HEIGHT] = [290, 244];
@@ -247,14 +249,21 @@ const Tiers = () => (
         <Sheet tone="paper" d={high.icing([6.4, 9.6, 6.8, 10.4, 6.6], 3.2)} />
       </Cast>
     </Cast>
-    {/* What the candle on top lays on everything below it. */}
-    <Sheet
-      tone="candle"
-      edge={0}
-      lamp={[X, 74, 74]}
-      d={high.side + high.face + middle.side + middle.face}
-    />
   </>
+);
+
+/** What the candle on top lays on everything below it. */
+const Shimmer = () => (
+  <Firelight flame="top">
+    <Paper viewBox={`${X - 52} 74 104 84`}>
+      <Sheet
+        tone="candle"
+        edge={0}
+        lamp={[X, 74, 74]}
+        d={high.side + high.face + middle.side + middle.face}
+      />
+    </Paper>
+  </Firelight>
 );
 
 /** Two sheets of cloud. The near one hides all feet. */
@@ -304,13 +313,14 @@ export const Cake = () => (
         size={250}
         strength={0.6}
       />
-      <Glow
-        color="var(--anniversary-coral)"
-        {...glow(X, 64)}
-        size={170}
-        strength={0.75}
-        pulse="flicker"
-      />
+      <Firelight flame="top">
+        <Glow
+          color="var(--anniversary-coral)"
+          {...glow(X, 64)}
+          size={170}
+          strength={0.75}
+        />
+      </Firelight>
       <Glow
         color="var(--anniversary-core)"
         {...glow(X, 61)}
@@ -345,16 +355,23 @@ export const Cake = () => (
         />
         <Stand />
         <Tiers />
+      </Card>
+      <Shimmer />
+      <Card box={[X - 40, 50, 80, 60]}>
         <Candle {...TOP} />
         <Perched x={X - 17} base={89.4} scale={1.06} lead />
         <Perched x={X + 18} base={89.2} scale={0.98} flip />
-        {CANDLES.map((candle) => (
-          <Fire key={candle.x} x={candle.x} base={wick(candle)} height={11} />
-        ))}
       </Card>
-      <Card smooth move="anniversary-spark" box={[X - 10, 44, 20, 28]}>
-        <Fire x={TOP.x} base={wick(TOP)} height={14} />
-      </Card>
+      {CANDLES.map((candle) => (
+        <Flame
+          key={candle.x}
+          x={candle.x}
+          y={wick(candle)}
+          height={11}
+          heart="core"
+        />
+      ))}
+      <Flame x={TOP.x} y={wick(TOP)} height={14} heart="core" name="top" />
       <Card box={[-20, 200, 330, 60]}>
         <Cast step={3}>
           <Sheet tone="cloud" d={BANK.near} />

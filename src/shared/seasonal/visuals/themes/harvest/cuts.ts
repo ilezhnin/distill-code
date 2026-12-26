@@ -265,6 +265,19 @@ export function ear(
   };
 }
 
+/** The viewBox of what these outlines draw, with `room` px around it. Its numbers are
+ * even, so at 150 % the drawing keeps its pixels. */
+export function boxOf(room: number, ...outlines: readonly string[]): string {
+  const values = (outlines.join("").match(/-?[\d.]+/g) ?? []).map(Number);
+  const reach = (axis: 0 | 1) => {
+    const own = values.filter((_, index) => index % 2 === axis);
+    const from = 2 * Math.floor((Math.min(...own) - room) / 2);
+    return [from, 2 * Math.ceil((Math.max(...own) + room - from) / 2)];
+  };
+  const [[left, width], [top, height]] = [reach(0), reach(1)];
+  return `${left} ${top} ${width} ${height}`;
+}
+
 export interface Stalk extends Ear {
   /** The straw from the ground to the ear, thicker at its foot. */
   readonly straw: string;

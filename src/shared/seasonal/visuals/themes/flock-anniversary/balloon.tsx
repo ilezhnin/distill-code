@@ -1,26 +1,29 @@
 // The lamp of the picture: a small hot-air balloon with a lit burner, and the flock
 // that takes it along on five strings.
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import {
   Cast,
   curve,
   disc,
+  Firelight,
+  Flame,
   Fold,
   Glow,
+  Hanging,
   Lamp,
   Line,
   MarginPiece,
+  Paper,
+  Pivot,
   type Point,
   polygon,
   Sheet,
-  seededRandom,
 } from "../../kit";
 import { Dart, type DartProps, Perched } from "./birds";
 import { Bunting } from "./bunting";
 import { Card } from "./card";
 import { skin } from "./envelope";
-import { Fire } from "./fire";
 
 /** The balloon is drawn once and has the same place in the large and the small set. */
 const X = 88;
@@ -39,17 +42,26 @@ const RING: Point = [X + BASKET.wide, BASKET.top];
 
 const LAMP = { x: X, y: MOUTH - 18, reach: 262 };
 
-/** The skin swells together with the heart of the kit's Lamp, which takes its time from
- * the same seed. */
-function breath() {
-  const random = seededRandom(`${LAMP.x}/${LAMP.y}/${LAMP.reach}`);
-  const seconds = 52 + random() * 18;
-  return {
-    animationDuration: `${seconds.toFixed(2)}s`,
-    animationDelay: `${(-random() * seconds).toFixed(2)}s`,
-  };
-}
-const BREATH = breath();
+/** What the wind has of the picture: it leans around the point `at`, and its children
+ * keep the coordinates of the whole piece. */
+const Blown = ({
+  at: [x, y],
+  swing,
+  sway,
+  children,
+}: {
+  at: Point;
+  /** As in Hanging: below 0 for what goes with the wind above that point. */
+  swing: number;
+  sway: number;
+  children: ReactNode;
+}) => (
+  <Hanging x={x} y={y} thread={0} swing={swing} sway={sway}>
+    <Pivot x={-x} y={-y}>
+      {children}
+    </Pivot>
+  </Hanging>
+);
 
 function Basket() {
   const { top, wide, foot, tall } = BASKET;
@@ -147,58 +159,67 @@ const BalloonCard = () => (
 
 /** The light of the burner on the inside of the skin. */
 const Swell = () => (
-  <Card
-    smooth
-    move="anniversary-swell"
-    timing={BREATH}
-    box={[X - HALF, MOUTH - 110, HALF * 2, 112]}
-  >
-    <Sheet tone="burner" edge={0} lamp={[X, MOUTH + 6, 96]} d={whole} />
-  </Card>
+  <Firelight flame="burner">
+    <Paper
+      viewBox={`${X - HALF} ${MOUTH - 110} ${HALF * 2} 112`}
+      style={{ opacity: 0.8 }}
+    >
+      <Sheet tone="burner" edge={0} lamp={[X, MOUTH + 6, 96]} d={whole} />
+    </Paper>
+  </Firelight>
 );
 
 const Burner = () => (
-  <Card smooth move="anniversary-fire" box={[X - 14, MOUTH - 14, 28, 46]}>
-    <Fire x={X} base={BASKET.top - 8.4} height={29} />
-  </Card>
+  <Flame x={X} y={BASKET.top - 8.4} height={29} heart="core" name="burner" />
 );
 
 const MAST = TOP - 27;
+/** The mast stands on the balloon, and only the cloth is loose. It streams behind the
+ * flock, and a gust lifts its end. */
 const Pennant = () => {
   const p = (x: number, y: number) => `${X - x} ${MAST + y}`;
   return (
-    <Card smooth move="anniversary-pennant" box={[X - 40, 8, 46, 46]}>
-      <Sheet
-        tone="rim"
-        edge={0}
-        d={polygon([
-          [X - 0.7, MAST - 1],
-          [X + 0.7, MAST - 1],
-          [X + 0.7, TOP],
-          [X - 0.7, TOP],
-        ])}
-      />
-      <Cast step={2}>
-        <Fold
-          tone="lead"
-          lit={`M${p(0, 0)}C${p(9, -3)} ${p(17, 4)} ${p(31, 1)}L${p(25, 5.6)}C${p(16, 7)} ${p(9, 2)} ${p(0, 5)}Z`}
-          shade={`M${p(0, 5)}C${p(9, 2)} ${p(16, 7)} ${p(25, 5.6)}L${p(29, 11)}C${p(17, 13)} ${p(9, 7)} ${p(0, 10)}Z`}
+    <>
+      <Card smooth box={[X - 4, 14, 8, 36]}>
+        <Sheet
+          tone="rim"
+          edge={0}
+          d={polygon([
+            [X - 0.7, MAST - 1],
+            [X + 0.7, MAST - 1],
+            [X + 0.7, TOP],
+            [X - 0.7, TOP],
+          ])}
         />
-      </Cast>
-    </Card>
+      </Card>
+      <Blown at={[X, MAST + 5]} swing={-6} sway={4}>
+        <Card smooth box={[X - 36, 10, 40, 32]}>
+          <Cast step={2}>
+            <Fold
+              tone="lead"
+              lit={`M${p(0, 0)}C${p(9, -3)} ${p(17, 4)} ${p(31, 1)}L${p(25, 5.6)}C${p(16, 7)} ${p(9, 2)} ${p(0, 5)}Z`}
+              shade={`M${p(0, 5)}C${p(9, 2)} ${p(16, 7)} ${p(25, 5.6)}L${p(29, 11)}C${p(17, 13)} ${p(9, 7)} ${p(0, 10)}Z`}
+            />
+          </Cast>
+        </Card>
+      </Blown>
+    </>
   );
 };
 
 type Bird = DartProps & { readonly lead?: boolean };
+type Pull = readonly [swing: number, sway: number];
 interface Flock {
   readonly box: readonly [number, number, number, number];
   /** The formation of the mark from the back to the front: two pairs and the coral
-   * one. The lower one of the last pair holds the string with the pennants. */
+   * one. The lower one of the last pair holds the string with the pennants. The three in
+   * front keep together, for the coral one's string passes close to its neighbour. */
   readonly rows: readonly [
     last: readonly [Bird, Bird],
-    middle: readonly [Bird, Bird],
-    front: readonly [Bird],
+    front: readonly [Bird, Bird, Bird],
   ];
+  /** Degrees that each row leans in a gust and sways all the time. */
+  readonly pull: readonly [Pull, Pull];
   readonly pennants: {
     readonly sag: number;
     readonly count: number;
@@ -218,8 +239,13 @@ const LARGE: Flock = {
     [
       { x: 284, y: 32, unit: 1.6 },
       { x: 310, y: 78, unit: 1.6 },
+      { x: 330, y: 36, unit: 1.95, lead: true },
     ],
-    [{ x: 330, y: 36, unit: 1.95, lead: true }],
+  ],
+  // Those in front go farther, and the garland holds the last ones back.
+  pull: [
+    [-0.4, 0.35],
+    [-0.7, 0.6],
   ],
   pennants: { sag: 24, count: 9, size: [11, 13] },
 };
@@ -233,8 +259,13 @@ const SMALL: Flock = {
     [
       { x: 184, y: 44, unit: 1.2 },
       { x: 203, y: 76, unit: 1.2 },
+      { x: 210, y: 40, unit: 1.5, lead: true },
     ],
-    [{ x: 210, y: 40, unit: 1.5, lead: true }],
+  ],
+  // So close together that one of them would touch the next one's string.
+  pull: [
+    [-0.6, 0.5],
+    [-0.6, 0.5],
   ],
   pennants: { sag: 17, count: 7, size: [9, 11] },
 };
@@ -242,44 +273,38 @@ const SMALL: Flock = {
 const cord = ({ x, y }: Bird) =>
   curve([RING, [(RING[0] + x) / 2, (RING[1] + y) / 2 + 5], [x, y]]);
 
-/** Seconds from one row to the one before it: the coral one feels the wind first. */
-const LATE = 2;
-
-const Tow = ({ box, rows, pennants }: Flock) =>
+const Tow = ({ box, rows, pull, pennants }: Flock) =>
   rows.map((birds, row) => {
     const holder = row === 0 ? birds[1] : undefined;
+    const [swing, sway] = pull[row];
     return (
-      <Card
-        key={birds[0].x}
-        smooth
-        move="anniversary-tow"
-        timing={{ animationDelay: `${-LATE * row}s` }}
-        box={box}
-      >
-        <Line
-          tone="thread"
-          width={0.7}
-          d={birds
-            .filter((bird) => bird !== holder)
-            .map(cord)
-            .join("")}
-        />
-        {holder && (
-          <Cast step={2}>
-            <Bunting
-              from={RING}
-              to={[holder.x, holder.y]}
-              bare={[0.1, 0.12]}
-              {...pennants}
-            />
-          </Cast>
-        )}
-        {birds.map((bird) => (
-          <Cast key={bird.x} step={3}>
-            <Dart {...bird} />
-          </Cast>
-        ))}
-      </Card>
+      <Blown key={birds[0].x} at={RING} swing={swing} sway={sway}>
+        <Card smooth box={box}>
+          <Line
+            tone="thread"
+            width={0.7}
+            d={birds
+              .filter((bird) => bird !== holder)
+              .map(cord)
+              .join("")}
+          />
+          {holder && (
+            <Cast step={2}>
+              <Bunting
+                from={RING}
+                to={[holder.x, holder.y]}
+                bare={[0.1, 0.12]}
+                {...pennants}
+              />
+            </Cast>
+          )}
+          {birds.map((bird) => (
+            <Cast key={bird.x} step={3}>
+              <Dart {...bird} />
+            </Cast>
+          ))}
+        </Card>
+      </Blown>
     );
   });
 
@@ -302,23 +327,24 @@ const Light = () => (
   />
 );
 
-/** The flock pulls first, the balloon follows, and what is loose comes last. */
+/** The balloon goes with the wind and rises a little with it, as it leans around a point
+ * far below on the right. What is tied to it follows. */
 const Flight = ({ flock }: { flock: Flock }) => (
   <>
-    <span className="anniversary-card anniversary-float">
-      <span className="anniversary-card anniversary-tilt">
-        <Pennant />
-        <Tow {...flock} />
-        <BalloonCard />
-        <Swell />
-        <Burner />
-      </span>
-    </span>
-    <Card move="anniversary-cloud" box={[-42, 246, 146, 52]}>
-      <Cast step={3}>
-        <Sheet tone="cloud" d={NEAR} />
-      </Cast>
-    </Card>
+    <Blown at={[X + 240, 600]} swing={-0.5} sway={0.22}>
+      <Pennant />
+      <Tow {...flock} />
+      <BalloonCard />
+      <Swell />
+      <Burner />
+    </Blown>
+    <Blown at={[30, -400]} swing={0.3} sway={0.16}>
+      <Card box={[-42, 246, 146, 52]}>
+        <Cast step={3}>
+          <Sheet tone="cloud" d={NEAR} />
+        </Cast>
+      </Card>
+    </Blown>
   </>
 );
 
@@ -351,11 +377,13 @@ export const Balloon = ({ low }: { low: boolean }) => {
               strength={0.55}
             />
             <Light />
-            <Card move="anniversary-cloud-far" box={[160, 212, 160, 60]}>
-              <Cast step={3}>
-                <Sheet tone="cloud-far" d={FAR} />
-              </Cast>
-            </Card>
+            <Blown at={[240, -340]} swing={0.2} sway={0.14}>
+              <Card box={[160, 212, 160, 60]}>
+                <Cast step={3}>
+                  <Sheet tone="cloud-far" d={FAR} />
+                </Cast>
+              </Card>
+            </Blown>
             <Flight flock={LARGE} />
           </span>
         </span>

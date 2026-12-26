@@ -4,6 +4,7 @@ import {
   cloud,
   cut,
   disc,
+  Firelight,
   Glow,
   Lamp,
   MarginPiece,
@@ -158,10 +159,25 @@ const TOWNS: readonly (readonly [number, number, number])[] = [
 ];
 const LIGHTS = TOWNS.map(([x, y, r]) => disc(x, y, r)).join("");
 
+/** The viewBox of a drawing: what lives is a layer no larger than it. */
+function around(d: string): string {
+  const points = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)];
+  const [xs, ys] = [1, 2].map((part) =>
+    points.map((point) => Number(point[part])),
+  );
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return [left, top, Math.max(...xs) - left, Math.max(...ys) - top]
+    .map((value) => value.toFixed(1))
+    .join(" ");
+}
+
+/** How far to both sides of the sun its light runs along the edge. */
+const LINE = 190;
+
 /** All that is cut once for one globe. `share` is how deep the day reaches into it and
  * how far the sun lights it. */
 function scenery(planet: Globe, share: number) {
-  const { air, bar, lay, shadow, sun } = planet;
+  const { air, bar, lay, shadow, sickle, sun } = planet;
   /** A bank of clouds with its flat foot towards us, `wide` px along the limb. */
   const bank = (
     turn: number,
@@ -191,6 +207,8 @@ function scenery(planet: Globe, share: number) {
     air: [air(27, 45), air(20, 40), air(14, 35), air(9.2, 30), air(5.6, 25)],
     /** The light that runs along the edge and dies away on both sides of the sun. */
     dawn: air(3.8, 22),
+    /** The same without what the globe covers. */
+    line: sickle(3.8, 22),
     dusk: shadow(32 * share, 32),
     night: shadow(82 * share, 46),
     land: lay(LAND, LAND_AT),
@@ -239,7 +257,7 @@ function Earth({ of }: { of: Scenery }) {
         ))}
         <Sheet tone="halo" edge={0} lamp={sun(64)} d={disc(x, y, 64)} />
         <Sheet tone="core" edge={0} lamp={sun(24)} d={disc(x, y, 23)} />
-        <Sheet tone="dawn" edge={0} lamp={sun(190)} d={of.dawn} />
+        <Sheet tone="dawn" edge={0} lamp={sun(110)} d={of.dawn} />
       </Paper>
       <Paper grain viewBox={BOX}>
         <Cast step={3}>
@@ -254,7 +272,15 @@ function Earth({ of }: { of: Scenery }) {
         <Cast step={1}>
           <Sheet tone="land" lamp={lit(250)} d={of.land} />
         </Cast>
-        <Sheet tone="city" edge={0} d={of.lights} />
+        {/* What shows through the lights of the towns when they dim. */}
+        <Sheet tone="unlit" edge={0} d={of.lights} />
+      </Paper>
+      <Firelight room="towns">
+        <Paper viewBox={around(of.lights)}>
+          <Sheet tone="city" edge={0} d={of.lights} />
+        </Paper>
+      </Firelight>
+      <Paper grain viewBox={BOX}>
         <Cast step={1}>
           <Sheet tone="veil" lamp={lit(230)} d={of.shadowClouds} />
         </Cast>
@@ -288,6 +314,38 @@ const Satellite = ({ of, path }: { of: Globe; path: string }) => (
   </Pivot>
 );
 
+/** The line of light along the edge of the Earth and its shine. It breathes: it gets
+ * longer to both sides of the sun and shorter again. */
+function Dawn({
+  of,
+  shine,
+}: {
+  of: Scenery;
+  shine: readonly [width: number, height: number];
+}) {
+  const [x, y] = of.planet.sun;
+  const box = [x - LINE, y - 60, LINE * 2, HEIGHT - y + 60];
+  return (
+    <Pivot x={0} y={0} className="cosmos-dawn">
+      <Paper
+        viewBox={box.map((value) => value.toFixed(1)).join(" ")}
+        style={{ overflow: "hidden" }}
+      >
+        <Sheet tone="dawn" edge={0} lamp={of.sun(LINE)} d={of.line} />
+      </Paper>
+      <Pivot x={x} y={y} className="cosmos-flare">
+        <Glow
+          color="var(--cosmos-flare)"
+          x={0}
+          y={0}
+          size={shine}
+          strength={1}
+        />
+      </Pivot>
+    </Pivot>
+  );
+}
+
 const HUES = [
   "var(--cosmos-core)",
   "var(--cosmos-sky)",
@@ -309,15 +367,7 @@ export function Sunrise({ placement }: SeasonalAtmosphereProps) {
     >
       <Lamp hues={HUES} x={x} y={y} reach={inChat ? 420 : x} edge />
       <Earth of={earth} />
-      <Pivot x={x} y={y} className="cosmos-flare">
-        <Glow
-          color="var(--cosmos-flare)"
-          x={0}
-          y={0}
-          size={inChat ? [330, 54] : [190, 36]}
-          strength={1}
-        />
-      </Pivot>
+      <Dawn of={earth} shine={inChat ? [330, 54] : [190, 36]} />
       <Satellite
         of={earth.planet}
         path={inChat ? "cosmos-pass" : "cosmos-hop"}

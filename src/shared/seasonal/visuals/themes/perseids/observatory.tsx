@@ -1,8 +1,10 @@
 // The answer in the lower right corner: an observatory on a ridge with its slit open
-// towards the goose, and the tent of somebody who prefers the grass.
+// towards the goose, and the tent of somebody who prefers the grass. Their light wavers,
+// and the pines around them nod in the wind.
 import {
   arch,
   Cast,
+  Firelight,
   Fold,
   fir,
   Glow,
@@ -14,6 +16,7 @@ import {
   Sheet,
 } from "../../kit";
 import { dome, telescope, tent, tube } from "./gear";
+import { Nodding, within } from "./nodding";
 
 const [WIDTH, HEIGHT] = [330, 226];
 const FLOOR = HEIGHT + 2;
@@ -46,12 +49,15 @@ const far = [
     ],
     FLOOR,
   ),
-  fir({ x: 112, base: 170, height: 24, width: 13 }),
-  fir({ x: 124, base: 166, height: 37, width: 18, tiers: 4 }),
-  fir({ x: 138, base: 162, height: 27, width: 14 }),
   fir({ x: 294, base: 136, height: 46, width: 24, tiers: 4 }),
   fir({ x: 311, base: 134, height: 62, width: 30, tiers: 4 }),
 ].join("");
+/** They stand behind the ridge and against the sky. */
+const outpost =
+  fir({ x: 112, base: 170, height: 24, width: 13 }) +
+  fir({ x: 124, base: 166, height: 37, width: 18, tiers: 4 }) +
+  fir({ x: 138, base: 162, height: 27, width: 14 }) +
+  within(46, 72, 331, FLOOR);
 const middle = [
   hill(
     [
@@ -119,6 +125,11 @@ const front = [
   }),
 ].join("");
 
+const windows =
+  arch({ x: DOME.x - 18, base: foot - 7, width: 6, height: 10 }) +
+  arch({ x: DOME.x + 1, base: foot + 1, width: 9, height: 17 }) +
+  arch({ x: DOME.x + 20, base: foot - 7, width: 6, height: 10 });
+
 /** The camp in the grass. Its telescope looks the same way as the large one. */
 const camp = tent({ x: 150, base: 201, size: 32 });
 const scope = telescope({ x: 92, base: 207, size: 28 });
@@ -127,6 +138,20 @@ const percent = (x: number, y: number) => ({
   x: (x / WIDTH) * 100,
   y: (y / HEIGHT) * 100,
 });
+
+const BOX = `0 0 ${WIDTH} ${HEIGHT}`;
+/** What stands open before the slit. */
+const Opening = () => (
+  <>
+    <Cast step={1}>
+      <Fold tone="tube" {...barrel} />
+    </Cast>
+    <Cast step={1}>
+      <Sheet tone="dome1" edge={0} d={shutters.far} />
+      <Sheet tone="dome1" d={shutters.near} />
+    </Cast>
+  </>
+);
 
 export function Observatory() {
   return (
@@ -150,7 +175,12 @@ export function Observatory() {
         strength={0.55}
         pulse="breath"
       />
-      <Paper grain viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
+      <Nodding x={124} y={166} sway={3.6} box={[102, 126, 148, 174]} grain>
+        <Cast step={2}>
+          <Sheet tone="far" d={outpost} />
+        </Cast>
+      </Nodding>
+      <Paper grain viewBox={BOX}>
         <Cast step={2}>
           <Sheet tone="far" d={far} />
         </Cast>
@@ -164,26 +194,12 @@ export function Observatory() {
               [right - 3, foot + 4],
             ])}
           />
-          <Sheet
-            tone="pane"
-            edge={0}
-            d={
-              arch({ x: DOME.x - 18, base: foot - 7, width: 6, height: 10 }) +
-              arch({ x: DOME.x + 1, base: foot + 1, width: 9, height: 17 }) +
-              arch({ x: DOME.x + 20, base: foot - 7, width: 6, height: 10 })
-            }
-          />
+          <Sheet tone="pane-low" edge={0} d={windows} />
           {skin.map(({ tone, d }) => (
             <Sheet key={d} tone={tone} edge={0} d={d} />
           ))}
-          <Sheet tone="slit" edge={0} d={slit} />
-          <Cast step={1}>
-            <Fold tone="tube" {...barrel} />
-          </Cast>
-          <Cast step={1}>
-            <Sheet tone="dome1" edge={0} d={shutters.far} />
-            <Sheet tone="dome1" d={shutters.near} />
-          </Cast>
+          <Sheet tone="slit-low" edge={0} d={slit} />
+          <Opening />
           <Cast step={1}>
             <Sheet
               tone="ring"
@@ -199,17 +215,39 @@ export function Observatory() {
             />
           </Cast>
         </Cast>
+      </Paper>
+      <Firelight flame="dome">
+        <Paper grain viewBox="186 82 60 68">
+          <Sheet tone="slit" edge={0} d={slit} />
+        </Paper>
+      </Firelight>
+      <Firelight flame="dome">
+        <Paper grain viewBox="186 82 60 68">
+          <Sheet tone="pane" edge={0} d={windows} />
+        </Paper>
+      </Firelight>
+      <Paper grain viewBox={BOX}>
+        <Opening />
         <Cast step={3}>
           <Sheet tone="middle" d={middle} />
         </Cast>
         <Cast step={3}>
           <Sheet tone="tent-side" d={camp.side} />
           <Sheet tone="tent" d={camp.gable} />
-          <Sheet tone="pane" edge={0} d={camp.door} />
+          <Sheet tone="pane-low" edge={0} d={camp.door} />
         </Cast>
+      </Paper>
+      <Firelight flame="camp">
+        <Paper grain viewBox="140 172 22 32">
+          <Sheet tone="pane" edge={0} d={camp.door} />
+        </Paper>
+      </Firelight>
+      <Nodding x={304} y={180} sway={1.9} box={[270, 102, 326, 184]} grain>
         <Cast step={3} glow={[-1, 0]}>
           <Sheet tone="near" d={pines} />
         </Cast>
+      </Nodding>
+      <Paper grain viewBox={BOX}>
         <Cast step={3}>
           <Sheet tone="near" d={near} />
         </Cast>
@@ -222,13 +260,14 @@ export function Observatory() {
           <Sheet tone="front" d={front} />
         </Cast>
       </Paper>
-      <Glow
-        color="var(--perseids-amber)"
-        {...percent(160, 186)}
-        size={[120, 84]}
-        strength={0.4}
-        pulse="flicker"
-      />
+      <Firelight flame="camp">
+        <Glow
+          color="var(--perseids-amber)"
+          {...percent(160, 186)}
+          size={[120, 84]}
+          strength={0.4}
+        />
+      </Firelight>
     </MarginPiece>
   );
 }

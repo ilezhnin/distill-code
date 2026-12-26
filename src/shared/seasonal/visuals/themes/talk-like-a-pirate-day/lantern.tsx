@@ -4,8 +4,9 @@ import {
   Cast,
   cut,
   disc,
+  Firelight,
+  Flame,
   Fold,
-  flame,
   Paper,
   type Point,
   polygon,
@@ -123,61 +124,78 @@ const pierced = [
   disc(15.6, 50.2, 1.7, 2.4),
 ].join("");
 
-/** 0 0 is the top of the ring. */
-export const Lantern = () => (
-  <Paper viewBox={`${-WIDTH / 2} 0 ${WIDTH} ${HEIGHT}`}>
-    <Cast step={3}>
-      <Sheet tone="brass" d={cut(disc(0, 7.4, 7.2), disc(0, 7.4, 4.5))} />
-      <Fold
-        tone="bronze"
-        lit="M-2.8 13.6Q-1.6 12.8 0 12.8V25L-13.6 26.4Q-7.4 21.6-2.8 13.6Z"
-        shade="M0 12.8Q1.6 12.8 2.8 13.6 7.4 21.6 13.6 26.4L0 25Z"
-      />
-      <Fold tone="bronze" lit="M-9.4 25H0V36H-9.4Z" shade="M0 25H9.4V36H0Z" />
-      <Sheet tone="glass" edge={0} lamp={[0, HEART, 58]} d={glass} />
-      <Sheet tone="shine" edge={0} lamp={[0, HEART, 34]} d={glass} />
+const PANES = SIDES.flatMap(windows).join("");
+const VIEW = `${-WIDTH / 2} 0 ${WIDTH} ${HEIGHT}`;
+
+/** All that lies in front of the glass. */
+const Frame = () => (
+  <>
+    <Sheet
+      tone="bronze-front"
+      edge={0}
+      d={polygon([
+        [-4.4, HEART + 21],
+        [-3, HEART + 11],
+        [3, HEART + 11],
+        [4.4, HEART + 21],
+      ])}
+    />
+    {SIDES.map((side) => (
       <Sheet
-        tone="flame"
-        edge={0}
-        d={flame({ x: 0, base: HEART + 11, height: 19, lean: 0.14 })}
+        key={side}
+        tone={`bronze-${side}`}
+        d={cut(body[side], ...windows(side))}
       />
-      <Sheet
-        tone="bronze-front"
-        edge={0}
-        d={polygon([
-          [-4.4, HEART + 21],
-          [-3, HEART + 11],
-          [3, HEART + 11],
-          [4.4, HEART + 21],
-        ])}
-      />
-      {SIDES.map((side) => (
-        <Sheet
-          key={side}
-          tone={`bronze-${side}`}
-          d={cut(body[side], ...windows(side))}
-        />
-      ))}
-      {SIDES.map((side) => (
-        <Sheet key={side} tone={`bronze-${side}`} d={roof[side]} />
-      ))}
-      <Sheet tone="flame" edge={0} d={pierced} />
-      <Cast step={2}>
-        <Sheet tone="brass" d={band(EAVES, 4.8, [2, 3, 2])} />
-      </Cast>
-      <Cast step={1}>
-        <Sheet tone="brass" d={band([85.2, 13.1, 29.8, 2.9], 2.4)} />
-      </Cast>
-      {SIDES.map((side) => (
-        <Sheet key={side} tone={`bronze-${side}`} d={bowl[side]} />
-      ))}
-      <Cast step={1}>
-        <Sheet tone="brass" d={band([121.4, 10.8, 25.2, 2], 7.4)} />
-      </Cast>
-      <Sheet
-        tone="brass"
-        d="M-4.2 145.4C-4.2 142.8-2.4 141.4 0 141.4S4.2 142.8 4.2 145.4C4.2 148.4 1.4 150.6 0 156-1.4 150.6-4.2 148.4-4.2 145.4Z"
-      />
+    ))}
+    {SIDES.map((side) => (
+      <Sheet key={side} tone={`bronze-${side}`} d={roof[side]} />
+    ))}
+    <Sheet tone="flame" edge={0} d={pierced} />
+    <Cast step={2}>
+      <Sheet tone="brass" d={band(EAVES, 4.8, [2, 3, 2])} />
     </Cast>
-  </Paper>
+    <Cast step={1}>
+      <Sheet tone="brass" d={band([85.2, 13.1, 29.8, 2.9], 2.4)} />
+    </Cast>
+    {SIDES.map((side) => (
+      <Sheet key={side} tone={`bronze-${side}`} d={bowl[side]} />
+    ))}
+    <Cast step={1}>
+      <Sheet tone="brass" d={band([121.4, 10.8, 25.2, 2], 7.4)} />
+    </Cast>
+    <Sheet
+      tone="brass"
+      d="M-4.2 145.4C-4.2 142.8-2.4 141.4 0 141.4S4.2 142.8 4.2 145.4C4.2 148.4 1.4 150.6 0 156-1.4 150.6-4.2 148.4-4.2 145.4Z"
+    />
+  </>
+);
+
+/** 0 0 is the top of the ring. The light in the glass follows the flame, and the frame
+ * lies over both. */
+export const Lantern = () => (
+  <>
+    <Paper viewBox={VIEW}>
+      <Cast step={3}>
+        <Sheet tone="brass" d={cut(disc(0, 7.4, 7.2), disc(0, 7.4, 4.5))} />
+        <Fold
+          tone="bronze"
+          lit="M-2.8 13.6Q-1.6 12.8 0 12.8V25L-13.6 26.4Q-7.4 21.6-2.8 13.6Z"
+          shade="M0 12.8Q1.6 12.8 2.8 13.6 7.4 21.6 13.6 26.4L0 25Z"
+        />
+        <Fold tone="bronze" lit="M-9.4 25H0V36H-9.4Z" shade="M0 25H9.4V36H0Z" />
+        <Sheet tone="ember" edge={0} lamp={[0, HEART, 58]} d={glass} />
+        <Frame />
+      </Cast>
+    </Paper>
+    <Firelight flame="lantern">
+      <Paper viewBox="-34 60 68 66">
+        <Sheet tone="glass" edge={0} lamp={[0, HEART, 58]} d={PANES} />
+        <Sheet tone="shine" edge={0} lamp={[0, HEART, 34]} d={PANES} />
+      </Paper>
+    </Firelight>
+    <Flame x={0} y={HEART + 11} height={19} name="lantern" />
+    <Paper viewBox={VIEW}>
+      <Frame />
+    </Paper>
+  </>
 );

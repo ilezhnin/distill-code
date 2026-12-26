@@ -72,24 +72,34 @@ export const JackShell = () => (
   </Cast>
 );
 
-/** The fire in its holes. It has no grain, and the wall of the shell shows above. */
-export function JackFire() {
+/** What shines in its holes. The wall of the shell shows above it. */
+function Inside({ tone }: { tone: "fire" | "coals" }) {
   const id = useId();
   return (
     <>
       <clipPath id={id}>
         <path d={holes} />
       </clipPath>
-      <g transform="translate(0.7 0.9)">
-        <Sheet tone="rim" edge={0} d={holes} />
-      </g>
-      <Sheet tone="flesh" edge={0} lamp={[...FLAME, 84]} d={holes} />
       <g clipPath={`url(#${id})`}>
         <g transform="translate(-0.4 2.8)">
-          <Sheet tone="fire" edge={0} lamp={[...FLAME, 72]} d={face} />
+          <Sheet tone={tone} edge={0} lamp={[...FLAME, 72]} d={face} />
         </g>
       </g>
-      <Sheet tone="fire" edge={0} d={gap} />
+      <Sheet tone={tone} edge={0} d={gap} />
     </>
   );
 }
+
+/** Its holes, without grain. When the flame ducks, they are as dim as this. */
+export const JackHoles = () => (
+  <>
+    <g transform="translate(0.7 0.9)">
+      <Sheet tone="rim" edge={0} d={holes} />
+    </g>
+    <Sheet tone="flesh" edge={0} lamp={[...FLAME, 84]} d={holes} />
+    <Inside tone="coals" />
+  </>
+);
+
+/** The fire in them, for the Firelight that lies over them. */
+export const JackFire = () => <Inside tone="fire" />;

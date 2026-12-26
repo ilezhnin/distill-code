@@ -7,6 +7,7 @@ import {
   curve,
   disc,
   Emblem,
+  Firelight,
   Fold,
   Glow,
   grass,
@@ -17,6 +18,7 @@ import {
   lantern,
   Mat,
   Paper,
+  Pivot,
   type Point,
   polygon,
   Rim,
@@ -27,7 +29,7 @@ import {
   ToastTint,
 } from "../../kit";
 import { type Sitting, sittingBird } from "./bird";
-import { FloatingLantern } from "./floating";
+import { type Floating, FloatingLantern, LanternPaper } from "./floating";
 import { ripple, swell } from "./ripples";
 import { skyLantern } from "./skyLantern";
 
@@ -44,62 +46,132 @@ const Bird = (sitting: Sitting) => {
   );
 };
 
-/** A ribbed lantern under the place where it is tied: `[tone, width, height]`. */
-function Tied({
-  x,
-  y,
-  cord,
-  tone,
-  width,
-  height,
-}: {
-  x: number;
-  y: number;
+/** The edge of a drawing on whole pixels of a display at 150 %, as in a still one. */
+const whole = (value: number) => 2 * Math.floor(value / 2);
+/** A Paper around `[x, y]`, the pivot of what moves, that reaches so far to each side. */
+const around = (
+  [x, y]: Point,
+  [left, up, right, down]: readonly [number, number, number, number],
+) => {
+  const [from, top] = [whole(x - left), whole(y - up)];
+  return [
+    from - x,
+    top - y,
+    whole(x + right) + 2 - from,
+    whole(y + down) + 2 - top,
+  ];
+};
+
+interface Tie {
+  /** The place on the cord. */
+  readonly at: { readonly x: number; readonly y: number };
   /** Length of its string. */
-  cord: number;
-  tone: string;
-  width: number;
-  height: number;
-}) {
+  readonly cord: number;
+  readonly tone: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A ribbed lantern that swings under the place where it is tied. Its paper lies there
+ * dim and once more lit, and the lit one wavers with its light on the air around it. */
+function Tied({ at: place, cord, tone, width, height }: Tie) {
+  const [px, py] = [Math.round(place.x), Math.round(place.y)];
+  const [x, y] = [place.x - px, place.y - py];
   const top = y + cord;
   const skin = lantern({ x, y: top + height / 2, width, height, ribs: 4 });
+  const d = skin.lit + skin.shade;
+  const reach = width * 1.5;
+  const paper = (
+    <Sheet tone={tone} lamp={[x, top + height * 0.7, height * 0.95]} d={d} />
+  );
+  const ring = (
+    <Sheet
+      tone="ring"
+      edge={0}
+      d={
+        polygon([
+          [x - width * 0.24, top - 0.5],
+          [x + width * 0.24, top - 0.5],
+          [x + width * 0.24, top + 0.6],
+          [x - width * 0.24, top + 0.6],
+        ]) +
+        polygon([
+          [x - width * 0.22, top + height - 0.5],
+          [x + width * 0.22, top + height - 0.5],
+          [x + width * 0.22, top + height + 0.6],
+          [x - width * 0.22, top + height + 0.6],
+        ])
+      }
+    />
+  );
   return (
-    <>
-      <Line tone="cord" width={0.6} d={`M${x} ${y}L${x} ${top}`} />
-      <Sheet
-        tone="halo"
-        edge={0}
-        lamp={[x, top + height * 0.6, width * 1.5]}
-        d={disc(x, top + height * 0.6, width * 1.5)}
-      />
-      <Cast step={1}>
-        <Sheet
-          tone={tone}
-          lamp={[x, top + height * 0.7, height * 0.95]}
-          d={skin.lit + skin.shade}
-        />
-        <Sheet
-          tone="ring"
-          edge={0}
-          d={
-            polygon([
-              [x - width * 0.24, top - 0.5],
-              [x + width * 0.24, top - 0.5],
-              [x + width * 0.24, top + 0.6],
-              [x - width * 0.24, top + 0.6],
-            ]) +
-            polygon([
-              [x - width * 0.22, top + height - 0.5],
-              [x + width * 0.22, top + height - 0.5],
-              [x + width * 0.22, top + height + 0.6],
-              [x - width * 0.22, top + height + 0.6],
-            ])
-          }
-        />
-      </Cast>
-    </>
+    <Hanging x={px} y={py} thread={0} tone="cord" swing={7} sway={8}>
+      <Paper
+        viewBox={around([px, py], [width, 2, width, height + 4]).join(" ")}
+      >
+        <Line tone="cord" width={0.6} d={`M${x} ${y}L${x} ${top}`} />
+        <Cast step={1}>
+          {paper}
+          <Sheet tone="unlit" edge={0} d={d} />
+          {ring}
+        </Cast>
+      </Paper>
+      <Firelight flame={`cord-${px}`}>
+        <Paper
+          viewBox={around(
+            [px, py],
+            [
+              reach + 1,
+              reach - height * 0.6,
+              reach + 1,
+              height * 0.6 + reach + 2,
+            ],
+          ).join(" ")}
+        >
+          <Sheet
+            tone="halo"
+            edge={0}
+            lamp={[x, top + height * 0.6, reach]}
+            d={disc(x, top + height * 0.6, reach)}
+          />
+          {paper}
+          {ring}
+        </Paper>
+      </Firelight>
+    </Hanging>
   );
 }
+
+/** A bird that keeps its balance on the place where it sits. */
+const Balancing = (sitting: Sitting) => {
+  const [x, y] = [Math.round(sitting.x), Math.floor(sitting.base)];
+  return (
+    <Hanging x={x} y={y} thread={0} tone="cord" swing={0} sway={8}>
+      <Paper viewBox={around([x, y], [10, 11, 10, 2]).join(" ")}>
+        <Bird {...sitting} x={sitting.x - x} base={sitting.base - y} />
+      </Paper>
+    </Hanging>
+  );
+};
+
+/** The light of a FloatingLantern with `dim` and what of it lies on the water. */
+const Afloat = ({
+  of: one,
+  children,
+}: {
+  of: Floating;
+  children?: ReactNode;
+}) => {
+  const [x, y] = [whole(one.x - one.size * 2), whole(one.y - one.size * 1.3)];
+  return (
+    <Firelight flame={`float-${one.x}`}>
+      <Paper viewBox={[x, y, whole(one.size * 4) + 2, 2 - y].join(" ")}>
+        {children}
+        <LanternPaper {...one} />
+      </Paper>
+    </Firelight>
+  );
+};
 
 const post = (x: number, height: number) =>
   polygon([
@@ -144,8 +216,49 @@ const Glints = ({ x, list }: { x: number; list: readonly Ripple[] }) => (
 
 const first = rope([22, -17], [118, -15], 3.2);
 const second = rope([118, -15], [212, -17], 4.2);
+/** The lanterns of the cord from left to right. */
+const TIED: readonly Tie[] = [
+  {
+    at: first.at(0.22),
+    cord: 0.4,
+    tone: "glow-honey",
+    width: 8,
+    height: 10.5,
+  },
+  { at: first.at(0.5), cord: 1.4, tone: "glow-rose", width: 6.4, height: 8.4 },
+  { at: first.at(0.8), cord: 0.4, tone: "glow-honey", width: 7, height: 9 },
+  {
+    at: second.at(0.17),
+    cord: 0.6,
+    tone: "glow-lilac",
+    width: 6.4,
+    height: 8.4,
+  },
+  {
+    at: second.at(0.7),
+    cord: 0.2,
+    tone: "glow-honey",
+    width: 8.6,
+    height: 11,
+  },
+];
+
 const Cord = () => (
-  <Stand width={330}>
+  <Stand
+    width={330}
+    life={
+      <>
+        {TIED.map((tie) => (
+          <Tied key={tie.at.x} {...tie} />
+        ))}
+        <Balancing
+          x={second.at(0.44).x}
+          base={second.at(0.44).y + 0.7}
+          length={11}
+        />
+      </>
+    }
+  >
     <Ground
       tone="reed-back"
       crest={[
@@ -188,42 +301,6 @@ const Cord = () => (
       <Sheet tone="bridge" d={post(22, 17) + post(118, 15) + post(212, 17)} />
     </Cast>
     <Line tone="cord" width={0.8} d={first.d + second.d} />
-    <Tied
-      {...first.at(0.22)}
-      cord={0.4}
-      tone="glow-honey"
-      width={8}
-      height={10.5}
-    />
-    <Tied
-      {...first.at(0.5)}
-      cord={1.4}
-      tone="glow-rose"
-      width={6.4}
-      height={8.4}
-    />
-    <Tied
-      {...first.at(0.8)}
-      cord={0.4}
-      tone="glow-honey"
-      width={7}
-      height={9}
-    />
-    <Tied
-      {...second.at(0.17)}
-      cord={0.6}
-      tone="glow-lilac"
-      width={6.4}
-      height={8.4}
-    />
-    <Tied
-      {...second.at(0.7)}
-      cord={0.2}
-      tone="glow-honey"
-      width={8.6}
-      height={11}
-    />
-    <Bird x={second.at(0.44).x} base={second.at(0.44).y + 0.4} length={12} />
     <Bird x={252} base={-1.2} length={13} look="left" lean={-6} />
   </Stand>
 );
@@ -232,7 +309,19 @@ const Cord = () => (
 const LooseEnd = () => {
   const end = rope([96, -15], [58, -1.6], 4);
   return (
-    <Stand side="right" width={140}>
+    <Stand
+      side="right"
+      width={140}
+      life={
+        <Tied
+          at={end.at(0.34)}
+          cord={0.4}
+          tone="glow-honey"
+          width={7}
+          height={9}
+        />
+      }
+    >
       <Ground
         tone="reed-back"
         crest={[
@@ -260,13 +349,6 @@ const LooseEnd = () => {
         />
       </Cast>
       <Line tone="cord" width={0.8} d={end.d} />
-      <Tied
-        {...end.at(0.34)}
-        cord={0.4}
-        tone="glow-honey"
-        width={7}
-        height={9}
-      />
       <Bird x={47} base={-1.6} length={12.5} lean={4} />
     </Stand>
   );
@@ -318,10 +400,22 @@ const hut = (x: number, half: number, tall: number) => ({
     .join(""),
 });
 const huts = [hut(44, 9, 13), hut(66, 6.6, 9.6), hut(108, 8, 11)];
+/** The names of their fires. */
+const ROOMS = ["hut 0", "hut 1", "ferry"] as const;
 
-/** The far shore: a village between round trees, every window lit. */
+/** The far shore: a village between round trees, every window lit. The fire of each house
+ * is its own. */
 const FarShore = () => (
-  <Stand width={212}>
+  <Stand
+    width={212}
+    life={huts.map(({ panes }, house) => (
+      <Firelight key={panes} room={ROOMS[house]}>
+        <Paper viewBox="34 -8 82 8">
+          <Sheet tone="pane" edge={0} d={panes} />
+        </Paper>
+      </Firelight>
+    ))}
+  >
     <Cast step={1}>
       <Sheet
         tone="far"
@@ -359,10 +453,9 @@ const FarShore = () => (
         }
       />
     </Cast>
-    {huts.map(({ wall, roof, panes }) => (
+    {huts.map(({ wall, roof }) => (
       <Cast key={roof} step={1}>
         <Sheet tone="bridge" d={wall} />
-        <Sheet tone="pane" edge={0} d={panes} />
         <Sheet tone="stone" d={roof} />
       </Cast>
     ))}
@@ -393,9 +486,31 @@ const FarShore = () => (
   </Stand>
 );
 
+const LEADING: Floating = { x: 58, y: -0.8, size: 10.5 };
+const FOLLOWING: Floating = { x: 98, y: -0.6, size: 7 };
 /** Two lanterns are already on their way. */
 const OnTheWay = () => (
-  <Stand side="right" width={150}>
+  <Stand
+    side="right"
+    width={150}
+    life={
+      <>
+        <Afloat of={LEADING}>
+          <Glints
+            x={62}
+            list={[
+              [46, -0.6, 5, 0.5],
+              [60, 0.7, 8, 0.6],
+              [74, 0.1, 6, 0.5],
+            ]}
+          />
+        </Afloat>
+        <Afloat of={FOLLOWING}>
+          <Glints x={62} list={[[104, 0.4, 7, 0.5]]} />
+        </Afloat>
+      </>
+    }
+  >
     <Shallows
       from={2}
       to={146}
@@ -407,20 +522,11 @@ const OnTheWay = () => (
       ]}
     />
     <Cast step={1}>
-      <FloatingLantern x={58} y={-0.8} size={10.5} />
+      <FloatingLantern {...LEADING} dim />
     </Cast>
     <Cast step={1}>
-      <FloatingLantern x={98} y={-0.6} size={7} />
+      <FloatingLantern {...FOLLOWING} dim />
     </Cast>
-    <Glints
-      x={62}
-      list={[
-        [46, -0.6, 5, 0.5],
-        [60, 0.7, 8, 0.6],
-        [74, 0.1, 6, 0.5],
-        [104, 0.4, 7, 0.5],
-      ]}
-    />
   </Stand>
 );
 
@@ -452,33 +558,21 @@ const head = (x: number, y: number, long: number, turn: number) => {
   );
 };
 
-/** The left wing of the composer. The scenes draw it once more in front of their
- * puppets, so it brings its own colours. */
-/** Reeds that a gust of the kindling bends around their foot, see theme.css. */
+/** Reeds around their foot. A gust of the kindling bends them, see theme.css, and the
+ * wind bends both tufts as one, for they stand in each other. */
 const Tuft = ({ foot, children }: { foot: number; children: ReactNode }) => (
-  <span className="lantern-tuft" style={{ transformOrigin: `${foot}px 100%` }}>
-    <Stand width={70}>
-      <Cast step={1}>{children}</Cast>
-    </Stand>
-  </span>
+  <Pivot x={foot - WING} y={0} className="lantern-tuft">
+    <Paper viewBox="-14 -26 34 28">
+      <g transform={`translate(${-foot} 0)`}>
+        <Cast step={1}>{children}</Cast>
+      </g>
+    </Paper>
+  </Pivot>
 );
+const WING = 24;
 
-export const ComposerWing = () => (
-  <Rim className={PAPER}>
-    <Stand width={300}>
-      <Shallows
-        from={0}
-        to={286}
-        up={2.5}
-        around={[
-          [70, -3.1, 15, 1.2],
-          [101, -4.4, 7, 0.9],
-          [146, -2.9, 18, 1.1],
-          [193, -2, 9, 0.8],
-          [236, -1, 6, 0.6],
-        ]}
-      />
-    </Stand>
+const Tufts = () => (
+  <Hanging x={WING} y={0} thread={0} tone="cord" swing={-4} sway={4.4}>
     <Tuft foot={16}>
       <Line tone="reed" width={0.9} d={stalk(15, 20, -23)} />
       <Sheet tone="cattail" d={head(20, -23, 6.4, 12)} />
@@ -513,6 +607,27 @@ export const ComposerWing = () => (
         })}
       />
     </Tuft>
+  </Hanging>
+);
+
+/** The left wing of the composer. The scenes draw it once more in front of their
+ * puppets, so it brings its own colours. */
+export const ComposerWing = () => (
+  <Rim className={PAPER}>
+    <Stand width={300} life={<Tufts />}>
+      <Shallows
+        from={0}
+        to={286}
+        up={2.5}
+        around={[
+          [70, -3.1, 15, 1.2],
+          [101, -4.4, 7, 0.9],
+          [146, -2.9, 18, 1.1],
+          [193, -2, 9, 0.8],
+          [236, -1, 6, 0.6],
+        ]}
+      />
+    </Stand>
     <Stand width={100}>
       <Cast step={1}>
         <Sheet tone="tide3" edge={0.3} d={swell(4, 92, 1.9)} />
@@ -521,21 +636,39 @@ export const ComposerWing = () => (
   </Rim>
 );
 
+const MOORED: Floating = { x: 128, y: -0.8, size: 11 };
+/** A part of its light on the water stays, or the pool would jump with the flame. */
+const Pool = ({ strength }: { strength: number }) => (
+  <Glow color="var(--glow)" x={0} y={0} size={[96, 44]} strength={strength} />
+);
+
 export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
       <span className="lantern-pool">
-        <Glow
-          color="var(--glow)"
-          x={0}
-          y={0}
-          size={[96, 44]}
-          strength={0.62}
-          pulse="breath"
-        />
+        <Pool strength={0.22} />
+        <Firelight flame={`float-${MOORED.x}`}>
+          <Pool strength={0.5} />
+        </Firelight>
       </span>
-      <Stand side="right" width={240}>
+      <Stand
+        side="right"
+        width={240}
+        life={
+          <Afloat of={MOORED}>
+            <Glints
+              x={128}
+              list={[
+                [112, -1, 6, 0.6],
+                [129, 0.6, 9, 0.7],
+                [145, -0.7, 8, 0.6],
+                [164, -0.1, 5, 0.5],
+              ]}
+            />
+          </Afloat>
+        }
+      >
         <Shallows
           from={0}
           to={236}
@@ -549,17 +682,8 @@ export const Composer = () => (
           ]}
         />
         <Cast step={1}>
-          <FloatingLantern x={128} y={-0.8} size={11} />
+          <FloatingLantern {...MOORED} dim />
         </Cast>
-        <Glints
-          x={128}
-          list={[
-            [112, -1, 6, 0.6],
-            [129, 0.6, 9, 0.7],
-            [145, -0.7, 8, 0.6],
-            [164, -0.1, 5, 0.5],
-          ]}
-        />
       </Stand>
     </Rim>
   </>
@@ -609,12 +733,19 @@ export const ChatHang = () => (
   <Hang className={PAPER}>
     {(
       [
-        [first.at(0.22).x, 6.4, "tassel-rose", 8.4],
-        [first.at(0.8).x, 3.4, "tassel-honey", 7],
-        [second.at(0.7).x, 7.6, "tassel-lilac", 7.2],
+        [first.at(0.22).x, 6.4, "tassel-rose", 8.4, 6],
+        [first.at(0.8).x, 3.4, "tassel-honey", 7, 8.4],
+        [second.at(0.7).x, 7.6, "tassel-lilac", 7.2, 6],
       ] as const
-    ).map(([x, thread, tone, long]) => (
-      <Hanging key={x} x={x} thread={thread} tone="cord" swing={5}>
+    ).map(([x, thread, tone, long, sway]) => (
+      <Hanging
+        key={x}
+        x={Number(x.toFixed(1))}
+        thread={thread}
+        tone="cord"
+        swing={7}
+        sway={sway}
+      >
         <Tassel tone={tone} long={long} />
       </Hanging>
     ))}

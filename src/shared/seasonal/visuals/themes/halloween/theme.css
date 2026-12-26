@@ -20,6 +20,16 @@
   --tone-flesh-shade: oklch(0.5 0.15 38);
   --tone-fire-lit: oklch(1 0.03 100);
   --tone-fire-shade: oklch(0.92 0.155 88);
+  --tone-coals-lit: oklch(0.8 0.15 70);
+  --tone-coals-shade: oklch(0.68 0.17 56);
+  --tone-dim-lit: oklch(0.88 0.13 88);
+  --tone-dim-shade: oklch(0.8 0.15 78);
+  --tone-unlit-lit: oklch(0.42 0.08 330);
+  --tone-unlit-shade: oklch(0.36 0.075 318);
+  --tone-wisp-lit: oklch(0.7 0.05 312);
+  --tone-wisp-shade: oklch(0.62 0.06 306);
+  --tone-haze-lit: oklch(0.8 0.045 312);
+  --tone-haze-shade: oklch(0.74 0.055 306);
   --tone-stem-lit: oklch(0.6 0.095 122);
   --tone-stem-shade: oklch(0.43 0.08 130);
   --tone-stem-edge: oklch(0.84 0.09 112);
@@ -214,6 +224,16 @@
   --tone-flesh-shade: oklch(0.6 0.18 44);
   --tone-fire-lit: oklch(0.99 0.08 102);
   --tone-fire-shade: oklch(0.86 0.18 78);
+  --tone-coals-lit: oklch(0.72 0.17 60);
+  --tone-coals-shade: oklch(0.6 0.17 48);
+  --tone-dim-lit: oklch(0.87 0.146 91);
+  --tone-dim-shade: oklch(0.76 0.172 70);
+  --tone-unlit-lit: oklch(0.41 0.07 50);
+  --tone-unlit-shade: oklch(0.35 0.06 40);
+  --tone-wisp-lit: oklch(0.82 0.035 312);
+  --tone-wisp-shade: oklch(0.7 0.045 306);
+  --tone-haze-lit: oklch(0.52 0.045 312);
+  --tone-haze-shade: oklch(0.42 0.045 304);
   --tone-stem-lit: oklch(0.52 0.08 116);
   --tone-stem-shade: oklch(0.32 0.06 128);
   --tone-stem-edge: oklch(0.76 0.1 100);
@@ -438,6 +458,11 @@
     calc(var(--halloween-rise) * var(--halloween-rest))
   );
 }
+/* The bloom of the large pumpkin's flame, cut along the crest of the ground. */
+.halloween-air {
+  position: absolute;
+  inset: 0;
+}
 /* Two bats. They glide, and beat their wings a few times to stay where they are. */
 .halloween-wings {
   --halloween-ease-beat: linear(
@@ -480,17 +505,25 @@
     animation: halloween-glide 64s ease-in-out infinite;
   }
   .halloween-bat-far {
-    animation-duration: 77s;
-    animation-delay: -31s;
+    animation-duration: 80s;
+    animation-delay: -32s;
   }
   .halloween-wings {
-    animation: halloween-beat 61s var(--halloween-ease-beat) infinite;
+    animation: halloween-beat 64s var(--halloween-ease-beat) -8s infinite;
   }
   .halloween-bat-far .halloween-wings {
-    animation-duration: 53s;
-    animation-delay: -17s;
+    animation-duration: 56s;
+    animation-delay: -16s;
+  }
+  /* Under the light of the large pumpkin the ground is dark, so half the depth of the
+     kit's curve is as much as the eye takes for a candle. */
+  .halloween-paper .kit-piece > .kit-firelight {
+    animation-name: halloween-candle;
   }
 }
+/* The moments of kit-shine, half as deep. */
+/* biome-ignore format: baked path */
+@keyframes halloween-candle { 0% { opacity: 0.943; } 1.715% { opacity: 0.923; } 2.717% { opacity: 0.911; } 3.976% { opacity: 0.795; } 5.133% { opacity: 0.911; } 6.437% { opacity: 0.935; } 7.573% { opacity: 0.862; } 9.12% { opacity: 0.813; } 10.523% { opacity: 0.942; } 11.673% { opacity: 0.930; } 12.958% { opacity: 0.910; } 14.577% { opacity: 0.994; } 15.56% { opacity: 0.863; } 17.228% { opacity: 0.949; } 18.671% { opacity: 0.978; } 20.205% { opacity: 0.835; } 21.277% { opacity: 0.986; } 22.23% { opacity: 0.893; } 23.921% { opacity: 0.905; } 25.287% { opacity: 0.863; } 26.299% { opacity: 0.708; } 27.497% { opacity: 0.939; } 28.929% { opacity: 0.862; } 30.395% { opacity: 0.906; } 31.327% { opacity: 0.838; } 32.306% { opacity: 0.903; } 33.802% { opacity: 0.873; } 35.039% { opacity: 0.961; } 36.253% { opacity: 0.970; } 37.465% { opacity: 0.907; } 38.507% { opacity: 0.899; } 40.212% { opacity: 0.915; } 41.311% { opacity: 0.916; } 42.435% { opacity: 0.799; } 43.647% { opacity: 1.000; } 44.787% { opacity: 0.881; } 45.754% { opacity: 0.976; } 46.754% { opacity: 0.919; } 48.24% { opacity: 0.931; } 49.65% { opacity: 0.914; } 50.928% { opacity: 0.918; } 52.191% { opacity: 1.000; } 53.664% { opacity: 0.917; } 54.769% { opacity: 0.895; } 55.691% { opacity: 0.889; } 57.005% { opacity: 0.859; } 58.578% { opacity: 0.792; } 60.288% { opacity: 0.900; } 61.684% { opacity: 0.947; } 62.964% { opacity: 0.912; } 63.933% { opacity: 1.000; } 65.302% { opacity: 0.929; } 66.818% { opacity: 0.903; } 68.145% { opacity: 0.917; } 69.075% { opacity: 0.799; } 70.509% { opacity: 1.000; } 71.405% { opacity: 0.887; } 72.429% { opacity: 0.867; } 73.551% { opacity: 0.887; } 74.888% { opacity: 0.807; } 75.923% { opacity: 0.967; } 77.657% { opacity: 0.832; } 78.658% { opacity: 0.946; } 79.666% { opacity: 0.910; } 80.947% { opacity: 1.000; } 81.965% { opacity: 0.917; } 83.529% { opacity: 0.909; } 84.575% { opacity: 0.879; } 85.644% { opacity: 0.901; } 86.583% { opacity: 0.903; } 87.956% { opacity: 0.896; } 88.881% { opacity: 0.994; } 90.36% { opacity: 0.822; } 91.504% { opacity: 0.889; } 93.149% { opacity: 0.898; } 94.373% { opacity: 0.945; } 95.834% { opacity: 0.895; } 96.919% { opacity: 0.905; } 98.14% { opacity: 0.897; } 99.098% { opacity: 0.910; } 100% { opacity: 0.943; } }
 /* Five rises in one loop: the end of a loop wakes the main thread. */
 @keyframes halloween-ember {
   0%,
