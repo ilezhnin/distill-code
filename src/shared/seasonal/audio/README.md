@@ -18,27 +18,27 @@ written for Flock.
 | Cue | Tune | Author | Players |
 | --- | --- | --- | --- |
 | `winter-wonderland` | Own phrase | | Two hand chimes |
-| `valentines` | "O lieb, so lang du lieben kannst" (Liebestraum no. 3), 1850 | Franz Liszt, died 1886 | Violin, concert harp |
-| `saint-patrick` | "The Irish Washerwoman", in print since 1790 | Traditional | Tenor recorder, folk harp, frame drum |
-| `sakura` | "Sakura, sakura", in print since 1888 | Traditional, Japan | Dan tranh, hand chimes |
-| `spring-festival` | "Spring" from The Four Seasons, 1725 | Antonio Vivaldi, died 1741 | Violins, plucked cellos |
-| `summer-solstice` | "Morning Mood" from Peer Gynt, 1875 | Edvard Grieg, died 1907 | Clarinet, vibraphone |
-| `tanabata` | Own phrase | | Two flutes, concert harp |
-| `perseids` | Own glissando | | Concert harp, bowed vibraphone |
-| `harvest` | Own country dance | | Strumstick, cajon |
-| `halloween` | Toccata in D minor, BWV 565 | Johann Sebastian Bach, died 1750 | Renaissance organ, wine glasses |
-| `flock-lantern-festival` | Own phrase | | Plucked psaltery, concert harp, singing bowl, wine glasses |
+| `valentines` | "Plaisir d'amour", 1784 | Jean-Paul-Égide Martini, died 1816 | Music box |
+| `saint-patrick` | "Londonderry Air", in print since 1855 | Traditional, Ireland | Vibraphone, plucked cellos |
+| `sakura` | "Sakura, sakura", in print since 1888 | Traditional, Japan | Music box, plucked cellos |
+| `spring-festival` | Own phrase | | Hand bells |
+| `summer-solstice` | Own phrase | | Hand chimes |
+| `tanabata` | "Edo komoriuta" (Edo Lullaby), from the Edo period | Traditional, Japan | Music box, plucked cellos |
+| `perseids` | Nocturne in E flat major, op. 9 no. 2, 1832 | Frédéric Chopin, died 1849 | Music box, plucked cellos |
+| `harvest` | "Autumn" from The Four Seasons, 1725 | Antonio Vivaldi, died 1741 | Hand chimes |
+| `halloween` | "In the Hall of the Mountain King" from Peer Gynt, 1875 | Edvard Grieg, died 1907 | Celesta, plucked cellos |
+| `flock-lantern-festival` | "Clair de lune" from the Suite bergamasque, 1905 | Claude Debussy, died 1918 | Vibraphone |
 | `christmas-and-new-year-silent-night` | "Stille Nacht, heilige Nacht" (Silent Night), 1818 | Franz Xaver Gruber, died 1863 | Music box |
 | `christmas-and-new-year-sugar-plum` | "Dance of the Sugar Plum Fairy" from The Nutcracker, 1892 | Pyotr Ilyich Tchaikovsky, died 1893 | Celesta, plucked cellos |
-| `lunar-new-year` | Own phrase on the beat of the lion dance | | Dan tranh, giant drum, cymbals, gong |
-| `easter` | Rounds, from the highest bell down to the lowest | Traditional | Church bells |
-| `april-fools` | "Shave and a haircut, two bits", known since 1899 | Unknown | Bassoon, harpsichord |
-| `cosmonautics-day` | "Also sprach Zarathustra", 1896 | Richard Strauss, died 1949 | Trumpet, horn, trombone, timpani |
-| `earth-day` | Own tune | | Kalimba, a drop of water |
+| `lunar-new-year` | Own phrase | | Hand chimes |
+| `easter` | "Spring Song" (Song without Words op. 62 no. 6), 1844 | Felix Mendelssohn, died 1847 | Music box, plucked cellos |
+| `april-fools` | "Pop! Goes the Weasel", in print since 1853 | Traditional, England | Music box, plucked cellos |
+| `cosmonautics-day` | "Also sprach Zarathustra", 1896 | Richard Strauss, died 1949 | Hand chimes |
+| `earth-day` | Pastoral Symphony (no. 6), 1808 | Ludwig van Beethoven, died 1827 | Celesta, plucked cellos |
 | `programmers-day` | "Daisy Bell", 1892 | Harry Dacre, died 1922 | FM piano, a computer keyboard |
 | `talk-like-a-pirate-day` | "Drunken Sailor", known since 1839 | Traditional | Harmonicas, ship's bell |
-| `flock-anniversary` | "Good Morning to All", 1893, today "Happy Birthday to You" | Mildred J. Hill, died 1916, and Patty Hill, died 1946 | Clarinet, trumpet, plucked double bass, two glasses |
-| `friday-the-13th` | Funeral March from the piano sonata op. 35, 1837 | Frédéric Chopin, died 1849 | Upright piano |
+| `flock-anniversary` | "Good Morning to All", 1893, today "Happy Birthday to You" | Mildred J. Hill, died 1916, and Patty Hill, died 1946 | Music box, plucked cellos |
+| `friday-the-13th` | "The Sorcerer's Apprentice", 1897 | Paul Dukas, died 1935 | Celesta, plucked cellos |
 
 ## Recordings
 
@@ -46,27 +46,49 @@ Every sound comes from a recording that is in the public domain or under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 - [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) by
-  Versilian Studios, recorded by Sam Gossner and Simon Dalzell: violins,
-  cellos, double bass, flute, clarinet, bassoon, trumpet, horn, trombone,
-  timpani and giant drum. Versilian Studios asks for this credit, and not to
-  sell the samples themselves.
+  Versilian Studios, recorded by Sam Gossner and Simon Dalzell: the plucked
+  cellos. Versilian Studios asks for this credit, and not to sell the samples
+  themselves.
 - [Versilian Community Sample Library](https://versilian-studios.com/vcsl/)
   (VCSL) by Versilian Studios: all other instruments, except the single
   recordings below.
 
 | Cue | Recording | Author | License |
 | --- | --- | --- | --- |
-| `flock-lantern-festival` | [SingingBowl1](https://commons.wikimedia.org/wiki/File:SingingBowl1.ogg) | BambooBeast | Public domain |
+| `valentines` | [MUSIC BOX F# 1](https://freesound.org/people/folkman/sounds/70173/) | folkman | CC0 1.0 |
+| `valentines` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
+| `valentines` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
+| `sakura` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
+| `sakura` | [MUSIC BOX G 2](https://freesound.org/people/folkman/sounds/70188/) | folkman | CC0 1.0 |
+| `sakura` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
+| `tanabata` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
+| `tanabata` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
+| `tanabata` | [MUSIC BOX G 2](https://freesound.org/people/folkman/sounds/70188/) | folkman | CC0 1.0 |
+| `perseids` | [MUSIC BOX B 1](https://freesound.org/people/folkman/sounds/70177/) | folkman | CC0 1.0 |
+| `perseids` | [MUSIC BOX G 2](https://freesound.org/people/folkman/sounds/70188/) | folkman | CC0 1.0 |
+| `perseids` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
+| `halloween` | [C4 soft](https://freesound.org/people/stamperadam/sounds/96043/) | stamperadam | CC0 1.0 |
+| `halloween` | [E4 soft](https://freesound.org/people/stamperadam/sounds/96051/) | stamperadam | CC0 1.0 |
 | `christmas-and-new-year-silent-night` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
 | `christmas-and-new-year-silent-night` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
 | `christmas-and-new-year-silent-night` | [MUSIC BOX B 1](https://freesound.org/people/folkman/sounds/70177/) | folkman | CC0 1.0 |
 | `christmas-and-new-year-silent-night` | [MUSIC BOX G 1](https://freesound.org/people/folkman/sounds/70174/) | folkman | CC0 1.0 |
 | `christmas-and-new-year-sugar-plum` | [G#4 soft](https://freesound.org/people/stamperadam/sounds/96059/) | stamperadam | CC0 1.0 |
 | `christmas-and-new-year-sugar-plum` | [E4 soft](https://freesound.org/people/stamperadam/sounds/96051/) | stamperadam | CC0 1.0 |
-| `easter` | [Zajeci zvony kostel 2025](https://commons.wikimedia.org/wiki/File:Zajeci_zvony_kostel_2025.ogg) | Nostrifikator | CC0 1.0 |
-| `easter` | [Große-Glocke-nm](https://commons.wikimedia.org/wiki/File:Gro%C3%9Fe-Glocke-nm.flac) | Rockhunt2000 | CC0 1.0 |
-| `easter` | [Cloche de l'Eglise de Sainte-Marie-des-Batignolles](https://commons.wikimedia.org/wiki/File:Cloche_de_l%27Eglise_de_Sainte-Marie-des-Batignolles.ogg) | milo | CC0 1.0 |
-| `earth-day` | [Water Drip Free](https://freesound.org/people/AardsReal/sounds/842164/) | AardsReal | CC0 1.0 |
+| `easter` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
+| `easter` | [MUSIC BOX G 2](https://freesound.org/people/folkman/sounds/70188/) | folkman | CC0 1.0 |
+| `easter` | [MUSIC BOX B 1](https://freesound.org/people/folkman/sounds/70177/) | folkman | CC0 1.0 |
+| `april-fools` | [MUSIC BOX A 2](https://freesound.org/people/folkman/sounds/70176/) | folkman | CC0 1.0 |
+| `april-fools` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
+| `april-fools` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
+| `april-fools` | [MUSIC BOX B 1](https://freesound.org/people/folkman/sounds/70177/) | folkman | CC0 1.0 |
+| `earth-day` | [G#3 soft](https://freesound.org/people/stamperadam/sounds/96057/) | stamperadam | CC0 1.0 |
+| `earth-day` | [C4 soft](https://freesound.org/people/stamperadam/sounds/96043/) | stamperadam | CC0 1.0 |
 | `programmers-day` | [Typing - Model M 1986](https://commons.wikimedia.org/wiki/File:Typing_-_Model_M_1986.ogg) | Raymangold22 | CC0 1.0 |
 | `talk-like-a-pirate-day` | [Ship Bell Single Ring](https://freesound.org/people/Sojan/sounds/353233/) | Sojan | CC0 1.0 |
-| `flock-anniversary` | [Wine Glass clank 1](https://freesound.org/people/wasserbjorn/sounds/761135/) | wasserbjorn | CC0 1.0 |
+| `flock-anniversary` | [MUSIC BOX C# 1](https://freesound.org/people/folkman/sounds/70179/) | folkman | CC0 1.0 |
+| `flock-anniversary` | [MUSIC BOX F# 2](https://freesound.org/people/folkman/sounds/70187/) | folkman | CC0 1.0 |
+| `flock-anniversary` | [MUSIC BOX G 2](https://freesound.org/people/folkman/sounds/70188/) | folkman | CC0 1.0 |
+| `friday-the-13th` | [C4 soft](https://freesound.org/people/stamperadam/sounds/96043/) | stamperadam | CC0 1.0 |
+| `friday-the-13th` | [G#4 soft](https://freesound.org/people/stamperadam/sounds/96059/) | stamperadam | CC0 1.0 |
+| `friday-the-13th` | [G#3 soft](https://freesound.org/people/stamperadam/sounds/96057/) | stamperadam | CC0 1.0 |
