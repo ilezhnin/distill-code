@@ -74,9 +74,29 @@ export function fromForm(store, args, Refused) {
     delete next[field];
     next[target] = value;
   };
+  for (const prefix of ["", "used", "max"]) {
+    const cost = prefix ? `${prefix}Cost` : "cost";
+    const field = cost + "Usd";
+    if (!(field in args)) continue;
+    const value = args[field];
+    // Parse decimals so binary rounding cannot lose a unit.
+    const match =
+      typeof value === "number" &&
+      /^(\d+)(?:\.(\d{1,6}))?$/.exec(String(value));
+    if (value === null && !prefix) put(field, "costMicroUsd", null);
+    else {
+      const units = match && Number(match[1] + (match[2] ?? "").padEnd(6, "0"));
+      if (!Number.isSafeInteger(units))
+        throw new Refused("invalid_params", { argument: field });
+      put(field, cost + "MicroUsd", units);
+    }
+  }
+  if (typeof args.goalList === "string") {
+    put("goalList", "goals", parts(args.goalList, /[;\n]/));
+  }
   for (const [target, fields] of AMOUNTS) {
-    const given = Object.keys(fields).filter((field) => field in args);
-    const value = given.map((field) => [fields[field], args[field]]);
+    const given = Object.keys(fields).filter((field) => field in next);
+    const value = given.map((field) => [fields[field], next[field]]);
     for (const field of given) put(field, target, Object.fromEntries(value));
   }
   const { answerText, dissent, summary, personaInstructions } = args;

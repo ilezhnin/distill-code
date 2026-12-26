@@ -12,7 +12,13 @@
 // This module sends nothing. It says when, and counts what the caller sends.
 
 import { admit, reserve } from "../budget/budget.mjs";
-import { readFlag, readObject, readVersion, readWhole } from "../refusal.mjs";
+import {
+  readFlag,
+  readObject,
+  readOneOf,
+  readVersion,
+  readWhole,
+} from "../refusal.mjs";
 
 const VERSION = 1;
 const MINUTE = 60_000;
@@ -27,17 +33,26 @@ const readTime = (value, name) =>
  * `enabledAt`, `stoppedAt` and `lastAt` are times or null.
  */
 export function readInitiative(saved) {
-  const { version, enabled, everyMinutes, enabledAt, stoppedAt, lastAt } =
-    readObject(saved, "initiative", [
-      "version",
-      "enabled",
-      "everyMinutes",
-      "enabledAt",
-      "stoppedAt",
-      "lastAt",
-    ]);
+  const {
+    version,
+    enabled,
+    deliver = "chat",
+    everyMinutes,
+    enabledAt,
+    stoppedAt,
+    lastAt,
+  } = readObject(saved, "initiative", [
+    "version",
+    "enabled",
+    "deliver",
+    "everyMinutes",
+    "enabledAt",
+    "stoppedAt",
+    "lastAt",
+  ]);
   return Object.freeze({
     version: readVersion(version, VERSION),
+    deliver: readOneOf(deliver, "deliver", ["chat", "notice"]),
     enabled: readFlag(enabled, "enabled"),
     everyMinutes: readWhole(
       everyMinutes,
@@ -64,12 +79,18 @@ export const createInitiative = () =>
 /** Turning it on does not lift a Stop. */
 export function setInitiative(
   initiative,
-  { enabled = initiative.enabled, everyMinutes = initiative.everyMinutes, now },
+  {
+    enabled = initiative.enabled,
+    everyMinutes = initiative.everyMinutes,
+    deliver = initiative.deliver,
+    now,
+  },
 ) {
   const isTurnedOn = enabled === true && !initiative.enabled;
   return readInitiative({
     ...initiative,
     enabled,
+    deliver,
     everyMinutes,
     enabledAt: isTurnedOn ? now : initiative.enabledAt,
   });

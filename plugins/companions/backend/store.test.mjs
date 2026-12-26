@@ -99,7 +99,7 @@ describe("the store", () => {
         ['{"private":"canary', "store_damaged"],
         ["null", "store_damaged"],
         ["{}", "store_damaged"],
-        ['{"version":2}', "newer_version"],
+        ['{"version":3}', "newer_version"],
       ]) {
         filled();
         writeFileSync(path, text);
@@ -140,7 +140,7 @@ describe("the store", () => {
     assert.equal(existsSync(`${file}.tmp`), false);
     for (const [text, code] of [
       ['{"version":1}', "store_damaged"],
-      ['{"version":2}', "newer_version"],
+      ['{"version":3}', "newer_version"],
     ]) {
       writeFileSync(file, text);
       assert.throws(() => CompanionStore.open(dataDir), { code });
@@ -155,7 +155,15 @@ describe("the store", () => {
     saved.profiles = [{ id: ID, name: "Mira" }];
     writeFileSync(path, JSON.stringify(saved));
     assert.deepEqual(CompanionStore.open(dataDir).index.profiles, [
-      { id: ID, name: "Mira", role: "", style: "", boundaries: [] },
+      {
+        id: ID,
+        name: "Mira",
+        role: "",
+        style: "",
+        prompt: "",
+        goals: [],
+        boundaries: [],
+      },
     ]);
   });
 

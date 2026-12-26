@@ -88,7 +88,7 @@ export class TestHost {
   #lastId = 0;
 
   /** @param {string} plugin The folder of the plugin or of its package. */
-  constructor(plugin) {
+  constructor(plugin, tickMs) {
     this.permissions = JSON.parse(
       readFileSync(join(plugin, "plugin.json"), "utf8"),
     ).permissions;
@@ -98,7 +98,10 @@ export class TestHost {
       {
         cwd: plugin,
         stdio: "pipe",
-        env: { SystemRoot: process.env.SystemRoot },
+        env: {
+          SystemRoot: process.env.SystemRoot,
+          ...(tickMs && { COMPANIONS_TICK_MS: String(tickMs) }),
+        },
       },
     );
     this.exit = once(this.process, "exit");
@@ -111,8 +114,8 @@ export class TestHost {
   }
 
   /** The handshake of the app's supervisor: `activate` names nothing. */
-  static async start(plugin, dataDir, settings, hostApi = "1.0") {
-    const host = new TestHost(plugin);
+  static async start(plugin, dataDir, settings, hostApi = "1.0", tickMs) {
+    const host = new TestHost(plugin, tickMs);
     host.hostApi = hostApi;
     await host.call("initialize", { hostApi, dataDir, settings });
     await host.call("activate", {});
@@ -262,7 +265,7 @@ export class TestHost {
     assert.deepEqual(outcome, {});
     const permission = SINCE_1_2[method];
     if (permission) {
-      assert.equal(this.hostApi, "1.2", method);
+      assert.match(this.hostApi, /^1\.[234]$/, method);
       assert.ok(this.permissions.includes(permission), method);
     } else assert.ok(TO_HOST.includes(method), method);
     assert.ok(CLAIMS.every((claim) => !(claim in params)));

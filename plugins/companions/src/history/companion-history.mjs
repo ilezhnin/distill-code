@@ -45,9 +45,6 @@
 // A history is a value: every change returns a new one, and a refused change
 // changes nothing. As in the modules below it, the caller vouches for whoever
 // asks and for the author it names.
-//
-// Provisional: the host contract is not fixed yet. This is text only and knows
-// nothing of a voice.
 
 import { createHash } from "node:crypto";
 import {

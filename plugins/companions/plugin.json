@@ -1,11 +1,11 @@
 {
   "id": "companions",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "Companions",
   "description": "Companions with a character and a memory of their own, in your chats and in councils.",
-  "hostApi": "^1.0",
+  "hostApi": "^1.4",
   "minApp": "0.6.2",
-  "dataSchema": 1,
+  "dataSchema": 2,
   "backend": {
     "kind": "node",
     "entry": "backend/index.mjs"
@@ -45,7 +45,26 @@
             "default": 8000,
             "min": 1000,
             "max": 64000,
-            "step": 1000
+            "step": 1000,
+            "group": "Memory"
+          },
+          {
+            "key": "initiativePollSeconds",
+            "group": "Autonomy",
+            "label": "Seconds between checks",
+            "type": "number",
+            "min": 15,
+            "max": 3600,
+            "step": 1,
+            "default": 60
+          },
+          {
+            "key": "autoSleepInQuietHours",
+            "group": "Autonomy",
+            "label": "Summarize new exchanges during quiet hours",
+            "description": "Uses the companion chat and its daily spending limits.",
+            "type": "boolean",
+            "default": false
           }
         ]
       }
@@ -72,7 +91,11 @@
         "configureSections": [
           {
             "title": "Profile",
-            "commands": ["companion-profile"]
+            "commands": [
+              "companion-profile",
+              "companion-primary",
+              "companion-delete"
+            ]
           },
           {
             "title": "Memories",
@@ -80,7 +103,11 @@
               "memory-inspect",
               "memory-remember",
               "memory-correct",
-              "memory-forget"
+              "memory-forget",
+              "context-preview",
+              "sleep-run",
+              "sleep-show",
+              "sleep-undo"
             ]
           },
           {
@@ -92,7 +119,9 @@
               "budget-show",
               "budget-set",
               "initiative-show",
-              "initiative-set"
+              "initiative-set",
+              "initiative-stop",
+              "initiative-claim"
             ]
           },
           {
@@ -101,7 +130,14 @@
           },
           {
             "title": "Councils",
-            "commands": ["council-status", "council-create", "council-steer"]
+            "commands": [
+              "council-status",
+              "council-create",
+              "council-steer",
+              "council-run",
+              "council-grant",
+              "council-revoke"
+            ]
           }
         ]
       }
@@ -121,6 +157,35 @@
             "description": "Up to 80 characters.",
             "type": "string",
             "required": true
+          },
+          {
+            "key": "role",
+            "label": "Role",
+            "type": "string"
+          },
+          {
+            "key": "style",
+            "label": "Way of speaking",
+            "type": "string",
+            "description": "Up to 1500 characters."
+          },
+          {
+            "key": "prompt",
+            "label": "Instructions",
+            "description": "Up to 5000 characters.",
+            "type": "string"
+          },
+          {
+            "key": "goalList",
+            "label": "Goals",
+            "description": "Up to 20 goals, separated by semicolons or new lines.",
+            "type": "string"
+          },
+          {
+            "key": "boundaryList",
+            "label": "Boundaries",
+            "description": "Separate several with a semicolon.",
+            "type": "string"
           }
         ]
       },
@@ -166,7 +231,11 @@
             "description": "The full text of the persona. Needed with a persona name.",
             "type": "string"
           }
-        ]
+        ],
+        "requiresChatOn": {
+          "key": "bindChat",
+          "is": true
+        }
       },
       {
         "id": "companion-unbind",
@@ -199,7 +268,11 @@
             "description": "Only for a persona. Name or ID.",
             "type": "string"
           }
-        ]
+        ],
+        "requiresChatOn": {
+          "key": "release",
+          "is": "chat"
+        }
       },
       {
         "id": "account-allow",
@@ -212,7 +285,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
+            "description": "Short name, such as claude, codex, antigravity, kimi or zai, or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -242,7 +315,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
+            "description": "Short name, such as claude, codex, antigravity, kimi or zai, or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -429,6 +502,19 @@
           {
             "key": "style",
             "label": "Way of speaking",
+            "type": "string",
+            "description": "Up to 1500 characters."
+          },
+          {
+            "key": "prompt",
+            "label": "Instructions",
+            "description": "Up to 5000 characters.",
+            "type": "string"
+          },
+          {
+            "key": "goalList",
+            "label": "Goals",
+            "description": "Up to 20 goals, separated by semicolons or new lines.",
             "type": "string"
           },
           {
@@ -436,6 +522,39 @@
             "label": "Boundaries",
             "description": "Separate several with a semicolon.",
             "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "companion-primary",
+        "label": "Make primary",
+        "description": "Show this companion first.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "companion-delete",
+        "label": "Delete companion",
+        "description": "Permanently remove this companion, its history and memories, and release its chats.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID.",
+            "type": "string",
+            "required": true
           }
         ]
       },
@@ -648,12 +767,11 @@
             "step": 1
           },
           {
-            "key": "costMicroUsd",
-            "label": "Cost a day in millionths of a dollar",
-            "description": "1000000 is one dollar.",
+            "key": "costUsd",
+            "label": "Daily cost limit in USD",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "quietTimes",
@@ -694,18 +812,50 @@
             "step": 1
           },
           {
-            "key": "usedCostMicroUsd",
-            "label": "Cost in millionths of a dollar",
+            "key": "usedCostUsd",
+            "label": "Cost in USD",
             "description": "Leave empty if unknown.",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "companion",
             "label": "Companion",
             "description": "Name or ID. Leave empty for the companion of this chat.",
             "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-run",
+        "label": "Run sleep",
+        "description": "Summarize new messages in a bound chat. The request and reply stay in that chat.",
+        "group": "Sleep",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          },
+          {
+            "key": "maxTokens",
+            "label": "Most tokens it may use",
+            "description": "Needed when the companion has a token limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "maxCostUsd",
+            "label": "Maximum cost in USD",
+            "description": "Needed when the companion has a cost limit.",
+            "type": "number",
+            "min": 0,
+            "step": 0.000001
           }
         ]
       },
@@ -763,12 +913,12 @@
             "step": 1
           },
           {
-            "key": "maxCostMicroUsd",
-            "label": "Highest cost in millionths of a dollar",
+            "key": "maxCostUsd",
+            "label": "Maximum cost in USD",
             "description": "Needed when the companion has a cost limit.",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "companion",
@@ -808,12 +958,12 @@
             "step": 1
           },
           {
-            "key": "usedCostMicroUsd",
-            "label": "Cost in millionths of a dollar",
+            "key": "usedCostUsd",
+            "label": "Cost in USD",
             "description": "Leave empty if unknown.",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "companion",
@@ -925,6 +1075,22 @@
             "default": true
           },
           {
+            "key": "deliver",
+            "label": "How",
+            "type": "select",
+            "default": "chat",
+            "options": [
+              {
+                "value": "chat",
+                "label": "Write in its chat"
+              },
+              {
+                "value": "notice",
+                "label": "Show a notice"
+              }
+            ]
+          },
+          {
             "key": "everyMinutes",
             "label": "Minutes between two times",
             "description": "At least 15. Default 240.",
@@ -994,12 +1160,12 @@
             "step": 1
           },
           {
-            "key": "maxCostMicroUsd",
-            "label": "Highest cost in millionths of a dollar",
+            "key": "maxCostUsd",
+            "label": "Maximum cost in USD",
             "description": "Needed when the companion has a cost limit.",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "companion",
@@ -1007,7 +1173,11 @@
             "description": "Name or ID. Leave empty for the companion of this chat.",
             "type": "string"
           }
-        ]
+        ],
+        "requiresChatOn": {
+          "key": "deliver",
+          "is": "chat"
+        }
       },
       {
         "id": "council-create",
@@ -1047,6 +1217,51 @@
             "min": 1,
             "max": 1440,
             "step": 1
+          },
+          {
+            "key": "autoRun",
+            "label": "Run now in member chats",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "council-run",
+        "label": "Run council",
+        "description": "Send each round to the member chats. Requests and replies stay in those chats.",
+        "group": "Council",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "maxTokens",
+            "label": "Most tokens it may use",
+            "description": "Needed when the companion has a token limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "maxCostUsd",
+            "label": "Maximum cost in USD",
+            "description": "Needed when the companion has a cost limit.",
+            "type": "number",
+            "min": 0,
+            "step": 0.000001
+          },
+          {
+            "key": "personaInstructions",
+            "label": "Persona instructions",
+            "description": "To ask a member: the full current text of its linked persona.",
+            "type": "string"
           }
         ]
       },
@@ -1129,12 +1344,12 @@
             "step": 1
           },
           {
-            "key": "usedCostMicroUsd",
-            "label": "Cost in millionths of a dollar",
+            "key": "usedCostUsd",
+            "label": "Cost in USD",
             "description": "Leave empty if unknown.",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "maxTokens",
@@ -1145,12 +1360,12 @@
             "step": 1
           },
           {
-            "key": "maxCostMicroUsd",
-            "label": "Highest cost in millionths of a dollar",
+            "key": "maxCostUsd",
+            "label": "Maximum cost in USD",
             "description": "Needed when the companion has a cost limit.",
             "type": "number",
             "min": 0,
-            "step": 1
+            "step": 0.000001
           },
           {
             "key": "deliver",
@@ -1378,7 +1593,8 @@
         "description": "Let the companion know what was said here before it joined.",
         "group": "Memory",
         "advanced": false,
-        "optional": true
+        "optional": true,
+        "requiresChatOn": true
       }
     ]
   },

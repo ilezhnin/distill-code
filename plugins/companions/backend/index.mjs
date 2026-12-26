@@ -44,6 +44,8 @@
 import { readFileSync } from "node:fs";
 
 import { stopInitiative } from "../src/initiative/initiative.mjs";
+import { createJobs } from "./jobs.mjs";
+import { migrate } from "./migrate.mjs";
 import { runCommand } from "./commands.mjs";
 import {
   allowedAccountsOf,
@@ -97,7 +99,12 @@ const HIDDEN = { visible: false, text: "", tone: "neutral" };
 function readSettings(value = {}) {
   if (!isObject(value))
     throw new RpcError("invalid_params", { field: "settings" });
-  const { contextBytes: bytes = contextBytes.default, ...unknown } = value;
+  const {
+    contextBytes: bytes = contextBytes.default,
+    initiativePollSeconds = 60,
+    autoSleepInQuietHours = false,
+    ...unknown
+  } = value;
   const [field] = Object.keys(unknown);
   if (field !== undefined) throw new RpcError("invalid_params", { field });
   if (
@@ -107,7 +114,17 @@ function readSettings(value = {}) {
   ) {
     throw new RpcError("invalid_params", { field: "contextBytes" });
   }
-  return { contextBytes: bytes };
+  if (
+    !Number.isInteger(initiativePollSeconds) ||
+    initiativePollSeconds < 15 ||
+    initiativePollSeconds > 3600
+  ) {
+    throw new RpcError("invalid_params", { field: "initiativePollSeconds" });
+  }
+  if (typeof autoSleepInQuietHours !== "boolean") {
+    throw new RpcError("invalid_params", { field: "autoSleepInQuietHours" });
+  }
+  return { contextBytes: bytes, initiativePollSeconds, autoSleepInQuietHours };
 }
 
 const isObject = (value) =>
@@ -197,6 +214,28 @@ let named = null;
 /** @type {CompanionStore | null} */
 let store = null;
 let settings = readSettings();
+let jobs;
+let timer;
+
+function schedule() {
+  clearInterval(timer);
+  if (manifest.dataSchema < 2 || !offers("chat.send")) return;
+  const ms = Number(
+    process.env.COMPANIONS_TICK_MS ?? settings.initiativePollSeconds * 1000,
+  );
+  if (!Number.isSafeInteger(ms) || ms < 1 || ms > 2_147_483_647) {
+    throw new RpcError("invalid_params", { field: "COMPANIONS_TICK_MS" });
+  }
+  timer = setInterval(() => jobs.tick(settings.autoSleepInQuietHours), ms);
+  timer.unref();
+}
+
+// Refresh even an identical pack. A chat can have changed accounts.
+async function currentAccount(chat) {
+  if (kept.has(chat)) kept.set(chat, null);
+  await updateContext(chat);
+  return accounts.get(chat);
+}
 
 /** The chats whose feed is open or asked for, each with a mark of its own. */
 const subscribed = new Map();
@@ -286,6 +325,7 @@ function noteAccount(chat, { provider, account, matched }) {
     provider: typeof from.provider === "string" ? from.provider : "",
     account: typeof from.account === "string" ? from.account : "",
     isWithheld: matched === false,
+    matched: matched === true,
   };
   accounts.set(chat, next);
   if (next.isWithheld || known?.isWithheld) showCompanion(chat);
@@ -467,6 +507,7 @@ function subscribe() {
 
 /** The feed of a chat is over, and with it what the plugin keeps of the chat. */
 function closeFeed(chat) {
+  jobs?.cancel(chat);
   open.delete(chat);
   updateContext(chat);
   return subscribed.delete(chat);
@@ -502,12 +543,15 @@ function switchChat(params) {
     throw new RpcError("invalid_params", { field: "on" });
   }
   switches.set(chat, on);
-  if (!on) endGrant(chat);
+  if (!on) {
+    jobs.cancel(chat);
+    endGrant(chat);
+  }
   return null;
 }
 
 /** Reads a turn that ended, or changed since, and records it. */
-function readTurn(chat, turn) {
+function readTurn(chat, turn, live = false) {
   const companion = companionOf(store, chat);
   if (!companion || !wantsFeed(chat)) return;
   const grant = grants.get(chat);
@@ -518,9 +562,18 @@ function readTurn(chat, turn) {
   reading = reading.then(async () => {
     if (!isCurrent()) return;
     try {
-      const exchange = await call("chat.readTurn", { chat, turn });
+      const exchange = await call("chat.readTurn", { chat, turn }).catch(
+        (error) => {
+          // No safe way to correlate the unread reply. Do not leave the chat busy.
+          if (live && isCurrent()) jobs.cancel(chat);
+          throw error;
+        },
+      );
       if (!isCurrent()) return;
-      const history = store.history(companion).record([toExchange(exchange)]);
+      if (live) await jobs.capture(chat, exchange);
+      const entry = toExchange(exchange);
+      if (!isCurrent() || !entry) return;
+      const history = store.history(companion).record([entry]);
       store.saveHistory(companion, history);
       showCompanion(chat);
       updateContexts();
@@ -550,7 +603,7 @@ const EVENTS = {
   },
 
   "turn.ended"(chat, params) {
-    readTurn(chat, readText(params, "turn"));
+    readTurn(chat, readText(params, "turn"), !params.replay);
   },
 
   /** A message was edited or removed. */
@@ -565,6 +618,7 @@ const EVENTS = {
   "turn.stopping"(chat, { replay }) {
     const companion = companionOf(store, chat);
     if (!companion || replay === true) return;
+    jobs.cancel(chat);
     const { initiative } = store.autonomy(companion);
     store.saveAutonomy(companion, {
       initiative: stopInitiative(initiative, { now: Date.now() }),
@@ -584,6 +638,14 @@ const METHODS = {
     return { id, version, hostApi };
   },
 
+  migrate(params) {
+    return migrate(
+      { dataDir: named?.dataDir, ...params },
+      manifest.dataSchema,
+      !!store,
+    );
+  },
+
   activate(params) {
     if (!named) throw new RpcError("not_initialized");
     if (store) throw new RpcError("already_active");
@@ -592,6 +654,23 @@ const METHODS = {
     const next = readSettings(given);
     store = CompanionStore.open(readText({ dataDir }, "dataDir"));
     settings = next;
+    jobs = createJobs({
+      store,
+      offers,
+      open,
+      call,
+      currentAccount,
+      updateContexts,
+      codeOf: refusalOf,
+      note,
+      context: () => ({
+        store,
+        settings,
+        limits: contextBytes,
+        now: Date.now(),
+      }),
+    });
+    schedule();
     return { active: true };
   },
 
@@ -601,13 +680,15 @@ const METHODS = {
   },
 
   deactivate() {
+    clearInterval(timer);
+    jobs?.close();
     store = null;
     // Nothing keeps the process now but the pipe. The answer still goes out.
     setImmediate(() => process.stdin.destroy());
     return { active: false };
   },
 
-  "settings.changed"(params) {
+  "settings.check"(params) {
     active();
     const key = readText(params, "key");
     const { value } = params;
@@ -615,7 +696,15 @@ const METHODS = {
     if (value === undefined) {
       throw new RpcError("invalid_params", { field: "value" });
     }
+    readSettings({ ...settings, [key]: value });
+    return {};
+  },
+
+  "settings.changed"(params) {
+    METHODS["settings.check"](params);
+    const { key, value } = params;
     settings = readSettings({ ...settings, [key]: value });
+    if (key === "initiativePollSeconds") schedule();
     updateContexts();
     return {};
   },
@@ -647,8 +736,18 @@ const METHODS = {
     const chat = hasChat ? readText(params, "chat") : undefined;
     const context = { store, settings, limits: contextBytes, now: Date.now() };
     const run = (given) => runCommand(context, command, given, chat);
-    const outreach = { store, run, offers, call, codeOf: refusalOf };
+    const outreach = { store, run, offers, call, jobs, codeOf: refusalOf };
+    const previous = store.index.chats;
     const done = reachOut(outreach, command, args, chat) ?? run(args);
+    if (previous !== store.index.chats) {
+      for (const bound of previous) {
+        if (companionOf(store, bound.chat) === bound.companion) continue;
+        jobs.cancel(bound.chat);
+        endGrant(bound.chat);
+        follow(bound.chat);
+      }
+    }
+    jobs.reconcile();
     const result =
       command === "account-allow" ? warnIfWithheld(done, chat) : done;
     // After the answer: the host may take no call while it waits for that.

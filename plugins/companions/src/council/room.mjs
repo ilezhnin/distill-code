@@ -322,14 +322,17 @@ export function dropTurn(council, { turn: id, usage = {}, now }) {
  * @param {readonly { memory: string, text: string }[]} publication.own All
  *   memories of the member that are in use.
  */
-export function publishTurn(council, { turn: id, own, now }) {
+export function publishTurn(
+  council,
+  { turn: id, own, now, automatic = false },
+) {
   const known = settleCouncil(council, { now });
   const turn = requireTurn(known, id);
   // First, because it says more than that the council ended or waits.
   requireStatus(turn, "held");
   requireRunning(known);
   requireBasis(known, turn, now);
-  const { grants, unshared } = findRepeated(known, turn, own, now);
+  const { grants, unshared } = findRepeated(known, turn, own, now, automatic);
   if (unshared.length > 0) {
     throw new Refusal(
       "private_words",

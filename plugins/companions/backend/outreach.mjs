@@ -1,7 +1,5 @@
 // What the plugin asks the host to do beyond its own files: to start a turn in a
-// chat, to show a notice, and to read a chat's earlier turns. It happens only
-// when the operator runs a command and asks for it there. Nothing here has a
-// clock, and nothing is tried twice.
+// chat, to show a notice, and to read a chat's earlier turns.
 //
 // - A notice is fixed text with at most a companion's name in it. It can show
 //   over any window, so no memory and nothing that was said goes into one.
@@ -12,13 +10,12 @@
 //   That is an answer and not a failure: the companion waits for the operator.
 
 import { settle } from "../src/budget/budget.mjs";
-import { stopInitiative } from "../src/initiative/initiative.mjs";
 import { CommandError, invalid } from "./commands.mjs";
 import { characterOf, companionOf, profileOf } from "./context-pack.mjs";
 import { fromForm } from "./forms.mjs";
 
 /** The first line of all that the plugin sends into a chat. */
-const SENDER = "[Sent by the Companions plugin, not by the operator]";
+export const SENDER = "[Sent by the Companions plugin, not by the operator]";
 
 const MESSAGES = {
   not_offered: "This version of Flock or of the plugin cannot do that.",
@@ -68,6 +65,15 @@ const COUNCIL_NOTICES = {
  * and what the plugin sent itself was said by nobody.
  */
 export function toExchange(turn) {
+  if (
+    turn.messages.some(
+      ({ author, text }) =>
+        author === "operator" &&
+        text?.includes(SENDER) &&
+        /\[companions:internal=(sleep|council)\]/.test(text),
+    )
+  )
+    return null;
   const messages = turn.messages
     .filter(
       ({ author, text }) => author !== "operator" || !text?.includes(SENDER),
@@ -128,18 +134,13 @@ const DELIVERIES = {
       await showNotice(outreach, `${name} would like to talk to you.`);
       return { ...claimed, delivered: deliver };
     }
-    let isSent = false;
-    try {
-      const { directive } = characterOf(store, id);
-      isSent = await sendTo(outreach, chat, speakFirst(directive));
-    } finally {
-      if (!isSent) release(outreach, id, attempt);
-    }
+    const { directive } = characterOf(store, id);
+    const text = `${speakFirst(directive)}\n[companions:attempt=${attempt}]`;
+    const isSent = await outreach.jobs.send(
+      { kind: "initiative", id, chat, attempt },
+      text,
+    );
     if (isSent) return { ...claimed, delivered: deliver };
-    const { initiative } = store.autonomy(id);
-    store.saveAutonomy(id, {
-      initiative: stopInitiative(initiative, { now: Date.now() }),
-    });
     return { companion: id, paused: STOPPED };
   },
 
@@ -199,6 +200,12 @@ async function readTurns(call, chat) {
 }
 
 const HOST_COMMANDS = {
+  "sleep-run"({ jobs }, args, chat) {
+    return jobs.sleep(args, chat);
+  },
+  "council-run"({ jobs }, args) {
+    return jobs.council(args);
+  },
   /** Records the turns that this chat had before the companion came to it. */
   async "history-import"(outreach, args, chat) {
     const { store, offers, call } = outreach;
@@ -217,7 +224,7 @@ const HOST_COMMANDS = {
       outcome !== "running" &&
       messages.length > 0 &&
       !exchanges.some((one) => one.lineage === lineage && one.turn === turn);
-    const added = turns.map(toExchange).filter(isNew);
+    const added = turns.map(toExchange).filter((one) => one && isNew(one));
     store.saveHistory(id, history.record(added));
     return { companion: id, added: added.length, more };
   },
@@ -235,6 +242,12 @@ export const HOST_COMMAND_IDS = Object.keys(HOST_COMMANDS);
  * @returns {Promise<any> | null}
  */
 export function reachOut(outreach, command, args, chat) {
+  if (command === "council-create" && "autoRun" in args) {
+    const { autoRun, ...rest } = args;
+    if (typeof autoRun !== "boolean") throw invalid("autoRun");
+    if (autoRun) return outreach.jobs.create(rest);
+    return outreach.run(rest);
+  }
   if (Object.hasOwn(HOST_COMMANDS, command)) {
     return HOST_COMMANDS[command](outreach, args, chat);
   }

@@ -234,6 +234,8 @@ describe("autonomy over stdio", () => {
     assert.deepEqual(await host.command("companion-profile", {}, CHAT), {
       companion,
       name: "Mira",
+      prompt: "",
+      goals: [],
       ...profile,
     });
     const { character } = await preview(host);
@@ -543,7 +545,7 @@ describe("refusals", () => {
 
   it("refuses what it does not know, by the codes of JSON-RPC", async () => {
     const host = await start();
-    const { error } = await host.request("migrate", {});
+    const { error } = await host.request("unrecognized", {});
     assert.equal(error.code, -32601);
     const wrong = await host.request("command.invoke", {
       command: "companion-create",
@@ -705,8 +707,8 @@ describe("the host's own protocol", () => {
     };
     assert.deepEqual(await host.call("initialize", hello), {
       id: "companions",
-      version: "0.2.0",
-      hostApi: "^1.0",
+      version: "0.3.0",
+      hostApi: "^1.4",
     });
     assert.deepEqual(await host.call("activate", {}), { active: true });
     assert.deepEqual(await host.call("ping", {}), { active: true });
@@ -864,8 +866,8 @@ describe("the life of the process", () => {
     );
     assert.deepEqual(await host.call("initialize"), {
       id: "companions",
-      version: "0.2.0",
-      hostApi: "^1.0",
+      version: "0.3.0",
+      hostApi: "^1.4",
     });
     assert.deepEqual(await host.call("ping"), { active: false });
     assert.equal(await host.refusedCommand("companion-list"), "not_active");
@@ -1005,8 +1007,8 @@ describe("the life of the process", () => {
   it("offers every command in its manifest and no other", () => {
     const manifest = JSON.parse(readFileSync(join(PLUGIN, "plugin.json")));
     assert.deepEqual(
-      manifest.contributes.command.map(({ id }) => id),
-      [...COMMAND_IDS, ...HOST_COMMAND_IDS],
+      manifest.contributes.command.map(({ id }) => id).sort(),
+      [...COMMAND_IDS, ...HOST_COMMAND_IDS].sort(),
     );
   });
 });

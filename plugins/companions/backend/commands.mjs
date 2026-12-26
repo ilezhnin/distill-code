@@ -119,6 +119,7 @@ const MESSAGES = {
   chat_taken: "The chat has another companion. Release it first.",
   chat_unbound: "The chat has no companion.",
   secret: "The text carries a secret.",
+  council_member: "End the council before deleting this companion.",
   unknown_council: "No council has this id.",
   memory_not_in_use: "The companion does not have this memory in use.",
 };
@@ -144,7 +145,7 @@ export const invalid = (argument) =>
   );
 
 /** An unknown argument is refused: a misspelt one would be ignored in silence. */
-function readArgs(args, required, optional = []) {
+export function readArgs(args, required, optional = []) {
   for (const name of Object.keys(args)) {
     if (!required.includes(name) && !optional.includes(name)) {
       throw invalid(name);
@@ -188,7 +189,7 @@ function readPersonas(value) {
   }));
 }
 
-function pick(store, args, chat) {
+export function pick(store, args, chat) {
   const id = args.companion ?? companionOf(store, chat);
   if (id === undefined) throw new CommandError("companion_required");
   if (!profileOf(store, id)) throw new CommandError("unknown_companion");
@@ -268,6 +269,7 @@ function describeInitiative(store, id, now) {
   return {
     companion: id,
     enabled,
+    deliver: initiative.deliver,
     everyMinutes,
     lastAt,
     stopped: isStopped(initiative, exchanges),
@@ -302,6 +304,7 @@ function openCouncil({ store, now }, id) {
   if (!before) throw new CommandError("unknown_council");
   const known = new Map();
   const isInUse = (owner, memory) => {
+    if (!store.history(owner)) return false;
     if (!known.has(owner)) known.set(owner, usedMemories(store.history(owner)));
     return known.get(owner).has(memory);
   };
@@ -381,7 +384,12 @@ const ROUND_ACTIONS = {
     }
     const { companion: id, provider, account } = request;
     const { companions } = store.index;
-    requirePersona(companions, { id, personas: readPersonas(args.personas) });
+    if (
+      !context.automatic ||
+      companions.find((one) => one.id === id).persona !== null
+    ) {
+      requirePersona(companions, { id, personas: readPersonas(args.personas) });
+    }
     requireDisclosure(companions, { id, provider, account });
     const taken = reserve(store.autonomy(id).budget, {
       attempt,
@@ -432,7 +440,12 @@ const ROUND_ACTIONS = {
     const { before, council } = openCouncil(context, args.council);
     const { member } = requireTurn(council, args.turn);
     const own = ownMemories(store, member.companion);
-    const after = publishTurn(council, { turn: args.turn, own, now });
+    const after = publishTurn(council, {
+      turn: args.turn,
+      own,
+      now,
+      automatic: context.automatic,
+    });
     return { ...saveCouncil(context, before, after), entry: args.turn };
   },
 
@@ -516,13 +529,41 @@ function toItem({ store, now }, { id, name, role, style }, place) {
 
 const COMMANDS = {
   "companion-create"({ store }, args) {
-    const name = readName(readArgs(args, ["name"]).name);
+    readArgs(
+      args,
+      ["name"],
+      ["role", "style", "prompt", "goals", "boundaries"],
+    );
+    const name = readName(args.name);
     const id = randomUUID();
     store.saveIndex({
       companions: addCompanion(store.index.companions, { id }),
-      profiles: [...store.index.profiles, { id, name }],
+      profiles: [...store.index.profiles, { id, ...args }],
     });
     return { companion: id, name };
+  },
+
+  "companion-primary"({ store }, args, chat) {
+    readArgs(args, [], ["companion"]);
+    const id = pick(store, args, chat);
+    const others = store.index.profiles.filter((one) => one.id !== id);
+    store.saveIndex({ profiles: [profileOf(store, id), ...others] });
+    return { companion: id, primary: true };
+  },
+
+  "companion-delete"({ store }, args, chat) {
+    readArgs(args, ["companion"]);
+    const id = pick(store, args, chat);
+    if (
+      store.councils.some(
+        ({ control, members }) =>
+          control.status !== "ended" &&
+          members.some((one) => one.companion === id),
+      )
+    )
+      throw new CommandError("council_member");
+    store.deleteCompanion(id);
+    return { companion: id, deleted: true };
   },
 
   /** `items` is for a view of the app, and `companions` adds the details. */
@@ -773,7 +814,7 @@ const COMMANDS = {
     const { companion, ...changes } = readArgs(
       args,
       [],
-      ["companion", "name", "role", "style", "boundaries"],
+      ["companion", "name", "role", "style", "prompt", "goals", "boundaries"],
     );
     const id = pick(store, { companion }, chat);
     if (Object.keys(changes).length > 0) {
@@ -854,18 +895,29 @@ const COMMANDS = {
     return { companion: id, ...reportBudget(budget, now) };
   },
 
-  "sleep-start"({ store, now }, args, chat) {
+  "sleep-start"({ store, now, quietSleep }, args, chat) {
     readArgs(args, [], ["companion"]);
     const id = pick(store, args, chat);
     const used = readable(store.history(id));
     const run = { id: randomUUID(), now, used };
     const sleep = startSleep(store.autonomy(id).sleep, run);
+    if (
+      quietSleep &&
+      !sleep.run.batches.some(({ basis }) =>
+        basis.some((source) => "session" in source),
+      )
+    )
+      throw new CommandError(
+        "nothing_new",
+        {},
+        "No new messages to summarize.",
+      );
     store.saveAutonomy(id, { sleep });
     return { companion: id, ...describeSleep(sleep) };
   },
 
   /** The next batch for this provider account, if the budget has room. */
-  "sleep-next"({ store, now }, args, chat) {
+  "sleep-next"({ store, now, automatic, quietSleep }, args, chat) {
     readArgs(
       args,
       ["personas", "provider", "account"],
@@ -875,7 +927,7 @@ const COMMANDS = {
     const { provider, account, maximum } = args;
     const { companions } = store.index;
     const personas = readPersonas(args.personas);
-    requirePersona(companions, { id, personas });
+    if (!automatic) requirePersona(companions, { id, personas });
     requireDisclosure(companions, { id, provider, account });
     const history = store.history(id);
     const { sleep, budget } = store.autonomy(id);
@@ -885,7 +937,13 @@ const COMMANDS = {
     const attempt = randomUUID();
     const next = nextBatch(sleep, { attempt, used });
     const origin = "sleep";
-    const taken = reserve(budget, { attempt, origin, now, maximum });
+    const taken = reserve(budget, {
+      attempt,
+      origin,
+      now,
+      maximum,
+      quietSleep,
+    });
     if (!taken.decision.allowed) {
       const { allowed: _, ...paused } = taken.decision;
       return { companion: id, ...describeSleep(sleep), paused };
@@ -961,15 +1019,24 @@ const COMMANDS = {
   },
 
   "initiative-set"({ store, now }, args, chat) {
-    readArgs(args, [], ["companion", "enabled", "everyMinutes"]);
-    const { enabled, everyMinutes } = args;
-    if (enabled === undefined && everyMinutes === undefined) {
+    readArgs(args, [], ["companion", "enabled", "everyMinutes", "deliver"]);
+    const { enabled, everyMinutes, deliver } = args;
+    if (
+      enabled === undefined &&
+      everyMinutes === undefined &&
+      deliver === undefined
+    ) {
       throw invalid("enabled");
     }
     const id = pick(store, args, chat);
     const { initiative } = store.autonomy(id);
     store.saveAutonomy(id, {
-      initiative: setInitiative(initiative, { enabled, everyMinutes, now }),
+      initiative: setInitiative(initiative, {
+        enabled,
+        everyMinutes,
+        deliver,
+        now,
+      }),
     });
     return describeInitiative(store, id, now);
   },
@@ -986,7 +1053,7 @@ const COMMANDS = {
   },
 
   /** Takes the next opportunity to speak first, if there is one now. */
-  "initiative-claim"({ store, now }, args, chat) {
+  "initiative-claim"({ store, now, targetChat }, args, chat) {
     readArgs(args, [], ["companion", "maximum"]);
     const id = pick(store, args, chat);
     const attempt = randomUUID();
@@ -1002,7 +1069,7 @@ const COMMANDS = {
     const { intent } = characterOf(store, id);
     const { chats } = store.index;
     const { chat: to } = chats.findLast(({ companion }) => companion === id);
-    return { companion: id, chat: to, attempt, intent };
+    return { companion: id, chat: targetChat ?? to, attempt, intent };
   },
 
   /** The first of `members` writes the synthesis. */

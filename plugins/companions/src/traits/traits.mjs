@@ -55,13 +55,16 @@ const LEANINGS = {
 };
 const LEANS_FROM = 40;
 
-function readText(value, name, max) {
+function readText(value, name, max, multiline = false) {
+  if (multiline && typeof value === "string")
+    value = value.replaceAll("\r\n", "\n");
   if (
     typeof value !== "string" ||
     value.length > max ||
-    value !== value.trim() ||
+    (!multiline && value !== value.trim()) ||
     !value.isWellFormed() ||
-    /\p{Cc}/u.test(value)
+    /\p{Cc}/u.test(multiline ? value.replaceAll("\n", "") : value) ||
+    (!multiline && /[\u2028\u2029]/u.test(value))
   ) {
     throw invalid(name);
   }
@@ -77,30 +80,44 @@ function readText(value, name, max) {
 
 /**
  * Who the companion is, in the operator's words. Only the name is needed.
- * @returns {{ name: string, role: string, style: string, boundaries: readonly string[] }}
  */
 export function readProfile(value) {
   const {
     name,
     role = "",
     style = "",
+    prompt = "",
+    goals = [],
     boundaries = [],
-  } = readObject(value, "profile", ["name", "role", "style", "boundaries"]);
+  } = readObject(value, "profile", [
+    "name",
+    "role",
+    "style",
+    "prompt",
+    "goals",
+    "boundaries",
+  ]);
   if (name === "") throw invalid("name");
   return Object.freeze({
     name: readText(name, "name", 80),
     role: readText(role, "role", 200),
-    style: readText(style, "style", 1000),
-    boundaries: readList(
-      boundaries,
-      "boundaries",
-      (one) => {
-        if (one === "") throw invalid("boundaries");
-        return readText(one, "boundaries", 300);
-      },
-      20,
-    ),
+    style: readText(style, "style", 1500, true),
+    prompt: readText(prompt, "prompt", 5000, true),
+    goals: lines(goals, "goals"),
+    boundaries: lines(boundaries, "boundaries"),
   });
+}
+
+function lines(values, field) {
+  return readList(
+    values,
+    field,
+    (one) => {
+      if (one === "") throw invalid(field);
+      return readText(one, field, 300);
+    },
+    20,
+  );
 }
 
 const readScore = (value) => readWhole(value, "score", -MAX_SCORE, MAX_SCORE);
@@ -261,7 +278,10 @@ export const formatIntentMarker = (intent) =>
 /**
  * The line of a prompt that makes a model put the marker into its reply. It
  * goes first, so the app knows the intent before any of the text.
- * @param {{ intent: string }} selected From selectIntent.
  */
-export const intentDirective = ({ intent }) =>
-  `Begin your reply with ${formatIntentMarker(intent)} and write the text right after it. The app removes this marker, so do not mention it. Let the wording carry the same emotion.`;
+export function intentDirective({ intent, basis }) {
+  if (basis?.cause !== "requested") {
+    return `Begin every reply with [[annotation:emotion=<slug>]]. Choose the best-fitting emotion for this reply from ${INTENTS.join(", ")}. Use ${formatIntentMarker(intent)} as the natural baseline when no stronger emotion fits. Write the reply immediately after the marker without mentioning it.`;
+  }
+  return `Begin your reply with ${formatIntentMarker(intent)} and write the text right after it. The app removes this marker, so do not mention it. Let the wording carry the same emotion.`;
+}

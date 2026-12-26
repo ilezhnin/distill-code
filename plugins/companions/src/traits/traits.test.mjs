@@ -34,12 +34,16 @@ describe("the profile", () => {
       name: "Mira",
       role: "",
       style: "",
+      prompt: "",
+      goals: [],
       boundaries: [],
     });
     const whole = {
       name: "Mira",
       role: "A patient guide",
       style: "Short and plain.",
+      prompt: "Instructions",
+      goals: ["Help"],
       boundaries: ["No medical advice."],
     };
     assert.deepEqual(readProfile(whole), whole);
@@ -51,7 +55,7 @@ describe("the profile", () => {
       { name: "" },
       { name: " Mira" },
       { name: "Mira", role: "a\nb" },
-      { name: "Mira", style: "x".repeat(1001) },
+      { name: "Mira", style: "x".repeat(1501) },
       { name: "Mira", boundaries: [""] },
       { name: "Mira", boundaries: "none" },
       { name: "Mira", mood: "good" },
@@ -206,4 +210,59 @@ describe("the emotional intent", () => {
       score: 70,
     });
   });
+});
+
+it("accepts LF and CRLF in multiline fields alone and checks every field for secrets", () => {
+  const read = (args) => readProfile({ name: "North", ...args });
+  for (const [field, max] of [
+    ["style", 1500],
+    ["prompt", 5000],
+  ]) {
+    assert.equal(read({ [field]: "one\r\ntwo" })[field], "one\ntwo");
+    for (const value of [
+      "a\rb",
+      "a\tb",
+      "a\u0000b",
+      "a\u0085b",
+      "a.".repeat(max / 2) + "a",
+    ]) {
+      refuses("invalid_input", () => read({ [field]: value }));
+    }
+  }
+  for (const goals of [
+    Array(21).fill("ok"),
+    ["two\nlines"],
+    [""],
+    [false],
+    ["a.".repeat(151)],
+  ]) {
+    refuses("invalid_input", () => read({ goals }));
+  }
+  const secret = "password: hunter2-synthetic";
+  for (const field of [
+    "name",
+    "role",
+    "style",
+    "prompt",
+    "goals",
+    "boundaries",
+  ]) {
+    const value = ["goals", "boundaries"].includes(field) ? [secret] : secret;
+    refuses("secret", () => read({ [field]: value }));
+  }
+});
+
+it("lets each reply select an emotion unless one was requested", () => {
+  for (const scores of [[], [{ trait: "warmth", score: 60 }]]) {
+    const selected = selectIntent({ scores });
+    const line = intentDirective(selected);
+    assert.match(line, /every reply with \[\[annotation:emotion=<slug>\]\]/);
+    assert.ok(line.includes(INTENTS.join(", ")));
+    assert.ok(line.includes(formatIntentMarker(selected.intent)));
+    assert.match(line, /baseline/);
+  }
+  assert.doesNotMatch(
+    intentDirective(selectIntent({ scores: [], requested: "sad" })),
+    /baseline|slug/,
+  );
 });

@@ -4,6 +4,7 @@
 // Run: node --test build/pack.test.mjs
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -29,10 +30,57 @@ after(() => rmSync(TEMPORARY, { recursive: true, force: true }));
 
 const manifest = JSON.parse(readFileSync(join(PLUGIN, "plugin.json"), "utf8"));
 
+const legacy = JSON.parse(
+  readFileSync(join(PLUGIN, "build/plugin-0.2.0.json")),
+);
+
 describe("the package", () => {
+  for (const [version, hash] of [
+    [
+      "0.1.0",
+      "a1bb8c8cd3385c3d7cca7f7e6937b837ccb84e2a896c58fffaeb1ee7e610b9bd",
+    ],
+    [
+      "0.2.0",
+      "40ab38962a4a8b45bddb501a620776f2b9dff0691309a660ddc3cc723a988d9e",
+    ],
+  ]) {
+    it(`retains the exact ${version} manifest and writes schema 1`, async () => {
+      const { path } = pack(TEMPORARY, { version });
+      const files = new Map(readZip(readFileSync(path)));
+      assert.equal(
+        createHash("sha256").update(files.get("plugin.json")).digest("hex"),
+        hash,
+      );
+      const root = join(TEMPORARY, version);
+      for (const [file, bytes] of files) {
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), bytes);
+      }
+      const data = join(TEMPORARY, "data-" + version);
+      const host = await TestHost.start(root, data);
+      try {
+        const { companion } = await host.command("companion-create", {
+          name: "North",
+        });
+        await host.command("initiative-set", { companion, enabled: true });
+        const index = JSON.parse(readFileSync(join(data, "companions.json")));
+        assert.equal(index.version, 1);
+        assert.equal("goals" in index.profiles[0], false);
+        const state = JSON.parse(
+          readFileSync(join(data, "autonomy", companion + ".json")),
+        );
+        assert.equal(state.version, 1);
+        assert.equal("deliver" in state.initiative, false);
+      } finally {
+        await host.stop();
+      }
+    });
+  }
+
   it("has the modules, the manifest and their sums, and nothing else", () => {
     const { path } = pack(TEMPORARY);
-    assert.equal(path, join(TEMPORARY, "companions-0.2.0.flockplugin"));
+    assert.equal(path, join(TEMPORARY, "companions-0.3.0.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
     assert.equal(
@@ -47,6 +95,8 @@ describe("the package", () => {
         "backend/context-pack.mjs",
         "backend/forms.mjs",
         "backend/index.mjs",
+        "backend/jobs.mjs",
+        "backend/migrate.mjs",
         "backend/outreach.mjs",
         "backend/store.mjs",
         "plugin.json",
@@ -110,9 +160,9 @@ describe("the package", () => {
       "command",
     ]);
     const commands = old.contributes.command;
-    assert.equal(commands.length, manifest.contributes.command.length - 1);
+    assert.equal(commands.length, legacy.contributes.command.length - 1);
     assert.doesNotMatch(JSON.stringify(old), /history-import|deliver/);
-    assert.deepEqual(old.dataSchema, manifest.dataSchema);
+    assert.equal(old.dataSchema, 1);
     pack(TEMPORARY, { version: "0.1.0" });
     assert.deepEqual(readFileSync(path), bytes);
   });

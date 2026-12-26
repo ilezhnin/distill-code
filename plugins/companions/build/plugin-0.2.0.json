@@ -1,0 +1,1386 @@
+{
+  "id": "companions",
+  "version": "0.2.0",
+  "name": "Companions",
+  "description": "Companions with a character and a memory of their own, in your chats and in councils.",
+  "hostApi": "^1.0",
+  "minApp": "0.6.2",
+  "dataSchema": 1,
+  "backend": {
+    "kind": "node",
+    "entry": "backend/index.mjs"
+  },
+  "permissions": [
+    "ui",
+    "chat.events:text",
+    "chat.history:read",
+    "chat.send",
+    "notify"
+  ],
+  "contributes": {
+    "chat.toggle": [
+      {
+        "id": "enabled",
+        "label": "Companion",
+        "description": "Let the companion bound to this chat keep its history.",
+        "icon": "sparkles"
+      }
+    ],
+    "chat.status": [
+      {
+        "id": "status",
+        "label": "Companion",
+        "icon": "sparkles"
+      }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "fields": [
+          {
+            "key": "contextBytes",
+            "label": "Context size",
+            "description": "The most bytes of history and memories in one context.",
+            "type": "number",
+            "default": 8000,
+            "min": 1000,
+            "max": 64000,
+            "step": 1000
+          }
+        ]
+      }
+    ],
+    "sidebar.view": [
+      {
+        "id": "companions-directory",
+        "optional": true,
+        "label": "Companions",
+        "description": "Long-lived AI companions with sourced memory, traits, quiet hours, and councils.",
+        "icon": "sparkles",
+        "previewInSidebar": true,
+        "emptyTitle": "No companions yet",
+        "emptyDescription": "Create a companion with its own personality, sourced memory, and quiet hours.",
+        "createLabel": "New companion",
+        "primarySectionTitle": "Primary companion",
+        "primarySectionDescription": "Your main companion for everyday chats and long-term memory.",
+        "secondarySectionTitle": "More companions",
+        "secondarySectionDescription": "Add companions with unique personalities or bring them together in a council.",
+        "listCommand": "companion-list",
+        "createCommand": "companion-create",
+        "startChatCommand": "companion-bind",
+        "itemArg": "companion",
+        "configureSections": [
+          {
+            "title": "Profile",
+            "commands": ["companion-profile"]
+          },
+          {
+            "title": "Memories",
+            "commands": [
+              "memory-inspect",
+              "memory-remember",
+              "memory-correct",
+              "memory-forget"
+            ]
+          },
+          {
+            "title": "Traits and limits",
+            "commands": [
+              "trait-show",
+              "trait-set",
+              "trait-reset",
+              "budget-show",
+              "budget-set",
+              "initiative-show",
+              "initiative-set"
+            ]
+          },
+          {
+            "title": "Accounts",
+            "commands": ["account-allow", "account-withdraw"]
+          },
+          {
+            "title": "Councils",
+            "commands": ["council-status", "council-create", "council-steer"]
+          }
+        ]
+      }
+    ],
+    "command": [
+      {
+        "id": "companion-create",
+        "label": "Create companion",
+        "description": "Add a companion with a memory of its own.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "name",
+            "label": "Name",
+            "description": "Up to 80 characters.",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "companion-list",
+        "label": "Show companions",
+        "description": "List the companions with their chats, personas and allowed accounts.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true
+      },
+      {
+        "id": "companion-bind",
+        "label": "Bind companion",
+        "description": "Put a companion into this chat, link it to a persona, or both.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "bindChat",
+            "label": "Use it in this chat",
+            "description": "Turn this off to link a persona only, for example for a council member.",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "persona",
+            "label": "Persona name",
+            "description": "Leave empty to bind this chat only.",
+            "type": "string"
+          },
+          {
+            "key": "personaInstructions",
+            "label": "Persona instructions",
+            "description": "The full text of the persona. Needed with a persona name.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "companion-unbind",
+        "label": "Release companion",
+        "description": "Take the companion out of this chat, or end its link to a persona.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "release",
+            "label": "Release it from",
+            "type": "select",
+            "required": true,
+            "default": "chat",
+            "options": [
+              {
+                "value": "chat",
+                "label": "This chat"
+              },
+              {
+                "value": "persona",
+                "label": "Its persona"
+              }
+            ]
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Only for a persona. Name or ID.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "account-allow",
+        "label": "Allow an account",
+        "description": "Let a provider account receive this companion's memories and history.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "provider",
+            "label": "Provider",
+            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "account",
+            "label": "Account",
+            "description": "Account label, email or ID. Write default for the sign-in of the harness CLI.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "account-withdraw",
+        "label": "Stop allowing an account",
+        "description": "End what an account was allowed to receive.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "provider",
+            "label": "Provider",
+            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "account",
+            "label": "Account",
+            "description": "Account label, email or ID. Write default for the sign-in of the harness CLI.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "memory-remember",
+        "label": "Remember",
+        "description": "Write down something the companion should know.",
+        "group": "Memory",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "text",
+            "label": "What to remember",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "kind",
+            "label": "Kind",
+            "type": "select",
+            "default": "fact",
+            "options": [
+              {
+                "value": "fact",
+                "label": "Fact"
+              },
+              {
+                "value": "preference",
+                "label": "Preference"
+              },
+              {
+                "value": "event",
+                "label": "Event"
+              },
+              {
+                "value": "promise",
+                "label": "Promise"
+              }
+            ]
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "memory-correct",
+        "label": "Correct memory",
+        "description": "Replace a memory with a new wording.",
+        "group": "Memory",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "memory",
+            "label": "Memory ID",
+            "description": "Show memories lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "text",
+            "label": "New wording",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "memory-forget",
+        "label": "Forget",
+        "description": "Take a memory out of use for good.",
+        "group": "Memory",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "memory",
+            "label": "Memory ID",
+            "description": "Show memories lists the IDs.",
+            "type": "string"
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "memory-inspect",
+        "label": "Show memories",
+        "description": "List what the companion remembers.",
+        "group": "Memory",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          },
+          {
+            "key": "memory",
+            "label": "Memory ID",
+            "description": "Leave empty for all.",
+            "type": "string"
+          },
+          {
+            "key": "after",
+            "label": "Continue after memory ID",
+            "description": "For the next page of a long list.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "context-preview",
+        "label": "Preview context",
+        "description": "Show what Flock tells the model about this companion before each message.",
+        "group": "Memory",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "companion-profile",
+        "label": "Edit profile",
+        "description": "Change who the companion is. Empty fields stay as they are.",
+        "group": "Companion",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          },
+          {
+            "key": "name",
+            "label": "New name",
+            "type": "string"
+          },
+          {
+            "key": "role",
+            "label": "Role",
+            "type": "string"
+          },
+          {
+            "key": "style",
+            "label": "Way of speaking",
+            "type": "string"
+          },
+          {
+            "key": "boundaryList",
+            "label": "Boundaries",
+            "description": "Separate several with a semicolon.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "trait-show",
+        "label": "Show traits",
+        "description": "Show each trait and the memories behind it.",
+        "group": "Traits",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "trait-set",
+        "label": "Set trait",
+        "description": "Give a trait your own score.",
+        "group": "Traits",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "trait",
+            "label": "Trait",
+            "type": "select",
+            "required": true,
+            "default": "warmth",
+            "options": [
+              {
+                "value": "warmth",
+                "label": "Warmth"
+              },
+              {
+                "value": "playfulness",
+                "label": "Playfulness"
+              },
+              {
+                "value": "curiosity",
+                "label": "Curiosity"
+              },
+              {
+                "value": "directness",
+                "label": "Directness"
+              },
+              {
+                "value": "seriousness",
+                "label": "Seriousness"
+              }
+            ]
+          },
+          {
+            "key": "score",
+            "label": "Score",
+            "description": "From -100 to 100. 0 is no leaning.",
+            "type": "number",
+            "min": -100,
+            "max": 100,
+            "step": 1,
+            "required": true
+          },
+          {
+            "key": "pinned",
+            "label": "Keep it fixed",
+            "description": "Sleep does not move a fixed trait.",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "trait-reset",
+        "label": "Reset trait",
+        "description": "Set a trait back to 0 and let it move freely.",
+        "group": "Traits",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "trait",
+            "label": "Trait",
+            "type": "select",
+            "required": true,
+            "default": "warmth",
+            "options": [
+              {
+                "value": "warmth",
+                "label": "Warmth"
+              },
+              {
+                "value": "playfulness",
+                "label": "Playfulness"
+              },
+              {
+                "value": "curiosity",
+                "label": "Curiosity"
+              },
+              {
+                "value": "directness",
+                "label": "Directness"
+              },
+              {
+                "value": "seriousness",
+                "label": "Seriousness"
+              }
+            ]
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "intent-select",
+        "label": "Check the emotion of the next reply",
+        "description": "Show the emotion that the traits lead to, or check one by name.",
+        "group": "Traits",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "intent",
+            "label": "Emotion",
+            "type": "select",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "budget-show",
+        "label": "Show spending",
+        "description": "Show what the companion used today without being asked, and its limits.",
+        "group": "Spending",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "budget-set",
+        "label": "Limit spending",
+        "description": "Set daily limits and quiet hours for what the companion does by itself.",
+        "group": "Spending",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "turns",
+            "label": "Turns a day",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "tokens",
+            "label": "Tokens a day",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "costMicroUsd",
+            "label": "Cost a day in millionths of a dollar",
+            "description": "1000000 is one dollar.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "quietTimes",
+            "label": "Quiet hours",
+            "description": "For example 22:00-08:00. Write off to end them.",
+            "type": "string",
+            "placeholder": "22:00-08:00"
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "budget-settle",
+        "label": "Record what a turn used",
+        "description": "Report the real use of a turn the companion started.",
+        "group": "Spending",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "attempt",
+            "label": "Attempt ID",
+            "description": "The ID the earlier step gave.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "usedTokens",
+            "label": "Tokens used",
+            "description": "Leave empty if unknown.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "usedCostMicroUsd",
+            "label": "Cost in millionths of a dollar",
+            "description": "Leave empty if unknown.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-start",
+        "label": "Start sleep",
+        "description": "Begin to sum up what was said into memories.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-next",
+        "label": "Take the next sleep batch",
+        "description": "Reserve room in the budget and get the next part to sum up.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "provider",
+            "label": "Provider",
+            "description": "For example claude or codex.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "account",
+            "label": "Account",
+            "description": "The account as the provider names it.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "personaInstructions",
+            "label": "Persona instructions",
+            "description": "The full current text of the linked persona. It has to match the linked one.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "maxTokens",
+            "label": "Most tokens it may use",
+            "description": "Needed when the companion has a token limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "maxCostMicroUsd",
+            "label": "Highest cost in millionths of a dollar",
+            "description": "Needed when the companion has a cost limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-finish",
+        "label": "Save a sleep batch",
+        "description": "Bring back the summary of a batch.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "attempt",
+            "label": "Attempt ID",
+            "description": "The ID the earlier step gave.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "summary",
+            "label": "Summary",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "usedTokens",
+            "label": "Tokens used",
+            "description": "Leave empty if unknown.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "usedCostMicroUsd",
+            "label": "Cost in millionths of a dollar",
+            "description": "Leave empty if unknown.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-commit",
+        "label": "Keep what sleep wrote",
+        "description": "Turn the finished summaries into memories.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-cancel",
+        "label": "Cancel sleep",
+        "description": "End the sleep and keep none of it.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-undo",
+        "label": "Undo sleep",
+        "description": "Archive the memories that one sleep wrote.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "run",
+            "label": "Sleep ID",
+            "description": "Show sleep reports lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "sleep-show",
+        "label": "Show sleep reports",
+        "description": "Show the sleep in progress and the latest reports.",
+        "group": "Sleep",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "initiative-show",
+        "label": "Show when it may speak first",
+        "description": "Show whether the companion may start a conversation, and when.",
+        "group": "Speaking first",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "initiative-set",
+        "label": "Let it speak first",
+        "description": "Allow the companion to start a conversation, or stop allowing it.",
+        "group": "Speaking first",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "enabled",
+            "label": "May speak first",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "everyMinutes",
+            "label": "Minutes between two times",
+            "description": "At least 15. Default 240.",
+            "type": "number",
+            "min": 15,
+            "max": 10080,
+            "step": 1
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "initiative-stop",
+        "label": "Stop it from speaking first",
+        "description": "The companion waits until your next message.",
+        "group": "Speaking first",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "initiative-claim",
+        "label": "Let it speak now",
+        "description": "Use the next chance to speak first, if there is one now.",
+        "group": "Speaking first",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "deliver",
+            "label": "How",
+            "type": "select",
+            "default": "none",
+            "options": [
+              {
+                "value": "none",
+                "label": "Only reserve the turn"
+              },
+              {
+                "value": "chat",
+                "label": "Write in its chat"
+              },
+              {
+                "value": "notice",
+                "label": "Show a notice"
+              }
+            ]
+          },
+          {
+            "key": "maxTokens",
+            "label": "Most tokens it may use",
+            "description": "Needed when the companion has a token limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "maxCostMicroUsd",
+            "label": "Highest cost in millionths of a dollar",
+            "description": "Needed when the companion has a cost limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "council-create",
+        "label": "Start a council",
+        "description": "Let several companions discuss a topic. The first member sums it up.",
+        "group": "Council",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "topic",
+            "label": "Topic",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "memberNames",
+            "label": "Members",
+            "description": "2 to 6 names, separated by commas. Each needs an allowed account.",
+            "type": "string",
+            "placeholder": "Mira, Otto"
+          },
+          {
+            "key": "rounds",
+            "label": "Rounds",
+            "description": "Default 3.",
+            "type": "number",
+            "min": 1,
+            "max": 6,
+            "step": 1
+          },
+          {
+            "key": "minutes",
+            "label": "Time limit in minutes",
+            "description": "Default 60.",
+            "type": "number",
+            "min": 1,
+            "max": 1440,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "id": "council-round",
+        "label": "Take a council step",
+        "description": "Ask the next member, bring in its answer, publish it or drop it.",
+        "group": "Council",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "action",
+            "label": "Step",
+            "type": "select",
+            "required": true,
+            "default": "next",
+            "options": [
+              {
+                "value": "next",
+                "label": "Ask the next member"
+              },
+              {
+                "value": "hold",
+                "label": "Bring in an answer"
+              },
+              {
+                "value": "publish",
+                "label": "Publish an answer"
+              },
+              {
+                "value": "discard",
+                "label": "Drop a turn"
+              }
+            ]
+          },
+          {
+            "key": "companion",
+            "label": "Member",
+            "description": "Name or ID. Leave empty for whoever is next.",
+            "type": "string"
+          },
+          {
+            "key": "personaInstructions",
+            "label": "Persona instructions",
+            "description": "To ask a member: the full current text of its linked persona.",
+            "type": "string"
+          },
+          {
+            "key": "turn",
+            "label": "Turn ID",
+            "description": "To bring in, publish or drop an answer.",
+            "type": "string"
+          },
+          {
+            "key": "answerText",
+            "label": "Answer",
+            "description": "To bring in an answer.",
+            "type": "string"
+          },
+          {
+            "key": "dissent",
+            "label": "Disagreement",
+            "description": "Kept word for word beside the summary.",
+            "type": "string"
+          },
+          {
+            "key": "usedTokens",
+            "label": "Tokens used",
+            "description": "Leave empty if unknown.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "usedCostMicroUsd",
+            "label": "Cost in millionths of a dollar",
+            "description": "Leave empty if unknown.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "maxTokens",
+            "label": "Most tokens it may use",
+            "description": "Needed when the companion has a token limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "maxCostMicroUsd",
+            "label": "Highest cost in millionths of a dollar",
+            "description": "Needed when the companion has a cost limit.",
+            "type": "number",
+            "min": 0,
+            "step": 1
+          },
+          {
+            "key": "deliver",
+            "label": "Also",
+            "type": "select",
+            "default": "none",
+            "options": [
+              {
+                "value": "none",
+                "label": "Nothing else"
+              },
+              {
+                "value": "chat",
+                "label": "Ask in the member's own chat"
+              },
+              {
+                "value": "notice",
+                "label": "Show a notice"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "council-steer",
+        "label": "Guide a council",
+        "description": "Say something to a council, or pause, resume or end it.",
+        "group": "Council",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "action",
+            "label": "What to do",
+            "type": "select",
+            "required": true,
+            "default": "say",
+            "options": [
+              {
+                "value": "say",
+                "label": "Say something"
+              },
+              {
+                "value": "topic",
+                "label": "Change the topic"
+              },
+              {
+                "value": "pause",
+                "label": "Pause"
+              },
+              {
+                "value": "resume",
+                "label": "Resume"
+              },
+              {
+                "value": "end",
+                "label": "End"
+              },
+              {
+                "value": "members",
+                "label": "Change the members"
+              }
+            ]
+          },
+          {
+            "key": "text",
+            "label": "Your words",
+            "description": "For a message or a new topic.",
+            "type": "string"
+          },
+          {
+            "key": "to",
+            "label": "Only to",
+            "description": "One member by name. Leave empty for all.",
+            "type": "string"
+          },
+          {
+            "key": "memberNames",
+            "label": "New members",
+            "description": "All names, separated by commas.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "council-grant",
+        "label": "Share a memory",
+        "description": "Let other members of one council use a memory.",
+        "group": "Council",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "companion",
+            "label": "Whose memory",
+            "description": "Name or ID.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "memory",
+            "label": "Memory ID",
+            "description": "Show memories lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "sharedWith",
+            "label": "Share with",
+            "description": "Names, separated by commas. Leave empty for every member.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "council-revoke",
+        "label": "Take a shared memory back",
+        "description": "End a share, with all that was made of it.",
+        "group": "Council",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "grant",
+            "label": "Share ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "council-reauthorize",
+        "label": "Use an excluded entry again",
+        "description": "Let one excluded entry back into the council, or take that back.",
+        "group": "Council",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Show councils lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "entry",
+            "label": "Entry ID",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "hash",
+            "label": "Fingerprint of the text",
+            "description": "Show councils has it beside the text.",
+            "type": "string"
+          },
+          {
+            "key": "sharedWith",
+            "label": "For",
+            "description": "Names, separated by commas. Leave empty for every member.",
+            "type": "string"
+          },
+          {
+            "key": "withdraw",
+            "label": "Take the permission back",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "council-status",
+        "label": "Show councils",
+        "description": "List the councils, or show one with everything said in it.",
+        "group": "Council",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "council",
+            "label": "Council ID",
+            "description": "Leave empty for all.",
+            "type": "string"
+          },
+          {
+            "key": "turn",
+            "label": "Turn ID",
+            "description": "To read an answer that is not published yet.",
+            "type": "string"
+          },
+          {
+            "key": "after",
+            "label": "Continue after entry ID",
+            "description": "For the next page of a long council.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "history-import",
+        "label": "Read earlier turns of this chat",
+        "description": "Let the companion know what was said here before it joined.",
+        "group": "Memory",
+        "advanced": false,
+        "optional": true
+      }
+    ]
+  },
+  "activation": ["chat.enabled", "command"]
+}

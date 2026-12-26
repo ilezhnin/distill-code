@@ -123,12 +123,14 @@ export const traitsOf = (store, id) =>
 
 /** Who speaks, for whoever builds the prompt. */
 export function characterOf(store, id, requested) {
-  const { role, style, boundaries } = profileOf(store, id);
+  const { role, style, prompt, goals, boundaries } = profileOf(store, id);
   const scores = traitsOf(store, id);
   const intent = selectIntent({ scores, requested });
   return {
     role,
     style,
+    prompt,
+    goals,
     boundaries,
     traits: scores.map(({ trait, score }) => ({ trait, score })),
     intent,
@@ -136,12 +138,18 @@ export function characterOf(store, id, requested) {
   };
 }
 
-function describeCharacter(name, { role, style, boundaries, traits }) {
+function describeCharacter(
+  name,
+  { role, style, prompt, goals, boundaries, traits },
+) {
   const leaning = traits.filter(({ score }) => score !== 0);
   return [
     `You are ${name}.`,
     role && `Role: ${role}`,
     style && `Style: ${style}`,
+    prompt && `Instructions: ${prompt}`,
+    goals.length > 0 && "Goals:",
+    ...goals.map((one) => `- ${one}`),
     boundaries.length > 0 && "Boundaries:",
     ...boundaries.map((one) => `- ${one}`),
     leaning.length > 0 &&
@@ -188,7 +196,7 @@ export function buildPack(store, id, { contextBytes }) {
   const character = characterOf(store, id);
   const { name } = profileOf(store, id);
   const blocks = [
-    { label: "Who you are", text: describeCharacter(name, character) },
+    ...toBlocks("Who you are", describeCharacter(name, character)),
     { label: "How to begin your reply", text: character.directive },
   ];
   const allowedAccounts = allowedAccountsOf(store, id);
@@ -209,7 +217,9 @@ export function buildPack(store, id, { contextBytes }) {
   return {
     blocks: [
       ...blocks,
-      ...personal.map((block) => ({ ...block, allowedAccounts })),
+      ...personal
+        .slice(0, MAX_BLOCKS - blocks.length)
+        .map((block) => ({ ...block, allowedAccounts })),
     ],
     shared: true,
     withheld,

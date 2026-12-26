@@ -43,8 +43,6 @@ const PRIVATE_FOLDER = /(?:^|\/)(?:data|logs?|histories)\//;
 
 /** This plugin is about text alone and stands without any other plugin. */
 const FOREIGN = /voice|speech|audio|microphone|(?<![a-z])(?:tts|stt)(?![a-z])/i;
-/** The one sentence that names what the plugin has nothing to do with. */
-const DISCLAIMER = "This is text only and knows\n// nothing of a voice.";
 
 /** A place on somebody's machine. */
 const HOME = /[a-z]:[\\/]+users[\\/]|\/(?:home|Users)\/\w/i;
@@ -95,7 +93,7 @@ function checkFile(name, content) {
     throw new Error(`${name} is not UTF-8 text.`);
   }
   if (HOME.test(text)) throw new Error(`${name} names a private folder.`);
-  if (FOREIGN.test(text.replaceAll("\r", "").replace(DISCLAIMER, ""))) {
+  if (FOREIGN.test(text)) {
     throw new Error(`${name} names something of another plugin.`);
   }
 }
@@ -204,7 +202,10 @@ function withVersion(files, version) {
   if (!VERSION.test(version)) throw new Error("A version looks like 0.2.0.");
   return files.map(([name, content]) => {
     if (name !== MANIFEST) return [name, content];
-    const current = JSON.parse(content.toString("utf8"));
+    const source = /^0\.[12]\./.test(version)
+      ? readFileSync(new URL("./plugin-0.2.0.json", import.meta.url))
+      : content;
+    const current = JSON.parse(source.toString("utf8"));
     const manifest = version.startsWith("0.1.")
       ? asBefore(current, version)
       : { ...current, version };

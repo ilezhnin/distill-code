@@ -48,11 +48,13 @@ import {
 /**
  * @typedef {object} Index
  * @property {readonly object[]} companions As in identity.mjs.
- * @property {readonly { id: string, name: string, role: string, style: string, boundaries: readonly string[] }[]} profiles One for each.
+ * @property {readonly { id: string, name: string, role: string, style: string, prompt: string, goals: readonly string[], boundaries: readonly string[] }[]} profiles One for each.
  * @property {readonly { chat: string, companion: string }[]} chats
  */
 
-const VERSION = 1;
+const { dataSchema: VERSION } = JSON.parse(
+  readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
+);
 const INDEX = "companions.json";
 const HISTORIES = "histories";
 const AUTONOMY = "autonomy";
@@ -129,7 +131,11 @@ export class CompanionStore {
       const open = (value) => {
         const council = readCouncil(value);
         const isKnown = ({ companion }) => store.#histories.has(companion);
-        if (council.id !== id || !council.members.every(isKnown)) {
+        if (
+          council.id !== id ||
+          (council.control.status !== "ended" &&
+            !council.members.every(isKnown))
+        ) {
           throw new TypeError();
         }
         return council;
@@ -139,6 +145,27 @@ export class CompanionStore {
       store.#councils.set(id, council);
     }
     return store;
+  }
+
+  // Validate every input before replacing any file in the host's staging generation.
+  static upgrade(dataDir) {
+    const store = new CompanionStore();
+    store.#folder = prepare(dataDir);
+    const saved = store.#read(INDEX);
+    const index = saved === undefined ? null : check(INDEX, readIndex, saved);
+    const folder = join(store.#folder, AUTONOMY);
+    const files = existsSync(folder) ? readdirSync(folder) : [];
+    const changes = new Map();
+    for (const name of files.filter((one) => one.endsWith(".json"))) {
+      const file = `${AUTONOMY}/${name}`;
+      const value = store.#read(file);
+      const state = check(file, readAutonomy, value);
+      if (value.version === 1) changes.set(file, state);
+    }
+    if (saved?.version === 1) changes.set(INDEX, index);
+    for (const [file, state] of changes) {
+      store.#write(file, { version: VERSION, ...state });
+    }
   }
 
   get index() {
@@ -159,8 +186,31 @@ export class CompanionStore {
         this.saveHistory(id, new CompanionHistory(id));
       }
     }
-    this.#write(INDEX, { version: VERSION, ...next });
+    const profiles =
+      VERSION === 1
+        ? next.profiles.map(({ prompt, goals, ...profile }) => profile)
+        : next.profiles;
+    this.#write(INDEX, { version: VERSION, ...next, profiles });
     this.#index = next;
+  }
+
+  deleteCompanion(id) {
+    if (!this.#histories.has(id)) throw new StoreError("store_damaged");
+    const { companions, profiles, chats } = this.#index;
+    this.saveIndex({
+      companions: companions.filter((one) => one.id !== id),
+      profiles: profiles.filter((one) => one.id !== id),
+      chats: chats.filter((one) => one.companion !== id),
+    });
+    this.#histories.delete(id);
+    this.#autonomy.delete(id);
+    for (const file of [historyFile(id), autonomyFile(id)]) {
+      try {
+        rmSync(join(this.#folder, file), { force: true });
+      } catch (error) {
+        throw new StoreError("store_failed", { file, reason: error.code });
+      }
+    }
   }
 
   /** Saves the history of one companion, unless it is the one that is saved. */
@@ -183,6 +233,10 @@ export class CompanionStore {
     }
     const value = { version: VERSION, ...known, ...changes };
     const next = readAutonomy(value);
+    if (VERSION === 1) {
+      const { deliver, ...legacy } = next.initiative;
+      value.initiative = legacy;
+    }
     this.#write(autonomyFile(id), value);
     this.#autonomy.set(id, next);
   }
@@ -301,7 +355,9 @@ function replace(from, to) {
 
 /** Runs a reader. Its own error could quote the file, so it goes no further. */
 function check(file, read, saved) {
-  if (Number.isSafeInteger(saved?.version) && saved.version > VERSION) {
+  const schema =
+    file === INDEX || file.startsWith(AUTONOMY + "/") ? VERSION : 1;
+  if (Number.isSafeInteger(saved?.version) && saved.version > schema) {
     throw new StoreError("newer_version", { file });
   }
   try {
@@ -314,7 +370,10 @@ function check(file, read, saved) {
 /** @returns {typeof UNTOUCHED} */
 function readAutonomy(value) {
   const { version, traits, budget, sleep, initiative, ...unknown } = value;
-  if (version !== VERSION || Object.keys(unknown).length > 0) {
+  if (
+    (version !== 1 && version !== VERSION) ||
+    Object.keys(unknown).length > 0
+  ) {
     throw new TypeError();
   }
   return Object.freeze({
@@ -329,7 +388,8 @@ function readAutonomy(value) {
 function readIndex(value) {
   const { version, companions, profiles, chats, ...unknown } = value;
   const damaged = () => new StoreError("store_damaged", { file: INDEX });
-  if (version !== VERSION || Object.keys(unknown).length > 0) throw damaged();
+  if ((version !== 1 && version !== VERSION) || Object.keys(unknown).length > 0)
+    throw damaged();
   const list = readCompanions(companions);
   const ids = new Set(list.map(({ id }) => id));
   const named = profiles.map(({ id, ...profile }) => {

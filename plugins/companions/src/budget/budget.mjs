@@ -210,7 +210,10 @@ function readMaximum(value) {
  *   the turn can use. A metric with a cap has to be here.
  * @returns {{ allowed: true } | { allowed: false, reason: string, metric?: string, until: number | null }}
  */
-export function admit(budget, { origin, now, maximum = {} }) {
+export function admit(
+  budget,
+  { origin, now, maximum = {}, quietSleep = false },
+) {
   if (origin === "operator") return { allowed: true };
   readOneOf(origin, "origin", AUTONOMOUS);
   const most = readMaximum(maximum);
@@ -222,7 +225,8 @@ export function admit(budget, { origin, now, maximum = {} }) {
   });
 
   const quiet = quietUntil(budget, now);
-  if (quiet !== null) return refuse("quiet_hours", quiet);
+  if (quiet !== null && !(origin === "sleep" && quietSleep))
+    return refuse("quiet_hours", quiet);
 
   const capped = METRICS.filter((metric) => budget.limits[metric] !== null);
   for (const { estimated, accepted } of budget.entries) {
@@ -248,9 +252,12 @@ export function admit(budget, { origin, now, maximum = {} }) {
  * Takes the room for one turn, if `admit` allows it. The budget comes back
  * unchanged when it does not, and for what the operator starts.
  */
-export function reserve(budget, { attempt, origin, now, maximum = {} }) {
+export function reserve(
+  budget,
+  { attempt, origin, now, maximum = {}, quietSleep = false },
+) {
   readId(attempt, "attempt");
-  const decision = admit(budget, { origin, now, maximum });
+  const decision = admit(budget, { origin, now, maximum, quietSleep });
   if (!decision.allowed || origin === "operator") return { budget, decision };
   const oldest = dayOf(midnight(now, -KEPT_DAYS));
   const kept = budget.entries.filter(
@@ -275,9 +282,9 @@ export function reserve(budget, { attempt, origin, now, maximum = {} }) {
 /**
  * Replaces a reservation with what was used, also when that is more. A figure
  * that is missing can be told later. One that is known does not change.
- * @param {{ attempt: string, usage: { tokens?: number | null, costMicroUsd?: number | null } }} told
+ * @param {{ attempt: string, notStarted?: boolean, usage: { tokens?: number | null, costMicroUsd?: number | null } }} told
  */
-export function settle(budget, { attempt, usage }) {
+export function settle(budget, { attempt, usage, notStarted = false }) {
   const told = readMaximum(usage);
   const known = budget.entries.find((entry) => entry.attempt === attempt);
   if (!known) {
@@ -290,6 +297,7 @@ export function settle(budget, { attempt, usage }) {
     ...known,
     amounts: {
       ...known.amounts,
+      ...(notStarted && !known.settled && { turns: 0 }),
       ...Object.fromEntries(arrived.map((metric) => [metric, told[metric]])),
     },
     settled: true,

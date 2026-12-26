@@ -336,7 +336,7 @@ function ancestry(council, inputs) {
  * @returns {{ grants: string[], unshared: string[] }} The shares that the answer
  *   used without being given them, and the memories that are not shared here.
  */
-export function findRepeated(council, turn, own, now) {
+export function findRepeated(council, turn, own, now, automatic = false) {
   const { text, dissent, relations } = turn.answer;
   const said = wording(
     [text, dissent ?? "", ...relations.map(({ note }) => note)].join(" "),
@@ -348,7 +348,9 @@ export function findRepeated(council, turn, own, now) {
   const unshared = [];
   for (const { memory, text: words } of own) {
     const old = wording(words);
-    if (old.length < MIN_REPEATED || !said.includes(old)) continue;
+    // Automatic publication has no operator review, even for short memories.
+    if (old.length < (automatic ? 1 : MIN_REPEATED) || !said.includes(old))
+      continue;
     const item = { owner, memory };
     if (known.some((grant) => sameItem(grant, item))) continue;
     const share = allowed.find((grant) => sameItem(grant, item));

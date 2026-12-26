@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { after, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runCommand } from "./commands.mjs";
+import { fromForm } from "./forms.mjs";
+import { CommandError, runCommand } from "./commands.mjs";
 import { CompanionStore } from "./store.mjs";
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
@@ -361,7 +362,14 @@ describe("the view of the manifest", () => {
       return (command.fields ?? []).map(({ key }) => key);
     };
     assert.deepEqual(fieldsOf(listCommand), []);
-    assert.deepEqual(fieldsOf(createCommand), ["name"]);
+    assert.deepEqual(fieldsOf(createCommand), [
+      "name",
+      "role",
+      "style",
+      "prompt",
+      "goalList",
+      "boundaryList",
+    ]);
     const start = fieldsOf(startChatCommand);
     assert.ok(start.includes(itemArg) && start.includes("bindChat"));
     assert.deepEqual(
@@ -373,7 +381,13 @@ describe("the view of the manifest", () => {
     // A council has members of its own, so its commands take no one companion.
     assert.deepEqual(
       configured.filter((command) => !fieldsOf(command).includes(itemArg)),
-      ["council-status", "council-create", "council-steer"],
+      [
+        "council-status",
+        "council-create",
+        "council-steer",
+        "council-run",
+        "council-revoke",
+      ],
     );
   });
 });
@@ -391,7 +405,7 @@ describe("the forms of the manifest", () => {
       advanced,
       ...rest
     } of COMMANDS) {
-      const { optional, fields = [], ...unknown } = rest;
+      const { optional, fields = [], requiresChatOn, ...unknown } = rest;
       assert.deepEqual(unknown, {}, id);
       assert.equal(optional, true);
       assert.ok(label && description && group.length <= 40, id);
@@ -426,4 +440,92 @@ describe("the forms of the manifest", () => {
       "council-reauthorize",
     ]);
   });
+});
+
+describe("USD inputs", () => {
+  it("converts exact amounts and accepts legacy units", () => {
+    const { companion } = submit("companion-create", { name: "North" });
+    for (const [costUsd, units] of [
+      [0, 0],
+      [0.000001, 1],
+      [1.000001, 1000001],
+      [2.05, 2050000],
+    ]) {
+      assert.equal(
+        submit("budget-set", { companion, costUsd }).limits.costMicroUsd,
+        units,
+      );
+    }
+    assert.deepEqual(
+      fromForm(
+        store,
+        {
+          usedCostUsd: 0.0625,
+          maxCostUsd: 0.125,
+          maxTokens: 50,
+        },
+        CommandError,
+      ),
+      {
+        usage: { costMicroUsd: 62500 },
+        maximum: { costMicroUsd: 125000, tokens: 50 },
+      },
+    );
+    assert.deepEqual(
+      fromForm(
+        store,
+        { usedCostMicroUsd: 3, maxCostMicroUsd: 7 },
+        CommandError,
+      ),
+      { usage: { costMicroUsd: 3 }, maximum: { costMicroUsd: 7 } },
+    );
+  });
+
+  it("refuses conflicts, overflow and fractional micro-units", () => {
+    for (const args of [
+      { costUsd: 1, costMicroUsd: 0 },
+      { maxCostUsd: 1, maxCostMicroUsd: 1 },
+      { usedCostUsd: 1, usedCostMicroUsd: 1 },
+      { maxCostUsd: 1, maximum: {} },
+      { usedCostUsd: 1, usage: {} },
+      { costUsd: 0.0000001 },
+      { costUsd: -1 },
+      { costUsd: Number.MAX_SAFE_INTEGER },
+      { costUsd: "1" },
+      { goalList: "one", goals: [] },
+    ])
+      assert.throws(() => fromForm(store, args, CommandError), {
+        code: "invalid_params",
+      });
+  });
+});
+
+it("declares chat requirements, groups and valid command fields", () => {
+  const rules = Object.fromEntries(
+    COMMANDS.filter((one) => one.requiresChatOn).map(
+      ({ id, requiresChatOn }) => [id, requiresChatOn],
+    ),
+  );
+  assert.deepEqual(rules, {
+    "history-import": true,
+    "companion-bind": { key: "bindChat", is: true },
+    "companion-unbind": { key: "release", is: "chat" },
+    "initiative-claim": { key: "deliver", is: "chat" },
+  });
+  for (const [command, rule] of Object.entries(rules)) {
+    if (rule !== true)
+      checkArgs(command, {
+        ...(command === "companion-bind" && { companion: "North" }),
+        [rule.key]: rule.is,
+      });
+  }
+  const fields = manifest.contributes["settings.schema"][0].fields;
+  assert.deepEqual(
+    fields.map(({ group, key, default: value }) => [group, key, value]),
+    [
+      ["Memory", "contextBytes", 8000],
+      ["Autonomy", "initiativePollSeconds", 60],
+      ["Autonomy", "autoSleepInQuietHours", false],
+    ],
+  );
 });
