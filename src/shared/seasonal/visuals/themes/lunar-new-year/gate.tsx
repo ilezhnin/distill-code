@@ -7,10 +7,11 @@ import {
   curve,
   cut,
   disc,
+  Firelight,
   Fold,
+  frame,
   Glow,
   Hanging,
-  frame,
   hill,
   Line,
   MarginPiece,
@@ -22,8 +23,9 @@ import {
   strip,
   trace,
 } from "../../kit";
-import { Blossoms, Buds, Lantern } from "./pieces";
-import { box, grow, type Limb, plum, roof } from "./shapes";
+import { Blossoms, Buds, CandleLantern } from "./pieces";
+import { box, type Limb, plum, roof } from "./shapes";
+import { type BloomAt, type BudAt, plant, Twig } from "./twigs";
 
 const [WIDTH, HEIGHT] = [318, 232];
 const GATE = { x: 146, y: 148, r: 55 };
@@ -235,11 +237,9 @@ const TREE: readonly Limb[] = [
     ],
   },
 ];
-const { wood, places } = grow(TREE);
-
 /** `[limb, share of its length, ...]`. They crowd at the knots and leave the shoots
  * between them bare. */
-const BLOSSOMS = places<[r: number, turn: number, deep: number]>([
+const BLOSSOMS: readonly BloomAt[] = [
   [1, 0.46, 6, 10, 0],
   [1, 0.56, 4.6, 34, 1],
   [1, 0.93, 6.5, 0, 0],
@@ -259,8 +259,8 @@ const BLOSSOMS = places<[r: number, turn: number, deep: number]>([
   [0, 0.955, 6.4, 0, 0],
   [0, 0.84, 5.6, 28, 1],
   [0, 0.79, 9.5, 4, 0],
-]);
-const BUDS = places<[r: number]>([
+];
+const BUDS: readonly BudAt[] = [
   [0, 1, 1.9],
   [0, 0.9, 1.7],
   [1, 1, 1.7],
@@ -275,7 +275,17 @@ const BUDS = places<[r: number]>([
   [5, 1, 1.7],
   [5, 0.72, 1.6],
   [6, 1, 1.7],
+];
+/** The two crowns that look over the wall nod. The shoots in the gate stay still, for a
+ * lantern hangs from one of them. */
+const PLUM = plant(TREE, BLOSSOMS, BUDS, [
+  [3, 6],
+  [4, 5],
 ]);
+const NODS = [
+  { swing: -2, sway: -1.8 },
+  { swing: -2.4, sway: -1.9 },
+] as const;
 
 /** The kumquat tree that stands at every door this evening. */
 const KUMQUAT = { x: 247, base: 220 };
@@ -311,6 +321,39 @@ const fruits = [
 
 /** A hall far behind the garden, with its lights on. */
 const HALL = 117;
+const hallPanes = [-10.4, -2.2, 6]
+  .map((dx) => box(HALL + dx, 185, 4.6, 7))
+  .join("");
+
+/** The stalk leaves the pot so far above the ground. The tree nods around that place. */
+const STALK = 13.6;
+const Kumquat = () => (
+  <Paper grain viewBox="-28 -62 56 64">
+    <g transform={`translate(${-KUMQUAT.x} ${STALK - KUMQUAT.base})`}>
+      <Cast step={2}>
+        <Sheet
+          tone="bark"
+          d={box(KUMQUAT.x - 1.4, KUMQUAT.base - 26, 2.8, 14)}
+        />
+        {crowns.map((d) => (
+          <Cast key={d} step={1}>
+            <Sheet tone="leaf" d={d} />
+          </Cast>
+        ))}
+        <Cast step={1}>
+          {fruits.map(([dx, up, r]) => (
+            <Sheet
+              key={dx}
+              tone="fruit"
+              edge={0.4}
+              d={disc(KUMQUAT.x + dx, KUMQUAT.base - up, r)}
+            />
+          ))}
+        </Cast>
+      </Cast>
+    </g>
+  </Paper>
+);
 
 /** Where the evening behind the wall is brightest. */
 const [SKY_X, SKY_Y] = [124, 180];
@@ -347,7 +390,7 @@ const FALLEN = [
 ] as const;
 
 /** The one small light, in the tree. */
-const LIGHT = { x: 150, y: 139 };
+const LIGHT = { x: 150.3, y: 139 };
 
 /** Lower left. The gate is a whole circle, and the crown breaks the outline. */
 export function Gate({ free }: { readonly free: boolean }) {
@@ -373,6 +416,9 @@ export function Gate({ free }: { readonly free: boolean }) {
           </Cast>
         </Paper>
       )}
+      {PLUM.loose.map((crown, index) => (
+        <Twig key={crown.box} of={crown} from={[left, 0]} {...NODS[index]} />
+      ))}
       <Paper grain viewBox={sheet}>
         <Sheet
           tone="sky"
@@ -402,13 +448,7 @@ export function Gate({ free }: { readonly free: boolean }) {
               box(HALL - 7.6, 168, 15.2, 8)
             }
           />
-          <Sheet
-            tone="flame"
-            edge={0}
-            d={[-10.4, -2.2, 6]
-              .map((dx) => box(HALL + dx, 185, 4.6, 7))
-              .join("")}
-          />
+          <Sheet tone="unlit" edge={0} d={hallPanes} />
         </Cast>
         <Cast step={2}>
           <Sheet
@@ -426,21 +466,29 @@ export function Gate({ free }: { readonly free: boolean }) {
           />
         </Cast>
         <Cast step={2}>
-          <Sheet tone="bark" d={wood} />
+          <Sheet tone="bark" d={PLUM.still.wood} />
         </Cast>
-        <Buds at={BUDS} />
-        <Blossoms at={BLOSSOMS} />
+        <Buds at={PLUM.still.buds} />
+        <Blossoms at={PLUM.still.blossoms} />
       </Paper>
-      <Glow
-        color="var(--lunar-core)"
-        x={((left + LIGHT.x) / width) * 100}
-        y={((LIGHT.y + 18) / HEIGHT) * 100}
-        size={86}
-        strength={0.7}
-        pulse="breath"
-      />
-      <Hanging x={left + LIGHT.x} y={LIGHT.y} thread={8} swing={3}>
-        <Lantern width={19} height={15} gores={5} lit />
+      <Firelight room="pavilion">
+        <Paper viewBox={`${left + HALL - 12} 183 24 11`}>
+          <g transform={`translate(${left} 0)`}>
+            <Sheet tone="flame" edge={0} d={hallPanes} />
+          </g>
+        </Paper>
+      </Firelight>
+      <Firelight flame="gate">
+        <Glow
+          color="var(--lunar-core)"
+          x={((left + LIGHT.x) / width) * 100}
+          y={((LIGHT.y + 18) / HEIGHT) * 100}
+          size={86}
+          strength={0.8}
+        />
+      </Firelight>
+      <Hanging x={left + LIGHT.x} y={LIGHT.y} thread={8} swing={3.4} sway={3.6}>
+        <CandleLantern width={19} height={15} gores={5} candle="gate" />
       </Hanging>
       <Paper grain viewBox={sheet}>
         <Cast step={3}>
@@ -485,26 +533,18 @@ export function Gate({ free }: { readonly free: boolean }) {
           lamp={[SKY_X + 12, 211, 82]}
           d={STEPS.join("") + ground}
         />
+      </Paper>
+      <Hanging
+        x={left + KUMQUAT.x}
+        y={KUMQUAT.base - STALK}
+        thread={0}
+        swing={-1.5}
+        sway={-2.2}
+      >
+        <Kumquat />
+      </Hanging>
+      <Paper grain viewBox={sheet}>
         <Cast step={2}>
-          <Sheet
-            tone="bark"
-            d={box(KUMQUAT.x - 1.4, KUMQUAT.base - 26, 2.8, 14)}
-          />
-          {crowns.map((d) => (
-            <Cast key={d} step={1}>
-              <Sheet tone="leaf" d={d} />
-            </Cast>
-          ))}
-          <Cast step={1}>
-            {fruits.map(([dx, up, r]) => (
-              <Sheet
-                key={dx}
-                tone="fruit"
-                edge={0.4}
-                d={disc(KUMQUAT.x + dx, KUMQUAT.base - up, r)}
-              />
-            ))}
-          </Cast>
           <Sheet
             tone="skin"
             d={polygon(

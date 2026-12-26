@@ -9,6 +9,7 @@ import {
   Fold,
   frame,
   Glow,
+  Hanging,
   Lamp,
   Line,
   MarginPiece,
@@ -29,6 +30,7 @@ import {
   turf,
   whale,
 } from "./shapes";
+import { Blades } from "./wind";
 
 const [WIDTH, HEIGHT] = [440, 400];
 const FLOOR = HEIGHT + 2;
@@ -42,9 +44,9 @@ const SLOPE = 58;
  * line. */
 const NECK = { x: 118, y: 283, turn: 44 };
 const WALL = { x: 276, y: 122 };
-/** The end of the rod, and the length of the thread down to the fish. */
+/** The end of the rod, and the thread down to the hook in the back of the fish. */
 const TIP = { x: 201, y: 157 };
-const LINE = 38;
+const LINE = { ...TIP, thread: 32 };
 
 const place = (x: number, y: number) => ({
   left: `${(x / WIDTH) * 100}%`,
@@ -132,15 +134,15 @@ const lawn = turf(-66, 412, FLOOR, {
     [-36, 5],
     [-22, 12],
     [-14, 8],
-    [-2, 30],
-    [20, 25],
+    [-2, 13],
+    [20, 12],
     [44, 6],
     [96, 5],
-    [124, 18],
-    [146, 30],
+    [124, 11],
+    [146, 12],
     [168, 8],
     [226, 4],
-    [250, 17],
+    [250, 7],
     [272, 5],
     [330, 2],
     [412, 0],
@@ -148,6 +150,13 @@ const lawn = turf(-66, 412, FLOOR, {
   step: 9.5,
   seed: "lawn",
 });
+
+/** The tall blades behind it, which the wind bends: `[x, y, width, height]`. */
+const tufts = [
+  [9, 383, 40, 37],
+  [146, 388, 40, 36],
+  [250, 396, 30, 23],
+] as const;
 
 const rod = bough({
   line: [
@@ -220,37 +229,76 @@ const body = shadowed(whale.body);
 const flukes = shadowed(whale.flukes, FLUKES);
 const jets = shadowed(whale.jets, JETS);
 
-/** The shadow of the paper fish. It may do what the fish cannot: beat its flukes and
- * blow. As large as `--kit-unit` says. */
-export function Shadow({ alive }: { readonly alive?: boolean }) {
+/** How far over the middle of the whale the end of the rod would throw its own shadow. */
+const THROW = 200;
+
+export interface ShadowProps {
+  /** The Hanging that the paper fish is. A Hanging takes its pace from these numbers, so
+   * the shadow swings with the fish at every moment. */
+  readonly line: {
+    readonly x: number;
+    readonly y: number;
+    readonly thread: number;
+  };
+  /** Degrees, as those of a Hanging. */
+  readonly swing: number;
+  readonly sway: number;
+  /** It may do what the fish cannot: beat its flukes and blow. */
+  readonly alive?: boolean;
+}
+
+/** The shadow of the paper fish. As large as `--kit-unit` says. */
+export function Shadow({ line, swing, sway, alive }: ShadowProps) {
   const pin = ([x, y]: Point) => ({
     x: BOX.width / 2 + x * BOX.size,
     y: BOX.height / 2 + y * BOX.size,
   });
+  const tail = (
+    <Paper className="fools-whale" viewBox="-50 -46 90 60">
+      <path d={flukes} />
+    </Paper>
+  );
   return (
-    <span className="fools-shadow" data-alive={alive}>
-      <Paper
-        className="fools-whale"
-        viewBox={`${-BOX.width / 2} ${-BOX.height / 2} ${BOX.width} ${BOX.height}`}
-      >
-        <path d={body} />
-      </Paper>
-      <Pivot {...pin(FLUKES)} className="fools-flukes">
-        <Paper className="fools-whale" viewBox="-50 -46 90 60">
-          <path d={flukes} />
-        </Paper>
-      </Pivot>
-      <Pivot {...pin(JETS)} className="fools-jets">
-        <Paper className="fools-whale" viewBox="-36 -50 72 60">
-          <path d={jets} />
-        </Paper>
-      </Pivot>
-    </span>
+    <Pivot x={-line.x} y={-line.y - THROW} className="fools-shadow">
+      <Hanging {...line} swing={swing} sway={sway}>
+        <Pivot
+          x={-BOX.width / 2}
+          y={THROW - line.thread - BOX.height / 2}
+          className="fools-box"
+        >
+          <Paper
+            className="fools-whale"
+            viewBox={`0 0 ${BOX.width} ${BOX.height}`}
+          >
+            <path
+              transform={`translate(${BOX.width / 2} ${BOX.height / 2})`}
+              d={body}
+            />
+          </Paper>
+          {alive ? (
+            // They trail behind the body, and once in a while they beat.
+            <Hanging {...pin(FLUKES)} thread={0} swing={4} sway={3.4}>
+              <Pivot x={0} y={0} className="fools-flukes">
+                {tail}
+              </Pivot>
+            </Hanging>
+          ) : (
+            <Pivot {...pin(FLUKES)}>{tail}</Pivot>
+          )}
+          <Pivot {...pin(JETS)} className={alive ? "fools-jets" : undefined}>
+            <Paper className="fools-whale" viewBox="-36 -50 72 60">
+              <path d={jets} />
+            </Paper>
+          </Pivot>
+        </Pivot>
+      </Hanging>
+    </Pivot>
   );
 }
 
 export function Whale({ free }: { readonly free: boolean }) {
   const units = free ? WIDTH + SLOPE : WIDTH;
+  const ground = `${-SLOPE} 0 ${WIDTH + SLOPE} ${HEIGHT}`;
   return (
     <MarginPiece
       side="left"
@@ -283,7 +331,7 @@ export function Whale({ free }: { readonly free: boolean }) {
         <span className="fools-spot" style={place(WALL.x, WALL.y)} />
         <Beam />
         <span className="fools-screen" style={place(WALL.x, WALL.y)}>
-          <Shadow alive />
+          <Shadow alive line={LINE} swing={2.6} sway={1.5} />
         </span>
         <Glow
           color="var(--fools-ray)"
@@ -292,11 +340,7 @@ export function Whale({ free }: { readonly free: boolean }) {
           size={150}
           strength={0.8}
         />
-        <Paper
-          grain
-          className="fools-land"
-          viewBox={`${-SLOPE} 0 ${WIDTH + SLOPE} ${HEIGHT}`}
-        >
+        <Paper grain className="fools-land" viewBox={ground}>
           <Cast step={3} glow={[1, 0]}>
             <Sheet tone="card" d={strut} />
             <Sheet tone="card" d={rod} />
@@ -363,15 +407,30 @@ export function Whale({ free }: { readonly free: boolean }) {
             <Sheet tone="plum" d={mouth(29.4, 8.8)} />
             <Sheet tone="shine" edge={0} d={mouth(26.6, 6.8)} />
           </Cast>
+        </Paper>
+        {tufts.map(([x, y, width, height]) => (
+          <Blades
+            key={x}
+            x={x}
+            y={y}
+            sway={190 / height}
+            swing={95 / height}
+            width={width}
+            height={height}
+            step={9.5}
+            tone="grass"
+            seed={`blades${x}`}
+          />
+        ))}
+        <Paper grain className="fools-land" viewBox={ground}>
           <Cast step={2}>
             <Sheet tone="grass" edge={0.5} d={lawn} />
           </Cast>
         </Paper>
-        <span className="fools-line" style={place(TIP.x, TIP.y)}>
-          <Paper viewBox="-26 0 52 54">
-            <Line tone="thread" width={0.9} d={`M0 0L0 ${LINE - 6}`} />
+        <Hanging {...LINE} swing={5.2} sway={3}>
+          <Paper viewBox="-26 -13 52 32">
             <Cast step={3} glow={[-1, 1]}>
-              <g transform={`translate(1 ${LINE})`}>
+              <g transform="translate(1 6)">
                 <Line
                   tone="cream"
                   width={1.3}
@@ -382,7 +441,7 @@ export function Whale({ free }: { readonly free: boolean }) {
               </g>
             </Cast>
           </Paper>
-        </span>
+        </Hanging>
       </span>
     </MarginPiece>
   );

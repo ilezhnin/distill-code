@@ -6,6 +6,7 @@ import {
   bough,
   Cast,
   curve,
+  Firelight,
   Fold,
   frame,
   Glow,
@@ -20,6 +21,7 @@ import {
   type Point,
   polygon,
   Sheet,
+  Smoke,
 } from "../../kit";
 import {
   cobbles,
@@ -28,6 +30,7 @@ import {
   foot,
   HUES,
   Lantern,
+  litSide,
   PillarBox,
   sleeve,
 } from "./furniture";
@@ -39,6 +42,7 @@ const FLOOR = HEIGHT + 2;
 const HOOK: Point = [139, 80];
 const FLAME = flameBelow(HOOK);
 const POST = 216;
+const BOX = { x: 98, base: 292 };
 
 /** The bed of the pavement. It rises out of the panel's floor and leaves through its
  * side, like the last house. */
@@ -121,23 +125,28 @@ const gables = (() => {
       `M234 ${FLOOR}L${p(234, 43)}C${p(241, 44)} ${p(242.5, 49)} ${p(242.5, 57)}C${p(242.5, 66)} ${p(258.5, 66)} ${p(258.5, 57)}C${p(258.5, 49)} ${p(260, 44)} ${p(267, 43)}L267 ${FLOOR}Z`,
   };
 })();
-const panes = (
+const panes = (at: readonly Point[]) =>
+  at
+    .map(([x, y]) =>
+      polygon([
+        [x - 2.5, y - 3.6],
+        [x + 2.5, y - 3.6],
+        [x + 2.5, y + 3.6],
+        [x - 2.5, y + 3.6],
+      ]),
+    )
+    .join("");
+/** The lit windows of three houses. Each keeps a time of its own. */
+const HOMES: readonly (readonly Point[])[] = [
+  [[149, 249]],
   [
-    [149, 249],
     [177.5, 243],
     [190, 243],
-    [272.5, 262],
-  ] as const
-)
-  .map(([x, y]) =>
-    polygon([
-      [x - 2.5, y - 3.6],
-      [x + 2.5, y - 3.6],
-      [x + 2.5, y + 3.6],
-      [x - 2.5, y + 3.6],
-    ]),
-  )
-  .join("");
+  ],
+  [[272.5, 262]],
+];
+/** The mouth of the chimney on the middle one. */
+const CHIMNEY: Point = [195.2, 202];
 
 /** What the heart in the hood throws on the wall: larger with every step away, and only
  * where nothing stands in the way. */
@@ -228,14 +237,11 @@ const before =
     [219.5, 60],
     [205, 42],
     [186, 32.5],
-    [168, 32],
-    [151, 41],
   ]) +
-  curve([vine(270), [236, 262], [245, 250]]) +
-  curve([vine(180), [209, 180], [200, 177]]);
+  curve([vine(270), [236, 262]]) +
+  curve([vine(180), [209, 180]]);
 const foliage = leaves([
   [vine(284), 104, 19],
-  [[240, 257], 78, 19],
   [vine(262), -82, 17],
   [vine(236), -48, 18],
   [vine(243), -104, 15],
@@ -248,9 +254,75 @@ const foliage = leaves([
   [[222.5, 68], 50, 16],
   [[211, 48], 20, 16],
   [[187, 33], -4, 14],
-  [[173, 31.6], -148, 13],
-  [[160, 35], -42, 14],
 ]);
+
+/** The young ends of the rose. Each has a bud and nods around the place where it leaves
+ * the stem, which a flower or a leaf covers. */
+const SHOOTS = [
+  {
+    root: [186, 32.5],
+    line: [
+      [186, 32.5],
+      [168, 32],
+      [151, 41],
+    ],
+    green: leaves([
+      [[173, 31.6], -148, 13],
+      [[160, 35], -42, 14],
+    ]),
+    bud: { x: 152, y: 40.4, turn: -118, size: 12.5 },
+    box: "-54 -24 66 52",
+    swing: -1.6,
+    sway: -2,
+  },
+  {
+    root: [209, 180],
+    line: [
+      [209, 180],
+      [200, 177],
+    ],
+    green: [],
+    bud: { x: 201, y: 177.4, turn: -58, size: 13.5 },
+    box: "-36 -28 48 42",
+    swing: -3,
+    sway: -4.4,
+  },
+  {
+    root: [232, 264],
+    line: [
+      [232, 264],
+      [237, 261],
+      [245, 250],
+    ],
+    green: leaves([[[240, 257], 78, 19]]),
+    bud: { x: 245, y: 251, turn: 28, size: 15 },
+    box: "-10 -42 54 58",
+    swing: -2.2,
+    sway: -3,
+  },
+] as const satisfies readonly {
+  readonly root: Point;
+  readonly line: readonly Point[];
+  readonly [other: string]: unknown;
+}[];
+const Shoots = () =>
+  SHOOTS.map(({ root: [x, y], line, green, bud, box, swing, sway }) => (
+    <Hanging key={box} x={x} y={y} thread={0} swing={swing} sway={sway}>
+      <Paper grain viewBox={box}>
+        <g transform={`translate(${-x} ${-y})`}>
+          <Cast step={1}>
+            <Line tone="stem" width={2.2} d={curve(line)} />
+          </Cast>
+          <Cast step={2}>
+            {green.map((each) => (
+              <Fold key={each.lit} tone="leaf" edge={0.5} {...each} />
+            ))}
+          </Cast>
+          <Bud {...bud} />
+        </g>
+      </Paper>
+    </Hanging>
+  ));
 
 /** Petals that lie on the stones. */
 const fallen = (
@@ -348,7 +420,20 @@ export function Street() {
         <Cast step={2}>
           <Sheet tone="far" lamp={[FLAME[0] + 20, 160, 170]} d={gables.front} />
         </Cast>
-        <Sheet tone="window" edge={0} d={panes} />
+        <Sheet tone="unlit" edge={0} d={HOMES.map(panes).join("")} />
+      </Paper>
+      {HOMES.map((home) => {
+        const [[x, y]] = home;
+        return (
+          <Firelight key={x} room={`house ${x}`}>
+            <Paper viewBox={`${x - 4} ${y - 5} 22 10`}>
+              <Sheet tone="window" edge={0} d={panes(home)} />
+            </Paper>
+          </Firelight>
+        );
+      })}
+      <Smoke x={CHIMNEY[0]} y={CHIMNEY[1]} rise={52} drift={50} size={12} />
+      <Paper grain viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
         <Paving bed={bed} stones={paving} light={[FLAME[0] + 12, 287, 150]} />
         <Climber
           behind={behind}
@@ -361,14 +446,14 @@ export function Street() {
           before={before}
           foliage={foliage}
         />
-        <Bud x={245} y={251} turn={28} size={15} />
+      </Paper>
+      <Shoots />
+      <Paper grain viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
         <Rose x={223} y={249} r={10} turn={-30} />
         <Rose x={238} y={268} r={14} turn={10} />
-        <Bud x={201} y={177.4} turn={-58} size={13.5} />
         <Rose x={217} y={170} r={8} turn={50} />
         <Rose x={206} y={186} r={11.5} turn={0} />
         <Rose x={226} y={77} r={7.6} turn={64} />
-        <Bud x={152} y={40.4} turn={-118} size={12.5} />
         <Rose x={197} y={37} r={9} turn={-12} />
         <Rose x={216} y={53} r={12} turn={20} />
         {fallen.map((each) => (
@@ -376,12 +461,23 @@ export function Street() {
             <Fold tone="blush" edge={0.5} {...each} />
           </Cast>
         ))}
-        <PillarBox x={98} base={292} flame={FLAME} />
+        <PillarBox {...BOX} flame={FLAME} />
         <Letter x={48} y={283} width={48} height={32} turn={-10} />
         <SealedLetter x={141} y={286} width={42} height={28} turn={6} />
       </Paper>
-      <Hanging x={HOOK[0]} y={HOOK[1]} thread={0} swing={1.4}>
-        <Lantern />
+      <Firelight flame="street">
+        <Paper viewBox={`${BOX.x} 160 ${WIDTH - BOX.x} ${HEIGHT - 160}`}>
+          <Sheet
+            tone="warm"
+            edge={0}
+            lamp={[FLAME[0], FLAME[1], 122]}
+            d={litSide(BOX.x, BOX.base)}
+          />
+          <Sheet tone="warm" edge={0} lamp={[FLAME[0] + 12, 290, 84]} d={bed} />
+        </Paper>
+      </Firelight>
+      <Hanging x={HOOK[0]} y={HOOK[1]} thread={0} swing={1.4} sway={1.5}>
+        <Lantern candle="street" />
       </Hanging>
     </MarginPiece>
   );
@@ -484,7 +580,7 @@ export function Alley() {
           <SealedLetter x={78} y={276} width={34} height={23} turn={-8} />
         </Paper>
         <Hanging x={hook[0]} y={hook[1]} thread={0} swing={1.4}>
-          <Lantern />
+          <Lantern candle="alley" />
         </Hanging>
       </MarginPiece>
     </span>

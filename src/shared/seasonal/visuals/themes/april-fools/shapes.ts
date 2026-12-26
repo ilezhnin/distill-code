@@ -112,6 +112,42 @@ export function tape(
   return polygon([...torn(1), ...torn(-1)]);
 }
 
+/** A strip of tape of which `loose` px at one end have come off, the end at `side` 1 or
+ * -1 of it. What still sticks, the place of the crease, and the loose end around it. */
+export function peeling(
+  x: number,
+  y: number,
+  length: number,
+  width: number,
+  turn: number,
+  { side, loose }: { side: 1 | -1; loose: number },
+) {
+  const crease = side * (length / 2 - loose);
+  const half = (side * width) / 2;
+  const [whole, end] = [frame(x, y, turn + 90), frame(0, 0, turn + 90)];
+  const teeth = [1, 0.4, -0.2, -0.7, -1];
+  const torn = (place: typeof whole, far: number, across: number) =>
+    teeth.map((share, index) =>
+      place(
+        far - (index % 2 ? Math.sign(far) * width * 0.2 : 0),
+        across * share,
+      ),
+    );
+  return {
+    still: polygon([
+      whole(crease, half),
+      whole(crease, -half),
+      ...torn(whole, (-side * length) / 2, -half),
+    ]),
+    crease: whole(crease, 0).map((value) => Number(value.toFixed(2))),
+    end: polygon([
+      ...torn(end, side * loose, half),
+      end(-side * 0.8, -half),
+      end(-side * 0.8, half),
+    ]),
+  };
+}
+
 /** A spring from its foot straight up, as one line. It gets narrower like the coil
  * of a jack in the box. */
 export function coil(

@@ -3,6 +3,8 @@
 import {
   Cast,
   disc,
+  Firelight,
+  Flame,
   Fold,
   Line,
   Paper,
@@ -65,14 +67,9 @@ const CUT_BUDS = [
   [66, -0.12, 2.2],
 ] as const;
 
-/** From the ring at 0 0, where the thread ends, down to the lower cap. */
-export function LanternArt({
-  width,
-  height,
-  gores = 8,
-  lit = false,
-  glow,
-}: LanternProps) {
+/** The papers of a lantern from the ring at 0 0, where the thread ends, down to the lower
+ * cap. */
+function lanternPapers({ width, height, gores = 8, lit }: LanternProps) {
   const neck = width * 0.36;
   const cap = height * 0.085;
   const { skin, ribs, wrap, collar } = roundLantern({
@@ -95,61 +92,148 @@ export function LanternArt({
           ),
         ].join("")
       : "";
-  return (
-    <Cast step={width < 30 ? 2 : lit ? 3 : 4} glow={glow}>
-      <Sheet tone="gold-back" d={band(0, neck * 0.5, neck * 0.62, cap)} />
-      <g transform={`translate(0 ${middle})`}>
-        {lit ? (
-          <>
-            <Sheet
-              tone="glow"
-              edge={0.8}
-              lamp={lamp}
-              d={skin.lit + skin.shade}
-            />
-            <Sheet tone="glow-fold" edge={0} lamp={lamp} d={skin.shade} />
-            {holes && <Sheet tone="flame" edge={0} lamp={lamp} d={holes} />}
-          </>
-        ) : (
-          <Fold tone="skin" {...skin} />
+  const at = `translate(0 ${middle})`;
+  const caps = (
+    <Cast step={1}>
+      <Sheet tone="gold" d={band(cap * 0.8, neck * 0.94, neck * 1.08, cap)} />
+      <Sheet
+        tone="gold"
+        d={band(middle + height / 2 - cap * 0.1, neck * 1.08, neck * 0.94, cap)}
+      />
+      <Sheet
+        tone="gold-back"
+        d={band(
+          middle + height / 2 + cap * 0.85,
+          neck * 0.62,
+          neck * 0.46,
+          cap * 0.8,
         )}
-        <Line tone="rib" width={width / 118} d={ribs} />
-        <Cast step={1}>
-          <Sheet tone="gold" edge={0.4} d={collar(-1, height * 0.17)} />
-          <Sheet tone="gold" edge={0.4} d={collar(1, height * 0.1)} />
-        </Cast>
+      />
+    </Cast>
+  );
+  /** The skin with the light behind it, in the tones `glow`, or in those that `ember`
+   * leaves when the flame is low. */
+  const shining = (glow: "glow" | "ember") => (
+    <g transform={at}>
+      <Sheet tone={glow} edge={0.8} lamp={lamp} d={skin.lit + skin.shade} />
+      <Sheet tone={`${glow}-fold`} edge={0} lamp={lamp} d={skin.shade} />
+      {holes && (
+        <Sheet
+          tone={glow === "glow" ? "flame" : "ember-hole"}
+          edge={0}
+          lamp={lamp}
+          d={holes}
+        />
+      )}
+    </g>
+  );
+  return {
+    middle,
+    ring: <Sheet tone="gold-back" d={band(0, neck * 0.5, neck * 0.62, cap)} />,
+    dull: (
+      <g transform={at}>
+        <Fold tone="skin" {...skin} />
       </g>
-      <Cast step={1}>
-        <Sheet tone="gold" d={band(cap * 0.8, neck * 0.94, neck * 1.08, cap)} />
-        <Sheet
-          tone="gold"
-          d={band(
-            middle + height / 2 - cap * 0.1,
-            neck * 1.08,
-            neck * 0.94,
-            cap,
-          )}
-        />
-        <Sheet
-          tone="gold-back"
-          d={band(
-            middle + height / 2 + cap * 0.85,
-            neck * 0.62,
-            neck * 0.46,
-            cap * 0.8,
-          )}
-        />
-      </Cast>
+    ),
+    shining,
+    /** The wires and the gold paper around both caps. */
+    front: (
+      <>
+        <g transform={at}>
+          <Line tone="rib" width={width / 118} d={ribs} />
+          <Cast step={1}>
+            <Sheet tone="gold" edge={0.4} d={collar(-1, height * 0.17)} />
+            <Sheet tone="gold" edge={0.4} d={collar(1, height * 0.1)} />
+          </Cast>
+        </g>
+        {caps}
+      </>
+    ),
+    caps,
+  };
+}
+const stepOf = ({ width, lit }: LanternProps) => (width < 30 ? 2 : lit ? 3 : 4);
+
+/** A lantern whose light rests. */
+export function LanternArt(props: LanternProps) {
+  const { ring, dull, shining, front } = lanternPapers(props);
+  return (
+    <Cast step={stepOf(props)} glow={props.glow}>
+      {ring}
+      {props.lit ? shining("glow") : dull}
+      {front}
     </Cast>
   );
 }
+const boxOf = ({ width, height }: LanternProps) =>
+  `${-width / 2 - 2} 0 ${width + 4} ${height * 1.374}`;
 export const Lantern = (props: LanternProps) => (
-  <Paper
-    viewBox={`${-props.width / 2 - 2} 0 ${props.width + 4} ${props.height * 1.374}`}
-  >
+  <Paper viewBox={boxOf(props)}>
     <LanternArt {...props} />
   </Paper>
 );
+
+interface CandleLanternProps extends Omit<LanternProps, "lit" | "glow"> {
+  /** The name of its candle. Whatever else that candle lights takes the same. */
+  readonly candle: string;
+  /** Reach of its light on the air around it. */
+  readonly halo?: number;
+  /** Large enough for the flame itself to show through the paper. */
+  readonly flame?: boolean;
+}
+/** A lantern with a candle in it, for a Hanging. The skin is there twice, low and bright,
+ * and the light on the bright one wavers. The wires and the gold paper lie over both. */
+export function CandleLantern({
+  candle,
+  halo = 0,
+  flame = false,
+  ...size
+}: CandleLanternProps) {
+  const lantern = { ...size, lit: true };
+  const { middle, ring, shining, front, caps } = lanternPapers(lantern);
+  const { width, height } = size;
+  const [wide, y] = [Math.max(halo, width / 2) + 2, height * 0.7];
+  const top = Math.min(0, y - halo);
+  const box = `${-wide} ${top} ${wide * 2} ${Math.max(height * 1.374, y + halo) - top}`;
+  const air = halo > 0 && (
+    <Sheet tone="halo" edge={0} lamp={[0, y, halo]} d={disc(0, y, halo)} />
+  );
+  return (
+    <>
+      <Paper viewBox={box}>
+        <g opacity={0.75}>{air}</g>
+        <Cast step={stepOf(lantern)}>
+          {ring}
+          {shining("ember")}
+          {caps}
+        </Cast>
+      </Paper>
+      <Firelight flame={candle}>
+        <Paper viewBox={box}>
+          <g opacity={0.5}>{air}</g>
+          {shining("glow")}
+        </Paper>
+      </Firelight>
+      {flame && (
+        <Flame
+          x={0}
+          y={middle + height * 0.3}
+          height={height * 0.34}
+          tone="candle"
+          name={candle}
+        >
+          <Sheet
+            tone="candle-bloom"
+            edge={0}
+            lamp={[0, -height * 0.14, height * 0.32]}
+            d={disc(0, -height * 0.14, height * 0.32)}
+          />
+        </Flame>
+      )}
+      <Paper viewBox={boxOf(lantern)}>{front}</Paper>
+    </>
+  );
+}
 /** Where the tassel is tied, below the ring. */
 export const tie = (height: number) => height * (1 + 0.085 * 3.2);
 

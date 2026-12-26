@@ -1,19 +1,18 @@
 // The lamp of the picture: three round lanterns on a plum bough. One of them is lit,
 // and its light finds the edges of everything around it.
 import {
-  bough,
   Cast,
   Hanging,
   Lamp,
   Line,
   MarginPiece,
   Paper,
-  type Point,
   Sheet,
 } from "../../kit";
 import type { SeasonalAtmosphereProps } from "../../theme";
-import { Blossoms, Buds, Lantern, Tassel, tie } from "./pieces";
+import { Blossoms, Buds, CandleLantern, Lantern, Tassel, tie } from "./pieces";
 import { grow, type Limb } from "./shapes";
+import { type BloomAt, type BudAt, plant, Twig } from "./twigs";
 
 const HUES = [
   "var(--lunar-core)",
@@ -123,7 +122,7 @@ const WOOD: readonly Limb[] = [
     thick: 4.8,
     thin: 1.2,
     line: [
-      [338, 20],
+      [338.4, 20.2],
       [348, 42],
       [344, 66],
       [353, 88],
@@ -150,23 +149,7 @@ const WOOD: readonly Limb[] = [
     ],
   },
 ];
-const { wood, places } = grow(WOOD);
-/** The underside of the limbs looks away from the room. It gets thinner with them. */
-const undersides = WOOD.map(
-  ({ line, thick, thin }) =>
-    bough({
-      line: line.map(([x, y], index): Point => {
-        const here =
-          thick + (thin - thick) * (index / (line.length - 1)) ** 0.8;
-        return [x + here * 0.08, y + here * 0.22];
-      }),
-      thick: thick * 0.46,
-      thin: thin * 0.3,
-    }).d,
-).join("");
-type Bloom = [r: number, turn: number, deep: number];
-/** `[limb, share of its length, ...]` */
-const BLOSSOMS = places<Bloom>([
+const BLOSSOMS: readonly BloomAt[] = [
   [2, 0.74, 6.5, 0, 1],
   [3, 0.72, 5, 30, 0],
   [2, 0.32, 11, 14, 0],
@@ -183,9 +166,9 @@ const BLOSSOMS = places<Bloom>([
   [7, 0.56, 9.5, 0, 0],
   [7, 0.8, 6, 26, 1],
   [0, 0.25, 9, 30, 0],
-]);
+];
 /** Over the knots of the threads. */
-const KNOTS = places<Bloom>([
+const KNOTS = grow(WOOD).places<[r: number, turn: number, deep: number]>([
   [0, 0.716, 8, 32, 1],
   [0, 0.75, 12.5, -6, 0],
   [0, 0.519, 6, 0, 1],
@@ -193,7 +176,7 @@ const KNOTS = places<Bloom>([
   [0, 0.905, 8.5, -12, 0],
 ]);
 /** One on each tip, and some that sit on the wood. */
-const BUDS = places<[r: number]>([
+const BUDS: readonly BudAt[] = [
   [0, 1, 2.6],
   [1, 0.86, 2.2],
   [2, 1, 2.5],
@@ -209,7 +192,18 @@ const BUDS = places<[r: number]>([
   [4, 0.88, 1.8],
   [2, 0.9, 1.8],
   [8, 0.84, 1.9],
-]);
+];
+
+/** The old wood stands still. Its shoots nod, those that point up as well as the one that
+ * hangs beside the right lantern. */
+const TREE = plant(WOOD, BLOSSOMS, BUDS, [[1], [2, 3], [4, 5], [6], [7, 8]]);
+const NODS = [
+  { swing: -1.7, sway: -2 },
+  { swing: -2.2, sway: -1.9 },
+  { swing: -2.2, sway: -2 },
+  { swing: -2, sway: -2.55 },
+  { swing: 2.5, sway: 1.5 },
+] as const;
 
 const sheet = `0 ${-ABOVE} ${WIDTH} ${HEIGHT + ABOVE}`;
 
@@ -232,13 +226,22 @@ export function Canopy({
         y={ABOVE + LAMP.y + LAMP.thread + 62}
         reach={placement === "shell" ? 340 : 430}
       />
+      {TREE.loose.map((shoot, index) => (
+        <Twig
+          key={shoot.box}
+          of={shoot}
+          from={[0, ABOVE]}
+          {...NODS[index]}
+          shaded
+        />
+      ))}
       <Paper grain viewBox={sheet}>
         <Cast step={3} glow={[0, 1]}>
-          <Sheet tone="bark" d={wood} />
-          <Sheet tone="bark-under" edge={0} d={undersides} />
+          <Sheet tone="bark" d={TREE.still.wood} />
+          <Sheet tone="bark-under" edge={0} d={TREE.still.under} />
         </Cast>
-        <Buds at={BUDS} />
-        <Blossoms at={BLOSSOMS} />
+        <Buds at={TREE.still.buds} />
+        <Blossoms at={TREE.still.blossoms} />
       </Paper>
       <Hanging x={263} y={ABOVE + 51} thread={21} swing={2.6}>
         <Lantern width={84} height={67} glow={[-1, 1]} />
@@ -247,7 +250,7 @@ export function Canopy({
         </Hanging>
       </Hanging>
       <Hanging x={LAMP.x} y={ABOVE + LAMP.y} thread={LAMP.thread} swing={2.2}>
-        <Lantern width={118} height={94} lit />
+        <CandleLantern width={118} height={94} candle="bough" flame />
         <Hanging x={0} y={tie(94)} thread={7} swing={6} tone="gold">
           <Tassel size={52} />
         </Hanging>
@@ -280,7 +283,7 @@ export function Single() {
       >
         <Lamp hues={HUES} x={12} y={138} reach={190} />
         <Hanging x={12} thread={112} swing={1.6}>
-          <Lantern width={40} height={32} gores={7} lit />
+          <CandleLantern width={40} height={32} gores={7} candle="single" />
           {/* A sprig tied into the thread. */}
           <Paper viewBox="-12 -24 24 24">
             <Line tone="bark" width={1.2} d="M-6.6 -14.6Q-3 -8 5.8 -5.4" />

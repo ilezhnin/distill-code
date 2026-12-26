@@ -19,6 +19,9 @@
   --tone-spill-shade: oklch(0.84 0.14 60);
   --tone-light-lit: oklch(0.99 0.07 100);
   --tone-light-shade: oklch(0.95 0.12 88);
+  /* What stays in the holes when the candle ducks. */
+  --tone-light-low-lit: oklch(0.83 0.15 74);
+  --tone-light-low-shade: oklch(0.76 0.17 60);
   --tone-shell-lit: oklch(0.99 0.012 92);
   --tone-shell-shade: oklch(0.88 0.035 60);
   --tone-shell-edge: oklch(1 0 0);
@@ -169,6 +172,8 @@
   --tone-spill-shade: oklch(0.72 0.17 46);
   --tone-light-lit: oklch(0.995 0.05 100);
   --tone-light-shade: oklch(0.93 0.12 84);
+  --tone-light-low-lit: oklch(0.845 0.13 76);
+  --tone-light-low-shade: oklch(0.765 0.145 61);
   --tone-shell-lit: oklch(0.96 0.025 88);
   --tone-shell-shade: oklch(0.72 0.045 48);
   --tone-shell-edge: oklch(0.995 0.01 90);
@@ -301,9 +306,10 @@
   --easter-halo: oklch(0.65 0.24 15 / 0.5);
   --easter-ember: oklch(0.74 0.18 52 / 0.7);
 }
+/* A still one lies under the one that lives with the candle: together 0.75. */
 .easter-spill {
   filter: blur(2.6px);
-  opacity: 0.75;
+  opacity: 0.5;
 }
 /* Far from the lamp its light lies only as a breath on the edges. The box is
  * gone, so the pieces inside keep their places. */
@@ -351,6 +357,49 @@
 /* A toast is glass, and in the dark the willow would stain it. */
 :is([data-theme="dark"], .dark) .easter-paper > .kit-tint {
   background-color: color-mix(in srgb, var(--popover) 84%, transparent);
+}
+/* The ears behind the hill: they listen, and now and then one sound is worth a twitch. */
+@media (prefers-reduced-motion: no-preference) {
+  .easter-ears {
+    animation: easter-ears 64s ease-in-out -16s infinite;
+  }
+}
+@keyframes easter-ears {
+  0%,
+  9%,
+  10.6%,
+  30%,
+  46%,
+  58%,
+  59.7%,
+  76%,
+  90%,
+  100% {
+    transform: rotate(0deg);
+  }
+  9.3% {
+    transform: rotate(-9deg);
+  }
+  9.7% {
+    transform: rotate(3deg);
+  }
+  10.1% {
+    transform: rotate(-6deg);
+  }
+  33%,
+  43% {
+    transform: rotate(8deg);
+  }
+  58.4% {
+    transform: rotate(8deg);
+  }
+  58.9% {
+    transform: rotate(-4deg);
+  }
+  78.5%,
+  87% {
+    transform: rotate(-7deg);
+  }
 }
 .easter-pupil {
   fill: oklch(0.24 0.03 40);

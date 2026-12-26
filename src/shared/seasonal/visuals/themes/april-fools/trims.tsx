@@ -10,11 +10,13 @@ import {
   cut,
   disc,
   Emblem,
+  Firelight,
   Fold,
   type Folded,
   frame,
   Glow,
   Hang,
+  Hanging,
   hill,
   leaf,
   Line,
@@ -34,12 +36,14 @@ import {
   coil,
   fishTail,
   paperFish,
+  peeling,
   placed,
   tape,
   turf,
   upsideDown,
 } from "./shapes";
 import { Shadow } from "./whale";
+import { Blades, Standing } from "./wind";
 
 const PAPER = "fools-paper";
 
@@ -76,16 +80,8 @@ const Daisy = ({ x, y, r, turn }: DaisyShape) => (
   </Cast>
 );
 
-/** The spring of a jack in the box, mostly without the jack. */
-const Spring = ({
-  x,
-  high,
-  turn,
-}: {
-  x: number;
-  high: number;
-  turn: number;
-}) => (
+/** The spring of a jack in the box, mostly without the jack. Its foot is at 0 0. */
+const Spring = ({ high, turn }: { high: number; turn: number }) => (
   <Cast step={1}>
     <Line
       tone="plum"
@@ -96,8 +92,8 @@ const Spring = ({
           foot: 2.6 + high / 9,
           top: 1.6 + high / 12,
         }),
-        x,
-        0.6,
+        0,
+        0,
         1,
         turn,
       )}
@@ -141,8 +137,9 @@ const chatBack =
     [
       [4, 0],
       [22, 8],
-      [44, 14],
-      [58, 9],
+      [36, 8],
+      [44, 6],
+      [58, 8],
       [SLIT, 7],
     ],
   ) +
@@ -157,8 +154,8 @@ const chatBack =
       [SLIT, 7],
       [98, 3],
       [118, 5],
-      [134, 13],
-      [148, 9],
+      [134, 6],
+      [148, 8],
       [178, 5],
       [196, 3],
     ],
@@ -219,26 +216,56 @@ const missing = turf(CUT + 1, MEND - 1, 1, {
   step: 4.6,
   seed: "missing",
 });
-/** Both slots draw the whole strips, and each one shows its side of the edge. */
+/** Both slots draw the strips, and each one shows its side of the edge. The lower end of
+ * the right one has come off. */
+const mend = peeling(MEND - 4, 0.2, 19, 7.4, -68, { side: -1, loose: 5.2 });
 const Strips = () => (
   <Cast step={1}>
-    <Sheet
-      tone="lemon"
-      d={tape(CUT + 3, 0.4, 17, 7.4, 76) + tape(MEND - 4, 0.2, 18, 7.4, -68)}
-    />
+    <Sheet tone="lemon" d={tape(CUT + 3, 0.4, 17, 7.4, 76) + mend.still} />
   </Cast>
 );
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={344}>
+    <Stand
+      width={344}
+      life={
+        <>
+          <Blades
+            x={44}
+            sway={7.6}
+            width={17}
+            height={15}
+            step={4.6}
+            tone="blade"
+            seed="chat-left"
+          />
+          <Blades
+            x={135}
+            sway={7.8}
+            width={18}
+            height={14}
+            step={4.6}
+            tone="blade"
+            seed="chat-right"
+          />
+          <Standing x={28} y={0.6} sway={6.4} viewBox="-6 -15 12 16">
+            <Spring high={14} turn={-8} />
+          </Standing>
+          <Standing x={107} y={0.8} sway={4.6} viewBox="-8 -18 18 19">
+            <Cast step={1}>
+              <Fish cut={fishTail} x={0} y={-3.8} size={0.96} turn={15} />
+            </Cast>
+          </Standing>
+        </>
+      }
+    >
       <Cast step={1}>
         <Sheet tone="blade" d={chatBack} />
       </Cast>
-      <Spring x={28} high={14} turn={-8} />
-      <Cast step={1}>
-        <Fish cut={fishTail} x={107} y={-4.4} size={1} turn={15} />
-      </Cast>
+    </Stand>
+    {/* The lawn before them hides their feet. */}
+    <Stand width={344}>
       <Cast step={1}>
         <Sheet tone="grass" d={chatFront + chatRest} />
       </Cast>
@@ -254,20 +281,37 @@ export const ChatHang = () => (
   <Hang className={PAPER}>
     <Paper viewBox="196 0 100 17">
       <Cast step={2}>
+        <Sheet tone="grass" d={upsideDown(missing)} />
+      </Cast>
+      <Strips />
+    </Paper>
+    <Hanging x={238} y={1} thread={0} swing={8} sway={6.6}>
+      <Paper viewBox="-6 -1 12 16">
         <Line
           tone="blade"
           width={1.1}
           d={curve([
-            [238, 0],
-            [238.6, 5],
-            [237.6, 9.4],
+            [0, 0],
+            [0.6, 4],
+            [-0.4, 8.4],
           ])}
         />
-        <Sheet tone="grass" d={upsideDown(missing)} />
-      </Cast>
-      <Daisy x={237.6} y={10.2} r={4.8} turn={10} />
-      <Strips />
-    </Paper>
+        <Daisy x={-0.4} y={9.2} r={4.8} turn={10} />
+      </Paper>
+    </Hanging>
+    <Hanging
+      x={mend.crease[0]}
+      y={mend.crease[1]}
+      thread={0}
+      swing={9}
+      sway={14}
+    >
+      <Paper viewBox="-8 -4 12 14">
+        <Cast step={2}>
+          <Sheet tone="lemon" d={mend.end} />
+        </Cast>
+      </Paper>
+    </Hanging>
   </Hang>
 );
 
@@ -343,6 +387,13 @@ const treeBoard =
     [27.2, -4],
     [27.4, 1],
   ]);
+/** The window that was sawn into the house of the stage. */
+const HOLE: readonly Point[] = [
+  [70, -8.6],
+  [75, -8.6],
+  [75, -3.4],
+  [70, -3.4],
+];
 const houseBoard = cut(
   polygon([
     [62, 1],
@@ -353,12 +404,7 @@ const houseBoard = cut(
     [83, -9.4],
     [83, 1],
   ]),
-  polygon([
-    [70, -8.6],
-    [75, -8.6],
-    [75, -3.4],
-    [70, -3.4],
-  ]),
+  polygon(HOLE),
 );
 const sun = star({ x: 142, y: -9.8, r: 7.4, points: 11, inner: 0.7 });
 const sunBoard = sun.lit + sun.shade;
@@ -372,7 +418,18 @@ const pot = polygon([
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={214}>
+    <Stand
+      width={214}
+      life={
+        // The house is only a board, and all the same somebody is at home.
+        <Firelight room="flat">
+          <Paper viewBox="70 -8.6 5 5.2">
+            <Sheet tone="shine" edge={0} d={polygon(HOLE)} />
+          </Paper>
+        </Firelight>
+      }
+    >
+      <Sheet tone="unlit" edge={0} d={polygon(HOLE)} />
       <Flat
         front="blade"
         board={treeBoard}
@@ -437,7 +494,21 @@ export const SidebarRim = () => (
         />
       </Cast>
     </Stand>
-    <Stand side="right" width={92}>
+    <Stand
+      side="right"
+      width={92}
+      life={
+        <Blades
+          x={48}
+          sway={11.5}
+          width={16}
+          height={9.5}
+          step={4.6}
+          tone="grass"
+          seed="side"
+        />
+      }
+    >
       <Cast step={1}>
         <Sheet
           tone="grass"
@@ -451,7 +522,7 @@ export const SidebarRim = () => (
             [
               [6, 0],
               [34, 4],
-              [48, 7],
+              [48, 4],
               [62, 3],
               [88, 0],
             ],
@@ -465,7 +536,26 @@ export const SidebarRim = () => (
 /** The left wing of the composer. The scenes draw it in front of their puppets. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={250}>
+    <Stand
+      width={250}
+      life={
+        <>
+          <Blades
+            x={20}
+            sway={5}
+            width={19}
+            height={21}
+            step={4.6}
+            tone="blade"
+            seed="wing"
+          />
+          <Standing x={35} y={0.6} sway={4.2} viewBox="-6 -25 14 26">
+            <Spring high={17} turn={6} />
+            <Daisy x={1.8} y={-19} r={5.8} turn={-9} />
+          </Standing>
+        </>
+      }
+    >
       <Cast step={1}>
         <Sheet
           tone="blade"
@@ -479,8 +569,9 @@ export const ComposerWing = () => (
             ],
             [
               [0, 5],
-              [10, 14],
-              [22, 20],
+              [8, 13],
+              [16, 9],
+              [26, 10],
               [34, 11],
               [48, 8],
               [54, 3],
@@ -489,8 +580,8 @@ export const ComposerWing = () => (
           )}
         />
       </Cast>
-      <Spring x={35} high={17} turn={6} />
-      <Daisy x={36.8} y={-18.6} r={5.8} turn={-9} />
+    </Stand>
+    <Stand width={250}>
       <Cast step={1}>
         <Sheet
           tone="grass"
@@ -523,6 +614,8 @@ export const ComposerWing = () => (
 /** The lamp and the whale of the big picture, as small as they still read. The spot on
  * the wall is 26 px wide and the lamp shines at its middle. */
 const SPOT: Point = [176, -12];
+/** The upper end of the box is 25 px above the edge, and the thread is counted from it. */
+const LITTLE_LINE = { x: 158, y: 3.6, thread: 8.4 };
 const lamp = frame(139, -8.4, 82);
 const lampHalf = (side: number) =>
   polygon([lamp(-2, 0), lamp(-2, side * 1.9), lamp(9, side * 5), lamp(9, 0)]);
@@ -582,7 +675,7 @@ const LittleWhale = () => {
       </Paper>
       <span className="fools-spot" style={place(0.09)} />
       <span className="fools-screen" style={place(0.084)}>
-        <Shadow />
+        <Shadow line={LITTLE_LINE} swing={6} sway={5.4} />
       </span>
       <Paper viewBox="0 -25 214 26">
         <Line
@@ -595,7 +688,6 @@ const LittleWhale = () => {
             [158, -21.4],
           ])}
         />
-        <Line tone="thread" width={0.6} d="M158 -21.4L158 -13" />
         <Cast step={1}>
           <Sheet tone="plum" edge={0.3} d={lampFoot} />
           <Fold tone="plum" edge={0.3} lit={lampHalf(-1)} shade={lampHalf(1)} />
@@ -605,10 +697,14 @@ const LittleWhale = () => {
             d={placed(disc(0, 0, 4.6, 1.1), ...lamp(9, 0), 1, 82)}
           />
         </Cast>
-        <Cast step={1}>
-          <Fish x={158} y={-11} size={0.23} turn={0} />
-        </Cast>
       </Paper>
+      <Hanging {...LITTLE_LINE} swing={8} sway={7.4}>
+        <Paper viewBox="-6 -1 12 6">
+          <Cast step={1}>
+            <Fish x={0} y={2} size={0.23} turn={0} />
+          </Cast>
+        </Paper>
+      </Hanging>
     </span>
   );
 };

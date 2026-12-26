@@ -16,6 +16,7 @@ import {
   SidebarCorner,
 } from "../../kit";
 import type { SeasonalAtmosphereProps } from "../../theme";
+import { Bending } from "./bending";
 import {
   coiled,
   crozier,
@@ -230,8 +231,49 @@ const track = Array.from({ length: 9 }, (_, step) => {
     .join("");
 }).join("");
 
-const ferns = [
-  crozier({
+type FernCut = Parameters<typeof crozier>[0] & { readonly sway?: number };
+/** The lower it is, the further it bends. */
+const Fern = ({ x, y, sway, ...cut }: FernCut) => {
+  const { stem, leaflets } = crozier({ x: 0, y: 0, ...cut });
+  const { height, coil } = cut;
+  const bend = sway ?? 1.2 + 110 / height;
+  return (
+    <Bending
+      x={x}
+      y={y}
+      swing={sway ? sway * 0.4 : bend * 1.3}
+      sway={bend}
+      box={`${-3 * coil} ${-height - 2} ${6 * coil} ${height + 4}`}
+    >
+      <Cast step={2}>
+        <Fold tone="fern" {...leaflets} edge={0.4} />
+        <Fold tone="stem" {...stem} edge={0.4} />
+      </Cast>
+    </Bending>
+  );
+};
+
+type TuftCut = Omit<Parameters<typeof grass>[0], "x" | "base"> & {
+  readonly x: number;
+  readonly base: number;
+};
+/** Grass is so low that it has to bend far, or nobody sees it. */
+const Tuft = ({ x, base, ...cut }: TuftCut) => (
+  <Bending
+    x={x}
+    y={base}
+    swing={6}
+    sway={1.5 + 110 / cut.height}
+    box={`${-cut.width} ${-cut.height - 3} ${cut.width * 2} ${cut.height + 5}`}
+  >
+    <Cast step={2}>
+      <Sheet tone="turf" d={grass({ x: 0, base: 0, ...cut })} />
+    </Cast>
+  </Bending>
+);
+
+const ferns: readonly FernCut[] = [
+  {
     x: 26,
     y: 116,
     height: 100,
@@ -239,8 +281,8 @@ const ferns = [
     coil: 13.5,
     thick: 4.4,
     pairs: 6,
-  }),
-  crozier({
+  },
+  {
     x: 46,
     y: 114,
     height: 64,
@@ -248,8 +290,8 @@ const ferns = [
     coil: 9.5,
     thick: 3.6,
     pairs: 5,
-  }),
-  crozier({
+  },
+  {
     x: 12,
     y: 119,
     height: 50,
@@ -257,8 +299,11 @@ const ferns = [
     coil: 7,
     thick: 3,
     pairs: 5,
-  }),
+    // The edge of the chat panel is close.
+    sway: 2,
+  },
 ];
+const ARCH = { x: 138, y: 128 };
 const arched = frond({
   line: [
     [138, 128],
@@ -273,7 +318,7 @@ const rib = "M138 128C150 98 180 92 204 118";
 
 /** A maple in its first week. It leans to the sun in the other corner, and the husk
  * of its key still sits on one of the two seed leaves. */
-const STALK = { x: 104, y: 113 };
+const STALK = { x: 104, y: 112.8 };
 const seedling = {
   stem: "M103.6 114C101 100 104 88 106 78C108 68 110 60 113 50",
   leaves: [
@@ -409,7 +454,7 @@ function flanked(lay: Lay) {
   const mirror = lay === straight;
   return {
     ferns: [
-      crozier({
+      {
         x: across(-66),
         y: 134,
         height: 46,
@@ -418,8 +463,8 @@ function flanked(lay: Lay) {
         thick: 3.4,
         pairs: 5,
         mirror,
-      }),
-      crozier({
+      },
+      {
         x: across(-82),
         y: 138,
         height: 30,
@@ -428,49 +473,48 @@ function flanked(lay: Lay) {
         thick: 2.8,
         pairs: 4,
         mirror,
-      }),
-    ],
+      },
+    ] satisfies readonly FernCut[],
     caps: [
       mushroom({ x: across(-206), base: 180, height: 24, r: 9.6 }),
       mushroom({ x: across(-189), base: 173, height: 15, r: 6.4 }),
     ],
-    tufts:
-      grass({
-        x: across(-262),
-        base: 197,
-        width: 24,
-        height: 12,
-        blades: 5,
-        thick: 2,
-        seed: "g3",
-      }) +
-      grass({
-        x: across(-118),
-        base: 146,
-        width: 30,
-        height: 17,
-        blades: 7,
-        thick: 2,
-        lean: mirror ? -0.2 : 0.2,
-        seed: "g4",
-      }),
+    tuft: grass({
+      x: across(-262),
+      base: 197,
+      width: 24,
+      height: 12,
+      blades: 5,
+      thick: 2,
+      seed: "g3",
+    }),
+    blades: {
+      x: across(-118),
+      base: 146,
+      width: 30,
+      height: 17,
+      blades: 7,
+      thick: 2,
+      lean: mirror ? -0.2 : 0.2,
+      seed: "g4",
+    } satisfies TuftCut,
     low: [across(-104), 230, 24, 13] as const,
     high: [across(-128), 193, 17, 10] as const,
   };
 }
 
 /** Grass beside the seedling and above the beach. */
-const tufts =
-  grass({
-    x: 60,
-    base: 110,
+const tufts: readonly TuftCut[] = [
+  {
+    x: 59.5,
+    base: 110.3,
     width: 26,
     height: 16,
     blades: 6,
     thick: 2,
     seed: "g1",
-  }) +
-  grass({
+  },
+  {
     x: 134,
     base: 126,
     width: 24,
@@ -479,7 +523,8 @@ const tufts =
     thick: 2,
     lean: 0.3,
     seed: "g2",
-  });
+  },
+];
 
 /** The land as each place shows it: `from` and `to` along it, `down` to its foot. */
 const views = {
@@ -517,70 +562,67 @@ const Ground = ({ view }: { view: keyof typeof views }) => {
   const { land, from, to, down, flank } = { flank: undefined, ...views[view] };
   const shore = to === WIDTH;
   return (
-    <Paper grain viewBox={`${from} 0 ${to - from} ${down}`}>
-      {flank?.ferns.map(({ stem, leaflets }) => (
-        <Cast key={stem.lit} step={2}>
-          <Fold tone="fern" {...leaflets} edge={0.4} />
-          <Fold tone="stem" {...stem} edge={0.4} />
-        </Cast>
+    <span className="earth-ground">
+      {flank?.ferns.map((fern) => (
+        <Fern key={fern.x} {...fern} x={fern.x - from} />
       ))}
-      {flank?.caps.map(({ stalk, cap }) => (
-        <Cast key={stalk} step={2}>
-          <Sheet tone="stalk" d={stalk} />
-          <Fold tone="cap" {...cap} />
+      {flank && <Tuft {...flank.blades} x={flank.blades.x - from} />}
+      <Paper grain viewBox={`${from} 0 ${to - from} ${down}`}>
+        {flank?.caps.map(({ stalk, cap }) => (
+          <Cast key={stalk} step={2}>
+            <Sheet tone="stalk" d={stalk} />
+            <Fold tone="cap" {...cap} />
+          </Cast>
+        ))}
+        <Cast step={3}>
+          <Sheet tone="rock" d={land.rock} />
         </Cast>
-      ))}
-      <Cast step={3}>
-        <Sheet tone="rock" d={land.rock} />
-      </Cast>
-      <Cast step={1}>
-        {flank && <Pebble lies={flank.low} />}
+        <Cast step={1}>
+          {flank && <Pebble lies={flank.low} />}
+          {shore && (
+            <>
+              <Pebble lies={[28, 223, 27, 15]} />
+              <Pebble lies={[152, 224, 32, 16]} />
+              <Pebble lies={[178, 219, 13, 8]} />
+            </>
+          )}
+        </Cast>
+        <Cast step={2}>
+          <Sheet tone="sand" d={land.sand} />
+        </Cast>
         {shore && (
           <>
-            <Pebble lies={[28, 223, 27, 15]} />
-            <Pebble lies={[152, 224, 32, 16]} />
-            <Pebble lies={[178, 219, 13, 8]} />
+            <Sheet tone="beach" d={beach} />
+            <Sheet tone="track" edge={0} d={track} />
+            <Cast step={1}>
+              <Sheet tone="foam" edge={0} d={bubbles} />
+            </Cast>
+            <Cast step={1}>
+              <Sheet tone="shell" d={coiled(42, 190, 13.5)} />
+            </Cast>
           </>
         )}
-      </Cast>
-      <Cast step={2}>
-        <Sheet tone="sand" d={land.sand} />
-      </Cast>
-      {shore && (
-        <>
-          <Sheet tone="beach" d={beach} />
-          <Sheet tone="track" edge={0} d={track} />
-          <Cast step={1}>
-            <Sheet tone="foam" edge={0} d={bubbles} />
-          </Cast>
-          <Cast step={1}>
-            <Sheet tone="shell" d={coiled(42, 190, 13.5)} />
-          </Cast>
-        </>
-      )}
-      <Cast step={2}>
-        <Sheet tone="clay" d={land.clay} />
-      </Cast>
-      <Cast step={1}>
-        {flank && <Pebble lies={flank.high} />}
-        {shore && <Pebble lies={[142, 168.6, 16, 10]} />}
-      </Cast>
-      <Cast step={2}>
-        <Sheet tone="humus" d={land.humus} />
-      </Cast>
-      {shore && (
-        <Cast step={1}>
-          <Line tone="root" width={2.6} d={root} />
-          <Line tone="root" width={1.2} d={sideRoots} />
+        <Cast step={2}>
+          <Sheet tone="clay" d={land.clay} />
         </Cast>
-      )}
-      <Cast step={2}>
-        <Sheet
-          tone="turf"
-          d={land.turf + (flank?.tufts ?? "") + (shore ? tufts : "")}
-        />
-      </Cast>
-    </Paper>
+        <Cast step={1}>
+          {flank && <Pebble lies={flank.high} />}
+          {shore && <Pebble lies={[142, 168.6, 16, 10]} />}
+        </Cast>
+        <Cast step={2}>
+          <Sheet tone="humus" d={land.humus} />
+        </Cast>
+        {shore && (
+          <Cast step={1}>
+            <Line tone="root" width={2.6} d={root} />
+            <Line tone="root" width={1.2} d={sideRoots} />
+          </Cast>
+        )}
+        <Cast step={2}>
+          <Sheet tone="turf" d={land.turf + (flank?.tuft ?? "")} />
+        </Cast>
+      </Paper>
+    </span>
   );
 };
 
@@ -598,33 +640,20 @@ export const Hillside = () => (
   </SidebarCorner>
 );
 
-const Ferns = () => (
-  <span className="earth-sheet earth-ferns">
-    <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
-      {ferns.map(({ stem, leaflets }) => (
-        <Cast key={stem.lit} step={2}>
-          <Fold tone="fern" {...leaflets} edge={0.4} />
-          <Fold tone="stem" {...stem} edge={0.4} />
-        </Cast>
-      ))}
-    </Paper>
-  </span>
-);
-
 const Frond = () => (
-  <span className="earth-sheet earth-frond">
-    <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
+  <Bending {...ARCH} swing={2.6} sway={2.2} box="-14 -70 104 82">
+    <g transform={`translate(${-ARCH.x} ${-ARCH.y})`}>
       <Cast step={2}>
         <Fold tone="fern" {...arched} edge={0.4} />
         <Line tone="stem" width={1.3} d={rib} />
       </Cast>
-    </Paper>
-  </span>
+    </g>
+  </Bending>
 );
 
 const Seedling = () => (
-  <span className="earth-sheet earth-seedling">
-    <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
+  <Bending {...STALK} swing={2.6} sway={2} box="-60 -86 112 92">
+    <g transform={`translate(${-STALK.x} ${-STALK.y})`}>
       <Cast step={2}>
         <Line tone="sprout" width={2.6} d={seedling.stem} />
       </Cast>
@@ -637,8 +666,8 @@ const Seedling = () => (
         <Fold tone="key" {...husk.wing} edge={0.4} />
         <Fold tone="nut" {...husk.nut} edge={0.4} />
       </Cast>
-    </Paper>
-  </span>
+    </g>
+  </Bending>
 );
 
 export function Shore({
@@ -669,7 +698,13 @@ export function Shore({
           strength={0.6}
           pulse="breath"
         />
-        <Ferns />
+        {/* On Home no panel is near, and the low fern bends as far as the others. */}
+        {ferns.map((fern) => (
+          <Fern key={fern.x} {...fern} sway={home ? undefined : fern.sway} />
+        ))}
+        {tufts.map((tuft) => (
+          <Tuft key={tuft.seed} {...tuft} />
+        ))}
         <Frond />
         <Seedling />
         {(home ? (["home", "mound"] as const) : (["panel"] as const)).map(

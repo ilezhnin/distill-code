@@ -3,6 +3,7 @@
 import {
   Cast,
   disc,
+  Firelight,
   Fold,
   Glow,
   Hanging,
@@ -13,7 +14,7 @@ import {
   Sheet,
   seededRandom,
 } from "../../kit";
-import { LANTERN, LanternLight, LanternShell } from "./lantern";
+import { LANTERN, LanternHoles, LanternLight, LanternShell } from "./lantern";
 import { PaintedEgg } from "./painted";
 import {
   type Blade,
@@ -171,15 +172,63 @@ const middle: readonly Blade[] = [
   [4, 0, 2, 46, 9, 10],
 ];
 
-/** Dew on the still blades behind. */
-const morning: readonly Drop[] = [
-  [behind[1], 0.62, 2.1],
-  [behind[2], 0.97, 2.4],
-  [behind[4], 0.7, 1.8],
-  [behind[6], 0.98, 2.4],
-  [behind[7], 0.56, 1.9],
-  [behind[9], 0.82, 2],
-];
+/** The blades behind the lantern in two sheaves, one on each side. They are long, so a
+ * small lean carries their tips far. */
+const SHEAVES = [
+  {
+    x: 92,
+    swing: 1.3,
+    blades: behind.slice(0, 5),
+    inner: inner.slice(0, 2),
+    dew: [
+      [behind[1], 0.62, 2.1],
+      [behind[2], 0.97, 2.4],
+      [behind[4], 0.7, 1.8],
+    ],
+  },
+  {
+    x: 206,
+    swing: 1.5,
+    blades: behind.slice(5),
+    inner: inner.slice(2),
+    dew: [
+      [behind[6], 0.98, 2.4],
+      [behind[7], 0.56, 1.9],
+      [behind[9], 0.82, 2],
+    ],
+  },
+] as const satisfies readonly {
+  x: number;
+  swing: number;
+  blades: readonly Blade[];
+  inner: readonly Blade[];
+  dew: readonly Drop[];
+}[];
+
+/** Primroses over their leaves: `[x, y, r, turn, step]` from their root. */
+const FLOWERS = [
+  {
+    x: 98,
+    y: 290,
+    swing: 4.5,
+    sway: 3.4,
+    of: [
+      [-18, -13, 13, 10, 2],
+      [19, -9, 12, -24, 2],
+      [1, -28, 16, -6, 3],
+    ],
+  },
+  {
+    x: 231,
+    y: 294,
+    swing: 5,
+    sway: 5,
+    of: [
+      [-8, -10, 10, 20, 2],
+      [10, -14, 12.5, -12, 2],
+    ],
+  },
+] as const;
 
 /** A tuft that leans in a gust, around its foot, with the dew on it. */
 const Moving = ({
@@ -226,10 +275,18 @@ export function Nest() {
           pattern={CAST}
           edge
         />
+        {SHEAVES.map(({ x, swing, blades, inner, dew }) => (
+          <Hanging key={x} x={x} y={262} thread={0} swing={swing}>
+            <Paper viewBox="-104 -196 208 200">
+              <g transform={`translate(${-x} -262)`}>
+                <Tuft tone="grass-far" step={2} blades={blades} />
+                <Tuft tone="herb" step={2} glow={[1, 0]} blades={inner} />
+                <Dew drops={dew} />
+              </g>
+            </Paper>
+          </Hanging>
+        ))}
         <Paper grain viewBox={BOX}>
-          <Tuft tone="grass-far" step={2} blades={behind} />
-          <Tuft tone="herb" step={2} glow={[1, 0]} blades={inner} />
-          <Dew drops={morning} />
           <Cast step={2}>
             <Sheet tone="mound-far" lamp={[LANTERN.x, 220, 200]} d={far} />
           </Cast>
@@ -237,16 +294,20 @@ export function Nest() {
           <LanternShell />
         </Paper>
         <Paper viewBox={BOX}>
-          <LanternLight />
+          <LanternHoles />
         </Paper>
-        <Glow
-          color="var(--easter-core)"
-          x={(LANTERN.x / WIDTH) * 100}
-          y={((LANTERN.y + 8) / HEIGHT) * 100}
-          size={230}
-          strength={0.42}
-          pulse="breath"
-        />
+        <Firelight flame="lantern">
+          <Paper viewBox="60 50 180 200">
+            <LanternLight />
+          </Paper>
+          <Glow
+            color="var(--easter-core)"
+            x={(LANTERN.x / WIDTH) * 100}
+            y={((LANTERN.y + 8) / HEIGHT) * 100}
+            size={230}
+            strength={0.55}
+          />
+        </Firelight>
         <Paper grain viewBox={BOX}>
           <PaintedEgg
             tone="sky"
@@ -281,10 +342,19 @@ export function Nest() {
             glow={[-1, 0]}
           />
         </Paper>
+        <Firelight flame="lantern">
+          <Glow
+            color="var(--easter-core)"
+            x={(LANTERN.x / WIDTH) * 100}
+            y={91}
+            size={[280, 60]}
+            strength={0.85}
+          />
+        </Firelight>
         <Moving
           x={26}
           y={298}
-          swing={2.2}
+          swing={2.6}
           blades={left}
           dew={[
             [left[2], 0.93, 2.6],
@@ -295,7 +365,7 @@ export function Nest() {
         <Moving
           x={276}
           y={298}
-          swing={2.4}
+          swing={3}
           blades={right}
           dew={[
             [right[1], 0.6, 2.2],
@@ -305,7 +375,7 @@ export function Nest() {
         <Moving
           x={176}
           y={298}
-          swing={1.8}
+          swing={3.4}
           blades={middle}
           dew={[
             [middle[1], 0.94, 2.4],
@@ -324,9 +394,6 @@ export function Nest() {
               [-16, 28],
             ]}
           />
-          <Primrose x={80} y={277} r={13} turn={10} />
-          <Primrose x={117} y={281} r={12} turn={-24} />
-          <Primrose x={99} y={262} r={16} turn={-6} step={3} />
           <Rosette
             x={232}
             y={294}
@@ -337,9 +404,23 @@ export function Nest() {
               [42, 22],
             ]}
           />
-          <Primrose x={223} y={284} r={10} turn={20} />
-          <Primrose x={241} y={280} r={12.5} turn={-12} />
         </Paper>
+        {FLOWERS.map(({ x, y, swing, sway, of }) => (
+          <Hanging key={x} x={x} y={y} thread={0} swing={swing} sway={sway}>
+            <Paper viewBox="-38 -50 78 56">
+              {of.map(([dx, dy, r, turn, step]) => (
+                <Primrose
+                  key={dx}
+                  x={dx}
+                  y={dy}
+                  r={r}
+                  turn={turn}
+                  step={step}
+                />
+              ))}
+            </Paper>
+          </Hanging>
+        ))}
       </MarginPiece>
     </span>
   );

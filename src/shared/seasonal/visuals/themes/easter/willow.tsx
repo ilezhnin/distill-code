@@ -270,6 +270,8 @@ const short: Twig = {
   bloom: [2],
   leaves: [[0.95, 32, 15]],
 };
+/** Degrees that the two thin twigs give way in the strongest gust. */
+const SHOOT = 1.3;
 /** It hangs free, so the wind has it. */
 const whip: Twig = {
   line: [
@@ -416,9 +418,23 @@ export const Willow = () => (
         size={[620, 440]}
         strength={0.6}
       />
+      {[upper, short].map(({ line, ...twig }) => {
+        const [[x, y]] = line;
+        const last = line[line.length - 1];
+        const [wide, high] = [x - last[0] + 24, 44];
+        return (
+          // They reach to the left, so a gust from the right lifts their ends.
+          <Hanging key={x} x={x} y={y} thread={0} swing={SHOOT}>
+            <Paper viewBox={`${-wide} ${-high} ${wide + 8} ${high * 2}`}>
+              <Shoot
+                {...twig}
+                line={line.map(([px, py]): Point => [px - x, py - y])}
+              />
+            </Paper>
+          </Hanging>
+        );
+      })}
       <Paper grain viewBox={BOX}>
-        <Shoot {...upper} />
-        <Shoot {...short} />
         <Shoot {...limb} />
       </Paper>
       <Hanging x={244} y={40} thread={0} swing={-2.2}>

@@ -1,22 +1,27 @@
 // The focal point, lower left: the low sun shines through the joints of a stone wall,
 // and a rainbow of five paper strips comes apart into rain at one end and is plaited
 // into a pot at the other.
+import type { ReactNode } from "react";
 import {
   Cast,
   cut,
   disc,
   Fold,
+  type Folded,
   Glow,
   grass,
+  Hanging,
   hill,
   Lamp,
   Line,
   MarginPiece,
   Paper,
+  Pivot,
   type Point,
   polygon,
   seededRandom,
   Sheet,
+  star,
   stone,
 } from "../../kit";
 import { clover, dryStone, fan, plait, SLANT, strip } from "./cuts";
@@ -81,24 +86,23 @@ const CUTS = Array.from({ length: 14 }, (_, order) => ({
 }));
 /** How many of the first cuts miss a strip, from the inner to the outer one. */
 const WHOLE = [2, 0, 3, 1, 2];
-/** The slivers that let go, one every 4 to 7 s: by their cut and their strip, and the
- * seconds of its loop that each has behind it. None meets another one on its way down. */
-const LOOSE: Readonly<Record<string, number>> = {
-  "7-0": 19,
-  "8-0": 8,
-  "9-0": 36,
-  "10-0": 23,
-  "11-0": 30,
-  "12-0": 41,
-  "12-2": 3,
-  "13-2": 14,
+/** The slivers that let go, one every 3 to 5 s: by their cut and their strip, the seconds
+ * of its loop and how many of them it has behind it. Each falls three times in its loop,
+ * and none meets another one on its way down. */
+const LOOSE: Readonly<Record<string, readonly [number, number]>> = {
+  "7-0": [72, 24],
+  "8-0": [80, 8],
+  "10-0": [64, 40],
+  "11-0": [72, 56],
+  "12-2": [64, 16],
+  "13-2": [80, 48],
 };
 interface Sliver {
   readonly tone: string;
   readonly d: string;
   readonly x: number;
   readonly y: number;
-  readonly behind: number;
+  readonly loop: readonly [number, number];
 }
 /** Where each strip stops being whole, and the slivers by their tone. */
 function fray() {
@@ -144,12 +148,12 @@ function fray() {
       const tone = random() < (index - 6) * 0.17 ? "rain" : own;
       const sunk = shape.map(([x, y]): Point => [x + down * SLANT, y + down]);
       const sheet = polygon(sunk, Math.min(1.1, width * 0.34));
-      const behind = LOOSE[`${index}-${lane}`];
-      if (behind === undefined) {
+      const loop = LOOSE[`${index}-${lane}`];
+      if (loop === undefined) {
         slivers[tone] = (slivers[tone] ?? "") + sheet;
       } else {
         const [x, y] = sunk[0].map(Math.round);
-        loose.push({ tone, d: sheet, x, y, behind });
+        loose.push({ tone, d: sheet, x, y, loop });
       }
     }
     right = left - gap;
@@ -308,7 +312,17 @@ function Clover({ x, base, height, r, lean = 0, turn = 0, hearts }: Plant) {
   );
 }
 
-const Tuft = ({ x, base, size }: { x: number; base: number; size: number }) => (
+const Tuft = ({
+  x,
+  base = 0,
+  size,
+  seed,
+}: {
+  x: number;
+  base?: number;
+  size: number;
+  seed: number;
+}) => (
   <Sheet
     tone="blade"
     d={grass({
@@ -318,10 +332,101 @@ const Tuft = ({ x, base, size }: { x: number; base: number; size: number }) => (
       height: size,
       blades: 7,
       thick: 3.4,
-      seed: `tuft${x}`,
+      seed: `tuft${seed}`,
     })}
   />
 );
+
+/** What stands in the wind: it turns around its foot, `sway` degrees to each side all the
+ * time and 0.6 of that more in the strongest gust. More would push it into its
+ * neighbours, and less sway nobody sees in a small window. */
+const Windy = ({
+  x,
+  base,
+  sway,
+  room: [left, top, right],
+  children,
+}: {
+  x: number;
+  base: number;
+  sway: number;
+  /** How far the drawing reaches to the left, up and to the right. */
+  room: readonly [number, number, number];
+  children: ReactNode;
+}) => (
+  <Hanging x={x} y={base} thread={0} swing={-sway * 0.6} sway={sway}>
+    <Paper viewBox={`${-left} ${-top} ${left + right} ${top + 2}`}>
+      <Cast step={2}>{children}</Cast>
+    </Paper>
+  </Hanging>
+);
+
+/** Tufts around one foot, `[x, size]`. */
+const WindyTufts = ({
+  x,
+  base,
+  sway,
+  tufts,
+}: {
+  x: number;
+  base: number;
+  sway: number;
+  tufts: readonly (readonly [number, number])[];
+}) => {
+  const tall = Math.max(...tufts.map(([, size]) => size));
+  return (
+    <Windy
+      x={x}
+      base={base}
+      sway={sway}
+      room={[
+        Math.max(...tufts.map(([at, size]) => x - at + size)),
+        tall,
+        Math.max(...tufts.map(([at, size]) => at - x + size)),
+      ]}
+    >
+      {tufts.map(([at, size]) => (
+        <Tuft key={at} x={at - x} size={size} seed={at} />
+      ))}
+    </Windy>
+  );
+};
+
+/** Clovers around one foot. Those whose leaves nearly touch bend as one. */
+const WindyClovers = ({
+  x,
+  base,
+  sway,
+  plants,
+}: {
+  x: number;
+  base: number;
+  sway: number;
+  plants: readonly Plant[];
+}) => {
+  const own = plants.map((plant) => ({
+    lean: 0,
+    ...plant,
+    x: plant.x - x,
+    base: plant.base - base,
+  }));
+  return (
+    <Windy
+      x={x}
+      base={base}
+      sway={sway}
+      room={[
+        Math.max(...own.map(({ x, r, lean }) => r - lean - x)),
+        Math.max(...own.map(({ base, height, r }) => height + r - base)),
+        Math.max(...own.map(({ x, r, lean }) => r + lean + x)),
+      ]}
+    >
+      {own.map((plant) => (
+        <Clover key={plant.x} {...plant} />
+      ))}
+    </Windy>
+  );
+};
 
 /** In a chat the wall comes in from the panel's edge. On Home nothing would hide where
  * it begins, so there it ends by itself, and two of its stones lie in the grass. */
@@ -339,8 +444,8 @@ const LANDS = {
     turf: turfFrom([-142, 284], [-90, 268], [-30, 254], [30, 253]),
     mown: mown(-40),
     fallen: [],
+    tall: { x: 26, base: 262, height: 24, r: 11.5, lean: 4, turn: 10 },
     plants: [
-      { x: 26, base: 262, height: 24, r: 11.5, lean: 4, turn: 10 },
       { x: 10, base: 265, height: 14, r: 9, lean: -3, turn: -14 },
       { x: 42, base: 266, height: 12, r: 7.5, lean: 4, turn: 28 },
     ],
@@ -355,8 +460,8 @@ const LANDS = {
       { x: 26, base: 264, width: 17, height: 9, seed: "first" },
       { x: 12, base: 275, width: 12, height: 7, seed: "second" },
     ],
+    tall: { x: 54, base: 264, height: 24, r: 11.5, lean: 4, turn: 10 },
     plants: [
-      { x: 54, base: 264, height: 24, r: 11.5, lean: 4, turn: 10 },
       { x: 40, base: 266, height: 14, r: 9, lean: -3, turn: -14 },
       { x: 70, base: 268, height: 12, r: 7.5, lean: 4, turn: 28 },
     ],
@@ -370,9 +475,13 @@ const LANDS = {
     turf: string;
     mown: string;
     fallen: Parameters<typeof stone>[0][];
+    /** The one of its three clovers that is tall enough for the wind. */
+    tall: Plant;
     plants: Plant[];
   }
 >;
+
+const joined = ({ lit, shade }: Folded) => lit + shade;
 
 /** So far above the foot of the pot. */
 const above = (up: number) => POT.base - up;
@@ -442,9 +551,46 @@ const COINS: readonly (readonly [x: number, up: number, r: number])[] = [
   [10.4, 40.8, 5],
 ];
 
+/** Now and then the light runs over a coin: the coin, how large the glint is, the
+ * seconds of its loop and those that are behind it. */
+const GLINTS = [
+  { coin: 3, r: 9, loop: 48, behind: 8 },
+  { coin: 0, r: 7, loop: 64, behind: 40 },
+] as const;
+const Glints = () =>
+  GLINTS.map(({ coin, r, loop, behind }) => {
+    const [dx, up, size] = COINS[coin];
+    return (
+      <Pivot key={coin} x={POT.x + dx - size * 0.3} y={above(up + size * 0.35)}>
+        <span
+          className="patrick-glint"
+          style={{
+            animationDuration: `${loop}s`,
+            animationDelay: `-${behind}s`,
+          }}
+        >
+          <Paper viewBox={`${-r} ${-r} ${r * 2} ${r * 2}`}>
+            <Sheet
+              tone="core"
+              edge={0}
+              lamp={[0, 0, r * 0.7]}
+              d={disc(0, 0, r * 0.7)}
+            />
+            <Sheet
+              tone="glint"
+              edge={0}
+              d={joined(star({ r, points: 4, inner: 0.13 }))}
+            />
+          </Paper>
+        </span>
+      </Pivot>
+    );
+  });
+
 export function Field({ free }: { free: boolean }) {
-  const { left, wall, field, turf, mown, fallen, plants } =
+  const { left, wall, field, turf, mown, fallen, tall, plants } =
     LANDS[free ? "home" : "chat"];
+  const view = `${left} 0 ${WIDTH + 14 - left} ${HEIGHT}`;
   return (
     <MarginPiece
       side="left"
@@ -469,7 +615,7 @@ export function Field({ free }: { free: boolean }) {
       </span>
       <span className="patrick-set">
         <Sun />
-        <Paper grain viewBox={`${left} 0 ${WIDTH + 14 - left} ${HEIGHT}`}>
+        <Paper grain viewBox={view}>
           <Cast step={2}>
             <Sheet tone="hills" d={hills} />
           </Cast>
@@ -539,13 +685,30 @@ export function Field({ free }: { free: boolean }) {
           ))}
           <PotRim />
           <Cast step={2}>
-            <Tuft x={222} base={268} size={21} />
-            <Tuft x={238} base={268} size={15} />
-            <Tuft x={350} base={276} size={18} />
-            {!free && <Tuft x={-10} base={258} size={22} />}
-            <Tuft x={92} base={264} size={16} />
-            <Tuft x={106} base={265} size={11} />
+            <Tuft x={350} base={276} size={18} seed={350} />
+            {!free && <Tuft x={-10} base={258} size={22} seed={-10} />}
           </Cast>
+        </Paper>
+        <Glints />
+        <WindyTufts
+          x={232}
+          base={268}
+          sway={5.2}
+          tufts={[
+            [222, 21],
+            [238, 15],
+          ]}
+        />
+        <WindyTufts
+          x={92}
+          base={264}
+          sway={5.7}
+          tufts={[
+            [92, 16],
+            [106, 11],
+          ]}
+        />
+        <Paper grain viewBox={view}>
           <Cast step={2}>
             <Sheet tone="turf" d={turf} />
             <Sheet tone="mown" edge={0} d={mown} />
@@ -556,53 +719,55 @@ export function Field({ free }: { free: boolean }) {
             ))}
           </Cast>
           <Cast step={2}>
-            <Clover
-              x={258}
-              base={271}
-              height={25}
-              r={12}
-              lean={-4}
-              turn={-10}
-            />
-            {/* The lucky one stands where the gold is. */}
-            <Clover
-              x={272}
-              base={273}
-              height={14}
-              r={9}
-              lean={3}
-              turn={16}
-              hearts={4}
-            />
-            <Clover
-              x={243}
-              base={273}
-              height={14}
-              r={8.5}
-              lean={-4}
-              turn={-24}
-            />
-            <Clover
-              x={334}
-              base={274}
-              height={21}
-              r={10.5}
-              lean={4}
-              turn={12}
-            />
-            <Clover x={348} base={278} height={12} r={8} lean={4} turn={26} />
             {plants.map((plant) => (
               <Clover key={plant.x} {...plant} />
             ))}
           </Cast>
         </Paper>
-        {loose.map(({ tone, d, x, y, behind }) => (
+        <WindyClovers x={tall.x} base={tall.base} sway={3.4} plants={[tall]} />
+        <WindyClovers
+          x={248}
+          base={271}
+          sway={3.2}
+          plants={[
+            { x: 243, base: 273, height: 14, r: 8.5, lean: -4, turn: -24 },
+            { x: 258, base: 271, height: 25, r: 12, lean: -4, turn: -10 },
+          ]}
+        />
+        {/* The lucky one stands where the gold is. */}
+        <WindyClovers
+          x={274}
+          base={273}
+          sway={5.3}
+          plants={[
+            {
+              x: 272,
+              base: 273,
+              height: 14,
+              r: 9,
+              lean: 3,
+              turn: 16,
+              hearts: 4,
+            },
+          ]}
+        />
+        <WindyClovers
+          x={338}
+          base={276}
+          sway={3.55}
+          plants={[
+            { x: 334, base: 274, height: 21, r: 10.5, lean: 4, turn: 12 },
+            { x: 348, base: 278, height: 12, r: 8, lean: 4, turn: 26 },
+          ]}
+        />
+        {loose.map(({ tone, d, x, y, loop }) => (
           <span
             key={d}
             className="patrick-loose"
             style={{
               ...placed(x - 6, y - 6),
-              animationDelay: `-${behind}s`,
+              animationDuration: `${loop[0]}s`,
+              animationDelay: `-${loop[1]}s`,
             }}
           >
             <Paper viewBox={`${x - 6} ${y - 6} 12 20`}>

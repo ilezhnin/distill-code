@@ -1,5 +1,6 @@
 // The window's own corner under the sidebar: hills in the mist with a few old
 // trees, pierced like the lantern, and a burrow where somebody has left an egg.
+import type { ReactNode } from "react";
 import {
   arch,
   bough,
@@ -9,6 +10,7 @@ import {
   hill,
   leaf,
   Paper,
+  Pivot,
   type Point,
   Sheet,
   SidebarCorner,
@@ -139,10 +141,11 @@ const doorstep = turf(
   { tall: 5, step: 4, seed: "doorstep" },
 );
 
-/** Somebody is still here. */
+/** Somebody is still here, and listens: theme.css has what these ears do. */
+const EARS = { x: 218, y: 140 } as const;
 const ears = [
-  [215, 140, -13],
-  [221, 140, 9],
+  [-3, 0, -13],
+  [3, 0, 9],
 ]
   .map(([x, y, turn]) => {
     const { lit, shade } = leaf({
@@ -157,6 +160,13 @@ const ears = [
   })
   .join("");
 
+/** What stands before them, over the same box. */
+const Still = ({ children }: { children: ReactNode }) => (
+  <Pivot x={0} y={0}>
+    <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>{children}</Paper>
+  </Pivot>
+);
+
 export const Corner = () => (
   <SidebarCorner height={HEIGHT}>
     <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
@@ -166,9 +176,15 @@ export const Corner = () => (
       <Cast step={2}>
         <Sheet tone="land-middle" d={middle} />
       </Cast>
-      <Cast step={1}>
-        <Sheet tone="hare-far" d={ears} />
-      </Cast>
+    </Paper>
+    <Pivot {...EARS} className="easter-ears">
+      <Paper viewBox="-10 -22 20 23">
+        <Cast step={1}>
+          <Sheet tone="hare-far" d={ears} />
+        </Cast>
+      </Paper>
+    </Pivot>
+    <Still>
       <Cast step={2}>
         <Sheet tone="land-near" d={near} />
       </Cast>
@@ -185,6 +201,6 @@ export const Corner = () => (
       <Cast step={1}>
         <Sheet tone="land-near" d={doorstep} />
       </Cast>
-    </Paper>
+    </Still>
   </SidebarCorner>
 );

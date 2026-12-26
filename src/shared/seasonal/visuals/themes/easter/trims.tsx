@@ -1,5 +1,6 @@
 // The small paper on the app's edges: turf with eggs that somebody has hidden, a
 // burrow on the sidebar, eggs on ribbons, a shell for a vase, the toast, the avatar.
+import type { ReactNode } from "react";
 import {
   arch,
   Cast,
@@ -7,6 +8,7 @@ import {
   curve,
   disc,
   Emblem,
+  Firelight,
   Fold,
   type Folded,
   Glow,
@@ -57,19 +59,39 @@ const Hidden = (painted: Omit<PaintedEggProps, "step" | "y">) => (
   <PaintedEgg {...painted} y={0.8 - painted.height * 0.42} step={1} />
 );
 
-/** Twigs of willow that somebody has stuck into the ground: `[lean, height]`. */
-const Rods = ({
+/** What stands on an edge and gives way to the wind: a Paper that grows up from its foot
+ * at 0 0. `sway` is large enough for its tip to be seen moving. */
+const Swaying = ({
   x,
-  of,
+  y = 1,
+  swing = 5,
+  sway,
+  box,
+  children,
 }: {
   x: number;
+  y?: number;
+  swing?: number;
+  sway: number;
+  box: string;
+  children: ReactNode;
+}) => (
+  <Hanging x={x} y={y} thread={0} swing={swing} sway={sway}>
+    <Paper viewBox={box}>{children}</Paper>
+  </Hanging>
+);
+
+/** Twigs of willow that somebody has stuck into the ground: `[lean, height]`. */
+const Rods = ({
+  of,
+}: {
   of: readonly (readonly [lean: number, height: number])[];
 }) => (
   <Cast step={1}>
     {of.map(([lean, height]) => {
       const at = (share: number): Point => [
-        x + lean * share ** 1.5,
-        1 - height * share,
+        lean * share ** 1.5,
+        -height * share,
       ];
       return (
         <g key={lean}>
@@ -133,7 +155,6 @@ const SmallPrimrose = ({
 );
 
 const blades = (
-  x: number,
   ...of: readonly (readonly [
     dx: number,
     turn: number,
@@ -142,8 +163,8 @@ const blades = (
   ])[]
 ): Blade[] =>
   of.map(([dx, turn, length, bend]) => [
-    x + dx,
-    1,
+    dx,
+    0,
     turn,
     length,
     Math.max(2.2, length * 0.17),
@@ -152,7 +173,22 @@ const blades = (
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={330}>
+    <Stand
+      width={330}
+      life={
+        <Swaying x={33} sway={5} box="-13 -19 28 20">
+          <Tuft
+            step={1}
+            blades={blades(
+              [-2, -30, 15, -36],
+              [0, -8, 18, -18],
+              [3, 16, 15, 30],
+              [5, 40, 11, 34],
+            )}
+          />
+        </Swaying>
+      }
+    >
       <Turf
         tone="sod-far"
         seed="chat far"
@@ -166,16 +202,16 @@ export const ChatRim = () => (
           [324, 1],
         ]}
       />
-      <Tuft
-        step={1}
-        blades={blades(
-          33,
-          [-2, -30, 15, -36],
-          [0, -8, 18, -18],
-          [3, 16, 15, 30],
-          [5, 40, 11, 34],
-        )}
-      />
+    </Stand>
+    <Stand
+      width={330}
+      life={
+        <Swaying x={121} y={-1} sway={9} box="-14 -11 26 12">
+          <SmallPrimrose x={-4} y={-4.4} turn={10} />
+          <SmallPrimrose x={6} y={-2.2} r={3.8} turn={-18} />
+        </Swaying>
+      }
+    >
       <Hidden tone="sky" pattern="garland" x={57} height={14.8} turn={-19} />
       <Hidden tone="rose" pattern="cracks" x={71} height={17.4} turn={6} />
       <Hidden
@@ -199,8 +235,6 @@ export const ChatRim = () => (
           [286, 1],
         ]}
       />
-      <SmallPrimrose x={117} y={-5.4} turn={10} />
-      <SmallPrimrose x={127} y={-3.2} r={3.8} turn={-18} />
       <Hidden tone="violet" pattern="beads" x={214} height={11} turn={-22} />
       <Turf
         seed="chat end"
@@ -212,7 +246,22 @@ export const ChatRim = () => (
         ]}
       />
     </Stand>
-    <Stand side="right" width={150}>
+    <Stand
+      side="right"
+      width={150}
+      life={
+        <Swaying x={96} sway={6} box="-13 -17 26 18">
+          <Tuft
+            step={1}
+            blades={blades(
+              [-3, -36, 12, -32],
+              [0, -10, 16, -20],
+              [3, 14, 13, 30],
+            )}
+          />
+        </Swaying>
+      }
+    >
       <Turf
         tone="sod-far"
         seed="answer far"
@@ -224,15 +273,8 @@ export const ChatRim = () => (
           [150, 1],
         ]}
       />
-      <Tuft
-        step={1}
-        blades={blades(
-          96,
-          [-3, -36, 12, -32],
-          [0, -10, 16, -20],
-          [3, 14, 13, 30],
-        )}
-      />
+    </Stand>
+    <Stand side="right" width={150}>
       <Hidden tone="violet" pattern="daisies" x={80} height={16} turn={-14} />
       <Turf
         seed="answer near"
@@ -254,13 +296,15 @@ const Charm = ({
   thread,
   height,
   swing,
+  sway,
   ...painted
 }: {
   x: number;
   thread: number;
   swing: number;
+  sway: number;
 } & Pick<PaintedEggProps, "tone" | "pattern" | "height" | "paper">) => (
-  <Hanging x={x} thread={thread} tone="ribbon" swing={-swing}>
+  <Hanging x={x} thread={thread} tone="ribbon" swing={-swing} sway={sway}>
     <Paper viewBox={`-7 -2 14 ${height + 4}`}>
       <PaintedEgg {...painted} height={height} y={height * 0.58} step={1} />
       <Cast step={1}>
@@ -284,7 +328,8 @@ export const ChatHang = () => (
     <Charm
       x={150}
       thread={2.8}
-      swing={6}
+      swing={5}
+      sway={6.4}
       height={11.4}
       tone="butter"
       pattern="band"
@@ -293,7 +338,8 @@ export const ChatHang = () => (
     <Charm
       x={164}
       thread={6}
-      swing={8}
+      swing={7}
+      sway={5.6}
       height={8.6}
       tone="sky"
       pattern="band"
@@ -305,7 +351,32 @@ const burrow = arch({ x: 47, base: 1, width: 15, height: 11.4 });
 
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={220}>
+    <Stand
+      width={220}
+      life={
+        <>
+          <Swaying x={148} sway={5.4} box="-9 -21 22 22">
+            <Rods
+              of={[
+                [-5, 13],
+                [1, 17],
+                [7, 11.5],
+              ]}
+            />
+          </Swaying>
+          <Swaying x={69} sway={6} box="-11 -16 24 17">
+            <Tuft
+              step={1}
+              blades={blades(
+                [-2, -26, 13, -34],
+                [0, 4, 15, 12],
+                [3, 30, 11, 34],
+              )}
+            />
+          </Swaying>
+        </>
+      }
+    >
       <Turf
         tone="sod-far"
         seed="side far"
@@ -320,14 +391,8 @@ export const SidebarRim = () => (
           [218, 1],
         ]}
       />
-      <Rods
-        x={148}
-        of={[
-          [-5, 13],
-          [1, 17],
-          [7, 11.5],
-        ]}
-      />
+    </Stand>
+    <Stand width={220}>
       <Sheet tone="burrow" edge={0} d={burrow} />
       <Hidden tone="rose" pattern="cracks" x={48} height={11} turn={-15} />
       <Hidden
@@ -337,10 +402,6 @@ export const SidebarRim = () => (
         x={88}
         height={14}
         turn={18}
-      />
-      <Tuft
-        step={1}
-        blades={blades(69, [-2, -26, 13, -34], [0, 4, 15, 12], [3, 30, 11, 34])}
       />
       <Turf
         seed="side near"
@@ -359,7 +420,21 @@ export const SidebarRim = () => (
       />
       <SmallPrimrose x={24} y={-6} r={4} turn={12} />
     </Stand>
-    <Stand side="right" width={128}>
+    <Stand
+      side="right"
+      width={128}
+      life={
+        <Swaying x={86} sway={5.4} box="-10 -21 22 22">
+          <Rods
+            of={[
+              [-6, 11],
+              [0.6, 16.5],
+              [6, 13],
+            ]}
+          />
+        </Swaying>
+      }
+    >
       <Turf
         tone="sod-far"
         seed="side answer"
@@ -371,14 +446,8 @@ export const SidebarRim = () => (
           [128, 1],
         ]}
       />
-      <Rods
-        x={86}
-        of={[
-          [-6, 11],
-          [0.6, 16.5],
-          [6, 13],
-        ]}
-      />
+    </Stand>
+    <Stand side="right" width={128}>
       <Turf
         seed="side answer near"
         tall={3.8}
@@ -393,19 +462,27 @@ export const SidebarRim = () => (
   </Rim>
 );
 
+/** How far the light reaches in a small lantern: its middle and its radius. */
+const lightOf = ({ x = 0, y = 0, height }: EggPlace) =>
+  [x, y + height * 0.047, height * 0.57] as const;
+
 /** The lamp of the picture in small: the same light, and only a few large holes. */
 function SmallLantern({
-  place: { x = 0, y = 0, height },
+  place,
   shell,
   holes,
+  tone = "light",
   step,
 }: {
   place: EggPlace;
   shell: Egg;
   holes: string;
+  /** What is in the holes. `light-low` waits for a light that lives over it. */
+  tone?: "light" | "light-low";
   step: CastProps["step"];
 }) {
-  const light = [x, y + height * 0.047, height * 0.57] as const;
+  const { x = 0, y = 0, height } = place;
+  const light = lightOf(place);
   const heart = [x, y + height * 0.07, height * 0.43] as const;
   return (
     <>
@@ -413,7 +490,7 @@ function SmallLantern({
         <Sheet tone="lantern" edge={0.6} lamp={light} d={shell.shell} />
         <Sheet tone="lantern-heart" edge={0} lamp={heart} d={shell.shell} />
       </Cast>
-      <Sheet tone="light" edge={0} lamp={light} d={holes} />
+      <Sheet tone={tone} edge={0} lamp={light} d={holes} />
     </>
   );
 }
@@ -457,16 +534,34 @@ export const ComposerWing = () => (
         size={[100, 48]}
         strength={1}
       />
-      <Glow
-        color="var(--easter-ember)"
-        x={0}
-        y={0}
-        size={[76, 46]}
-        strength={1}
-        pulse="breath"
-      />
+      <Firelight flame="small lantern">
+        <Glow
+          color="var(--easter-ember)"
+          x={0}
+          y={0}
+          size={[76, 46]}
+          strength={1}
+        />
+      </Firelight>
     </Pivot>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <Swaying x={19} y={-9} sway={5} box="-13 -18 26 19">
+          <Tuft
+            step={1}
+            blades={[
+              [-3, 0, -26, 14, 2.6, -34],
+              [-1, 0, -6, 17, 2.8, -14],
+              [2, 0, 14, 14.5, 2.6, 24],
+              [4, 0, 34, 10, 2.4, 30],
+            ]}
+          />
+          <Primrose x={7.4} y={-6} r={3.9} turn={8} step={1} />
+          <Primrose x={-5.4} y={-5.2} r={3.3} turn={-20} step={1} />
+        </Swaying>
+      }
+    >
       <Turf
         tone="sod-far"
         seed="wing far"
@@ -480,17 +575,22 @@ export const ComposerWing = () => (
           [298, 1],
         ]}
       />
-      <Tuft
-        step={1}
-        blades={[
-          [16, -9, -26, 14, 2.6, -34],
-          [18, -9, -6, 17, 2.8, -14],
-          [21, -9, 14, 14.5, 2.6, 24],
-          [23, -9, 34, 10, 2.4, 30],
-        ]}
-      />
-      <Primrose x={26.4} y={-15} r={3.9} turn={8} step={1} />
-      <Primrose x={13.6} y={-14.2} r={3.3} turn={-20} step={1} />
+    </Stand>
+    <Stand
+      width={300}
+      life={
+        <Firelight flame="small lantern">
+          <Paper viewBox="30 -18 18 20">
+            <Sheet
+              tone="light"
+              edge={0}
+              lamp={lightOf(LAMPLET)}
+              d={lampletHoles}
+            />
+          </Paper>
+        </Firelight>
+      }
+    >
       <Cast step={2}>
         <Sheet tone="shell" d={broken} />
         <Sheet
@@ -508,8 +608,11 @@ export const ComposerWing = () => (
         place={LAMPLET}
         shell={lamplet}
         holes={lampletHoles}
+        tone="light-low"
         step={1}
       />
+    </Stand>
+    <Stand width={300}>
       <Turf
         seed="wing near"
         tall={3}
@@ -530,7 +633,22 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Stand side="right" width={190}>
+      <Stand
+        side="right"
+        width={190}
+        life={
+          <Swaying x={134} sway={6.4} box="-12 -16 24 17">
+            <Tuft
+              step={1}
+              blades={blades(
+                [-3, -34, 11, -32],
+                [0, -8, 14, -16],
+                [3, 18, 11, 30],
+              )}
+            />
+          </Swaying>
+        }
+      >
         <Turf
           tone="sod-far"
           seed="right far"
@@ -543,15 +661,8 @@ export const Composer = () => (
           ]}
         />
         <Hidden tone="sky" pattern="cracks" x={150} height={15} turn={15} />
-        <Tuft
-          step={1}
-          blades={blades(
-            134,
-            [-3, -34, 11, -32],
-            [0, -8, 14, -16],
-            [3, 18, 11, 30],
-          )}
-        />
+      </Stand>
+      <Stand side="right" width={190}>
         <Turf
           seed="right near"
           tall={4}

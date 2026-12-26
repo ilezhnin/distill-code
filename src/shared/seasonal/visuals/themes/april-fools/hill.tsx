@@ -1,10 +1,9 @@
 // The answer: a hill with a house that somebody taped to the ceiling. Its smoke
 // falls, and only the washing knows where down is.
-import type { CSSProperties } from "react";
 import {
   Cast,
-  cloud,
   cut,
+  Firelight,
   Fold,
   type Folded,
   Glow,
@@ -13,12 +12,14 @@ import {
   leaf,
   MarginPiece,
   Paper,
+  Pivot,
   type Point,
   polygon,
   rope,
   Sheet,
+  Smoke,
 } from "../../kit";
-import { between, placed, tape, turf, upsideDown } from "./shapes";
+import { between, peeling, placed, tape, turf, upsideDown } from "./shapes";
 
 const [WIDTH, HEIGHT] = [238, 220];
 const VIEW = `0 0 ${WIDTH} ${HEIGHT}`;
@@ -131,6 +132,12 @@ function house() {
     ),
     pane: down(box(-23, 11, 11, 13)),
     bars: down(box(-18.1, 11, 1.2, 13) + box(-23, 16.9, 11, 1.2)),
+    /** The glass between the bars. */
+    glass: down(
+      [-23, -16.9]
+        .flatMap((dx) => [11, 18.1].map((dy) => box(dx, dy, 4.9, 5.9)))
+        .join(""),
+    ),
     door: down(box(10, -4, 10, 23)),
   };
 }
@@ -175,46 +182,25 @@ const trunk = down(
 
 const line = rope([HOUSE.x + HOUSE.side - 1, 60], [TREE.x - 2, 34], 5);
 
-/** Smoke on its way down, in loose clumps: a bright scrap in front of darker ones. */
-const scrap = (x: number, y: number, width: number, seed: string) =>
-  cloud({ x, y, width, height: width * 0.72, bumps: 6, seed });
-const puffs = [
-  {
-    front: scrap(-4, 2, 21, "puff"),
-    behind: scrap(8, -3.5, 15, "smoke"),
+/** Smoke like any other, only that it was turned over with the house: it falls. The wind
+ * takes it to the same side as everything else. */
+const FallingSmoke = () => (
+  <Pivot {...SMOKE} className="fools-over">
+    <Smoke x={0} y={0} rise={82} drift={18} size={15} />
+  </Pivot>
+);
+
+/** The strips that hold the hill. One end of the right one has come off. */
+const strips = {
+  chat: {
+    left: tape(31, 21, 36, 12, -49),
+    right: peeling(207, 19, 34, 12, 58, { side: 1, loose: 13 }),
   },
-  {
-    front: scrap(4.5, 1, 20, "smoke"),
-    behind: scrap(-8, -3, 16, "april"),
+  home: {
+    left: tape(27, 3, 36, 12, -52),
+    right: peeling(212, 3, 34, 12, 50, { side: 1, loose: 13 }),
   },
-  {
-    front: scrap(-3, -2, 22, "april"),
-    behind: scrap(9, 4, 16, "puff") + scrap(-9.5, 8, 9, "smoke"),
-  },
-];
-const Smoke = () =>
-  puffs.map(({ front, behind }, index) => (
-    <span
-      key={front}
-      className="fools-puff"
-      style={
-        {
-          left: `${(SMOKE.x / WIDTH) * 100}%`,
-          top: `${(SMOKE.y / HEIGHT) * 100}%`,
-          "--fools-way": index / puffs.length,
-        } as CSSProperties
-      }
-    >
-      <Paper viewBox="-18 -14 36 28">
-        <Cast step={1}>
-          <Sheet tone="haze" d={behind} />
-        </Cast>
-        <Cast step={2}>
-          <Sheet tone="smoke" d={front} />
-        </Cast>
-      </Paper>
-    </span>
-  ));
+};
 
 const shirt = polygon([
   [-7, 0],
@@ -256,17 +242,17 @@ function Washing({
   tone,
   d,
   pegs,
-  swing,
+  sway,
 }: {
   at: number;
   tone: string;
   d: string;
   pegs: readonly Point[];
-  swing: number;
+  sway: number;
 }) {
   const { x, y } = line.at(at);
   return (
-    <Hanging x={x} y={y - 1} thread={0} swing={swing}>
+    <Hanging x={x} y={y - 1} thread={0} swing={7} sway={sway}>
       <Paper viewBox="-16 -5 32 28">
         <Cast step={2}>
           <Sheet tone={tone} d={d} />
@@ -293,6 +279,7 @@ function Washing({
 /** In a chat it hangs from the panel's edge. On Home there is no edge up there, so it
  * brings a piece of ceiling along and hangs `low` enough to be seen. */
 export function UpsideDownHill({ low }: { low: boolean }) {
+  const { left, right } = strips[low ? "home" : "chat"];
   return (
     <MarginPiece
       side="right"
@@ -309,7 +296,7 @@ export function UpsideDownHill({ low }: { low: boolean }) {
           size={250}
           strength={0.42}
         />
-        <Smoke />
+        <FallingSmoke />
         <Paper
           grain
           className="fools-hill"
@@ -327,7 +314,7 @@ export function UpsideDownHill({ low }: { low: boolean }) {
             <Sheet tone="coral" d={parts.chimney} />
             <Fold tone="cream" {...parts.walls} />
             <Sheet tone="plum" edge={0.4} d={parts.door} />
-            <Sheet tone="shine" edge={0} d={parts.pane} />
+            <Sheet tone="unlit" edge={0} d={parts.pane} />
             <Sheet tone="cream" edge={0} d={parts.bars} />
             <Cast step={1}>
               <Fold tone="coral" {...parts.roof} />
@@ -345,27 +332,39 @@ export function UpsideDownHill({ low }: { low: boolean }) {
             <Sheet tone="grass" edge={0.5} d={near} />
           </Cast>
           <Cast step={1}>
-            <Sheet
-              tone="lemon"
-              d={
-                low
-                  ? tape(27, 3, 36, 12, -52) + tape(212, 3, 34, 12, 50)
-                  : tape(31, 21, 36, 12, -49) + tape(207, 19, 34, 12, 58)
-              }
-            />
+            <Sheet tone="lemon" d={left + right.still} />
           </Cast>
         </Paper>
-        <Glow
-          color="var(--fools-air)"
-          x={((HOUSE.x - 16) / WIDTH) * 100}
-          y={(50 / HEIGHT) * 100}
-          size={90}
-          strength={0.5}
-        />
+        <Hanging
+          x={right.crease[0]}
+          y={right.crease[1]}
+          thread={0}
+          swing={7}
+          sway={9.5}
+        >
+          <Paper viewBox="-8 -8 24 24">
+            <Cast step={2}>
+              <Sheet tone="lemon" d={right.end} />
+            </Cast>
+          </Paper>
+        </Hanging>
+        {/* Somebody is at home. */}
+        <Firelight room="ceiling">
+          <Paper viewBox={VIEW}>
+            <Sheet tone="shine" edge={0} d={parts.glass} />
+          </Paper>
+          <Glow
+            color="var(--fools-air)"
+            x={((HOUSE.x - 16) / WIDTH) * 100}
+            y={(50 / HEIGHT) * 100}
+            size={90}
+            strength={0.5}
+          />
+        </Firelight>
         <Paper viewBox={VIEW}>
           <Line tone="thread" width={0.9} d={line.d} />
         </Paper>
-        <Washing at={0.255} tone="coral" d={socks} pegs={PAIR} swing={6} />
+        <Washing at={0.255} tone="coral" d={socks} pegs={PAIR} sway={7.4} />
         <Washing
           at={0.64}
           tone="lemon"
@@ -374,7 +373,7 @@ export function UpsideDownHill({ low }: { low: boolean }) {
             [-5, 0],
             [5, 0],
           ]}
-          swing={5}
+          sway={5.4}
         />
       </span>
     </MarginPiece>

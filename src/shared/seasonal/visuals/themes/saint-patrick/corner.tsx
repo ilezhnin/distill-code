@@ -3,6 +3,7 @@
 import {
   Cast,
   disc,
+  Hanging,
   hill,
   Paper,
   type Point,
@@ -99,7 +100,9 @@ function climbing([a, b, c]: readonly [Point, Point, Point], r: number) {
   return row;
 }
 
-/** Everything on it was blown to the right for a hundred years. */
+/** Everything on it was blown to the right for a hundred years, and it still nods to
+ * that side, around the fork of its trunk. */
+const FORK: Point = [122, 36];
 const crown = [
   [112, 32, 9],
   [122, 25, 11],
@@ -111,7 +114,7 @@ const crown = [
   [140, 29, 9],
   [155, 30, 7],
 ]
-  .map(([x, y, r]) => disc(x, y, r, r * 0.8))
+  .map(([x, y, r]) => disc(x - FORK[0], y - FORK[1], r, r * 0.8))
   .join("");
 const TRUNK =
   "M104 60C108 52 107 44 113 37L118 28 121 30 119 38 130 28 132 30 121 42C116 48 116 54 118 60Z";
@@ -157,7 +160,7 @@ export const Corner = () => (
   <SidebarCorner>
     <Paper viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
       <Cast step={2}>
-        <Sheet tone="land-tree" d={TRUNK + crown} />
+        <Sheet tone="land-tree" d={TRUNK} />
       </Cast>
       {/* The edge of the hill in front hides the foot of a wall. */}
       <Cast step={1}>
@@ -214,5 +217,12 @@ export const Corner = () => (
         <Sheet tone="land-near" d={hill(NEAR, HEIGHT)} />
       </Cast>
     </Paper>
+    <Hanging x={FORK[0]} y={FORK[1]} thread={0} swing={-2.4} sway={1.9}>
+      <Paper viewBox="-20 -26 84 28">
+        <Cast step={2}>
+          <Sheet tone="land-tree" d={crown} />
+        </Cast>
+      </Paper>
+    </Hanging>
   </SidebarCorner>
 );

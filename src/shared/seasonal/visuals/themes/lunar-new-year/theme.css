@@ -14,6 +14,22 @@
   --tone-glow-edge: oklch(0.86 0.1 60);
   --tone-glow-fold-lit: oklch(0.83 0.155 70);
   --tone-glow-fold-shade: oklch(0.46 0.175 18);
+  /* The same skin while the candle in it is low, and the candle itself. */
+  --tone-ember-lit: oklch(0.765 0.15 70);
+  --tone-ember-shade: oklch(0.46 0.18 20);
+  --tone-ember-edge: oklch(0.74 0.11 56);
+  --tone-ember-fold-lit: oklch(0.695 0.158 61);
+  --tone-ember-fold-shade: oklch(0.395 0.156 18);
+  --tone-ember-hole-lit: oklch(0.86 0.115 86);
+  --tone-ember-hole-shade: oklch(0.73 0.15 67);
+  --tone-candle-lit: oklch(1 0.03 98 / 0.75);
+  --tone-candle-shade: oklch(0.96 0.1 88 / 0.35);
+  --tone-candle-bloom-lit: oklch(0.99 0.06 96 / 0.6);
+  --tone-candle-bloom-shade: oklch(0.93 0.13 80 / 0);
+  /* A window at the moment when its fire is out. */
+  --tone-unlit-lit: oklch(0.42 0.09 16);
+  --tone-unlit-shade: oklch(0.34 0.08 8);
+  --tone-unlit-edge: oklch(0.9 0.1 84);
   --tone-flame-lit: oklch(0.985 0.075 96);
   --tone-flame-shade: oklch(0.86 0.15 72);
   --tone-flame-edge: oklch(0.99 0.03 96);
@@ -146,6 +162,20 @@
   --tone-glow-edge: oklch(0.86 0.13 66);
   --tone-glow-fold-lit: oklch(0.86 0.15 74);
   --tone-glow-fold-shade: oklch(0.39 0.145 16);
+  --tone-ember-lit: oklch(0.785 0.148 71);
+  --tone-ember-shade: oklch(0.41 0.157 18);
+  --tone-ember-edge: oklch(0.7 0.12 52);
+  --tone-ember-fold-lit: oklch(0.715 0.15 63);
+  --tone-ember-fold-shade: oklch(0.33 0.127 14);
+  --tone-ember-hole-lit: oklch(0.86 0.115 86);
+  --tone-ember-hole-shade: oklch(0.74 0.14 67);
+  --tone-candle-lit: oklch(1 0.03 98 / 0.75);
+  --tone-candle-shade: oklch(0.96 0.1 88 / 0.35);
+  --tone-candle-bloom-lit: oklch(0.99 0.06 96 / 0.6);
+  --tone-candle-bloom-shade: oklch(0.93 0.13 80 / 0);
+  --tone-unlit-lit: oklch(0.4 0.075 22);
+  --tone-unlit-shade: oklch(0.33 0.065 12);
+  --tone-unlit-edge: oklch(0.88 0.1 84);
   --tone-flame-lit: oklch(0.99 0.05 98);
   --tone-flame-shade: oklch(0.88 0.14 78);
   --tone-flame-edge: oklch(0.99 0.03 96);

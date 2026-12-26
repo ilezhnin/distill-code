@@ -5,10 +5,12 @@ import {
   Cast,
   cloud,
   disc,
+  Firelight,
   Fold,
   hill,
   Line,
   Paper,
+  type Point,
   polygon,
   rope,
   Sheet,
@@ -147,26 +149,43 @@ const near =
       cloud({ x, y, width, height, bumps: 5, flat: true, seed: `pine-${x}` }),
     )
     .join("");
-const lights = [
+const panes = (at: readonly Point[]) =>
+  at.map(([x, y]) => box(x, y, 4.4, 6)).join("");
+/** Windows whose light rests: one pane to a house, high up or far away. */
+const lights = panes([
   [80, 79],
   [156.8, 101],
   [196, 115],
-  [34, 105],
-  [46, 105],
-  [124, 124],
-  [140, 124],
-  [156, 124],
   [220, 136],
-  [64, 136],
-  [78, 136],
-]
-  .map(([x, y]) => box(x, y, 4.4, 6))
-  .join("");
+]);
+/** The houses with a fire in them, each with a time of its own. */
+const homes = [
+  [
+    [34, 105],
+    [46, 105],
+  ],
+  [
+    [124, 124],
+    [140, 124],
+    [156, 124],
+  ],
+  [
+    [64, 136],
+    [78, 136],
+  ],
+] as const satisfies readonly (readonly Point[])[];
 
 /** Three lanterns on a cord from eave to eave. */
 const cord = rope([67, 95], [106, 117], 5);
 const strung = [0.24, 0.5, 0.76].map((share) => cord.at(share));
 const { skin } = roundLantern({ width: 6, height: 5, neck: 2.6, gores: 3 });
+
+const Strung = ({ tone }: { tone: string }) =>
+  strung.map(({ x, y }) => (
+    <g key={x} transform={`translate(${x} ${y + 3})`}>
+      <Fold tone={tone} edge={0.3} {...skin} />
+    </g>
+  ));
 
 export const Town = () => (
   <SidebarCorner className="lunar-town">
@@ -182,14 +201,26 @@ export const Town = () => (
         <Sheet tone="town-near" d={near} />
       </Cast>
       <Sheet tone="pane" edge={0} d={lights} />
+      <Sheet tone="unlit" edge={0} d={homes.map(panes).join("")} />
       <Cast step={1}>
         <Line tone="thread" width={0.7} d={cord.d} />
-        {strung.map(({ x, y }) => (
-          <g key={x} transform={`translate(${x} ${y + 3})`}>
-            <Fold tone="fruit" edge={0.3} {...skin} />
-          </g>
-        ))}
+        <Strung tone="unlit" />
       </Cast>
     </Paper>
+    <Firelight room="cord">
+      <Paper viewBox="66 96 42 24">
+        <Strung tone="fruit" />
+      </Paper>
+    </Firelight>
+    {homes.map((home) => {
+      const [[x, y]] = home;
+      return (
+        <Firelight key={x} room={`home ${x}`}>
+          <Paper viewBox={`${x - 1} ${y - 1} 40 8`}>
+            <Sheet tone="pane" edge={0} d={panes(home)} />
+          </Paper>
+        </Firelight>
+      );
+    })}
   </SidebarCorner>
 );

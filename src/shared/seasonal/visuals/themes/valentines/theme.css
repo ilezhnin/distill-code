@@ -78,6 +78,23 @@
   --tone-brass-edge: oklch(0.95 0.07 92);
   --tone-glass-lit: oklch(0.975 0.085 96);
   --tone-glass-shade: oklch(0.83 0.15 66);
+  /* The glass while the flame behind it is low, that flame, and what it lays on the box
+     and the stones. */
+  --tone-glass-low-lit: oklch(0.87 0.14 80);
+  --tone-glass-low-shade: oklch(0.72 0.15 56);
+  --tone-candle-lit: oklch(1 0.02 100);
+  --tone-candle-shade: oklch(0.97 0.09 92);
+  --tone-blaze-lit: oklch(0.98 0.08 96 / 0.85);
+  --tone-blaze-shade: oklch(0.92 0.13 80 / 0);
+  --tone-warm-lit: oklch(0.93 0.11 80 / 0.42);
+  --tone-warm-shade: oklch(0.92 0.09 60 / 0);
+  /* A window without its light, the smoke of the street, and that over the roofs. */
+  --tone-unlit-lit: oklch(0.44 0.07 330);
+  --tone-unlit-shade: oklch(0.36 0.07 318);
+  --tone-smoke-lit: oklch(0.77 0.05 335);
+  --tone-smoke-shade: oklch(0.67 0.065 315);
+  --tone-wisp-lit: oklch(0.78 0.045 300);
+  --tone-wisp-shade: oklch(0.7 0.055 296);
   --tone-window-lit: oklch(0.96 0.1 92);
   --tone-window-shade: oklch(0.9 0.13 80);
   --tone-core-lit: oklch(0.99 0.05 98);
@@ -230,6 +247,20 @@
   --tone-brass-edge: oklch(0.98 0.05 95);
   --tone-glass-lit: oklch(0.97 0.075 95);
   --tone-glass-shade: oklch(0.8 0.145 64);
+  --tone-glass-low-lit: oklch(0.89 0.12 84);
+  --tone-glass-low-shade: oklch(0.73 0.15 58);
+  --tone-candle-lit: oklch(1 0.02 100);
+  --tone-candle-shade: oklch(0.96 0.09 90);
+  --tone-blaze-lit: oklch(0.98 0.07 95 / 0.85);
+  --tone-blaze-shade: oklch(0.88 0.14 74 / 0);
+  --tone-warm-lit: oklch(0.82 0.15 66 / 0.34);
+  --tone-warm-shade: oklch(0.6 0.15 34 / 0);
+  --tone-unlit-lit: oklch(0.385 0.065 335);
+  --tone-unlit-shade: oklch(0.335 0.06 322);
+  --tone-smoke-lit: oklch(0.84 0.055 25);
+  --tone-smoke-shade: oklch(0.67 0.07 355);
+  --tone-wisp-lit: oklch(0.66 0.04 310);
+  --tone-wisp-shade: oklch(0.52 0.045 300);
   --tone-window-lit: oklch(0.94 0.1 90);
   --tone-window-shade: oklch(0.84 0.135 74);
   --tone-core-lit: oklch(0.99 0.04 98);
@@ -317,12 +348,14 @@
   opacity: 0.24;
 }
 
-/* The box of the Stand at the right end of the sidebar's edge, for the light around its
-   lamp. As a kit-answer it goes with it where the sidebar is too narrow. */
-.valentines-answer {
-  position: absolute;
-  inset-block: 0;
+/* The vane of the sidebar's street. A thing that turns on a mast gets narrower. */
+@media (prefers-reduced-motion: no-preference) {
+  .valentines-vane {
+    animation: valentines-vane 72s ease-in-out -24s infinite;
+  }
 }
+/* biome-ignore format: a list of moments */
+@keyframes valentines-vane { 0%, 100% { transform: scaleX(0.96); } 5% { transform: scaleX(0.7); } 9% { transform: scaleX(0.94); } 15% { transform: scaleX(0.64); } 21% { transform: scaleX(1); } 26% { transform: scaleX(0.74); } 30% { transform: scaleX(0.97); } 36% { transform: scaleX(0.68); } 41% { transform: scaleX(0.92); } 46% { transform: scaleX(0.62); } 53% { transform: scaleX(0.98); } 58% { transform: scaleX(0.72); } 62% { transform: scaleX(0.95); } 68% { transform: scaleX(0.66); } 74% { transform: scaleX(1); } 79% { transform: scaleX(0.75); } 84% { transform: scaleX(0.97); } 90% { transform: scaleX(0.65); } 95% { transform: scaleX(0.9); } }
 
 /* Puppets are small and light, and stand on white: a firmer outline. */
 .valentines-puppets .kit-paper {

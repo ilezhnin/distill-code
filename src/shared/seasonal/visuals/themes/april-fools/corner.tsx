@@ -4,6 +4,7 @@ import {
   Cast,
   cut,
   disc,
+  Hanging,
   hill,
   Line,
   Paper,
@@ -195,11 +196,18 @@ export const Corner = () => (
       </Cast>
       <Cast step={2}>
         <Sheet tone="lemon" d={roll} />
-        <Line tone="lemon" width={2} d="M298.4 126C301 136 306 140 313 138.6" />
       </Cast>
       <Cast step={2}>
         <Sheet tone="grass" edge={0.5} d={near} />
       </Cast>
     </Paper>
+    {/* The loose end of the tape. */}
+    <Hanging x={298.4} y={126} thread={0} swing={8} sway={6}>
+      <Paper viewBox="-2 -2 18 17">
+        <Cast step={1}>
+          <Line tone="lemon" width={2} d="M0 0C2.6 10 7.6 14 14.6 12.6" />
+        </Cast>
+      </Paper>
+    </Hanging>
   </SidebarCorner>
 );

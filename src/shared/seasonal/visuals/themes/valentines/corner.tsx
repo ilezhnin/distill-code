@@ -2,12 +2,12 @@
 // window. Somebody there still writes.
 import {
   Cast,
+  Firelight,
   Paper,
   polygon,
   Sheet,
   SidebarCorner,
-  strip,
-  trace,
+  Smoke,
 } from "../../kit";
 
 const [WIDTH, HEIGHT] = [430, 170];
@@ -107,20 +107,12 @@ const dormer = polygon([
   [61, 156],
 ]);
 
-/** Somebody has a fire: a thin curl of smoke that thins out. */
-const smoke = strip(
-  trace(
-    [
-      [13, 110],
-      [10.4, 103],
-      [15.6, 96],
-      [12.4, 89],
-      [17, 82],
-    ],
-    2,
-  ),
-  (share) => 3.2 - 2.4 * share,
-);
+/** Its panes. They are dark in the drawing, and the lamp of the writer lights them. */
+const lit =
+  pane(49.3, 145.4, 4.2, 4.6) +
+  pane(54.7, 145.4, 4.2, 4.6) +
+  pane(49.3, 151, 4.2, 4.6) +
+  pane(54.7, 151, 4.2, 4.6);
 
 export const Corner = () => (
   <SidebarCorner height={HEIGHT}>
@@ -131,23 +123,20 @@ export const Corner = () => (
       <Cast step={2}>
         <Sheet tone="roof-middle" d={middle} />
       </Cast>
-      <Sheet tone="roof-near" edge={0} d={smoke} />
       <Cast step={2}>
         <Sheet tone="roof-near" d={near} />
       </Cast>
       <Cast step={2}>
         <Sheet tone="roof-near" d={dormer} />
       </Cast>
-      <Sheet
-        tone="window"
-        edge={0}
-        d={
-          pane(49.3, 145.4, 4.2, 4.6) +
-          pane(54.7, 145.4, 4.2, 4.6) +
-          pane(49.3, 151, 4.2, 4.6) +
-          pane(54.7, 151, 4.2, 4.6)
-        }
-      />
+      <Sheet tone="unlit" edge={0} d={lit} />
     </Paper>
+    <Firelight room="dormer">
+      <Paper viewBox="46 142 12 13">
+        <Sheet tone="window" edge={0} d={lit} />
+      </Paper>
+    </Firelight>
+    {/* Somebody has a fire. */}
+    <Smoke tone="wisp" x={13} y={113} rise={44} drift={17} size={8} />
   </SidebarCorner>
 );

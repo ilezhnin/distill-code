@@ -8,6 +8,7 @@ import {
   curve,
   disc,
   Emblem,
+  Firelight,
   frame,
   Hang,
   Hanging,
@@ -26,8 +27,10 @@ import {
 import {
   Blossoms,
   Buds,
+  CandleLantern,
   Cloud,
   CrackerPair,
+  Lantern,
   LanternArt,
   TasselArt,
   tie,
@@ -73,9 +76,71 @@ const channels = Array.from({ length: 36 }, (_, index) => {
   return `M${x} -4.2L${x} -1.4`;
 }).join("");
 
+/** The gold gourd on the ridge, and the candle in it. */
+const GOURD = { x: 104, y: -9.4 };
+const gourd =
+  disc(104, -8.6, 3) +
+  disc(104, -13, 2) +
+  polygon([
+    [100.4, -6.8],
+    [107.6, -6.8],
+    [106.4, -4.4],
+    [101.6, -4.4],
+  ]);
+
+/** The shoot at the right end of the plum. It nods, and the wood over it hides where. */
+const RidgeTwig = () => (
+  <Hanging x={164.4} y={-7.8} thread={0} swing={-3} sway={-3.6}>
+    <Paper viewBox="-3 -11 31 15">
+      <Cast step={1}>
+        <Sheet
+          tone="bark"
+          d={
+            bough({
+              line: [
+                [0, 0],
+                [6.6, -3.6],
+                [15.6, -3.2],
+                [23.6, -7.2],
+              ],
+              thick: 2,
+              thin: 0.8,
+            }).d
+          }
+        />
+      </Cast>
+      <Buds
+        at={[
+          [24.2, -7.4, 1.4],
+          [18.2, -4.4, 1.2],
+        ]}
+      />
+      <Blossoms at={[[10.2, -4, 4.5, 10, 0]]} />
+    </Paper>
+  </Hanging>
+);
+
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={210}>
+    <Stand width={0} life={<RidgeTwig />}>
+      {null}
+    </Stand>
+    <Stand
+      width={210}
+      life={
+        <Firelight room="ridge">
+          <Paper viewBox="94 -18 20 17">
+            <Sheet
+              tone="halo"
+              edge={0}
+              lamp={[GOURD.x, GOURD.y, 8.4]}
+              d={disc(GOURD.x, GOURD.y, 8.4)}
+            />
+            <Sheet tone="flame" edge={0} d={gourd} />
+          </Paper>
+        </Firelight>
+      }
+    >
       <Cast step={1}>
         <Sheet
           tone="bark"
@@ -90,16 +155,6 @@ export const SidebarRim = () => (
               ],
               thick: 2.8,
               thin: 0.9,
-            }).d +
-            bough({
-              line: [
-                [164.4, -7.8],
-                [171, -11.4],
-                [180, -11],
-                [188, -15],
-              ],
-              thick: 2,
-              thin: 0.8,
             }).d
           }
         />
@@ -107,8 +162,6 @@ export const SidebarRim = () => (
       <Buds
         at={[
           [145.6, -16.8, 1.4],
-          [188.6, -15.2, 1.4],
-          [182.6, -12.2, 1.2],
           [161, -9.6, 1.2],
         ]}
       />
@@ -116,7 +169,6 @@ export const SidebarRim = () => (
         at={[
           [150.6, -12.4, 4.7, -12, 0],
           [157.4, -9.6, 3.1, 34, 1],
-          [174.6, -11.8, 4.5, 10, 0],
         ]}
       />
       <Cast step={1}>
@@ -128,19 +180,7 @@ export const SidebarRim = () => (
         <Sheet tone="ridge" d={ridge} />
       </Cast>
       <Cast step={1}>
-        <Sheet
-          tone="gold"
-          d={
-            disc(104, -8.6, 3) +
-            disc(104, -13, 2) +
-            polygon([
-              [100.4, -6.8],
-              [107.6, -6.8],
-              [106.4, -4.4],
-              [101.6, -4.4],
-            ])
-          }
-        />
+        <Sheet tone="unlit" d={gourd} />
       </Cast>
     </Stand>
     <Stand side="right" width={120}>
@@ -205,31 +245,12 @@ export const ChatRim = () => (
   </Rim>
 );
 
-/** A lantern with its tassel for the 16 px under the chat's edge, in one drawing. */
-const HungLantern = ({
-  width,
-  height,
-  tassel,
-  lit,
-}: {
-  width: number;
-  height: number;
-  tassel: number;
-  lit?: boolean;
-}) => (
-  <Paper viewBox={`${-width / 2 - 1} 0 ${width + 2} 15`}>
-    {lit && (
-      <Sheet
-        tone="halo"
-        edge={0}
-        lamp={[0, height * 0.7, 8]}
-        d={disc(0, height * 0.7, 8)}
-      />
-    )}
+/** The tassel of a lantern for the 16 px under the chat's edge. */
+const SmallTassel = ({ height, size }: { height: number; size: number }) => (
+  <Paper viewBox={`${-size / 2} 0 ${size} 15`}>
     <g transform={`translate(0 ${tie(height)})`}>
-      <TasselArt size={tassel} />
+      <TasselArt size={size} />
     </g>
-    <LanternArt width={width} height={height} gores={5} lit={lit} />
   </Paper>
 );
 
@@ -249,32 +270,81 @@ export const ChatHang = () => (
           d={disc(48, 0.6, 1.8) + disc(126, 0.6, 1.8)}
         />
       </Cast>
-      <Cast step={2}>
-        <g transform={`translate(${OVER} -3) scale(0.92)`}>
-          <CrackerPair />
-        </g>
-      </Cast>
     </Paper>
-    <Hanging x={48} thread={1} swing={4} tone="gold">
-      <HungLantern width={13} height={8.6} tassel={4} lit />
+    <Hanging x={48} thread={1} swing={4} sway={8.8} tone="gold">
+      <SmallTassel height={8.6} size={4} />
+      <CandleLantern width={13} height={8.6} gores={5} candle="cord" halo={8} />
     </Hanging>
-    <Hanging x={87} y={3.8} thread={1} swing={3} tone="gold">
+    <Hanging x={87} y={3.8} thread={1} swing={4} sway={10} tone="gold">
       <Paper viewBox="-6 0 12 12">
         <Cast step={2}>
           <Sheet tone="gold" d={coin(0, 5.4, 5.2)} />
         </Cast>
       </Paper>
     </Hanging>
-    <Hanging x={126} thread={0.4} swing={5} tone="gold">
-      <HungLantern width={10} height={6.6} tassel={3.4} />
+    <Hanging x={126} thread={0.4} swing={5} sway={9} tone="gold">
+      <SmallTassel height={6.6} size={3.4} />
+      <Lantern width={10} height={6.6} gores={5} />
+    </Hanging>
+    {/* The last pair of the string on the rim. */}
+    <Hanging x={OVER} thread={0} swing={5} sway={8} tone="gold">
+      <Paper viewBox="-9 0 18 15">
+        <Cast step={2}>
+          <g transform="translate(0 -3) scale(0.92)">
+            <CrackerPair />
+          </g>
+        </Cast>
+      </Paper>
     </Hanging>
   </Hang>
+);
+
+/** The shoot at the left of the small plum. It nods. */
+const WingTwig = () => (
+  <Hanging x={15} y={-10.4} thread={0} swing={-5} sway={-7}>
+    <Paper viewBox="-14 -12 18 16">
+      <Cast step={1}>
+        <Sheet
+          tone="bark"
+          d={
+            bough({
+              line: [
+                [0, 0],
+                [-6.4, -3.6],
+                [-9.6, -8.6],
+              ],
+              thick: 1.8,
+              thin: 0.8,
+            }).d
+          }
+        />
+      </Cast>
+      <Buds at={[[-9.8, -9, 1.4]]} />
+      <Blossoms at={[[-7, -4.2, 4.8, -10, 0]]} />
+    </Paper>
+  </Hanging>
 );
 
 /** The left wing of the composer. It comes to the front of the puppets of a scene. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={280}>
+    <Stand width={0} life={<WingTwig />}>
+      {null}
+    </Stand>
+    <Stand
+      width={280}
+      life={
+        <Hanging x={33} y={-12} thread={1.4} swing={4} sway={9}>
+          <CandleLantern
+            width={9.4}
+            height={7}
+            gores={5}
+            candle="wing"
+            halo={9}
+          />
+        </Hanging>
+      }
+    >
       <Cloud x={47} r={4.2} lobes={2} />
       <Cast step={1}>
         <Sheet
@@ -291,15 +361,6 @@ export const ComposerWing = () => (
               ],
               thick: 3.4,
               thin: 0.9,
-            }).d +
-            bough({
-              line: [
-                [15, -10.4],
-                [8.6, -14],
-                [5.4, -19],
-              ],
-              thick: 1.8,
-              thin: 0.8,
             }).d +
             bough({
               line: [
@@ -326,7 +387,6 @@ export const ComposerWing = () => (
       <Buds
         at={[
           [31.4, -23.4, 1.4],
-          [5.2, -19.4, 1.4],
           [15, -23.6, 1.3],
           [36, -13.2, 1.4],
           [22.6, -18.4, 1.3],
@@ -335,16 +395,10 @@ export const ComposerWing = () => (
       <Blossoms
         at={[
           [26, -19.6, 4.6, 12, 0],
-          [8, -14.6, 4.8, -10, 0],
           [17.4, -17, 3.4, 30, 1],
           [24.4, -10.4, 3.8, 4, 0],
         ]}
       />
-      <Sheet tone="halo" edge={0} lamp={[33, -6, 9]} d={disc(33, -6, 9)} />
-      <Line tone="thread" width={0.8} d="M33 -12L33 -10.4" />
-      <g transform="translate(33 -10.6)">
-        <LanternArt width={9.4} height={7} gores={5} lit />
-      </g>
       <Cloud x={9} r={4} lobes={2} />
     </Stand>
   </Rim>

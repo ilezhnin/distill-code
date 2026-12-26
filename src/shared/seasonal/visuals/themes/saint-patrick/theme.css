@@ -173,8 +173,18 @@
   --tone-thatch-lit: oklch(0.84 0.115 88);
   --tone-thatch-shade: oklch(0.68 0.12 74);
   --tone-thatch-edge: oklch(0.97 0.06 96);
+  /* The glass by day, and the fire in the room behind it, which now and then shines
+     through. By night the glass is lit, and the room is dark. */
   --tone-pane-lit: oklch(0.66 0.07 232);
   --tone-pane-shade: oklch(0.52 0.08 240);
+  --tone-room-lit: oklch(0.92 0.1 98);
+  --tone-room-shade: oklch(0.84 0.14 84);
+  /* Smoke in front of the app's panel. */
+  --tone-wisp-lit: oklch(0.72 0.035 200);
+  --tone-wisp-shade: oklch(0.64 0.045 205);
+  /* The light on a coin. */
+  --tone-glint-lit: oklch(1 0.03 103);
+  --tone-glint-shade: oklch(0.99 0.06 102);
   --tone-wood-lit: oklch(0.56 0.05 70);
   --tone-wood-shade: oklch(0.44 0.05 62);
   --tone-wood-edge: oklch(0.8 0.05 80);
@@ -356,6 +366,12 @@
   --tone-thatch-edge: oklch(0.92 0.07 96);
   --tone-pane-lit: oklch(0.95 0.12 100);
   --tone-pane-shade: oklch(0.84 0.14 88);
+  --tone-room-lit: oklch(0.42 0.045 60);
+  --tone-room-shade: oklch(0.34 0.035 60);
+  --tone-wisp-lit: oklch(0.86 0.022 190);
+  --tone-wisp-shade: oklch(0.72 0.035 200);
+  --tone-glint-lit: oklch(1 0.03 103);
+  --tone-glint-shade: oklch(0.99 0.06 102);
   --tone-wood-lit: oklch(0.5 0.04 75);
   --tone-wood-shade: oklch(0.36 0.036 66);
   --tone-wood-edge: oklch(0.7 0.045 85);
@@ -419,49 +435,86 @@
 
 /* What moves on the set has a layer of its own. */
 .patrick-loose,
-.patrick-sun {
+.patrick-sun,
+.patrick-glint {
   position: absolute;
   display: block;
 }
+/* Without motion no light runs over the gold. */
+.patrick-glint {
+  opacity: 0;
+}
+.patrick-glint > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--kit-unit, 1px));
+  left: calc(var(--kit-left) * var(--kit-unit, 1px));
+}
 @media (prefers-reduced-motion: no-preference) {
-  /* The end of the bow is rain: now and then a sliver lets go, slides off along the
-     slope, is gone before the wall, and gathers again where it was. */
+  /* The end of the bow is rain: every few seconds a sliver lets go, slides off along the
+     slope, is gone before the wall, and gathers again where it was. Each has a time of
+     its own, and like all loops here it ends on a beat of 8 s, see BEAT in the kit. */
   .patrick-loose {
-    animation: patrick-let-go 44s linear infinite;
+    animation: patrick-let-go 72s linear infinite;
   }
-  /* A wheel of 30 pleats, so after 12 degrees it looks as it did before. */
+  /* A wheel of 30 pleats, so after three of them it looks as it did before. */
   .patrick-sun {
-    animation: patrick-turn 10s linear infinite;
+    animation: patrick-turn 32s linear infinite;
+  }
+  .patrick-glint {
+    animation: patrick-glint 48s linear infinite;
   }
 }
 @keyframes patrick-turn {
   to {
-    rotate: 12deg;
+    transform: rotate(36deg);
   }
 }
 @keyframes patrick-let-go {
-  0% {
+  0%,
+  31.01%,
+  66.01% {
     opacity: 0;
-    translate: -1.7% -5%;
+    transform: translate(-1.7%, -5%);
     animation-timing-function: cubic-bezier(0.25, 0.6, 0.35, 1);
   }
-  13% {
+  7%,
+  38%,
+  73% {
     opacity: 1;
-    translate: 0% 0%;
+    transform: translate(0%, 0%);
   }
-  88% {
+  26%,
+  61%,
+  92% {
     opacity: 1;
-    translate: 0% 0%;
+    transform: translate(0%, 0%);
     animation-timing-function: cubic-bezier(0.5, 0, 0.85, 0.55);
   }
-  91.5% {
-    opacity: 1;
-    animation-timing-function: linear;
-  }
-  95%,
+  31%,
+  66%,
+  97%,
   100% {
     opacity: 0;
-    translate: 73% 220%;
+    transform: translate(73%, 220%);
+  }
+}
+/* It opens, turns a little and closes again, twice in a loop: 1.5 s of light. */
+@keyframes patrick-glint {
+  0%,
+  21%,
+  24.2%,
+  68%,
+  71.2%,
+  100% {
+    opacity: 0;
+    transform: rotate(0deg) scale(0.2);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.4, 1);
+  }
+  22.4%,
+  69.4% {
+    opacity: 0.95;
+    transform: rotate(24deg) scale(1);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.7, 1);
   }
 }
 

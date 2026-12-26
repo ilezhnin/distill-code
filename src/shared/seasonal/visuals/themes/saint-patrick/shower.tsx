@@ -116,7 +116,7 @@ export function Shower() {
           strength={0.85}
           pulse="breath"
         />
-        <Hanging x={THREAD.x} thread={THREAD.length} swing={0.7}>
+        <Hanging x={THREAD.x} thread={THREAD.length} swing={0.61} sway={0.57}>
           <Paper grain viewBox="-78 0 164 120">
             <Cast step={2} glow={[-1, -1]}>
               <Accordion {...LINING} />

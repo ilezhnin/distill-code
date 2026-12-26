@@ -5,6 +5,7 @@ import {
   Cast,
   cut,
   disc,
+  Flame,
   Fold,
   Line,
   Paper,
@@ -219,69 +220,105 @@ export function PillarBox({
   );
 }
 
-/** The lantern. Its 0 0 is the hook. */
-export function Lantern() {
-  const hood = (side: number) =>
-    `M0 8C${side * 2.4} 16 ${side * 11} 22 ${side * 22} 25.4L${side * 22} 28.4L0 28.4Z`;
+/** What of the pillar box looks at the lamp, for the light that wavers on it. */
+export const litSide = (x: number, base: number) =>
+  (
+    [
+      [
+        [31, 15.5],
+        [0, 9],
+      ],
+      [
+        [26.5, 13.2],
+        [8, 101],
+      ],
+    ] as const
+  )
+    .map(([wide, high]) => faces({ x, base, back: 3.4 }, wide, high)[2])
+    .join("") +
+  polygon([
+    [x + 16.5, base - 105],
+    [x, base - 124],
+    [x + 33, base - 108.4],
+  ]);
+
+const hood = (side: number) =>
+  `M0 8C${side * 2.4} 16 ${side * 11} 22 ${side * 22} 25.4L${side * 22} 28.4L0 28.4Z`;
+const BARS = [
+  [-19.4, -16.8, -11.4, -13.6],
+  [-7.4, -5.8, -4, -5.2],
+  [5.8, 7.4, 5.2, 4],
+  [16.8, 19.4, 13.6, 11.4],
+]
+  .map(([a, b, c, d]) =>
+    polygon([
+      [a, 27],
+      [b, 27],
+      [c, 63],
+      [d, 63],
+    ]),
+  )
+  .join("");
+/** What stands before the glass. */
+const LanternIron = () => (
+  <>
+    <Sheet tone="iron" d={BARS} />
+    <Fold
+      tone="iron"
+      lit={polygon([
+        [-15, 62],
+        [0, 62],
+        [0, 68],
+        [-10, 68],
+      ])}
+      shade={polygon([
+        [0, 62],
+        [15, 62],
+        [10, 68],
+        [0, 68],
+      ])}
+    />
+    <Sheet tone="iron" d={disc(0, 71, 2.6)} />
+    <Fold tone="iron" lit={hood(-1)} shade={hood(1)} />
+  </>
+);
+
+/** The lantern. Its 0 0 is the hook. The glass is amber, and the flame with the name
+ * `candle` lights it from behind the bars. */
+export function Lantern({ candle }: { readonly candle: string }) {
   return (
-    <Paper viewBox="-30 0 60 86">
-      <Cast step={3}>
+    <>
+      <Paper viewBox="-30 0 60 86">
+        <Cast step={3}>
+          <Sheet
+            tone="iron"
+            d={cut(disc(0, 2.6, 3.4), disc(0, 2.6, 1.7)) + disc(0, 7.6, 2.4)}
+          />
+          <Sheet
+            tone="glass-low"
+            edge={0}
+            lamp={[0, 46, 27]}
+            d={polygon([
+              [-18, 27],
+              [18, 27],
+              [12.6, 63],
+              [-12.6, 63],
+            ])}
+          />
+          <LanternIron />
+        </Cast>
+      </Paper>
+      <Flame x={0} y={57} height={19} tone="candle" name={candle}>
+        <Sheet tone="blaze" edge={0} lamp={[0, -11, 25]} d={disc(0, -11, 25)} />
+      </Flame>
+      <Paper viewBox="-30 0 60 86">
+        <LanternIron />
         <Sheet
-          tone="iron"
-          d={cut(disc(0, 2.6, 3.4), disc(0, 2.6, 1.7)) + disc(0, 7.6, 2.4)}
-        />
-        <Sheet
-          tone="glass"
+          tone="core"
           edge={0}
-          lamp={[0, 46, 27]}
-          d={polygon([
-            [-18, 27],
-            [18, 27],
-            [12.6, 63],
-            [-12.6, 63],
-          ])}
+          d={wholeHeart({ x: 0, y: 21.4, size: 8.6 })}
         />
-        <Sheet
-          tone="iron"
-          d={[
-            [-19.4, -16.8, -11.4, -13.6],
-            [-7.4, -5.8, -4, -5.2],
-            [5.8, 7.4, 5.2, 4],
-            [16.8, 19.4, 13.6, 11.4],
-          ]
-            .map(([a, b, c, d]) =>
-              polygon([
-                [a, 27],
-                [b, 27],
-                [c, 63],
-                [d, 63],
-              ]),
-            )
-            .join("")}
-        />
-        <Fold
-          tone="iron"
-          lit={polygon([
-            [-15, 62],
-            [0, 62],
-            [0, 68],
-            [-10, 68],
-          ])}
-          shade={polygon([
-            [0, 62],
-            [15, 62],
-            [10, 68],
-            [0, 68],
-          ])}
-        />
-        <Sheet tone="iron" d={disc(0, 71, 2.6)} />
-        <Fold tone="iron" lit={hood(-1)} shade={hood(1)} />
-      </Cast>
-      <Sheet
-        tone="core"
-        edge={0}
-        d={wholeHeart({ x: 0, y: 21.4, size: 8.6 })}
-      />
-    </Paper>
+      </Paper>
+    </>
   );
 }

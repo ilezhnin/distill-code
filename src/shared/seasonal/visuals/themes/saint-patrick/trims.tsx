@@ -4,6 +4,7 @@ import {
   Cast,
   disc,
   Emblem,
+  Firelight,
   Fold,
   Glow,
   grass,
@@ -18,6 +19,7 @@ import {
   polygon,
   Rim,
   Sheet,
+  Smoke,
   Stand,
   stone,
   ToastTint,
@@ -73,6 +75,35 @@ const Clovers = ({ leaves }: { leaves: readonly Leaf[] }) => (
   </Cast>
 );
 
+/** Some of them in the wind. They turn around `foot`, the middle between their feet unless
+ * you say so, `sway` degrees to each side and `swing` more in the strongest gust. What
+ * stands closer than 2 px nods as one, or its leaves would touch. */
+function Nodding({
+  leaves,
+  sway,
+  swing = sway,
+  foot = leaves.reduce((sum, [x]) => sum + x, 0) / leaves.length - 0.6,
+}: {
+  leaves: readonly Leaf[];
+  sway: number;
+  swing?: number;
+  foot?: number;
+}) {
+  const own = leaves.map(([x, ...rest]): Leaf => [x - foot, ...rest]);
+  const [left, top, right] = [
+    Math.min(...own.map(([x, , r]) => x - r)),
+    Math.min(...own.map(([, y, r]) => y - r)),
+    Math.max(...own.map(([x, , r]) => x + r)),
+  ];
+  return (
+    <Hanging x={foot} thread={0} swing={-swing} sway={sway}>
+      <Paper viewBox={`${left} ${top} ${right - left} ${1 - top}`}>
+        <Clovers leaves={own} />
+      </Paper>
+    </Hanging>
+  );
+}
+
 type Rock = readonly [
   tone: string,
   x: number,
@@ -120,16 +151,33 @@ function Wall({ from, to, seed }: { from: number; to: number; seed: string }) {
   ));
 }
 
-/** Whitewash under thatch, with a red half door. */
+const box = (from: number, to: number, low: number, high: number) =>
+  polygon([
+    [from, high],
+    [to, high],
+    [to, low],
+    [from, low],
+  ]);
+/** Its two panes, or what of them is `inside` a frame of so many px. They end where the
+ * turf in front begins, for Hearth lies over it. */
+const panes = (left: number, inside = 0) =>
+  [
+    [5.4, -2.8],
+    [21, -2.3],
+  ]
+    .map(([at, low]) =>
+      box(
+        left + at + inside,
+        left + at + 3 - inside,
+        low - inside,
+        -5 + inside,
+      ),
+    )
+    .join("");
+
+/** Whitewash under thatch, with a red half door. The panes are in Hearth. */
 function Cottage({ x }: { x: number }) {
   const [left, right] = [x, x + 29];
-  const box = (from: number, to: number, low: number, high: number) =>
-    polygon([
-      [from, high],
-      [to, high],
-      [to, low],
-      [from, low],
-    ]);
   return (
     <Cast step={1}>
       <Sheet
@@ -145,42 +193,66 @@ function Cottage({ x }: { x: number }) {
         d={`M${left - 1.8} -7.4C${left - 0.6} -11.4 ${left + 1.4} -14.6 ${left + 4} -15.2L${right - 4} -15.2C${right - 1.4} -14.6 ${right + 0.6} -11.4 ${right + 1.8} -7.4C${right - 6} -6.2 ${left + 6} -6.2 ${left - 1.8} -7.4Z`}
       />
       <Sheet tone="bow1" edge={0} d={box(left + 13, left + 16.6, 0, -5.8)} />
-      <Sheet
-        tone="pane"
-        edge={0}
-        d={
-          box(left + 5.4, left + 8.4, -2.2, -5) +
-          box(left + 21, left + 24, -2.2, -5)
-        }
-      />
+      <Sheet tone="room" edge={0} d={panes(left, 0.4)} />
     </Cast>
   );
 }
 
-/** The hawthorn that the wind has bent. */
-const Hawthorn = ({ x }: { x: number }) => (
+/** Somebody is at home: a turf fire plays on the panes. The slot ends a px over the
+ * chimneys, so the wind presses the smoke down behind the right one. */
+const Hearth = ({ x }: { x: number }) => (
+  <>
+    <Firelight room="cottage">
+      <Paper viewBox={`${x} -8 29 9`}>
+        <Sheet tone="pane" edge={0} d={panes(x)} />
+      </Paper>
+    </Firelight>
+    <Smoke
+      tone="wisp"
+      x={x + 26.4}
+      y={-13.8}
+      rise={0.6}
+      drift={16}
+      size={2.2}
+    />
+  </>
+);
+
+/** The hawthorn that the wind has bent, and its crown, which still gives way. It turns
+ * around the fork. */
+const HAWTHORN = 62;
+const FORK: Point = [HAWTHORN + 4.6, -7];
+const Hawthorn = () => (
   <Cast step={1}>
     <Sheet
       tone="wood"
-      d={`M${x} 1C${x + 1.6} -2.6 ${x + 1} -5 ${x + 4} -8.4L${x + 5.6} -7.6C${x + 3.4} -4.6 ${x + 3.8} -2 ${x + 3.4} 1Z`}
-    />
-    <Sheet
-      tone="clover"
-      d={(
-        [
-          [1.4, -9.8, 3.4],
-          [5.4, -12.6, 4.2],
-          [10.4, -13.6, 4],
-          [15.2, -12.8, 3.4],
-          [19.2, -11.4, 2.5],
-          [22.4, -10, 1.7],
-          [8.6, -10, 4],
-        ] as const
-      )
-        .map(([dx, y, r]) => disc(x + dx, y, r, r * 0.8))
-        .join("")}
+      d={`M${HAWTHORN} 1C${HAWTHORN + 1.6} -2.6 ${HAWTHORN + 1} -5 ${HAWTHORN + 4} -8.4L${HAWTHORN + 5.6} -7.6C${HAWTHORN + 3.4} -4.6 ${HAWTHORN + 3.8} -2 ${HAWTHORN + 3.4} 1Z`}
     />
   </Cast>
+);
+const HawthornCrown = () => (
+  <Hanging x={FORK[0]} y={FORK[1]} thread={0} swing={-5} sway={5}>
+    <Paper viewBox="-7 -9 27 12">
+      <Cast step={1}>
+        <Sheet
+          tone="clover"
+          d={(
+            [
+              [-3.2, -1.4, 3.4],
+              [0.8, -4.2, 4.2],
+              [5.8, -5.2, 4],
+              [10.6, -4.4, 3.4],
+              [14.6, -3, 2.5],
+              [17.8, -1.6, 1.7],
+              [4, -1.6, 4],
+            ] as const
+          )
+            .map(([dx, y, r]) => disc(dx, y, r, r * 0.8))
+            .join("")}
+        />
+      </Cast>
+    </Paper>
+  </Hanging>
 );
 
 /** The lamp of the picture in small, low behind the end of the wall. A window without
@@ -195,7 +267,21 @@ const LowSun = () => (
 );
 
 const Farm = () => (
-  <Stand width={226}>
+  <Stand
+    width={226}
+    life={
+      <>
+        <Hearth x={38} />
+        <Nodding
+          sway={9}
+          leaves={[
+            [20, -6.4, 3.8, 12],
+            [28.6, -4.6, 2.9, -20],
+          ]}
+        />
+      </>
+    }
+  >
     <LowSun />
     <Turf
       tone="field"
@@ -220,18 +306,12 @@ const Farm = () => (
         [214, 1],
       ]}
     />
-    <Clovers
-      leaves={[
-        [20, -6.4, 3.8, 12],
-        [28.6, -4.6, 2.9, -20],
-      ]}
-    />
   </Stand>
 );
 
 /** The light answer at the other end of the field. */
 const Ridge = () => (
-  <Stand side="right" width={140}>
+  <Stand side="right" width={140} life={<HawthornCrown />}>
     <Turf
       tone="field"
       crest={[
@@ -242,7 +322,7 @@ const Ridge = () => (
         [140, 1],
       ]}
     />
-    <Hawthorn x={62} />
+    <Hawthorn />
     <Turf
       crest={[
         [16, 1],
@@ -371,7 +451,30 @@ const Portal = () => (
 
 export const ChatRim = () => (
   <Rim className={PAPER} run="turf">
-    <Stand width={270}>
+    <Stand
+      width={270}
+      life={
+        <>
+          <Nodding
+            foot={21.4}
+            sway={4.3}
+            swing={2.6}
+            leaves={[
+              [22, -10.2, 6.2, -8],
+              [13.4, -6.4, 4.4, 20],
+              [32.4, -6, 4, -26],
+            ]}
+          />
+          <Nodding
+            sway={8}
+            leaves={[
+              [88, -6.6, 4.4, 14],
+              [96.6, -4.4, 3.2, -18],
+            ]}
+          />
+        </>
+      }
+    >
       <Band />
       <Turf
         tone="field"
@@ -405,15 +508,6 @@ export const ChatRim = () => (
           [240, 1],
         ]}
       />
-      <Clovers
-        leaves={[
-          [22, -11.4, 6.2, -8],
-          [13.4, -6.4, 4.4, 20],
-          [32.4, -6, 4, -26],
-          [88, -6.6, 4.4, 14],
-          [96.6, -4.4, 3.2, -18],
-        ]}
-      />
     </Stand>
     <Portal />
   </Rim>
@@ -444,33 +538,29 @@ const Shoe = () => {
 };
 
 /** Two drops of the shower, and like there one that the light has caught. */
-const Drops = () => (
-  <Paper viewBox="-12 0 24 16">
-    <Line tone="thread" width={0.5} d="M-7.5 0V2.6M7.5 0V6.6" />
-    <Cast step={1}>
-      <Fold
-        tone="rain"
-        edge={0.3}
-        {...drop({ x: -7.5, y: 2.5, length: 7.5 })}
-      />
-      <Fold
-        tone="sundrop"
-        edge={0.3}
-        {...drop({ x: 7.5, y: 6.5, length: 8 })}
-      />
-    </Cast>
-  </Paper>
-);
+const Drops = () =>
+  (
+    [
+      ["rain", -7.5, 2.6, 7.5, 9],
+      ["sundrop", 7.5, 6.6, 8, 6.6],
+    ] as const
+  ).map(([tone, x, thread, length, sway]) => (
+    <Hanging key={tone} x={x} thread={thread} swing={7} sway={sway}>
+      <Paper viewBox="-3 -1 6 10">
+        <Cast step={1}>
+          <Fold tone={tone} edge={0.3} {...drop({ y: -0.1, length })} />
+        </Cast>
+      </Paper>
+    </Hanging>
+  ));
 
 export const ChatHang = () => (
   <Hang className={PAPER}>
-    <Hanging x={LOOP.x} thread={2} swing={3}>
+    <Hanging x={LOOP.x} thread={2} swing={7} sway={6}>
       <Shoe />
     </Hanging>
     <span className="patrick-drops">
-      <Hanging x={0} thread={0} swing={2.4}>
-        <Drops />
-      </Hanging>
+      <Drops />
     </span>
   </Hang>
 );
@@ -479,7 +569,22 @@ export const ChatHang = () => (
  * puppets, so it brings its own colours. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={300}>
+    <Stand
+      width={300}
+      life={
+        <>
+          <Nodding
+            sway={3.3}
+            swing={3.2}
+            leaves={[
+              [23, -17.6, 6.8, 6],
+              [11, -12, 5.4, -20],
+            ]}
+          />
+          <Nodding sway={7} leaves={[[42, -9.6, 4.6, 22]]} />
+        </>
+      }
+    >
       <Turf
         tone="field"
         crest={[
@@ -498,13 +603,9 @@ export const ComposerWing = () => (
           ["lime", 17, 15, 8.6, -0.06],
         ]}
       />
-      <Clovers
-        leaves={[
-          [23, -17.6, 6.8, 6],
-          [11, -12, 5.4, -20],
-          [42, -9.6, 4.6, 22],
-        ]}
-      />
+    </Stand>
+    {/* The feet of the clovers stand behind it. */}
+    <Stand width={300}>
       <Turf
         crest={[
           [3, 1],
@@ -532,7 +633,19 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Stand side="right" width={240}>
+      <Stand
+        side="right"
+        width={240}
+        life={
+          <Nodding
+            sway={6.6}
+            leaves={[
+              [178, -9, 4.8, -10],
+              [170, -5, 3.4, 24],
+            ]}
+          />
+        }
+      >
         <Turf
           tone="field"
           crest={[
@@ -545,12 +658,8 @@ export const Composer = () => (
           ]}
         />
         <Rocks rocks={[["lime", 190, 14, 7.4, 0.06]]} />
-        <Clovers
-          leaves={[
-            [178, -9, 4.8, -10],
-            [170, -5, 3.4, 24],
-          ]}
-        />
+      </Stand>
+      <Stand side="right" width={240}>
         <Turf
           crest={[
             [46, 1],

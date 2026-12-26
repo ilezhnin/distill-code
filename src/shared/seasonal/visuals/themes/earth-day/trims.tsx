@@ -14,6 +14,7 @@ import {
   Line,
   Mat,
   Paper,
+  Pivot,
   type Point,
   polygon,
   Rim,
@@ -23,6 +24,8 @@ import {
   stone,
   ToastTint,
 } from "../../kit";
+import type { ReactNode } from "react";
+import { Bending } from "./bending";
 import {
   coiled,
   crozier,
@@ -210,6 +213,15 @@ const Blades = (cut: Parameters<typeof grass>[0]) => (
   </Cast>
 );
 
+/** How far below the top of a stand its edge is. */
+const EDGE = 18;
+/** They reach over the sun, and a gust presses them down to it. */
+const dawnLeaves = [
+  { tone: "teal", x: 125, y: 1.6, turn: -24, length: 16, width: 9 },
+  { tone: "leaf", x: 117, y: 1.6, turn: -46, length: 16.5, width: 9 },
+  { tone: "lime", x: 112, y: 2, turn: -70, length: 14.5, width: 7.6 },
+] as const;
+
 /** The sun of the picture in small, behind the edge with three leaves over it. It rises
  * where the panel is too narrow to show the real one. */
 const Dawn = () => (
@@ -247,45 +259,30 @@ const Dawn = () => (
           d="M84.4 1C84.4-3.2 87.8-6.6 92-6.6S99.6-3.2 99.6 1H98.6C98.6-2.6 95.6-5.6 92-5.6S85.4-2.6 85.4 1Z"
         />
       </Cast>
-      <Cast step={1} glow={[-1, 0]}>
-        <Leaf
-          tone="teal"
-          x={125}
-          y={1.6}
-          turn={-24}
-          length={16}
-          width={9}
-          bend={-1.6}
-          veins={3}
-          slit={0.5}
-        />
-      </Cast>
-      <Cast step={1} glow={[-1, 0]}>
-        <Leaf
-          tone="leaf"
-          x={117}
-          y={1.6}
-          turn={-46}
-          length={16.5}
-          width={9}
-          bend={-1.8}
-          veins={3}
-          slit={0.5}
-        />
-      </Cast>
-      <Cast step={1}>
-        <Leaf
-          tone="lime"
-          x={112}
-          y={2}
-          turn={-70}
-          length={14.5}
-          width={7.6}
-          bend={-1.6}
-          veins={3}
-          slit={0.45}
-        />
-      </Cast>
+    </Paper>
+    {dawnLeaves.map(({ tone, x, y, turn, length, width }) => (
+      <Bending
+        key={tone}
+        x={x}
+        y={EDGE + y}
+        swing={3}
+        sway={6}
+        box={`${-length} ${-length - 1} ${length * 2} ${length + 3}`}
+      >
+        <Cast step={1} glow={tone === "lime" ? undefined : [-1, 0]}>
+          <Leaf
+            tone={tone}
+            turn={turn}
+            length={length}
+            width={width}
+            bend={-1.6}
+            veins={3}
+            slit={0.5}
+          />
+        </Cast>
+      </Bending>
+    ))}
+    <Paper viewBox="0 -18 170 19" style={{ position: "absolute", inset: 0 }}>
       <Moss
         cushions={[
           [118, 20, 3.4],
@@ -297,57 +294,79 @@ const Dawn = () => (
   </span>
 );
 
+const CROWN = { x: 125, y: 6 };
 /** Beside the real sun only leaves of the tree reach over the edge. They are as large as
  * those below it. */
 const Crown = () => (
   <span className="kit-stand kit-answer earth-crown">
-    <Paper viewBox="0 -18 170 19">
-      <Cast step={1}>
-        <Leaf
-          tone="lime"
-          x={126}
-          y={5}
-          turn={-9}
-          length={21}
-          width={11.5}
-          bend={1.4}
-          veins={4}
-          slit={0.5}
-        />
-      </Cast>
-      <Cast step={2}>
-        <Leaf
-          tone="teal"
-          x={121}
-          y={6.6}
-          turn={63}
-          length={45}
-          width={23}
-          bend={3}
-          veins={5}
-          slit={0.8}
-        />
-      </Cast>
-      <Cast step={2}>
-        <Leaf
-          tone="leaf"
-          x={128}
-          y={5.6}
-          turn={-73}
-          length={41}
-          width={21}
-          bend={-2.6}
-          veins={5}
-          slit={0.8}
-        />
-      </Cast>
-    </Paper>
+    <Paper viewBox="0 -18 170 19">{null}</Paper>
+    <Bending
+      x={CROWN.x}
+      y={EDGE + CROWN.y}
+      swing={1.4}
+      sway={2.4}
+      box="-24 -25 48 27"
+    >
+      <g transform={`translate(${-CROWN.x} ${-CROWN.y})`}>
+        <Cast step={1}>
+          <Leaf
+            tone="lime"
+            x={126}
+            y={5}
+            turn={-9}
+            length={21}
+            width={11.5}
+            bend={1.4}
+            veins={4}
+            slit={0.5}
+          />
+        </Cast>
+        <Cast step={2}>
+          <Leaf
+            tone="teal"
+            x={121}
+            y={6.6}
+            turn={63}
+            length={45}
+            width={23}
+            bend={3}
+            veins={5}
+            slit={0.8}
+          />
+        </Cast>
+        <Cast step={2}>
+          <Leaf
+            tone="leaf"
+            x={128}
+            y={5.6}
+            turn={-73}
+            length={41}
+            width={21}
+            bend={-2.6}
+            veins={5}
+            slit={0.8}
+          />
+        </Cast>
+      </g>
+    </Bending>
   </span>
 );
 
 export const ChatRim = () => (
   <Rim className={PAPER}>
-    <Stand width={330}>
+    <Stand
+      width={330}
+      life={
+        <>
+          <Bending x={41} y={1} swing={4} sway={4.4} box="-18 -19 36 21">
+            <Fern x={0} y={0} height={18} coil={4.4} lean={0.6} />
+          </Bending>
+          <Bending x={53} y={1} swing={5} sway={6.4} box="-13 -14 26 16">
+            <Fern x={0} y={0} height={12.5} coil={3.3} lean={1} />
+          </Bending>
+        </>
+      }
+    >
       <Ground
         tone="humus"
         crest={[
@@ -361,8 +380,6 @@ export const ChatRim = () => (
           [328, 1],
         ]}
       />
-      <Fern x={41} height={18} coil={4.4} lean={0.6} />
-      <Fern x={53} height={12.5} coil={3.3} lean={1} />
       <Blades
         x={27}
         base={1}
@@ -373,6 +390,15 @@ export const ChatRim = () => (
         lean={-0.3}
         seed="rim"
       />
+    </Stand>
+    <Stand
+      width={330}
+      life={
+        <Bending x={180} y={-1.6} swing={7} sway={7} box="-12 -13 24 15">
+          <Sprout x={0} y={0} height={11} />
+        </Bending>
+      }
+    >
       <Mushroom x={74} height={13.5} r={5.4} />
       <Mushroom x={84} height={8.6} r={3.7} />
       <Moss
@@ -398,7 +424,6 @@ export const ChatRim = () => (
         ]}
       />
       <Stone x={138} base={1} width={13} height={6.4} seed="rim" />
-      <Sprout x={180} y={-1.6} height={11} />
       <Blades
         x={236}
         base={0.6}
@@ -473,20 +498,25 @@ export const ChatHang = () => (
         />
       </Cast>
     </Paper>
-    <Hanging x={256} thread={0} tone="stem" swing={7}>
-      <Paper viewBox="-6 0 12 16">
+    <Hanging x={256} thread={0} tone="stem" swing={-7} sway={6}>
+      <Paper viewBox="-6 -1 12 14">
         <Cast step={1}>
           <Line tone="sprout" width={0.9} d="M0-1Q.4 1 0 2.4" />
           <Leaf y={1.6} turn={184} length={10.4} width={6} veins={0} />
         </Cast>
-        <Cast step={1}>
-          <Sheet
-            tone="dew"
-            edge={0.3}
-            d="M-.7 11.4C.4 12.8 1.1 13.6 1 14.5 .9 15.5.1 15.9-.8 15.9-1.8 15.8-2.4 15.2-2.4 14.3-2.3 13.4-1.4 12.8-.7 11.4Z"
-          />
-        </Cast>
       </Paper>
+      {/* The drop holds on to the tip and follows it late. */}
+      <Hanging x={-0.7} y={11.4} thread={0} tone="stem" swing={-12} sway={9}>
+        <Paper viewBox="-3 -1 6 6">
+          <Cast step={1}>
+            <Sheet
+              tone="dew"
+              edge={0.3}
+              d="M0 0C1.1 1.4 1.8 2.2 1.7 3.1 1.6 4.1.8 4.5-.1 4.5-1.1 4.4-1.7 3.8-1.7 2.9-1.6 2-.7 1.4 0 0Z"
+            />
+          </Cast>
+        </Paper>
+      </Hanging>
     </Hanging>
   </Hang>
 );
@@ -506,35 +536,72 @@ const Wave = ({ tone, crest }: { tone: string; crest: readonly Point[] }) => (
   </Cast>
 );
 
+/** Water that runs up the sand and back again, each sheet in a time of its own. */
+const Running = ({ way, children }: { way: string; children: ReactNode }) => (
+  <Pivot x={0} y={0} className={`earth-running earth-running-${way}`}>
+    <Paper viewBox="40 -8 200 10">{children}</Paper>
+  </Pivot>
+);
+
 /** The tide line: a bar of sand with what the sea has left there, and far water. */
 export const SidebarRim = () => (
   <Rim className={PAPER}>
-    <Stand width={236}>
-      <Blades
-        x={17}
-        base={1}
-        width={18}
-        height={15}
-        blades={6}
-        thick={1.4}
-        lean={0.25}
-        seed="dune"
-      />
-      <Wave
-        tone="sea-far"
-        crest={[
-          [92, 1],
-          [108, -3],
-          [122, -6.4],
-          [131, -5.2],
-          [140, -2.6],
-          [152, -4.4],
-          [164, -2.6],
-          [186, -2.8],
-          [208, -1],
-          [236, 1],
-        ]}
-      />
+    <Stand
+      width={236}
+      life={
+        <>
+          <Bending x={17} y={1} swing={8} sway={5.4} box="-16 -17 32 19">
+            <Blades
+              x={0}
+              base={0}
+              width={18}
+              height={15}
+              blades={6}
+              thick={1.4}
+              lean={0.25}
+              seed="dune"
+            />
+          </Bending>
+          <Running way="far">
+            <Wave
+              tone="sea-far"
+              crest={[
+                [92, 1],
+                [108, -3],
+                [122, -6.4],
+                [131, -5.2],
+                [140, -2.6],
+                [152, -4.4],
+                [164, -2.6],
+                [186, -2.8],
+                [208, -1],
+                [236, 1],
+              ]}
+            />
+          </Running>
+        </>
+      }
+    >
+      {null}
+    </Stand>
+    <Stand
+      width={236}
+      life={
+        <Running way="near">
+          <Wave
+            tone="sea"
+            crest={[
+              [102, 1],
+              [118, -1.4],
+              [132, -3.6],
+              [146, -1.8],
+              [164, -2.2],
+              [196, 1],
+            ]}
+          />
+        </Running>
+      }
+    >
       <Ground
         tone="sand"
         crest={[
@@ -556,19 +623,24 @@ export const SidebarRim = () => (
           {...star({ x: 64, y: -3.4, r: 5, turn: 14, inner: 0.44 })}
         />
       </Cast>
-      <Wave
-        tone="sea"
-        crest={[
-          [102, 1],
-          [118, -1.4],
-          [132, -3.6],
-          [146, -1.8],
-          [164, -2.2],
-          [196, 1],
-        ]}
-      />
     </Stand>
-    <Stand side="right" width={130}>
+    <Stand
+      side="right"
+      width={130}
+      life={
+        <Running way="reef">
+          <Wave
+            tone="sea"
+            crest={[
+              [44, 1],
+              [66, -1.4],
+              [88, -1],
+              [112, 1],
+            ]}
+          />
+        </Running>
+      }
+    >
       <Wave
         tone="sea-far"
         crest={[
@@ -581,15 +653,6 @@ export const SidebarRim = () => (
       />
       <Stone x={74} base={1} width={16} height={9} seed="reef" />
       <Stone x={86} base={1} width={10} height={5} seed="reef b" />
-      <Wave
-        tone="sea"
-        crest={[
-          [44, 1],
-          [66, -1.4],
-          [88, -1],
-          [112, 1],
-        ]}
-      />
     </Stand>
   </Rim>
 );
@@ -598,7 +661,19 @@ export const SidebarRim = () => (
  * puppets, so it brings its own colours. */
 export const ComposerWing = () => (
   <Rim className={PAPER}>
-    <Stand width={160}>
+    <Stand
+      width={160}
+      life={
+        <>
+          <Bending x={13} y={1} swing={3.4} sway={3.4} box="-24 -25 48 27">
+            <Fern x={0} y={0} height={24} coil={5} lean={0.6} />
+          </Bending>
+          <Bending x={24.6} y={1} swing={2.4} sway={3.8} box="-16 -17 32 19">
+            <Fern x={0} y={0} height={16} coil={3.8} lean={1} />
+          </Bending>
+        </>
+      }
+    >
       <Ground
         tone="humus"
         crest={[
@@ -610,8 +685,8 @@ export const ComposerWing = () => (
           [158, 1],
         ]}
       />
-      <Fern x={13} height={24} coil={5} lean={0.6} />
-      <Fern x={25} height={16} coil={3.8} lean={1} />
+    </Stand>
+    <Stand width={160}>
       <Moss
         cushions={[
           [10, 16, 4.4],
@@ -637,7 +712,15 @@ export const Composer = () => (
   <>
     <ComposerWing />
     <Rim className={PAPER}>
-      <Stand side="right" width={220}>
+      <Stand
+        side="right"
+        width={220}
+        life={
+          <Bending x={171} y={-3.6} swing={6} sway={6.4} box="-13 -14 26 16">
+            <Sprout x={0} y={0} height={12} />
+          </Bending>
+        }
+      >
         <Ground
           tone="humus"
           crest={[
@@ -656,7 +739,6 @@ export const Composer = () => (
             [188, 20, 3.6],
           ]}
         />
-        <Sprout x={171} y={-3.6} height={12} />
         <Key x={126} y={-2.8} turn={-72} length={19} veins={3} />
       </Stand>
     </Rim>

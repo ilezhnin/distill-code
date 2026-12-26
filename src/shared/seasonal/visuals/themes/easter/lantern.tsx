@@ -172,18 +172,32 @@ export const LanternShell = () => (
   </Cast>
 );
 
-/** The light in its holes: no grain, a cut edge below right, and what it spills on
- * the paper around. */
-export const LanternLight = () => (
+/** What the light spills on the paper around the holes. */
+const Spill = () => (
+  <g className="easter-spill">
+    <Sheet tone="spill" edge={0} lamp={lamp(100, 6)} d={LIGHT} />
+    <Line tone="spill" width={3} d={THREADS} />
+  </g>
+);
+
+/** Its holes: no grain, a cut edge below right, and the light that stays in them and
+ * around them when the candle behind them ducks. */
+export const LanternHoles = () => (
   <>
-    <g className="easter-spill">
-      <Sheet tone="spill" edge={0} lamp={lamp(100, 6)} d={LIGHT} />
-      <Line tone="spill" width={3} d={THREADS} />
-    </g>
     <g transform="translate(0.6 0.8)">
       <Sheet tone="lantern-cut" edge={0} d={LIGHT} />
       <Line tone="lantern-cut" width={2.1} d={THREADS} />
     </g>
+    <Spill />
+    <Sheet tone="light-low" edge={0} lamp={lamp(98, 6)} d={LIGHT} />
+    <Line tone="light-low" width={1.8} d={THREADS} />
+  </>
+);
+
+/** The light of that candle over it. */
+export const LanternLight = () => (
+  <>
+    <Spill />
     <Sheet tone="light" edge={0} lamp={lamp(98, 6)} d={LIGHT} />
     <Line tone="light" width={1.8} d={THREADS} />
   </>
