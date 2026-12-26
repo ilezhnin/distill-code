@@ -15,6 +15,7 @@
 //
 // This module starts no model. The caller sends a batch and brings the result.
 
+import { realExchange } from "../bond/bond.mjs";
 import { findSecret } from "../memory/secrets.mjs";
 import {
   invalid,
@@ -104,18 +105,25 @@ function readSummary(text) {
 
 /** What the author of the summaries returns for one batch. */
 function readResult(value) {
-  const { summaries, drift = [] } = readObject(value, "result", [
-    "summaries",
-    "drift",
-  ]);
+  const {
+    summaries,
+    drift = [],
+    bondDelta,
+  } = readObject(value, "result", ["summaries", "drift", "bondDelta"]);
   const result = Object.freeze({
     summaries: readList(summaries, "summaries", readSummary, MAX_SUMMARIES),
     drift: readList(drift, "drift", readStep, TRAITS.length),
+    ...(bondDelta !== undefined && {
+      bondDelta: readWhole(bondDelta, "bondDelta", -25, 25),
+    }),
   });
-  if (result.drift.length > 0 && result.summaries.length === 0) {
+  if (
+    (result.drift.length > 0 || result.bondDelta) &&
+    result.summaries.length === 0
+  ) {
     throw new Refusal(
       "missing_evidence",
-      "A trait moves only with a memory that says why.",
+      "A change requires a summary as evidence.",
     );
   }
   return result;
@@ -391,6 +399,42 @@ export function refuseIfChanged(sleep, { now, used, history }) {
   return endWithout(sleep, history, { outcome: "refused", now, changed });
 }
 
+export function evaluationRubric(bond, run, batch, history, now) {
+  if (
+    !bond?.enabled ||
+    !bond.autoProgress ||
+    !bond.stage.rubric.trim() ||
+    run.startedAt < bond.scoreSince
+  )
+    return null;
+  // A batch can split a long turn or contain two unrelated half turns.
+  // Match both authors by the exact message keys of a completed exchange.
+  const keys = new Set(
+    batch.basis
+      .filter((one) => "turn" in one)
+      .map(({ session, turn }) => session + "/" + turn.split("/", 2).join("/")),
+  );
+  const hasPair = history.toJSON().ledger.exchanges.some((exchange) => {
+    if (
+      exchange.startedAt < bond.scoreSince ||
+      exchange.startedAt > now ||
+      !realExchange(exchange)
+    )
+      return false;
+    const prefix =
+      [exchange.lineage, exchange.turn].map(encodeURIComponent).join("/") + "/";
+    return ["operator", "companion"].every((author) =>
+      exchange.messages.some(
+        (one) =>
+          one.author === author &&
+          one.text?.trim() &&
+          keys.has(prefix + encodeURIComponent(one.id)),
+      ),
+    );
+  });
+  return hasPair ? bond.stage.rubric : null;
+}
+
 /**
  * Writes the summaries, unless something that the run has read is not in use
  * any more. Then nothing is written and the run ends as refused. `steps` are the
@@ -401,7 +445,7 @@ export function refuseIfChanged(sleep, { now, used, history }) {
  * @param {readonly Used[]} from.used What is in use in `history`.
  * @param {import("../history/companion-history.mjs").CompanionHistory} from.history
  */
-export function commitSleep(sleep, { now, used, history }) {
+export function commitSleep(sleep, { now, used, history, bond }) {
   const run = running(sleep);
   const refused = refuseIfChanged(sleep, { now, used, history });
   if (refused) return refused;
@@ -410,6 +454,7 @@ export function commitSleep(sleep, { now, used, history }) {
   let next = history;
   let dropped = 0;
   const steps = [];
+  const evaluations = [];
   const batches = run.batches.map(({ basis, result }, batch) => {
     const memories = [];
     for (const [place, text] of result.summaries.entries()) {
@@ -425,6 +470,19 @@ export function commitSleep(sleep, { now, used, history }) {
       }
     }
     if (memories.length > 0) {
+      if (
+        result.bondDelta &&
+        memories.length === result.summaries.length &&
+        evaluationRubric(bond, run, run.batches[batch], history, now)
+      ) {
+        evaluations.push({
+          run: run.id,
+          batch: batch + 1,
+          at: now,
+          delta: result.bondDelta,
+          memories,
+        });
+      }
       for (const step of result.drift) {
         steps.push({ run: run.id, ...step, memories });
       }
@@ -433,7 +491,7 @@ export function commitSleep(sleep, { now, used, history }) {
   });
   const drift = steps.map(({ trait, step }) => ({ trait, step }));
   const found = { outcome: "committed", now, dropped, drift, batches };
-  return { sleep: end(sleep, found), history: next, steps };
+  return { sleep: end(sleep, found), history: next, steps, evaluations };
 }
 
 /** Archives what a committed run wrote. Its trait steps lose their evidence. */

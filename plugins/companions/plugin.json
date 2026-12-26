@@ -1,11 +1,11 @@
 {
   "id": "companions",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "name": "Companions",
   "description": "Companions with a character and a memory of their own, in your chats and in councils.",
   "hostApi": "^1.4",
   "minApp": "0.6.2",
-  "dataSchema": 2,
+  "dataSchema": 3,
   "backend": {
     "kind": "node",
     "entry": "backend/index.mjs"
@@ -42,7 +42,7 @@
             "label": "Context size",
             "description": "The most bytes of history and memories in one context.",
             "type": "number",
-            "default": 8000,
+            "default": 24000,
             "min": 1000,
             "max": 64000,
             "step": 1000,
@@ -92,6 +92,7 @@
           {
             "title": "Profile",
             "commands": [
+              "companion-overview",
               "companion-profile",
               "companion-primary",
               "companion-delete"
@@ -126,7 +127,10 @@
           },
           {
             "title": "Accounts",
-            "commands": ["account-allow", "account-withdraw"]
+            "commands": [
+              "account-allow",
+              "account-withdraw"
+            ]
           },
           {
             "title": "Councils",
@@ -137,6 +141,14 @@
               "council-run",
               "council-grant",
               "council-revoke"
+            ]
+          },
+          {
+            "title": "Bond",
+            "commands": [
+              "bond-show",
+              "bond-set",
+              "bond-reset"
             ]
           }
         ]
@@ -172,7 +184,7 @@
           {
             "key": "prompt",
             "label": "Instructions",
-            "description": "Up to 5000 characters.",
+            "description": "Up to 8000 characters.",
             "type": "string"
           },
           {
@@ -186,6 +198,31 @@
             "label": "Boundaries",
             "description": "Separate several with a semicolon.",
             "type": "string"
+          },
+          {
+            "key": "timeAware",
+            "label": "Use local time and absence cues",
+            "type": "boolean"
+          },
+          {
+            "key": "returnAfterMinutes",
+            "label": "Minutes before a welcome back (default 360)",
+            "type": "number",
+            "min": 15,
+            "max": 43200,
+            "step": 1
+          },
+          {
+            "key": "starterList",
+            "label": "First greetings",
+            "type": "string",
+            "description": "One per line, up to 20 lines of 200 characters. Enter off to clear."
+          },
+          {
+            "key": "returnerList",
+            "label": "Welcome back greetings",
+            "type": "string",
+            "description": "One per line, up to 20 lines of 200 characters. Enter off to clear."
           }
         ]
       },
@@ -285,7 +322,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "Short name, such as claude, codex, antigravity, kimi or zai, or the full harness ID.",
+            "description": "Short provider name or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -315,7 +352,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "Short name, such as claude, codex, antigravity, kimi or zai, or the full harness ID.",
+            "description": "Short provider name or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -428,6 +465,17 @@
             "label": "Companion",
             "description": "Name or ID. Leave empty for the companion of this chat.",
             "type": "string"
+          },
+          {
+            "key": "memoryIds",
+            "label": "More memory IDs",
+            "type": "string",
+            "description": "Separate with commas, semicolons or new lines."
+          },
+          {
+            "key": "pruneStale",
+            "label": "Forget all stale memories",
+            "type": "boolean"
           }
         ]
       },
@@ -456,6 +504,71 @@
             "label": "Continue after memory ID",
             "description": "For the next page of a long list.",
             "type": "string"
+          },
+          {
+            "key": "query",
+            "label": "Text contains",
+            "type": "string"
+          },
+          {
+            "key": "kind",
+            "label": "Kind",
+            "type": "select",
+            "default": "all",
+            "options": [
+              {
+                "value": "all",
+                "label": "All"
+              },
+              {
+                "value": "fact",
+                "label": "Fact"
+              },
+              {
+                "value": "preference",
+                "label": "Preference"
+              },
+              {
+                "value": "event",
+                "label": "Event"
+              },
+              {
+                "value": "promise",
+                "label": "Promise"
+              },
+              {
+                "value": "summary",
+                "label": "Summary"
+              }
+            ]
+          },
+          {
+            "key": "status",
+            "label": "Status",
+            "type": "select",
+            "default": "all",
+            "options": [
+              {
+                "value": "all",
+                "label": "All"
+              },
+              {
+                "value": "active",
+                "label": "Active"
+              },
+              {
+                "value": "stale",
+                "label": "Stale"
+              },
+              {
+                "value": "replaced",
+                "label": "Replaced"
+              },
+              {
+                "value": "revoked",
+                "label": "Revoked"
+              }
+            ]
           }
         ]
       },
@@ -464,6 +577,22 @@
         "label": "Preview context",
         "description": "Show what Flock tells the model about this companion before each message.",
         "group": "Memory",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "companion-overview",
+        "label": "Overview",
+        "description": "Review the profile, presence, traits, bond, limits, accounts and memory in one place.",
+        "group": "Companion",
         "advanced": false,
         "optional": true,
         "fields": [
@@ -508,7 +637,7 @@
           {
             "key": "prompt",
             "label": "Instructions",
-            "description": "Up to 5000 characters.",
+            "description": "Up to 8000 characters.",
             "type": "string"
           },
           {
@@ -522,6 +651,31 @@
             "label": "Boundaries",
             "description": "Separate several with a semicolon.",
             "type": "string"
+          },
+          {
+            "key": "timeAware",
+            "label": "Use local time and absence cues",
+            "type": "boolean"
+          },
+          {
+            "key": "returnAfterMinutes",
+            "label": "Minutes before a welcome back (default 360)",
+            "type": "number",
+            "min": 15,
+            "max": 43200,
+            "step": 1
+          },
+          {
+            "key": "starterList",
+            "label": "First greetings",
+            "type": "string",
+            "description": "One per line, up to 20 lines of 200 characters. Enter off to clear."
+          },
+          {
+            "key": "returnerList",
+            "label": "Welcome back greetings",
+            "type": "string",
+            "description": "One per line, up to 20 lines of 200 characters. Enter off to clear."
           }
         ]
       },
@@ -898,7 +1052,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "For example claude or codex.",
+            "description": "Short provider name or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -982,6 +1136,14 @@
             "label": "Companion",
             "description": "Name or ID. Leave empty for the companion of this chat.",
             "type": "string"
+          },
+          {
+            "key": "bondDelta",
+            "label": "Bond change with summary evidence",
+            "type": "number",
+            "min": -25,
+            "max": 25,
+            "step": 1
           }
         ]
       },
@@ -1607,8 +1769,109 @@
         "advanced": false,
         "optional": true,
         "requiresChatOn": true
+      },
+      {
+        "id": "bond-show",
+        "label": "Show bond",
+        "description": "See the current stage, score, activity, levels and rules.",
+        "group": "Bond",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "bond-set",
+        "label": "Set bond",
+        "description": "Choose a stage or score and a level or XP directly. A manual score replaces earlier evaluations.",
+        "group": "Bond",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          },
+          {
+            "key": "enabled",
+            "label": "Enable bond",
+            "type": "boolean"
+          },
+          {
+            "key": "stage",
+            "label": "Jump to stage by name",
+            "type": "string"
+          },
+          {
+            "key": "score",
+            "label": "Set score",
+            "type": "number",
+            "min": 0,
+            "max": 100,
+            "step": 1
+          },
+          {
+            "key": "xp",
+            "label": "Set XP",
+            "type": "number",
+            "min": 0,
+            "max": 9007199254740991,
+            "step": 1
+          },
+          {
+            "key": "level",
+            "label": "Jump to level",
+            "type": "number",
+            "min": 0,
+            "max": 9007199254740991,
+            "step": 1
+          },
+          {
+            "key": "autoProgress",
+            "label": "Allow sleep evaluations",
+            "type": "boolean"
+          },
+          {
+            "key": "decayEnabled",
+            "label": "Allow inactivity decay",
+            "type": "boolean"
+          },
+          {
+            "key": "rulesJson",
+            "label": "Custom rules (JSON)",
+            "type": "string",
+            "description": "Optional stages (min, name, guidance, rubric), milestones (xp, level, label), dailyXp, graceDays and decayPerDay."
+          }
+        ]
+      },
+      {
+        "id": "bond-reset",
+        "label": "Reset bond",
+        "description": "Remove all bond progress and custom rules. Turn the bond off.",
+        "group": "Bond",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "companion",
+            "label": "Companion",
+            "description": "Name or ID. Leave empty for the companion of this chat.",
+            "type": "string"
+          }
+        ]
       }
     ]
   },
-  "activation": ["chat.enabled", "command"]
+  "activation": [
+    "chat.enabled",
+    "command"
+  ]
 }

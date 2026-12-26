@@ -5,7 +5,9 @@ import { Refusal } from "../src/refusal.mjs";
 export function migrate({ from, to, dataDir }, schema, active) {
   if (active)
     throw new Refusal("active", "Deactivate Companions before upgrading.");
-  if (from !== 1 || to !== 2 || to !== schema) {
+  const supported =
+    (to === 3 && [1, 2].includes(from)) || (to === 2 && from === 1);
+  if (to !== schema || !supported) {
     throw new Refusal(
       "unsupported_migration",
       "This data upgrade is not supported.",

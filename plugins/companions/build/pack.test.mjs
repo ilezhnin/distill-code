@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -20,7 +21,7 @@ import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { build, collect, pack, verify } from "./pack.mjs";
+import { build, checkNeutrality, collect, pack, verify } from "./pack.mjs";
 import { TestHost } from "./test-host.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
@@ -35,14 +36,21 @@ const legacy = JSON.parse(
 );
 
 describe("the package", () => {
+  it("keeps all fixtures, builders and legacy manifests neutral too", () => {
+    for (const name of readdirSync(PLUGIN, { recursive: true })) {
+      if (/\.(mjs|json)$/.test(name))
+        checkNeutrality(name, readFileSync(join(PLUGIN, name), "utf8"));
+    }
+  });
+
   for (const [version, hash] of [
     [
       "0.1.0",
-      "a1bb8c8cd3385c3d7cca7f7e6937b837ccb84e2a896c58fffaeb1ee7e610b9bd",
+      "8aa7b3b6a19579651bf5f159b9b5ba813ecd48e7ee7cdb736cf354762bdd3ce9",
     ],
     [
       "0.2.0",
-      "40ab38962a4a8b45bddb501a620776f2b9dff0691309a660ddc3cc723a988d9e",
+      "3d96932c10750174297aa4f7c25850874865c41d532279108d89cabf2804ca3d",
     ],
   ]) {
     it(`retains the exact ${version} manifest and writes schema 1`, async () => {
@@ -80,7 +88,7 @@ describe("the package", () => {
 
   it("has the modules, the manifest and their sums, and nothing else", () => {
     const { path } = pack(TEMPORARY);
-    assert.equal(path, join(TEMPORARY, "companions-0.3.1.flockplugin"));
+    assert.equal(path, join(TEMPORARY, "companions-0.4.0.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
     assert.equal(
@@ -100,6 +108,7 @@ describe("the package", () => {
         "backend/outreach.mjs",
         "backend/store.mjs",
         "plugin.json",
+        "src/bond/bond.mjs",
         "src/budget/budget.mjs",
         "src/council/confidentiality.mjs",
         "src/council/control.mjs",
@@ -123,7 +132,11 @@ describe("the package", () => {
     const { path } = pack(TEMPORARY, { version: "0.3.0" });
     assert.equal(path, join(TEMPORARY, "companions-0.3.0.flockplugin"));
     const packed = verify(readFileSync(path));
-    assert.deepEqual(packed, { ...manifest, version: "0.3.0" });
+    const previous = JSON.parse(
+      readFileSync(join(PLUGIN, "build/plugin-0.3.1.json")),
+    );
+    assert.equal(previous.dataSchema, 2);
+    assert.deepEqual(packed, { ...previous, version: "0.3.0" });
     const script = join(PLUGIN, "build", "pack.mjs");
     const run = (...args) =>
       spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
@@ -270,6 +283,25 @@ describe("the builder", () => {
         () => buildWith("backend/more.mjs", `// ${word}`),
         /another plugin/,
         word,
+      );
+    }
+  });
+
+  it("rejects brand and character names as words, including in comments", () => {
+    buildWith("backend/more.mjs", "// companions, companion, animation");
+    for (const term of [
+      "G" + "rOk",
+      "X" + "ai",
+      "A" + "ni",
+      "R" + "udi",
+      "V" + "alentine",
+      "M" + "ika",
+      "C" + "laude",
+      "C" + "odex",
+    ]) {
+      assert.throws(
+        () => buildWith("backend/more.mjs", "// " + term + "."),
+        /brand or character/,
       );
     }
   });

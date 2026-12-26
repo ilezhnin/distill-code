@@ -353,3 +353,57 @@ describe("undo", () => {
     assert.equal(statuses(next.history).length, 1);
   });
 });
+
+it("bounds bond changes and requires evidence for every nonzero delta", () => {
+  const history = talk();
+  const run = (bondDelta, summaries = []) =>
+    work(start(history), history, { summaries, bondDelta });
+  assert.throws(() => run(1), { code: "missing_evidence" });
+  for (const delta of [-26, 26, 0.5, "1", null])
+    assert.throws(() => run(delta, ["Evidence"]), { code: "invalid_input" });
+  assert.equal(phaseOf(run(0)), "ready");
+  for (const delta of [-25, 25])
+    assert.equal(
+      run(delta, ["Evidence"]).run.batches[0].result.bondDelta,
+      delta,
+    );
+});
+
+it("requires one real exchange, an active rubric and automatic progression at commit", () => {
+  const enabled = {
+    enabled: true,
+    autoProgress: true,
+    scoreSince: 0,
+    stage: { rubric: "Consider trust." },
+  };
+  const check = (history, bond) => {
+    const sleep = work(start(history), history, { ...CATS, bondDelta: 3 });
+    return commitSleep(sleep, {
+      history,
+      now: 200,
+      used: usedIn(history),
+      bond,
+    }).evaluations;
+  };
+  for (const change of [
+    { enabled: false },
+    { autoProgress: false },
+    { stage: { rubric: "" } },
+    { scoreSince: 101 },
+  ])
+    assert.deepEqual(check(talk(), { ...enabled, ...change }), []);
+  const one = turn(1, "Question");
+  const two = turn(2, "Another question");
+  assert.deepEqual(check(said({ ...one, outcome: "failed" }), enabled), []);
+  assert.deepEqual(
+    check(
+      said(
+        { ...one, messages: one.messages.slice(0, 1) },
+        { ...two, messages: two.messages.slice(1) },
+      ),
+      enabled,
+    ),
+    [],
+  );
+  assert.equal(check(talk(), enabled).length, 1);
+});

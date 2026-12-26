@@ -29,6 +29,7 @@ import {
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readBond } from "../src/bond/bond.mjs";
 import { createBudget, readBudget } from "../src/budget/budget.mjs";
 import { pauseAfterRestart } from "../src/council/control.mjs";
 import { readCouncil } from "../src/council/state.mjs";
@@ -48,7 +49,7 @@ import {
 /**
  * @typedef {object} Index
  * @property {readonly object[]} companions As in identity.mjs.
- * @property {readonly { id: string, name: string, role: string, style: string, prompt: string, goals: readonly string[], boundaries: readonly string[] }[]} profiles One for each.
+ * @property {readonly ({ id: string } & ReturnType<typeof readProfile>)[]} profiles One for each.
  * @property {readonly { chat: string, companion: string }[]} chats
  */
 
@@ -85,6 +86,7 @@ const autonomyFile = (id) => `${AUTONOMY}/${id}.json`;
 const councilFile = (id) => `${COUNCILS}/${id}.json`;
 
 const UNTOUCHED = Object.freeze({
+  bond: null,
   traits: createTraits(),
   budget: createBudget(),
   sleep: createSleep(),
@@ -160,9 +162,9 @@ export class CompanionStore {
       const file = `${AUTONOMY}/${name}`;
       const value = store.#read(file);
       const state = check(file, readAutonomy, value);
-      if (value.version === 1) changes.set(file, state);
+      if (value.version < VERSION) changes.set(file, state);
     }
-    if (saved?.version === 1) changes.set(INDEX, index);
+    if (saved?.version < VERSION) changes.set(INDEX, index);
     for (const [file, state] of changes) {
       store.#write(file, { version: VERSION, ...state });
     }
@@ -186,11 +188,7 @@ export class CompanionStore {
         this.saveHistory(id, new CompanionHistory(id));
       }
     }
-    const profiles =
-      VERSION === 1
-        ? next.profiles.map(({ prompt, goals, ...profile }) => profile)
-        : next.profiles;
-    this.#write(INDEX, { version: VERSION, ...next, profiles });
+    this.#write(INDEX, { version: VERSION, ...next });
     this.#index = next;
   }
 
@@ -233,10 +231,6 @@ export class CompanionStore {
     }
     const value = { version: VERSION, ...known, ...changes };
     const next = readAutonomy(value);
-    if (VERSION === 1) {
-      const { deliver, ...legacy } = next.initiative;
-      value.initiative = legacy;
-    }
     this.#write(autonomyFile(id), value);
     this.#autonomy.set(id, next);
   }
@@ -279,6 +273,27 @@ export class CompanionStore {
   }
 
   #write(file, value) {
+    // Older packs use the same readers, but must write only their own fields.
+    if (VERSION < 3 && file === INDEX) {
+      value.profiles = value.profiles.map(
+        ({
+          timeAware,
+          returnAfterMinutes,
+          starters,
+          returners,
+          prompt,
+          goals,
+          ...profile
+        }) => (VERSION === 1 ? profile : { ...profile, prompt, goals }),
+      );
+    }
+    if (VERSION < 3 && file.startsWith(AUTONOMY + "/")) {
+      delete value.bond;
+      if (VERSION === 1) {
+        const { deliver, ...legacy } = value.initiative;
+        value.initiative = legacy;
+      }
+    }
     const path = join(this.#folder, file);
     const temporary = path + TEMPORARY;
     try {
@@ -367,16 +382,25 @@ function check(file, read, saved) {
   }
 }
 
+const supported = (version) =>
+  Number.isInteger(version) && version >= 1 && version <= VERSION;
+
 /** @returns {typeof UNTOUCHED} */
 function readAutonomy(value) {
-  const { version, traits, budget, sleep, initiative, ...unknown } = value;
-  if (
-    (version !== 1 && version !== VERSION) ||
-    Object.keys(unknown).length > 0
-  ) {
+  const {
+    version,
+    traits,
+    budget,
+    sleep,
+    initiative,
+    bond = null,
+    ...unknown
+  } = value;
+  if (!supported(version) || Object.keys(unknown).length > 0) {
     throw new TypeError();
   }
   return Object.freeze({
+    bond: readBond(bond),
     traits: readTraits(traits),
     budget: readBudget(budget),
     sleep: readSleep(sleep),
@@ -388,8 +412,7 @@ function readAutonomy(value) {
 function readIndex(value) {
   const { version, companions, profiles, chats, ...unknown } = value;
   const damaged = () => new StoreError("store_damaged", { file: INDEX });
-  if ((version !== 1 && version !== VERSION) || Object.keys(unknown).length > 0)
-    throw damaged();
+  if (!supported(version) || Object.keys(unknown).length > 0) throw damaged();
   const list = readCompanions(companions);
   const ids = new Set(list.map(({ id }) => id));
   const named = profiles.map(({ id, ...profile }) => {

@@ -52,6 +52,7 @@ import {
   buildPack,
   companionOf,
   isShared,
+  presenceKey,
   profileOf,
 } from "./context-pack.mjs";
 import { reachOut, toExchange } from "./outreach.mjs";
@@ -216,16 +217,38 @@ let store = null;
 let settings = readSettings();
 let jobs;
 let timer;
+let contextTimer;
+const presenceKeys = new Map();
+
+function checkPresence() {
+  const now = Date.now();
+  for (const [chat, previous] of presenceKeys) {
+    const id = companionOf(store, chat);
+    if (id && presenceKey(store, id, now) !== previous) {
+      updateContexts();
+      return;
+    }
+  }
+}
 
 function schedule() {
   clearInterval(timer);
-  if (manifest.dataSchema < 2 || !offers("chat.send")) return;
+  clearInterval(contextTimer);
+  if (manifest.dataSchema < 2) return;
   const ms = Number(
     process.env.COMPANIONS_TICK_MS ?? settings.initiativePollSeconds * 1000,
   );
   if (!Number.isSafeInteger(ms) || ms < 1 || ms > 2_147_483_647) {
     throw new RpcError("invalid_params", { field: "COMPANIONS_TICK_MS" });
   }
+  if (manifest.dataSchema >= 3 && offers(KEEP)) {
+    const interval = process.env.COMPANIONS_TICK_MS
+      ? Math.min(ms, 60000)
+      : 60000;
+    contextTimer = setInterval(checkPresence, interval);
+    contextTimer.unref();
+  }
+  if (!offers("chat.send")) return;
   timer = setInterval(() => jobs.tick(settings.autoSleepInQuietHours), ms);
   timer.unref();
 }
@@ -363,6 +386,7 @@ const wantsContext = (chat) =>
 /** One step toward the pack that is wanted. Without a step left it is false. */
 async function stepContext(chat) {
   if (!wantsContext(chat)) {
+    presenceKeys.delete(chat);
     contextFailed.delete(chat);
     accounts.delete(chat);
     if (!kept.delete(chat)) return false;
@@ -377,7 +401,11 @@ async function stepContext(chat) {
     return true;
   }
   const companion = companionOf(store, chat);
-  const { blocks } = buildPack(store, companion, settings);
+  const now = Date.now();
+  const key = presenceKey(store, companion, now);
+  if (key === null) presenceKeys.delete(chat);
+  else presenceKeys.set(chat, key);
+  const { blocks } = buildPack(store, companion, settings, now);
   const allowedAccounts = allowedAccountsOf(store, companion);
   const params = {
     chat,
@@ -681,6 +709,8 @@ const METHODS = {
 
   deactivate() {
     clearInterval(timer);
+    clearInterval(contextTimer);
+    presenceKeys.clear();
     jobs?.close();
     store = null;
     // Nothing keeps the process now but the pipe. The answer still goes out.

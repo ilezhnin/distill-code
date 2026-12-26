@@ -11,6 +11,7 @@
 // it out of a prompt for any other. The character names none and goes to all.
 // While no account is allowed, the pack holds the character alone.
 
+import { bondStatus, localDay, realExchange } from "../src/bond/bond.mjs";
 import { CompanionHistory } from "../src/history/companion-history.mjs";
 import { personaFingerprint } from "../src/identity/identity.mjs";
 import { findSecret } from "../src/memory/secrets.mjs";
@@ -118,13 +119,13 @@ export function usedMemories(history) {
   );
 }
 
-export const traitsOf = (store, id) =>
-  scoresOf(store.autonomy(id).traits, usedMemories(store.history(id)));
+export const traitsOf = (store, id, used = usedMemories(store.history(id))) =>
+  scoresOf(store.autonomy(id).traits, used);
 
 /** Who speaks, for whoever builds the prompt. */
-export function characterOf(store, id, requested) {
+export function characterOf(store, id, requested, used) {
   const { role, style, prompt, goals, boundaries } = profileOf(store, id);
-  const scores = traitsOf(store, id);
+  const scores = traitsOf(store, id, used);
   const intent = selectIntent({ scores, requested });
   return {
     role,
@@ -183,6 +184,70 @@ function toBlocks(label, text) {
   }));
 }
 
+export function bondOf(store, id, now, used) {
+  const { bond } = store.autonomy(id);
+  if (!bond) return null;
+  const history = store.history(id);
+  return bondStatus(
+    bond,
+    history.toJSON().ledger.exchanges,
+    used ?? usedMemories(history),
+    now,
+  );
+}
+
+export function presenceOf(store, id, now) {
+  const { starters, returners, returnAfterMinutes } = profileOf(store, id);
+  const hour = new Date(now).getHours();
+  const period =
+    hour < 5
+      ? "night"
+      : hour < 12
+        ? "morning"
+        : hour < 18
+          ? "afternoon"
+          : hour < 22
+            ? "evening"
+            : "night";
+  let last = null;
+  for (const exchange of store.history(id).toJSON().ledger.exchanges) {
+    if (exchange.startedAt <= now && realExchange(exchange))
+      last = Math.max(last ?? 0, exchange.startedAt);
+  }
+  const first = last === null;
+  const returning = !first && now - last >= returnAfterMinutes * 60000;
+  const absence = first ? "first meeting" : returning ? "returning" : "recent";
+  const choices = first ? starters : returning ? returners : [];
+  const day = localDay(now);
+  const greeting = choices.length
+    ? choices[Math.abs(day) % choices.length]
+    : null;
+  return { period, absence, greeting };
+}
+
+export function presenceKey(store, id, now) {
+  if (!profileOf(store, id).timeAware && !store.autonomy(id).bond?.enabled)
+    return null;
+  const { period, absence } = presenceOf(store, id, now);
+  return [localDay(now), period, absence].join("/");
+}
+
+function currentContext(store, id, now, used) {
+  const enabled = store.autonomy(id).bond?.enabled;
+  if (!enabled && !profileOf(store, id).timeAware) return null;
+  const { period, absence, greeting } = presenceOf(store, id, now);
+  const stage = enabled && bondOf(store, id, now, used).stage;
+  // Even maximal names, guidance and greeting together fit in 1024 characters.
+  return [
+    "Local time: " + period + ". Absence: " + absence + ".",
+    greeting && "Suggested greeting: " + greeting,
+    stage && "Stage: " + stage.name,
+    stage && stage.guidance,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 const linesOf = (entries) => entries.map(({ line }) => `${line}\n`).join("");
 
 /**
@@ -192,8 +257,9 @@ const linesOf = (entries) => entries.map(({ line }) => `${line}\n`).join("");
  * @param {string} id
  * @param {{ contextBytes: number }} settings
  */
-export function buildPack(store, id, { contextBytes }) {
-  const character = characterOf(store, id);
+export function buildPack(store, id, { contextBytes }, now = Date.now()) {
+  const used = usedMemories(store.history(id));
+  const character = characterOf(store, id, undefined, used);
   const { name } = profileOf(store, id);
   const blocks = [
     ...toBlocks("Who you are", describeCharacter(name, character)),
@@ -203,7 +269,14 @@ export function buildPack(store, id, { contextBytes }) {
   if (allowedAccounts.length === 0) {
     return { blocks, shared: false, withheld: [], omitted: null };
   }
+  const current = currentContext(store, id, now, used);
+  if (current)
+    blocks.push({ label: "Current context", text: current, allowedAccounts });
   const taken = blocks.reduce((sum, { text }) => sum + text.length, 0);
+  if (taken > MAX_PACK_CHARS || blocks.length > MAX_BLOCKS)
+    throw new RangeError(
+      "The companion profile exceeds the host context limit.",
+    );
   const limit = Math.min(contextBytes, MAX_PACK_CHARS - taken);
   const { entries, omitted } = read(store.history(id), limit);
   const { told, withheld } = withoutSecrets(entries);

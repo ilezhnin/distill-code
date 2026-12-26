@@ -250,7 +250,7 @@ export class CompanionHistory {
    * `text` has one JSON record in a line: the memories, then the messages, both
    * oldest first. `items` says for every line where it comes from. When not all
    * fits, the newest stays: whole turns without a gap, and memories, which can
-   * have half of the room or what the turns leave. `omitted` counts the rest.
+   * reserve 70 percent of the room or what the turns leave. `omitted` counts the rest.
    *
    * @param {object} request
    * @param {object[]} request.companions From identity.mjs, like `personas`.
@@ -274,9 +274,14 @@ export class CompanionHistory {
         toEntry({ author, text }, { ...place, source }),
       ),
     );
-    const reserved = Math.min(sizeOf(memories.flat()), Math.floor(limit / 2));
-    const said = newestThatFit(exchanges, limit - reserved);
-    const remembered = newestThatFit(memories, limit - sizeOf(said.flat()));
+    const reserved = Math.min(
+      sizeOf(memories.flat()),
+      Math.floor((limit * 7) / 10),
+    );
+    const recent = newestThatFit(exchanges, limit - reserved);
+    const remembered = newestThatFit(memories, limit - sizeOf(recent.flat()));
+    // A whole memory may not fit its share. Give any spare bytes back to turns.
+    const said = newestThatFit(exchanges, limit - sizeOf(remembered.flat()));
     const entries = [...remembered, ...said].flat();
     return {
       text: entries.map(({ line }) => line).join(""),

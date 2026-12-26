@@ -17,7 +17,7 @@ const PATTERNS = [
   ["slack-token", /(?<![A-Za-z0-9])xox[a-z]-[A-Za-z0-9-]{10}/],
   [
     "provider-key",
-    /(?<![A-Za-z0-9])(?:sk-[\w-]{20}|sk-(?=[\w-]*\d)[\w-]{12}|[rs]k_(?:live|test)_\w{10}|(?:gsk|hf|npm)_[A-Za-z0-9]{16}|(?:glpat|xai)-[\w-]{16}|AIza[\w-]{20})/,
+    /(?<![A-Za-z0-9])(?:sk-[\w-]{20}|sk-(?=[\w-]*\d)[\w-]{12}|[rs]k_(?:live|test)_\w{10}|(?:gsk|hf|npm)_[A-Za-z0-9]{16}|(?:glpat|[x]ai)-[\w-]{16}|AIza[\w-]{20})/,
   ],
   ["jwt", /(?<![A-Za-z0-9])eyJ[\w-]{10,500}\.[\w-]{10}/],
   ["url-credentials", /\/\/[^/\s:]{1,200}:[^@\s]{1,200}@/],

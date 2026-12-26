@@ -35,6 +35,10 @@ describe("the profile", () => {
       role: "",
       style: "",
       prompt: "",
+      timeAware: false,
+      returnAfterMinutes: 360,
+      starters: [],
+      returners: [],
       goals: [],
       boundaries: [],
     });
@@ -43,6 +47,10 @@ describe("the profile", () => {
       role: "A patient guide",
       style: "Short and plain.",
       prompt: "Instructions",
+      timeAware: false,
+      returnAfterMinutes: 360,
+      starters: [],
+      returners: [],
       goals: ["Help"],
       boundaries: ["No medical advice."],
     };
@@ -216,7 +224,7 @@ it("accepts LF and CRLF in multiline fields alone and checks every field for sec
   const read = (args) => readProfile({ name: "North", ...args });
   for (const [field, max] of [
     ["style", 1500],
-    ["prompt", 5000],
+    ["prompt", 8000],
   ]) {
     assert.equal(read({ [field]: "one\r\ntwo" })[field], "one\ntwo");
     for (const value of [
@@ -265,4 +273,26 @@ it("lets each reply select an emotion unless one was requested", () => {
     intentDirective(selectIntent({ scores: [], requested: "sad" })),
     /baseline|slug/,
   );
+});
+
+it("validates presence settings, bounded one-line greetings and exact credential prefixes", () => {
+  const read = (fields) => readProfile({ name: "North", ...fields });
+  for (const returnAfterMinutes of [14, 43201, 15.5, "360", null])
+    refuses("invalid_input", () => read({ returnAfterMinutes }));
+  refuses("invalid_input", () => read({ timeAware: 1 }));
+  for (const key of ["starters", "returners"]) {
+    assert.equal(
+      read({ [key]: Array(20).fill(".".repeat(200)) })[key].length,
+      20,
+    );
+    for (const value of [
+      ["a\nb"],
+      [""],
+      [".".repeat(201)],
+      Array(21).fill("Hello"),
+    ])
+      refuses("invalid_input", () => read({ [key]: value }));
+    refuses("secret", () => read({ [key]: ["x" + "ai-" + "z".repeat(16)] }));
+    assert.ok(read({ [key]: ["yai-" + "z".repeat(16)] }));
+  }
 });

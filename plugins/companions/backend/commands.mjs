@@ -19,6 +19,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { setBond } from "../src/bond/bond.mjs";
 import {
   quietUntil,
   reportBudget,
@@ -77,6 +78,7 @@ import {
   cancelSleep,
   commitSleep,
   describeReport,
+  evaluationRubric,
   finishBatch,
   nextBatch,
   phaseOf,
@@ -91,11 +93,13 @@ import {
   setTrait,
 } from "../src/traits/traits.mjs";
 import {
+  bondOf,
   buildPack,
   characterOf,
   companionOf,
   inUse,
   placeOf,
+  presenceOf,
   profileOf,
   traitsOf,
   usedMemories,
@@ -210,12 +214,14 @@ const wording = (text) =>
  * say yet which replies saw a memory, so the operator is shown at least these
  * and can forget them too.
  */
-function stillSaid(history, oldText) {
-  const old = wording(oldText);
+function stillSaid(history, memories) {
+  const old = memories.map(({ text }) => wording(text));
   return inUse(history)
-    .filter(
-      ({ item, said }) => "messageId" in item && wording(said).includes(old),
-    )
+    .filter(({ item, said }) => {
+      if (!("messageId" in item)) return false;
+      const words = wording(said);
+      return old.some((text) => words.includes(text));
+    })
     .slice(0, MAX_PLACES)
     .map(({ item }) => placeOf(item));
 }
@@ -254,7 +260,19 @@ function describeSleep(sleep) {
  * Saves the end of a run and tells its report. The history goes first: when
  * only that is saved, the same command finishes the rest.
  */
-function endSleep(store, id, { sleep, history, steps }, changes = {}) {
+function endSleep(
+  store,
+  id,
+  { sleep, history, steps, evaluations = [] },
+  changes = {},
+) {
+  if (evaluations.length) {
+    const { bond } = store.autonomy(id);
+    changes.bond = {
+      ...bond,
+      evaluations: [...bond.evaluations, ...evaluations],
+    };
+  }
   const { traits, skipped } = addDrift(store.autonomy(id).traits, steps);
   store.saveHistory(id, history);
   store.saveAutonomy(id, { ...changes, sleep, traits });
@@ -527,13 +545,21 @@ function toItem({ store, now }, { id, name, role, style }, place) {
   };
 }
 
+const PROFILE_FIELDS = [
+  "role",
+  "style",
+  "prompt",
+  "goals",
+  "boundaries",
+  "timeAware",
+  "returnAfterMinutes",
+  "starters",
+  "returners",
+];
+
 const COMMANDS = {
   "companion-create"({ store }, args) {
-    readArgs(
-      args,
-      ["name"],
-      ["role", "style", "prompt", "goals", "boundaries"],
-    );
+    readArgs(args, ["name"], PROFILE_FIELDS);
     const name = readName(args.name);
     const id = randomUUID();
     store.saveIndex({
@@ -711,32 +737,59 @@ const COMMANDS = {
       },
       { messages },
     );
-    const said = stillSaid(next, old.text);
+    const said = stillSaid(next, [old]);
     store.saveHistory(companion, next);
     return { companion, memory: id, replaced: memory, stillSaid: said };
   },
 
   /** Forgets a memory, whole messages, or both. */
   "memory-forget"({ store }, args, chat) {
-    readArgs(args, [], ["companion", "memory", "messages"]);
-    const { memory, messages = [] } = args;
-    if (memory === undefined && args.messages === undefined) {
-      throw invalid("memory");
-    }
+    readArgs(
+      args,
+      [],
+      ["companion", "memory", "messages", "memoryIds", "pruneStale"],
+    );
+    const { memory, messages = [], memoryIds = [], pruneStale = false } = args;
+    if (!Array.isArray(memoryIds)) throw invalid("memoryIds");
+    if (typeof pruneStale !== "boolean") throw invalid("pruneStale");
     const companion = pick(store, args, chat);
     const history = store.history(companion);
-    // A misspelt id would be a mark for nothing and look like success.
-    const old = memory === undefined ? null : bookOf(history).inspect(memory);
-    const memories = old ? [memory] : [];
+    const book = bookOf(history);
+    const ids = new Set(memoryIds);
+    if (memory !== undefined) ids.add(memory);
+    if (pruneStale) {
+      const used = usedMemories(history);
+      for (const one of book.all()) {
+        if (describe(one, used).status === "stale") ids.add(one.id);
+      }
+    } else if (!ids.size && args.messages === undefined)
+      throw invalid("memory");
+    const memories = [...ids];
+    const old = memories.map((id) => book.inspect(id));
     const next = history.revoke({ memories, messages });
-    const said = old ? stillSaid(next, old.text) : [];
+    const said = old.length ? stillSaid(next, old) : [];
     store.saveHistory(companion, next);
     return { companion, forgotten: memories, stillSaid: said };
   },
 
-  /** One memory with its evidence, or all of them page by page. */
+  /** One memory with its evidence, or a filtered list page by page. */
   "memory-inspect"({ store }, args, chat) {
-    readArgs(args, [], ["companion", "memory", "after"]);
+    readArgs(
+      args,
+      [],
+      ["companion", "memory", "after", "query", "kind", "status"],
+    );
+    const { query = "", kind = "all", status = "all" } = args;
+    if (typeof query !== "string") throw invalid("query");
+    if (
+      !["all", "fact", "preference", "event", "promise", "summary"].includes(
+        kind,
+      )
+    )
+      throw invalid("kind");
+    if (!["all", "active", "stale", "replaced", "revoked"].includes(status))
+      throw invalid("status");
+    const needle = query.toLowerCase();
     const companion = pick(store, args, chat);
     const history = store.history(companion);
     const book = bookOf(history);
@@ -749,19 +802,26 @@ const COMMANDS = {
       const { id } = book.inspect(args.after);
       all = all.slice(all.findIndex((memory) => memory.id === id) + 1);
     }
-    const memories = [];
-    let size = 0;
-    for (const memory of all) {
-      const { id, author, kind, text, status, replacedBy } = describe(
-        memory,
-        used,
+    const matches = all
+      .map((one) => describe(one, used))
+      .filter(
+        (one) =>
+          (kind === "all" || one.kind === kind) &&
+          (status === "all" || one.status === status) &&
+          one.text.toLowerCase().includes(needle),
       );
-      const line = { id, author, kind, text, status, replacedBy };
-      size += Buffer.byteLength(JSON.stringify(line));
-      if (size > PAGE_BYTES && memories.length > 0) break;
-      memories.push(line);
-    }
-    return { companion, memories, more: memories.length < all.length };
+    const memories = pageOf(
+      matches,
+      ({ id, author, kind, text, status, replacedBy }) => ({
+        id,
+        author,
+        kind,
+        text,
+        status,
+        replacedBy,
+      }),
+    );
+    return { companion, memories, more: memories.length < matches.length };
   },
 
   /**
@@ -769,12 +829,12 @@ const COMMANDS = {
    * left out and named in `withheld`. When no account is named, it is what the
    * app puts before the messages of a chat with this companion.
    */
-  "context-preview"({ store, settings, limits }, args, chat) {
+  "context-preview"({ store, settings, limits, now }, args, chat) {
     if (args.account === undefined && args.provider === undefined) {
       readArgs(args, [], ["companion"]);
       const id = pick(store, args, chat);
       const { name } = profileOf(store, id);
-      const { blocks, ...rest } = buildPack(store, id, settings);
+      const { blocks, ...rest } = buildPack(store, id, settings, now);
       const text = blocks
         .map(({ label, text: said }) => `[${label}]\n${said}`)
         .join("\n\n");
@@ -809,12 +869,84 @@ const COMMANDS = {
     };
   },
 
+  "companion-overview"({ store, now, settings }, args, chat) {
+    readArgs(args, [], ["companion"]);
+    const id = pick(store, args, chat);
+    const profile = profileOf(store, id);
+    const { persona, disclosures } = store.index.companions.find(
+      (one) => one.id === id,
+    );
+    const { budget, sleep } = store.autonomy(id);
+    const history = store.history(id);
+    const used = usedMemories(history);
+    const counts = {
+      active: 0,
+      stale: 0,
+      replaced: 0,
+      revoked: 0,
+      archived: 0,
+    };
+    for (const memory of bookOf(history).all())
+      counts[describe(memory, used).status]++;
+    const { shared, omitted, withheld, blocks } = buildPack(
+      store,
+      id,
+      settings,
+      now,
+    );
+    return {
+      companion: id,
+      profile,
+      primary: store.index.profiles[0].id === id,
+      persona: persona?.locator ?? null,
+      chats: store.index.chats
+        .filter((one) => one.companion === id)
+        .map((one) => one.chat),
+      accounts: disclosures,
+      presence: presenceOf(store, id, now),
+      traits: traitsOf(store, id, used),
+      bond: bondOf(store, id, now, used),
+      budget: reportBudget(budget, now),
+      initiative: describeInitiative(store, id, now),
+      sleep: describeSleep(sleep),
+      memory: { ...counts, exchanges: exchangesOf(store, id).length },
+      context: {
+        ...settings,
+        shared,
+        omitted,
+        withheld: withheld.length,
+        characters: blocks.reduce((sum, block) => sum + block.text.length, 0),
+      },
+    };
+  },
+
+  "bond-show"({ store, now }, args, chat) {
+    readArgs(args, [], ["companion"]);
+    const companion = pick(store, args, chat);
+    return { companion, bond: bondOf(store, companion, now) };
+  },
+
+  "bond-set"({ store, now }, args, chat) {
+    const { companion, ...changes } = args;
+    const id = pick(store, args, chat);
+    const bond = setBond(store.autonomy(id).bond, changes, now);
+    store.saveAutonomy(id, { bond });
+    return { companion: id, bond: bondOf(store, id, now) };
+  },
+
+  "bond-reset"({ store }, args, chat) {
+    readArgs(args, [], ["companion"]);
+    const companion = pick(store, args, chat);
+    store.saveAutonomy(companion, { bond: null });
+    return { companion, bond: null };
+  },
+
   /** Changes what is named of the profile, and shows all of it. */
   "companion-profile"({ store }, args, chat) {
     const { companion, ...changes } = readArgs(
       args,
       [],
-      ["companion", "name", "role", "style", "prompt", "goals", "boundaries"],
+      ["companion", "name", ...PROFILE_FIELDS],
     );
     const id = pick(store, { companion }, chat);
     if (Object.keys(changes).length > 0) {
@@ -950,7 +1082,21 @@ const COMMANDS = {
     }
     store.saveAutonomy(id, { sleep: next.sleep, budget: taken.budget });
     const { batch, batches, items } = next;
-    return { companion: id, attempt, batch, batches, items };
+    const rubric = evaluationRubric(
+      bondOf(store, id, now),
+      sleep.run,
+      sleep.run.batches[batch - 1],
+      history,
+      now,
+    );
+    return {
+      companion: id,
+      attempt,
+      batch,
+      batches,
+      items,
+      ...(rubric && { rubric }),
+    };
   },
 
   /** `result` has `summaries`, texts, and `drift`, steps of traits. */
@@ -976,7 +1122,12 @@ const COMMANDS = {
     const history = store.history(id);
     const used = readable(history);
     const { sleep } = store.autonomy(id);
-    return endSleep(store, id, commitSleep(sleep, { now, used, history }));
+    const bond = bondOf(store, id, now);
+    return endSleep(
+      store,
+      id,
+      commitSleep(sleep, { now, used, history, bond }),
+    );
   },
 
   "sleep-cancel"({ store, now }, args, chat) {

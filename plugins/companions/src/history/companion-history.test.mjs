@@ -307,8 +307,18 @@ describe("a context", () => {
       history = history.remember(note);
     }
     const lastTurn = contextOf(history).text.split("\n").slice(-3).join("\n");
-    const limit = 2 * Buffer.byteLength(lastTurn);
+    const bytes = Buffer.byteLength(lastTurn);
+    // Half the room cannot displace the 70% reserve. Whole records use the rest.
+    assert.deepEqual(linesOf(history, { limit: bytes * 2 }), [
+      "operator remembers: A note, number n3.",
+      "operator remembers: A note, number n4.",
+      "operator remembers: A note, number n5.",
+      "operator remembers: A note, number n6.",
+    ]);
+    const limit = Math.ceil((bytes * 10) / 3);
     assert.deepEqual(linesOf(history, { limit }), [
+      "operator remembers: A note, number n3.",
+      "operator remembers: A note, number n4.",
       "operator remembers: A note, number n5.",
       "operator remembers: A note, number n6.",
       "operator: She is ill today.",

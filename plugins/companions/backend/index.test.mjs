@@ -180,6 +180,22 @@ describe("a companion over stdio", () => {
     assert.doesNotMatch(context.text, /Oslo|north/);
     const { memories } = await host.command("memory-inspect", {}, CHAT);
     assert.equal(memories[0].status, "stale");
+    const call = (name, args) => host.command("memory-" + name, args, CHAT);
+    const { memory } = await call("remember", { text: "Keep this." });
+    const stale = await call("inspect", { status: "stale", query: "NortH" });
+    assert.deepEqual(stale.memories, memories);
+    assert.deepEqual((await call("forget", { pruneStale: true })).forgotten, [
+      memories[0].id,
+    ]);
+    const active = await call("inspect", { status: "active" });
+    assert.deepEqual(
+      active.memories.map((one) => one.id),
+      [memory],
+    );
+    assert.equal(
+      (await call("inspect", { status: "revoked" })).memories.length,
+      1,
+    );
   });
 
   it("points at messages that still say what was forgotten", async () => {
@@ -235,6 +251,10 @@ describe("autonomy over stdio", () => {
       companion,
       name: "Mira",
       prompt: "",
+      timeAware: false,
+      returnAfterMinutes: 360,
+      starters: [],
+      returners: [],
       goals: [],
       ...profile,
     });
@@ -707,7 +727,7 @@ describe("the host's own protocol", () => {
     };
     assert.deepEqual(await host.call("initialize", hello), {
       id: "companions",
-      version: "0.3.1",
+      version: "0.4.0",
       hostApi: "^1.4",
     });
     assert.deepEqual(await host.call("activate", {}), { active: true });
@@ -866,7 +886,7 @@ describe("the life of the process", () => {
     );
     assert.deepEqual(await host.call("initialize"), {
       id: "companions",
-      version: "0.3.1",
+      version: "0.4.0",
       hostApi: "^1.4",
     });
     assert.deepEqual(await host.call("ping"), { active: false });

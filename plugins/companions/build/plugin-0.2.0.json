@@ -212,7 +212,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
+            "description": "Short provider name or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -242,7 +242,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "Short name, such as claude, codex, grok, antigravity, kimi or zai, or the full harness ID.",
+            "description": "Short provider name or the full harness ID.",
             "type": "string",
             "required": true
           },
@@ -736,7 +736,7 @@
           {
             "key": "provider",
             "label": "Provider",
-            "description": "For example claude or codex.",
+            "description": "Short provider name or the full harness ID.",
             "type": "string",
             "required": true
           },

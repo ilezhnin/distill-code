@@ -104,6 +104,33 @@ export function fromForm(store, args, Refused) {
     delete next[field];
     if (args[field]) next[metric] = null;
   }
+  for (const [key, target] of [
+    ["starterList", "starters"],
+    ["returnerList", "returners"],
+  ]) {
+    const text = args[key];
+    if (typeof text === "string") {
+      put(
+        key,
+        target,
+        text.trim().toLowerCase() === "off" ? [] : parts(text, /\r?\n/),
+      );
+    }
+  }
+  if (typeof args.memoryIds === "string") {
+    next.memoryIds = parts(args.memoryIds, /[,;\n]/);
+  }
+  if ("rulesJson" in args) {
+    if (typeof args.rulesJson !== "string")
+      throw new Refused("invalid_params", { argument: "rulesJson" });
+    let rules;
+    try {
+      rules = JSON.parse(args.rulesJson);
+    } catch {
+      throw new Refused("invalid_params", { argument: "rulesJson" });
+    }
+    put("rulesJson", "rules", rules);
+  }
   if (typeof args.goalList === "string") {
     put("goalList", "goals", parts(args.goalList, /[;\n]/));
   }
@@ -123,7 +150,12 @@ export function fromForm(store, args, Refused) {
     next.usage ??= {};
   }
   if (summary !== undefined) {
-    put("summary", "result", { summaries: [summary], drift: [] });
+    put("summary", "result", {
+      summaries: [summary],
+      drift: [],
+      bondDelta: args.bondDelta,
+    });
+    delete next.bondDelta;
     next.usage ??= {};
   }
   if (personaInstructions !== undefined) {

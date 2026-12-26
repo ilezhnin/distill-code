@@ -55,7 +55,7 @@ const LEANINGS = {
 };
 const LEANS_FROM = 40;
 
-function readText(value, name, max, multiline = false) {
+export function readText(value, name, max, multiline = false) {
   if (multiline && typeof value === "string")
     value = value.replaceAll("\r\n", "\n");
   if (
@@ -89,6 +89,10 @@ export function readProfile(value) {
     prompt = "",
     goals = [],
     boundaries = [],
+    timeAware = false,
+    returnAfterMinutes = 360,
+    starters = [],
+    returners = [],
   } = readObject(value, "profile", [
     "name",
     "role",
@@ -96,25 +100,38 @@ export function readProfile(value) {
     "prompt",
     "goals",
     "boundaries",
+    "timeAware",
+    "returnAfterMinutes",
+    "starters",
+    "returners",
   ]);
   if (name === "") throw invalid("name");
   return Object.freeze({
     name: readText(name, "name", 80),
     role: readText(role, "role", 200),
     style: readText(style, "style", 1500, true),
-    prompt: readText(prompt, "prompt", 5000, true),
+    prompt: readText(prompt, "prompt", 8000, true),
     goals: lines(goals, "goals"),
     boundaries: lines(boundaries, "boundaries"),
+    timeAware: readFlag(timeAware, "timeAware"),
+    returnAfterMinutes: readWhole(
+      returnAfterMinutes,
+      "returnAfterMinutes",
+      15,
+      43200,
+    ),
+    starters: lines(starters, "starters", 200),
+    returners: lines(returners, "returners", 200),
   });
 }
 
-function lines(values, field) {
+function lines(values, field, max = 300) {
   return readList(
     values,
     field,
     (one) => {
       if (one === "") throw invalid(field);
-      return readText(one, field, 300);
+      return readText(one, field, max);
     },
     20,
   );

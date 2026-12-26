@@ -360,17 +360,17 @@ describe("the context pack of a chat", () => {
 
 describe("the account that a chat uses", () => {
   const CLI = {
-    provider: "codex",
+    provider: "local",
     account: "default",
-    names: ["codex:default", "codex-acp:default"],
+    names: ["local:default", "local-acp:default"],
   };
-  const CLAUDE = {
-    provider: "claude",
-    account: "Work Claude",
-    names: ["claude:work claude", "claude-acp:work claude"],
+  const MANAGED = {
+    provider: "example",
+    account: "Work Example",
+    names: ["example:work example", "example-acp:work example"],
   };
   const WITHHELD =
-    'Mira: memories withheld, allow codex account "default" for this chat';
+    'Mira: memories withheld, allow local account "default" for this chat';
   const allow = (host, { provider, account }, chat = CHAT, more = {}) =>
     change(host, "account-allow", { provider, account, ...more }, chat);
 
@@ -384,8 +384,8 @@ describe("the account that a chat uses", () => {
   }
 
   for (const [title, current, allowed] of [
-    ["the sign-in of a CLI", CLI, "codex:default"],
-    ["an account by its label", CLAUDE, "claude:Work Claude"],
+    ["the sign-in of a CLI", CLI, "local:default"],
+    ["an account by its label", MANAGED, "example:Work Example"],
   ]) {
     it(`can be allowed as the form says: ${title}`, async () => {
       const host = await begin(current);
@@ -410,10 +410,7 @@ describe("the account that a chat uses", () => {
     for (const wanted of ["account-allow", "account-withdraw"]) {
       const { fields } = contributes.command.find(({ id }) => id === wanted);
       const [provider, account] = fields.map(({ description }) => description);
-      assert.match(
-        provider,
-        /claude, codex, antigravity, kimi or zai.*full harness ID/,
-      );
+      assert.match(provider, /Short provider name.*full harness ID/);
       assert.match(account, /label, email or ID.*default.*sign-in/);
       assert.ok(Math.max(provider.length, account.length) <= 200);
     }
@@ -421,10 +418,10 @@ describe("the account that a chat uses", () => {
 
   it("is named in the answer and the status when another one is allowed", async () => {
     const host = await begin(CLI);
-    const { warning } = await allow(host, CLAUDE);
+    const { warning } = await allow(host, MANAGED);
     assert.equal(
       warning,
-      'The account was allowed, but this chat uses codex account "default". ' +
+      'The account was allowed, but this chat uses local account "default". ' +
         "Mira's memories stay withheld there until you allow that account too.",
     );
     assert.equal(pill(host).text, WITHHELD);
@@ -435,7 +432,7 @@ describe("the account that a chat uses", () => {
     assert.equal("warning" in (await allow(host, CLI)), false);
     assert.equal(pill(host).text, "Mira");
     await change(host, "account-withdraw", {
-      provider: "codex",
+      provider: "local",
       account: "default",
     });
     assert.equal(pill(host).text, WITHHELD);
@@ -458,16 +455,16 @@ describe("the account that a chat uses", () => {
       assert.deepEqual(Object.keys(lastSet(host)), ["chat", "blocks"]);
       assert.equal(pill(host).text, "Mira: allow an account to share memories");
 
-      const { warning } = await allow(host, CLAUDE);
+      const { warning } = await allow(host, MANAGED);
       const { blocks, allowedAccounts } = lastSet(host);
-      assert.deepEqual(allowedAccounts, ["claude:Work Claude"]);
+      assert.deepEqual(allowedAccounts, ["example:Work Example"]);
       assert.deepEqual(
         blocks.map((block) => Object.keys(block)),
         blocks.map(() => ["label", "text"]),
       );
       assert.equal(
         warning,
-        'The account was allowed, but this chat uses codex account "default". ' +
+        'The account was allowed, but this chat uses local account "default". ' +
           "Mira's memories stay withheld there until you allow that account too.",
       );
       assert.equal(pill(host).text, WITHHELD);
@@ -477,8 +474,8 @@ describe("the account that a chat uses", () => {
       const answer = await allow(host, CLI);
       assert.deepEqual(Object.keys(answer), ["companion"]);
       assert.deepEqual(lastSet(host).allowedAccounts, [
-        "claude:Work Claude",
-        "codex:default",
+        "example:Work Example",
+        "local:default",
       ]);
       assert.equal(pill(host).text, "Mira");
     });
@@ -488,13 +485,13 @@ describe("the account that a chat uses", () => {
       const { provider, account } = CLI;
       assert.equal((await allow(host, CLI)).warning, undefined);
       assert.equal(pill(host).text, "Mira");
-      await allow(host, CLAUDE);
+      await allow(host, MANAGED);
       await change(host, "account-withdraw", { provider, account });
-      assert.deepEqual(lastSet(host).allowedAccounts, ["claude:Work Claude"]);
+      assert.deepEqual(lastSet(host).allowedAccounts, ["example:Work Example"]);
       assert.equal(pill(host).text, WITHHELD);
       await change(host, "account-withdraw", {
-        provider: CLAUDE.provider,
-        account: CLAUDE.account,
+        provider: MANAGED.provider,
+        account: MANAGED.account,
       });
       assert.equal("allowedAccounts" in lastSet(host), false);
       assert.equal(pill(host).text, "Mira: allow an account to share memories");
@@ -519,44 +516,44 @@ describe("the account that a chat uses", () => {
   });
 
   it("is looked up again when the same account is allowed once more", async () => {
-    const host = await begin(CLAUDE);
-    assert.equal((await allow(host, CLAUDE)).warning, undefined);
+    const host = await begin(MANAGED);
+    assert.equal((await allow(host, MANAGED)).warning, undefined);
     host.accounts.set(CHAT, CLI);
     assert.match(
-      (await allow(host, CLAUDE)).warning,
-      /codex account "default"/,
+      (await allow(host, MANAGED)).warning,
+      /local account "default"/,
     );
     assert.equal(pill(host).text, WITHHELD);
-    host.accounts.set(CHAT, CLAUDE);
-    assert.equal((await allow(host, CLAUDE)).warning, undefined);
+    host.accounts.set(CHAT, MANAGED);
+    assert.equal((await allow(host, MANAGED)).warning, undefined);
     assert.equal(pill(host).text, "Mira");
   });
 
   it("is found out after a turn when the chat went to another account", async () => {
-    const host = await begin(CLAUDE);
-    await allow(host, CLAUDE);
+    const host = await begin(MANAGED);
+    await allow(host, MANAGED);
     host.accounts.set(CHAT, CLI);
     await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
     assert.equal(pill(host).text, WITHHELD);
-    host.accounts.set(CHAT, CLAUDE);
+    host.accounts.set(CHAT, MANAGED);
     await host.endTurn(CHAT, turn(2, "Hello", "Hi"));
     assert.equal(pill(host).text, "Mira");
   });
 
   it("counts for the open chat, or else for any chat of the companion", async () => {
-    const host = await begin(CLAUDE);
+    const host = await begin(MANAGED);
     host.chats.add(OTHER);
     host.accounts.set(OTHER, CLI);
     await change(host, "companion-bind", { companion: "Mira" }, OTHER);
     // The other chat shows it, and here there is nothing to warn of.
-    assert.equal((await allow(host, CLAUDE)).warning, undefined);
+    assert.equal((await allow(host, MANAGED)).warning, undefined);
     assert.deepEqual([pill(host).chat, pill(host).text], [OTHER, WITHHELD]);
-    const elsewhere = await allow(host, CLAUDE, "chat-3", {
+    const elsewhere = await allow(host, MANAGED, "chat-3", {
       companion: "Mira",
     });
     assert.match(
       elsewhere.warning,
-      /but another chat with Mira uses codex account "default"/,
+      /but another chat with Mira uses local account "default"/,
     );
     assert.equal(
       (await allow(host, CLI, "chat-3", { companion: "Mira" })).warning,
@@ -569,7 +566,7 @@ describe("the account that a chat uses", () => {
     const account = `${"long.name.".repeat(12)}\n@example.invalid`;
     const host = await begin({ provider: "p".repeat(60), account, names: [] });
     await change(host, "companion-profile", { name: "M".repeat(80) });
-    const { warning } = await allow(host, CLAUDE);
+    const { warning } = await allow(host, MANAGED);
     // The test host holds the status to its bound.
     assert.match(
       pill(host).text,
@@ -580,7 +577,10 @@ describe("the account that a chat uses", () => {
 
   it("is still warned of when the host cannot name it", async () => {
     const host = await begin({ names: [] });
-    assert.match((await allow(host, CLAUDE)).warning, /uses another account\./);
+    assert.match(
+      (await allow(host, MANAGED)).warning,
+      /uses another account\./,
+    );
     assert.equal(
       pill(host).text,
       "Mira: memories withheld, allow the account of this chat",
@@ -1020,6 +1020,79 @@ async function ready(options = {}) {
 }
 
 describe("rich profiles and management", () => {
+  it("refreshes only the private greeting at the return threshold without sending", async () => {
+    const { host } = await ready({
+      tickMs: 25,
+      settings: { initiativePollSeconds: 3600 },
+    });
+    const current = () =>
+      host.packs.get(CHAT).find((block) => block.label === "Current context");
+    assert.equal(current(), undefined);
+    await change(host, "companion-profile", {
+      timeAware: true,
+      starterList: "A first greeting",
+      returnerList: "A return greeting",
+      returnAfterMinutes: 15,
+    });
+    assert.match(current().text, /first greeting/);
+    assert.deepEqual(current().allowedAccounts, ["provider-a:account-1"]);
+    await host.endTurn(
+      CHAT,
+      turn(1, "Hey", "Hi", { startedAt: Date.now() - 900000 + 600 }),
+    );
+    assert.match(current().text, /recent/);
+    assert.doesNotMatch(current().text, /greeting/);
+    await host.until(
+      ({ method, params }) =>
+        method === "context.set" &&
+        params.blocks.some((one) => one.text.includes("A return greeting")),
+    );
+    assert.match(current().text, /return greeting/);
+    assert.equal(sends(host).length, 0);
+    await change(host, "account-withdraw", ACCOUNT);
+    assert.equal(current(), undefined);
+    assert.doesNotMatch(packOf(host), /greeting/);
+  });
+
+  it("fits a full profile and private stage into the host bounds", async () => {
+    const { host } = await ready({ settings: { contextBytes: 64000 } });
+    await change(host, "companion-profile", {
+      name: "n".repeat(80),
+      role: "r".repeat(200),
+      style: ".".repeat(1500),
+      prompt: "p.".repeat(4000),
+      goals: Array(20).fill("g.".repeat(150)),
+      boundaries: Array(20).fill("b.".repeat(150)),
+      starterList: "s".repeat(200),
+    });
+    const stages = [
+      {
+        min: 0,
+        name: "First",
+        guidance: "g".repeat(512),
+        rubric: "Never in the pack",
+      },
+      { min: 99, name: "Not yet" },
+    ];
+    await change(host, "bond-set", { enabled: true, rules: { stages } });
+    const blocks = host.packs.get(CHAT);
+    const block = blocks.find((one) => one.label === "Current context");
+    assert.ok(block.text.length <= 1024);
+    assert.match(block.text, /Stage: First/);
+    assert.match(block.text, /g{512}/);
+    assert.doesNotMatch(
+      block.text,
+      /Never in the pack|Not yet|score|rubric|\d\d:\d\d/i,
+    );
+    assert.deepEqual(block.allowedAccounts, ["provider-a:account-1"]);
+    assert.ok(
+      blocks.length <= 8 && blocks.every((one) => one.text.length <= 8000),
+    );
+    assert.ok(
+      blocks.reduce((total, one) => total + one.text.length, 0) <= 24000,
+    );
+  });
+
   it("chunks a maximal profile and still fits the chat budget", async () => {
     const host = await start({
       hostApi: "1.4",
@@ -1194,6 +1267,68 @@ describe("scheduled delivery", () => {
 });
 
 describe("automatic sleep", () => {
+  for (const action of ["undo", "forget"]) {
+    it(
+      "commits an evidenced bond change and reverses it on " + action,
+      async () => {
+        const { host, id } = await ready();
+        const stages = [
+          { min: 0, name: "First", rubric: "Evaluate listening." },
+          { min: 20, name: "Next", guidance: "Mention earlier plans." },
+        ];
+        const score = async () =>
+          (await host.command("bond-show", {}, CHAT)).bond.score;
+        await change(host, "bond-set", {
+          enabled: true,
+          rules: { stages },
+          score: 10,
+        });
+        await host.endTurn(
+          CHAT,
+          turn(1, "Please listen", "I will", { startedAt: Date.now() }),
+        );
+        await host.command("sleep-run", {}, CHAT);
+        assert.match(sends(host)[0].text, /bondDelta[\s\S]*Evaluate listening/);
+        assert.doesNotMatch(packOf(host), /Evaluate listening/);
+        await answer(host, {
+          summaries: ["Listening matters.", "Respond with care."],
+          bondDelta: 12,
+        });
+        assert.equal(await score(), 22);
+        const { bond, sleep } = state(id);
+        assert.equal(sleep.run, null);
+        assert.equal(bond.evaluations.length, 1);
+        const [evaluation] = bond.evaluations;
+        assert.equal(evaluation.delta, 12);
+        assert.equal(evaluation.run, sleep.reports[0].run);
+        assert.deepEqual(
+          evaluation.memories,
+          sleep.reports[0].batches[0].memories,
+        );
+        assert.match(packOf(host), /Stage: Next/);
+        if (action === "undo")
+          await change(host, "sleep-undo", { run: evaluation.run });
+        else
+          await change(host, "memory-forget", {
+            memory: evaluation.memories[1],
+          });
+        assert.equal(await score(), 10);
+        assert.match(packOf(host), /Stage: First/);
+      },
+    );
+  }
+
+  it("ignores unsolicited progress for a memory-only batch", async () => {
+    const { host, id } = await ready();
+    await change(host, "bond-set", { enabled: true });
+    await change(host, "memory-remember", { text: "Plant basil." });
+    await host.command("sleep-run", {}, CHAT);
+    assert.doesNotMatch(sends(host)[0].text, /bondDelta/);
+    await answer(host, { summaries: ["Basil matters."], bondDelta: 20 });
+    assert.deepEqual(state(id).bond.evaluations, []);
+    assert.equal(state(id).sleep.reports[0].outcome, "committed");
+  });
+
   it("resumes and commits several batches with evidence, never imports the tasks", async () => {
     const { host, id } = await ready();
     await host.endTurn(CHAT, turn(1, "word ".repeat(2200), "yes"));
@@ -1435,6 +1570,27 @@ describe("automatic councils", () => {
     assert.ok(await host.refusedCommand("council-run", { council }));
   });
 
+  it("drops only well-formed self relations before holding a council reply", async () => {
+    const { host, id, status } = await room(true);
+    const toward = (await status()).members[1].companion;
+    await answer(host, {
+      text: "Inside.",
+      relations: [
+        { toward: id, note: "My view." },
+        { toward, note: "Likes gardens." },
+      ],
+    });
+    const result = await status();
+    assert.equal(result.turns[0].status, "published");
+    assert.deepEqual(
+      result.relations.map((one) => one.toward),
+      [toward],
+    );
+    assert.ok(sends(host)[0].text.includes(id));
+    await answer(host, { text: "Outside.", relations: [{ toward }] });
+    assert.equal((await status()).status, "paused");
+  });
+
   it("holds even short unshared memories in a relation", async () => {
     const { host, council, status } = await room();
     await change(host, "memory-remember", { text: "Tea." });
@@ -1614,13 +1770,13 @@ describe("Host API 1.4", () => {
     return host;
   }
 
-  const upgrade = { from: 1, to: 2 };
+  const upgrade = { from: 1, to: 3 };
   it("accepts empty data, rejects unsupported and active migrations", async () => {
     const host = inactive();
     await host.call("initialize", { dataDir, hostApi: "1.4" });
     for (const [from, to] of [
       [0, 2],
-      [1, 3],
+      [1, 2],
       [2, 2],
       ["1", 2],
       [2, 1],
@@ -1630,9 +1786,56 @@ describe("Host API 1.4", () => {
         "unsupported_migration",
       );
     }
-    assert.deepEqual(await host.call("migrate", upgrade), { dataSchema: 2 });
+    assert.deepEqual(await host.call("migrate", upgrade), { dataSchema: 3 });
     await host.call("activate");
     assert.equal(await host.refusal("migrate", upgrade), "active");
+  });
+
+  it("validates all schema 2 files and preserves an open sleep checkpoint", async () => {
+    const folder = mkdtempSync(join(TEMPORARY, "previous-"));
+    const { path } = pack(folder, { version: "0.3.1" });
+    for (const [file, bytes] of readZip(readFileSync(path))) {
+      mkdirSync(dirname(join(folder, file)), { recursive: true });
+      writeFileSync(join(folder, file), bytes);
+    }
+    const previous = await start({ plugin: folder, hostApi: "1.4" });
+    const id = await bind(previous);
+    await change(previous, "companion-profile", {
+      prompt: "Keep this.",
+      goals: ["Grow"],
+    });
+    await change(previous, "initiative-set", {
+      enabled: false,
+      deliver: "notice",
+    });
+    await previous.endTurn(CHAT, turn(1, "Hello", "Hi"));
+    await previous.command("sleep-start", {}, CHAT);
+    await previous.stop();
+    const before = state(id);
+    assert.equal(before.version, 2);
+    assert.ok(before.sleep.run && !("bond" in before));
+    assert.equal("starters" in saved("companions.json").profiles[0], false);
+    const host = inactive();
+    await host.call("initialize", { dataDir, hostApi: "1.4" });
+    const corrupt = join(dataDir, "autonomy", "z.json");
+    writeFileSync(corrupt, JSON.stringify({ ...before, budget: null }));
+    const migrate = { from: 2, to: 3 };
+    assert.equal(await host.refusal("migrate", migrate), "store_damaged");
+    assert.deepEqual(state(id), before);
+    assert.equal(saved("companions.json").version, 2);
+    rmSync(corrupt);
+    assert.deepEqual(await host.call("migrate", migrate), { dataSchema: 3 });
+    assert.deepEqual(state(id), { ...before, version: 3, bond: null });
+    const [profile] = saved("companions.json").profiles;
+    assert.equal(profile.timeAware, false);
+    assert.equal(profile.returnAfterMinutes, 360);
+    assert.equal(profile.prompt, "Keep this.");
+    assert.deepEqual(profile.goals, ["Grow"]);
+    await host.call("activate");
+    assert.equal(
+      (await host.command("sleep-show", { companion: id })).run.run,
+      before.sleep.run.id,
+    );
   });
 
   it("migrates an unpacked 0.2.0 store once, preserving history, limits and traits", async () => {
@@ -1654,7 +1857,7 @@ describe("Host API 1.4", () => {
     const host = inactive();
     await host.call("initialize", { hostApi: "1.4", dataDir });
     const corrupt = join(dataDir, "autonomy", "z.json");
-    writeFileSync(corrupt, '{"version":3}');
+    writeFileSync(corrupt, '{"version":4}');
     assert.equal(await host.refusal("migrate", upgrade), "newer_version");
     writeFileSync(corrupt, "{");
     assert.equal(await host.refusal("migrate", upgrade), "store_damaged");
@@ -1663,14 +1866,14 @@ describe("Host API 1.4", () => {
     rmSync(corrupt);
     for (let n = 0; n < 2; ++n) {
       assert.deepEqual(await host.call("migrate", { ...upgrade, dataDir }), {
-        dataSchema: 2,
+        dataSchema: 3,
       });
     }
     const index = saved("companions.json");
-    assert.equal(index.version, 2);
+    assert.equal(index.version, 3);
     assert.equal(index.profiles[0].prompt, "");
     assert.deepEqual(index.profiles[0].goals, []);
-    assert.equal(state(id).version, 2);
+    assert.equal(state(id).version, 3);
     assert.equal(state(id).initiative.deliver, "chat");
     assert.equal(state(id).budget.limits.costMicroUsd, 235);
     assert.deepEqual(saved(`histories/${id}.json`), before);

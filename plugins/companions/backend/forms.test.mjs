@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { after, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { buildPack, presenceKey, presenceOf } from "./context-pack.mjs";
 import { fromForm } from "./forms.mjs";
 import { CommandError, runCommand } from "./commands.mjs";
 import { CompanionStore } from "./store.mjs";
@@ -407,13 +408,33 @@ describe("the view of the manifest", () => {
       "prompt",
       "goalList",
       "boundaryList",
+      "timeAware",
+      "returnAfterMinutes",
+      "starterList",
+      "returnerList",
     ]);
     const start = fieldsOf(startChatCommand);
     assert.ok(start.includes(itemArg) && start.includes("bindChat"));
     assert.deepEqual(
       view.configureSections.map(({ title }) => title),
-      ["Profile", "Memories", "Traits and limits", "Accounts", "Councils"],
+      [
+        "Profile",
+        "Memories",
+        "Traits and limits",
+        "Accounts",
+        "Councils",
+        "Bond",
+      ],
     );
+    assert.equal(view.configureSections[0].commands[0], "companion-overview");
+    assert.ok(
+      view.configureSections.every(({ commands }) => commands.length <= 12),
+    );
+    assert.deepEqual(view.configureSections.at(-1).commands, [
+      "bond-show",
+      "bond-set",
+      "bond-reset",
+    ]);
     const configured = view.configureSections.flatMap((one) => one.commands);
     assert.equal(new Set(configured).size, configured.length);
     // A council has members of its own, so its commands take no one companion.
@@ -456,7 +477,8 @@ describe("the forms of the manifest", () => {
           ["string", "number", "boolean", "select"].includes(field.type),
         );
         assert.equal(field.type === "select", Array.isArray(field.options));
-        assert.doesNotMatch(JSON.stringify(field), /json/i);
+        if (id !== "bond-set" || field.key !== "rulesJson")
+          assert.doesNotMatch(JSON.stringify(field), /json/i);
       }
     }
   });
@@ -564,9 +586,151 @@ it("declares chat requirements, groups and valid command fields", () => {
   assert.deepEqual(
     fields.map(({ group, key, default: value }) => [group, key, value]),
     [
-      ["Memory", "contextBytes", 8000],
+      ["Memory", "contextBytes", 24000],
       ["Autonomy", "initiativePollSeconds", 60],
       ["Autonomy", "autoSleepInQuietHours", false],
     ],
   );
+});
+
+it("shows profile, presence, memory, limits and direct stage and level changes together", () => {
+  const { companion } = submit("companion-create", {
+    name: "North",
+    prompt: "a.".repeat(4000),
+    starterList: "Hello; there\r\nHi",
+    returnerList: "Welcome back",
+    timeAware: true,
+    returnAfterMinutes: 15,
+  });
+  const overview = () => submit("companion-overview", { companion });
+  assert.equal(overview().bond, null);
+  assert.deepEqual(overview().profile.starters, ["Hello; there", "Hi"]);
+  assert.equal(overview().profile.returnAfterMinutes, 15);
+  const cleared = submit("companion-profile", {
+    companion,
+    starterList: "off",
+    returnerList: " Off ",
+  });
+  assert.deepEqual(cleared.returners, []);
+  assert.deepEqual(cleared.starters, []);
+  assert.equal(cleared.timeAware, true);
+  submit("memory-remember", { companion, text: "Tea on Fridays." });
+  submit("account-allow", { companion, provider: "local", account: "home" });
+  const rules = {
+    stages: [
+      { min: 0, name: "First" },
+      { min: 75, name: "Trusted", guidance: "Be candid." },
+    ],
+    milestones: [{ xp: 100, level: 5, label: "Five" }],
+  };
+  const changes = {
+    companion,
+    stage: "trusted",
+    level: 5,
+    rulesJson: JSON.stringify(rules),
+    enabled: true,
+    autoProgress: false,
+    decayEnabled: false,
+  };
+  const { bond } = submit("bond-set", changes);
+  assert.equal(bond.score, 75);
+  assert.equal(bond.xp, 100);
+  assert.equal(bond.level, 5);
+  const snapshot = overview();
+  assert.deepEqual(snapshot.bond, bond);
+  assert.deepEqual(
+    snapshot.bond.stages.map(({ name, min }) => [name, min]),
+    [
+      ["First", 0],
+      ["Trusted", 75],
+    ],
+  );
+  assert.equal(snapshot.memory.active, 1);
+  assert.equal(snapshot.context.shared, true);
+  assert.equal(snapshot.accounts[0].account, "home");
+  assert.equal(snapshot.traits.length, 5);
+  assert.equal(snapshot.presence.absence, "first meeting");
+  assert.ok(snapshot.budget.limits);
+  assert.equal(snapshot.initiative.enabled, false);
+  for (const wrong of [
+    { score: 0 },
+    { xp: 0 },
+    { stage: "missing" },
+    { level: 7 },
+  ])
+    refuses("invalid_input", "bond-set", { ...changes, ...wrong });
+  refuses("invalid_params", "bond-set", { companion, rulesJson: "{" });
+  assert.deepEqual(submit("bond-show", { companion }).bond, bond);
+  assert.equal(submit("bond-reset", { companion }).bond, null);
+});
+
+it("filters memory pages and validates a whole set before forgetting it", () => {
+  const { companion } = submit("companion-create", { name: "North" });
+  const ids = ["Tea", "Tea time", "Tea shop", "Other"].map(
+    (text, i) =>
+      submit("memory-remember", {
+        companion,
+        text,
+        kind: i ? "event" : "preference",
+      }).memory,
+  );
+  const inspect = (args) => submit("memory-inspect", { companion, ...args });
+  const result = inspect({
+    query: "tEa",
+    status: "active",
+    kind: "event",
+    after: ids[1],
+  });
+  assert.deepEqual(
+    result.memories.map((one) => one.id),
+    [ids[2]],
+  );
+  assert.equal(result.more, false);
+  refuses("unknown_memory", "memory-forget", {
+    companion,
+    memoryIds: ids[0] + ",missing",
+  });
+  assert.equal(inspect().memories.length, 4);
+  const { forgotten } = submit("memory-forget", {
+    companion,
+    memory: ids[0],
+    memoryIds: ids[1] + ", " + ids[2] + ";\n" + ids[0],
+  });
+  assert.deepEqual(forgotten, ids.slice(1, 3).concat(ids[0]));
+  assert.equal(inspect({ status: "revoked", kind: "all" }).memories.length, 3);
+  assert.equal(inspect({ status: "active" }).memories[0].id, ids[3]);
+});
+
+it("selects a stable greeting and refreshes the local date even within the night", () => {
+  const { companion } = submit("companion-create", {
+    name: "Guide",
+    starterList: "Hello\nWelcome",
+    timeAware: true,
+  });
+  submit("account-allow", { companion, provider: "p", account: "a" });
+  const at = (hour) => new Date(2026, 11, 22, hour).getTime();
+  const key = (hour) => presenceKey(store, companion, at(hour));
+  assert.notEqual(key(23), key(24));
+  assert.equal(key(0), key(4));
+  for (const [hour, period] of [
+    [0, "night"],
+    [5, "morning"],
+    [12, "afternoon"],
+    [18, "evening"],
+    [22, "night"],
+  ]) {
+    const now = at(hour);
+    const data = presenceOf(store, companion, now);
+    assert.equal(data.period, period);
+    const { blocks } = buildPack(
+      store,
+      companion,
+      { contextBytes: 24000 },
+      now,
+    );
+    const { text } = blocks.find((one) => one.label === "Current context");
+    assert.ok(text.includes(data.greeting));
+    assert.equal(text.match(/Hello|Welcome/g).length, 1);
+    assert.equal(data.greeting, presenceOf(store, companion, now + 1).greeting);
+  }
 });

@@ -46,6 +46,9 @@ const PRIVATE_FOLDER = /(?:^|\/)(?:data|logs?|histories)\//;
 const FOREIGN =
   /[v]oice|[s]peech|[a]udio|[m]icrophone|(?<![a-z])(?:[t]ts|[s]tt)(?![a-z])/i;
 
+const BRANDS =
+  /\b(?:[g]rok|[x]ai|[a]ni|[r]udi|[r]udy|[v]alentine|[m]ika|[a]ra|[r]eplika|[c]haracter\.ai|[c]laude|[c]odex|[a]ntigravity|[k]imi|[z]ai|[o]penai|[a]nthropic|[c]hatgpt|[g]emini)\b/i;
+
 /** A place on somebody's machine. */
 const HOME = /[a-z]:[\\/]+users[\\/]|\/(?:home|Users)\/\w/i;
 
@@ -86,6 +89,15 @@ export function collect(plugin = PLUGIN) {
   return files.sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
+export function checkNeutrality(name, text) {
+  if (BRANDS.test(name) || BRANDS.test(text)) {
+    throw new Error(name + " names a brand or character.");
+  }
+  if (FOREIGN.test(text)) {
+    throw new Error(name + " names something of another plugin.");
+  }
+}
+
 function checkFile(name, content) {
   if (!ALLOWED.test(name) || PRIVATE_FOLDER.test(name)) {
     throw new Error(`${name} does not belong in the package.`);
@@ -95,9 +107,7 @@ function checkFile(name, content) {
     throw new Error(`${name} is not UTF-8 text.`);
   }
   if (HOME.test(text)) throw new Error(`${name} names a private folder.`);
-  if (FOREIGN.test(text)) {
-    throw new Error(`${name} names something of another plugin.`);
-  }
+  checkNeutrality(name, text);
 }
 
 /** Every `import` of a file must find its module in the package. */
@@ -206,7 +216,9 @@ function withVersion(files, version) {
     if (name !== MANIFEST) return [name, content];
     const source = /^0\.[12]\./.test(version)
       ? readFileSync(new URL("./plugin-0.2.0.json", import.meta.url))
-      : content;
+      : version.startsWith("0.3.")
+        ? readFileSync(new URL("./plugin-0.3.1.json", import.meta.url))
+        : content;
     const current = JSON.parse(source.toString("utf8"));
     const manifest = version.startsWith("0.1.")
       ? asBefore(current, version)
