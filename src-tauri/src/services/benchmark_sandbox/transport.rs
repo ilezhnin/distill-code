@@ -425,8 +425,9 @@ pub(crate) async fn invoke_bounded(
     let deadline = now.saturating_add(timeout.as_millis().min(u64::MAX as u128) as u64);
     let admission_deadline = deadline.min(now.saturating_add(300_000));
     let host_buffers = cap.saturating_mul(2).saturating_add(TAIL_BYTES * 2);
+    let continuing = continuing_copy(program, id);
     let lease = admit_in_turn(class, admission_deadline, || {
-        reserve_with_buffers(class, id, deadline, host_buffers)
+        reserve_with_buffers_for(class, id, deadline, host_buffers, continuing, false)
     })
     .await?;
     // A child is launched exactly once. Only failed pre-execution admissions
@@ -536,12 +537,13 @@ pub(super) async fn invoke_once_admitted_as(
         ));
     }
     let host_buffers = cap.saturating_mul(2).saturating_add(TAIL_BYTES * 2);
+    let continuing = continuing_copy(program, id);
     let lease = admit_in_turn(
         class,
         admission_window(admit_until_ms, deadline_ms),
         move || async move {
             let until = now_ms()?.saturating_add(run_after_admission(run, deadline_ms)?);
-            reserve_with_buffers_for(class, id, until, host_buffers, false, timing).await
+            reserve_with_buffers_for(class, id, until, host_buffers, continuing, timing).await
         },
     )
     .await?;

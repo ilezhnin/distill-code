@@ -179,6 +179,120 @@ test("an unfinished tool call prevents capturing a successful answer", () => {
   f.input.end();
 });
 
+function repositoryResult(calls, patch = {}) {
+  const f = openedTurn(false);
+  for (const [step_index, state, tool_name = "run_command"] of calls) {
+    f.emit({
+      event: "step_update",
+      step_update: {
+        conversation_id: "session",
+        step_type: "tool",
+        step_index,
+        state,
+        tool_name,
+      },
+    });
+  }
+  f.emit({
+    event: "result",
+    result: {
+      status: "SUCCESS",
+      conversation_id: "session",
+      num_turns: 1,
+      response: "answer",
+      usage,
+      ...patch,
+    },
+  });
+  f.input.end();
+  return f.frames;
+}
+
+const resumedCommands = [
+  [4, "ACTIVE"],
+  [4, "DONE"],
+  [6, "ACTIVE"],
+  [6, "DONE"],
+];
+
+test("a missing command update stays visible as failed after later commands and a successful turn", () => {
+  const frames = repositoryResult([[2, "ACTIVE"], ...resumedCommands]);
+  assert.equal(frames.at(-1).result?.stopReason, "end_turn");
+  assert.equal(frames.at(-1).result.usage.totalTokens, usage.total_tokens);
+  assert.equal(frames.at(-2).params.update.content.text, "answer");
+  assert.deepEqual(frames.at(-3).params.update, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "2",
+    title: "run_command",
+    kind: "execute",
+    status: "failed",
+  });
+});
+
+test("reversed command indices and contradictory states cannot establish recovery", () => {
+  for (const calls of [
+    [
+      [2, "ACTIVE"],
+      ...resumedCommands.slice(2),
+      ...resumedCommands.slice(0, 2),
+    ],
+    [[2, "ACTIVE"], [4, "ACTIVE"], [4, "ERROR"], ...resumedCommands.slice(1)],
+    [[2, "DONE"], [2, "ACTIVE"], ...resumedCommands],
+  ]) {
+    const frames = repositoryResult(calls);
+    assert.match(frames.at(-1).error.message, /could not finish/);
+    assert(!frames.some((x) => x.params?.update.content));
+  }
+});
+
+test("parallel, trailing, unknown and failed calls cannot establish command recovery", () => {
+  for (const calls of [
+    [
+      [2, "ACTIVE"],
+      [3, "ACTIVE"],
+      [3, "DONE"],
+    ],
+    [
+      [2, "ACTIVE"],
+      [4, "DONE"],
+      [6, "DONE"],
+    ],
+    [[1, "ACTIVE"], [2, "ACTIVE"], ...resumedCommands],
+    [...resumedCommands, [8, "ACTIVE"]],
+    [[2, "ACTIVE", "unknown"], ...resumedCommands],
+    [[2, "ACTIVE", "write_file"], ...resumedCommands],
+    [
+      [2, "ACTIVE"],
+      [4, "ERROR"],
+      [6, "DONE"],
+    ],
+    [
+      [2, "ACTIVE"],
+      [4, "ACTIVE"],
+      [6, "ACTIVE"],
+      [4, "DONE"],
+      [6, "DONE"],
+    ],
+  ]) {
+    const frames = repositoryResult(calls);
+    assert.match(frames.at(-1).error.message, /could not finish/);
+    assert(!frames.some((x) => x.params?.update.content));
+  }
+  for (const patch of [
+    { status: "ERROR" },
+    { error: "interrupted" },
+    { finished_reason: "cancelled" },
+    { finished_reason: "CANCELLED" },
+    { conversation_id: "other" },
+    { usage: null },
+    { response: null },
+  ]) {
+    const frames = repositoryResult([[2, "ACTIVE"], ...resumedCommands], patch);
+    assert.equal(frames.at(-1).error.code, -32603);
+    assert(!frames.some((x) => x.params?.update.content));
+  }
+});
+
 test("cancel ends the running CLI and returns exactly one cancelled prompt result", () => {
   const f = fixture();
   f.init();
@@ -718,6 +832,48 @@ test("error classification distinguishes quota, rate limit, auth expiry and gene
       -32603,
       "Antigravity quota limit reached",
       { errorKind: "quota_exhausted" },
+    ],
+    [
+      "Individual quota reached. Resets in 1h.",
+      -32603,
+      "Antigravity quota limit reached",
+      { errorKind: "quota_exhausted" },
+    ],
+    [
+      "You have exhausted your quota on this model.",
+      -32603,
+      "Antigravity quota limit reached",
+      { errorKind: "quota_exhausted" },
+    ],
+    [
+      "QUOTA_EXCEEDED",
+      -32603,
+      "Antigravity quota limit reached",
+      { errorKind: "quota_exhausted" },
+    ],
+    [
+      "HTTP 429: You exceeded your current quota",
+      -32603,
+      "Antigravity quota limit reached",
+      { errorKind: "quota_exhausted" },
+    ],
+    [
+      "5-hour third-party usage limit reached.",
+      -32603,
+      "Antigravity quota limit reached",
+      { errorKind: "quota_exhausted" },
+    ],
+    [
+      "HTTP 429: rate limit exceeded while fetching quota",
+      -32603,
+      "Antigravity rate limit reached",
+      undefined,
+    ],
+    [
+      "Failed to read /secret/path/quota.json",
+      -32603,
+      "Antigravity did not complete this benchmark turn",
+      undefined,
     ],
     [
       "HTTP 429 RESOURCE_EXHAUSTED: rate limit exceeded for /secret/path",

@@ -185,12 +185,12 @@ impl NativeBackend {
             judge.model_id,
             attempt.id
         );
-        let _sandbox_cleanup = sandbox::Cleanup(Some(job));
+        let _sandbox_cleanup = sandbox::Cleanup(Some(job.clone()));
         // A judge grades an answer a provider was already paid for: the
         // sandbox admits its session ahead of new attempts, without the room
         // a new text attempt leaves for one more repository attempt, and a
         // refusal keeps memory from new attempts until the judge fits.
-        let continuing = sandbox::Continuing::new(judge_owner.clone());
+        let continuing = sandbox::Continuing::new(judge_owner.clone(), job);
         let mut session = host
             .create_owned_session(
                 OwnedSessionRequest {

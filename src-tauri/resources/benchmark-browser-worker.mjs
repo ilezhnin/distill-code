@@ -789,7 +789,10 @@ try {
     });
     if (unexpectedNavigation)
       throw new Error("Candidate navigated outside the artifact document");
-    if (screenshot.length > 2 * 1024 * 1024)
+    // Judge dispatch accepts up to 6 MiB of base64 image data.
+    const cap =
+      request.kind === "render" ? ((6 * 1024 * 1024) / 4) * 3 : MAX_ARTIFACT;
+    if (screenshot.length > cap)
       throw new Error("Screenshot exceeds artifact cap");
     await writeFile(request.screenshotPath, screenshot, { flag: "wx" });
   }

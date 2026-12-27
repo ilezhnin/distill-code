@@ -51,25 +51,20 @@ impl Drop for Reservation {
     }
 }
 
-/// Reserve a candidate session's process tree. Its admission record, with
-/// the Windows CPU share the broker decided on, waits for the attempt's
-/// evidence.
-/// Owners of sessions that continue a workflow already under way: a later
-/// step, whose earlier steps a provider already worked on. Admission lets
-/// such a session ahead of new attempts and past the CPU pressure guards;
-/// its ceilings, memory and the Windows floors still bound it (bench-budget).
-pub(super) static CONTINUING: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// A later workflow step or judge opens a session by owner, but prepares
+/// its workspace by sandbox job. Both reservations need the same priority.
+pub(super) static CONTINUING: std::sync::Mutex<BTreeMap<String, String>> =
+    std::sync::Mutex::new(BTreeMap::new());
 
 /// Marks `owner`'s session as continuing a workflow while this lives.
 pub(crate) struct Continuing(pub(super) String);
 
 impl Continuing {
-    pub(crate) fn new(owner: String) -> Self {
+    pub(crate) fn new(owner: String, job: String) -> Self {
         CONTINUING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(owner.clone());
+            .insert(owner.clone(), job);
         Self(owner)
     }
 }
@@ -88,7 +83,18 @@ pub(crate) fn continues(owner: &str) -> bool {
     CONTINUING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .contains(owner)
+        .contains_key(owner)
+}
+
+/// Only the workspace copy shares the session's priority. Other helpers
+/// can use the same job id after the turn, while the guard is still alive.
+pub(super) fn continuing_copy(program: &str, id: &str) -> bool {
+    program == "/usr/local/sbin/bench-copy"
+        && CONTINUING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .any(|job| job == id)
 }
 
 pub(super) const GROUP_BUSY: &str =
@@ -140,15 +146,6 @@ pub(crate) async fn reserve(
     reservation.admission.host_cpu_mean = host_cpu_mean();
     record_session_admission(id, reservation.admission.clone());
     Ok(reservation)
-}
-
-pub(super) async fn reserve_with_buffers(
-    class: ResourceClass,
-    id: &str,
-    deadline_ms: u64,
-    host_buffers: usize,
-) -> io::Result<Reservation> {
-    reserve_with_buffers_for(class, id, deadline_ms, host_buffers, false, false).await
 }
 
 /// Asks the broker to admit `class` for `id`: `reserve`, or `admits` for the

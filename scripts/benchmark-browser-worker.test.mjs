@@ -33,7 +33,7 @@ $disk=[uint64]$volume.AvailableFreeSpace
 Write-Output "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()),$ram,$commit,$disk,1001"
 `;
 
-async function reserveBrowser(id) {
+async function reserveBrowser(id, envelopeCap) {
   assert.equal(
     process.platform,
     "win32",
@@ -64,7 +64,7 @@ async function reserveBrowser(id) {
         id,
         String(deadline),
         gate,
-        String(8 * 1024 * 1024 + 128 * 1024),
+        String(2 * envelopeCap + 128 * 1024),
       ],
       { encoding: "utf8", windowsHide: true, timeout: 15000, maxBuffer: 4096 },
     );
@@ -83,7 +83,9 @@ async function reserveBrowser(id) {
 
 async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
   const id = `browser-test-${randomUUID()}`;
-  const reservation = await reserveBrowser(id);
+  const envelopeCap =
+    kind === "render" ? 6 * 1024 * 1024 + 512 * 1024 : 4 * 1024 * 1024;
+  const reservation = await reserveBrowser(id, envelopeCap);
   const child = spawn(
     "wsl.exe",
     [
@@ -129,7 +131,7 @@ async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
   }, 440000);
   child.stdout.on("data", (chunk) => {
     assert.ok(
-      Buffer.byteLength(text) + chunk.length <= 4 * 1024 * 1024,
+      Buffer.byteLength(text) + chunk.length <= envelopeCap,
       "Bounded browser envelope",
     );
     text += chunk;
@@ -186,6 +188,21 @@ async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
     );
   return envelope.result ?? envelope;
 }
+
+test("a detailed judge PNG can exceed the source limit without resizing", async () => {
+  const frame = await evaluate(
+    "render",
+    `<style>body{margin:0}</style><svg width="1600" height="900">
+      <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".41" numOctaves="2"/></filter>
+      <rect width="100%" height="100%" filter="url(#grain)"/></svg>`,
+    { viewport: { width: 1600, height: 900 } },
+  );
+  const png = Buffer.from(frame.screenshot, "base64");
+  assert.ok(png.length > 2 * 1024 * 1024);
+  assert.ok(frame.screenshot.length <= 6 * 1024 * 1024);
+  assert.equal(png.readUInt32BE(16), 1600);
+  assert.equal(png.readUInt32BE(20), 900);
+});
 
 test("a filtered animated SVG can use the judge render budget for its screenshot", async () => {
   const layers = Array.from(

@@ -29,7 +29,14 @@ function classifyError(detail) {
       message: "Authentication required: Antigravity sign-in expired",
     };
   }
-  if (/quota|exhausted your capacity|usage limit/i.test(detail)) {
+  if (
+    /\b(?:quota_(?:exhausted|exceeded)|exhausted your capacity|(?:quota(?: limit)?|usage limit) (?:reached|exceeded|exhausted))\b/i.test(
+      detail,
+    ) ||
+    /\b(?:reached|exceeded|exhausted) (?:your|the) (?:current )?(?:quota|usage limit)\b/i.test(
+      detail,
+    )
+  ) {
     return {
       code: -32603,
       message: "Antigravity quota limit reached",
@@ -52,6 +59,30 @@ function classifyError(detail) {
   };
 }
 
+// agy can omit a command's terminal update. Require two later completed
+// commands in step order, one started after the other finished. Parallel
+// siblings and contradictory histories cannot establish recovery.
+function commandsResumed(calls, id, pending) {
+  if (pending.name !== "run_command") return false;
+  let lastIndex = Number(id);
+  let firstFinish = Infinity;
+  let resumed = false;
+  for (const [key, tool] of calls) {
+    if (tool.conflict) return false;
+    if (
+      tool.name === "run_command" &&
+      tool.status === "completed" &&
+      tool.started > pending.updated
+    ) {
+      if (Number(key) <= lastIndex) return false;
+      lastIndex = Number(key);
+      if (tool.started > firstFinish) resumed = true;
+      firstFinish = Math.min(firstFinish, tool.updated);
+    }
+  }
+  return resumed;
+}
+
 // The pinned CLI alternates a discarded generation with its error notice.
 // A repository tool request also has an agent_response, followed by the
 // tool itself. Only count consecutive pairs after the last settled tool.
@@ -70,7 +101,7 @@ function observeRetry(sequence, step, isText, tools) {
   if (active && active !== type) return;
   if (!isText && type === "tool") {
     // Several tool calls may finish out of order. The tool handler validates
-    // identities and states, and the result still requires all calls settled.
+    // identities and states. A retry verdict requires all calls settled.
     if (
       index !== through + 1 &&
       tools.get(String(index))?.status !== "in_progress"
@@ -229,6 +260,7 @@ export function serve({
     effort && !model.endsWith(`-${effort}`) ? `${model}-${effort}` : model;
   let child, session, opening, turn;
   const toolCalls = new Map();
+  let toolEvent = 0;
   let retrySequence;
   let responseStep;
   let discardedThrough = -1;
@@ -396,10 +428,8 @@ export function serve({
         return;
       }
       const toolCallId = String(step.step_index);
-      if (
-        toolCalls.has(toolCallId) &&
-        toolCalls.get(toolCallId).name !== name
-      ) {
+      const previous = toolCalls.get(toolCallId);
+      if (previous && previous.name !== name) {
         stop("Antigravity changed the identity of a repository tool call");
         return;
       }
@@ -416,15 +446,25 @@ export function serve({
         return;
       }
       update({
-        sessionUpdate: toolCalls.has(toolCallId)
-          ? "tool_call_update"
-          : "tool_call",
+        sessionUpdate: previous ? "tool_call_update" : "tool_call",
         toolCallId,
         title: name,
         kind: toolKinds.get(name) ?? "other",
         status,
       });
-      toolCalls.set(toolCallId, { name, status });
+      const order = ++toolEvent;
+      toolCalls.set(toolCallId, {
+        name,
+        status,
+        started:
+          previous?.started ?? (step.state === "ACTIVE" ? order : undefined),
+        updated: order,
+        conflict:
+          previous?.conflict ||
+          (previous &&
+            previous.status !== "in_progress" &&
+            previous.status !== status),
+      });
       return;
     }
     if (event.event !== "result") return;
@@ -448,22 +488,18 @@ export function serve({
       return;
     }
     const usage = usageOf(r.usage);
-    const unfinished = Array.from(toolCalls.values()).some(
-      (t) => t.status === "in_progress",
+    const unfinished = [...toolCalls].filter(
+      ([, tool]) => tool.status === "in_progress",
     );
     if (r.status !== "SUCCESS") {
       if (usage) update({ sessionUpdate: "message_usage", usage });
       const classified =
-        (!unfinished &&
+        (!unfinished.length &&
           !responseStep &&
           r.num_turns === 1 &&
           generationStop(r, retrySequence)) ||
         classifyError(detail);
       stop(classified.message, classified.code, classified.data);
-      return;
-    }
-    if (unfinished) {
-      stop("Antigravity could not finish a repository tool");
       return;
     }
     if (
@@ -480,6 +516,25 @@ export function serve({
     if (!usage) {
       stop("Antigravity did not report valid token usage");
       return;
+    }
+    if (unfinished.length) {
+      const [id, pending] = unfinished[0];
+      if (
+        r.error ||
+        /^(?:error|cancelled|canceled)$/i.test(r.finished_reason) ||
+        unfinished.length !== 1 ||
+        !commandsResumed(toolCalls, id, pending)
+      ) {
+        stop("Antigravity could not finish a repository tool");
+        return;
+      }
+      update({
+        sessionUpdate: "tool_call_update",
+        toolCallId: id,
+        title: pending.name,
+        kind: toolKinds.get(pending.name),
+        status: "failed",
+      });
     }
     update({
       sessionUpdate: "agent_message_chunk",
@@ -576,6 +631,7 @@ export function serve({
       }
       turn = id;
       toolCalls.clear();
+      toolEvent = 0;
       retrySequence = { through: 0, steps: 0 };
       responseStep = undefined;
       discardedThrough = -1;

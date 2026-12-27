@@ -870,11 +870,8 @@ impl ExecutionBackend for NativeBackend {
             // of untouched cells can exhaust the supervisor process budget.
             // Arm before the first workspace/session operation instead, so
             // partial setup, cancellation and paid turns still clean up.
-            let mut cleanup = sandbox::Cleanup(Some(if repository {
-                repository_execution::attempt_id(&turn_owner(&attempt))
-            } else {
-                text_execution::attempt_id(&turn_owner(&attempt))
-            }));
+            let mut cleanup =
+                sandbox::Cleanup(Some(sandbox_job(&turn_owner(&attempt), repository)));
             if let Some(id) = cleanup.0.as_deref() {
                 // The sandbox's cgroup leaf names no attempt; this line maps it.
                 log::info!(
@@ -1132,13 +1129,10 @@ impl ExecutionBackend for NativeBackend {
         mut attempt: Attempt,
     ) -> BoxFuture<'a, Result<Option<Attempt>>> {
         Box::pin(async move {
-            let mut cleanup = sandbox::Cleanup(Some(
-                if attempt.configuration.execution_profile == "protected_repository" {
-                    repository_execution::attempt_id(&turn_owner(&attempt))
-                } else {
-                    text_execution::attempt_id(&turn_owner(&attempt))
-                },
-            ));
+            let mut cleanup = sandbox::Cleanup(Some(sandbox_job(
+                &turn_owner(&attempt),
+                attempt.configuration.execution_profile == "protected_repository",
+            )));
             if let Some(id) = cleanup.0.as_deref() {
                 sandbox::kill("session", id).await?;
             }

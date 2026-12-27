@@ -3,7 +3,8 @@ use super::*;
 use crate::services::benchmarks::{
     artifact_context,
     runner::{
-        reached_provider, requeue, returns_to_queue, settled_failure, turn_owner, SIGN_IN_WAIT,
+        reached_provider, requeue, returns_to_queue, sandbox_job, settled_failure, turn_owner,
+        SIGN_IN_WAIT,
     },
     workflow_campaign::{CampaignConcurrency, WorkerAdmission},
 };
@@ -575,7 +576,11 @@ impl Trajectory<'_> {
             // A later step of a workflow a provider already worked on goes
             // ahead of new attempts in the sandbox.
             let continuing = (!untouched).then(|| {
-                crate::services::benchmark_sandbox::Continuing::new(turn_owner(&saved.attempt))
+                let owner = turn_owner(&saved.attempt);
+                let repository =
+                    crate::services::benchmarks::repository::is_repository_case(&version.manifest);
+                let job = sandbox_job(&owner, repository);
+                crate::services::benchmark_sandbox::Continuing::new(owner, job)
             });
             let result = service
                 .backend

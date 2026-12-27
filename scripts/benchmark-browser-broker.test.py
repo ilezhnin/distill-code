@@ -45,6 +45,12 @@ class BrokerBounds(unittest.TestCase):
         accepted=broker.validate_request(self.request(output='a'*broker.MAX_SCREENSHOT))
         self.assertEqual(len(accepted['output']),broker.MAX_SCREENSHOT)
 
+    def test_only_judge_pngs_can_exceed_the_source_cap(self):
+        self.assertEqual(broker.screenshot_limit('render'),6*1024*1024//4*3)
+        self.assertEqual(broker.screenshot_limit('browser'),2*1024*1024)
+        with self.assertRaises(ValueError):
+            broker.validate_request(self.request(output='x'*(2*1024*1024+1)))
+
     def test_invalid_kinds_output_and_spec_are_rejected(self):
         for value in [{'kind':'shell'},{'output':{}},{'spec':[]},{'spec':None}]:
             with self.subTest(value=value),self.assertRaises(ValueError):

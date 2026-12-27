@@ -624,6 +624,7 @@ impl BenchmarkService {
         if a.reason
             .as_deref()
             .is_some_and(|reason| reason.starts_with("Waiting for local resources"))
+            || waits_on_account(a)
         {
             a.reason = None;
         }

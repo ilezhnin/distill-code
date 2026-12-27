@@ -1,6 +1,14 @@
 //! The native backend: sandbox readiness, model identity, receipts and credit use.
 use super::*;
 
+pub(in crate::services::benchmarks) fn sandbox_job(owner: &str, repository: bool) -> String {
+    if repository {
+        repository_execution::attempt_id(owner)
+    } else {
+        text_execution::attempt_id(owner)
+    }
+}
+
 pub struct NativeBackend {
     pub app: tauri::AppHandle,
     pub(in super::super) inventories: RunInventories,

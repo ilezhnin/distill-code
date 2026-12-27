@@ -37,6 +37,9 @@ def read_regular(path, cap):
     finally:
         os.close(fd)
 
+def screenshot_limit(kind):
+    return 6 * 1024 * 1024 // 4 * 3 if kind == 'render' else MAX_SCREENSHOT
+
 def validate_request(raw):
     if len(raw) > MAX_REQUEST:
         raise ValueError('Browser request exceeds limit')
@@ -228,7 +231,8 @@ def evaluate(id, seconds, identity=None, request=None):
                     raise ValueError('Chromium reported a different pinned version')
                 screenshot = None
                 if request['screenshotPath'] and not result.get('candidatePolicyViolation'):
-                    screenshot = base64.b64encode(read_regular(directory/'preview.png',MAX_SCREENSHOT)).decode()
+                    cap = screenshot_limit(request['kind'])
+                    screenshot = base64.b64encode(read_regular(directory/'preview.png',cap)).decode()
                 response = {'result':result,'screenshot':screenshot,
                             'runtimeRevision':identity['expectedRevision'],
                             'installedRevision':identity['revision'],'runtime':identity['runtime']}

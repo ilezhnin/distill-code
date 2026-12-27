@@ -1175,11 +1175,18 @@ fn credential_conflicts_are_reported_per_account_outside_runtime_identity() {
 fn a_continuing_owner_is_marked_only_while_its_guard_lives() {
     let owner = "invented-step:1".to_owned();
     assert!(!continues(&owner));
-    let guard = Continuing::new(owner.clone());
+    let copy = "/usr/local/sbin/bench-copy";
+    let job = "text-invented-step";
+    assert!(!continuing_copy(copy, job));
+    let guard = Continuing::new(owner.clone(), job.into());
     assert!(continues(&owner));
     assert!(!continues("invented-step:2"));
+    assert!(continuing_copy(copy, job));
+    assert!(!continuing_copy(copy, "text-unrelated"));
+    assert!(!continuing_copy("/usr/local/sbin/bench-patch", job));
     drop(guard);
     assert!(!continues(&owner));
+    assert!(!continuing_copy(copy, job));
 }
 
 /// Readiness checks within the reuse window share one observation, and

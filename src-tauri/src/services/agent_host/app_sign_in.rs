@@ -56,6 +56,13 @@ const RETRY_AFTER_FAILURE_MS: i64 = 15 * 60_000;
 pub(crate) const APP_SIGN_IN_SHORT: &str =
     "the Flock sign-in this test runs on is renewed before it starts";
 
+pub(crate) fn app_sign_in_wait(reason: &str) -> bool {
+    matches!(
+        reason,
+        APP_SIGN_IN_DRAIN | APP_SIGN_IN_HELD | APP_SIGN_IN_CHANGING | APP_SIGN_IN_SHORT
+    )
+}
+
 pub(crate) const KEEPALIVE_LEAD_MS: i64 = 30 * 60_000;
 
 /// When the keep-alive first looks, after the host starts: soon, so a renewal

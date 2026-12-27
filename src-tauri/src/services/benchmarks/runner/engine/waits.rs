@@ -94,19 +94,29 @@ pub(in crate::services::benchmarks) async fn reset_account_waits(
             continue;
         }
         let reason = attempt.reason.as_deref().unwrap_or_default();
-        let account_wait = reason == SIGN_IN_WAIT_REASON
-            || waits_on_usage(attempt)
+        let account_wait = waits_on_account(attempt)
             || (attempt.phase == AWAITING_JUDGES
                 && (attempt.reason.is_none()
                     || judge_policy_waiting(attempt)
                     || reason == JUDGING_STOPPED
-                    || judge_watchdog::queue_stalled(attempt)))
-            || reason == crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY;
+                    || judge_watchdog::queue_stalled(attempt)));
         if account_wait {
             end_wait(store, attempt).await?;
         }
     }
     Ok(())
+}
+
+/// Account holds end on resume or admission. Keep other refusals: the
+/// runner needs them to detect a repeated failure after an operator retry.
+pub(super) fn waits_on_account(attempt: &Attempt) -> bool {
+    attempt.reason.as_deref().is_some_and(|reason| {
+        reason == SIGN_IN_WAIT_REASON
+            || reason == crate::services::provider_account_status::grok::BENCHMARK_BRIDGE_BUSY
+            || crate::services::agent_host::app_sign_in_wait(reason)
+            || reason.starts_with(MOVED_ACCOUNT)
+            || waits_on_usage(attempt)
+    })
 }
 
 /// Whether what `attempt` waits for is a usage limit: its own account's, or

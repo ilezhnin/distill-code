@@ -365,7 +365,7 @@ pub(in super::super) async fn saved_rendering(
     let cap = if textual {
         max_text_bytes
     } else {
-        2 * 1024 * 1024
+        crate::services::benchmarks::worker::MAX_RENDER_PNG as u64
     };
     if !metadata.is_file() || metadata.len() > cap {
         return Err(BenchmarkError::new(
@@ -683,6 +683,30 @@ mod tests {
         assert!(compatible_open_batch(&evaluations, "current rules", "other renderer").is_none());
         let old = compatible_open_batch(&evaluations, "old rules", "text").unwrap();
         assert_eq!(old.asked, vec![panel[0].clone()]);
+    }
+
+    #[tokio::test]
+    async fn a_large_judge_png_can_resume_only_with_its_saved_hash() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("rendering.png");
+        let mut png = vec![0; crate::services::benchmarks::worker::MAX_RENDER_PNG];
+        png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        tokio::fs::write(&path, &png).await.unwrap();
+        let mut open = OpenBatch {
+            id: "invented-batch".into(),
+            panel: Vec::new(),
+            asked: Vec::new(),
+            expected: 0,
+            rendering: path.to_string_lossy().into_owned(),
+            rendering_hash: fixtures::hash(&png),
+        };
+        assert!(saved_rendering(&open, false, 64).await.unwrap() == png);
+        open.rendering_hash.clear();
+        assert!(saved_rendering(&open, false, 64).await.is_err());
+        png.push(0);
+        open.rendering_hash = fixtures::hash(&png);
+        tokio::fs::write(&path, png).await.unwrap();
+        assert!(saved_rendering(&open, false, 64).await.is_err());
     }
 
     #[tokio::test]

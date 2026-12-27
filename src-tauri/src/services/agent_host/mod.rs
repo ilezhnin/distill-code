@@ -4,7 +4,7 @@
 //! defaults, MCP configuration, and skill/agent/project files itself.
 
 mod app_sign_in;
-pub(crate) use self::app_sign_in::Asker as SignInAsker;
+pub(crate) use self::app_sign_in::{app_sign_in_wait, Asker as SignInAsker};
 pub(crate) mod antigravity;
 mod background;
 pub mod bridge;

@@ -9,7 +9,10 @@ use std::{path::PathBuf, sync::OnceLock, time::Duration};
 
 const MAX_REQUEST: usize = 4 * 1024 * 1024;
 const MAX_SCREENSHOT: usize = 2 * 1024 * 1024;
+// Judge dispatch accepts up to 6 MiB of base64 image data.
+pub(crate) const MAX_RENDER_PNG: usize = 6 * 1024 * 1024 / 4 * 3;
 const MAX_ENVELOPE: usize = 3 * 1024 * 1024 + 262_144;
+const MAX_RENDER_ENVELOPE: usize = MAX_RENDER_PNG.div_ceil(3) * 4 + 512 * 1024;
 
 #[derive(Clone)]
 pub struct WorkerRuntime {
@@ -93,10 +96,10 @@ fn browser_timeout(spec: &Value, draft_seconds: u32) -> Result<Duration> {
     Ok(Duration::from_secs(seconds))
 }
 
-fn screenshot(envelope: &Value) -> Result<Option<Vec<u8>>> {
+fn screenshot(envelope: &Value, cap: usize) -> Result<Option<Vec<u8>>> {
     match envelope.get("screenshot") {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(encoded)) if encoded.len() <= MAX_SCREENSHOT.div_ceil(3) * 4 => {
+        Some(Value::String(encoded)) if encoded.len() <= cap.div_ceil(3) * 4 => {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(encoded)
                 .map_err(|_| {
@@ -105,7 +108,7 @@ fn screenshot(envelope: &Value) -> Result<Option<Vec<u8>>> {
                         "Browser screenshot encoding is invalid",
                     )
                 })?;
-            if bytes.len() > MAX_SCREENSHOT || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            if bytes.len() > cap || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
                 return Err(BenchmarkError::new(
                     "budget_reached",
                     "Browser screenshot is invalid or exceeds cap",
@@ -225,7 +228,11 @@ async fn execute(request: Value, timeout: Duration) -> Result<Value> {
         "/usr/local/sbin/bench-browser",
         &["evaluate", &id, &seconds],
         Some(&bytes),
-        MAX_ENVELOPE,
+        if request["kind"] == "render" {
+            MAX_RENDER_ENVELOPE
+        } else {
+            MAX_ENVELOPE
+        },
         timeout + Duration::from_secs(420),
     )
     .await;
@@ -316,7 +323,7 @@ pub async fn render(html: &str, width: u32, height: u32) -> Result<(Vec<u8>, Str
             "Linux rendering exceeded its time budget",
         ));
     }
-    let png = screenshot(&envelope)?.ok_or_else(|| {
+    let png = screenshot(&envelope, MAX_RENDER_PNG)?.ok_or_else(|| {
         BenchmarkError::new("evaluation_error", "Linux renderer returned no screenshot")
     })?;
     // `execute` already checked this is a 64-digit hex revision.
@@ -540,7 +547,7 @@ async fn evaluate_through(
     };
     let id = uuid::Uuid::new_v4().to_string();
     let directory = runtime.root.join("evaluations").join(&id);
-    let image = screenshot(&envelope)?;
+    let image = screenshot(&envelope, MAX_SCREENSHOT)?;
     if image
         .as_ref()
         .is_some_and(|bytes| bytes.len() as u64 > draft.limits.max_artifact_bytes)
@@ -642,13 +649,35 @@ mod tests {
         }
     }
     #[test]
+    fn judge_png_limit_is_independent_of_the_source_and_check_limits() {
+        let mut png = vec![0; MAX_RENDER_PNG + 1];
+        png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        let envelope = |size| json!({"screenshot":base64::engine::general_purpose::STANDARD.encode(&png[..size])});
+        let full = envelope(MAX_RENDER_PNG);
+        assert_eq!(full["screenshot"].as_str().unwrap().len(), 6 * 1024 * 1024);
+        assert!(serde_json::to_vec(&full).unwrap().len() < MAX_RENDER_ENVELOPE);
+        assert_eq!(
+            screenshot(&full, MAX_RENDER_PNG).unwrap().unwrap().len(),
+            MAX_RENDER_PNG
+        );
+        assert!(screenshot(&full, MAX_SCREENSHOT).is_err());
+        assert!(screenshot(&envelope(MAX_RENDER_PNG + 1), MAX_RENDER_PNG).is_err());
+    }
+
+    #[test]
     fn screenshot_rejects_bad_encoding_types_and_oversized_images() {
-        assert!(screenshot(&json!({"screenshot":"!"})).is_err());
-        assert!(screenshot(&json!({"screenshot":true})).is_err());
-        assert!(screenshot(&json!({"screenshot":"a".repeat(MAX_SCREENSHOT*2)})).is_err());
-        assert!(screenshot(&json!({"screenshot":null})).unwrap().is_none());
+        assert!(screenshot(&json!({"screenshot":"!"}), MAX_SCREENSHOT).is_err());
+        assert!(screenshot(&json!({"screenshot":true}), MAX_SCREENSHOT).is_err());
+        assert!(screenshot(
+            &json!({"screenshot":"a".repeat(MAX_SCREENSHOT*2)}),
+            MAX_SCREENSHOT
+        )
+        .is_err());
+        assert!(screenshot(&json!({"screenshot":null}), MAX_SCREENSHOT)
+            .unwrap()
+            .is_none());
         let encoded = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfixture");
-        assert!(screenshot(&json!({"screenshot":encoded}))
+        assert!(screenshot(&json!({"screenshot":encoded}), MAX_SCREENSHOT)
             .unwrap()
             .is_some());
     }

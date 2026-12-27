@@ -14,6 +14,46 @@ fn release(run: &str) {
 }
 
 #[tokio::test]
+async fn resume_rechecks_a_held_app_sign_in_and_the_flight_drops_the_old_reason() {
+    let (dir, service, backend) = setup().await;
+    let mut run = service
+        .start_run(serial_request(&service).await)
+        .await
+        .unwrap();
+    let until = now() + 60_000;
+    let [held, retry] = &mut run.attempts[..] else {
+        panic!("expected two cells")
+    };
+    held.reason = Some("the Flock sign-in this test needs is renewed once the chats and CLIs running on that account stop; this test starts then".into());
+    retry.reason = Some("Invented refusal before an answer".into());
+    for cell in [&mut *held, &mut *retry] {
+        cell.wait_until = Some(until);
+        service.store.save_attempt(cell).await.unwrap();
+    }
+    let (held, retry) = (held.id.clone(), retry.id.clone());
+    reset_account_waits(&service.store, &run).await.unwrap();
+    assert_eq!(service.store.attempt(&held).await.unwrap().wait_until, None);
+    assert_eq!(
+        service.store.attempt(&retry).await.unwrap().wait_until,
+        Some(until)
+    );
+    backend.hold_turns.store(true, Ordering::SeqCst);
+    let mut flights = tokio::task::JoinSet::new();
+    service
+        .fill(&mut flights, &mut Default::default())
+        .await
+        .unwrap();
+    let cell = service.store.attempt(&held).await.unwrap();
+    assert!(matches!(cell.phase.as_str(), "preparing" | "running"));
+    assert_eq!(cell.reason, None);
+    service.control(&run.id, "cancel").await.unwrap();
+    while let Some(result) = flights.join_next().await {
+        result.unwrap();
+    }
+    dir.close().await;
+}
+
+#[tokio::test]
 async fn renewal_moves_unstarted_tests_to_the_other_account_without_waiting() {
     let (dir, service, backend) = setup().await;
     *backend.accounts_of.lock().unwrap() = vec!["isolated".into(), "second".into()];
