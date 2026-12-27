@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::OnceCell;
 
+use crate::services::agent_host::store::SessionStore;
 use crate::services::agent_host::AgentHost;
 use crate::services::managed_node::managed_node_bin_dir;
 use crate::services::plugin_host::chat_feed::{self, ChatFeed};
@@ -23,6 +24,7 @@ use crate::services::plugin_host::manager::{
     Chats, Config, Confirm, Ineligible, InstallQuestion, PluginHostSnapshot, PluginInfo,
     PluginManager, SentTurn, Shown, Wait,
 };
+use crate::services::plugin_host::sidebar_visibility::{Change, PinAction};
 
 /// Carries a [`PluginHostSnapshot`] to the renderer after every change.
 pub const PLUGIN_STATE_EVENT: &str = "plugin-state-changed";
@@ -142,7 +144,33 @@ struct AppChats {
     app: AppHandle,
 }
 
+async fn restore_stored_chat(store: &SessionStore, chat: &str) -> Result<bool, String> {
+    let Some(record) = store.get_session(chat).await? else {
+        return Ok(false);
+    };
+    if record.archived_at.is_some() {
+        store.set_archived(chat, false).await?;
+    }
+    Ok(true)
+}
+
 impl Chats for AppChats {
+    fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>> {
+        let (app, chat) = (self.app.clone(), chat.to_owned());
+        Box::pin(async move {
+            let host = app.state::<AgentHost>().get_or_start(&app).await?;
+            host.store.set_archived(&chat, archived).await
+        })
+    }
+
+    fn restore_chat(&self, chat: &str) -> Wait<Result<bool, String>> {
+        let (app, chat) = (self.app.clone(), chat.to_owned());
+        Box::pin(async move {
+            let host = app.state::<AgentHost>().get_or_start(&app).await?;
+            restore_stored_chat(&host.store, &chat).await
+        })
+    }
+
     fn eligible(&self, chat: &str) -> Wait<Result<(), Ineligible>> {
         let (app, chat) = (self.app.clone(), chat.to_string());
         Box::pin(async move {
@@ -314,6 +342,68 @@ fn confirm_install(app: AppHandle) -> Confirm {
 #[tauri::command]
 pub async fn plugin_list(host: State<'_, PluginHost>) -> Result<PluginHostSnapshot, String> {
     Ok(host.manager().await?.snapshot())
+}
+
+#[tauri::command]
+pub async fn plugin_restore_chat(
+    host: State<'_, PluginHost>,
+    plugin_id: String,
+    session_id: String,
+) -> Result<bool, String> {
+    host.manager()
+        .await?
+        .restore_chat(&plugin_id, &session_id)
+        .await
+}
+
+#[tauri::command]
+pub async fn plugin_sidebar_visibility_update(
+    host: State<'_, PluginHost>,
+    plugin_id: String,
+    view_id: String,
+    hidden_ids: Vec<String>,
+    pin_action: PinAction,
+    current_pin: Option<String>,
+    reveal_after_save: Option<bool>,
+) -> Result<(), String> {
+    host.manager()
+        .await?
+        .change_visibility(
+            &plugin_id,
+            &view_id,
+            Change::Update {
+                hidden_ids,
+                pin_action,
+                current_pin,
+                reveal: reveal_after_save.unwrap_or(false),
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn plugin_sidebar_visibility_unlock(
+    host: State<'_, PluginHost>,
+    plugin_id: String,
+    view_id: String,
+    pin: String,
+) -> Result<(), String> {
+    host.manager()
+        .await?
+        .change_visibility(&plugin_id, &view_id, Change::Unlock(pin))
+        .await
+}
+
+#[tauri::command]
+pub async fn plugin_sidebar_visibility_lock(
+    host: State<'_, PluginHost>,
+    plugin_id: String,
+    view_id: String,
+) -> Result<(), String> {
+    host.manager()
+        .await?
+        .change_visibility(&plugin_id, &view_id, Change::Lock)
+        .await
 }
 
 #[tauri::command]
@@ -523,4 +613,34 @@ mod tests {
         );
         assert!(command_args(Some(serde_json::json!(["Mira"]))).is_err());
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn plugin_host_restores_the_same_sqlite_row_and_reports_missing_chats() {
+    let dir = crate::test_support::TempRoot::new();
+    let store = SessionStore::open(&dir.path().join("sidebar.db"))
+        .await
+        .unwrap();
+    dir.register(store.pool());
+    sqlx::query("INSERT INTO sessions (id,harness,cwd,created_at,updated_at) VALUES ('test','test','.',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
+        .execute(store.pool()).await.unwrap();
+    store.set_archived("test", true).await.unwrap();
+    assert!(store
+        .get_session("test")
+        .await
+        .unwrap()
+        .unwrap()
+        .archived_at
+        .is_some());
+    assert!(restore_stored_chat(&store, "test").await.unwrap());
+    let row = store.get_session("test").await.unwrap().unwrap();
+    assert!(row.archived_at.is_none());
+    assert!(restore_stored_chat(&store, "test").await.unwrap());
+    assert_eq!(
+        store.get_session("test").await.unwrap().unwrap().updated_at,
+        row.updated_at
+    );
+    assert!(!restore_stored_chat(&store, "missing").await.unwrap());
+    dir.close().await;
 }

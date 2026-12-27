@@ -226,8 +226,54 @@ export interface PluginActiveMessageAction {
   error?: string;
 }
 
+export interface SidebarVisibility {
+  hiddenIds: string[];
+  hasPin: boolean;
+  revealed: boolean;
+}
+
+export function restorePluginChat(pluginId: string, sessionId: string) {
+  return invoke<boolean>("plugin_restore_chat", { pluginId, sessionId });
+}
+
+export function updateSidebarVisibility(
+  pluginId: string,
+  viewId: string,
+  hiddenIds: string[],
+  pinAction: "keep" | "remove" | { set: string },
+  revealAfterSave: boolean,
+  currentPin?: string,
+) {
+  return invoke<void>("plugin_sidebar_visibility_update", {
+    pluginId,
+    viewId,
+    hiddenIds,
+    pinAction,
+    currentPin,
+    revealAfterSave,
+  });
+}
+
+export function unlockSidebarVisibility(
+  pluginId: string,
+  viewId: string,
+  pin: string,
+) {
+  return invoke<void>("plugin_sidebar_visibility_unlock", {
+    pluginId,
+    viewId,
+    pin,
+  });
+}
+
+export function lockSidebarVisibility(pluginId: string, viewId: string) {
+  return invoke<void>("plugin_sidebar_visibility_lock", { pluginId, viewId });
+}
+
 /** Everything the renderer shows about plugins. */
 export interface PluginHostSnapshot {
+  sidebarOwnedChats?: Record<string, string[]>;
+  sidebarVisibility?: Record<string, SidebarVisibility>;
   plugins: PluginInfo[];
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Record<string, string[]>;

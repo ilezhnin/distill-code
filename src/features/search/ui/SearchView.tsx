@@ -1,3 +1,4 @@
+import { useGeneralChatFilter } from "@/features/plugins/lib/sidebarPrivacy";
 import {
   useCallback,
   useEffect,
@@ -146,17 +147,19 @@ export function SearchView({
   const personas = useAgentStore((state) => state.personas);
   const projects = useProjectStore((state) => state.projects);
 
+  const generalChat = useGeneralChatFilter();
   const visibleSessions = useMemo(
     () =>
       getVisibleSessions(
         sessions.filter(
           (session) =>
+            generalChat(session.id) &&
             !session.archivedAt &&
             !isNestedExecutorSession(session, nestedExecutorIds),
         ),
         localMessageCountsBySession,
       ),
-    [localMessageCountsBySession, nestedExecutorIds, sessions],
+    [localMessageCountsBySession, nestedExecutorIds, sessions, generalChat],
   );
 
   const resolvers = useMemo(
@@ -315,7 +318,7 @@ export function SearchView({
     [visibleSessions],
   );
   const displayedChatResults = trimmedDebouncedQuery.length
-    ? chatResults
+    ? chatResults.filter((result) => generalChat(result.session.id))
     : recentChatResults;
 
   const hasAnyResults =

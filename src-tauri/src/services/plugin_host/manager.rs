@@ -40,6 +40,8 @@ use super::manifest::{
 use super::package::MANIFEST;
 use super::permissions::{ActionOn, Authority};
 use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
+use super::sidebar_chats::SidebarChats;
+use super::sidebar_visibility::{Change, SidebarVisibility, Visibility};
 use super::supervisor::{Backoff, Ended, Failure, Launch, Order, Running, Service};
 use super::types::{safe_line, unique, ApiVersion, PluginId, Refusal};
 use crate::services::agent_host::protocol;
@@ -136,6 +138,8 @@ pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// What the manager needs to know about chats.
 pub trait Chats: Send + Sync + 'static {
+    fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>>;
+    fn restore_chat(&self, chat: &str) -> Wait<Result<bool, String>>;
     /// Whether a plugin may be used in `chat` at this moment, or why not: a
     /// chat that does not exist, a hidden one, a benchmark's and a task's are
     /// refused.
@@ -375,6 +379,8 @@ pub struct PluginHostSnapshot {
     /// Session id to the id of the plugin that keeps that chat's history.
     /// Such a chat writes nothing to the operator's memory.
     pub history_authorities: BTreeMap<String, String>,
+    pub sidebar_owned_chats: BTreeMap<String, BTreeSet<String>>,
+    pub sidebar_visibility: BTreeMap<String, Visibility>,
 }
 
 /// A backend that is served.
@@ -814,6 +820,8 @@ struct Inner {
     config: Config,
     /// Held by whatever changes what is installed or running.
     registry: Mutex<Registry>,
+    owned: StateLock<SidebarChats>,
+    visibility: StateLock<SidebarVisibility>,
     plugins: StateLock<BTreeMap<String, Plugin>>,
     feed: Arc<ChatFeed>,
     context: Arc<ContextPacks>,
@@ -1044,6 +1052,10 @@ impl PluginManager {
         let inner = Arc::new(Inner {
             config,
             registry: Mutex::new(registry),
+            owned: StateLock::new(SidebarChats::open(&folder).map_err(PluginError::Failed)?),
+            visibility: StateLock::new(
+                SidebarVisibility::open(&folder).map_err(PluginError::Failed)?,
+            ),
             plugins: StateLock::new(BTreeMap::new()),
             feed,
             context,
@@ -1225,6 +1237,48 @@ impl PluginManager {
         inner.info(&id)
     }
 
+    pub async fn restore_chat(&self, plugin: &str, chat: &str) -> Result<bool, String> {
+        let inner = &self.inner;
+        let _registry = inner.registry.lock().await;
+        if !inner
+            .snapshot()
+            .sidebar_owned_chats
+            .get(plugin)
+            .is_some_and(|ids| ids.contains(chat))
+        {
+            return Err("This chat does not belong to the active sidebar".into());
+        }
+        inner.chats.restore_chat(chat).await
+    }
+
+    pub(crate) async fn change_visibility(
+        &self,
+        plugin: &str,
+        view: &str,
+        change: Change,
+    ) -> Result<(), String> {
+        let inner = &self.inner;
+        let registry = inner.registry.lock().await;
+        if !inner.plugins().get(plugin).is_some_and(|p| {
+            p.status == PluginStatus::Enabled && p.sidebar_views().iter().any(|v| v["id"] == view)
+        }) {
+            return Err("This sidebar view is unavailable".into());
+        }
+        let key = format!("{plugin}/{view}");
+        // Keep snapshots responsive while the worker verifies the PIN.
+        let mut next = inner.visibility().clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            next.change(key, change)?;
+            Ok::<_, String>(next)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        *inner.visibility() = saved;
+        drop(registry);
+        inner.emit();
+        Ok(())
+    }
+
     /// Switches the plugin on or off as a whole.
     pub async fn set_enabled(&self, id: &str, enabled: bool) -> Result<PluginInfo, PluginError> {
         let id = parse(id)?;
@@ -1237,6 +1291,11 @@ impl PluginManager {
         };
         let consent = inner.consent(&mut registry, action, &id)?;
         inner.stop(&id).await;
+        if let Err(error) = inner.archive_sidebar(&id, !enabled).await {
+            inner.reload(&mut registry, &id).await?;
+            inner.emit();
+            return Err(error);
+        }
         let changed = if enabled {
             registry.enable(&id, consent)
         } else {
@@ -1273,9 +1332,15 @@ impl PluginManager {
         let mut registry = inner.registry.lock().await;
         let consent = inner.consent(&mut registry, Action::Uninstall, &id)?;
         inner.stop(&id).await;
+        if let Err(error) = inner.archive_sidebar(&id, true).await {
+            inner.reload(&mut registry, &id).await?;
+            inner.emit();
+            return Err(error);
+        }
         registry
             .uninstall(&id, consent)
             .map_err(|error| inner.named(&id, error))?;
+        let forgotten = inner.owned().forget(&id.to_string());
         let removed = inner.plugins().remove(&id.to_string());
         if let Some(authority) = removed.and_then(|plugin| plugin.authority) {
             authority.lock().await.forget_chats();
@@ -1292,6 +1357,7 @@ impl PluginManager {
         };
         drop(registry);
         inner.emit();
+        forgotten.map_err(PluginError::Failed)?;
         cleared
     }
 
@@ -1486,7 +1552,18 @@ impl PluginManager {
             params.insert("args".into(), Value::Object(args));
         }
         let Some(target) = target else {
-            return inner.invoke(&id, invoked.kind, action, chat, params).await;
+            let turn = inner.plugins().get(&key).map(|p| p.turn);
+            let result = inner
+                .invoke(&id, invoked.kind, action, chat, params)
+                .await?;
+            if invoked.kind == COMMAND
+                && inner
+                    .record_sidebar(&key, turn, action, chat, &result)
+                    .map_err(PluginError::Failed)?
+            {
+                inner.emit();
+            }
+            return Ok(result);
         };
 
         let authority = inner.authority(&id)?;
@@ -1638,6 +1715,76 @@ impl PluginManager {
 }
 
 impl Inner {
+    fn owned(&self) -> MutexGuard<'_, SidebarChats> {
+        self.owned.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn visibility(&self) -> MutexGuard<'_, SidebarVisibility> {
+        self.visibility
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn archive_sidebar(&self, id: &PluginId, archived: bool) -> Result<(), PluginError> {
+        let key = id.to_string();
+        let ids = self.owned().get(&key);
+        for chat in ids {
+            if archived {
+                self.chats
+                    .set_archived(&chat, true)
+                    .await
+                    .map_err(PluginError::Failed)?;
+            } else {
+                self.chats
+                    .restore_chat(&chat)
+                    .await
+                    .map_err(PluginError::Failed)?;
+            }
+        }
+        if archived {
+            self.visibility().lock_plugin(&key);
+        }
+        Ok(())
+    }
+
+    fn record_sidebar(
+        &self,
+        key: &str,
+        turn: Option<u64>,
+        action: &str,
+        chat: &str,
+        result: &Value,
+    ) -> Result<bool, String> {
+        let plugins = self.plugins();
+        let Some(plugin) = plugins
+            .get(key)
+            .filter(|p| Some(p.turn) == turn && p.backend.is_some())
+        else {
+            return Ok(false);
+        };
+        let views = plugin.sidebar_views();
+        if !chat.is_empty() && views.iter().any(|v| v["startChatCommand"] == action) {
+            return self.owned().bind(key, chat);
+        }
+        let lists: Vec<_> = views
+            .iter()
+            .filter(|v| v["startChatCommand"].is_string())
+            .filter_map(|v| v["listCommand"].as_str())
+            .collect();
+        if lists.contains(&action) {
+            if let Some(items) = result.as_array().or_else(|| result["items"].as_array()) {
+                let bound = self
+                    .context
+                    .authorities()
+                    .into_iter()
+                    .filter_map(|(id, owner)| (owner == key).then_some(id))
+                    .collect();
+                return self.owned().listed(key, &lists, action, items, bound);
+            }
+        }
+        Ok(false)
+    }
+
     fn plugins(&self) -> MutexGuard<'_, BTreeMap<String, Plugin>> {
         // Every statement that holds the lock leaves the map whole.
         self.plugins.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1665,9 +1812,26 @@ impl Inner {
 
     fn snapshot(&self) -> PluginHostSnapshot {
         let plugins = self.plugins();
-        let mut snapshot = PluginHostSnapshot::default();
+        let mut snapshot = PluginHostSnapshot {
+            history_authorities: self.context.authorities(),
+            sidebar_visibility: self.visibility().snapshot(),
+            ..Default::default()
+        };
         for (id, plugin) in plugins.iter() {
-            snapshot.plugins.push(plugin.info());
+            let info = plugin.info();
+            if info.status == PluginStatus::Enabled && !info.contributions.sidebar_views.is_empty()
+            {
+                let mut chats = self.owned().get(id);
+                chats.extend(
+                    snapshot
+                        .history_authorities
+                        .iter()
+                        .filter(|(_, owner)| *owner == id)
+                        .map(|(chat, _)| chat.clone()),
+                );
+                snapshot.sidebar_owned_chats.insert(id.clone(), chats);
+            }
+            snapshot.plugins.push(info);
             for chat in &plugin.chats {
                 snapshot
                     .chat_enabled
@@ -1680,7 +1844,6 @@ impl Inner {
                 .message_action_states
                 .extend(plugin.action_states.iter().cloned());
         }
-        snapshot.history_authorities = self.context.authorities();
         snapshot
     }
 
@@ -1702,7 +1865,18 @@ impl Inner {
     ) -> Result<Value, Value> {
         let answer = match method {
             "context.bind" => {
+                let plugins = self.plugins();
                 self.context.bind(plugin, chat).map_err(failed)?;
+                if plugins.get(plugin).is_some_and(|p| {
+                    p.sidebar_views()
+                        .iter()
+                        .any(|v| v["startChatCommand"].is_string())
+                }) {
+                    if let Err(error) = self.owned().bind(plugin, chat) {
+                        self.context.release(plugin, chat);
+                        return Err(failed(error));
+                    }
+                }
                 let mut answer = json!({ "bound": true });
                 if let Some(account) = account {
                     answer["provider"] = json!(account.provider);
@@ -2860,6 +3034,7 @@ lines.on('line', async (line) => {
     /// What the app's window was asked to show and to send.
     #[derive(Default)]
     struct TestChats {
+        archived: StateLock<BTreeMap<String, bool>>,
         shown: StateLock<Vec<Shown>>,
         sent: StateLock<Vec<(String, SentTurn)>>,
         /// The account of each chat that has a known one.
@@ -2873,6 +3048,22 @@ lines.on('line', async (line) => {
     }
 
     impl Chats for TestChats {
+        fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>> {
+            if let Some(value) = self.archived.lock().unwrap().get_mut(chat) {
+                *value = archived;
+            }
+            Box::pin(async { Ok(()) })
+        }
+        fn restore_chat(&self, chat: &str) -> Wait<Result<bool, String>> {
+            let found = self
+                .archived
+                .lock()
+                .unwrap()
+                .get_mut(chat)
+                .map(|v| *v = false)
+                .is_some();
+            Box::pin(async move { Ok(found) })
+        }
         fn account(&self, chat: &str) -> Wait<Result<Option<TurnAccount>, String>> {
             let account = self.accounts.lock().unwrap().get(chat).cloned();
             Box::pin(std::future::ready(Ok(account)))
@@ -3488,6 +3679,83 @@ lines.on('line', async (line) => {
             )
             .await
             .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn first_snapshot_after_restart_has_ownership_but_no_reveal_or_verifier() {
+        use super::super::sidebar_visibility::PinAction;
+        let host = hosted(|_| {}, &["c1"]).await;
+        let manager = &host.manager;
+        manager
+            .invoke_with("echo", "args", "c1", None, Some(Map::new()), None, None)
+            .await
+            .unwrap();
+        manager
+            .change_visibility(
+                "echo",
+                "shelf",
+                Change::Update {
+                    hidden_ids: vec!["item".into()],
+                    pin_action: PinAction::Set("1234".into()),
+                    current_pin: None,
+                    reveal: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(manager.snapshot().sidebar_visibility["echo/shelf"].revealed);
+        manager.shutdown().await;
+        let config = Config {
+            root: host.root.path().to_path_buf(),
+            app: Version::new(1, 0, 0),
+            node: Box::new(|| None),
+            step: STEP,
+            grace: STEP,
+        };
+        let reopened = PluginManager::open(
+            config,
+            Arc::new(TestChats::default()),
+            Arc::new(ChatFeed::default()),
+            Arc::new(ContextPacks::default()),
+            Arc::new(Drafts::default()),
+            Box::new(|_| {}),
+        )
+        .unwrap();
+        let wire = serde_json::to_value(reopened.snapshot()).unwrap();
+        assert_eq!(wire["sidebarOwnedChats"]["echo"], json!(["c1"]));
+        assert_eq!(
+            wire["sidebarVisibility"]["echo/shelf"],
+            json!({"hasPin":true,"hiddenIds":["item"],"revealed":false})
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sidebar_chats_follow_the_plugin_and_restore_only_existing_rows() {
+        let host = hosted(|_| {}, &["c1", "gone"]).await;
+        let manager = &host.manager;
+        for chat in ["c1", "gone"] {
+            assert_eq!(
+                called_in(&host, chat, "context.bind", json!({})).await["bound"],
+                true
+            );
+        }
+        host.chats
+            .archived
+            .lock()
+            .unwrap()
+            .insert("c1".into(), true);
+        assert!(manager.restore_chat("echo", "c1").await.unwrap());
+        assert!(!host.chats.archived.lock().unwrap()["c1"]);
+        assert!(!manager.restore_chat("echo", "gone").await.unwrap());
+        manager.set_enabled("echo", false).await.unwrap();
+        assert!(manager.snapshot().sidebar_owned_chats.is_empty());
+        assert!(host.chats.archived.lock().unwrap()["c1"]);
+        manager.set_enabled("echo", true).await.unwrap();
+        assert!(!host.chats.archived.lock().unwrap()["c1"]);
+        assert!(manager.snapshot().sidebar_owned_chats["echo"].contains("c1"));
+        manager.uninstall("echo").await.unwrap();
+        assert!(host.chats.archived.lock().unwrap()["c1"]);
+        assert!(manager.inner.owned().get("echo").is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]

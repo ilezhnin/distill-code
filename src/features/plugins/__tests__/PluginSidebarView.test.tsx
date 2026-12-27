@@ -25,8 +25,21 @@ import {
 
 vi.mock("../api/plugins", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
+  restorePluginChat: vi.fn(),
+  lockSidebarVisibility: vi.fn(),
+  unlockSidebarVisibility: vi.fn(),
+  updateSidebarVisibility: vi.fn(),
   invokePluginAction: vi.fn(),
   setPluginChatEnabled: vi.fn(),
+}));
+
+vi.mock("@/shared/api/acp", async (original) => ({
+  ...(await original<typeof import("@/shared/api/acp")>()),
+  acpGetSessionInfo: async (sessionId: string) => ({
+    sessionId,
+    title: "Restored",
+    messageCount: 2,
+  }),
 }));
 
 const VIEW: api.PluginSidebarViewDescriptor = {
@@ -122,7 +135,7 @@ function renderView() {
   return props;
 }
 
-function renderNav(collapsed = false) {
+function renderNav(collapsed = false, activeSessionId?: string) {
   const onOpen = vi.fn();
   const chat = {
     onCreateChat: vi.fn(async () => "chat-new"),
@@ -132,6 +145,8 @@ function renderNav(collapsed = false) {
   const { unmount } = renderWithProviders(
     <PluginSidebarNav
       chat={chat}
+      activeView={activeSessionId ? "chat" : "home"}
+      activeSessionId={activeSessionId}
       active={null}
       collapsed={collapsed}
       labelTransition=""
@@ -147,8 +162,140 @@ describe("plugin sidebar views", () => {
     window.localStorage.clear();
     loadPluginStrings();
     vi.clearAllMocks();
+    vi.mocked(api.restorePluginChat).mockResolvedValue(true);
     resetPluginStore();
     resetPluginSidebarViewStore();
+  });
+
+  function lockState(revealed: boolean) {
+    usePluginStore.setState({
+      sidebarVisibility: {
+        "sample-plugin/shelf": { hiddenIds: ["b"], hasPin: true, revealed },
+      },
+    });
+  }
+
+  async function menu(name = "More options") {
+    const button = screen.getByRole("button", { name });
+    fireEvent.keyDown(button, { key: "Enter" });
+    return screen.findByRole("menuitem", { name: "Hide / Show…" });
+  }
+
+  it("locks the active preview from its header and keeps Hide / Show when all items disappear", async () => {
+    setPlugins([plugin()]);
+    answerCommands([ITEMS[1]]);
+    lockState(true);
+    const { onOpen } = renderNav(false, "chat-9");
+    expect(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    ).toHaveAttribute("aria-current", "page");
+    await menu("Options for Shelf");
+    expect(screen.queryByRole("menuitem", { name: "Add a thing" })).toBeNull();
+    vi.mocked(api.lockSidebarVisibility).mockImplementationOnce(async () =>
+      lockState(false),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Hide private items" }),
+    );
+    expect(api.lockSidebarVisibility).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Sol")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Shelf" })).toBeNull();
+    const manage = await menu("Options for Shelf");
+    expect(
+      screen.queryByRole("menuitem", { name: "Hide private items" }),
+    ).toBeNull();
+    fireEvent.click(manage);
+    expect(await screen.findByLabelText("PIN")).toBeVisible();
+    vi.mocked(api.unlockSidebarVisibility).mockImplementationOnce(async () =>
+      lockState(true),
+    );
+    fireEvent.change(screen.getByLabelText("PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Unlock & manage" }));
+    expect(
+      await screen.findByRole("checkbox", { name: "Hide Sol" }),
+    ).toBeChecked();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("keeps the menu when every item is hidden, refuses a wrong PIN and locks again", async () => {
+    setPlugins([plugin()]);
+    answerCommands([ITEMS[1]]);
+    lockState(false);
+    renderNav();
+    renderView();
+    expect(await screen.findByText("The shelf is empty")).toBeVisible();
+    expect(screen.queryByText("Sol")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Collapse Shelf" })).toBeNull();
+    const manage = await menu();
+    expect(screen.getByRole("menuitem", { name: "Add a thing" })).toBeVisible();
+    fireEvent.click(manage);
+    const pin = await screen.findByLabelText("PIN");
+    expect(pin).toHaveAttribute("type", "password");
+    expect(screen.queryByText("Hide Sol")).toBeNull();
+    vi.mocked(api.unlockSidebarVisibility)
+      .mockRejectedValueOnce("Incorrect PIN")
+      .mockImplementationOnce(async () => lockState(true));
+    fireEvent.change(pin, { target: { value: "1111" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show hidden" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect PIN");
+    fireEvent.change(pin, { target: { value: "1234" } });
+    const form = pin.closest("form");
+    if (!form) throw new Error("Missing PIN form");
+    fireEvent.submit(form);
+    expect(
+      await screen.findByRole("button", { name: "View Sol" }),
+    ).toBeVisible();
+    await menu();
+    vi.mocked(api.lockSidebarVisibility).mockImplementationOnce(async () =>
+      lockState(false),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Hide private items" }),
+    );
+    await waitFor(() => expect(screen.queryByText("Sol")).toBeNull());
+    expect(api.lockSidebarVisibility).toHaveBeenCalledWith(
+      "sample-plugin",
+      "shelf",
+    );
+  });
+
+  it("unlocks into the checklist and checks PIN confirmation before saving", async () => {
+    setPlugins([plugin()]);
+    answerCommands([ITEMS[1]]);
+    lockState(false);
+    renderView();
+    await screen.findByText("The shelf is empty");
+    fireEvent.click(await menu());
+    vi.mocked(api.unlockSidebarVisibility).mockImplementationOnce(async () =>
+      lockState(true),
+    );
+    fireEvent.change(await screen.findByLabelText("PIN"), {
+      target: { value: "1234" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Unlock & manage" }));
+    const check = await screen.findByRole("checkbox", { name: "Hide Sol" });
+    expect(check).toBeChecked();
+    fireEvent.click(check);
+    fireEvent.change(screen.getByLabelText("Change PIN (optional)"), {
+      target: { value: "5678" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save & hide" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
+    fireEvent.change(screen.getByLabelText("Confirm PIN"), {
+      target: { value: "5678" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save & hide" }));
+    await waitFor(() =>
+      expect(api.updateSidebarVisibility).toHaveBeenCalledWith(
+        "sample-plugin",
+        "shelf",
+        [],
+        { set: "5678" },
+        false,
+      ),
+    );
   });
 
   it("reads items from a list or from an object, and features one", () => {
@@ -266,7 +413,7 @@ describe("plugin sidebar views", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("opens a bound active chat synchronously before refreshing the list", async () => {
+  it("restores a bound chat before opening and refreshing the list", async () => {
     answerCommands(ITEMS);
     usePluginStore.getState().applySnapshot(
       sampleSnapshot({
@@ -278,7 +425,12 @@ describe("plugin sidebar views", () => {
     const row = await screen.findByRole("button", { name: "Open Shelf: Sol" });
     vi.mocked(api.invokePluginAction).mockClear();
     fireEvent.click(row);
-    expect(chat.onOpenChat).toHaveBeenCalledWith("chat-9");
+    await waitFor(() => expect(chat.onOpenChat).toHaveBeenCalledWith("chat-9"));
+    expect(api.restorePluginChat).toHaveBeenCalledWith(
+      "sample-plugin",
+      "chat-9",
+    );
+    expect(api.restorePluginChat).toHaveBeenCalledBefore(chat.onOpenChat);
     expect(chat.onCreateChat).not.toHaveBeenCalled();
     expect(api.setPluginChatEnabled).not.toHaveBeenCalled();
     expect(onOpen).not.toHaveBeenCalled();
@@ -292,19 +444,39 @@ describe("plugin sidebar views", () => {
     );
   });
 
+  it("does not replace a chat when SQLite could not answer", async () => {
+    answerCommands(ITEMS);
+    setPlugins([plugin()]);
+    vi.mocked(api.restorePluginChat).mockRejectedValueOnce(
+      "Could not read the chat",
+    );
+    const { chat } = renderNav();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not read the chat",
+    );
+    expect(chat.onCreateChat).not.toHaveBeenCalled();
+    expect(chat.onOpenChat).not.toHaveBeenCalled();
+  });
+
   it("replaces an unavailable chat and binds the item before opening", async () => {
     answerCommands(ITEMS);
     vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
     setPlugins([plugin()]);
     const { chat, onOpen } = renderNav();
-    chat.isChatAvailable.mockReturnValue(false);
+    vi.mocked(api.restorePluginChat).mockResolvedValueOnce(false);
     fireEvent.click(
       await screen.findByRole("button", { name: "Open Shelf: Sol" }),
     );
     await waitFor(() =>
       expect(chat.onOpenChat).toHaveBeenCalledWith("chat-new"),
     );
-    expect(chat.isChatAvailable).toHaveBeenCalledWith("chat-9");
+    expect(api.restorePluginChat).toHaveBeenCalledWith(
+      "sample-plugin",
+      "chat-9",
+    );
     expect(api.setPluginChatEnabled).toHaveBeenCalledWith(
       "sample-plugin",
       "chat-new",

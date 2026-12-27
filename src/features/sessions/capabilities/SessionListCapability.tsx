@@ -1,3 +1,4 @@
+import { useGeneralChatFilter } from "@/features/plugins/lib/sidebarPrivacy";
 import { useActiveAutomationSessionIds } from "@/features/sessions/hooks/useActiveAutomationSessionIds";
 import {
   type CSSProperties,
@@ -532,6 +533,7 @@ export const SessionListCapability = memo(function SessionListCapability({
     () => new Map(projects.map((project) => [project.id, project])),
     [projects],
   );
+  const generalChat = useGeneralChatFilter();
   const visibleSessions = useMemo(() => {
     const included = includeSessionListPlaceholderSessions(
       getVisibleSessions(
@@ -546,7 +548,9 @@ export const SessionListCapability = memo(function SessionListCapability({
       conductorSessionIds,
     );
     const sessionsWithoutNestedExecutors = included.sessions.filter(
-      (session) => !isNestedExecutorSession(session, nestedExecutorIds),
+      (session) =>
+        generalChat(session.id) &&
+        !isNestedExecutorSession(session, nestedExecutorIds),
     );
     return {
       ...included,
@@ -558,6 +562,7 @@ export const SessionListCapability = memo(function SessionListCapability({
     conductorSessionIds,
     localMessageCountsBySession,
     nestedExecutorIds,
+    generalChat,
     nonEmptyDraftSessionIds,
     sessionIdsWithTerminals,
     sessions,

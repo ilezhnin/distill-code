@@ -1,3 +1,4 @@
+import { useGeneralChatFilter } from "@/features/plugins/lib/sidebarPrivacy";
 import { useActiveAutomationSessionIds } from "@/features/sessions/hooks/useActiveAutomationSessionIds";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -166,7 +167,12 @@ export function SessionHistoryView({
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const sessions = useChatSessionStore(selectSessions);
+  const allSessions = useChatSessionStore(selectSessions);
+  const generalChat = useGeneralChatFilter();
+  const sessions = useMemo(
+    () => allSessions.filter((session) => generalChat(session.id)),
+    [allSessions, generalChat],
+  );
   const activeAutomationIds = useActiveAutomationSessionIds();
   const localMessageCountsBySession = useChatStore(
     useShallow(selectLocalMessageCountsBySession),
@@ -415,13 +421,13 @@ export function SessionHistoryView({
       useChatStore.getState(),
     );
     return selectHistorySessions(
-      state.sessions,
+      state.sessions.filter((session) => generalChat(session.id)),
       localMessageCounts,
       scope,
       selectedProjectIds,
       activeAutomationIds,
     );
-  }, [scope, selectedProjectIds, activeAutomationIds]);
+  }, [scope, selectedProjectIds, activeAutomationIds, generalChat]);
 
   // The post-pagination sweep, reached through a ref (like
   // `loadNextPageIfNeededRef` below) so it is resolved when the page lands

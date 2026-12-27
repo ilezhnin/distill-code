@@ -167,6 +167,26 @@
     "sendFailed": "Un plugin no pudo enviar su mensaje.",
     "submitRefused": "Un mensaje que un plugin escribió por ti no se envió. Su texto sigue en el cuadro de mensaje."
   },
+  "privacy": {
+    "more": "Más opciones",
+    "manage": "Ocultar / Mostrar…",
+    "lock": "Ocultar elementos privados",
+    "prompt": "Introduce tu PIN para ver los elementos ocultos.",
+    "description": "Elige qué elementos ocultar. El PIN es opcional.",
+    "hide": "Ocultar {{name}}",
+    "pin": "PIN",
+    "set": "Establecer PIN (opcional)",
+    "change": "Cambiar PIN (opcional)",
+    "confirm": "Confirmar PIN",
+    "remove": "Eliminar PIN",
+    "show": "Mostrar ocultos",
+    "unlock": "Desbloquear y gestionar",
+    "save": "Guardar y ocultar",
+    "keep": "Guardar y mantener visibles",
+    "length": "Usa de 4 a 32 caracteres para el PIN.",
+    "mismatch": "Los PIN no coinciden.",
+    "wrong": "PIN incorrecto."
+  },
   "sidebarView": {
     "create": "Crear",
     "createDescription": "Completa lo que necesita el nuevo elemento.",

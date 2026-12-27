@@ -441,6 +441,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::plugins::plugin_list,
+            commands::plugins::plugin_restore_chat,
+            commands::plugins::plugin_sidebar_visibility_update,
+            commands::plugins::plugin_sidebar_visibility_unlock,
+            commands::plugins::plugin_sidebar_visibility_lock,
             commands::plugins::plugin_get,
             commands::plugins::plugin_install_package,
             commands::plugins::plugin_set_enabled,

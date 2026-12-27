@@ -77,6 +77,8 @@ export const NO_STATUS_PILLS: readonly PluginActiveStatusPill[] = [];
 export const NO_ACTION_STATES: readonly PluginActiveMessageAction[] = [];
 
 interface PluginStoreState {
+  sidebarOwnedChats: NonNullable<PluginHostSnapshot["sidebarOwnedChats"]>;
+  sidebarVisibility: NonNullable<PluginHostSnapshot["sidebarVisibility"]>;
   plugins: readonly PluginInfo[];
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Readonly<Record<string, readonly string[]>>;
@@ -145,6 +147,8 @@ interface PluginStoreActions {
 export type PluginStore = PluginStoreState & PluginStoreActions;
 
 const INITIAL_STATE: PluginStoreState = {
+  sidebarOwnedChats: {},
+  sidebarVisibility: {},
   plugins: NO_PLUGINS,
   chatEnabled: {},
   statusPills: NO_STATUS_PILLS,
@@ -348,6 +352,8 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         messageActionStates: snapshot.messageActionStates,
         actionFailures: standingFailures(state, snapshot),
         historyAuthorities: snapshot.historyAuthorities,
+        sidebarOwnedChats: snapshot.sidebarOwnedChats ?? {},
+        sidebarVisibility: snapshot.sidebarVisibility ?? {},
         loadState: "ready",
         loadError: null,
         failures: Object.fromEntries(
@@ -544,9 +550,15 @@ export function isPluginActiveInChat(
  * called. It listens before it loads, so no change falls between the two.
  */
 export async function startPluginStateSync(): Promise<() => void> {
+  if (usePluginStore.getState().loadState === "idle")
+    usePluginStore.setState({ loadState: "loading" });
   const unlisten = await onPluginStateChanged((snapshot) =>
     usePluginStore.getState().applySnapshot(snapshot),
-  );
+  ).catch(async (error) => {
+    // The initial read still settles even if event registration failed.
+    await usePluginStore.getState().load();
+    throw error;
+  });
   await usePluginStore.getState().load();
   return unlisten;
 }

@@ -126,6 +126,12 @@ import {
   sidebarViewKey,
   usePluginSidebarViewStore,
 } from "@/features/plugins/stores/pluginSidebarViewStore";
+import {
+  currentSidebarPrivacy,
+  isHidden,
+  sidebarPrivacy,
+  useSidebarPrivacy,
+} from "@/features/plugins/lib/sidebarPrivacy";
 import { findSidebarView } from "@/features/plugins/lib/sidebarViewItems";
 import type { PluginViewTarget } from "@/features/plugins/contributions/PluginSidebarNav";
 import {
@@ -670,6 +676,17 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
   const [agentsPersonaId, setAgentsPersonaId] = useState<string | null>(null);
   const [pluginViewTarget, setPluginViewTarget] =
     useState<PluginViewTarget | null>(null);
+  const { hidden: hiddenPluginChats } = useSidebarPrivacy();
+  const hiddenPluginItem = usePluginStore(
+    (state) =>
+      !!pluginViewTarget?.itemId &&
+      isHidden(
+        state.sidebarVisibility[
+          sidebarViewKey(pluginViewTarget.pluginId, pluginViewTarget.viewId)
+        ],
+        pluginViewTarget.itemId,
+      ),
+  );
   const pluginItemLabel = usePluginSidebarViewStore((state) => {
     if (!pluginViewTarget?.itemId || activeView !== "plugin-view") return null;
     const { pluginId, viewId, itemId } = pluginViewTarget;
@@ -830,10 +847,40 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
 
   // Plugins: one subscription to the host's state for the whole app. The
   // chat slots and the Plugins page all read the store it keeps current.
-  useEffect(() => {
+  // Mark the first local snapshot pending before any session list paints.
+  useLayoutEffect(() => {
     let didCancel = false;
     let stopSync: (() => void) | null = null;
 
+    const unsubscribe = usePluginStore.subscribe((state, before) => {
+      const removed = before.plugins.filter(
+        (plugin) =>
+          plugin.status === "enabled" &&
+          plugin.contributions.sidebarViews.length &&
+          !state.plugins.some(
+            (p) => p.id === plugin.id && p.status !== "disabled",
+          ),
+      );
+      if (!removed.length || state.loadState === "error") return;
+      const { owned } = sidebarPrivacy(
+        { ...before, plugins: removed },
+        usePluginSidebarViewStore.getState().entries,
+      );
+      const sessions = useChatSessionStore.getState();
+      const archivedAt = new Date().toISOString();
+      for (const id of owned) {
+        if (sessions.getSession(id)) sessions.patchSession(id, { archivedAt });
+      }
+      if (
+        activeViewRef.current === "chat" &&
+        sessions.activeSessionId &&
+        owned.has(sessions.activeSessionId)
+      ) {
+        sessions.setActiveSession(null);
+        setActiveView("home");
+      }
+      void sessions.loadSessions();
+    });
     startPluginStateSync()
       .then((stop) => {
         if (didCancel) {
@@ -850,6 +897,12 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
     // and a turn a plugin starts is sent the way any background message is.
     const listening = Promise.all([
       onPluginNotification((notification) => {
+        if (
+          notification.sessionId &&
+          (usePluginStore.getState().loadState === "loading" ||
+            currentSidebarPrivacy().hidden.has(notification.sessionId))
+        )
+          return;
         const name = notification.name?.trim() || notification.pluginId;
         const show =
           notification.tone === "error" ? toast.error : toast.message;
@@ -889,6 +942,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
 
     return () => {
       didCancel = true;
+      unsubscribe();
       stopSync?.();
       void listening.then((stops) => {
         for (const stop of stops) stop();
@@ -1153,10 +1207,34 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
       setActiveView("home");
     }
   }, [activeView, pluginViewLabel]);
+  useLayoutEffect(() => {
+    if (activeView === "plugin-view" && hiddenPluginItem && pluginViewTarget) {
+      setPluginViewTarget({
+        pluginId: pluginViewTarget.pluginId,
+        viewId: pluginViewTarget.viewId,
+      });
+    } else if (
+      activeView === "chat" &&
+      activeSessionId &&
+      hiddenPluginChats.has(activeSessionId)
+    ) {
+      setActiveSession(null);
+      setActiveView("home");
+    }
+  }, [
+    activeView,
+    activeSessionId,
+    hiddenPluginChats,
+    hiddenPluginItem,
+    pluginViewTarget,
+    setActiveSession,
+  ]);
   const { renderedLocation, isPreparingContent } =
     useStagedAppContentLocation(targetLocation);
   const renderedSession =
-    renderedLocation.view === "chat" && renderedLocation.sessionId
+    renderedLocation.view === "chat" &&
+    renderedLocation.sessionId &&
+    !hiddenPluginChats.has(renderedLocation.sessionId)
       ? sessions.find((session) => session.id === renderedLocation.sessionId)
       : undefined;
   const isContextVisible = isContextPanelVisible(
@@ -3515,6 +3593,7 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
 
   const handleSelectSession = useCallback(
     (id: string) => {
+      if (currentSidebarPrivacy().hidden.has(id)) return;
       if (
         activeViewRef.current === "chat" &&
         id === useChatSessionStore.getState().activeSessionId
@@ -3774,6 +3853,21 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
       }
 
       if (location.view === "plugin-view") {
+        const state = usePluginStore.getState();
+        if (
+          !findSidebarView(state.plugins, location.pluginId, location.viewId) ||
+          (location.itemId &&
+            isHidden(
+              state.sidebarVisibility[
+                sidebarViewKey(location.pluginId, location.viewId)
+              ],
+              location.itemId,
+            ))
+        ) {
+          setActiveSession(null);
+          setActiveView("home");
+          return;
+        }
         setActiveSession(null);
         setPluginViewTarget({
           pluginId: location.pluginId,
@@ -3794,7 +3888,11 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
           .getState()
           .getSession(location.sessionId);
 
-        if (session && !session.archivedAt) {
+        if (
+          session &&
+          !session.archivedAt &&
+          !currentSidebarPrivacy().hidden.has(location.sessionId)
+        ) {
           setActiveSession(location.sessionId);
           setActiveView("chat");
           setChatActiveSession(location.sessionId);

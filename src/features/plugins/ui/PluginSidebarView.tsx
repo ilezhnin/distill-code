@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/button";
+import { DropdownMenuItem } from "@/shared/ui/dropdown-menu";
 import { PageShell } from "@/shared/ui/page-shell";
 import {
   ADD_TILE_CLASS,
@@ -23,6 +24,8 @@ import {
   type SidebarChatHandlers,
 } from "../lib/useSidebarItemChat";
 import { usePluginStore } from "../stores/pluginStore";
+import { useSidebarVisibility, isHidden } from "../lib/sidebarPrivacy";
+import { PluginSidebarVisibilityMenu } from "./PluginSidebarVisibilityDialog";
 import {
   PluginSidebarCreateDialog,
   PluginSidebarDeleteDialog,
@@ -101,7 +104,9 @@ function LoadedView({
     refresh();
   };
 
-  const items = entry?.items ?? [];
+  const visibility = useSidebarVisibility(plugin.id, view.id);
+  const allItems = entry?.items ?? [];
+  const items = allItems.filter((item) => !isHidden(visibility, item.id));
 
   const loading = !entry || entry.state === "loading";
   const selected = items.find((item) => item.id === itemId);
@@ -147,7 +152,7 @@ function LoadedView({
       </p>
     ) : null;
   const confirmation =
-    deleting && deleteCommand ? (
+    deleting && deleteCommand && !isHidden(visibility, deleting.id) ? (
       <PluginSidebarDeleteDialog
         name={deleting.name}
         busy={busy}
@@ -189,6 +194,19 @@ function LoadedView({
       showBottomFade={false}
     >
       <h1 className="sr-only">{view.label}</h1>
+      <div className="flex justify-end -mb-5">
+        <PluginSidebarVisibilityMenu
+          {...target}
+          items={allItems}
+          onFailure={setFailure}
+        >
+          {createCommand && (
+            <DropdownMenuItem disabled={busy} onSelect={() => void create()}>
+              {createLabel}
+            </DropdownMenuItem>
+          )}
+        </PluginSidebarVisibilityMenu>
+      </div>
       {problem}
       {entry?.state === "error" ? (
         <div className="flex flex-wrap items-center justify-between gap-3">

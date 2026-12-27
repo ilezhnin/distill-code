@@ -167,6 +167,26 @@
     "sendFailed": "A plugin could not send its message.",
     "submitRefused": "A message a plugin wrote for you was not sent. Its text is still in the message box."
   },
+  "privacy": {
+    "more": "More options",
+    "manage": "Hide / Show…",
+    "lock": "Hide private items",
+    "prompt": "Enter your PIN to see hidden items.",
+    "description": "Choose which items to hide. A PIN is optional.",
+    "hide": "Hide {{name}}",
+    "pin": "PIN",
+    "set": "Set PIN (optional)",
+    "change": "Change PIN (optional)",
+    "confirm": "Confirm PIN",
+    "remove": "Remove PIN",
+    "show": "Show hidden",
+    "unlock": "Unlock & manage",
+    "save": "Save & hide",
+    "keep": "Save & keep visible",
+    "length": "Use 4 to 32 characters for the PIN.",
+    "mismatch": "The PINs do not match.",
+    "wrong": "Incorrect PIN."
+  },
   "sidebarView": {
     "create": "Create",
     "createDescription": "Fill in what the new item needs.",

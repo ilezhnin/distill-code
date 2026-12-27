@@ -1,8 +1,20 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PluginInfo, PluginSidebarViewDescriptor } from "../api/plugins";
+import {
+  restorePluginChat,
+  type PluginInfo,
+  type PluginSidebarViewDescriptor,
+} from "../api/plugins";
+import { acpGetSessionInfo } from "@/shared/api/acp";
+import { mergeAcpSessionInfo } from "@/features/chat/lib/acpSessionMapping";
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
+import { currentSidebarPrivacy } from "./sidebarPrivacy";
 import { usePluginSidebarViewStore } from "../stores/pluginSidebarViewStore";
-import { isPluginActiveInChat, usePluginStore } from "../stores/pluginStore";
+import {
+  isPluginActiveInChat,
+  usePluginStore,
+  pluginErrorText,
+} from "../stores/pluginStore";
 import { DEFAULT_ITEM_ARG, type PluginSidebarItem } from "./sidebarViewItems";
 
 export interface SidebarChatHandlers {
@@ -28,10 +40,28 @@ export function useSidebarItemChat(
     setStarting(item.id);
     setFailure(null);
     try {
-      const bound =
-        item.chatId && (chat.isChatAvailable?.(item.chatId) ?? true)
-          ? item.chatId
-          : null;
+      let bound: string | null = null;
+      if (item.chatId && (await restorePluginChat(plugin.id, item.chatId))) {
+        bound = item.chatId;
+        const info = await acpGetSessionInfo(bound);
+        useChatSessionStore.setState((state) => {
+          const { [info.sessionId]: previous, ...rest } =
+            state.archiveMutationBySessionId;
+          return mergeAcpSessionInfo(
+            {
+              ...state,
+              archiveMutationBySessionId:
+                previous?.status === "succeeded"
+                  ? rest
+                  : state.archiveMutationBySessionId,
+            },
+            info,
+          );
+        });
+        if (chat.isChatAvailable && !chat.isChatAvailable(bound))
+          return refuse();
+      }
+      if (!bound && !view.startChatCommand) return refuse();
       const sessionId = bound ?? (await chat.onCreateChat());
       if (!sessionId) return refuse();
       const store = usePluginStore.getState();
@@ -53,7 +83,13 @@ export function useSidebarItemChat(
         });
         if (!outcome.ok) return refuse(outcome.message);
       }
-      // Open a known active chat synchronously, before any list read.
+      if (
+        currentSidebarPrivacy().hidden.has(sessionId) ||
+        !usePluginStore
+          .getState()
+          .plugins.some((p) => p.id === plugin.id && p.status === "enabled")
+      )
+        return refuse();
       chat.onOpenChat(sessionId);
       const refresh = usePluginSidebarViewStore
         .getState()
@@ -61,7 +97,7 @@ export function useSidebarItemChat(
       // Don't allow a second creation before the new binding is listed.
       if (!bound) await refresh;
     } catch (error) {
-      refuse(error instanceof Error ? error.message : null);
+      refuse(pluginErrorText(error));
     } finally {
       setStarting(null);
     }

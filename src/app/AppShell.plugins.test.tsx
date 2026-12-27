@@ -19,6 +19,7 @@ import {
 } from "@/features/plugins/__tests__/pluginFixtures";
 import {
   invokePluginAction,
+  lockSidebarVisibility,
   setPluginChatEnabled,
 } from "@/features/plugins/api/plugins";
 import type {
@@ -71,6 +72,8 @@ vi.mock("@/features/plugins/api/plugins", async (importOriginal) => {
     await importOriginal<typeof import("@/features/plugins/api/plugins")>();
   return {
     ...actual,
+    restorePluginChat: vi.fn().mockResolvedValue(true),
+    lockSidebarVisibility: vi.fn(),
     invokePluginAction: vi.fn(),
     setPluginChatEnabled: vi.fn(),
     onPluginNotification: async (
@@ -137,6 +140,11 @@ vi.mock("@/features/sessions/capabilities/SessionListCapability", () => ({
 }));
 
 vi.mock("@/shared/api/acp", () => ({
+  acpGetSessionInfo: async (sessionId: string) => ({
+    sessionId,
+    title: "Calling chat",
+    messageCount: 1,
+  }),
   acpPrepareSession: vi.fn().mockResolvedValue({}),
   acpCreateSession: (...args: unknown[]) => mockAcpCreateSession(...args),
   acpListSessionsPage: (...args: unknown[]) => mockAcpListSessionsPage(...args),
@@ -410,6 +418,160 @@ describe("AppShell plugin notices and plugin turns", () => {
     expect(invokePluginAction).not.toHaveBeenCalledWith(
       expect.objectContaining({ actionId: "open" }),
     );
+  });
+
+  it("locks from the sidebar in a bound chat and skips the private chat and profile on Back", async () => {
+    setupShelf();
+    const setRevealed = (revealed: boolean) =>
+      usePluginStore.setState({
+        sidebarVisibility: {
+          "sample-plugin/shelf": { hiddenIds: ["a"], hasPin: true, revealed },
+        },
+      });
+    setRevealed(true);
+    vi.mocked(lockSidebarVisibility).mockImplementationOnce(async () =>
+      setRevealed(false),
+    );
+    await renderShell();
+    fireEvent.click(await screen.findByRole("button", { name: "Shelf" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
+    expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open Shelf: Sol" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("active-view")).toHaveTextContent("chat"),
+    );
+    expect(useChatSessionStore.getState().activeSessionId).toBe("session-1");
+    mockLoadSessionMessages.mockClear();
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Options for Shelf" }),
+      {
+        key: "Enter",
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Hide private items" }),
+    );
+    expect(lockSidebarVisibility).toHaveBeenCalledWith(
+      "sample-plugin",
+      "shelf",
+    );
+    expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+    expect(useChatSessionStore.getState().activeSessionId).not.toBe(
+      "session-1",
+    );
+    const back = screen.getByRole("button", { name: "Back" });
+    for (let i = 0; i < 2; i++) {
+      expect(back).toBeEnabled();
+      fireEvent.click(back);
+      expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+      expect(useChatSessionStore.getState().activeSessionId).not.toBe(
+        "session-1",
+      );
+    }
+    expect(mockLoadSessionMessages).not.toHaveBeenCalledWith("session-1");
+    fireEvent.click(back);
+    expect(
+      await screen.findByRole("button", { name: "View Ada" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Sol")).toBeNull();
+  });
+
+  it("restores an archived row and leaves it when locked without showing its notices", async () => {
+    setupShelf();
+    useChatSessionStore
+      .getState()
+      .patchSession("session-1", { archivedAt: "2026-06-30T00:00:00Z" });
+    await renderShell();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    );
+    await waitFor(() =>
+      expect(useChatSessionStore.getState().activeSessionId).toBe("session-1"),
+    );
+    expect(
+      useChatSessionStore.getState().getSession("session-1")?.archivedAt,
+    ).toBeUndefined();
+    expect(mockAcpCreateSession).not.toHaveBeenCalled();
+    act(() =>
+      usePluginStore.setState({
+        sidebarVisibility: {
+          "sample-plugin/shelf": {
+            hiddenIds: ["a"],
+            hasPin: true,
+            revealed: false,
+          },
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("active-view")).toHaveTextContent("home"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+    expect(useChatSessionStore.getState().activeSessionId).not.toBe(
+      "session-1",
+    );
+    notify({
+      pluginId: "sample-plugin",
+      sessionId: "session-1",
+      text: "Private",
+      tone: "neutral",
+    });
+    expect(mockToastMessage).not.toHaveBeenCalled();
+    notify({
+      pluginId: "sample-plugin",
+      sessionId: "other",
+      text: "Public",
+      tone: "neutral",
+    });
+    expect(mockToastMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes and leaves an owned chat when the plugin is disabled", async () => {
+    setupShelf();
+    await renderShell();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shelf: Sol" }),
+    );
+    await waitFor(() =>
+      expect(useChatSessionStore.getState().activeSessionId).toBe("session-1"),
+    );
+    mockAcpListSessionsPage.mockClear();
+    act(() =>
+      usePluginStore.setState((s) => ({
+        plugins: s.plugins.map((p) => ({ ...p, status: "disabled" as const })),
+      })),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("active-view")).toHaveTextContent("home"),
+    );
+    expect(mockAcpListSessionsPage).toHaveBeenCalled();
+    expect(
+      useChatSessionStore.getState().getSession("session-1")?.archivedAt,
+    ).toBeTruthy();
+  });
+
+  it("leaves a private profile as soon as its item is hidden", async () => {
+    setupShelf();
+    await renderShell();
+    fireEvent.click(await screen.findByRole("button", { name: "Shelf" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
+    expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
+    act(() =>
+      usePluginStore.setState({
+        sidebarVisibility: {
+          "sample-plugin/shelf": {
+            hiddenIds: ["a"],
+            hasPin: true,
+            revealed: false,
+          },
+        },
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "View Ada" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Sol" })).toBeNull();
   });
 
   it("creates, enables and binds a chat for an unbound preview", async () => {

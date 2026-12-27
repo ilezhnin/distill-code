@@ -46,5 +46,7 @@ mod package;
 mod permissions;
 mod registry;
 mod rpc;
+mod sidebar_chats;
+pub(crate) mod sidebar_visibility;
 mod supervisor;
 mod types;

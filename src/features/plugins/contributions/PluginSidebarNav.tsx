@@ -10,6 +10,7 @@ import { Button } from "@/shared/ui/button";
 import { CollapseReveal } from "@/shared/ui/collapse-reveal";
 import { SIDEBAR_ROW_ACTIVE_CLASS } from "@/shared/ui/sidebar-tokens";
 import type { PluginInfo, PluginSidebarViewDescriptor } from "../api/plugins";
+import { isHidden, useSidebarVisibility } from "../lib/sidebarPrivacy";
 import { primaryItem } from "../lib/sidebarViewItems";
 import {
   useSidebarItemChat,
@@ -21,6 +22,7 @@ import {
 } from "../stores/pluginSidebarViewStore";
 import { usePluginStore } from "../stores/pluginStore";
 import { PluginSidebarItemMark } from "../ui/PluginSidebarItemMark";
+import { PluginSidebarVisibilityMenu } from "../ui/PluginSidebarVisibilityDialog";
 import { contributionIconComponent } from "./contributionIcon";
 
 const MAX_PREVIEW_ITEMS = 4;
@@ -67,16 +69,19 @@ function PreviewGroup({
     setFailure,
   );
   const entry = usePluginSidebarViewItems(plugin.id, view);
-  const items = entry?.items ?? [];
-  if (items.length === 0) return children;
+  const visibility = useSidebarVisibility(plugin.id, view.id);
+  const allItems = entry?.items ?? [];
+  const items = allItems.filter((item) => !isHidden(visibility, item.id));
   const toggleLabel = expanded
     ? t("sidebarView.collapsePreview", { label: view.label })
     : t("sidebarView.expandPreview", { label: view.label });
   const first = primaryItem(items) ?? items[0];
-  const shown = [first, ...items.filter((item) => item !== first)].slice(
-    0,
-    MAX_PREVIEW_ITEMS,
-  );
+  const shown = first
+    ? [first, ...items.filter((item) => item !== first)].slice(
+        0,
+        MAX_PREVIEW_ITEMS,
+      )
+    : [];
   const more = items.length - shown.length;
   const rowClass = cn(
     "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs",
@@ -84,88 +89,103 @@ function PreviewGroup({
   );
   return (
     <>
-      <div className="flex items-center">
+      <div className="group/section-header flex items-center">
         <div className="min-w-0 flex-1">{children}</div>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost"
-          aria-label={toggleLabel}
-          title={toggleLabel}
-          aria-expanded={expanded}
-          aria-controls={listId}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <IconChevronRight
-            aria-hidden="true"
-            className={cn(
-              "transition-transform duration-300 motion-reduce:transition-none",
-              expanded && "rotate-90",
-            )}
-          />
-        </Button>
+        <PluginSidebarVisibilityMenu
+          pluginId={plugin.id}
+          viewId={view.id}
+          items={allItems}
+          sidebarLabel={view.label}
+          onFailure={setFailure}
+        />
+        {items.length > 0 && (
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <IconChevronRight
+              aria-hidden="true"
+              className={cn(
+                "transition-transform duration-300 motion-reduce:transition-none",
+                expanded && "rotate-90",
+              )}
+            />
+          </Button>
+        )}
       </div>
-      <CollapseReveal id={listId} open={expanded}>
-        <div
-          data-slot="plugin-sidebar-preview"
-          className="mx-1.5 mt-0.5 mb-1 pl-4"
-        >
-          {shown.map((item) => {
-            const selected =
-              activeView === "chat" &&
-              !!item.chatId &&
-              activeSessionId === item.chatId;
-            return (
+      {failure && (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          {failure}
+        </p>
+      )}
+      {items.length > 0 && (
+        <CollapseReveal id={listId} open={expanded}>
+          <div
+            data-slot="plugin-sidebar-preview"
+            className="mx-1.5 mt-0.5 mb-1 pl-4"
+          >
+            {shown.map((item) => {
+              const selected =
+                activeView === "chat" &&
+                !!item.chatId &&
+                activeSessionId === item.chatId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-label={t("sidebarView.openPreview", {
+                    label: view.label,
+                    name: item.name,
+                  })}
+                  className={cn(rowClass, selected && SIDEBAR_ROW_ACTIVE_CLASS)}
+                  aria-current={selected ? "page" : undefined}
+                  aria-busy={starting === item.id}
+                  disabled={starting !== null}
+                  onClick={() => {
+                    if (view.startChatCommand || item.chatId) {
+                      void startChat(item);
+                    } else {
+                      onOpen(item.id);
+                    }
+                  }}
+                >
+                  <PluginSidebarItemMark item={item} size="xs" />
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {item.count !== undefined && (
+                    <span
+                      title={t("sidebarView.messages", { count: item.count })}
+                      className="shrink-0 text-[10px] tabular-nums text-muted-foreground"
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                  {item.quiet && (
+                    <Moon
+                      aria-hidden="true"
+                      className="size-3 shrink-0 text-muted-foreground"
+                    />
+                  )}
+                </button>
+              );
+            })}
+            {more > 0 && (
               <button
-                key={item.id}
                 type="button"
-                aria-label={t("sidebarView.openPreview", {
-                  label: view.label,
-                  name: item.name,
-                })}
-                className={cn(rowClass, selected && SIDEBAR_ROW_ACTIVE_CLASS)}
-                aria-current={selected ? "page" : undefined}
-                aria-busy={starting === item.id}
-                disabled={starting !== null}
-                onClick={() => {
-                  if (view.startChatCommand || item.chatId) {
-                    void startChat(item);
-                  } else {
-                    onOpen(item.id);
-                  }
-                }}
+                className={rowClass}
+                onClick={() => onOpen()}
               >
-                <PluginSidebarItemMark item={item} size="xs" />
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                {item.count !== undefined && (
-                  <span
-                    title={t("sidebarView.messages", { count: item.count })}
-                    className="shrink-0 text-[10px] tabular-nums text-muted-foreground"
-                  >
-                    {item.count}
-                  </span>
-                )}
-                {item.quiet && (
-                  <Moon
-                    aria-hidden="true"
-                    className="size-3 shrink-0 text-muted-foreground"
-                  />
-                )}
+                {t("sidebarView.more", { count: more })}
               </button>
-            );
-          })}
-          {more > 0 && (
-            <button type="button" className={rowClass} onClick={() => onOpen()}>
-              {t("sidebarView.more", { count: more })}
-            </button>
-          )}
-          {failure && (
-            <p role="alert" className="px-2 text-xs text-destructive">
-              {failure}
-            </p>
-          )}
-        </div>
-      </CollapseReveal>
+            )}
+          </div>
+        </CollapseReveal>
+      )}
     </>
   );
 }
