@@ -282,6 +282,21 @@ pub trait ExecutionBackend: Send + Sync {
         account: Option<&'a str>,
         refresh: bool,
     ) -> BoxFuture<'a, Result<Vec<InventoryModel>>>;
+    /// The benchmark picker also records which model ids both native probes
+    /// returned on this call. Other backends cannot confirm a refresh.
+    fn observed_inventory<'a>(
+        &'a self,
+        provider: &'a str,
+        account: Option<&'a str>,
+        refresh: bool,
+    ) -> BoxFuture<'a, Result<(Vec<InventoryModel>, Vec<String>)>> {
+        Box::pin(async move {
+            Ok((
+                self.inventory(provider, account, refresh).await?,
+                Vec::new(),
+            ))
+        })
+    }
     /// [`Self::inventory`] for a read nobody waits on: an admission, a task's
     /// routing, a workflow step, a schedule. A CLI whose model listing failed
     /// to start is not started again for it for a while, while `inventory`,

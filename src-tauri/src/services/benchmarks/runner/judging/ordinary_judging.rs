@@ -3,7 +3,7 @@
 //! it never rewrites the original receipts or charges their usage twice.
 use super::*;
 
-const POLICY: &str = "retained-artifact-panel-v1";
+pub(super) const POLICY: &str = "retained-artifact-panel-v1";
 /// The error code of a saved panel nobody can complete, now or after a reset.
 pub(in super::super) const PANEL_UNAVAILABLE: &str = "judge_panel_unavailable";
 
@@ -12,6 +12,7 @@ pub(in super::super) fn recoverable(
     draft: &BenchmarkDraft,
     prompt: &str,
 ) -> Option<OpenBatch> {
+    motion::check_saved(attempt, draft).ok()?;
     open_batch_matching(&attempt.evaluations, |marker| {
         marker.evaluator_revision == draft.evaluator.revision
             && marker
@@ -63,6 +64,14 @@ fn same_model(left: &Configuration, right: &Configuration) -> bool {
             (Some(left), Some(right)) => left == right,
             _ => left.model_id == right.model_id,
         }
+}
+
+/// An account or runtime change cannot give a paid model another seat.
+pub(super) fn distinct_models(panel: &[Configuration]) -> bool {
+    panel
+        .iter()
+        .enumerate()
+        .all(|(i, judge)| !panel[..i].iter().any(|other| same_model(judge, other)))
 }
 
 /// The offered judges that may take a seat of a saved panel. The combined
@@ -286,6 +295,157 @@ pub(in super::super) fn needs_reseating(
         })
 }
 
+/// The only changes a retained vote can undergo. Use the same projection
+/// when writing and when checking a saved reference, including a correction.
+fn retained_vote(original: &Evaluation, batch: &str, id: String, at: i64) -> Option<Evaluation> {
+    let mut vote = original.clone();
+    vote.id = id;
+    vote.created_at = at;
+    vote.usage = None;
+    let details = vote.details.as_mut()?.as_object_mut()?;
+    for field in ["sessionId", "requestKey", "durationMs"] {
+        details.remove(field);
+    }
+    let source = details.insert("judgeBatchId".into(), json!(batch))?;
+    details.insert("reusedEvaluationId".into(), json!(original.id));
+    details.insert("reusedJudgeBatchId".into(), source);
+    Some(vote)
+}
+
+pub(super) fn is_copy(e: &Evaluation) -> bool {
+    matches!(e.provenance.as_str(), "judge" | "judge_failure")
+        && e.details.as_ref().is_some_and(|d| {
+            d.get("reusedEvaluationId").is_some() || d.get("reusedJudgeBatchId").is_some()
+        })
+}
+
+/// Each handoff consumes one earlier open batch. This validates a chain
+/// in append order, without following untrusted links recursively.
+pub(super) fn verify_retained(evaluations: &[&Evaluation]) -> Option<()> {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut batches = std::collections::BTreeSet::new();
+    let mut prior = std::collections::BTreeMap::new();
+    if evaluations
+        .iter()
+        .any(|e| e.id.trim().is_empty() || !ids.insert(&e.id))
+    {
+        return None;
+    }
+    let first = evaluations.iter().position(|e| e.provenance == "render")?;
+    if evaluations[..first].iter().any(|e| is_copy(e)) {
+        return None;
+    }
+    let mut rest = &evaluations[first..];
+    while let Some((&marker, tail)) = rest.split_first() {
+        let end = tail
+            .iter()
+            .position(|e| e.provenance == "render")
+            .unwrap_or(tail.len());
+        let (answers, remaining) = tail.split_at(end);
+        rest = remaining;
+        let d = marker.details.as_ref()?;
+        let batch = d["judgeBatchId"].as_str()?;
+        if batch.trim().is_empty() || !batches.insert(batch) {
+            return None;
+        }
+        let recovery = &d["judgeRecovery"];
+        if recovery["recipe"] == POLICY {
+            let source = recovery["sourceBatchId"].as_str()?;
+            let (previous, originals) = prior.remove(source)?;
+            verify_transfer(previous, originals, marker, answers)?;
+        } else if recovery.get("sourceBatchId").is_some() || answers.iter().any(|e| is_copy(e)) {
+            return None;
+        }
+        prior.insert(batch, (marker, answers));
+    }
+    Some(())
+}
+
+fn verify_transfer(
+    previous: &Evaluation,
+    originals: &[&Evaluation],
+    marker: &Evaluation,
+    answers: &[&Evaluation],
+) -> Option<()> {
+    let old = previous.details.as_ref()?;
+    let d = marker.details.as_ref()?;
+    let from = &old["protocol"];
+    let to = &d["protocol"];
+    let before: Vec<Configuration> = serde_json::from_value(from["panel"].clone()).ok()?;
+    let after: Vec<Configuration> = serde_json::from_value(to["panel"].clone()).ok()?;
+    let samples = from["samplesPerJudge"].as_u64().unwrap_or(1);
+    if previous.created_at > marker.created_at
+        || previous.evaluator_revision != marker.evaluator_revision
+        || previous.artifacts.is_empty()
+        || json!(previous.artifacts) != json!(marker.artifacts)
+        || to["artifactJudgingPolicy"] != POLICY
+        || to["ordinaryPanelRecipe"] != pool::PANEL_RECIPE
+        || to.get("panelRecipe").is_some()
+        || to.get("panelBinding").is_some()
+        || [
+            "prompt",
+            "renderer",
+            "installedRendererRevision",
+            "criticalCheckPolicy",
+            "requiredMotion",
+            "rubricCriteria",
+        ]
+        .iter()
+        .any(|k| from.get(*k) != to.get(*k))
+        || !(MIN_JUDGES..=before.len()).contains(&after.len())
+        || !distinct_models(&after)
+        || (after.len() < before.len()) != (d["reducedPanel"] == true)
+        || samples == 0
+        || to["samplesPerJudge"] != samples
+        || old["expectedJudges"] != samples.checked_mul(before.len() as u64)?
+        || d["expectedJudges"] != samples.checked_mul(after.len() as u64)?
+        || originals.iter().any(|e| in_flight(e))
+    {
+        return None;
+    }
+
+    let mut paid = std::collections::BTreeMap::new();
+    for &e in originals.iter().filter(|e| e.provenance == "judge") {
+        let detail = e.details.as_ref()?;
+        let judge = e.judge.as_ref()?;
+        if !valid_vote(e)
+            || e.verdict != "judged"
+            || detail["usageComplete"] != true
+            || detail["judgeBatchId"] != old["judgeBatchId"]
+            || e.evaluator_revision != previous.evaluator_revision
+            || e.created_at > marker.created_at
+            || !before.contains(judge)
+            || !after.contains(judge)
+            || (!is_copy(e) && detail["sessionId"].as_str()?.trim().is_empty())
+            || (!is_copy(e)
+                && detail.get("correction").is_some()
+                && !originals
+                    .iter()
+                    .any(|source| judge_corrections::corrects(e, source)))
+        {
+            return None;
+        }
+        paid.insert(e.id.as_str(), e);
+    }
+    if paid.len() as u64 >= old["expectedJudges"].as_u64()? {
+        return None;
+    }
+    for &copy in answers.iter().filter(|e| is_copy(e)) {
+        let detail = copy.details.as_ref()?;
+        let original = paid.remove(detail["reusedEvaluationId"].as_str()?)?;
+        let expected = retained_vote(
+            original,
+            d["judgeBatchId"].as_str()?,
+            copy.id.clone(),
+            copy.created_at,
+        )?;
+        if copy.created_at < marker.created_at || json!(expected) != json!(copy) {
+            return None;
+        }
+    }
+    paid.is_empty().then_some(())
+}
+
 pub(in super::super) fn reseat(
     attempt: &mut Attempt,
     draft: &BenchmarkDraft,
@@ -293,6 +453,7 @@ pub(in super::super) fn reseat(
     panel: Vec<Configuration>,
     candidates: &[&Configuration],
 ) -> Result<OpenBatch> {
+    motion::check_saved(attempt, draft)?;
     let mut next = marker(attempt, &open.id)
         .cloned()
         .ok_or_else(|| BenchmarkError::new("evidence_missing", "Saved judge batch not found"))?;
@@ -323,6 +484,7 @@ pub(in super::super) fn reseat(
         Some(crate::services::benchmarks::judge_pool::PANEL_RECIPE),
         samples,
     );
+    let hash = motion::protocol_hash(hash, attempt.motion_scoring.as_deref());
     let at = now();
     let retained: Vec<_> = judge_corrections::effective_answers(&attempt.evaluations)
         .into_iter()
@@ -334,22 +496,9 @@ pub(in super::super) fn reseat(
                     .is_some_and(|d| d["judgeBatchId"] == open.id)
                 && e.judge.as_ref().is_some_and(|j| open.asked.contains(j))
         })
-        .map(|original| {
-            let mut vote = original.clone();
-            vote.id = uuid::Uuid::new_v4().to_string();
-            vote.created_at = at;
-            vote.usage = None;
-            let details = vote.details.as_mut().unwrap().as_object_mut().unwrap();
-            // These are references to completed scores, never new provider turns.
-            for field in ["sessionId", "requestKey", "durationMs"] {
-                details.remove(field);
-            }
-            details.insert("judgeBatchId".into(), json!(batch));
-            details.insert("reusedEvaluationId".into(), json!(original.id));
-            details.insert("reusedJudgeBatchId".into(), json!(open.id));
-            vote
-        })
-        .collect();
+        .map(|original| retained_vote(original, &batch, uuid::Uuid::new_v4().to_string(), at))
+        .collect::<Option<_>>()
+        .ok_or_else(motion::mismatch)?;
     if retained.len() != open.asked.len() {
         return Err(BenchmarkError::new(
             "evidence_mismatch",
@@ -365,8 +514,13 @@ pub(in super::super) fn reseat(
         "sameVendor":same_vendor(candidates,&panel),"ownModel":own_model(candidates,&panel),
         "authorModel":author_model_judges(draft,&panel),"reducedPanel":reduced,
     }));
+    let start = attempt.evaluations.len();
     attempt.evaluations.push(next);
     attempt.evaluations.extend(retained);
+    if let Err(error) = motion::check_saved(attempt, draft) {
+        attempt.evaluations.truncate(start);
+        return Err(error);
+    }
     Ok(OpenBatch {
         id: batch,
         panel,

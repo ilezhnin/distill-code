@@ -593,7 +593,7 @@ pub(super) async fn model_inventory(
     account: Option<&str>,
     refresh: bool,
     unattended: bool,
-) -> Result<Value, Value> {
+) -> Result<(Value, Vec<String>), Value> {
     let lock = host
         .owned_lock(&format!(
             "model-catalog:{}",
@@ -603,7 +603,7 @@ pub(super) async fn model_inventory(
     let _guard = lock.lock().await;
     let cached = cached_inventory(host, provider, account).await;
     let serving = host.serving_executable(provider, account).await;
-    let (models, updated_at) = if refresh
+    let (models, updated_at, probed) = if refresh
         || cached.models.is_empty()
         || !inventory_is_fresh(&cached, &serving, chrono::Utc::now().timestamp())
         || (provider == "kimi-acp"
@@ -612,14 +612,15 @@ pub(super) async fn model_inventory(
                 .iter()
                 .any(|row| row.get("contextLimit").is_none()))
     {
-        let (models, updated_at) = refresh_models(host, provider, account, unattended).await?;
-        (models, Some(updated_at))
+        let (models, updated_at, probed) =
+            refresh_models(host, provider, account, unattended).await?;
+        (models, Some(updated_at), probed)
     } else {
-        (cached.models, cached.updated_at)
+        (cached.models, cached.updated_at, Vec::new())
     };
     let mut response = inventory_response(provider, models, updated_at.as_deref());
     response["accountId"] = json!(account);
-    Ok(response)
+    Ok((response, probed))
 }
 
 /// How old another account's cached list may be before it is read again
@@ -642,7 +643,7 @@ pub(super) async fn chat_model_inventory(
     // A list the renderer reads (at boot, for a picker or Settings) cannot be
     // told from one nobody waits on, so it waits out a CLI that failed to
     // start, as before.
-    let mut response = model_inventory(host, provider, account, refresh, !refresh).await?;
+    let (mut response, _) = model_inventory(host, provider, account, refresh, !refresh).await?;
     let Some(account) = account else {
         return Ok(response);
     };
@@ -923,8 +924,8 @@ async fn refresh_models(
     harness_id: &str,
     account_id: Option<&str>,
     unattended: bool,
-) -> Result<(Vec<Value>, String), Value> {
-    let (mut models, probed_on) = host
+) -> Result<(Vec<Value>, String, Vec<String>), Value> {
+    let (mut models, probed_on, probed) = host
         .probe_models(harness_id, account_id, unattended)
         .await?;
     add_granted_models(host, harness_id, account_id, &mut models).await;
@@ -938,7 +939,7 @@ async fn refresh_models(
         )
         .await
         .map_err(protocol::internal)?;
-    Ok((models, updated_at))
+    Ok((models, updated_at, probed))
 }
 
 /// Adds the models the provider serves this account alone to its probed

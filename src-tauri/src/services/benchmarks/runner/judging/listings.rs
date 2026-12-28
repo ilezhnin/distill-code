@@ -419,7 +419,7 @@ impl NativeBackend {
     ) -> Result<Value> {
         // Read for an admission or a judge's seat, nobody waiting on it: a
         // CLI whose listing failed to start is left alone for a while.
-        let inventory = host
+        let (inventory, _) = host
             .benchmark_inventory(provider, account, true, true)
             .await
             .map_err(host_error)?;

@@ -705,6 +705,26 @@ pub async fn benchmark_sandbox_sign_in(
     .await
     .map_err(sign_in_error)
 }
+/// A process-scoped request to force the picker's normal account reads for
+/// ten minutes. Route hashes keep account ids out of the launch environment.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InventoryWindow {
+    window_id: uuid::Uuid,
+    not_before: i64,
+    targets: std::collections::HashMap<String, String>,
+}
+
+impl InventoryWindow {
+    fn target(&self, provider: &str, account: Option<&str>, now: i64) -> Option<&str> {
+        if !(1..=600_000).contains(&now.saturating_sub(self.not_before)) {
+            return None;
+        }
+        let route = benchmarks::fixtures::hash(format!("{provider}\0{}", account?).as_bytes());
+        self.targets.get(&route).map(String::as_str)
+    }
+}
+
 #[tauri::command]
 pub async fn benchmark_get_inventory(
     app: AppHandle,
@@ -713,13 +733,72 @@ pub async fn benchmark_get_inventory(
     refresh: bool,
 ) -> Result<Vec<InventoryModel>> {
     let s = service(&app).await?;
-    let models = s
-        .backend
-        .inventory(&provider_id, account_id.as_deref(), refresh)
+    let window = if benchmarks::execution_backend_kind(&app) == "production_native" {
+        std::env::var_os("FLOCK_BENCHMARK_INVENTORY_REFRESH")
+            .map(|raw| serde_json::from_str::<InventoryWindow>(&raw.to_string_lossy()))
+            .transpose()?
+    } else {
+        None
+    };
+    observe_inventory(
+        &s.store,
+        s.backend.as_ref(),
+        &provider_id,
+        account_id.as_deref(),
+        refresh,
+        window.as_ref(),
+    )
+    .await
+}
+
+async fn observe_inventory(
+    store: &benchmarks::store::Store,
+    backend: &dyn benchmarks::runner::ExecutionBackend,
+    provider: &str,
+    account: Option<&str>,
+    refresh: bool,
+    window: Option<&InventoryWindow>,
+) -> Result<Vec<InventoryModel>> {
+    let started = benchmarks::store::now();
+    let target = window.and_then(|w| {
+        w.target(provider, account, started)
+            .map(|id| (w.window_id, id))
+    });
+    let (models, probed) = backend
+        .observed_inventory(provider, account, refresh || target.is_some())
         .await?;
-    s.store
-        .record_inventory(&provider_id, account_id.as_deref(), &models)
+    let confirmed = target.filter(|(_, id)| {
+        let mut matching = models.iter().filter(|row| {
+            row.configuration.execution_profile == "native_text"
+                && row.configuration.model_id == *id
+        });
+        probed.iter().filter(|model| model.as_str() == *id).count() == 1
+            && models.iter().all(|row| {
+                row.configuration.provider_id == provider
+                    && row.configuration.account_id.as_deref() == account
+            })
+            && matching.next().is_some_and(|row| {
+                row.available
+                    && row.reason.is_none()
+                    && row
+                        .configuration
+                        .inventory_revision
+                        .as_ref()
+                        .is_some_and(|pin| !pin.is_empty())
+            })
+            && matching.next().is_none()
+    });
+    store
+        .record_inventory_result(
+            provider,
+            account,
+            &models,
+            confirmed.map(|(window, model)| (window, started, model.to_owned())),
+        )
         .await?;
+    if target.is_some() && confirmed.is_none() {
+        return Err(BenchmarkError::new("capability_missing", "The account catalogue and isolated runtime did not confirm the requested model. Refresh the inventory again."));
+    }
     Ok(models)
 }
 #[tauri::command]
@@ -1305,6 +1384,35 @@ pub async fn benchmark_save_schedule(app: AppHandle, schedule: Schedule) -> Resu
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn inventory_window_needs_both_probes_even_for_available_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = benchmarks::store::Store::open(dir.path()).await.unwrap();
+        let backend = benchmarks::runner::FakeBackend::default();
+        let started = benchmarks::store::now() - 1;
+        let window = InventoryWindow {
+            window_id: uuid::Uuid::new_v4(),
+            not_before: started,
+            targets: [(benchmarks::fixtures::hash(b"test\0one"), "fake-pass".into())].into(),
+        };
+        assert_eq!(window.target("test", Some("one"), started), None);
+        assert_eq!(window.target("test", Some("one"), started + 600_001), None);
+        assert_eq!(window.target("test", Some("two"), started + 1), None);
+        assert_eq!(window.target("other", Some("one"), started + 1), None);
+        let listed = observe_inventory(&store, &backend, "test", Some("one"), false, None)
+            .await
+            .unwrap();
+        assert!(listed[0].available);
+        let error = observe_inventory(&store, &backend, "test", Some("one"), false, Some(&window))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "capability_missing");
+        let rows = store.candidate_observations().await.unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.forced_refresh.is_none()));
+        store.pool.close().await;
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn analysis_never_holds_the_async_worker() {
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -1313,6 +1421,7 @@ mod tests {
             let _ = sender.send(());
         });
         let data = QueryData {
+            excluded_version_ids: Default::default(),
             releases: Vec::new(),
             definitions: Vec::new(),
             versions: Vec::new(),

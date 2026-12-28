@@ -212,6 +212,11 @@ impl WorkflowPolicy {
             {
                 return Err(invalid("Saved workflow choice belongs to different inputs"));
             }
+            // An exclusion may have invalidated the choice since.
+            service
+                .store
+                .require_artifact_eligible("executor_decision", &key)
+                .await?;
             return Ok(record.decision);
         }
         let mut inventories = BTreeMap::new();
@@ -330,5 +335,83 @@ impl TryFrom<WorkflowRunRequest> for RunRequest {
             // A research policy refuses author candidates; it has no author cells.
             author_policy: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::benchmarks::learned::tests::{exclude_artifact, restore_artifacts};
+    use crate::services::benchmarks::{runner::FakeBackend, seeds, store::Store};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn a_saved_step_choice_an_exclusion_invalidated_is_not_used_again() {
+        let directory = crate::test_support::TempRoot::new();
+        let store = Store::open(directory.path()).await.unwrap();
+        directory.register(&store.pool);
+        let service = BenchmarkService {
+            store,
+            backend: Arc::new(FakeBackend::default()),
+            wake: Default::default(),
+            active: Default::default(),
+            queries: Default::default(),
+            app: None,
+        };
+        let mut draft = seeds::definitions().remove(0);
+        draft.split = "train".into();
+        let definition = service.store.save_draft(None, None, draft).await.unwrap();
+        let version = service.store.publish(&definition.id, 1).await.unwrap();
+        let inventory = service.backend.inventory("fake", Some("isolated"), false);
+        let candidates: Vec<_> = inventory
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|model| model.configuration)
+            .collect();
+        let root = service
+            .start_run(RunRequest {
+                author_policy: None,
+                request_key: "invented-trajectory".into(),
+                version_ids: vec![version.id.clone()],
+                configurations: vec![candidates[0].clone()],
+                repetitions: 1,
+                timeout_seconds: version.manifest.limits.timeout_seconds,
+                max_executions: 1,
+                preview: false,
+                parallelism: None,
+                execution_limits: None,
+                workflow_policy: None,
+            })
+            .await
+            .unwrap()
+            .attempts
+            .remove(0);
+        let policy = WorkflowPolicy {
+            model_id: "invented-fit".into(),
+            mode: "persona".into(),
+            prior_ids: candidates.iter().map(|c| c.id.clone()).collect(),
+            candidates,
+            fixed_candidate_id: None,
+            min_quality: 0.0,
+            class_model_ids: Default::default(),
+            class_prior_ids: Default::default(),
+        };
+        let select = |index| policy.select(&service, &root, &version, index);
+        let saved = |decision: &executor::Decision| serde_json::to_value(decision).unwrap();
+        let first = saved(&select(0).await.unwrap());
+        let second = saved(&select(1).await.unwrap());
+        assert_eq!(saved(&select(0).await.unwrap()), first);
+
+        let key = format!("workflow:{}:0", root.id);
+        exclude_artifact(&service.store, "executor_decision", &key).await;
+        assert_eq!(select(0).await.unwrap_err().code, Store::EXCLUDED_AUTHORITY);
+        // It stays history, and the choice of another step stands.
+        let record = service.store.executor_decision(&key).await.unwrap();
+        assert_eq!(saved(&record.unwrap().decision), first);
+        assert_eq!(saved(&select(1).await.unwrap()), second);
+        restore_artifacts(&service.store).await;
+        assert_eq!(saved(&select(0).await.unwrap()), first);
+        directory.close().await;
     }
 }

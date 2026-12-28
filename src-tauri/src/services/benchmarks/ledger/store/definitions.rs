@@ -1,5 +1,6 @@
 //! Definitions, drafts and published versions.
 use super::*;
+use std::collections::BTreeMap;
 
 /// A SQL expression reading a [`ManifestSummary`] out of the manifest JSON in
 /// `column`, path by path. Nothing outside these paths leaves SQLite, however
@@ -41,6 +42,16 @@ fn manifest_summary(json: &str) -> Result<ManifestSummary> {
     Ok(summary)
 }
 
+/// Why work on the test `name` is refused while its version is excluded.
+fn excluded_error(name: &str) -> BenchmarkError {
+    BenchmarkError::new(
+        "version_excluded",
+        format!(
+            "The test \"{name}\" has a version excluded from all results, so it takes no more work; publish a corrected version and use that in a new run"
+        ),
+    )
+}
+
 impl Store {
     /// UI catalog window: the newest 1,000 definitions, as summaries. SQLite
     /// reads the listed paths out of each manifest, so the app never holds
@@ -57,10 +68,11 @@ impl Store {
             "SELECT id,content_hash,published_at,carries_from,{} FROM benchmark_versions WHERE definition_id=? ORDER BY published_at DESC,rowid DESC",
             manifest_summary_sql("manifest_json")
         );
+        let excluded = self.excluded_version_ids().await?;
         let mut out = Vec::with_capacity(rows.len());
         for r in rows {
             let id: String = r.get(0);
-            let mut listed = Vec::new();
+            let mut listed: Vec<BenchmarkVersionSummary> = Vec::new();
             for v in sqlx::query(&versions)
                 .bind(&id)
                 .fetch_all(&self.pool)
@@ -78,7 +90,11 @@ impl Store {
             out.push(BenchmarkDefinitionSummary {
                 archive_history: self.archive_history(&id).await?,
                 draft_revision: r.get(1),
-                archived: r.get(2),
+                // Every launch list leaves archived tests out. One whose
+                // newest version is excluded belongs there as well, until a
+                // corrected version is published.
+                archived: r.get::<bool, _>(2)
+                    || listed.first().is_some_and(|v| excluded.contains(&v.id)),
                 archived_at: r.get(3),
                 draft: manifest_summary(r.get(4))?,
                 versions: listed,
@@ -216,6 +232,42 @@ impl Store {
         self.parsed.drafts.lock().unwrap().clear();
     }
 
+    /// Puts an active exclusion of `id` on record as a maintenance batch does.
+    #[cfg(test)]
+    pub(crate) async fn exclude_version(&self, id: &str) {
+        let batch = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO benchmark_exclusion_batches VALUES(?,'{}',1)")
+            .bind(&batch)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        let excluded = sqlx::query("INSERT INTO benchmark_version_exclusions(batch_id,version_id,content_hash,reason,recorded_at) SELECT ?,id,content_hash,'Invented defect',1 FROM benchmark_versions WHERE id=?")
+            .bind(&batch)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        assert_eq!(excluded.rows_affected(), 1);
+    }
+
+    /// Lifts what [`Self::exclude_version`] recorded for `id`.
+    #[cfg(test)]
+    pub(crate) async fn lift_exclusion(&self, id: &str) {
+        let batch = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO benchmark_exclusion_batches VALUES(?,'{}',2)")
+            .bind(&batch)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        let lifted = sqlx::query("UPDATE benchmark_version_exclusions SET lift_batch_id=?,lifted_at=2,lift_reason='Invented correction' WHERE version_id=? AND lifted_at IS NULL")
+            .bind(&batch)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        assert_eq!(lifted.rows_affected(), 1);
+    }
+
     /// Archive periods a restore closed, oldest first.
     pub(super) async fn archive_history(&self, id: &str) -> Result<Vec<(i64, i64)>> {
         let rows = sqlx::query(
@@ -247,16 +299,75 @@ impl Store {
     /// evaluates its new turns with the carrying version's evaluator; a run
     /// that holds it goes on (11-16: three paused runs held the six
     /// suite-writing tests republished for share scoring). A version
-    /// replaced any other way is retired.
+    /// replaced any other way is retired, and one with an active exclusion
+    /// anywhere on its carry path has no answers left to add to.
     pub async fn require_continuable_versions(&self, ids: &[String]) -> Result<()> {
-        let mut carrying = Vec::with_capacity(ids.len());
-        for id in ids {
-            carrying.push(self.carried_version(id).await?.id);
-        }
+        let carrying = self.require_counted_versions(ids).await?;
         self.require_current_versions(&carrying).await
     }
 
-    /// Historical manifests stay readable; only current versions accept new work.
+    /// Each of `ids` to the version its cells count on now, as the analyses
+    /// resolve it. An id is missing when an active exclusion names it or a
+    /// version on its carry path: its own cells count nowhere, while a clean
+    /// version past the break keeps what it measured itself.
+    pub(in crate::services::benchmarks) async fn counted_versions(
+        &self,
+        ids: &[String],
+    ) -> Result<BTreeMap<String, String>> {
+        let excluded = self.excluded_version_ids().await?;
+        let mut counted = BTreeMap::new();
+        for id in ids {
+            let mut current = id.clone();
+            while !excluded.contains(&current) {
+                match self.carrying_successor(&current).await? {
+                    Some(next) => current = next,
+                    None => {
+                        counted.insert(id.clone(), current);
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(counted)
+    }
+
+    /// The versions `ids` count on now, in their order. Refuses them all when
+    /// one of them counts nowhere. Archived and replaced versions pass.
+    pub(in crate::services::benchmarks) async fn require_counted_versions(
+        &self,
+        ids: &[String],
+    ) -> Result<Vec<String>> {
+        let counted = self.counted_versions(ids).await?;
+        let mut carrying = Vec::with_capacity(ids.len());
+        for id in ids {
+            match counted.get(id) {
+                Some(version) => carrying.push(version.clone()),
+                None => {
+                    return Err(excluded_error(
+                        &self.version_shared(id).await?.manifest.name,
+                    ))
+                }
+            }
+        }
+        Ok(carrying)
+    }
+
+    /// Refuses `id` itself while an active exclusion names it.
+    pub(in crate::services::benchmarks) async fn refuse_excluded_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+    ) -> Result<()> {
+        let excluded: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(json_extract(v.manifest_json,'$.name'),v.id) FROM benchmark_version_exclusions e JOIN benchmark_versions v ON v.id=e.version_id WHERE e.version_id=? AND e.lifted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        excluded.map_or(Ok(()), |name| Err(excluded_error(&name)))
+    }
+
+    /// Historical manifests stay readable; only current versions accept new
+    /// work, and none that is excluded.
     pub async fn require_current_versions(&self, ids: &[String]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         Self::require_current_versions_in(&mut tx, ids).await
@@ -267,6 +378,7 @@ impl Store {
         ids: &[String],
     ) -> Result<()> {
         for id in ids {
+            Self::refuse_excluded_in(tx, id).await?;
             let current: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM benchmark_versions v JOIN benchmark_definitions d ON d.id=v.definition_id WHERE v.id=? AND d.archived=0 AND v.id=(SELECT newest.id FROM benchmark_versions newest WHERE newest.definition_id=v.definition_id ORDER BY newest.published_at DESC,newest.rowid DESC LIMIT 1))",
             ).bind(id).fetch_one(&mut **tx).await?;
@@ -333,15 +445,18 @@ impl Store {
     /// evaluator-only republications, or `id` itself.
     pub async fn carried_version(&self, id: &str) -> Result<BenchmarkVersion> {
         let mut current = id.to_owned();
-        while let Some(next) = sqlx::query_scalar::<_, String>(
-            "SELECT id FROM benchmark_versions WHERE carries_from=? ORDER BY published_at DESC LIMIT 1",
-        )
-        .bind(&current)
-        .fetch_optional(&self.pool)
-        .await?
-        {
+        while let Some(next) = self.carrying_successor(&current).await? {
             current = next;
         }
         self.version(&current).await
+    }
+
+    async fn carrying_successor(&self, id: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM benchmark_versions WHERE carries_from=? ORDER BY published_at DESC LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 }

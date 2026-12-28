@@ -2,6 +2,7 @@
 //! Control agreement cannot itself establish semantic coverage or independence.
 use crate::services::benchmarks::{
     fixtures, runner,
+    runner::motion,
     store::{event, now, Store},
     types::*,
     BenchmarkService,
@@ -232,6 +233,44 @@ fn validate(request: &Request) -> Result<()> {
     Ok(())
 }
 
+/// The requirement named by the criterion signs the moving reference(s)
+/// and their timing-only variants. Other defects need no motion failure.
+pub(in crate::services::benchmarks) fn motion_requirement<'a>(
+    request: &'a Request,
+    version: &BenchmarkVersion,
+) -> Result<Option<&'a Requirement>> {
+    let env = &version.manifest.environment;
+    if env.get("requiredMotion").is_none() {
+        return Ok(None);
+    }
+    let id = motion::criterion(env).ok_or_else(|| invalid("Invalid required motion criterion"))?;
+    let requirement = request.requirements.iter().find(|r| r.id == id)
+        .filter(|r| !r.positive_controls.is_empty() && r.negative_controls.len() >= 2)
+        .ok_or_else(|| invalid(format!("Motion criterion {id} needs a matching requirement with a moving reference and at least two timing-only negatives")))?;
+    Ok(Some(requirement))
+}
+
+pub(in crate::services::benchmarks) fn motion_agrees(
+    requirement: Option<&Requirement>,
+    version: &BenchmarkVersion,
+    control: &Control,
+    vote: &Evaluation,
+) -> bool {
+    let Some(requirement) = requirement else {
+        return true;
+    };
+    let Some(share) = motion::vote(&version.manifest.environment, vote) else {
+        return false;
+    };
+    if requirement.negative_controls.contains(&control.id) {
+        share <= motion::FAILED
+    } else if requirement.positive_controls.contains(&control.id) {
+        share >= 0.8
+    } else {
+        true
+    }
+}
+
 impl BenchmarkService {
     /// Reconcile spend after restart without turning an interrupted vote into
     /// calibration evidence or changing the failed first outcome.
@@ -293,6 +332,7 @@ impl BenchmarkService {
         let version = self.store.version(&request.version_id).await?;
         let rubric = version.manifest.evaluator.kind == "rubric";
         if rubric {
+            motion_requirement(&request, &version)?;
             let panel =
                 crate::services::benchmarks::judge_panel::frozen(&version.manifest, &[])?
                     .ok_or_else(|| invalid("Rubric qualification requires frozen judge seats"))?;
@@ -351,6 +391,9 @@ impl BenchmarkService {
             tx.commit().await?;
             return Box::pin(self.resume_qualification(&id)).await;
         }
+        // A version excluded at every date takes no first qualification.
+        Store::require_authority_versions_eligible_in(&mut tx, &[&record.request.version_id])
+            .await?;
         Store::require_current_versions_in(
             &mut tx,
             std::slice::from_ref(&record.request.version_id),
@@ -387,6 +430,11 @@ impl BenchmarkService {
         if record.status != INTERRUPTED {
             return Ok(record);
         }
+        // The interrupted record stays as it is: a version excluded since
+        // then is not qualified further.
+        self.store
+            .require_authority_versions_eligible([&record.request.version_id])
+            .await?;
         let version = self.store.version(&record.request.version_id).await?;
         let browser = runner::requires_browser_runtime(&version.manifest);
         let mut resumed = record.clone();
@@ -557,6 +605,16 @@ pub(in crate::services::benchmarks) fn validate_protocol(
     {
         return Err(invalid("Rubric calibration has incomplete native controls"));
     }
+    if motion_requirement(&record.request, version)?.is_some() {
+        validate(&record.request)?;
+        if record.manifest_hash != hash(&version.manifest)?
+            || record.request.content_hash != version.content_hash
+            || record.request.version_id != version.id
+            || record.request.evaluator_revision != version.manifest.evaluator.revision
+        {
+            return Err(invalid("Motion calibration belongs to another version"));
+        }
+    }
     for index in 0..record.controls.len() {
         if !control_agrees(record, version, index)? {
             return Err(invalid(
@@ -636,6 +694,17 @@ fn control_agrees(record: &Record, version: &BenchmarkVersion, index: usize) -> 
     if !in_band(rubric, expected, evaluation.score) {
         return Ok(false);
     }
+    let requirement = motion_requirement(&record.request, version)?;
+    let control = &record.request.controls[index];
+    if requirement.is_some()
+        && (result.control_id != control.id
+            || result.output_hash != fixtures::hash(control.output.as_bytes())
+            || evaluation.verdict != "judged"
+            || evaluation.provenance != "judge_calibration"
+            || result.error.is_some())
+    {
+        return Ok(false);
+    }
     if evaluation.verdict == "fail" && evaluation.provenance == "objective" {
         return Ok(expected == "fail" && evaluation.score == Some(0.0));
     }
@@ -660,12 +729,33 @@ fn control_agrees(record: &Record, version: &BenchmarkVersion, index: usize) -> 
     else {
         return Ok(false);
     };
+    if requirement.is_some() {
+        let protocol = &marker.details.as_ref().unwrap()["protocol"];
+        let env = &version.manifest.environment;
+        if protocol["requiredMotion"] != env["requiredMotion"]
+            || protocol["rubricCriteria"] != env["rubricCriteria"]
+            || marker.evaluator_revision != record.request.evaluator_revision
+            || crate::services::benchmarks::analysis::score_of(
+                (
+                    &version.id,
+                    runner::motion::identity(&version.id, &version.manifest).as_deref(),
+                ),
+                Some("judged"),
+                None,
+                &result.judge_evaluations,
+                None,
+            ) != evaluation.score
+        {
+            return Ok(false);
+        }
+    }
     // Every seat must agree: a good median cannot qualify a judge that rewards
     // consequentially wrong controls or rejects a valid alternative.
     Ok(evaluation.verdict == "judged"
-        && votes
-            .iter()
-            .all(|vote| in_band(rubric, expected, vote.score)))
+        && votes.iter().all(|vote| {
+            in_band(rubric, expected, vote.score)
+                && motion_agrees(requirement, version, control, vote)
+        }))
 }
 
 async fn run_controls(
@@ -678,6 +768,15 @@ async fn run_controls(
 ) -> Result<Record> {
     // A resumed calibration keeps the controls it settled and goes on with
     // the next one.
+    if motion_requirement(&record.request, version)?.is_some() {
+        for index in 0..record.controls.len() {
+            if !control_agrees(&record, version, index)? {
+                return Err(invalid(
+                    "Saved motion calibration no longer agrees with the controls",
+                ));
+            }
+        }
+    }
     for index in record.controls.len()..record.request.controls.len() {
         if store.qualification_stopped(&record.id).await? {
             record.failure = Some("Qualification was revoked before completion".into());

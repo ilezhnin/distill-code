@@ -356,6 +356,7 @@ async fn judge_quota_keeps_partial_votes_and_does_not_hold_other_candidates() {
     assert_eq!(seal(&waiting), sealed);
     let open = recoverable_open_batch(
         &waiting.evaluations,
+        (&waiting.version_id, waiting.motion_scoring.as_deref()),
         "invented-scoring-instructions",
         "text",
         &[],
@@ -364,10 +365,14 @@ async fn judge_quota_keeps_partial_votes_and_does_not_hold_other_candidates() {
     assert_eq!(open.id, "invented-batch");
     assert_eq!(open.asked, vec![first]);
     assert_eq!(seat_samples(&open.panel, 1, &open.asked), vec![(1, second)]);
-    assert!(
-        recoverable_open_batch(&waiting.evaluations, "different instructions", "text", &[])
-            .is_none()
-    );
+    assert!(recoverable_open_batch(
+        &waiting.evaluations,
+        (&waiting.version_id, waiting.motion_scoring.as_deref()),
+        "different instructions",
+        "text",
+        &[]
+    )
+    .is_none());
 
     let mut objective = request(&service).await;
     objective.request_key = "invented-objective-during-judge-quota".into();

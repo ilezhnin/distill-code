@@ -280,3 +280,37 @@ fn model_history_view_keeps_24_dates_and_the_oldest_equal_observation() {
         original
     );
 }
+
+#[test]
+fn exclusions_remove_empty_events_from_both_histories_and_the_slim_view() {
+    let mut data = tests::dataset();
+    let config = data.attempts[0].configuration.clone();
+    data.runs[1].request.version_ids = vec!["v0".into()];
+    data.attempts
+        .retain(|a| a.run_id == "before" || a.version_id == "v0");
+    let later = data.attempts.last_mut().unwrap();
+    later.finished_at = Some(6);
+    later.evaluations = vec![review(6, 0.0, "objective"), review(9, 1.0, "human")];
+    assert_eq!(assert_view(&data, &config).len(), 2);
+    data.excluded_version_ids.insert("v0".into());
+    tests::project_dataset(&mut data);
+    for points in [history(&data, &config), model_history(&data, &config)] {
+        assert_eq!(points.len(), 1);
+        let point = &points[0];
+        assert_eq!(point.run_id, "before");
+        assert!(point.revised_version_ids.is_empty());
+        for report in [&point.report, &point.recalculated_report] {
+            let row = &report.models[0].row;
+            assert_eq!((row.scored, row.planned), (5, 5));
+            assert_eq!(row.points, Some(1000));
+            assert!(row.missing_version_ids.is_empty());
+            assert!(!row.attempt_ids.iter().any(|id| id.ends_with("-v0")));
+        }
+    }
+    assert_eq!(assert_view(&data, &config).len(), 1);
+    let mut empty = one_case();
+    empty.excluded_version_ids.insert("v0".into());
+    tests::project_dataset(&mut empty);
+    assert!(history(&empty, &config).is_empty());
+    assert!(assert_view(&empty, &config).is_empty());
+}

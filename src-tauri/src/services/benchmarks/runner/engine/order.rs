@@ -164,6 +164,7 @@ mod tests {
         };
         Attempt {
             carried_from: None,
+            motion_scoring: None,
             pre_answer_refusals: 0,
             infrastructure_retries: 0,
             id: format!("{version}-{repetition}"),

@@ -750,6 +750,114 @@ async fn visual_pool_worker_failures_preserve_the_passed_text_verdict() {
 }
 
 #[tokio::test]
+async fn motion_qualification_rechecks_each_seat_even_when_all_totals_are_in_band() {
+    let dir = crate::test_support::TempRoot::new();
+    let (service, _, request) = fixture(&dir, false, false).await;
+    let first = service.qualify_version(request).await.unwrap();
+    let mut record = settled(&service.store, &first.id).await;
+    let mut version = service
+        .store
+        .version(&record.request.version_id)
+        .await
+        .unwrap();
+    // Use the fixture's complete session and seat bindings for an invented
+    // visual record. No renderer or remote judge runs in this unit test.
+    let draft = &mut version.manifest;
+    draft.environment["judgeInput"] = json!("visual");
+    draft.environment["judgeTimeline"] =
+        json!({"timesMs":[400,1400,2400,3400,4400],"topHeight":500});
+    draft.environment["rubricCriteria"] = json!([{"id":"pace","weight":1},{"id":"ink","weight":9}]);
+    draft.environment["requiredMotion"] =
+        json!({"policy":"required-motion-v1","criterionId":"pace"});
+    let panel = crate::services::benchmarks::judge_panel::frozen(draft, &[])
+        .unwrap()
+        .unwrap();
+    record.manifest_hash = hash(draft).unwrap();
+    version.content_hash.clone_from(&record.manifest_hash);
+    record
+        .request
+        .content_hash
+        .clone_from(&record.manifest_hash);
+    for (index, control) in record.controls.iter_mut().enumerate() {
+        let pass = index < 2;
+        let score = Some(if pass { 0.89 } else { 0. });
+        control.evaluation.as_mut().unwrap().score = score;
+        let (marker, votes) = control.judge_evaluations.split_first_mut().unwrap();
+        let protocol = runner::judge_protocol(draft, &panel);
+        let hash = runner::judge_protocol_hash(
+            &panel,
+            protocol["prompt"].as_str().unwrap(),
+            protocol["renderer"].as_str().unwrap(),
+            None,
+        );
+        marker.details.as_mut().unwrap()["protocolHash"] = json!(hash);
+        marker.details.as_mut().unwrap()["protocol"] = protocol;
+        marker.artifacts.push(Artifact {
+            kind: "screenshot".into(),
+            label: "Example".into(),
+            path: "example.png".into(),
+            hash: "sealed".into(),
+        });
+        for vote in votes {
+            vote.score = score;
+            vote.details.as_mut().unwrap()["criteria"] =
+                json!({"pace":if pass {0.8} else {0.2},"ink":0.9});
+        }
+    }
+    assert!(motion_requirement(&record.request, &version).is_err());
+    record.request.requirements[0].id = "pace".into();
+    let mut incomplete = record.request.clone();
+    incomplete.requirements[0].negative_controls.pop();
+    assert!(motion_requirement(&incomplete, &version).is_err());
+    let saved = serde_json::to_string(&record).unwrap();
+    let record: Record = serde_json::from_str(&saved).unwrap();
+    validate_protocol(&record, &version).unwrap();
+    // An unrelated negative can still have excellent motion. The same
+    // in-band vote must fail on a signed timing-only negative.
+    let mut unrelated = record.request.controls[2].clone();
+    unrelated.id = "wrong-colour".into();
+    let mut vote = record.controls[2].judge_evaluations[1].clone();
+    vote.details.as_mut().unwrap()["criteria"] = json!({"pace":0.9,"ink":0.1});
+    vote.score = Some(0.18);
+    let requirement = motion_requirement(&record.request, &version).unwrap();
+    assert!(motion_agrees(requirement, &version, &unrelated, &vote));
+    assert!(!motion_agrees(
+        requirement,
+        &version,
+        &record.request.controls[2],
+        &vote
+    ));
+    for (index, pace, ink, score) in [(1, 0.7, 0.9, 0.88), (3, 0.9, 0.1, 0.18)] {
+        for seat in 1..=panel.len() {
+            let mut bad = record.clone();
+            let vote = &mut bad.controls[index].judge_evaluations[seat];
+            vote.details.as_mut().unwrap()["criteria"] = json!({"pace":pace,"ink":ink});
+            vote.score = Some(score);
+            assert!(in_band(
+                bad.request.rubric.as_ref().unwrap(),
+                &bad.request.controls[index].expected,
+                vote.score
+            ));
+            assert!(!control_agrees(&bad, &version, index).unwrap());
+            assert!(validate_protocol(&bad, &version).is_err());
+        }
+    }
+    let mut bad = record.clone();
+    bad.controls[2].judge_evaluations[1]
+        .details
+        .as_mut()
+        .unwrap()["criteria"] = json!({"ink":0.9});
+    assert!(validate_protocol(&bad, &version).is_err());
+    let mut bad = record.clone();
+    bad.controls[2].judge_evaluations[0]
+        .details
+        .as_mut()
+        .unwrap()["protocol"]["requiredMotion"] = json!(null);
+    assert!(validate_protocol(&bad, &version).is_err());
+    dir.close().await;
+}
+
+#[tokio::test]
 async fn rubric_controls_are_idempotent_and_never_become_candidate_measurements() {
     let dir = crate::test_support::TempRoot::new();
     let (service, backend, request) = fixture(&dir, false, false).await;
@@ -1185,4 +1293,56 @@ fn a_rejected_objective_control_may_fail_at_a_partial_share_score() {
     assert!(!objective_control_met("pass", "fail", Some(0.0)));
     assert!(!objective_control_met("fail", "fail", Some(1.0)));
     assert!(!objective_control_met("fail", "fail", None));
+}
+
+/// A version excluded at every date takes no first qualification, and an
+/// interrupted one waits untouched until the exclusion is lifted. A settled
+/// record stays readable through its own request.
+#[tokio::test]
+async fn an_excluded_version_is_neither_qualified_nor_resumed() {
+    use crate::services::benchmarks::learned::tests::{exclude_version, lift_version_exclusion};
+    let dir = crate::test_support::TempRoot::new();
+    let (service, backend, request) = objective_fixture(&dir).await;
+    let store = &service.store;
+
+    exclude_version(store, &request.version_id).await;
+    let refused = service.qualify_version(request.clone()).await.unwrap_err();
+    assert_eq!(refused.code, Store::EXCLUDED_AUTHORITY);
+    assert!(refused.message.contains("Invented defect"));
+    assert!(store
+        .qualification_bindings(&request.version_id)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(backend.evaluations.load(Ordering::SeqCst), 0);
+    lift_version_exclusion(store, &request.version_id).await;
+
+    let id = interrupted_objective(&service, &backend, &request).await;
+    let interrupted = store.qualification(&id).await.unwrap();
+    assert_eq!(interrupted.status, INTERRUPTED);
+    exclude_version(store, &request.version_id).await;
+    let before = backend.evaluations.load(Ordering::SeqCst);
+    assert_eq!(
+        service
+            .qualify_version(request.clone())
+            .await
+            .unwrap_err()
+            .code,
+        Store::EXCLUDED_AUTHORITY
+    );
+    assert_eq!(
+        hash(&store.qualification(&id).await.unwrap()).unwrap(),
+        hash(&interrupted).unwrap()
+    );
+    assert_eq!(backend.evaluations.load(Ordering::SeqCst), before);
+
+    lift_version_exclusion(store, &request.version_id).await;
+    let resumed = service.qualify_version(request.clone()).await.unwrap();
+    assert_eq!(resumed.id, id);
+    assert_eq!(resumed.status, "controls_verified_review_attested");
+
+    // Once settled, the same request reads its record whatever comes later.
+    exclude_version(store, &request.version_id).await;
+    assert_eq!(service.qualify_version(request).await.unwrap().id, id);
+    dir.close().await;
 }

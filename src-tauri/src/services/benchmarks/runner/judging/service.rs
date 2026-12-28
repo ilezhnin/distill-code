@@ -56,6 +56,11 @@ impl BenchmarkService {
     ) -> Attempt {
         match judge_budget {
             Some(Ok(true)) => {
+                if let Err(error) = motion::prepare(&mut attempt, version) {
+                    attempt.reason = Some(error.message);
+                    attempt.wait_until = None;
+                    return attempt;
+                }
                 let scope = self.store.root.display().to_string();
                 let job = format!("judge:{}", attempt.id);
                 let Some(_preparing) = admission_window::begin(&scope, &job) else {

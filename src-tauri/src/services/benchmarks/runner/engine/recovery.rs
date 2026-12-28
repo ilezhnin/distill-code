@@ -138,6 +138,18 @@ impl BenchmarkService {
                     restored.phase = "interrupted".into();
                     restored.wait_until = None;
                     self.store.save_attempt(&restored).await?;
+                    // An excluded test's answer counts nowhere, so nothing
+                    // checks it. It settles as one whose check is still owed,
+                    // which a Resume asks for once the exclusion is lifted.
+                    let excluded = match self
+                        .store
+                        .require_counted_versions(std::slice::from_ref(&restored.version_id))
+                        .await
+                    {
+                        Ok(_) => None,
+                        Err(error) if error.code == "version_excluded" => Some(error),
+                        Err(error) => return Err(error),
+                    };
                     if !self.backend.paces_preparation() {
                         preparing.admitted();
                     }
@@ -154,6 +166,8 @@ impl BenchmarkService {
                             "cancelled",
                             "Recovered evaluation cancelled",
                         ))
+                    } else if let Some(error) = excluded {
+                        Err(error)
                     } else {
                         tokio::select! {
                             result = evaluate => result,
@@ -262,4 +276,62 @@ async fn idle_recovery_skips_completed_attempts() {
         "{plan:?}"
     );
     dir.close().await;
+}
+
+/// The app ended before the check of a sealed answer, and its test was
+/// excluded before the next start: the version itself, or the one that
+/// carries it now.
+#[tokio::test]
+async fn an_interrupted_answer_of_an_excluded_test_is_kept_unchecked() {
+    use super::super::tests::{request, setup};
+    use std::sync::atomic::Ordering;
+    for carried in [false, true] {
+        let (dir, s, backend) = setup().await;
+        let mut request = request(&s).await;
+        request.repetitions = 1;
+        let run = s.start_run(request).await.unwrap();
+        let version = s.store.version(&run.request.version_ids[0]).await.unwrap();
+        let mut sealed = run.attempts[0].clone();
+        sealed.phase = "collecting".into();
+        sealed.outcome = Some("completed".into());
+        sealed.output = Some(version.manifest.evaluator.known_good.clone());
+        let seal = fixtures::seal(&s.store.root, &sealed, &serde_json::json!({})).await;
+        sealed.evidence_hash = Some(seal.unwrap());
+        s.store.save_attempt(&sealed).await.unwrap();
+        let mut excluded = version.id.clone();
+        if carried {
+            let mut changed = version.manifest.clone();
+            changed.evaluator.expected = serde_json::json!({"invented": "other"}).to_string();
+            changed.evaluator.known_good = changed.evaluator.expected.clone();
+            changed.evaluator.known_bad = "null".into();
+            changed.evaluator.revision = "invented-revision-2".into();
+            excluded = s.republish_evaluator(changed).await.unwrap().id;
+        }
+        s.store.exclude_version(&excluded).await;
+        s.store.recover().await.unwrap();
+        for _ in 0..2 {
+            s.tick().await.unwrap();
+        }
+        assert_eq!(backend.evaluations.load(Ordering::SeqCst), 0);
+        let kept = s.store.attempt(&sealed.id).await.unwrap();
+        assert_eq!(kept.phase, "terminal");
+        assert_eq!(kept.outcome.as_deref(), Some("evaluation_error"));
+        assert!(kept.reason.unwrap().contains("excluded"));
+        assert!(kept.evaluations.is_empty());
+        assert_eq!(kept.output, sealed.output);
+        assert_eq!(kept.evidence_hash, sealed.evidence_hash);
+
+        // Once the exclusion is lifted, a Resume checks the same answer.
+        s.store.lift_exclusion(&excluded).await;
+        s.control(&run.id, "resume").await.unwrap();
+        for _ in 0..2 {
+            s.tick().await.unwrap();
+        }
+        let checked = s.store.attempt(&sealed.id).await.unwrap();
+        assert_eq!(checked.evaluations.len(), 1);
+        assert_eq!(checked.output, sealed.output);
+        assert_eq!(backend.evaluations.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+        dir.close().await;
+    }
 }

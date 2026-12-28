@@ -100,6 +100,12 @@ pub(in super::super) fn judge_abstention(
 
 pub(in super::super) fn valid_vote(evaluation: &Evaluation) -> bool {
     evaluation.provenance == "judge"
+        && evaluation.details.as_ref().is_none_or(|d| {
+            d.get("selectionNotAcknowledged").is_none_or(|v| v == false)
+                && d.get("dispatched").is_none_or(|v| v == true)
+                && d["providerError"].is_null()
+                && d["inFlight"] != true
+        })
         && evaluation
             .score
             .is_some_and(|s| s.is_finite() && (0.0..=1.0).contains(&s))

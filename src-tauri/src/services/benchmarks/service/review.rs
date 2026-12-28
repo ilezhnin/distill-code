@@ -83,20 +83,14 @@ impl BenchmarkService {
     ) -> Result<Attempt> {
         let lock = evaluation_lock(id);
         let _guard = lock.lock().await;
-        if let Some(details) = &details {
-            let valid = details.as_object().is_some_and(|map| {
-                !map.is_empty()
-                    && map.values().all(|v| {
-                        v.as_f64()
-                            .is_some_and(|n| n.is_finite() && (0.0..=1.0).contains(&n))
-                    })
-            });
-            if !valid {
-                return Err(BenchmarkError::new(
-                    "validation",
-                    "Criterion scores must be numbers from 0 to 1",
-                ));
-            }
+        if details
+            .as_ref()
+            .is_some_and(|d| !analysis::valid_review_details(d))
+        {
+            return Err(BenchmarkError::new(
+                "validation",
+                "Criterion scores must be numbers from 0 to 1",
+            ));
         }
         if sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM workflow_steps WHERE attempt_id=?")
             .bind(id)
@@ -176,6 +170,12 @@ impl BenchmarkService {
         });
         if !visual {
             a.outcome = Some(if score == 1.0 { "pass" } else { "fail" }.into());
+            if analysis::score(&a) != Some(score) {
+                return Err(BenchmarkError::new(
+                    "evidence_mismatch",
+                    "Review not saved. This attempt cannot be scored from the saved evidence.",
+                ));
+            }
         }
         self.store.save_attempt(&a).await?;
         Ok(a)
@@ -201,6 +201,11 @@ impl BenchmarkService {
             ));
         }
         let mut a = self.store.attempt(id).await?;
+        // An exclusion of its version, or of one that carries it on, keeps
+        // the answer out of every result, however clean the current one is.
+        self.store
+            .require_counted_versions(std::slice::from_ref(&a.version_id))
+            .await?;
         // An answer whose version a later one carries is that version's
         // answer: its evaluator evaluates it, while it is the current one.
         let v = self.store.carried_version(&a.version_id).await?;
@@ -327,5 +332,62 @@ impl BenchmarkService {
         }
         self.store.save_attempt(&a).await?;
         Ok(a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::planning::tests::{republished, service};
+    use super::*;
+
+    /// The attempt of a run of `version` that gave an evaluated answer.
+    async fn answered(s: &BenchmarkService, request: &RunRequest, version: &str) -> String {
+        let mut request = request.clone();
+        request.request_key = format!("run-of-{version}");
+        request.version_ids = vec![version.into()];
+        let mut attempt = s.start_run(request).await.unwrap().attempts.remove(0);
+        attempt.phase = "terminal".into();
+        attempt.outcome = Some("pass".into());
+        attempt.output = Some("null".into());
+        attempt.finished_at = Some(now());
+        s.store.save_attempt(&attempt).await.unwrap();
+        attempt.id
+    }
+
+    #[tokio::test]
+    async fn an_answer_an_excluded_version_gave_is_not_evaluated_again() {
+        // The version that gave the answer, or one that only carries it on.
+        for middle in [false, true] {
+            let (directory, s, request) = service().await;
+            let first = request.version_ids[0].clone();
+            let oldest = answered(&s, &request, &first).await;
+            let second = republished(&s, &first, "revision-2").await.unwrap().id;
+            let older = answered(&s, &request, &second).await;
+            let third = republished(&s, &second, "revision-3").await.unwrap().id;
+            let own = answered(&s, &request, &third).await;
+            let (excluded, refused, open) = if middle {
+                (&second, vec![&oldest, &older], vec![&own])
+            } else {
+                (&first, vec![&oldest], vec![&older, &own])
+            };
+            s.store.exclude_version(excluded).await;
+            for id in refused {
+                let before = serde_json::to_value(s.store.attempt(id).await.unwrap()).unwrap();
+                assert_eq!(s.rescore(id).await.unwrap_err().code, "version_excluded");
+                let after = serde_json::to_value(s.store.attempt(id).await.unwrap()).unwrap();
+                assert_eq!(after, before);
+            }
+            // Clean versions past the break keep what they measured.
+            for id in open {
+                let evaluations = s.rescore(id).await.unwrap().evaluations;
+                assert_eq!(evaluations.len(), 1);
+                assert_eq!(evaluations[0].evaluator_revision, "revision-3");
+            }
+            s.store.lift_exclusion(excluded).await;
+            let evaluations = s.rescore(&oldest).await.unwrap().evaluations;
+            assert_eq!(evaluations.len(), 1);
+            assert_eq!(evaluations[0].evaluator_revision, "revision-3");
+            directory.close().await;
+        }
     }
 }

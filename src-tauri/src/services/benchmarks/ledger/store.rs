@@ -224,6 +224,8 @@ mod app_stops;
 mod attempts;
 mod definitions;
 mod designs;
+// Maintenance is only invoked offline, never by the running app.
+pub(crate) mod exclusions;
 pub(crate) mod pool_guard;
 mod records;
 mod reports;

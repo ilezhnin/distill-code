@@ -581,6 +581,7 @@ async fn judge_controls(
         let Some(band) = record.request.rubric.as_ref() else {
             continue;
         };
+        let motion = qualification::motion_requirement(&record.request, version)?;
         for (index, control) in record.request.controls.iter().enumerate() {
             let directory = store
                 .root
@@ -621,15 +622,28 @@ async fn judge_controls(
                 .map(|evaluation| evaluation.reason.clone())
                 .or_else(|| judged.reason.clone())
                 .unwrap_or_default();
+            let in_band = qualification::in_band(band, &control.expected, score);
             let scored = ControlScore {
                 record_id: record.id.clone(),
                 control_id: control.id.clone(),
                 expected: control.expected.clone(),
                 score,
-                in_band: qualification::in_band(band, &control.expected, score),
+                in_band: in_band
+                    && vote.is_some_and(|vote| {
+                        qualification::motion_agrees(motion, version, control, vote)
+                    }),
                 reason: reason.chars().take(500).collect(),
             };
-            let miss = (!scored.in_band).then(|| control_failure(&scored));
+            let miss = (!scored.in_band).then(|| {
+                if in_band {
+                    format!(
+                        "Control {} did not meet the required motion criterion",
+                        control.id
+                    )
+                } else {
+                    control_failure(&scored)
+                }
+            });
             match calibration.visual.as_mut().filter(|_| visual) {
                 Some(visual) => visual.controls.push(scored),
                 None => calibration.controls.push(scored),

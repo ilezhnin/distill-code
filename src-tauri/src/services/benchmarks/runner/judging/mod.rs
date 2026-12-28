@@ -23,6 +23,7 @@ pub(super) mod judge_corrections;
 pub(super) mod judge_recovery;
 pub(super) mod judge_watchdog;
 mod listings;
+pub(in crate::services::benchmarks) mod motion;
 pub(super) mod ordinary_judging;
 mod panel;
 pub mod pool;

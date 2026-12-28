@@ -1439,3 +1439,138 @@ async fn ordinary_inventory_beyond_research_bound_keeps_priors_pins_and_learned_
     }
     directory.close().await;
 }
+
+/// A fit a version exclusion invalidated predicts for no new step, and an
+/// invalidated saved decision is neither reused, committed again nor handed
+/// to a provider. Both stay readable, and what already ran is still recorded.
+#[tokio::test]
+async fn invalidated_fits_and_saved_decisions_give_new_dispatch_nothing() {
+    use crate::services::agent_host::executor_receipts::{ExecutorLink, ReportedSelection};
+    use learned::tests::{artifact_index, exclude_artifact, restore_artifacts};
+    let directory = crate::test_support::TempRoot::new();
+    let store = Store::open(directory.path()).await.unwrap();
+    directory.register(&store.pool);
+    artifact_index(&store).await;
+    let fit = fitted(&store).await;
+    let excluded = |result: Result<Decision>| {
+        assert_eq!(result.unwrap_err().code, Store::EXCLUDED_AUTHORITY);
+    };
+
+    let mut research = request();
+    research.surface = "benchmark".into();
+    research.request_key = "invented-workflow:step-0".into();
+    research.model_id = Some(fit.model.id.clone());
+    let saved = store
+        .prepare_workflow_research_decision(research.clone(), "learned")
+        .await
+        .unwrap();
+    assert!(saved.research_prediction.is_some());
+
+    exclude_artifact(&store, "selector_fit", &fit.model.id).await;
+    let mut next = research.clone();
+    next.request_key = "invented-workflow:step-1".into();
+    excluded(store.preview_executor_decision(next.clone()).await);
+    excluded(
+        store
+            .prepare_workflow_research_decision(next.clone(), "learned")
+            .await,
+    );
+    assert!(store
+        .executor_decision(&next.request_key)
+        .await
+        .unwrap()
+        .is_none());
+    // The decision committed earlier is not itself invalidated by the fit.
+    assert_eq!(
+        store
+            .prepare_workflow_research_decision(research.clone(), "learned")
+            .await
+            .unwrap()
+            .artifact_hash,
+        saved.artifact_hash
+    );
+    restore_artifacts(&store).await;
+
+    let ordinary = store
+        .prepare_ordinary_executor_decision(ordinary_application_request("chat"))
+        .await
+        .unwrap();
+    let chosen = ordinary.chosen.clone().unwrap();
+    let start = ReceiptStart {
+        link: ExecutorLink {
+            decision_key: ordinary.request.request_key.clone(),
+            logical_run_id: "invented-logical-run".into(),
+        },
+        session_id: "invented-session".into(),
+        host_run_id: "invented-host-run".into(),
+        message_id: "invented-message".into(),
+        bridge_generation: 1,
+        provider_id: chosen.provider_id.clone(),
+        account_id: chosen.account_id.clone(),
+        started_at: "2026-01-01T00:00:00Z".into(),
+        selection: ReportedSelection {
+            model_id: Some(chosen.model_id.clone()),
+            model_name: chosen.model_name.clone(),
+            effort: chosen.effort.clone(),
+            fast: chosen.fast_mode,
+        },
+    };
+    // A persona choice needs no certificate and is handed over as it is.
+    assert!(store
+        .admit_ordinary_executor(&start)
+        .await
+        .unwrap()
+        .is_none());
+
+    exclude_artifact(&store, "executor_decision", &saved.request.request_key).await;
+    exclude_artifact(&store, "executor_decision", &ordinary.request.request_key).await;
+    excluded(
+        store
+            .prepare_workflow_research_decision(research.clone(), "learned")
+            .await,
+    );
+    excluded(store.prepare_executor_decision(research).await);
+    excluded(store.persist_executor_decision(saved.clone()).await);
+    excluded(
+        store
+            .prepare_ordinary_executor_decision(ordinary.request.clone())
+            .await,
+    );
+    assert_eq!(
+        store
+            .admit_ordinary_executor(&start)
+            .await
+            .unwrap_err()
+            .code,
+        Store::EXCLUDED_AUTHORITY
+    );
+    // Another key with the same inputs is a new decision, not this one.
+    let mut fresh = ordinary.request.clone();
+    fresh.request_key = "invented-chat:next-send".into();
+    assert_eq!(
+        store
+            .prepare_ordinary_executor_decision(fresh)
+            .await
+            .unwrap()
+            .chosen,
+        ordinary.chosen
+    );
+    // History: the saved decisions read back, and an execution that already
+    // started under one still records what it observed.
+    assert_eq!(
+        store
+            .executor_decision(&saved.request.request_key)
+            .await
+            .unwrap()
+            .unwrap()
+            .decision
+            .artifact_hash,
+        saved.artifact_hash
+    );
+    let observed = store
+        .observe_executor(&ordinary.request.request_key, started(&ordinary))
+        .await
+        .unwrap();
+    assert_eq!(observed.observations.len(), 1);
+    directory.close().await;
+}

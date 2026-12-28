@@ -25,6 +25,27 @@ broker = importlib.util.module_from_spec(spec)
 loader.exec_module(broker)
 
 class BrokerBounds(unittest.TestCase):
+    def test_javascript_frame_is_forwarded_verbatim_at_both_limits(self):
+        source = ('\ufeff\v\0é😀"\\\r\n').encode()
+        source += b'\x0b' * (broker.MAX_SCREENSHOT - len(source))
+        header = b'[{"argsCases":[{"args":[],"expected":0}],"functionName":"f"},[]]'
+        header += b' ' * (broker.MAX_REQUEST - len(source) - len(header) - 8)
+        frame = b'JS01' + len(header).to_bytes(4, 'big') + header + source
+        self.assertIs(broker.validate_request(frame), frame)
+        with self.assertRaises(ValueError):
+            broker.validate_request(frame + b'x')
+
+    def test_javascript_frame_rejects_bad_lengths_encoding_and_ambiguous_fields(self):
+        for invalid in [b'JS01', b'JS02', b'JS01\xff\xff\xff\xff',
+                        b'JS01\0\0\0\x07[{},[]]\xff',
+                        b'JS01\0\0\0\x07[{},[]]' + b'x' * (broker.MAX_SCREENSHOT+1)]:
+            with self.assertRaises(ValueError):
+                broker.validate_request(invalid)
+        for header in [b'{}', b'[{}]', b'[{},{}]', b'[{},[],0]', b'[{"x":1,"x":2},[]]',
+                       b'[{"x":"\xff"},[]]']:
+            with self.assertRaises(ValueError):
+                broker.validate_request(b'JS01' + len(header).to_bytes(4, 'big') + header)
+
     def request(self, **values):
         return json.dumps({'kind':'render','output':'<p>Fixture</p>','spec':{},**values}).encode()
 

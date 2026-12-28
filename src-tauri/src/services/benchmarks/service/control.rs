@@ -28,6 +28,10 @@ impl BenchmarkService {
                         window_closed_message(&run),
                     ));
                 }
+                // Refused before the runtime or a cell of the run changes.
+                self.store
+                    .require_counted_versions(&run.request.version_ids)
+                    .await?;
                 self.refresh_run_runtime_renewing(&run).await?;
                 let unfinished = self.restart_cells(id).await?;
                 if !unfinished && !run.request.automatic_retry() {
@@ -241,7 +245,48 @@ fn renewable_policy_providers(configurations: &[Configuration]) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::planning::tests::{republished, saved, service};
     use super::*;
+
+    #[tokio::test]
+    async fn a_resume_changes_nothing_while_a_test_of_the_run_is_excluded() {
+        // The version the run planned, or the one that carries its cells now.
+        for carried in [false, true] {
+            let (directory, s, request) = service().await;
+            let run = s.start_run(request).await.unwrap();
+            // Planned on an older runtime, which a Resume adopts first.
+            let mut older = run.request.clone();
+            older.configurations[0].inventory_revision = Some("fake-v0".into());
+            s.store
+                .refresh_pending_runtime(&run.id, &older)
+                .await
+                .unwrap();
+            s.store.set_run_state(&run.id, "paused").await.unwrap();
+            let mut excluded = run.request.version_ids[0].clone();
+            if carried {
+                excluded = republished(&s, &excluded, "revision-2").await.unwrap().id;
+            }
+            s.store.exclude_version(&excluded).await;
+            let before = saved(&s, &run.id).await;
+            for refused in [
+                s.control(&run.id, "resume").await,
+                s.extend_run(&run.id, &[], &[]).await,
+            ] {
+                assert_eq!(refused.unwrap_err().code, "version_excluded");
+            }
+            assert_eq!(saved(&s, &run.id).await, before);
+            s.store.lift_exclusion(&excluded).await;
+            let resumed = s.control(&run.id, "resume").await.unwrap();
+            assert_eq!(resumed.state, "running");
+            let runtime = &resumed.request.configurations[0].inventory_revision;
+            assert_eq!(runtime.as_deref(), Some("fake-v1"));
+            // The operator can always end such a run.
+            s.store.exclude_version(&excluded).await;
+            let ended = s.control(&run.id, "cancel").await.unwrap();
+            assert_eq!(ended.state, "cancelling");
+            directory.close().await;
+        }
+    }
 
     fn config(provider: &str, profile: &str) -> Configuration {
         Configuration {

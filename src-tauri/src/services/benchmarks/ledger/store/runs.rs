@@ -1,5 +1,6 @@
 //! Run plans: their state, their summaries for the app, and what a restart recovers.
 use super::app_stops::AppStop;
+use super::attempts::{matches_scoring, ScoringKeys};
 use super::*;
 
 pub(super) const ACTIVE_RUN_IDS: &str = "SELECT id FROM run_plans
@@ -9,36 +10,91 @@ pub(super) const UNBAKED_RUN_IDS: &str = "SELECT id FROM run_plans p
     AND NOT EXISTS(SELECT 1 FROM workflow_campaign_cells c WHERE c.request_key=p.request_key)
     ORDER BY created_at,id";
 
-/// A terminal repetition awaiting a panel is settled only once that entire
-/// panel scores. Its first valid vote is not a completed measurement. The
-/// listing projects evaluations only for these repetitions, never outputs.
-pub(super) fn settled_cells(raw: &str) -> Result<u64> {
-    type Cell = (
-        String,
-        String,
-        String,
-        Option<String>,
-        Option<Vec<Evaluation>>,
-    );
-    let rows: Vec<Cell> = serde_json::from_str(raw)?;
-    let mut cells = HashMap::new();
-    for (configuration, version, phase, outcome, evaluations) in rows {
-        let settled = phase == "terminal"
-            && (outcome.as_deref() != Some("pending_review")
-                || crate::services::benchmarks::analysis::score_of(
-                    outcome.as_deref(),
-                    None,
-                    evaluations.as_deref().unwrap_or_default(),
-                    None,
-                )
-                .is_some());
-        *cells.entry((configuration, version)).or_insert(true) &= settled;
+/// One repetition, in the column order of the run_list projection.
+#[derive(serde::Deserialize)]
+pub(super) struct Cell {
+    configuration: String,
+    version: String,
+    terminal_for_version: i64,
+    outcome: Option<String>,
+    evaluations: Option<String>,
+    motion_scoring: Option<String>,
+}
+
+/// Resolve each published rubric once per listing, in batches on the
+/// listing connection. Unchanged runs already have their final counts.
+pub(super) async fn settled_cells(
+    connection: &mut sqlx::SqliteConnection,
+    rows: Vec<Cell>,
+    keys: &mut HashMap<String, Option<String>>,
+) -> Result<u64> {
+    let missing: std::collections::HashSet<_> = rows
+        .iter()
+        .filter(|row| {
+            row.terminal_for_version == 1
+                && (row.evaluations.is_some() || row.motion_scoring.is_some())
+                && !keys.contains_key(&row.version)
+        })
+        .map(|row| row.version.as_str())
+        .collect();
+    if !missing.is_empty() {
+        let versions = sqlx::query(
+            "SELECT id,manifest_json FROM benchmark_versions WHERE id IN (SELECT value FROM json_each(?))"
+        )
+        .bind(serde_json::to_string(&missing)?)
+        .fetch_all(connection)
+        .await?;
+        if versions.len() != missing.len() {
+            return Err(BenchmarkError::new(
+                "validation",
+                "Published version not found",
+            ));
+        }
+        for version in versions {
+            let id: String = version.get(0);
+            let manifest = serde_json::from_str(version.get(1))?;
+            let key = crate::services::benchmarks::runner::motion::identity(&id, &manifest);
+            keys.insert(id, key);
+        }
     }
-    Ok(cells.values().filter(|settled| **settled).count() as u64)
+    Ok(count_settled_cells(rows, keys))
+}
+
+/// A terminal repetition awaiting a panel is settled only once that entire
+/// panel scores. Its first valid vote is not a completed measurement.
+pub(super) fn count_settled_cells(rows: Vec<Cell>, keys: &HashMap<String, Option<String>>) -> u64 {
+    let mut cells = HashMap::new();
+    for row in rows {
+        let key = keys.get(&row.version).and_then(|key| key.as_deref());
+        let settled = row.terminal_for_version == 1
+            && matches_scoring(row.motion_scoring.as_deref(), key)
+            && row.evaluations.as_deref().is_none_or(|raw| {
+                // Decode each history independently so a mistyped receipt
+                // cannot prevent the remaining cells from being listed.
+                serde_json::from_str::<Vec<Evaluation>>(raw).is_ok_and(|evaluations| {
+                    crate::services::benchmarks::analysis::score_of(
+                        (&row.version, key),
+                        row.outcome.as_deref(),
+                        None,
+                        &evaluations,
+                        None,
+                    )
+                    .is_some()
+                })
+            });
+        *cells
+            .entry((row.configuration, row.version))
+            .or_insert(true) &= settled;
+    }
+    cells.values().filter(|settled| **settled).count() as u64
 }
 
 impl Store {
     pub async fn run(&self, id: &str) -> Result<BenchmarkRun> {
+        self.read_run(id, &mut ScoringKeys::default()).await
+    }
+
+    async fn read_run(&self, id: &str, keys: &mut ScoringKeys) -> Result<BenchmarkRun> {
         let r = sqlx::query(
             "SELECT state,revision,created_at,updated_at,request_json,baked_at,paused_ms,paused_since FROM run_plans WHERE id=?",
         )
@@ -49,7 +105,17 @@ impl Store {
         // Detailed output is loaded only through the evidence endpoint. Every
         // attempt is loaded: a full suite at three repetitions is over a
         // thousand, and a run missing some would plan, resume and bake wrong.
-        let rows=sqlx::query_scalar::<_,String>("SELECT json_set(data_json,'$.output',NULL) FROM attempts WHERE run_id=? ORDER BY rowid").bind(id).fetch_all(&self.pool).await?;
+        let rows = sqlx::query(
+            "SELECT version_id,json_set(data_json,'$.output',NULL),json_type(data_json,'$.motionScoring')
+             FROM attempts WHERE run_id=? ORDER BY rowid",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut attempts = Vec::with_capacity(rows.len());
+        for row in rows {
+            attempts.push(keys.read(self, &row).await?);
+        }
         Ok(BenchmarkRun {
             id: id.into(),
             state: r.get(0),
@@ -60,13 +126,7 @@ impl Store {
             paused_ms: r.get(6),
             paused_since: r.get(7),
             request: serde_json::from_str(r.get(4))?,
-            attempts: rows
-                .into_iter()
-                .map(|v| {
-                    serde_json::from_str(&v)
-                        .map(crate::services::benchmarks::analysis::normalize_outcome)
-                })
-                .collect::<std::result::Result<_, _>>()?,
+            attempts,
         })
     }
 
@@ -104,38 +164,36 @@ impl Store {
         let run_ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
         let mut workflow_activity = workflow_activity(&mut tx, &run_ids).await?;
         tx.commit().await?;
-        rows.into_iter()
-            .map(|r| {
-                let figures = &r.figures;
-                let (attention, warning) = run_issues(figures.issues.clone());
-                Ok(RunSummary {
-                    request: serde_json::from_str(&r.request_json)?,
-                    attempt_count: figures.attempt_count as u64,
-                    settled_count: figures.settled_count as u64,
-                    cell_count: figures.cell_count as u64,
-                    settled_cell_count: settled_cells(&figures.settled_cells)?,
-                    observed_selections: observed_selections(
-                        figures.observed_selections.as_deref(),
-                    ),
-                    open_cells: open_cells(figures.open_cells.as_deref()),
-                    attention,
-                    warning,
-                    workflow_result: figures
-                        .workflow_result
-                        .as_deref()
-                        .and_then(|raw| serde_json::from_str(raw).ok()),
-                    workflow_activity: workflow_activity.remove(&r.id).unwrap_or_default(),
-                    id: r.id,
-                    state: r.state,
-                    revision: r.revision,
-                    created_at: r.created_at,
-                    updated_at: r.updated_at,
-                    baked_at: r.baked_at,
-                    paused_ms: r.paused_ms,
-                    paused_since: r.paused_since,
-                })
-            })
-            .collect()
+        let mut summaries = Vec::with_capacity(rows.len());
+        for r in rows {
+            let figures = &r.figures;
+            let (attention, warning) = run_issues(figures.issues.clone());
+            summaries.push(RunSummary {
+                request: serde_json::from_str(&r.request_json)?,
+                attempt_count: figures.attempt_count as u64,
+                settled_count: figures.settled_count as u64,
+                cell_count: figures.cell_count as u64,
+                settled_cell_count: figures.settled_cells,
+                observed_selections: observed_selections(figures.observed_selections.as_deref()),
+                open_cells: open_cells(figures.open_cells.as_deref()),
+                attention,
+                warning,
+                workflow_result: figures
+                    .workflow_result
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str(raw).ok()),
+                workflow_activity: workflow_activity.remove(&r.id).unwrap_or_default(),
+                id: r.id,
+                state: r.state,
+                revision: r.revision,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+                baked_at: r.baked_at,
+                paused_ms: r.paused_ms,
+                paused_since: r.paused_since,
+            });
+        }
+        Ok(summaries)
     }
 
     /// Runs the dispatcher acts on: running, pausing or cancelling, oldest
@@ -153,6 +211,7 @@ impl Store {
     }
 
     pub async fn all_runs(&self) -> Result<Vec<BenchmarkRun>> {
+        let mut keys = ScoringKeys::default();
         let mut out = Vec::new();
         let mut offset = 0;
         loop {
@@ -164,7 +223,7 @@ impl Store {
             .await?;
             let count = ids.len();
             for id in ids {
-                out.push(self.run(&id).await?);
+                out.push(self.read_run(&id, &mut keys).await?);
             }
             if count < 100 {
                 break;

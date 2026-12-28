@@ -58,6 +58,17 @@ pub(super) fn valid_score(score: &f64) -> bool {
     score.is_finite() && (0.0..=1.0).contains(score)
 }
 
+/// Human reviews store a flat criterion map. Its names are unrestricted,
+/// including names that have a different meaning on a judge receipt.
+pub(in crate::services::benchmarks) fn valid_review_details(details: &serde_json::Value) -> bool {
+    details.as_object().is_some_and(|map| {
+        !map.is_empty()
+            && map
+                .values()
+                .all(|v| v.as_f64().filter(valid_score).is_some())
+    })
+}
+
 /// The judge panel's state over a list of evaluations in recorded order.
 pub(super) enum Panel {
     /// No render marker: the attempt was never sent to a panel.
@@ -100,6 +111,11 @@ pub(super) fn judge_panel(evaluations: &[&Evaluation]) -> Panel {
                 == Some(crate::services::benchmarks::judge_checks::POLICY)
         });
         let mut critical_failed = false;
+        let motion = evaluations[start]
+            .details
+            .as_ref()
+            .filter(|d| d["protocol"].get("requiredMotion").is_some());
+        let mut motion_seats = BTreeSet::new();
         let bound;
         let answers = if evaluations[start].details.as_ref().is_some_and(|details| {
             details
@@ -123,6 +139,25 @@ pub(super) fn judge_panel(evaluations: &[&Evaluation]) -> Panel {
             .filter(|e| e.provenance == "judge")
             .filter_map(|e| {
                 let score = e.score.filter(valid_score)?;
+                if let Some(marker) = motion {
+                    use crate::services::benchmarks::runner::motion;
+                    let protocol = &marker["protocol"];
+                    let details = e.details.as_ref()?;
+                    let panel = protocol["panel"].as_array()?;
+                    let judge = serde_json::to_value(e.judge.as_ref()?).ok()?;
+                    let seat = panel.iter().position(|j| *j == judge)?;
+                    let share = motion::vote(protocol, e)?;
+                    if expected < 2
+                        || panel.len() != expected
+                        || protocol["samplesPerJudge"] != 1
+                        || details["judgeBatchId"].as_str()? != marker["judgeBatchId"].as_str()?
+                        || e.evaluator_revision != evaluations[start].evaluator_revision
+                        || !motion_seats.insert(seat)
+                    {
+                        return None;
+                    }
+                    critical_failed |= share <= motion::FAILED;
+                }
                 if critical {
                     let details = e.details.as_ref()?;
                     if details["criticalCheckPolicy"]
@@ -139,7 +174,9 @@ pub(super) fn judge_panel(evaluations: &[&Evaluation]) -> Panel {
                 Some((*e, score))
             })
             .collect();
-        if scored.len() >= expected {
+        if scored.len() >= expected
+            && (motion.is_none() || (expected >= 2 && scored.len() == expected))
+        {
             // A panel that asked each seat several times counts each seat once,
             // as the median of its samples.
             let samples = evaluations[start]
@@ -197,6 +234,12 @@ pub(in crate::services::benchmarks) fn evaluation_outcome(
 
 pub(in crate::services::benchmarks) fn normalize_outcome(mut attempt: Attempt) -> Attempt {
     attempt.outcome = effective_outcome(attempt.outcome.as_deref(), &attempt.evaluations);
+    if attempt.outcome.as_deref() == Some("judged")
+        && !attempt.evaluations.is_empty()
+        && score(&attempt).is_none()
+    {
+        attempt.outcome = Some("pending_review".into());
+    }
     // Kimi turns recorded before the runner knew them: read, never rewritten.
     if matches!(attempt.outcome.as_deref(), Some("fail" | "no_answer"))
         && kimi_never_answered(&attempt.configuration.provider_id, &attempt.usage)
@@ -306,6 +349,13 @@ pub(in crate::services::benchmarks) fn score_as_of(
     as_of: Option<i64>,
 ) -> Option<f64> {
     score_of(
+        (
+            attempt
+                .carried_from
+                .as_deref()
+                .unwrap_or(&attempt.version_id),
+            attempt.motion_scoring.as_deref(),
+        ),
         attempt.outcome.as_deref(),
         attempt.finished_at,
         &attempt.evaluations,
@@ -316,6 +366,7 @@ pub(in crate::services::benchmarks) fn score_as_of(
 /// [`score_as_of`] from the parts of an attempt it reads, for a listing that
 /// holds no full attempt.
 pub(in crate::services::benchmarks) fn score_of(
+    (physical, scoring): (&str, Option<&str>),
     outcome: Option<&str>,
     finished_at: Option<i64>,
     recorded: &[Evaluation],
@@ -334,6 +385,7 @@ pub(in crate::services::benchmarks) fn score_of(
         .iter()
         .filter(|e| as_of.is_none_or(|at| e.created_at <= at))
         .collect();
+    crate::services::benchmarks::runner::motion::verify(physical, scoring, &evaluations).ok()?;
     if let Some(review) = evaluations.iter().rev().find(|e| e.provenance == "human") {
         return review.score.filter(valid_score);
     }
@@ -362,6 +414,9 @@ pub(in crate::services::benchmarks) fn score_of(
     // Evaluated attempts get their score only from evidence available at the
     // cutoff. Today's mutable outcome cannot fill an earlier missing verdict.
     if recorded.iter().any(|e| e.provenance != "human_visual") {
+        return None;
+    }
+    if scoring.is_some() {
         return None;
     }
     match outcome? {

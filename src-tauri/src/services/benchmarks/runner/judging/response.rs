@@ -16,8 +16,7 @@ struct Shown<'a> {
     /// The response goes to the judges as text, not as a rendering.
     textual: bool,
     document: &'a str,
-    width: u32,
-    height: u32,
+    environment: &'a Value,
 }
 
 impl NativeBackend {
@@ -72,6 +71,8 @@ impl NativeBackend {
         trace: &mut diagnostics::JudgeTrace,
     ) -> Result<Attempt> {
         let ordinary = matches!(evidence, JudgeEvidence::OrdinaryAttempt);
+        // A corrupt paid batch is not permission to start another panel.
+        motion::prepare(&mut attempt, version)?;
         let criteria = rubric_criteria(&version.manifest);
         if criteria.is_empty() {
             return Ok(attempt);
@@ -88,7 +89,6 @@ impl NativeBackend {
         } else {
             Some(crate::services::benchmarks::worker::ready().await?)
         };
-        let (width, height) = judge_viewport(&version.manifest);
         let renderer = judge_renderer(&version.manifest);
         // Nothing is written until the panel can settle the rendering, so a
         // batch that cannot finish never replaces a settled score.
@@ -109,7 +109,13 @@ impl NativeBackend {
                 if ordinary {
                     ordinary_judging::recoverable(&attempt, &version.manifest, &prompt)
                 } else {
-                    recoverable_open_batch(&attempt.evaluations, &prompt, &renderer, &rejected)
+                    recoverable_open_batch(
+                        &attempt.evaluations,
+                        (&version.id, attempt.motion_scoring.as_deref()),
+                        &prompt,
+                        &renderer,
+                        &rejected,
+                    )
                 }
             })
             .flatten()
@@ -139,10 +145,14 @@ impl NativeBackend {
                 return Err(BenchmarkError::new("selection_changed", "The renderer changed during the saved judge batch; requalify before continuing"));
             }
             Some(open) => {
-                let bytes =
-                    saved_rendering(&open, textual, version.manifest.limits.max_artifact_bytes)
-                        .await?;
+                let bytes = saved_rendering(&open, &version.manifest).await?;
                 Some((open, bytes))
+            }
+            None if stop.continues_batches()
+                && attempt.motion_scoring.is_some()
+                && attempt.evaluations.iter().any(|e| e.provenance == "render") =>
+            {
+                return Err(motion::mismatch());
             }
             None => None,
         };
@@ -164,8 +174,7 @@ impl NativeBackend {
                 let shown = Shown {
                     textual,
                     document: &document,
-                    width,
-                    height,
+                    environment: &version.manifest.environment,
                 };
                 self.open_batch(
                     store,
@@ -440,6 +449,7 @@ impl NativeBackend {
             },
             samples,
         );
+        let protocol_hash = motion::protocol_hash(protocol_hash, attempt.motion_scoring.as_deref());
         let extension = if textual { "txt" } else { "png" };
         let path = directory.join(format!("rendering-{batch}.{extension}"));
         tokio::fs::write(&path, &png).await?;
@@ -521,14 +531,13 @@ async fn panel_rendering(
     let Shown {
         textual,
         document,
-        width,
-        height,
+        environment,
     } = *shown;
     let png = if textual {
         document.as_bytes().to_vec()
     } else {
         trace.stage = "judge_render";
-        match crate::services::benchmarks::worker::render(document, width, height).await {
+        match crate::services::benchmarks::worker::render(document, environment).await {
             // The marker names the renderer this very job ran on,
             // which must still be the one the batch was opened for.
             Ok((bytes, rendered)) => {

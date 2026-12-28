@@ -163,10 +163,52 @@ impl BenchmarkService {
                 "a workflow comparison goes on only by its own control",
             ));
         }
+        let versions = &run.request.version_ids;
+        let counted = self.store.counted_versions(versions).await?;
+        if versions.iter().any(|id| !counted.contains_key(id)) {
+            return Ok(Some("a test it holds is excluded from all results"));
+        }
         let updated = self
             .renewing_stale_checks(run, || self.updated_runtimes(run, false))
             .await?;
         Ok((!updated.is_empty())
             .then_some("the benchmark runtime was updated, which only a Resume adopts"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::planning::tests::{republished, service};
+    use super::*;
+
+    #[tokio::test]
+    async fn the_app_never_takes_up_a_run_with_an_excluded_test() {
+        for carried in [false, true] {
+            let (directory, s, request) = service().await;
+            let run = s.start_run(request).await.unwrap();
+            // The process ended with the run under way.
+            s.store.recover().await.unwrap();
+            let mut excluded = run.request.version_ids[0].clone();
+            if carried {
+                excluded = republished(&s, &excluded, "revision-2").await.unwrap().id;
+            }
+            s.store.exclude_version(&excluded).await;
+            let before = s.store.run(&run.id).await.unwrap();
+            let Look::Left(why) = s.take_up(&run.id).await.unwrap() else {
+                panic!("the run is the operator's");
+            };
+            assert!(why.contains("excluded"), "{why}");
+            let after = s.store.run(&run.id).await.unwrap();
+            assert_eq!(after.state, before.state);
+            assert_ne!(after.state, "running");
+            assert_eq!(
+                serde_json::to_value((&after.request, &after.attempts)).unwrap(),
+                serde_json::to_value((&before.request, &before.attempts)).unwrap()
+            );
+            // No later start tries it again.
+            s.store.recover().await.unwrap();
+            assert!(s.store.app_stopped_runs().await.unwrap().is_empty());
+            directory.close().await;
+        }
     }
 }

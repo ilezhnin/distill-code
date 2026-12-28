@@ -324,6 +324,9 @@ impl BenchmarkService {
             return Ok(saved);
         }
         self.store
+            .require_campaign_inputs_eligible(&request)
+            .await?;
+        self.store
             .require_current_versions(&request.version_ids)
             .await?;
         let fit = self.store.selector_fit(&request.model_id).await?;
@@ -582,6 +585,30 @@ fn connected(
 }
 
 impl Store {
+    /// What a new comparison may stand on: versions no exclusion is active
+    /// for and fitted models, the primary one and every step class model,
+    /// that none invalidated.
+    async fn require_campaign_inputs_eligible(&self, request: &Request) -> Result<()> {
+        self.require_authority_versions_eligible(&request.version_ids)
+            .await?;
+        for id in std::iter::once(&request.model_id).chain(request.class_model_ids.values()) {
+            self.require_artifact_eligible("selector_fit", id).await?;
+        }
+        Ok(())
+    }
+    /// A frozen campaign a version exclusion invalidated, directly or through
+    /// its versions or models, stays readable with its sealed report. It
+    /// neither starts nor resumes, and takes no new rule, report or
+    /// certificate.
+    pub(in crate::services::benchmarks) async fn require_campaign_eligible(
+        &self,
+        campaign: &Campaign,
+    ) -> Result<()> {
+        self.require_artifact_eligible("workflow_campaign", &campaign.plan.id)
+            .await?;
+        self.require_campaign_inputs_eligible(&campaign.plan.request)
+            .await
+    }
     async fn workflow_campaign_retry(&self, request: &Request) -> Result<Option<Campaign>> {
         let row = sqlx::query("SELECT id,request_hash FROM workflow_campaigns WHERE request_key=?")
             .bind(&request.request_key)
@@ -1047,6 +1074,8 @@ impl BenchmarkService {
             _ => return Err(invalid("Campaign does not permit this transition")),
         };
         if state == "running" {
+            // Its admitted runs resume with it, without the check of their own.
+            self.store.require_campaign_eligible(&saved).await?;
             self.require_ready_campaign_control(&saved).await?;
         }
         let mut tx = self.store.pool.begin().await?;
@@ -1153,4 +1182,211 @@ pub(in crate::services::benchmarks) async fn tick(service: &BenchmarkService) ->
 
 pub(in crate::services::benchmarks) async fn refill(service: &BenchmarkService) -> Result<()> {
     Box::pin(scheduler::tick(service)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::benchmarks::learned::tests::{
+        exclude_artifact, exclude_version, lift_version_exclusion, restore_artifacts,
+    };
+    use crate::services::benchmarks::{runner::FakeBackend, seeds};
+    use crate::test_support::TempRoot;
+    use std::sync::Arc;
+
+    const CAMPAIGN: &str = "invented-campaign";
+    const FIT: &str = "invented-fit";
+
+    struct Frozen {
+        directory: TempRoot,
+        service: BenchmarkService,
+        version: String,
+        /// The run of its one admitted cell, still pending; a reserved
+        /// campaign has none.
+        child: Option<String>,
+    }
+
+    impl Frozen {
+        async fn in_state(state: &str) -> Self {
+            let directory = TempRoot::new();
+            let store = Store::open(directory.path()).await.unwrap();
+            directory.register(&store.pool);
+            let service = BenchmarkService {
+                store,
+                backend: Arc::new(FakeBackend::default()),
+                wake: Default::default(),
+                active: Default::default(),
+                queries: Default::default(),
+                app: None,
+            };
+            let mut draft = seeds::definitions().remove(0);
+            draft.split = "train".into();
+            let definition = service.store.save_draft(None, None, draft).await.unwrap();
+            let version = service.store.publish(&definition.id, 1).await.unwrap();
+            let inventory = service.backend.inventory("fake", Some("isolated"), false);
+            let candidate = inventory.await.unwrap().remove(0).configuration;
+            let request = Request {
+                execution_limits: None,
+                parallelism: None,
+                account_slots: None,
+                request_key: "invented-comparison".into(),
+                model_id: FIT.into(),
+                version_ids: vec![version.id.clone()],
+                candidates: vec![candidate.clone()],
+                persona_prior_ids: vec![candidate.id.clone()],
+                min_quality: 0.0,
+                repetitions: 1,
+                timeout_seconds: version.manifest.limits.timeout_seconds,
+                max_executions: 1,
+                class_model_ids: Default::default(),
+            };
+            let plan = Plan {
+                id: CAMPAIGN.into(),
+                created_at: now(),
+                request,
+                model_snapshot_hash: "invented-snapshot".into(),
+                cases: Vec::new(),
+                policies: Vec::new(),
+                cells: Vec::new(),
+                order_algorithm: "sha256-campaign-cell-v1".into(),
+                aggregate_recipe: "invented".into(),
+                evaluation: learned::report::ReportProtocol::new(Default::default()),
+                class_snapshot_hashes: Default::default(),
+                supersedes: Vec::new(),
+            };
+            sqlx::query("INSERT INTO workflow_campaigns(id,request_key,request_hash,plan_hash,created_at,plan_json,state) VALUES(?,?,?,?,?,?,?)")
+                .bind(CAMPAIGN)
+                .bind(&plan.request.request_key)
+                .bind(hash(&plan.request).unwrap())
+                .bind(hash(&plan).unwrap())
+                .bind(plan.created_at)
+                .bind(serde_json::to_string(&plan).unwrap())
+                .bind(state)
+                .execute(&service.store.pool)
+                .await
+                .unwrap();
+            let child = if state == "reserved" {
+                None
+            } else {
+                let run = service
+                    .start_run(RunRequest {
+                        author_policy: None,
+                        request_key: "invented-cell".into(),
+                        version_ids: vec![version.id.clone()],
+                        configurations: vec![candidate],
+                        repetitions: 1,
+                        timeout_seconds: version.manifest.limits.timeout_seconds,
+                        max_executions: 1,
+                        preview: false,
+                        parallelism: None,
+                        execution_limits: None,
+                        workflow_policy: None,
+                    })
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO workflow_campaign_cells(request_key,campaign_id,cell_index,request_hash) VALUES(?,?,0,?)")
+                    .bind(&run.request.request_key)
+                    .bind(CAMPAIGN)
+                    .bind(hash(&run.request).unwrap())
+                    .execute(&service.store.pool)
+                    .await
+                    .unwrap();
+                service.store.set_run_state(&run.id, state).await.unwrap();
+                Some(run.id)
+            };
+            Self {
+                directory,
+                service,
+                version: version.id,
+                child,
+            }
+        }
+
+        async fn invalidate(&self, cause: &str) {
+            let store = &self.service.store;
+            match cause {
+                "version" => exclude_version(store, &self.version).await,
+                "selector_fit" => exclude_artifact(store, cause, FIT).await,
+                _ => exclude_artifact(store, cause, CAMPAIGN).await,
+            }
+        }
+
+        /// The campaign and its admitted run, as the store keeps them.
+        async fn saved(&self) -> serde_json::Value {
+            let store = &self.service.store;
+            let campaign = store.workflow_campaign(CAMPAIGN).await.unwrap();
+            let child = match &self.child {
+                Some(id) => Some(store.run(id).await.unwrap()),
+                None => None,
+            };
+            serde_json::to_value((campaign, child)).unwrap()
+        }
+
+        async fn control(&self, action: &str) -> Result<Campaign> {
+            self.service
+                .control_workflow_campaign(CAMPAIGN, action)
+                .await
+        }
+
+        async fn child_state(&self) -> Option<String> {
+            match &self.child {
+                Some(id) => Some(self.service.store.run_state(id).await.unwrap()),
+                None => None,
+            }
+        }
+    }
+
+    const CAUSES: [&str; 3] = ["version", "selector_fit", "workflow_campaign"];
+
+    #[tokio::test]
+    async fn an_invalidated_campaign_neither_starts_nor_resumes() {
+        for (state, action) in [("reserved", "start"), ("paused", "resume")] {
+            for cause in CAUSES {
+                let frozen = Frozen::in_state(state).await;
+                frozen.invalidate(cause).await;
+                let before = frozen.saved().await;
+                assert_eq!(
+                    frozen.control(action).await.unwrap_err().code,
+                    Store::EXCLUDED_AUTHORITY,
+                    "{action} after {cause}"
+                );
+                // Neither the campaign nor its admitted pending run moved, so
+                // the runner has nothing to dispatch.
+                assert_eq!(frozen.saved().await, before, "{action} after {cause}");
+                let store = &frozen.service.store;
+                assert!(store.active_runs().await.unwrap().is_empty());
+
+                if cause == "version" {
+                    lift_version_exclusion(store, &frozen.version).await;
+                } else {
+                    restore_artifacts(store).await;
+                }
+                assert_eq!(frozen.control(action).await.unwrap().state, "running");
+                let expected = frozen.child.as_ref().map(|_| "running");
+                assert_eq!(frozen.child_state().await.as_deref(), expected);
+                frozen.directory.close().await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invalidated_campaign_can_still_be_read_paused_and_cancelled() {
+        for cause in CAUSES {
+            let running = Frozen::in_state("running").await;
+            running.invalidate(cause).await;
+            assert_eq!(running.control("pause").await.unwrap().state, "paused");
+            assert_eq!(running.child_state().await.as_deref(), Some("pausing"));
+            running.directory.close().await;
+            for state in ["reserved", "paused"] {
+                let frozen = Frozen::in_state(state).await;
+                frozen.invalidate(cause).await;
+                let listed = frozen.service.store.workflow_campaigns().await.unwrap();
+                assert_eq!(listed.len(), 1);
+                assert_eq!(frozen.control("cancel").await.unwrap().state, "cancelled");
+                let expected = frozen.child.as_ref().map(|_| "cancelling");
+                assert_eq!(frozen.child_state().await.as_deref(), expected);
+                frozen.directory.close().await;
+            }
+        }
+    }
 }

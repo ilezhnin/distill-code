@@ -942,3 +942,135 @@ async fn immutable_fits_survive_reopen_and_inference_loads_no_labels() {
     );
     directory.close().await;
 }
+
+/// The index of artifacts a version-exclusion batch invalidated. Its own
+/// migration creates it; a fixture may run on a store that has none yet.
+pub(in crate::services::benchmarks) async fn artifact_index(store: &Store) {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS benchmark_excluded_artifacts(artifact_kind TEXT NOT NULL,artifact_id TEXT NOT NULL,reason TEXT NOT NULL,PRIMARY KEY(artifact_kind,artifact_id))",
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+}
+
+pub(in crate::services::benchmarks) async fn exclude_artifact(store: &Store, kind: &str, id: &str) {
+    artifact_index(store).await;
+    sqlx::query(
+        "INSERT INTO benchmark_excluded_artifacts(artifact_kind,artifact_id,reason) VALUES(?,?,'Invented defect')",
+    )
+    .bind(kind)
+    .bind(id)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+}
+
+pub(in crate::services::benchmarks) async fn restore_artifacts(store: &Store) {
+    sqlx::query("DELETE FROM benchmark_excluded_artifacts")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+}
+
+/// The next invented batch of the exclusion journal and its time.
+async fn exclusion_batch(store: &Store) -> (String, i64) {
+    let at: i64 = sqlx::query_scalar("SELECT COUNT(*)+1 FROM benchmark_exclusion_batches")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    let id = format!("invented-batch-{at}");
+    sqlx::query(
+        "INSERT INTO benchmark_exclusion_batches(id,request_json,recorded_at) VALUES(?,'{}',?)",
+    )
+    .bind(&id)
+    .bind(at)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    (id, at)
+}
+
+/// An active exclusion of a published version, as an applied batch records it.
+pub(in crate::services::benchmarks) async fn exclude_version(store: &Store, version_id: &str) {
+    let (batch, at) = exclusion_batch(store).await;
+    let excluded = sqlx::query(
+        "INSERT INTO benchmark_version_exclusions(batch_id,version_id,content_hash,reason,recorded_at) SELECT ?,id,content_hash,'Invented defect',? FROM benchmark_versions WHERE id=?",
+    )
+    .bind(&batch)
+    .bind(at)
+    .bind(version_id)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(excluded.rows_affected(), 1);
+}
+
+pub(in crate::services::benchmarks) async fn lift_version_exclusion(
+    store: &Store,
+    version_id: &str,
+) {
+    let (batch, at) = exclusion_batch(store).await;
+    let lifted = sqlx::query(
+        "UPDATE benchmark_version_exclusions SET lift_batch_id=?,lifted_at=?,lift_reason='Invented correction' WHERE version_id=? AND lifted_at IS NULL",
+    )
+    .bind(&batch)
+    .bind(at)
+    .bind(version_id)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(lifted.rows_affected(), 1);
+}
+
+#[tokio::test]
+async fn an_invalidated_fit_stays_history_and_gives_inference_no_model() {
+    let directory = crate::test_support::TempRoot::new();
+    let data = data();
+    let artifact = fit(&data, request(&data)).unwrap();
+    let id = artifact.model.id.clone();
+    let store = Store::open(directory.path()).await.unwrap();
+    directory.register(&store.pool);
+    artifact_index(&store).await;
+    store.save_selector_fit(&artifact).await.unwrap();
+    // Another kind under this name, or another fit, invalidates nothing here.
+    exclude_artifact(&store, "selector_preview", &id).await;
+    exclude_artifact(&store, "selector_fit", "another-fit").await;
+    assert_eq!(store.selector_model(&id).await.unwrap().id, id);
+
+    exclude_artifact(&store, "selector_fit", &id).await;
+    let refused = store.selector_model(&id).await.unwrap_err();
+    assert_eq!(refused.code, Store::EXCLUDED_AUTHORITY);
+    assert!(refused.message.contains("Invented defect"));
+    // The fit, its labels and its listing stay readable as history.
+    assert_eq!(store.selector_fit(&id).await.unwrap().model.id, id);
+    assert_eq!(store.selector_model_history(&id).await.unwrap().id, id);
+    assert_eq!(store.selector_fits().await.unwrap().len(), 1);
+    // The same data cannot bring the invalidated fit back as a new one.
+    assert_eq!(
+        store.save_selector_fit(&artifact).await.unwrap_err().code,
+        Store::EXCLUDED_AUTHORITY
+    );
+    // The check reads the index alone: unreadable labels change nothing.
+    sqlx::query("UPDATE selector_fits SET snapshot_json='{}' WHERE id=?")
+        .bind(&id)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.selector_model(&id).await.unwrap_err().code,
+        Store::EXCLUDED_AUTHORITY
+    );
+    restore_artifacts(&store).await;
+    assert_eq!(store.selector_model(&id).await.unwrap().id, id);
+    // A store without the index refuses instead of assuming eligibility.
+    sqlx::query("ALTER TABLE benchmark_excluded_artifacts RENAME TO moved_artifact_index")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.selector_model(&id).await.unwrap_err().code,
+        "storage_unavailable"
+    );
+    directory.close().await;
+}

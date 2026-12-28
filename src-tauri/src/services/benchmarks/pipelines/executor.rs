@@ -555,7 +555,7 @@ impl Store {
             ));
         }
         if let Some(record) = self.executor_decision(&request.request_key).await? {
-            return same_request(record.decision, &request);
+            return self.reuse_decision(record.decision, &request).await;
         }
         let mut decision = self.preview_executor_decision(request).await?;
         if mode == "aggregate" {
@@ -682,7 +682,7 @@ impl Store {
         if let Some(record) = self.executor_decision(&request.request_key).await? {
             // An unchanged persisted request keeps its original identity rules.
             // Verify its immutable body before applying today's rules to new work.
-            return same_request(record.decision, &request);
+            return self.reuse_decision(record.decision, &request).await;
         }
         validate(&request)?;
         let decision = self.preview_ordinary_executor_decision(request).await?;
@@ -701,6 +701,10 @@ impl Store {
             .executor_decision(&start.link.decision_key)
             .await?
             .ok_or_else(|| error("invalid_decision", "Executor decision was not prepared"))?;
+        // A saved choice a version exclusion invalidated is not handed to a
+        // provider, whatever chose it. Its record stays readable.
+        self.require_artifact_eligible("executor_decision", &start.link.decision_key)
+            .await?;
         let decision = record.decision;
         if !decision.learned_dispatch_allowed && decision.source != "learned" {
             // Explicit pins and persona choices do not rely on a certificate.
@@ -783,16 +787,28 @@ impl Store {
     pub async fn prepare_executor_decision(&self, request: Request) -> Result<Decision> {
         validate(&request)?;
         if let Some(record) = self.executor_decision(&request.request_key).await? {
-            return same_request(record.decision, &request);
+            return self.reuse_decision(record.decision, &request).await;
         }
         let decision = self.preview_executor_decision(request).await?;
         self.persist_executor_decision(decision).await
+    }
+
+    /// A saved decision answers a repeated prepare only while no version
+    /// exclusion invalidated it. Reading it as history never comes here.
+    async fn reuse_decision(&self, decision: Decision, request: &Request) -> Result<Decision> {
+        self.require_artifact_eligible("executor_decision", &request.request_key)
+            .await?;
+        same_request(decision, request)
     }
 
     pub(in crate::services::benchmarks) async fn persist_executor_decision(
         &self,
         decision: Decision,
     ) -> Result<Decision> {
+        // Committing is the step before dispatch, also when the key already
+        // holds a decision: an invalidated one is not handed back for it.
+        self.require_artifact_eligible("executor_decision", &decision.request.request_key)
+            .await?;
         sqlx::query("INSERT OR IGNORE INTO executor_decisions(request_key,input_hash,created_at,decision_json) VALUES(?,?,?,?)")
             .bind(&decision.request.request_key).bind(&decision.input_hash).bind(decision.created_at)
             .bind(serde_json::to_string(&decision)?).execute(&self.pool).await?;

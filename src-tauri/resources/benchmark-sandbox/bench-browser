@@ -40,9 +40,27 @@ def read_regular(path, cap):
 def screenshot_limit(kind):
     return 6 * 1024 * 1024 // 4 * 3 if kind == 'render' else MAX_SCREENSHOT
 
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError('Duplicate JavaScript transport field')
+    return obj
+
 def validate_request(raw):
     if len(raw) > MAX_REQUEST:
         raise ValueError('Browser request exceeds limit')
+    if raw.startswith(b'JS01'):
+        end = 8 + int.from_bytes(raw[4:8], 'big')
+        if not 8 < end <= len(raw) or len(raw) - end > MAX_SCREENSHOT:
+            raise ValueError('Invalid JavaScript frame size')
+        raw[end:].decode('utf-8')
+        header = json.loads(raw[8:end].decode('utf-8'), object_pairs_hook=unique_fields)
+        if (not isinstance(header, list) or len(header) != 2 or
+                not isinstance(header[0], dict) or not isinstance(header[1], list)):
+            raise ValueError('Invalid JavaScript frame header')
+        # Forward unchanged. The controller checks references before launch
+        # and selects the fixed progress path. A frame cannot request a PNG.
+        return raw
     request = json.loads(raw)
     if not isinstance(request, dict) or request.get('kind') not in ('render','browser','javascript'):
         raise ValueError('Unsupported browser request')
@@ -201,6 +219,10 @@ def evaluate(id, seconds, identity=None, request=None):
         raise ValueError('Invalid browser execution budget or ID')
     if request is None:
         request = validate_request(sys.stdin.buffer.read(MAX_REQUEST+1))
+    framed = isinstance(request, bytes)
+    payload = request if framed else json.dumps(request).encode()
+    if len(payload) > MAX_REQUEST:
+        raise ValueError('Browser worker request exceeds limit')
     if identity is None:
         identity = status()
     directory = pathlib.Path('/srv/bench/checks')/id
@@ -210,7 +232,7 @@ def evaluate(id, seconds, identity=None, request=None):
     subprocess.run(['/usr/local/sbin/bench-budget','own',id],check=True,
                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
     input_path = directory/'request.json'
-    input_path.write_bytes(json.dumps(request).encode())
+    input_path.write_bytes(payload)
     os.chown(input_path,account.pw_uid,account.pw_gid)
     os.chmod(input_path,0o400)
     child = None
@@ -230,7 +252,7 @@ def evaluate(id, seconds, identity=None, request=None):
                 if result.get('browserVersion') != identity['runtime']['chromiumVersion']:
                     raise ValueError('Chromium reported a different pinned version')
                 screenshot = None
-                if request['screenshotPath'] and not result.get('candidatePolicyViolation'):
+                if not framed and request['screenshotPath'] and not result.get('candidatePolicyViolation'):
                     cap = screenshot_limit(request['kind'])
                     screenshot = base64.b64encode(read_regular(directory/'preview.png',cap)).decode()
                 response = {'result':result,'screenshot':screenshot,

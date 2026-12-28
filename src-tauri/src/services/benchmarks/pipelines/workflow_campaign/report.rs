@@ -239,6 +239,9 @@ impl Store {
                 "Every registered trajectory must settle before reporting",
             ));
         }
+        // A sealed report above stays readable. No new one is sealed for a
+        // comparison a version exclusion invalidated.
+        self.require_campaign_eligible(&saved).await?;
         let plan = &saved.plan;
         let fit = self.selector_fit(&plan.request.model_id).await?;
         let mut expected_protocol = protocol_for_cases(fit.model.weights, &plan.cases);
@@ -272,7 +275,7 @@ impl Store {
             let request = plan.run_request(index)?;
             let row = sqlx::query("SELECT request_hash,result_json,result_hash FROM workflow_campaign_cells WHERE request_key=?").bind(&request.request_key).fetch_one(&self.pool).await?;
             let body: Option<String> = row.try_get("result_json")?;
-            let trace: Trace = serde_json::from_str(
+            let mut trace: Trace = serde_json::from_str(
                 &body.ok_or_else(|| incomplete("First trajectory snapshot is missing"))?,
             )?;
             let trace_hash: Option<String> = row.try_get("result_hash")?;
@@ -290,6 +293,14 @@ impl Store {
             {
                 return Err(invalid("Frozen workflow trajectory integrity check failed"));
             }
+            // Check the original trace digest before supplying the published
+            // scoring key to historical snapshots.
+            use crate::services::benchmarks::runner::motion;
+            motion::bind(
+                &mut trace.root,
+                &version.id,
+                motion::identity(&version.id, &version.manifest),
+            )?;
             let mut repeat = first_score(&trace.root, &case.evaluator_revision, plan.created_at)?;
             let mut contributors = vec![&trace.root.configuration];
             contributors.extend(trace.root.observed.as_ref());

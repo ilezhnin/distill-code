@@ -15,6 +15,7 @@ pub mod pipelines;
 pub use definitions::{catalog, fixtures, generated, model_catalog, seeds};
 pub use grading::{artifact_context, evaluation, mutation, repository, worker};
 use ledger::activity;
+pub(crate) use ledger::store::exclusions::run_exclusions_if_requested;
 pub use ledger::{analysis, effort, evidence, export, flights, home_advantage, routing, store};
 pub use pipelines::{
     executor, learned, promotion, qualification, selector, task_execution, workflow,

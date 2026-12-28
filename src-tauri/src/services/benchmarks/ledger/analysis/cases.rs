@@ -390,50 +390,28 @@ pub(in crate::services::benchmarks) fn pool<'a>(
     data: &'a QueryData,
     query: &ResultQuery,
 ) -> Vec<&'a BenchmarkVersion> {
-    let versions: BTreeMap<&str, &BenchmarkVersion> =
-        data.versions.iter().map(|v| (v.id.as_str(), v)).collect();
-    let mut pool: Vec<&BenchmarkVersion> = match query
-        .run_id
-        .as_ref()
-        .and_then(|id| data.runs.iter().find(|run| &run.id == id))
-    {
-        Some(run) => run
-            .request
-            .version_ids
-            .iter()
-            .filter_map(|id| versions.get(id.as_str()).copied())
-            .collect(),
-        // From the first release on, the pool is the newest release at the
-        // date; publishing or archiving a test changes it only at the next.
-        None => match release_at(data, query.as_of) {
-            Some(release) => release
-                .version_ids
-                .iter()
-                .filter_map(|id| versions.get(id.as_str()).copied())
-                .collect(),
-            None => live_versions(data, query.as_of),
-        },
-    };
-    // A case republished with only its evaluator changed is its carrying
-    // version, at every date: the cells moved to it.
-    let carried = carried_versions(&data.versions);
-    if !carried.is_empty() {
-        pool = pool
+    // Choose the original suite first. Even a wholly excluded run or release
+    // is a real selection, so it must never fall through to a different pool.
+    let eligible = eligible_versions(&data.versions, &data.excluded_version_ids);
+    let resolve = |id: &String| eligible.get(id.as_str()).copied();
+    let mut pool: Vec<_> = if let Some(id) = &query.run_id {
+        let Some(run) = data.runs.iter().find(|run| &run.id == id) else {
+            return Vec::new();
+        };
+        run.request.version_ids.iter().filter_map(resolve).collect()
+    } else if let Some(release) = release_at(data, query.as_of) {
+        release.version_ids.iter().filter_map(resolve).collect()
+    } else {
+        live_versions(data, query.as_of)
             .into_iter()
-            .map(|version| {
-                carried
-                    .get(&version.id)
-                    .and_then(|id| versions.get(id.as_str()).copied())
-                    .unwrap_or(version)
-            })
-            .collect();
-        pool.sort_by(|a, b| a.id.cmp(&b.id));
-        pool.dedup_by(|a, b| a.id == b.id);
-    }
+            .filter_map(|v| resolve(&v.id))
+            .collect()
+    };
     if let Some(ids) = &query.version_ids {
         pool.retain(|version| ids.contains(&version.id));
     }
     pool.sort_by(|a, b| a.id.cmp(&b.id));
+    pool.dedup_by(|a, b| a.id == b.id);
     pool
 }
 
@@ -600,9 +578,13 @@ pub(super) fn fully_tested_at(cases: &[(i64, Vec<i64>)]) -> Option<i64> {
     })
 }
 
-/// Each version an evaluator-only republication replaced, to the version
-/// that carries its cells now: the end of its chain.
-pub fn carried_versions(versions: &[BenchmarkVersion]) -> BTreeMap<String, String> {
+/// Physical version to its analytical version. Select the newest successor
+/// before checking eligibility: a blocked path loses its origin entirely,
+/// while a measurement starting beyond the break stands on its own.
+fn eligible_versions<'a>(
+    versions: &'a [BenchmarkVersion],
+    excluded: &BTreeSet<String>,
+) -> BTreeMap<&'a str, &'a BenchmarkVersion> {
     let mut next: BTreeMap<&str, &BenchmarkVersion> = BTreeMap::new();
     for version in versions {
         if let Some(from) = version.carries_from.as_deref() {
@@ -612,19 +594,61 @@ pub fn carried_versions(versions: &[BenchmarkVersion]) -> BTreeMap<String, Strin
             }
         }
     }
-    next.keys()
-        .map(|from| {
-            let mut current = *from;
-            // A chain is never longer than the versions; a cycle stops there.
+    versions
+        .iter()
+        .filter_map(|origin| {
+            let mut current = origin;
             for _ in 0..versions.len() {
-                match next.get(current) {
-                    Some(successor) => current = successor.id.as_str(),
-                    None => break,
+                if excluded.contains(&current.id) {
+                    return None;
                 }
+                let Some(successor) = next.get(current.id.as_str()) else {
+                    return Some((origin.id.as_str(), current));
+                };
+                current = successor;
             }
-            ((*from).to_owned(), current.to_owned())
+            None // A cycle has no effective version.
         })
         .collect()
+}
+
+/// The store supplies physical runs. Keep every run, even if nothing remains
+/// of its plan. Derive both attempt views from the same eligible evidence.
+pub(in crate::services::benchmarks) fn project_measurements(data: &mut QueryData) {
+    // A legacy archive is dated by its last original plan. Resolve that date
+    // on this read only, before filtering or aliasing the plan's versions.
+    let last = legacy_last_planned(data);
+    for definition in &mut data.definitions {
+        if let Some(at) = last.get(definition.id.as_str()) {
+            definition.archived_at = at.checked_add(1);
+        }
+    }
+    let eligible = eligible_versions(&data.versions, &data.excluded_version_ids);
+    for run in &mut data.runs {
+        let mut seen = BTreeSet::new();
+        run.request.version_ids.retain_mut(|id| {
+            let Some(version) = eligible.get(id.as_str()) else {
+                return false;
+            };
+            if *id != version.id {
+                id.clone_from(&version.id);
+            }
+            seen.insert(version.id.as_str())
+        });
+        run.attempts.retain_mut(|attempt| {
+            let Some(version) = eligible.get(attempt.version_id.as_str()) else {
+                return false;
+            };
+            if attempt.version_id != version.id {
+                attempt.carried_from = Some(std::mem::replace(
+                    &mut attempt.version_id,
+                    version.id.clone(),
+                ));
+            }
+            true
+        });
+    }
+    data.attempts = data.runs.iter().flat_map(|r| r.attempts.clone()).collect();
 }
 
 /// The newest pool release made by `as_of` (by now without one).
@@ -638,33 +662,50 @@ pub(in crate::services::benchmarks) fn release_at(
         .max_by_key(|release| (release.created_at, &release.id))
 }
 
+fn legacy_last_planned(data: &QueryData) -> BTreeMap<String, i64> {
+    let legacy: BTreeSet<&str> = data
+        .definitions
+        .iter()
+        .filter(|d| d.archived && d.archived_at.is_none())
+        .map(|d| d.id.as_str())
+        .collect();
+    let mut last = BTreeMap::new();
+    if !legacy.is_empty() {
+        let versions: BTreeMap<_, _> = data
+            .versions
+            .iter()
+            .filter(|v| legacy.contains(v.definition_id.as_str()))
+            .map(|v| (&v.id, &v.definition_id))
+            .collect();
+        for run in data.runs.iter().filter(|r| !r.request.preview) {
+            for id in &run.request.version_ids {
+                if let Some(&definition) = versions.get(id) {
+                    let at = last.entry(definition.clone()).or_insert(run.updated_at);
+                    *at = (*at).max(run.updated_at);
+                }
+            }
+        }
+    }
+    last
+}
+
 /// Every live test's newest published version at `as_of` (now without one):
 /// the pool before the first release, and what the next release freezes.
 pub(in crate::services::benchmarks) fn live_versions(
     data: &QueryData,
     as_of: Option<i64>,
 ) -> Vec<&BenchmarkVersion> {
-    let versions: BTreeMap<&str, &BenchmarkVersion> =
-        data.versions.iter().map(|v| (v.id.as_str(), v)).collect();
-    // An archived definition is live before its archive time. Definitions
-    // archived before that time was recorded were still live through the
-    // last run that planned one of their versions.
-    let mut archived: BTreeMap<&str, i64> = data
+    let last = legacy_last_planned(data);
+    let archived: BTreeMap<&str, Option<i64>> = data
         .definitions
         .iter()
-        .filter(|definition| definition.archived)
-        .map(|definition| {
+        .filter(|d| d.archived)
+        .map(|d| {
             (
-                definition.id.as_str(),
-                definition.archived_at.map_or(i64::MIN, |at| at - 1),
+                d.id.as_str(),
+                d.archived_at.or_else(|| last.get(&d.id)?.checked_add(1)),
             )
         })
-        .collect();
-    let legacy: BTreeSet<&str> = data
-        .definitions
-        .iter()
-        .filter(|definition| definition.archived && definition.archived_at.is_none())
-        .map(|definition| definition.id.as_str())
         .collect();
     // A restored definition stays retired inside every period it was archived.
     let periods: BTreeMap<&str, &[(i64, i64)]> = data
@@ -683,24 +724,11 @@ pub(in crate::services::benchmarks) fn live_versions(
             .get(definition)
             .is_some_and(|list| list.iter().any(|(from, until)| *from <= at && at < *until))
     };
-    if as_of.is_some() && !legacy.is_empty() {
-        for run in data.runs.iter().filter(|run| !run.request.preview) {
-            for id in &run.request.version_ids {
-                if let Some(live_until) = versions
-                    .get(id.as_str())
-                    .filter(|v| legacy.contains(v.definition_id.as_str()))
-                    .and_then(|v| archived.get_mut(v.definition_id.as_str()))
-                {
-                    *live_until = (*live_until).max(run.updated_at);
-                }
-            }
-        }
-    }
     let mut latest: BTreeMap<&str, &BenchmarkVersion> = BTreeMap::new();
     for version in &data.versions {
         let retired = archived
             .get(version.definition_id.as_str())
-            .is_some_and(|live_until| as_of.is_none_or(|at| at > *live_until))
+            .is_some_and(|since| as_of.is_none_or(|at| since.is_none_or(|start| at >= start)))
             || as_of.is_some_and(|at| archived_then(&version.definition_id, at));
         if retired || as_of.is_some_and(|at| version.published_at > at) {
             continue;
@@ -712,7 +740,10 @@ pub(in crate::services::benchmarks) fn live_versions(
             *entry = version;
         }
     }
-    let mut live: Vec<&BenchmarkVersion> = latest.into_values().collect();
+    let mut live: Vec<&BenchmarkVersion> = latest
+        .into_values()
+        .filter(|v| !data.excluded_version_ids.contains(&v.id))
+        .collect();
     live.sort_by(|a, b| a.id.cmp(&b.id));
     live
 }

@@ -612,3 +612,102 @@ fn a_candidate_on_fewer_than_eight_held_out_groups_leaves_the_certified_pool() {
         .iter()
         .all(|c| !c.baseline.ends_with(&parser)));
 }
+
+fn release(created_at: i64, version_ids: Vec<String>) -> PoolRelease {
+    PoolRelease {
+        id: format!("release-{created_at}"),
+        name: format!("release-{created_at}"),
+        created_at,
+        version_ids,
+    }
+}
+
+#[test]
+fn an_automatic_fit_never_goes_back_behind_the_release_in_force() {
+    let mut data = measured(8);
+    let now = 100;
+    let measured_at = training_cutoff(&data, "debug", now).unwrap().unwrap();
+    // Without a release the newest counted measurement alone decides.
+    assert_eq!(automatic_cutoff(&data, "debug", now).unwrap(), measured_at);
+    let all: Vec<String> = data.versions.iter().map(|v| v.id.clone()).collect();
+    let mut kept = all.clone();
+    kept.retain(|id| id != "v00" && id != "v01");
+    // A release later than the last measurement retires two training cases;
+    // one that is not made yet changes nothing.
+    let released_at = measured_at + 10;
+    data.releases = vec![release(released_at, kept), release(now + 50, all)];
+    let cutoff = automatic_cutoff(&data, "debug", now).unwrap();
+    assert_eq!(cutoff, released_at);
+    let automatic = training_request(&data, &request(), cutoff).unwrap();
+    assert_eq!(automatic.version_ids.len(), 14);
+    assert!(!automatic.version_ids.contains(&"v00".to_owned()));
+    let artifact = fit(&data, automatic).unwrap();
+    assert_eq!(artifact.model.cutoff_at, released_at);
+    // An explicit earlier cutoff still means the pool of that date.
+    let explicit = training_request(&data, &request(), measured_at).unwrap();
+    assert_eq!(explicit.version_ids.len(), 16);
+    let artifact = fit(&data, explicit).unwrap();
+    assert_eq!(artifact.model.cutoff_at, measured_at);
+    // Measurements newer than the release move the cutoff on, up to now.
+    for (finished_at, expected) in [(released_at + 5, released_at + 5), (now + 1, released_at)] {
+        for attempt in data.attempts.iter_mut().filter(|a| a.version_id == "v02") {
+            attempt.finished_at = Some(finished_at);
+        }
+        assert_eq!(automatic_cutoff(&data, "debug", now).unwrap(), expected);
+    }
+}
+
+#[test]
+fn an_excluded_training_case_enters_no_fit_at_any_cutoff() {
+    let mut data = measured(8);
+    let explicit = training_request(&data, &request(), 10).unwrap();
+    assert!(explicit.version_ids.contains(&"v00".to_owned()));
+    data.excluded_version_ids.insert("v00".into());
+    for cutoff in [2, 10] {
+        let chosen = training_request(&data, &request(), cutoff).unwrap();
+        assert_eq!(chosen.version_ids.len(), 15);
+        assert!(!chosen.version_ids.contains(&"v00".to_owned()));
+        // Nor does a fit that names it, with a cutoff before the discovery.
+        let mut named = explicit.clone();
+        named.cutoff_at = cutoff;
+        assert_eq!(
+            fit(&data, named).unwrap_err().code,
+            "insufficient_training_evidence"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_attested_qualification_never_counts_an_excluded_case() {
+    let directory = crate::test_support::TempRoot::new();
+    let store = Store::open(directory.path()).await.unwrap();
+    directory.register(&store.pool);
+    for family in ["invented-first", "invented-second"] {
+        let mut draft = crate::services::benchmarks::seeds::definitions().remove(0);
+        draft.split = "held_out".into();
+        draft.work_class_id = "debug".into();
+        draft.task_family = family.into();
+        let definition = store.save_draft(None, None, draft).await.unwrap();
+        let version = store.publish(&definition.id, 1).await.unwrap();
+        sqlx::query("INSERT INTO selector_qualifications(id,request_key,request_hash,version_id,content_hash,manifest_hash,evaluator_revision,created_at,phase,status,record_json,record_hash) VALUES(?1,?1,'',?1,?2,?3,?4,1,'terminal','controls_verified_review_attested','{}','')")
+            .bind(&version.id)
+            .bind(&version.content_hash)
+            .bind(hash(&version.manifest).unwrap())
+            .bind(&version.manifest.evaluator.revision)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
+    let mut data = measured(0);
+    data.versions = store.all_versions().await.unwrap();
+    let ids: BTreeSet<String> = data.versions.iter().map(|v| v.id.clone()).collect();
+    let countable = store.countable_held_out(&data, "debug").await.unwrap();
+    assert_eq!(countable.into_keys().collect::<BTreeSet<_>>(), ids);
+    let excluded = data.versions[0].id.clone();
+    store.exclude_version(&excluded).await;
+    data.excluded_version_ids = store.excluded_version_ids().await.unwrap();
+    let countable = store.countable_held_out(&data, "debug").await.unwrap();
+    assert_eq!(countable.len(), 1);
+    assert!(!countable.contains_key(&excluded));
+    directory.close().await;
+}

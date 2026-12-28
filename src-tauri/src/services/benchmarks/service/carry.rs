@@ -123,6 +123,11 @@ impl BenchmarkService {
         routing::normalize_draft(&mut draft);
         let current = self.store.versions_for(id).await?.into_iter().next();
         catalog::carried_evaluator(current.as_ref().map(|version| &version.manifest), &draft)?;
+        if let Some(current) = &current {
+            self.store
+                .require_counted_versions(std::slice::from_ref(&current.id))
+                .await?;
+        }
         let saved = self
             .store
             .save_draft(Some(id), Some(definition.draft_revision), draft)
@@ -138,15 +143,20 @@ impl BenchmarkService {
     /// The saved answers of the versions `version` carries that have a
     /// verdict to replace, oldest first, each with whether this version's
     /// evaluator has evaluated it. Budget failures, cancellations and
-    /// infrastructure outcomes keep theirs, as in [`Self::rescore`].
+    /// infrastructure outcomes keep theirs, as in [`Self::rescore`]. The chain
+    /// ends at an excluded version: neither its answers nor older ones count.
     pub(in super::super) async fn carried_answers(
         &self,
         version: &BenchmarkVersion,
     ) -> Result<Vec<(String, bool)>> {
         use sqlx::Row;
+        let excluded = self.store.excluded_version_ids().await?;
         let mut chain = Vec::new();
-        let mut from = version.carries_from.clone();
-        while let Some(id) = from.filter(|id| !chain.contains(id)) {
+        let mut from = version
+            .carries_from
+            .clone()
+            .filter(|_| !excluded.contains(&version.id));
+        while let Some(id) = from.filter(|id| !chain.contains(id) && !excluded.contains(id)) {
             from = self.store.version(&id).await?.carries_from;
             chain.push(id);
         }
@@ -209,12 +219,15 @@ impl BenchmarkService {
     /// carries, is current, and evaluates without a model.
     pub async fn carrying_version(&self, version_id: &str) -> Result<BenchmarkVersion> {
         let version = self.store.version(version_id).await?;
-        if version.carries_from.is_none() {
+        let Some(from) = &version.carries_from else {
             return Err(BenchmarkError::new(
                 "validation",
                 "This version keeps no answers of an earlier one",
             ));
-        }
+        };
+        self.store
+            .require_counted_versions(std::slice::from_ref(from))
+            .await?;
         self.store
             .require_current_versions(std::slice::from_ref(&version.id))
             .await?;
@@ -317,6 +330,7 @@ impl BenchmarkService {
                         error.code.as_str(),
                         "capability_missing"
                             | "version_retired"
+                            | "version_excluded"
                             | "storage_unavailable"
                             | "evidence_missing"
                     ) =>
@@ -347,6 +361,9 @@ impl BenchmarkService {
             .require_current_versions(std::slice::from_ref(&version.id))
             .await?;
         let mut a = self.store.attempt(id).await?;
+        self.store
+            .require_counted_versions(std::slice::from_ref(&a.version_id))
+            .await?;
         // An answer recorded with a reconnect's broken streams in front of it
         // is evaluated as the model gave it, as "Evaluate again" does.
         // Repository attempts store a sealed git patch, not streamed turn text.
@@ -403,5 +420,81 @@ impl BenchmarkService {
         a.outcome = Some(e.verdict.clone());
         a.evaluations.push(e);
         self.store.save_attempt(&a).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::planning::tests::{republished, service};
+    use super::*;
+
+    /// A run of `version` whose one attempt gave a scored answer.
+    async fn answered(s: &BenchmarkService, mut request: RunRequest, version: &str) -> Attempt {
+        request.request_key = format!("run-of-{version}");
+        request.version_ids = vec![version.into()];
+        let mut attempt = s.start_run(request).await.unwrap().attempts.remove(0);
+        attempt.phase = "terminal".into();
+        attempt.outcome = Some("pass".into());
+        attempt.output = Some("null".into());
+        attempt.finished_at = Some(now());
+        s.store.save_attempt(&attempt).await.unwrap();
+        s.store.attempt(&attempt.id).await.unwrap()
+    }
+
+    fn code<T: std::fmt::Debug>(result: Result<T>) -> String {
+        result.unwrap_err().code
+    }
+
+    #[tokio::test]
+    async fn no_answer_is_carried_out_of_or_across_an_excluded_version() {
+        let (directory, s, request) = service().await;
+        let first = request.version_ids[0].clone();
+        let old = answered(&s, request.clone(), &first).await;
+        let second = republished(&s, &first, "revision-2").await.unwrap();
+        assert_eq!(s.carry_status(&second.id).await.unwrap().total, 1);
+        s.store.exclude_version(&first).await;
+        assert_eq!(
+            code(s.carrying_version(&second.id).await),
+            "version_excluded"
+        );
+        assert_eq!(
+            code(s.evaluate_carried(&second.id).await),
+            "version_excluded"
+        );
+        let direct = s.evaluate_carried_answer(&second, &old.id).await;
+        assert_eq!(code(direct), "version_excluded");
+        assert_eq!(s.carry_status(&second.id).await.unwrap().total, 0);
+        assert!(s.carry_activity().await.unwrap().is_empty());
+        // The clean version keeps what it measured itself, and only that.
+        let own = answered(&s, request, &second.id).await;
+        let third = republished(&s, &second.id, "revision-3").await.unwrap();
+        let done = s.evaluate_carried(&third.id).await.unwrap();
+        assert_eq!((done.total, done.evaluated), (1, 1));
+        assert_eq!(done.last_error, None);
+        assert_eq!(s.store.attempt(&own.id).await.unwrap().evaluations.len(), 1);
+        let untouched = s.store.attempt(&old.id).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(untouched).unwrap(),
+            serde_json::to_value(old).unwrap()
+        );
+        directory.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_excluded_version_is_not_republished_with_its_answers() {
+        let (directory, s, request) = service().await;
+        let first = s.store.version(&request.version_ids[0]).await.unwrap();
+        answered(&s, request, &first.id).await;
+        s.store.exclude_version(&first.id).await;
+        let before = s.store.definition(&first.definition_id).await.unwrap();
+        let refused = republished(&s, &first.id, "revision-2").await;
+        assert_eq!(code(refused), "version_excluded");
+        // Refused before the test's own draft is replaced.
+        let after = s.store.definition(&first.definition_id).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(after).unwrap(),
+            serde_json::to_value(before).unwrap()
+        );
+        directory.close().await;
     }
 }

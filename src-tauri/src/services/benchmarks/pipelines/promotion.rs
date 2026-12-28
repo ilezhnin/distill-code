@@ -24,6 +24,16 @@ fn invalid(message: impl Into<String>) -> BenchmarkError {
 fn hash(value: &impl Serialize) -> Result<String> {
     Ok(fixtures::hash(&serde_json::to_vec(value)?))
 }
+/// Evidence a version exclusion invalidated withdraws a certificate the way
+/// a revocation does: discovery and the class fallback pass over it. Any
+/// other failure of the check, a storage error included, stays itself.
+fn withdrawn(error: BenchmarkError) -> BenchmarkError {
+    if error.code == Store::EXCLUDED_AUTHORITY {
+        invalid(error.message)
+    } else {
+        error
+    }
+}
 
 pub(in crate::services::benchmarks) enum Discovery {
     Pinned,
@@ -901,6 +911,10 @@ impl Store {
         if covered.len() != needed.len() {
             return Err(invalid("Qualification coverage is incomplete"));
         }
+        // Coverage is complete, so these are every training and frozen
+        // workflow version the rule or certificate would stand on.
+        self.require_authority_versions_eligible(bindings.iter().map(|b| &b.version_id))
+            .await?;
         bindings.sort_by(|a, b| a.version_id.cmp(&b.version_id));
         Ok(bindings)
     }
@@ -944,6 +958,7 @@ impl Store {
             return Ok(saved);
         }
         let campaign = self.workflow_campaign(&request.campaign_id).await?;
+        self.require_campaign_eligible(&campaign).await?;
         // The rule acknowledges exactly what the campaign evaluated: one
         // shared contract, or every step of one shared trajectory.
         let deployment = self.campaign_deployment(&request.campaign_id).await?;
@@ -1047,6 +1062,9 @@ impl Store {
         if let Some(state) = self.promotion_for_campaign(campaign_id).await? {
             return Ok(state);
         }
+        // An issued certificate above stays readable; a new one needs a
+        // campaign, models and versions no exclusion invalidated.
+        self.require_campaign_eligible(&campaign).await?;
         let registration = self
             .promotion_rule(campaign_id)
             .await?
@@ -1221,6 +1239,8 @@ impl Store {
                 .require_active_holdout_promotion(state.certificate)
                 .await;
         }
+        self.require_certificate_eligible("workflow_campaign", &state.certificate)
+            .await?;
         // Older runtimes could issue authority for an exposed replacement.
         // Check only its immutable plan metadata, never comparison outcomes.
         let row = sqlx::query("SELECT plan_json,plan_hash FROM workflow_campaigns WHERE id=?")
@@ -1302,6 +1322,32 @@ impl Store {
             }
         }
         Ok(())
+    }
+    /// A certificate authorizes nothing once a version exclusion invalidated
+    /// the evidence it names (`evidence_kind`: its workflow campaign or its
+    /// held-out evaluation), a fitted model it selects with or a version it
+    /// was qualified on. Reads the eligibility index and the exclusion
+    /// journal only, like the rest of activation.
+    pub(super) async fn require_certificate_eligible(
+        &self,
+        evidence_kind: &str,
+        certificate: &Certificate,
+    ) -> Result<()> {
+        let eligible = async {
+            self.require_artifact_eligible(evidence_kind, &certificate.campaign_id)
+                .await?;
+            self.require_artifact_eligible("selector_fit", &certificate.model_id)
+                .await?;
+            for step in certificate.trajectory.iter().flat_map(|t| &t.steps) {
+                self.require_artifact_eligible("selector_fit", &step.model_id)
+                    .await?;
+            }
+            self.require_authority_versions_eligible(
+                certificate.qualifications.iter().map(|b| &b.version_id),
+            )
+            .await
+        };
+        eligible.await.map_err(withdrawn)
     }
     pub async fn revoke_promotion(&self, id: &str, reason: &str) -> Result<State> {
         let gate = admission_gate();
@@ -1453,7 +1499,7 @@ impl Store {
         for evaluation in self.latest_class_evaluations().await? {
             if let Some(slot) = index(&evaluation.work_class_id) {
                 let training = self
-                    .selector_model(&evaluation.model_id)
+                    .selector_model_history(&evaluation.model_id)
                     .await
                     .map(|model| model.training_cases)
                     .unwrap_or_default();

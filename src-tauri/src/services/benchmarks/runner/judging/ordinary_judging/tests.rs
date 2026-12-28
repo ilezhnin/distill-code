@@ -53,6 +53,1095 @@ fn fixture() -> (BenchmarkDraft, Attempt, OpenBatch) {
 }
 
 #[test]
+fn timeline_binds_both_panel_paths_and_resumes_only_the_same_sheet() {
+    let (mut draft, mut attempt, open) = fixture();
+    draft.environment["judgeInput"] = json!("visual");
+    draft.environment["judgeViewport"] = json!({"width":1600,"height":1000});
+    let original = frozen_judge_binding(&draft).unwrap();
+    let times = json!([0, 750, 1500, 2250, 3000, 3750, 4500, 5250, 6000]);
+    draft.environment["judgeTimeline"] = json!({"timesMs":times,"topHeight":600});
+    assert!(validate_judge_input(&draft).is_empty());
+    let frozen = judge_protocol(&draft, &open.panel);
+    let ordinary = protocol(&draft, &open.panel);
+    assert_ne!(original, frozen["panelBinding"]);
+    assert_eq!(
+        frozen_judge_binding(&draft).unwrap(),
+        frozen["panelBinding"]
+    );
+    assert_eq!(ordinary["renderer"], frozen["renderer"]);
+    assert_eq!(ordinary["prompt"], frozen["prompt"]);
+    let renderer = frozen["renderer"].as_str().unwrap();
+    let prompt = frozen["prompt"].as_str().unwrap();
+    assert!(renderer.contains(&format!("timeline-v1:top600:{times}")));
+    assert!(prompt.contains(&times.to_string()));
+    assert!(judge_document(&draft, "<svg></svg>").is_some());
+    let marker = &mut attempt.evaluations[0];
+    marker.details.as_mut().unwrap()["protocol"] = ordinary;
+    marker.artifacts[0].kind = "screenshot".into();
+    assert_eq!(
+        recoverable(&attempt, &draft, prompt)
+            .unwrap()
+            .rendering_hash,
+        open.rendering_hash
+    );
+    assert!(compatible_open_batch(&attempt.evaluations, prompt, renderer).is_some());
+    for change in [
+        json!({"topHeight":600,"timesMs":[400,1400,2400,3400,4400]}),
+        json!({"topHeight":700,"timesMs":times}),
+    ] {
+        draft.environment["judgeTimeline"] = change;
+        let next = judge_protocol(&draft, &open.panel);
+        assert_ne!(next["panelBinding"], frozen["panelBinding"]);
+        assert_ne!(next["renderer"], frozen["renderer"]);
+        assert!(recoverable(&attempt, &draft, next["prompt"].as_str().unwrap()).is_none());
+        assert!(compatible_open_batch(
+            &attempt.evaluations,
+            prompt,
+            next["renderer"].as_str().unwrap()
+        )
+        .is_none());
+    }
+}
+
+#[test]
+fn motion_veto_needs_a_complete_panel_and_survives_reseating() {
+    let (mut draft, mut attempt, open) = fixture();
+    draft.environment["judgeInput"] = json!("visual");
+    draft.environment["judgeTimeline"] =
+        json!({"timesMs":[400,1400,2400,3400,4400],"topHeight":500});
+    draft.environment["rubricCriteria"] = json!([{"id":"pace","weight":1},{"id":"ink","weight":9}]);
+    let original = judge_protocol(&draft, &open.panel);
+    draft.environment["requiredMotion"] =
+        json!({"policy":"required-motion-v1","criterionId":"pace"});
+    let frozen = judge_protocol(&draft, &open.panel);
+    let ordinary = protocol(&draft, &open.panel);
+    assert_ne!(original["panelBinding"], frozen["panelBinding"]);
+    assert_eq!(ordinary["prompt"], frozen["prompt"]);
+    assert_ne!(original["prompt"], ordinary["prompt"]);
+    let mut changed = draft.clone();
+    changed.environment["requiredMotion"]["criterionId"] = json!("ink");
+    assert_ne!(
+        frozen_judge_binding(&changed).unwrap(),
+        frozen["panelBinding"]
+    );
+
+    let score = crate::services::benchmarks::analysis::score;
+    attempt.motion_scoring = motion::identity(&attempt.version_id, &draft);
+    let hash = judge_protocol_hash(
+        &open.panel,
+        ordinary["prompt"].as_str().unwrap(),
+        ordinary["renderer"].as_str().unwrap(),
+        Some(pool::PANEL_RECIPE),
+    );
+    attempt.evaluations[0].details.as_mut().unwrap()["protocolHash"] = json!(hash);
+    attempt.evaluations[0].details.as_mut().unwrap()["protocol"] = ordinary;
+    let vote = &mut attempt.evaluations[1];
+    vote.score = Some(0.);
+    vote.details.as_mut().unwrap()["criteria"] = json!({"pace":0.2,"ink":1.0});
+    assert_eq!(score(&attempt), None);
+    assert!(recoverable(&attempt, &draft, original["prompt"].as_str().unwrap()).is_none());
+    let saved = serde_json::to_string(&attempt).unwrap();
+    let mut attempt: Attempt = serde_json::from_str(&saved).unwrap();
+    let batch = recoverable(&attempt, &draft, frozen["prompt"].as_str().unwrap()).unwrap();
+    let next = reseat(
+        &mut attempt,
+        &draft,
+        &batch,
+        vec![judge("opus[1m]"), judge("haiku")],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(score(&attempt), None);
+    let mut second = attempt.evaluations[1].clone();
+    second.id = "second-vote".into();
+    second.created_at = now();
+    second.judge = Some(next.panel[1].clone());
+    second.score = Some(1.);
+    second.details = Some(json!({"judgeBatchId":next.id,"usageComplete":true,
+        "sessionId":"second","criteria":{"pace":1.0,"ink":1.0}}));
+    attempt.evaluations.push(second);
+    assert_eq!(score(&attempt), Some(0.));
+    for damaged in [
+        json!({"pace":0.2}),
+        json!({"pace":-1,"ink":1}),
+        json!({"pace":0.9,"ink":1}),
+    ] {
+        let mut bad = attempt.clone();
+        bad.evaluations[3].details.as_mut().unwrap()["criteria"] = damaged;
+        assert_eq!(score(&bad), None);
+    }
+}
+
+fn motion_candidate(frozen: bool, failed: usize) -> (BenchmarkVersion, Attempt) {
+    let (mut draft, mut attempt, open) = fixture();
+    draft.environment["judgeInput"] = json!("visual");
+    draft.environment["judgeTimeline"] =
+        json!({"timesMs":[400,1400,2400,3400,4400],"topHeight":500});
+    draft.environment["rubricCriteria"] = json!([{"id":"pace","weight":1},{"id":"ink","weight":9}]);
+    draft.environment["requiredMotion"] = json!({"policy":motion::POLICY,"criterionId":"pace"});
+    let p = if frozen {
+        judge_protocol(&draft, &open.panel)
+    } else {
+        protocol(&draft, &open.panel)
+    };
+    let base = judge_protocol_hash(
+        &open.panel,
+        p["prompt"].as_str().unwrap(),
+        p["renderer"].as_str().unwrap(),
+        (!frozen).then_some(pool::PANEL_RECIPE),
+    );
+    attempt.motion_scoring = motion::identity(&attempt.version_id, &draft);
+    let hash = motion::protocol_hash(base.clone(), attempt.motion_scoring.as_deref());
+    assert_ne!(hash, base);
+    let d = attempt.evaluations[0].details.as_mut().unwrap();
+    d["protocol"] = p;
+    d["protocolHash"] = json!(hash);
+    attempt.phase = "terminal".into();
+    attempt.outcome = Some("judged".into());
+    attempt.started_at = Some(0);
+    attempt.finished_at = Some(1);
+    attempt.evaluations.push(attempt.evaluations[1].clone());
+    for (seat, vote) in attempt.evaluations[1..].iter_mut().enumerate() {
+        vote.id = format!("vote-{seat}");
+        vote.created_at = seat as i64 + 2;
+        vote.judge = Some(open.panel[seat].clone());
+        let share = if failed == seat { 0.0 } else { 1.0 };
+        vote.score = Some(share);
+        let details = vote.details.as_mut().unwrap();
+        details["criteria"] = json!({"pace":share,"ink":1.0});
+        details["sessionId"] = json!(format!("session-{seat}"));
+        details["requestKey"] = json!(format!("request-{seat}"));
+    }
+    (
+        BenchmarkVersion {
+            id: attempt.version_id.clone(),
+            manifest: draft,
+            definition_id: "task".into(),
+            content_hash: "fixture".into(),
+            published_at: 0,
+            carries_from: None,
+        },
+        attempt,
+    )
+}
+
+#[test]
+fn saved_motion_contract_precedes_scoring_eligibility_and_reuse() {
+    use crate::services::benchmarks::{
+        analysis::score_as_of, judge_panel::validate_evidence, learned::report::first_score,
+    };
+    for frozen in [false, true] {
+        for failed in [0, 1] {
+            let (v, a) = motion_candidate(frozen, failed);
+            let draft = &v.manifest;
+            let prompt = a.evaluations[0].details.as_ref().unwrap()["protocol"]["prompt"]
+                .as_str()
+                .unwrap();
+            assert_eq!(score_as_of(&a, Some(2)), None);
+            assert_eq!(score_as_of(&a, Some(3)), Some(0.));
+            assert_eq!(
+                first_score(&a, &draft.evaluator.revision, 0)
+                    .unwrap()
+                    .quality,
+                0.
+            );
+            assert_eq!(validate_evidence(draft, &a, 3).is_ok(), frozen);
+            let mut partial = a.clone();
+            partial.evaluations.pop();
+            let renderer = judge_renderer(draft);
+            let resume = |saved: &Attempt| {
+                recoverable_open_batch(
+                    &saved.evaluations,
+                    (&saved.version_id, saved.motion_scoring.as_deref()),
+                    prompt,
+                    &renderer,
+                    &[],
+                )
+            };
+            assert_eq!(resume(&partial).unwrap().asked.len(), 1);
+            let open = recoverable(&partial, draft, prompt).unwrap();
+            assert_eq!(open.asked.len(), 1);
+            assert_eq!(
+                seat_samples(&open.panel, 1, &open.asked),
+                vec![(1, open.panel[1].clone())]
+            );
+            for damage in [
+                "absent",
+                "null",
+                "criterion",
+                "weights",
+                "criteria",
+                "both",
+                "hash",
+                "version",
+                "revision",
+                "key",
+                "artifact",
+                "shares",
+                "session",
+                "orphan",
+                "details",
+            ] {
+                let mut bad = a.clone();
+                let marker = &mut bad.evaluations[0];
+                let m = marker.details.as_mut().unwrap();
+                let p = &mut m["protocol"];
+                match damage {
+                    "absent" => {
+                        p.as_object_mut().unwrap().remove("requiredMotion");
+                    }
+                    "null" => p["requiredMotion"] = Value::Null,
+                    "criterion" => p["requiredMotion"]["criterionId"] = json!("ink"),
+                    "weights" => p["rubricCriteria"][0]["weight"] = json!(4),
+                    "criteria" => {
+                        p.as_object_mut().unwrap().remove("rubricCriteria");
+                    }
+                    "both" => {
+                        p.as_object_mut().unwrap().remove("rubricCriteria");
+                        p.as_object_mut().unwrap().remove("requiredMotion");
+                    }
+                    "hash" => {
+                        m.as_object_mut().unwrap().remove("protocolHash");
+                    }
+                    "version" => bad.version_id = "other".into(),
+                    "revision" => marker.evaluator_revision = "other".into(),
+                    "key" => bad.motion_scoring = None,
+                    "artifact" => marker.artifacts.clear(),
+                    "shares" => {
+                        bad.evaluations[1].details.as_mut().unwrap()["criteria"] = Value::Null
+                    }
+                    "session" => {
+                        bad.evaluations[1].details.as_mut().unwrap()["sessionId"] = Value::Null
+                    }
+                    "orphan" => {
+                        bad.evaluations.remove(0);
+                    }
+                    "details" => marker.details = None,
+                    _ => unreachable!(),
+                }
+                let mut saved: Attempt =
+                    serde_json::from_slice(&serde_json::to_vec(&bad).unwrap()).unwrap();
+                assert_eq!(score_as_of(&saved, Some(3)), None, "{damage}");
+                assert!(validate_evidence(draft, &saved, 3).is_err(), "{damage}");
+                assert!(
+                    first_score(&saved, &draft.evaluator.revision, 0).is_err(),
+                    "{damage}"
+                );
+                saved.evaluations.pop();
+                assert!(recoverable(&saved, draft, prompt).is_none(), "{damage}");
+                assert!(resume(&saved).is_none(), "{damage}");
+                assert!(
+                    reseat(&mut saved, draft, &open, open.panel.clone(), &[]).is_err(),
+                    "{damage}"
+                );
+                assert_eq!(
+                    motion::prepare(&mut saved, &v).unwrap_err().code,
+                    "evidence_mismatch",
+                    "{damage}"
+                );
+            }
+            let mut carried = a.clone();
+            carried.carried_from = Some(std::mem::replace(&mut carried.version_id, "later".into()));
+            assert_eq!(score_as_of(&carried, None), Some(0.));
+            assert!(validate_evidence(draft, &carried, 3).is_err());
+            let mut future = a.clone();
+            let mut marker = a.evaluations[0].clone();
+            marker.created_at = 4;
+            marker.details = None;
+            future.evaluations.push(marker);
+            assert_eq!(score_as_of(&future, Some(3)), Some(0.));
+            assert_eq!(score_as_of(&future, Some(4)), None);
+            assert_eq!(validate_evidence(draft, &future, 3).is_ok(), frozen);
+            assert_eq!(
+                first_score(&future, &draft.evaluator.revision, 0)
+                    .unwrap()
+                    .scored_at,
+                3
+            );
+        }
+    }
+}
+
+fn refuses_motion_receipts(v: &BenchmarkVersion, a: &Attempt) {
+    let d = &v.manifest;
+    let prompt = judge_prompt(d, &rubric_criteria(d));
+    assert_eq!(analysis::score(a), None);
+    assert!(frozen::validate_evidence(d, a, i64::MAX).is_err());
+    assert!(motion::prepare(&mut a.clone(), v).is_err());
+    assert!(recoverable(a, d, &prompt).is_none());
+    assert!(recoverable_open_batch(
+        &a.evaluations,
+        (&a.version_id, a.motion_scoring.as_deref()),
+        &prompt,
+        &judge_renderer(d),
+        &[]
+    )
+    .is_none());
+}
+
+#[test]
+fn every_reseating_keeps_all_paid_votes_and_their_original_evidence() {
+    for frozen in [false, true] {
+        for seat in [0, 1] {
+            let (v, mut a) = motion_candidate(frozen, seat);
+            let d = &v.manifest;
+            let prompt = judge_prompt(d, &rubric_criteria(d));
+            let mut last = a.evaluations.remove(2 - seat);
+            let open = recoverable(&a, d, &prompt).unwrap();
+            let paid = open.panel[seat].clone();
+            let panel = vec![paid.clone(), judge("haiku")];
+            let next = reseat(&mut a, d, &open, panel, &[]).unwrap();
+            assert_eq!(next.asked, vec![paid.clone()]);
+            let final_batch = reseat(
+                &mut a,
+                d,
+                &next,
+                vec![paid.clone(), judge("sonnet-new")],
+                &[],
+            )
+            .unwrap();
+            let resumed = recoverable(&a, d, &prompt).unwrap();
+            assert_eq!(resumed.id, final_batch.id);
+            assert_eq!(resumed.asked, vec![paid]);
+            assert_eq!(analysis::score(&a), None);
+            last.created_at = now();
+            last.judge = Some(final_batch.panel[1].clone());
+            last.details.as_mut().unwrap()["judgeBatchId"] = json!(final_batch.id);
+            let mut complete = a.clone();
+            complete.evaluations.push(last.clone());
+            assert_eq!(analysis::score(&complete), Some(0.));
+            assert!(recoverable(&complete, d, &prompt).is_none());
+            for damage in [
+                "changed",
+                "source",
+                "missing",
+                "duplicate",
+                "duplicate_batch",
+                "wrong_batch",
+                "wrong_judge",
+                "duplicate_model",
+                "artifact",
+                "renderer",
+                "recipe",
+                "skip_link",
+                "usage",
+                "session",
+                "no_copy",
+                "no_recovery",
+                "future",
+                "origin_failure",
+            ] {
+                let mut bad = a.clone();
+                let e = &mut bad.evaluations;
+                match damage {
+                    "changed" | "source" => {
+                        let vote = &mut e[if damage == "source" { 1 } else { 3 }];
+                        vote.score = Some(1.);
+                        vote.details.as_mut().unwrap()["criteria"]["pace"] = json!(1.);
+                    }
+                    "missing" => {
+                        e[3].details.as_mut().unwrap()["reusedEvaluationId"] = json!("missing")
+                    }
+                    "duplicate" => {
+                        let mut dupe = e[1].clone();
+                        dupe.provenance = "human_visual".into();
+                        dupe.judge = None;
+                        dupe.details = None;
+                        e.insert(1, dupe);
+                    }
+                    "duplicate_batch" => {
+                        let mut dupe = e[0].clone();
+                        dupe.id = "another".into();
+                        e.insert(0, dupe);
+                    }
+                    "wrong_batch" => {
+                        e[3].details.as_mut().unwrap()["reusedJudgeBatchId"] = json!("other")
+                    }
+                    "wrong_judge" => e[3].judge = Some(next.panel[1].clone()),
+                    "duplicate_model" => {
+                        let mut duplicate = next.panel[0].clone();
+                        duplicate.account_id = Some("another-account".into());
+                        e[2].details.as_mut().unwrap()["protocol"]["panel"][1] = json!(duplicate);
+                    }
+                    "artifact" => e[0].artifacts[0].hash = "other".into(),
+                    "renderer" => {
+                        e[2].details.as_mut().unwrap()["protocol"]["installedRendererRevision"] =
+                            json!("other")
+                    }
+                    "recipe" => {
+                        e[2].details.as_mut().unwrap()["judgeRecovery"]["recipe"] = json!("other")
+                    }
+                    "skip_link" => {
+                        e[5].details.as_mut().unwrap()["reusedEvaluationId"] = json!(e[1].id)
+                    }
+                    "usage" => e[3].usage = e[1].usage.clone(),
+                    "session" => e[3].details.as_mut().unwrap()["sessionId"] = json!("another"),
+                    "no_copy" => {
+                        e.pop();
+                    }
+                    "no_recovery" => {
+                        e[2].details
+                            .as_mut()
+                            .unwrap()
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("judgeRecovery");
+                    }
+                    "future" => e[1].created_at = now() + 1000,
+                    "origin_failure" => {
+                        e[1] = judge_abstention(&v, &open.panel[seat], &open.id, "Stopped".into());
+                    }
+                    _ => unreachable!(),
+                }
+                refuses_motion_receipts(&v, &bad);
+                assert!(reseat(&mut bad, d, &final_batch, final_batch.panel.clone(), &[]).is_err());
+                bad.evaluations.push(last.clone());
+                refuses_motion_receipts(&v, &bad);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_an_unanswered_seat_can_retry_and_only_native_rejections_score_without_a_panel() {
+    for frozen in [false, true] {
+        for seat in [0, 1] {
+            let (v, a) = motion_candidate(frozen, seat);
+            let d = &v.manifest;
+            let prompt = judge_prompt(d, &rubric_criteria(d));
+            let mut bad = a.clone();
+            let i = seat + 1;
+            bad.evaluations[i].provenance = "judge_failure".into();
+            refuses_motion_receipts(&v, &bad);
+            bad.evaluations[i].verdict = "abstained".into();
+            refuses_motion_receipts(&v, &bad);
+            bad.evaluations[i].score = None;
+            refuses_motion_receipts(&v, &bad);
+            let judge = a.evaluations[i].judge.as_ref().unwrap();
+            let mut failure = judge_abstention(&v, judge, "old-batch", "Stopped".into());
+            failure.created_at = 3;
+            bad.evaluations[i] = failure.clone();
+            for paid in [false, true] {
+                if paid {
+                    bad.evaluations[i].details = Some(
+                        json!({"judgeBatchId":"old-batch","sessionId":"stopped","requestKey":"request","inFlight":false,"usageComplete":true,"criteria":null}),
+                    );
+                }
+                motion::prepare(&mut bad, &v).unwrap();
+                let open = recoverable(&bad, d, &prompt).unwrap();
+                assert_eq!(
+                    seat_samples(&open.panel, 1, &open.asked),
+                    vec![(seat, judge.clone())]
+                );
+                assert_eq!(judge_call_index(&bad, &open.id, seat, judge), seat + 2);
+                assert_eq!(analysis::score(&bad), None);
+            }
+            bad.evaluations[i].judge.as_mut().unwrap().account_id = Some("other".into());
+            refuses_motion_receipts(&v, &bad);
+            bad.evaluations = vec![a.evaluations[2 - seat].clone()];
+            bad.evaluations[0].provenance = "objective".into();
+            refuses_motion_receipts(&v, &bad);
+            bad.evaluations[0].score = Some(0.);
+            bad.evaluations[0].verdict = "fail".into();
+            refuses_motion_receipts(&v, &bad);
+            bad.evaluations = vec![evaluate(d, "No drawing").await.unwrap()];
+            bad.outcome = Some("fail".into());
+            assert_eq!(analysis::score(&bad), Some(0.));
+            frozen::validate_evidence(d, &bad, i64::MAX).unwrap();
+        }
+    }
+}
+
+#[test]
+fn native_requests_bind_each_paid_seat_and_retry_before_recovery() {
+    for frozen in [false, true] {
+        for first in [0, 1] {
+            let (v, mut a) = motion_candidate(frozen, first);
+            let d = &v.manifest;
+            let prompt = judge_prompt(d, &rubric_criteria(d));
+            for (seat, vote) in a.evaluations[1..].iter_mut().enumerate() {
+                vote.details.as_mut().unwrap()["requestKey"] =
+                    json!(format!("benchmark:{}:judge:old-batch:{seat}", a.id));
+            }
+            if first == 1 {
+                a.evaluations.swap(1, 2);
+            }
+            a.evaluations[1].created_at = 2;
+            a.evaluations[2].created_at = 3;
+            assert_eq!(analysis::score(&a), Some(0.));
+            assert_eq!(frozen::validate_evidence(d, &a, 3).is_ok(), frozen);
+            let mut denied = a.clone();
+            denied.evaluations[1].details.as_mut().unwrap()["selectionNotAcknowledged"] =
+                json!(true);
+            refuses_motion_receipts(&v, &denied);
+            let other = a.evaluations.pop().unwrap().judge.unwrap();
+            let open = recoverable(&a, d, &prompt).unwrap();
+            let mut alternate = open.asked[0].clone();
+            alternate.account_id = Some("alternate".into());
+            let panel = replacement_panel(&open, vec![alternate, other.clone()]).unwrap();
+            assert_eq!(
+                seat_samples(&panel, 1, &open.asked),
+                vec![(1 - first, other.clone())]
+            );
+            let mut moved = a.clone();
+            moved.evaluations[1].judge = Some(other);
+            refuses_motion_receipts(&v, &moved);
+            assert!(reseat(&mut moved, d, &open, panel, &[]).is_err());
+            let mut retry = a.clone();
+            let mut failure = judge_abstention(&v, &open.asked[0], "old-batch", "Stopped".into());
+            failure.created_at = 2;
+            retry.evaluations.insert(1, failure);
+            refuses_motion_receipts(&v, &retry);
+            retry.evaluations[2].details.as_mut().unwrap()["requestKey"] =
+                json!(format!("benchmark:{}:judge:old-batch:{}", a.id, first + 2));
+            assert_eq!(recoverable(&retry, d, &prompt).unwrap().asked, open.asked);
+        }
+    }
+}
+
+#[test]
+fn sampled_ordinary_requests_keep_their_seat_and_sample_number() {
+    let (draft, mut a, open) = fixture();
+    let m = a.evaluations[0].details.as_mut().unwrap();
+    m["protocol"] = protocol(&draft, &open.panel);
+    m["expectedJudges"] = json!(4);
+    m["protocol"]["samplesPerJudge"] = json!(2);
+    m["protocol"]["expectedJudges"] = json!(4);
+    let vote = a.evaluations.pop().unwrap();
+    for index in [2, 3, 0, 1] {
+        let mut e = vote.clone();
+        e.judge = Some(open.panel[index / 2].clone());
+        e.id = format!("sample-{index}");
+        let d = e.details.as_mut().unwrap();
+        d["sessionId"] = json!(e.id);
+        d["requestKey"] = json!(format!("benchmark:{}:judge:old-batch:{index}", a.id));
+        a.evaluations.push(e);
+    }
+    assert_eq!(analysis::score(&a), Some(0.8));
+    motion::check_saved(&a, &draft).unwrap();
+    for key in [
+        "benchmark:x:judge:old-batch:0",
+        "benchmark:x:judge:other:1",
+        "benchmark:x:judge:old-batch:5",
+    ] {
+        let mut bad = a.clone();
+        bad.evaluations[4].details.as_mut().unwrap()["requestKey"] = json!(key);
+        assert_eq!(analysis::score(&bad), None);
+        assert!(motion::check_saved(&bad, &draft).is_err());
+    }
+    a.evaluations[4].details.as_mut().unwrap()["selectionNotAcknowledged"] = json!(true);
+    assert_eq!(analysis::score(&a), None);
+    assert!(motion::check_saved(&a, &draft).is_err());
+}
+
+#[test]
+fn genuine_unfinished_regrades_preserve_the_previous_score_but_cannot_dispatch() {
+    for frozen in [false, true] {
+        let (v, mut a) = motion_candidate(frozen, 0);
+        let d = &v.manifest;
+        let prompt = judge_prompt(d, &rubric_criteria(d));
+        let mut marker = a.evaluations[0].clone();
+        marker.created_at = 4;
+        marker.id = "regrade".into();
+        marker.details.as_mut().unwrap()["judgeBatchId"] = json!("new");
+        let mut flight = judge_abstention(
+            &v,
+            a.evaluations[1].judge.as_ref().unwrap(),
+            "new",
+            "Waiting".into(),
+        );
+        flight.created_at = 5;
+        flight.details = Some(
+            json!({"judgeBatchId":"new","sessionId":"fresh","requestKey":"request","usageComplete":false,"inFlight":true}),
+        );
+        a.evaluations.extend([marker, flight]);
+        for at in [Some(3), Some(4), Some(5), None] {
+            assert_eq!(analysis::score_as_of(&a, at), Some(0.));
+        }
+        assert_eq!(frozen::validate_evidence(d, &a, 5).is_ok(), frozen);
+        assert!(motion::prepare(&mut a, &v).is_err());
+        assert!(recoverable(&a, d, &prompt).is_none());
+        let mut overlapping = a.clone();
+        let mut second = a.evaluations[4].clone();
+        second.id = "another".into();
+        second.judge = a.evaluations[2].judge.clone();
+        second.created_at = 6;
+        let details = second.details.as_mut().unwrap();
+        details["sessionId"] = json!("another");
+        details["requestKey"] = json!("another-request");
+        overlapping.evaluations.push(second);
+        refuses_motion_receipts(&v, &overlapping);
+        assert_eq!(analysis::score_as_of(&overlapping, Some(5)), Some(0.));
+        assert_eq!(
+            frozen::validate_evidence(d, &overlapping, 5).is_ok(),
+            frozen
+        );
+        for (k, val) in [
+            ("usageComplete", json!(true)),
+            ("sessionId", json!("session-0")),
+            ("requestKey", Value::Null),
+            ("judgeBatchId", json!("old-batch")),
+        ] {
+            let mut bad = a.clone();
+            bad.evaluations[4].details.as_mut().unwrap()[k] = val;
+            assert_eq!(analysis::score_as_of(&bad, Some(4)), Some(0.));
+            refuses_motion_receipts(&v, &bad);
+        }
+        settle_interrupted_judge(&mut a.evaluations[4], None);
+        assert_eq!(recoverable(&a, d, &prompt).unwrap().id, "new");
+        for i in 1..=2 {
+            let mut vote = a.evaluations[i].clone();
+            vote.created_at = 5 + i as i64;
+            vote.id = format!("retry-{i}");
+            vote.score = Some(1.);
+            let detail = vote.details.as_mut().unwrap();
+            detail["judgeBatchId"] = json!("new");
+            detail["sessionId"] = json!(vote.id);
+            detail["requestKey"] = json!(format!("new-key-{i}"));
+            detail["criteria"]["pace"] = json!(1.);
+            a.evaluations.push(vote);
+        }
+        assert_eq!(analysis::score_as_of(&a, Some(6)), Some(0.));
+        assert_eq!(analysis::score_as_of(&a, Some(7)), Some(1.));
+        let mut unresolved = a.clone();
+        unresolved.evaluations[4] = overlapping.evaluations[4].clone();
+        refuses_motion_receipts(&v, &unresolved);
+        unresolved.evaluations.insert(5, a.evaluations[3].clone());
+        unresolved.evaluations[5].id = "third".into();
+        unresolved.evaluations[5].created_at = 6;
+        for e in &mut unresolved.evaluations[5..] {
+            e.details.as_mut().unwrap()["judgeBatchId"] = json!("third");
+        }
+        assert_eq!(analysis::score_as_of(&unresolved, Some(5)), Some(0.));
+        refuses_motion_receipts(&v, &unresolved);
+        settle_interrupted_judge(&mut unresolved.evaluations[4], None);
+        assert_eq!(analysis::score(&unresolved), Some(1.));
+    }
+}
+
+#[test]
+fn a_reseated_correction_still_requires_the_original_abstention() {
+    use crate::services::benchmarks::runner::tests::{critical_reply, critical_text};
+    let draft = critical_text();
+    let (_, mut a, open) = fixture();
+    a.output = Some("Remove only the acknowledged revision. Wait for every participant.".into());
+    let mut checks = critical_reply()["checks"].clone();
+    checks["retention"]["verdict"] = json!("fail");
+    checks["barrier"]["verdict"] = json!("unknown");
+    checks["barrier"]["evidence"] = json!([]);
+    let prompt = judge_prompt(&draft, &rubric_criteria(&draft));
+    a.evaluations[0].evaluator_revision = draft.evaluator.revision.clone();
+    a.evaluations[0].details.as_mut().unwrap()["protocol"] = protocol(&draft, &open.panel);
+    let original = &mut a.evaluations[1];
+    original.evaluator_revision = draft.evaluator.revision.clone();
+    original.provenance = "judge_failure".into();
+    original.verdict = "abstained".into();
+    original.score = None;
+    original.reason = "Critical checks unresolved; judge abstained. Trace".into();
+    let detail = original.details.as_mut().unwrap();
+    detail["criticalCheckPolicy"] = json!(judge_checks::POLICY);
+    detail["criticalCheckStatus"] = json!("unknown");
+    detail["criticalChecks"] = checks;
+    detail["criteria"] = json!({"quality":0.9});
+    assert_eq!(judge_corrections::repair(&mut a, &draft, 10), 1);
+    for (field, value) in [
+        ("criticalCheckStatus", json!("pass")),
+        ("correction", json!({"originalEvaluationId":"missing"})),
+    ] {
+        let mut damaged = a.clone();
+        damaged.evaluations[2].details.as_mut().unwrap()[field] = value;
+        assert!(recoverable(&damaged, &draft, &prompt).is_none());
+    }
+    let mut contradictory = a.clone();
+    contradictory.evaluations[1].details.as_mut().unwrap()["criticalCheckStatus"] = json!("pass");
+    assert!(recoverable(&contradictory, &draft, &prompt).is_none());
+    let source = recoverable(&a, &draft, &prompt).unwrap();
+    reseat(&mut a, &draft, &source, open.panel, &[]).unwrap();
+    assert_eq!(recoverable(&a, &draft, &prompt).unwrap().asked.len(), 1);
+    assert_eq!(
+        a.evaluations[4].details.as_ref().unwrap()["reusedEvaluationId"],
+        a.evaluations[2].id
+    );
+    assert!(a.evaluations[4].usage.is_none());
+    a.evaluations.remove(1);
+    assert!(recoverable(&a, &draft, &prompt).is_none());
+}
+
+#[tokio::test]
+async fn physical_version_controls_the_ledger_and_blocks_paid_restarts() {
+    use crate::services::benchmarks::{
+        analysis,
+        runner::tests::{publish, setup},
+    };
+    use std::sync::atomic::Ordering;
+    let (dir, service, backend) = setup().await;
+    let store = &service.store;
+    let (v, mut a) = motion_candidate(true, 0);
+    let version = publish(&service, v.manifest).await;
+    a.version_id.clone_from(&version.id);
+    // A historical row has the old protocol hash and no independent key.
+    a.motion_scoring = None;
+    let d = a.evaluations[0].details.as_mut().unwrap();
+    let p = &d["protocol"];
+    let panel: Vec<Configuration> = serde_json::from_value(p["panel"].clone()).unwrap();
+    d["protocolHash"] = json!(judge_protocol_hash(
+        &panel,
+        p["prompt"].as_str().unwrap(),
+        p["renderer"].as_str().unwrap(),
+        None
+    ));
+    let reps = analysis::REQUIRED_REPETITIONS.max(version.manifest.repetitions);
+    let request = json!({"requestKey":"run","versionIds":[version.id],"configurations":[a.configuration],"repetitions":reps,"timeoutSeconds":30,"maxExecutions":100});
+    sqlx::query("INSERT INTO run_plans(id,request_key,state,revision,created_at,updated_at,request_json) VALUES('run','run','running',1,0,0,?)")
+        .bind(request.to_string()).execute(&store.pool).await.unwrap();
+    for rep in 0..reps {
+        a.repetition = rep;
+        a.id = format!("candidate-{rep}");
+        store.insert_attempt(&a).await.unwrap();
+    }
+    let q = ResultQuery::default();
+    assert_eq!(
+        analysis::score(&store.attempt(&a.id).await.unwrap()),
+        Some(0.)
+    );
+    assert_eq!(store.list_attempts(&q).await.unwrap()[0].score, Some(0.));
+    assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 1);
+    assert_eq!(store.list_designs(&q).await.unwrap().len(), 1);
+    let mut early = q.clone();
+    early.as_of = Some(2);
+    assert_eq!(store.list_attempts(&early).await.unwrap()[0].score, None);
+    assert!(store.list_designs(&early).await.unwrap().is_empty());
+    // Strip every structured hint, retaining the old prompt, hash and votes.
+    let p = a.evaluations[0].details.as_mut().unwrap()["protocol"]
+        .as_object_mut()
+        .unwrap();
+    p.remove("requiredMotion");
+    p.remove("rubricCriteria");
+    store.save_attempt(&a).await.unwrap();
+    let loaded = store.attempt(&a.id).await.unwrap();
+    assert!(loaded.motion_scoring.is_some());
+    assert_eq!(analysis::score(&loaded), None);
+    assert_eq!(
+        store
+            .list_attempts(&q)
+            .await
+            .unwrap()
+            .iter()
+            .find(|r| r.id == a.id)
+            .unwrap()
+            .score,
+        None
+    );
+    assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 0);
+    assert!(store.list_designs(&q).await.unwrap().is_empty());
+    let data = service.load_query_data().await.unwrap();
+    let read = data.attempts.iter().find(|e| e.id == a.id).unwrap();
+    assert!(analysis::case_cells(
+        &[read],
+        None,
+        analysis::CaseProtocol {
+            required: &|_| 1,
+            graded: &|_| true
+        }
+    )
+    .is_empty());
+    a.phase = "awaiting_judges".into();
+    a.outcome = Some("pending_review".into());
+    a.evaluations.pop();
+    store.save_attempt(&a).await.unwrap();
+    let partial = store.attempt(&a.id).await.unwrap();
+    let receipts = serde_json::to_value(&partial.evaluations).unwrap();
+    let refused = service
+        .ask_judges(
+            partial,
+            &version,
+            Some(Ok(true)),
+            JudgeStop::run("run", watch::channel(false).1),
+        )
+        .await;
+    assert!(refused.reason.unwrap().contains("motion rubric"));
+    assert_eq!(backend.judges.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        serde_json::to_value(&refused.evaluations).unwrap(),
+        receipts
+    );
+    sqlx::query(
+        "UPDATE attempts SET data_json=json_set(data_json,'$.versionId','other') WHERE id=?",
+    )
+    .bind(&a.id)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    assert!(store.run("run").await.is_err());
+    assert!(store.attempt(&a.id).await.is_err());
+    assert!(store.list_attempts(&q).await.is_err());
+    dir.close().await;
+}
+
+fn review_candidate(frozen: bool, required: bool) -> (BenchmarkVersion, Attempt) {
+    let (mut v, mut a) = motion_candidate(frozen, 2);
+    if !required {
+        v.manifest
+            .environment
+            .as_object_mut()
+            .unwrap()
+            .remove("requiredMotion");
+        a.motion_scoring = None;
+    }
+    let d = a.evaluations[0].details.as_mut().unwrap();
+    let panel: Vec<Configuration> = serde_json::from_value(d["protocol"]["panel"].clone()).unwrap();
+    let p = if frozen {
+        judge_protocol(&v.manifest, &panel)
+    } else {
+        protocol(&v.manifest, &panel)
+    };
+    d["protocolHash"] = json!(judge_protocol_hash(
+        &panel,
+        p["prompt"].as_str().unwrap(),
+        p["renderer"].as_str().unwrap(),
+        (!frozen).then_some(pool::PANEL_RECIPE),
+    ));
+    d["protocol"] = p;
+    for (seat, vote) in a.evaluations[1..].iter_mut().enumerate() {
+        vote.details.as_mut().unwrap()["requestKey"] =
+            json!(format!("benchmark:{}:judge:old-batch:{seat}", a.id));
+    }
+    (v, a)
+}
+
+async fn insert_review_attempt(store: &Store, a: &Attempt) {
+    let request = json!({"requestKey":"run","versionIds":[a.version_id],"configurations":[a.configuration],"repetitions":1,"timeoutSeconds":30,"maxExecutions":100});
+    sqlx::query("INSERT INTO run_plans(id,request_key,state,revision,created_at,updated_at,request_json) VALUES('run','run','completed',1,0,0,?)")
+        .bind(request.to_string()).execute(&store.pool).await.unwrap();
+    store.insert_attempt(a).await.unwrap();
+}
+
+async fn review_snapshot(store: &Store, id: &str) -> (String, Vec<(i64, String, String, i64)>) {
+    let attempt = sqlx::query_scalar("SELECT data_json FROM attempts WHERE id=?")
+        .bind(id)
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    let events = sqlx::query_as(
+        "SELECT sequence,entity_id,kind,created_at FROM benchmark_events ORDER BY sequence",
+    )
+    .fetch_all(&store.pool)
+    .await
+    .unwrap();
+    (attempt, events)
+}
+
+#[tokio::test]
+async fn stored_visual_notes_never_replace_or_hide_an_objective_score() {
+    use crate::services::benchmarks::runner::tests::{publish, setup};
+    let (dir, service, _) = setup().await;
+    let store = &service.store;
+    let draft = crate::services::benchmarks::seeds::definitions()
+        .into_iter()
+        .find(|d| d.evaluator.kind == "rubric")
+        .unwrap();
+    let version = publish(&service, draft).await;
+    // Visual publication requires a browser. Change only this test's stored manifest.
+    sqlx::query("UPDATE benchmark_versions SET manifest_json=json_set(manifest_json,'$.evaluator.kind','javascript','$.environment.visualRubric','visual-v1: clarity') WHERE id=?")
+        .bind(&version.id).execute(&store.pool).await.unwrap();
+    let mut a =
+        crate::services::benchmarks::pending_attempt("run", &version.id, &judge("haiku"), 0);
+    a.phase = "terminal".into();
+    a.output = Some("Invented output".into());
+    a.finished_at = Some(1);
+    a.outcome = Some("pass".into());
+    a.evaluations.push(
+        serde_json::from_value(json!({
+            "id":"objective","evaluatorRevision":version.manifest.evaluator.revision,
+            "verdict":"pass","score":1.0,"reason":"Checks passed","createdAt":1,
+            "provenance":"objective","artifacts":[]
+        }))
+        .unwrap(),
+    );
+    insert_review_attempt(store, &a).await;
+    let mut noted = service
+        .review(&a.id, 0.4, "First note".into(), Some(json!({"look":0.4})))
+        .await
+        .unwrap();
+    assert_eq!(noted.evaluations[1].provenance, "human_visual");
+    for (verdict, score) in [("pass", 1.0), ("fail", 0.0)] {
+        noted.outcome = Some(verdict.into());
+        noted.evaluations[0].verdict = verdict.into();
+        noted.evaluations[0].score = Some(score);
+        for bad in [json!({"look":"bad"}), json!({}), json!({"look":2})] {
+            noted.evaluations[1].details = Some(bad.clone());
+            store.save_attempt(&noted).await.unwrap();
+            assert_eq!(
+                analysis::score(&store.attempt(&a.id).await.unwrap()),
+                Some(score)
+            );
+            let before = review_snapshot(store, &a.id).await;
+            let error = service
+                .review(&a.id, 0.6, "Invalid note".into(), Some(bad))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "validation");
+            assert_eq!(review_snapshot(store, &a.id).await, before);
+            let revised = service
+                .review(&a.id, 0.6, "Second note".into(), Some(json!({"look":0.6})))
+                .await
+                .unwrap();
+            assert_eq!(revised.evaluations[2].provenance, "human_visual");
+            assert_eq!(analysis::score(&revised), Some(score));
+            let saved = store.attempt(&a.id).await.unwrap();
+            assert_eq!(saved.outcome.as_deref(), Some(verdict));
+            assert_eq!(saved.evaluations[1].details, noted.evaluations[1].details);
+            assert_eq!(analysis::score(&saved), Some(score));
+        }
+    }
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn unscorable_overrides_leave_attempt_history_and_events_intact() {
+    use crate::services::benchmarks::runner::tests::{publish, setup};
+    async fn assert_refused(service: &BenchmarkService, bad: &Attempt) {
+        let store = &service.store;
+        store.save_attempt(bad).await.unwrap();
+        let before = review_snapshot(store, &bad.id).await;
+        let error = service
+            .review(&bad.id, 1.0, "Full credit".into(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "evidence_mismatch");
+        assert_eq!(
+            error.message,
+            "Review not saved. This attempt cannot be scored from the saved evidence."
+        );
+        assert_eq!(review_snapshot(store, &bad.id).await, before);
+    }
+    for (frozen, required) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (dir, service, _) = setup().await;
+        let store = &service.store;
+        let (v, mut a) = review_candidate(frozen, required);
+        let version = publish(&service, v.manifest).await;
+        a.version_id.clone_from(&version.id);
+        a.motion_scoring = motion::identity(&version.id, &version.manifest);
+        insert_review_attempt(store, &a).await;
+        let reviewed = service
+            .review(
+                &a.id,
+                0.5,
+                "Partial credit".into(),
+                Some(json!({"reusedEvaluationId":0.5})),
+            )
+            .await
+            .unwrap();
+        assert_eq!(analysis::score(&reviewed), Some(0.5));
+        let at = reviewed.evaluations.last().unwrap().created_at;
+        assert_eq!(analysis::score_as_of(&reviewed, Some(at - 1)), Some(1.0));
+        assert_eq!(
+            frozen::validate_evidence(&version.manifest, &reviewed, at - 1).is_ok(),
+            frozen
+        );
+        assert!(frozen::validate_evidence(&version.manifest, &reviewed, at).is_err());
+        for original in [&a, &reviewed] {
+            for seat in [1, 2] {
+                let mut bad = original.clone();
+                bad.evaluations[seat].details.as_mut().unwrap()["selectionNotAcknowledged"] =
+                    json!(true);
+                assert_refused(&service, &bad).await;
+                refuses_motion_receipts(&version, &store.attempt(&a.id).await.unwrap());
+            }
+        }
+        let mut bad = reviewed.clone();
+        let prior = bad.evaluations.last_mut().unwrap();
+        prior.details = Some(json!({"quality":"bad"}));
+        assert_refused(&service, &bad).await;
+        let stray = bad.evaluations.last_mut().unwrap();
+        stray.provenance = "objective".into();
+        stray.verdict = "pending_review".into();
+        stray.score = None;
+        stray.details = Some(json!({"sessionId":"left-over"}));
+        assert_refused(&service, &bad).await;
+        store.save_attempt(&reviewed).await.unwrap();
+        let revised = service
+            .review(&a.id, 0.0, "No credit".into(), None)
+            .await
+            .unwrap();
+        assert_eq!(analysis::score(&revised), Some(0.0));
+        assert_eq!(revised.evaluations.len(), reviewed.evaluations.len() + 1);
+        dir.close().await;
+    }
+}
+
+#[test]
+fn stored_review_maps_cannot_restore_panel_or_previous_review_scores() {
+    for frozen in [false, true] {
+        for required in [false, true] {
+            let (v, mut a) = review_candidate(frozen, required);
+            let mut review = a.evaluations[1].clone();
+            review.id = "prior".into();
+            review.created_at = 4;
+            review.provenance = "human".into();
+            review.verdict = "fail".into();
+            review.score = Some(0.75);
+            a.evaluations.push(review.clone());
+            // A legacy override retained the original judge fields.
+            assert_eq!(analysis::score(&a), (!required).then_some(0.75));
+            assert!(frozen::validate_evidence(&v.manifest, &a, 4).is_err());
+            review.judge = None;
+            review.usage = None;
+            review.details = None;
+            a.evaluations[3] = review.clone();
+            review.id = "current".into();
+            review.created_at = 5;
+            review.score = Some(0.5);
+            review.details = Some(json!({"reusedEvaluationId":0.5}));
+            a.evaluations.push(review);
+            assert_eq!(analysis::score(&a), Some(0.5));
+            motion::prepare(&mut a, &v).unwrap();
+            for bad in [
+                json!({"reusedEvaluationId":"missing"}),
+                json!({"quality":0.5,"other":null}),
+                json!({"quality":true}),
+                json!({"quality":-0.1}),
+                json!({"quality":1.01}),
+                json!({}),
+                json!([0.5]),
+            ] {
+                a.evaluations[4].details = Some(bad);
+                assert_eq!(analysis::score_as_of(&a, Some(3)), Some(1.0));
+                assert_eq!(analysis::score_as_of(&a, Some(4)), Some(0.75));
+                assert_eq!(analysis::score_as_of(&a, Some(5)), None);
+                refuses_motion_receipts(&v, &a);
+            }
+        }
+    }
+}
+
+#[test]
+fn numeric_review_criteria_are_not_receipt_metadata() {
+    for frozen in [false, true] {
+        let (v, mut a) = motion_candidate(frozen, 0);
+        let mut review = a.evaluations[1].clone();
+        review.id = "review".into();
+        review.created_at = 4;
+        review.provenance = "human".into();
+        review.verdict = "fail".into();
+        review.judge = None;
+        review.usage = None;
+        review.score = Some(0.5);
+        review.details =
+            Some(json!({"reusedEvaluationId":0.5,"reusedJudgeBatchId":0.5,"judgeBatchId":0.5}));
+        a.evaluations.push(review);
+        assert_eq!(analysis::score_as_of(&a, Some(3)), Some(0.));
+        assert_eq!(analysis::score(&a), Some(0.5));
+        motion::prepare(&mut a, &v).unwrap();
+        assert!(frozen::validate_evidence(&v.manifest, &a, 4).is_err());
+        a.evaluations[3].details = Some(json!({"reusedEvaluationId":"paid-vote"}));
+        refuses_motion_receipts(&v, &a);
+        a.evaluations[3].provenance = "human_visual".into();
+        refuses_motion_receipts(&v, &a);
+    }
+}
+
+#[test]
 fn runtime_changes_and_new_judges_do_not_replay_paid_seats() {
     let (draft, mut attempt, open) = fixture();
     let original = attempt.clone();

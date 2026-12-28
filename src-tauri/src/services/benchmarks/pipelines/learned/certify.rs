@@ -425,6 +425,18 @@ fn training_cutoff(data: &QueryData, class: &str, now: i64) -> Result<Option<i64
         .max())
 }
 
+/// The cutoff of an automatic fit: the newest counted training measurement,
+/// but never before the release in force now. An earlier cutoff would train on
+/// the pool that release replaced. A fit asked for by its own cutoff keeps it.
+fn automatic_cutoff(data: &QueryData, class: &str, now: i64) -> Result<i64> {
+    let Some(measured) = training_cutoff(data, class, now)? else {
+        return Ok(now);
+    };
+    let released = crate::services::benchmarks::analysis::release_at(data, Some(now))
+        .map_or(measured, |release| release.created_at);
+    Ok(measured.max(released).min(now))
+}
+
 /// The pool candidates an ordinary chat's fallback order names, in its
 /// order: each matcher's provider, words, effort and fast mode must all
 /// match (several matches of one matcher in key order). A candidate the order
@@ -808,7 +820,8 @@ fn graded_by(
 
 impl Store {
     /// Held-out versions of a class with their current, attested, unrevoked
-    /// qualification on the published content and evaluator.
+    /// qualification on the published content and evaluator. An excluded
+    /// version counts nowhere, whatever its qualification says.
     async fn countable_held_out(
         &self,
         data: &QueryData,
@@ -819,6 +832,7 @@ impl Store {
             v.manifest.split == "held_out"
                 && v.manifest.work_class_id == class
                 && v.manifest.workflow.is_none()
+                && !data.excluded_version_ids.contains(&v.id)
         }) {
             let manifest_hash = hash(&version.manifest)?;
             let Some(binding) = self
@@ -944,10 +958,9 @@ impl BenchmarkService {
         let order = request.persona_order.clone();
         let (artifact, persona, held) = tauri::async_runtime::spawn_blocking(move || {
             let cutoff = now();
-            // The fit's cutoff is its newest counted training measurement, so
-            // the same training cells always give the same fit.
-            let fit_cutoff =
-                training_cutoff(&data, &request.work_class_id, cutoff)?.unwrap_or(cutoff);
+            // The same training cells under the same release always give the
+            // same cutoff, so the same fit.
+            let fit_cutoff = automatic_cutoff(&data, &request.work_class_id, cutoff)?;
             let artifact = fit(&data, training_request(&data, &request, fit_cutoff)?)?;
             let persona = persona_keys(&artifact.model, &request.persona_order);
             let held = held_out_cases(&data, &artifact, &persona, &eligible, cutoff)?;

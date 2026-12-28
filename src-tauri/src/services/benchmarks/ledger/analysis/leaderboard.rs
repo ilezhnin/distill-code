@@ -180,7 +180,13 @@ impl<'a> PreparedMeasurements<'a> {
             &acknowledged,
             &|attempt| scores[&std::ptr::from_ref(attempt)],
         );
-        let published = data.versions.iter().map(|v| (v.id.as_str(), v)).collect();
+        // Coverage cannot inherit an entry date through a rejected ancestor.
+        let published = data
+            .versions
+            .iter()
+            .filter(|v| !data.excluded_version_ids.contains(&v.id))
+            .map(|v| (v.id.as_str(), v))
+            .collect();
         let entered = pool
             .iter()
             .map(|v| {

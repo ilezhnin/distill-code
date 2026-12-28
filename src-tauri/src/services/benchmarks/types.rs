@@ -779,6 +779,10 @@ pub struct Attempt {
     /// Original version when analysis reads this attempt under a later evaluator.
     #[serde(skip)]
     pub carried_from: Option<String>,
+    /// The physical version's scoring contract, independent of render markers.
+    /// Ledger reads check it against the published manifest before any carry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_scoring: Option<String>,
     pub configuration: Configuration,
     pub repetition: u32,
     pub phase: String,
@@ -1326,6 +1330,16 @@ pub struct CandidateObservation {
     pub account_id: Option<String>,
     pub models: Vec<InventoryModel>,
     pub authoritative: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forced_refresh: Option<InventoryRefresh>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryRefresh {
+    pub window_id: uuid::Uuid,
+    pub started_at: i64,
+    pub model_id: String,
+    pub result_sha256: String,
 }
 /// How one pool case separates the models measured on it, from each model's
 /// standing cell: who passed it every time, how far apart the models are,
@@ -1374,6 +1388,9 @@ pub struct DefinitionState {
 }
 #[derive(Debug, Clone)]
 pub struct QueryData {
+    /// Active corrections apply at every cutoff. Keep the full publication
+    /// and release timelines so a rejected head cannot reveal an older one.
+    pub excluded_version_ids: std::collections::BTreeSet<String>,
     pub definitions: Vec<DefinitionState>,
     pub versions: Vec<BenchmarkVersion>,
     pub runs: Vec<BenchmarkRun>,

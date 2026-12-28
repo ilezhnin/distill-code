@@ -42,38 +42,7 @@ pub(in crate::services::benchmarks) fn frozen(
             "A frozen rubric panel requires two or three judges",
         ));
     }
-    let criteria = draft.environment["rubricCriteria"]
-        .as_array()
-        .ok_or_else(|| invalid("A frozen panel requires explicit rubric criteria"))?;
-    let mut ids = BTreeSet::new();
-    let mut total_weight = 0.0;
-    if criteria.is_empty() || criteria.len() > 32 {
-        return Err(invalid(
-            "A frozen panel requires 1-32 weighted rubric criteria",
-        ));
-    }
-    for criterion in criteria {
-        let id = criterion["id"].as_str().unwrap_or_default();
-        let weight = criterion["weight"].as_f64().unwrap_or(f64::NAN);
-        if id.is_empty()
-            || id.trim() != id
-            || id.len() > 64
-            || !ids.insert(id)
-            || !weight.is_finite()
-            || weight <= 0.0
-            || criterion
-                .get("label")
-                .is_some_and(|label| label.as_str().is_none_or(|label| label.len() > 1024))
-        {
-            return Err(invalid(
-                "Rubric criteria require distinct IDs and finite positive weights",
-            ));
-        }
-        total_weight += weight;
-    }
-    if !total_weight.is_finite() {
-        return Err(invalid("Rubric criterion weights overflow"));
-    }
+    validate_criteria(draft)?;
     let mut seats = BTreeSet::new();
     for judge in &panel.judges {
         for (value, limit) in [
@@ -115,6 +84,42 @@ pub(in crate::services::benchmarks) fn frozen(
         return Err(invalid("A frozen judge or a candidate model is unresolved"));
     }
     Ok(Some(panel.judges))
+}
+
+pub(super) fn validate_criteria(draft: &BenchmarkDraft) -> Result<()> {
+    let criteria = draft.environment["rubricCriteria"]
+        .as_array()
+        .ok_or_else(|| invalid("A frozen panel requires explicit rubric criteria"))?;
+    let mut ids = BTreeSet::new();
+    let mut total_weight = 0.0;
+    if criteria.is_empty() || criteria.len() > 32 {
+        return Err(invalid(
+            "A frozen panel requires 1-32 weighted rubric criteria",
+        ));
+    }
+    for criterion in criteria {
+        let id = criterion["id"].as_str().unwrap_or_default();
+        let weight = criterion["weight"].as_f64().unwrap_or(f64::NAN);
+        if id.is_empty()
+            || id.trim() != id
+            || id.len() > 64
+            || !ids.insert(id)
+            || !weight.is_finite()
+            || weight <= 0.0
+            || criterion
+                .get("label")
+                .is_some_and(|label| label.as_str().is_none_or(|label| label.len() > 1024))
+        {
+            return Err(invalid(
+                "Rubric criteria require distinct IDs and finite positive weights",
+            ));
+        }
+        total_weight += weight;
+    }
+    if !total_weight.is_finite() {
+        return Err(invalid("Rubric criterion weights overflow"));
+    }
+    Ok(())
 }
 
 /// Why the frozen panel a case declares cannot give a balanced score: fewer
@@ -180,6 +185,19 @@ pub(in crate::services::benchmarks) fn validate_evidence(
     attempt: &Attempt,
     as_of: i64,
 ) -> Result<()> {
+    let physical = attempt.carried_from.as_ref().unwrap_or(&attempt.version_id);
+    let key = super::motion::identity(physical, draft);
+    if key != attempt.motion_scoring || (key.is_some() && attempt.carried_from.is_some()) {
+        return Err(invalid(
+            "Judge scoring identity differs from the published version",
+        ));
+    }
+    let evaluations: Vec<_> = attempt
+        .evaluations
+        .iter()
+        .filter(|e| e.created_at <= as_of)
+        .collect();
+    super::motion::verify(physical, key.as_deref(), &evaluations)?;
     let mut candidates = vec![&attempt.configuration];
     candidates.extend(attempt.observed.as_ref());
     let Some(_) = frozen(draft, &candidates)? else {
@@ -187,11 +205,6 @@ pub(in crate::services::benchmarks) fn validate_evidence(
     };
     let score = crate::services::benchmarks::analysis::score_as_of(attempt, Some(as_of))
         .ok_or_else(|| invalid("Frozen rubric evidence has no settled native score"))?;
-    let evaluations: Vec<_> = attempt
-        .evaluations
-        .iter()
-        .filter(|e| e.created_at <= as_of)
-        .collect();
     if evaluations.iter().any(|e| {
         e.evaluator_revision != draft.evaluator.revision
             || matches!(e.provenance.as_str(), "human" | "human_visual")
@@ -283,16 +296,14 @@ pub(in crate::services::benchmarks) fn bound_evaluations<'a>(
         let answered = identity(answer.judge.as_ref()?);
         let seat = panel.iter().position(|judge| identity(judge) == answered)?;
         let session = evidence["sessionId"].as_str()?;
-        if !seats.insert(seat)
+        if !super::valid_vote(answer)
+            || !seats.insert(seat)
             || session.is_empty()
             || !sessions.insert(session)
             || evidence["judgeBatchId"].as_str() != Some(batch)
             || evidence["usageComplete"] != true
             || answer.evaluator_revision != marker.evaluator_revision
             || answer.verdict != "judged"
-            || answer
-                .score
-                .is_none_or(|score| !score.is_finite() || !(0.0..=1.0).contains(&score))
         {
             return None;
         }
@@ -518,6 +529,7 @@ mod tests {
         let (marker, answers) = evidence();
         let score = |marker: &Evaluation, answers: &[Evaluation]| {
             crate::services::benchmarks::analysis::score_of(
+                ("version", None),
                 Some("judged"),
                 Some(2),
                 &[vec![marker.clone()], answers.to_vec()].concat(),

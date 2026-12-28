@@ -100,7 +100,75 @@ fn observation(
         "subscriptionCharge":null,"subscriptionChargeReason":"See batch-level quota evidence; never allocated by token share"})
 }
 
+/// The versions a run planned, as its request, attempts and decision
+/// snapshots name them, each with the version its cells count on now.
+type PlannedVersions = Vec<(String, String)>;
+
+/// Every plan's own versions, and the attempts on those that count nowhere.
+/// The analyses read a carried cell under the version that carries it; the
+/// archive keeps it where it was measured.
+async fn planned_versions(
+    store: &Store,
+) -> Result<(BTreeMap<String, PlannedVersions>, BTreeSet<String>)> {
+    let mut plans: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (run, planned) in sqlx::query_as::<_, (String, String)>(
+        "SELECT id,json_extract(request_json,'$.versionIds') FROM run_plans",
+    )
+    .fetch_all(&store.pool)
+    .await?
+    {
+        plans.insert(run, serde_json::from_str(&planned)?);
+    }
+    let all: BTreeSet<String> = plans.values().flatten().cloned().collect();
+    let all: Vec<String> = all.into_iter().collect();
+    let counted = store.counted_versions(&all).await?;
+    let dropped: Vec<_> = all.iter().filter(|id| !counted.contains_key(*id)).collect();
+    let attempts = sqlx::query_scalar(
+        "SELECT id FROM attempts WHERE version_id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&dropped)?)
+    .fetch_all(&store.pool)
+    .await?
+    .into_iter()
+    .collect();
+    let plans = plans
+        .into_iter()
+        .map(|(run, planned)| {
+            let kept = planned
+                .into_iter()
+                .filter_map(|id| counted.get(&id).cloned().map(|carrying| (id, carrying)))
+                .collect();
+            (run, kept)
+        })
+        .collect();
+    Ok((plans, attempts))
+}
+
+/// [`outcome_rows`] of data whose plans no republication carries.
+#[cfg(test)]
 pub fn rows(data: &QueryData, include_held_out: bool, salt: &str) -> Result<Vec<Value>> {
+    let plans = data
+        .runs
+        .iter()
+        .map(|run| {
+            let own = run.request.version_ids.iter();
+            (
+                run.id.clone(),
+                own.map(|id| (id.clone(), id.clone())).collect(),
+            )
+        })
+        .collect();
+    outcome_rows(data, &plans, include_held_out, salt)
+}
+
+/// One row per run and version it planned, under the version it measured:
+/// two versions of one test in a plan stay two rows.
+fn outcome_rows(
+    data: &QueryData,
+    plans: &BTreeMap<String, PlannedVersions>,
+    include_held_out: bool,
+    salt: &str,
+) -> Result<Vec<Value>> {
     validate_splits(data, None)?;
     let mut result = Vec::new();
     // A run whose every request named no effort level has no candidate left
@@ -110,7 +178,10 @@ pub fn rows(data: &QueryData, include_held_out: bool, salt: &str) -> Result<Vec<
         .iter()
         .filter(|run| !run.request.preview && !run.request.configurations.is_empty())
     {
-        for version_id in &run.request.version_ids {
+        let planned = plans
+            .get(&run.id)
+            .ok_or_else(|| BenchmarkError::new("evidence_missing", "Run plan is unavailable"))?;
+        for (version_id, carrying) in planned {
             let version = data
                 .versions
                 .iter()
@@ -134,7 +205,7 @@ pub fn rows(data: &QueryData, include_held_out: bool, salt: &str) -> Result<Vec<
                     .iter()
                     .filter(|a| {
                         a.run_id == run.id
-                            && a.version_id == *version_id
+                            && a.carried_from.as_ref().unwrap_or(&a.version_id) == version_id
                             && a.configuration.id == config.id
                     })
                     .collect();
@@ -152,6 +223,7 @@ pub fn rows(data: &QueryData, include_held_out: bool, salt: &str) -> Result<Vec<
             }
             result.push(json!({"schemaVersion":2,"candidateKeyAlgorithm":super::routing::CANDIDATE_KEY_ALGORITHM,
                 "runId":run.id,"taskVersion":version.id,"contentHash":version.content_hash,
+                "carriedTo":(carrying != version_id).then_some(carrying),
                 "runCreatedAt":run.created_at,"protocol":{"timeoutSeconds":run.request.timeout_seconds,"repetitions":run.request.repetitions,"maxExecutions":run.request.max_executions},
                 "family":version.manifest.task_family,"splitGroup":split_group(&version.manifest),"split":version.manifest.split,"category":version.manifest.category,
                 "features":{"prompt":version.manifest.prompt,"fixtures":version.manifest.fixtures,
@@ -487,7 +559,10 @@ pub async fn export(
 ) -> Result<ExportResult> {
     let cutoff = now();
     let id = uuid::Uuid::new_v4().to_string();
-    let mut rows = rows(data, include_held_out, &id)?;
+    let (plans, dropped) = planned_versions(store).await?;
+    let mut rows = outcome_rows(data, &plans, include_held_out, &id)?;
+    // A decision belongs to the version it was made for: a missing one stops
+    // the export and is never taken from another version of the test.
     let snapshots = store.decision_snapshots().await?;
     for row in &mut rows {
         let snapshot = snapshots
@@ -507,7 +582,7 @@ pub async fn export(
         .iter()
         .filter_map(|row| row["runId"].as_str())
         .collect();
-    let quota:Vec<_>=store.usage_samples().await?.into_iter().filter(|sample|included.contains(sample.run_id.as_str())).map(|sample|{
+    let quota:Vec<_>=store.usage_samples().await?.into_iter().filter(|sample|included.contains(sample.run_id.as_str())&&!sample.attempt_ids.iter().any(|id|dropped.contains(id))).map(|sample|{
         json!({"id":sample.id,"runId":sample.run_id,"scope":pseudonym(&id,&sample.account_scope),"windowId":sample.window_id,
             "attribution":sample.attribution,"status":sample.status,"attemptIds":sample.attempt_ids,
             "batchPercentagePoints":if sample.attribution=="controlled_batch"{sample.used_percentage_points}else{None},
@@ -1184,6 +1259,7 @@ mod tests {
         let store = Store::open(directory.path()).await.unwrap();
         directory.register(&store.pool);
         let data = QueryData {
+            excluded_version_ids: Default::default(),
             releases: Vec::new(),
             definitions: vec![],
             versions: vec![],
@@ -1247,6 +1323,211 @@ mod tests {
             .filter_map(|r| r["matrix"][0]["outcomes"][0]["reward"].as_f64())
             .sum();
         assert_eq!(total, 5.0);
+    }
+
+    /// An export's outcome, ledger and workflow step rows, and its manifest.
+    async fn exported(
+        service: &crate::services::benchmarks::BenchmarkService,
+    ) -> Result<([Vec<Value>; 3], Value)> {
+        let data = service.query_data().await?;
+        let result = export(&service.store, &data, false).await?;
+        let read = |name: &str| {
+            let path = std::path::Path::new(&result.path).with_file_name(name);
+            std::fs::read_to_string(path).unwrap()
+        };
+        let rows = |name: &str| {
+            let lines = read(name);
+            lines
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect::<Vec<Value>>()
+        };
+        Ok((
+            [
+                rows("outcomes.jsonl"),
+                rows("ledger.jsonl"),
+                rows("workflow-steps.jsonl"),
+            ],
+            serde_json::from_str(&read("manifest.json")).unwrap(),
+        ))
+    }
+
+    /// Saves `attempt` as a scored answer that one recorded step led to.
+    async fn settle(store: &Store, mut attempt: Attempt) -> String {
+        attempt.phase = "terminal".into();
+        attempt.observed = Some(attempt.configuration.clone());
+        attempt.outcome = Some("pass".into());
+        attempt.finished_at = Some(now());
+        attempt.evidence_hash = Some("sealed".into());
+        store.save_attempt(&attempt).await.unwrap();
+        let mut step = attempt.clone();
+        step.id = format!("step-of-{}", attempt.id);
+        let entry = json!({"schemaVersion":1,"rootTaskId":attempt.id,"stepId":"answer",
+            "fixtureSnapshotHash":"","conversationPrefix":"","previousReports":[],
+            "remainingBudgetSeconds":10,"contentHash":""});
+        sqlx::query("INSERT INTO workflow_steps(attempt_id,root_attempt_id,step_index,step_id,entry_state_hash,entry_state_json,prompt,phase,data_json) VALUES(?,?,0,'answer','',?,'','terminal',?)")
+            .bind(&step.id)
+            .bind(&attempt.id)
+            .bind(entry.to_string())
+            .bind(serde_json::to_string(&step).unwrap())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        attempt.id
+    }
+
+    async fn quota_sample(store: &Store, run_id: &str, attempt_id: &str) {
+        let sample = json!({"id":format!("quota-{attempt_id}"),"runId":run_id,"accountScope":"scope",
+            "windowId":"window","capturedAt":1,"beforeUsedPercent":1.0,"afterUsedPercent":2.0,
+            "resolutionPercent":1.0,"resetAt":null,"attribution":"controlled_batch","status":"measured",
+            "completedTasks":1,"usedPercentagePoints":1.0,"reason":"","attemptIds":[attempt_id]});
+        sqlx::query("INSERT INTO usage_observations(id,run_id,data_json) VALUES(?,?,?)")
+            .bind(sample["id"].as_str())
+            .bind(run_id)
+            .bind(sample.to_string())
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn carried_answers_are_archived_with_their_own_decision_and_excluded_ones_not_at_all() {
+        let directory = crate::test_support::TempRoot::new();
+        let service = crate::services::benchmarks::BenchmarkService {
+            store: Store::open(directory.path()).await.unwrap(),
+            backend: std::sync::Arc::new(
+                crate::services::benchmarks::runner::FakeBackend::default(),
+            ),
+            wake: tokio::sync::Notify::new(),
+            active: Default::default(),
+            queries: Default::default(),
+            app: None,
+        };
+        let store = &service.store;
+        directory.register(&store.pool);
+        let mut draft = crate::services::benchmarks::seeds::definitions().remove(0);
+        draft.split = "train".into();
+        let definition = store.save_draft(None, None, draft.clone()).await.unwrap();
+        let first = store.publish(&definition.id, 1).await.unwrap();
+        let mut inventory = service
+            .backend
+            .inventory("fake", None, false)
+            .await
+            .unwrap();
+        let mut request = RunRequest {
+            author_policy: None,
+            request_key: "first-only".into(),
+            version_ids: vec![first.id.clone()],
+            configurations: vec![inventory.remove(0).configuration],
+            repetitions: 1,
+            timeout_seconds: first.manifest.limits.timeout_seconds,
+            max_executions: 2,
+            preview: false,
+            parallelism: None,
+            execution_limits: None,
+            workflow_policy: None,
+        };
+        let only = service.start_run(request.clone()).await.unwrap();
+        request.request_key = "both-versions".into();
+        let both = service.start_run(request).await.unwrap();
+        let carried = settle(store, only.attempts[0].clone()).await;
+        let earlier = settle(store, both.attempts[0].clone()).await;
+        draft.evaluator.expected = json!({"invented": "another answer"}).to_string();
+        draft.evaluator.known_good = draft.evaluator.expected.clone();
+        draft.evaluator.known_bad = "null".into();
+        draft.evaluator.revision = "revision-2".into();
+        let second = service.republish_evaluator(draft).await.unwrap();
+        // An older plan could take the carrying version beside the first.
+        let mut plan = both.request.clone();
+        plan.version_ids.push(second.id.clone());
+        store.set_run_request(&both.id, &plan).await.unwrap();
+        let mut direct = both.attempts[0].clone();
+        direct.id = "direct-attempt".into();
+        direct.version_id = second.id.clone();
+        store.insert_attempt(&direct).await.unwrap();
+        let direct = settle(store, direct).await;
+        for attempt in [&earlier, &direct] {
+            quota_sample(store, &both.id, attempt).await;
+        }
+
+        // The decision for the first version never stands in for the second's.
+        let refused = exported(&service).await.unwrap_err();
+        assert_eq!(refused.code, "evidence_missing");
+        let made = super::super::routing::snapshot(&both.id, &second, &plan);
+        let mut tx = store.pool.begin().await.unwrap();
+        super::super::routing::persist_snapshot(&mut tx, &made)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let snapshots = store.decision_snapshots().await.unwrap();
+        let decision = |run: &str, version: &str| {
+            let own = |s: &&DecisionSnapshot| s.run_id == run && s.version_id == version;
+            snapshots.iter().find(own).unwrap().id.clone()
+        };
+        let row = |run: &str, version: &str, carrying: Option<&str>, attempt: &str| {
+            json!([run, version, carrying, decision(run, version), attempt])
+        };
+        let outcome = |row: &Value| {
+            let attempt = &row["matrix"][0]["outcomes"][0]["attemptId"];
+            json!([
+                row["runId"],
+                row["taskVersion"],
+                row["carriedTo"],
+                row["decision"]["id"],
+                attempt
+            ])
+        };
+        let sorted = |mut rows: Vec<Value>| {
+            rows.sort_by_key(Value::to_string);
+            rows
+        };
+        let ([outcomes, ledger, steps], manifest) = exported(&service).await.unwrap();
+        assert_eq!(
+            sorted(outcomes.iter().map(outcome).collect()),
+            sorted(vec![
+                row(&only.id, &first.id, Some(&second.id), &carried),
+                row(&both.id, &first.id, Some(&second.id), &earlier),
+                row(&both.id, &second.id, None, &direct),
+            ])
+        );
+        // The training ledger counts the test once, where its cells count now.
+        assert_eq!(ledger.len(), 1);
+        assert_eq!(ledger[0]["taskVersion"], second.id);
+        let step = |row: &Value| json!([row["taskVersion"], row["rootAttemptId"]]);
+        assert_eq!(
+            sorted(steps.iter().map(step).collect()),
+            sorted(vec![
+                json!([first.id, carried]),
+                json!([first.id, earlier]),
+                json!([second.id, direct]),
+            ])
+        );
+        assert_eq!(manifest["quota"].as_array().unwrap().len(), 2);
+
+        // Without the first version, only the direct measurement is left.
+        store.exclude_version(&first.id).await;
+        let (files, manifest) = exported(&service).await.unwrap();
+        let [outcomes, ledger, steps] = &files;
+        assert_eq!(
+            outcomes.iter().map(outcome).collect::<Vec<_>>(),
+            [row(&both.id, &second.id, None, &direct)]
+        );
+        assert_eq!(ledger.len(), 1);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(manifest["quota"].as_array().unwrap().len(), 1);
+        let everything = json!([files, manifest]).to_string();
+        for gone in [&first.id, &only.id, &carried, &earlier] {
+            assert!(!everything.contains(gone.as_str()));
+        }
+
+        // Without the carrying version nothing of the test is left.
+        store.lift_exclusion(&first.id).await;
+        store.exclude_version(&second.id).await;
+        let (files, manifest) = exported(&service).await.unwrap();
+        assert!(files.iter().all(Vec::is_empty));
+        assert!(manifest["quota"].as_array().unwrap().is_empty());
+        directory.close().await;
     }
 
     #[tokio::test]

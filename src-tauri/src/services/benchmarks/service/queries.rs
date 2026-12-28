@@ -187,6 +187,7 @@ impl BenchmarkService {
         // the store, and published manifests come parsed from the store.
         let definitions = self.store.definition_states().await?;
         let versions = self.store.all_versions().await?;
+        let excluded_version_ids = self.store.excluded_version_ids().await?;
         let mut runs = self.store.all_runs().await?;
         // A mixed-worker trajectory is not a measurement of its root column
         // or of any one of its workers. Raw run/attempt views retain it.
@@ -202,42 +203,21 @@ impl BenchmarkService {
                 attempt.finished_at.or(attempt.started_at),
             );
         }
-        // Cells of a version an evaluator-only republication replaced are the
-        // carrying version's cells in every analysis; the store keeps them
-        // where they ran.
-        let carried = analysis::carried_versions(&versions);
-        if !carried.is_empty() {
-            for run in &mut runs {
-                for id in &mut run.request.version_ids {
-                    if let Some(to) = carried.get(id) {
-                        id.clone_from(to);
-                    }
-                }
-                let mut seen = BTreeSet::new();
-                run.request.version_ids.retain(|id| seen.insert(id.clone()));
-                for attempt in &mut run.attempts {
-                    if let Some(to) = carried.get(&attempt.version_id) {
-                        attempt.carried_from =
-                            Some(std::mem::replace(&mut attempt.version_id, to.clone()));
-                    }
-                }
-            }
-        }
-        let attempts = runs.iter().flat_map(|r| r.attempts.clone()).collect();
-        let releases = self.store.releases().await?;
+        let mut data = QueryData {
+            excluded_version_ids,
+            releases: self.store.releases().await?,
+            definitions,
+            versions,
+            runs,
+            attempts: Vec::new(),
+            required_repetitions: analysis::REQUIRED_REPETITIONS,
+        };
+        // Remove rejected origins before inferring effort from sibling attempts.
+        analysis::project_measurements(&mut data);
         // Every analysis reads this data, so a measurement of an unknown
         // effort is left out of all of them alike, and an attempt its event
         // record stopped is unscored in all of them alike; the store keeps
         // both as they settled.
-        Ok(evidence::with_answer_caps(effort::with_known_effort(
-            QueryData {
-                releases,
-                definitions,
-                versions,
-                runs,
-                attempts,
-                required_repetitions: analysis::REQUIRED_REPETITIONS,
-            },
-        )))
+        Ok(evidence::with_answer_caps(effort::with_known_effort(data)))
     }
 }

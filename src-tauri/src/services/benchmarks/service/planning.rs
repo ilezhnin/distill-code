@@ -139,6 +139,7 @@ pub(in super::super) fn pending_attempt(
 ) -> Attempt {
     Attempt {
         carried_from: None,
+        motion_scoring: None,
         pre_answer_refusals: 0,
         infrastructure_retries: 0,
         id: uuid::Uuid::new_v4().to_string(),
@@ -1003,5 +1004,105 @@ impl BenchmarkService {
             }
         }
         Ok(unfinished)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::test_support::TempRoot;
+
+    /// A service whose engine never ticks, and a request for one published
+    /// training test on one fake configuration.
+    pub(in super::super) async fn service() -> (TempRoot, Arc<BenchmarkService>, RunRequest) {
+        let directory = TempRoot::new();
+        let store = Store::open(directory.path()).await.unwrap();
+        directory.register(&store.pool);
+        let service = Arc::new(BenchmarkService {
+            store,
+            backend: Arc::new(runner::FakeBackend::default()),
+            wake: tokio::sync::Notify::new(),
+            active: Default::default(),
+            queries: Default::default(),
+            app: None,
+        });
+        let version = published(&service, "invented-first").await;
+        let inventory = service.backend.inventory("fake", Some("isolated"), false);
+        let configuration = inventory.await.unwrap().remove(0).configuration;
+        let request = RunRequest {
+            author_policy: None,
+            request_key: "first-run".into(),
+            version_ids: vec![version.id],
+            configurations: vec![configuration],
+            repetitions: 1,
+            timeout_seconds: version.manifest.limits.timeout_seconds,
+            max_executions: 4,
+            preview: false,
+            parallelism: None,
+            execution_limits: None,
+            workflow_policy: None,
+        };
+        (directory, service, request)
+    }
+
+    async fn published(service: &BenchmarkService, family: &str) -> BenchmarkVersion {
+        let mut draft = seeds::definitions().remove(0);
+        draft.name = format!("{family} test");
+        draft.task_family = family.into();
+        draft.split = "train".into();
+        let definition = service.store.save_draft(None, None, draft).await.unwrap();
+        service.store.publish(&definition.id, 1).await.unwrap()
+    }
+
+    /// `id`'s test under another evaluator that keeps its answers.
+    pub(in super::super) async fn republished(
+        service: &BenchmarkService,
+        id: &str,
+        revision: &str,
+    ) -> Result<BenchmarkVersion> {
+        let mut draft = service.store.version(id).await?.manifest;
+        draft.evaluator.expected = serde_json::json!({"invented": revision}).to_string();
+        draft.evaluator.known_good = draft.evaluator.expected.clone();
+        draft.evaluator.known_bad = "null".into();
+        draft.evaluator.revision = revision.into();
+        service.republish_evaluator(draft).await
+    }
+
+    pub(in super::super) async fn saved(service: &BenchmarkService, id: &str) -> serde_json::Value {
+        serde_json::to_value(service.store.run(id).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_excluded_test_starts_no_run_and_joins_none() {
+        let (directory, s, request) = service().await;
+        let run = s.start_run(request.clone()).await.unwrap();
+        s.store.set_run_state(&run.id, "paused").await.unwrap();
+        let excluded = published(&s, "invented-second").await.id;
+        s.store.exclude_version(&excluded).await;
+        let before = saved(&s, &run.id).await;
+        let mut fresh = request.clone();
+        fresh.request_key = "second-run".into();
+        fresh.version_ids.push(excluded.clone());
+        assert_eq!(
+            s.preview_run(&fresh).await.unwrap_err().code,
+            "version_excluded"
+        );
+        let added = std::slice::from_ref(&excluded);
+        for refused in [
+            s.start_run(fresh.clone()).await,
+            s.start_run_replacing(fresh.clone(), Some(&run.id)).await,
+            s.extend_run(&run.id, added, &[]).await,
+        ] {
+            assert_eq!(refused.unwrap_err().code, "version_excluded");
+        }
+        // No plan, no folder, and the stopped sitting neither grew nor ended.
+        assert_eq!(saved(&s, &run.id).await, before);
+        assert_eq!(s.store.all_runs().await.unwrap().len(), 1);
+        let folders = std::fs::read_dir(s.store.root.join("runs")).unwrap();
+        assert_eq!(folders.count(), 1);
+        s.store.lift_exclusion(&excluded).await;
+        let extended = s.extend_run(&run.id, added, &[]).await.unwrap();
+        assert_eq!(extended.request.version_ids, fresh.version_ids);
+        directory.close().await;
     }
 }

@@ -125,7 +125,8 @@ impl BenchmarkService {
 
     /// Bakes every run whose window closed, once nothing of it flies. A
     /// rendering still before its judges keeps the run open until the
-    /// verdict, as its generation is paid for; no other cell starts.
+    /// verdict, as its generation is paid for; no other cell starts. One of an
+    /// excluded test is asked no judge: its verdict would count nowhere.
     async fn bake_closed_windows(&self) -> Result<()> {
         let at = now();
         // A campaign owns first attempts across its whole repetition series;
@@ -139,11 +140,14 @@ impl BenchmarkService {
             if self.flying(&id).await > 0 {
                 continue;
             }
-            let run = self.store.run(&id).await?;
+            let mut run = self.store.run(&id).await?;
             // A sealed generation still waiting for its evaluation is part of
             // the sitting.
             if run.attempts.iter().any(|a| a.phase == "interrupted") {
                 continue;
+            }
+            if self.stop_judging_excluded(&run).await? {
+                run = self.store.run(&id).await?;
             }
             if run.attempts.iter().any(|a| a.phase == AWAITING_JUDGES) {
                 if !matches!(run.state.as_str(), "running" | "pausing" | "cancelling") {
@@ -259,16 +263,42 @@ impl BenchmarkService {
                 a.finished_at = Some(now());
                 self.store.save_attempt(&a).await?;
             } else if a.phase == AWAITING_JUDGES {
-                let mut waiting = self.store.attempt(&a.id).await?;
-                waiting.phase = "terminal".into();
-                waiting.reason = Some(JUDGING_STOPPED.into());
-                waiting.wait_until = None;
-                self.store.save_attempt(&waiting).await?;
+                self.stop_judging(&a.id).await?;
             }
         }
         self.store.set_run_state(&run.id, "cancelled").await?;
         self.changed().await;
         Ok(())
+    }
+
+    /// Settles the sealed answers of `run` that wait for judges although an
+    /// exclusion keeps their test out of every result. Returns whether there
+    /// were any.
+    async fn stop_judging_excluded(&self, run: &BenchmarkRun) -> Result<bool> {
+        let waiting = || run.attempts.iter().filter(|a| a.phase == AWAITING_JUDGES);
+        let versions: Vec<_> = waiting().map(|a| a.version_id.clone()).collect();
+        if versions.is_empty() {
+            return Ok(false);
+        }
+        let counted = self.store.counted_versions(&versions).await?;
+        let mut stopped = false;
+        for a in waiting().filter(|a| !counted.contains_key(&a.version_id)) {
+            self.stop_judging(&a.id).await?;
+            stopped = true;
+        }
+        if stopped {
+            self.changed().await;
+        }
+        Ok(stopped)
+    }
+
+    /// Settles a sealed answer that waits for judges without its verdict.
+    async fn stop_judging(&self, id: &str) -> Result<()> {
+        let mut waiting = self.store.attempt(id).await?;
+        waiting.phase = "terminal".into();
+        waiting.reason = Some(JUDGING_STOPPED.into());
+        waiting.wait_until = None;
+        self.store.save_attempt(&waiting).await
     }
 
     /// Closes a run with nothing ready when nothing of it flies, waits for
@@ -811,4 +841,94 @@ fn ready_judge(
                 .unwrap_or_default()
         })
         .map(|a| a.id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::service::take_up::Look;
+    use super::super::super::tests::{creative, creative_request, publish, setup};
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    /// The app ended while sealed answers of a run waited for their judges,
+    /// and a test of the run was excluded before the next start. The closing
+    /// window ends the sitting without paying a judge for that test.
+    #[tokio::test]
+    async fn a_closing_window_asks_no_judge_about_an_excluded_test() {
+        for beside_a_clean_test in [false, true] {
+            let (dir, s, backend) = setup().await;
+            let mut request = creative_request(&s).await;
+            let excluded = request.version_ids[0].clone();
+            if beside_a_clean_test {
+                let mut draft = creative();
+                draft.name = "Invented clean brief".into();
+                draft.task_family = "invented-clean-brief".into();
+                request.version_ids.push(publish(&s, draft).await.id);
+                request.max_executions = 8;
+            }
+            let run = s.start_run(request).await.unwrap();
+            backend
+                .judge_quota_until
+                .store(now() + 60_000, Ordering::SeqCst);
+            for _ in 0..3 {
+                s.tick().await.unwrap();
+            }
+            backend.judge_quota_until.store(0, Ordering::SeqCst);
+            for attempt in &run.attempts {
+                let mut waiting = s.store.attempt(&attempt.id).await.unwrap();
+                assert_eq!(waiting.phase, AWAITING_JUDGES);
+                waiting.reason = None;
+                waiting.wait_until = None;
+                s.store.save_attempt(&waiting).await.unwrap();
+            }
+            let calls = backend.calls.load(Ordering::SeqCst);
+            assert_eq!(calls, run.attempts.len() as u64);
+            let of = |id: &str| {
+                let found = run.attempts.iter().find(|a| a.version_id == id);
+                found.unwrap().id.clone()
+            };
+            let paid = s.store.attempt(&of(&excluded)).await.unwrap();
+
+            s.store.recover().await.unwrap();
+            s.store.exclude_version(&excluded).await;
+            assert!(matches!(s.take_up(&run.id).await.unwrap(), Look::Left(_)));
+            sqlx::query("UPDATE run_plans SET created_at=? WHERE id=?")
+                .bind(now() - crate::services::benchmarks::analysis::RUN_WINDOW_MS - 60_000)
+                .bind(&run.id)
+                .execute(&s.store.pool)
+                .await
+                .unwrap();
+            s.bake_closed_windows().await.unwrap();
+
+            let closing = s.store.run(&run.id).await.unwrap();
+            let stopped = s.store.attempt(&paid.id).await.unwrap();
+            assert_eq!(stopped.phase, "terminal");
+            let mut judged = Vec::new();
+            if beside_a_clean_test {
+                // The clean answer is still owed its verdict.
+                assert_eq!(closing.state, "running");
+                assert_eq!(stopped.reason.as_deref(), Some(JUDGING_STOPPED));
+                assert_eq!(stopped.outcome, paid.outcome);
+                judged.push(of(&run.request.version_ids[1]));
+            } else {
+                assert_eq!(closing.state, "completed");
+                assert!(closing.baked_at.is_some());
+            }
+            for _ in 0..3 {
+                s.tick().await.unwrap();
+            }
+            assert_eq!(*backend.judged_attempts.lock().unwrap(), judged);
+            assert_eq!(backend.calls.load(Ordering::SeqCst), calls);
+            let sealed = s.store.run(&run.id).await.unwrap();
+            assert_eq!(sealed.state, "completed");
+            assert!(sealed.baked_at.is_some());
+            // The paid answer is kept without a verdict.
+            let kept = s.store.attempt(&paid.id).await.unwrap();
+            assert!(kept.output.is_some());
+            assert_eq!(kept.output, paid.output);
+            assert_eq!(kept.evidence_hash, paid.evidence_hash);
+            assert_eq!(kept.evaluations.len(), paid.evaluations.len());
+            dir.close().await;
+        }
+    }
 }

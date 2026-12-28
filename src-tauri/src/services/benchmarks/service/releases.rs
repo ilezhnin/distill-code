@@ -19,14 +19,11 @@ impl BenchmarkService {
             ));
         }
         if let Some(newest) = analysis::release_at(&data, None) {
-            // A version that only re-evaluates a frozen one is no change.
-            let carried = analysis::carried_versions(&data.versions);
-            let mut frozen: Vec<String> = newest
-                .version_ids
-                .iter()
-                .map(|id| carried.get(id).unwrap_or(id).clone())
+            // Only an unbroken evaluator carry preserves release membership.
+            let frozen: Vec<_> = analysis::pool(&data, &ResultQuery::default())
+                .into_iter()
+                .map(|version| version.id.clone())
                 .collect();
-            frozen.sort();
             if frozen == version_ids {
                 return Err(BenchmarkError::new(
                     "validation",

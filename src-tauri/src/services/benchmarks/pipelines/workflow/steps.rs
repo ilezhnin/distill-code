@@ -609,6 +609,8 @@ pub(super) fn step_version(version: &BenchmarkVersion, saved: &SavedStep) -> Ben
                 "rubricCriteria",
                 "judgeInput",
                 "judgeViewport",
+                "judgeTimeline",
+                "requiredMotion",
                 "textLimits",
                 "criticalChecks",
                 "judgeSamples",

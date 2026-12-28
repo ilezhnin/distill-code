@@ -398,6 +398,7 @@ mod tests {
         );
         assert!(recoverable_open_batch(
             &evaluations,
+            ("version", None),
             "rubric",
             "text",
             std::slice::from_ref(&rejection)

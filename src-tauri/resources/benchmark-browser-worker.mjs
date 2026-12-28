@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 const MAX_INPUT = 4 * 1024 * 1024;
 const MAX_ARTIFACT = 2 * 1024 * 1024;
 const MAX_RESULT = 262144;
+const MAX_RENDER_PNG = ((6 * 1024 * 1024) / 4) * 3;
 const ASSERTIONS = new Set([
   "expectAccessibleName",
   "expectAccessibleDescription",
@@ -294,6 +295,260 @@ async function readActiveErrorMessage(client, locator, nodeId, relations) {
   }
 }
 
+function decodeRequest(bytes) {
+  const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  if (!bytes.subarray(0, 4).equals(Buffer.from("JS01")))
+    return { request: JSON.parse(utf8.decode(bytes)), pool: [] };
+
+  const end = 8 + bytes.readUInt32BE(4);
+  if (end > bytes.length || bytes.length - end > MAX_ARTIFACT)
+    throw new Error("Invalid JavaScript frame size");
+  const text = utf8.decode(bytes.subarray(8, end));
+  const header = JSON.parse(text);
+  if (
+    !Array.isArray(header) ||
+    header.length !== 2 ||
+    !Array.isArray(header[1])
+  )
+    throw new Error("Invalid JavaScript frame header");
+  return {
+    request: {
+      kind: "javascript",
+      spec: header[0],
+      output: utf8.decode(bytes.subarray(end)),
+      progressPath: "/workspace/candidate-started",
+    },
+    pool: header[1],
+    headerText: text,
+  };
+}
+
+// JSON.parse already checked the grammar. Slice only direct children of an
+// array or object (alternating keys and values), skipping nested delimiters.
+// Keep the sender's UTF-8 spelling: JS prints serde's 1e+20 as 21 digits.
+function* members(text) {
+  let start = 1;
+  let depth = 0;
+  for (let i = 1; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      while (++i < text.length && text[i] !== '"') {
+        if (text[i] === "\\") i++;
+      }
+    } else if (c === "[" || c === "{") depth++;
+    else if (depth && (c === "]" || c === "}")) depth--;
+    else if (!depth && (c === "," || c === ":" || i === text.length - 1)) {
+      const item = text.slice(start, i).trim();
+      if (item) yield item;
+      start = i + 1;
+    }
+  }
+}
+
+function field(text, name) {
+  if (text[0] !== "{") throw new Error("Invalid JavaScript case");
+  const entries = members(text);
+  for (const key of entries) {
+    const value = entries.next().value;
+    if (JSON.parse(key) === name) return value;
+  }
+  throw new Error("Missing JavaScript transport field");
+}
+
+function packedSizes(headerText, count) {
+  const [spec, pool] = members(headerText.trim());
+  const sizes = new Uint32Array(count);
+  let index = 0;
+  for (const entry of members(pool)) sizes[index++] = Buffer.byteLength(entry);
+  if (index !== count) throw new Error("Invalid JavaScript argument pool");
+  let base = Buffer.byteLength(spec);
+  for (const test of members(field(spec, "argsCases"))) {
+    // Replace only the args value with [] and retain every other field.
+    base += 2 - Buffer.byteLength(field(test, "args"));
+  }
+  return { base, sizes };
+}
+
+// Check the entire battery before launching Chromium or marking candidate
+// time. Count each reference at its expanded size without expanding the pool.
+function javascriptCases(spec, pool, headerText) {
+  const { functionName, argsCases } = spec;
+  if (
+    typeof functionName !== "string" ||
+    !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(functionName)
+  )
+    throw new Error("Invalid function name");
+  if (
+    !Array.isArray(argsCases) ||
+    argsCases.length < 1 ||
+    argsCases.length > 100
+  )
+    throw new Error("Expected 1-100 protected cases");
+  const immutableArgs = spec.immutableArgs ?? [];
+  if (
+    !Array.isArray(immutableArgs) ||
+    immutableArgs.some((index) => !Number.isInteger(index) || index < 0)
+  )
+    throw new Error("Invalid immutable argument indices");
+  const inputs = argsCases.map((test) => {
+    if (!test || !Object.hasOwn(test, "expected"))
+      throw new Error("Missing JavaScript expectation");
+    const args = pool.length ? test.args?.refs : test.args;
+    if (
+      !Array.isArray(args) ||
+      (pool.length && Object.keys(test.args).length !== 1)
+    )
+      throw new Error("Invalid JavaScript arguments");
+    if (immutableArgs.some((argument) => argument >= args.length))
+      throw new Error("Immutable argument index is outside the case inputs");
+    return args;
+  });
+  if (pool.length) {
+    const { base, sizes } = packedSizes(headerText, pool.length);
+    let expanded = base;
+    for (const args of inputs) {
+      for (const [position, id] of args.entries()) {
+        if (!Number.isSafeInteger(id) || id < 0 || id >= pool.length)
+          throw new Error("Invalid JavaScript argument reference");
+        expanded += sizes[id] + (position ? 1 : 0);
+        if (expanded > MAX_INPUT)
+          throw new Error("Expanded JavaScript inputs exceed limit");
+      }
+    }
+  }
+  // Playwright preserves aliases within one evaluate call. Clone each position
+  // separately so equal mutable inputs remain independent even in one realm.
+  return (index) =>
+    pool.length
+      ? inputs[index].map((id) => structuredClone(pool[id]))
+      : inputs[index];
+}
+
+// Keep the original set of running animations across seeks. Re-querying
+// after the first pause would leave CSS frozen while SMIL kept advancing.
+async function captureRendering(page, viewport, timeline) {
+  const clock = await page.evaluateHandle(async (temporal) => {
+    const css = Document.prototype.getAnimations
+      .call(document)
+      .filter(
+        (animation) =>
+          animation.playState === "running" &&
+          animation.timeline instanceof DocumentTimeline,
+      );
+    // Nested SVG viewports in Chromium can have independent SMIL clocks.
+    const roots = [
+      ...Document.prototype.querySelectorAll.call(document, "svg"),
+    ].filter(
+      (svg) =>
+        svg instanceof SVGSVGElement &&
+        (temporal || !svg.ownerSVGElement) &&
+        !svg.animationsPaused(),
+    );
+    for (const animation of css) animation.pause();
+    for (const svg of roots) svg.pauseAnimations();
+    // A pending pause can otherwise commit over the first seek at time zero.
+    if (temporal) await Promise.all(css.map((animation) => animation.ready));
+    return (ms) => {
+      for (const animation of css) animation.currentTime = ms;
+      for (const svg of roots) svg.setCurrentTime(ms / 1000);
+    };
+  }, Boolean(timeline));
+  const capture = async (ms) => {
+    await clock.evaluate(
+      async (seek, { time, settle }) => {
+        seek(time);
+        if (settle)
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          );
+      },
+      { time: ms, settle: Boolean(timeline) },
+    );
+    const png = await page.screenshot({ type: "png", timeout: 0 });
+    if (png.length > MAX_RENDER_PNG)
+      throw new Error("Screenshot exceeds artifact cap");
+    return png;
+  };
+  // Seek in chronological order, including the full view.
+  const first = timeline?.timesMs[0] === 0 ? await capture(0) : null;
+  const full = await capture(400);
+  if (!timeline) return { png: full };
+
+  // One detached canvas, never inserted into the candidate DOM. The full
+  // viewport stays at native resolution. Decode and draw one PNG at a time.
+  const sheet = await page.evaluateHandle(
+    ({ width, height, topHeight, count }) => {
+      const tileWidth = Math.floor(width / 2);
+      const tileHeight = Math.floor(topHeight / 2);
+      const label = 36;
+      const canvas = Document.prototype.createElement.call(document, "canvas");
+      canvas.width = width;
+      canvas.height =
+        height + label + Math.ceil(count / 2) * (tileHeight + label);
+      const ctx = canvas.getContext("2d", {
+        alpha: false,
+        willReadFrequently: true,
+      });
+      ctx.fillStyle = "#182333";
+      ctx.fillRect(0, 0, width, canvas.height);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 22px sans-serif";
+      return async ({ data, ms, index }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        if (image.naturalWidth !== width || image.naturalHeight !== height)
+          throw new Error("Wrong frame dimensions");
+        const full = index < 0;
+        const x = full ? 0 : (index % 2) * tileWidth;
+        const y = full
+          ? 0
+          : height + label + Math.floor(index / 2) * (tileHeight + label);
+        ctx.fillText(`${full ? "Full view   " : ""}${ms} ms`, x + 12, y + 26);
+        if (full) ctx.drawImage(image, 0, label);
+        else
+          ctx.drawImage(
+            image,
+            0,
+            0,
+            width,
+            topHeight,
+            x,
+            y + label,
+            tileWidth,
+            tileHeight,
+          );
+        if (index === count - 1) return canvas.toDataURL("image/png");
+      };
+    },
+    {
+      ...viewport,
+      topHeight: timeline.topHeight,
+      count: timeline.timesMs.length,
+    },
+  );
+  const draw = (png, ms, index) =>
+    sheet.evaluate((paint, frame) => paint(frame), {
+      data: png.toString("base64"),
+      ms,
+      index,
+    });
+  await draw(full, 400, -1);
+  const timesMs = [];
+  let encoded;
+  for (const [index, ms] of timeline.timesMs.entries()) {
+    const frame = ms === 0 ? first : ms === 400 ? full : await capture(ms);
+    encoded = await draw(frame, ms, index);
+    timesMs.push(ms);
+  }
+  const prefix = "data:image/png;base64,";
+  if (!encoded?.startsWith(prefix)) throw new Error("Missing rendering sheet");
+  return {
+    png: Buffer.from(encoded.slice(prefix.length), "base64"),
+    timeline: { timesMs, topHeight: timeline.topHeight },
+  };
+}
+
 const inputChunks = [];
 let inputBytes = 0;
 for await (const chunk of process.stdin) {
@@ -301,8 +556,8 @@ for await (const chunk of process.stdin) {
   if (inputBytes > MAX_INPUT) throw new Error("Worker input exceeds limit");
   inputChunks.push(chunk);
 }
-const request = JSON.parse(
-  Buffer.concat(inputChunks, inputBytes).toString("utf8"),
+const { request, pool, headerText } = decodeRequest(
+  Buffer.concat(inputChunks, inputBytes),
 );
 if (
   process.platform !== "linux" ||
@@ -314,15 +569,40 @@ if (
   Array.isArray(request.spec)
 )
   throw new Error("Invalid isolated Linux worker request");
+const argumentsFor =
+  request.kind === "javascript"
+    ? javascriptCases(request.spec, pool, headerText)
+    : null;
 const imported = await import(pathToFileURL(process.argv[2]).href);
 const { chromium } = imported.chromium ? imported : imported.default;
 const viewport = request.spec.viewport ?? { width: 1000, height: 700 };
 if (
   ![viewport.width, viewport.height].every(
     (n) => Number.isInteger(n) && n >= 320 && n <= 1600,
+  ) &&
+  !(
+    request.kind === "render" &&
+    viewport.width === 1920 &&
+    viewport.height === 320
   )
 )
   throw new Error("Invalid viewport");
+const timeline = request.spec.timeline;
+if (
+  timeline !== undefined &&
+  (request.kind !== "render" ||
+    !request.screenshotPath ||
+    !timeline ||
+    Object.keys(timeline).length !== 2 ||
+    !Number.isInteger(timeline.topHeight) ||
+    timeline.topHeight < 320 ||
+    timeline.topHeight > viewport.height ||
+    ![
+      [0, 750, 1500, 2250, 3000, 3750, 4500, 5250, 6000],
+      [400, 1400, 2400, 3400, 4400],
+    ].some((times) => isDeepStrictEqual(times, timeline.timesMs)))
+)
+  throw new Error("Invalid rendering timeline");
 // An explicit, freshly allocated profile keeps Playwright's recursive cleanup
 // retries outside the evaluation time budget. It is never reused by another run.
 const profile = await mkdtemp(join(tmpdir(), "distill-benchmark-browser-"));
@@ -331,6 +611,11 @@ const launchOptions = {
   headless: true,
   chromiumSandbox: true,
   args: [
+    // Do not composite a pending CSS tick over the first pose or reuse
+    // antialiased pixels from a previous pose after a partial repaint.
+    ...(timeline
+      ? ["--disable-partial-raster", "--disable-threaded-animation"]
+      : []),
     "--disable-background-networking",
     "--disable-extensions",
     "--disable-sync",
@@ -419,23 +704,9 @@ try {
   if (request.progressPath)
     await writeFile(request.progressPath, "candidate_started", { flag: "wx" });
   if (request.kind === "javascript") {
-    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(request.spec.functionName))
-      throw new Error("Invalid function name");
-    if (
-      !Array.isArray(request.spec.argsCases) ||
-      request.spec.argsCases.length < 1 ||
-      request.spec.argsCases.length > 100
-    )
-      throw new Error("Expected 1-100 protected cases");
     const immutableArgs = request.spec.immutableArgs ?? [];
-    if (
-      !Array.isArray(immutableArgs) ||
-      immutableArgs.some((index) => !Number.isInteger(index) || index < 0)
-    )
-      throw new Error("Invalid immutable argument indices");
     for (const [index, test] of request.spec.argsCases.entries()) {
-      if (immutableArgs.some((argument) => argument >= test.args.length))
-        throw new Error("Immutable argument index is outside the case inputs");
+      const args = argumentsFor(index);
       try {
         // No expected value crosses this boundary. Each case receives a fresh realm.
         await page.goto("about:blank");
@@ -453,12 +724,12 @@ try {
           {
             source: request.output,
             name: request.spec.functionName,
-            args: test.args,
+            args,
           },
         );
         const outputMatches = isDeepStrictEqual(actual.result, test.expected);
         const inputsPreserved = immutableArgs.every((argument) =>
-          isDeepStrictEqual(actual.args[argument], test.args[argument]),
+          isDeepStrictEqual(actual.args[argument], args[argument]),
         );
         checks.push({
           index,
@@ -756,48 +1027,27 @@ try {
       waitUntil: "load",
       timeout: 0,
     });
-    // Sample CSS and SVG animations at 400 ms. A continuously
-    // repainting filter can starve Chromium's screenshot even on an idle host.
-    await page.evaluate(() => {
-      const frameMs = 400;
-      for (const animation of Document.prototype.getAnimations.call(document)) {
-        if (
-          animation.playState === "running" &&
-          animation.timeline instanceof DocumentTimeline
-        ) {
-          animation.pause();
-          animation.currentTime = frameMs;
-        }
-      }
-      for (const svg of Document.prototype.querySelectorAll.call(
-        document,
-        "svg",
-      )) {
-        if (svg instanceof SVGSVGElement && !svg.ownerSVGElement) {
-          svg.pauseAnimations();
-          svg.setCurrentTime(frameMs / 1000);
-        }
-      }
-    });
   } else throw new Error("Unsupported artifact evaluator");
   if (unexpectedNavigation)
     throw new Error("Candidate navigated outside the artifact document");
+  let captured;
   if (request.screenshotPath) {
-    const screenshot = await page.screenshot({
-      type: "png",
-      timeout: request.kind === "render" ? 0 : 3000,
-    });
+    captured =
+      request.kind === "render"
+        ? await captureRendering(page, viewport, timeline)
+        : { png: await page.screenshot({ type: "png", timeout: 3000 }) };
+    const screenshot = captured.png;
     if (unexpectedNavigation)
       throw new Error("Candidate navigated outside the artifact document");
     // Judge dispatch accepts up to 6 MiB of base64 image data.
-    const cap =
-      request.kind === "render" ? ((6 * 1024 * 1024) / 4) * 3 : MAX_ARTIFACT;
+    const cap = request.kind === "render" ? MAX_RENDER_PNG : MAX_ARTIFACT;
     if (screenshot.length > cap)
       throw new Error("Screenshot exceeds artifact cap");
     await writeFile(request.screenshotPath, screenshot, { flag: "wx" });
   }
   result = {
     pass: checks.every((check) => check.pass),
+    timeline: captured?.timeline,
     checks,
     boundary,
     blockedRequests,

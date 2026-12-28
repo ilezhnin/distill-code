@@ -102,7 +102,9 @@ fn focus_main_window_when_foreground_exists(config: &mut tauri::Config) -> bool 
 /// a helper never reaches the single-instance check that would hand the launch
 /// to the running app.
 pub fn run_helper_if_requested() -> Option<i32> {
-    flock_trello::run_if_requested().or_else(services::computer_use::run_proxy_if_requested)
+    services::benchmarks::run_exclusions_if_requested()
+        .or_else(flock_trello::run_if_requested)
+        .or_else(services::computer_use::run_proxy_if_requested)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

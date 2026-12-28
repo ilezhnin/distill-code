@@ -168,7 +168,18 @@ pub(in super::super) fn open_batch_matching(
         .enumerate()
         .filter(|(_, e)| e.provenance == "render")
     {
-        if !accepts(marker) {
+        // The successor owns all unanswered seats after a handoff, even
+        // when it has since settled or no longer matches the current panel.
+        let transferred = marker.details.as_ref().is_some_and(|d| {
+            evaluations[start + 1..].iter().any(|e| {
+                e.provenance == "render"
+                    && e.details.as_ref().is_some_and(|next| {
+                        next["judgeRecovery"]["recipe"] == ordinary_judging::POLICY
+                            && next["judgeRecovery"]["sourceBatchId"] == d["judgeBatchId"]
+                    })
+            })
+        });
+        if transferred || !accepts(marker) {
             continue;
         }
         let end = evaluations[start + 1..]
@@ -202,15 +213,17 @@ pub(in super::super) fn compatible_open_batch(
     prompt: &str,
     renderer: &str,
 ) -> Option<OpenBatch> {
-    recoverable_open_batch(evaluations, prompt, renderer, &[])
+    recoverable_open_batch(evaluations, ("", None), prompt, renderer, &[])
 }
 
 pub(in super::super) fn recoverable_open_batch(
     evaluations: &[Evaluation],
+    (physical, key): (&str, Option<&str>),
     prompt: &str,
     renderer: &str,
     rejected: &[judge_recovery::Rejection],
 ) -> Option<OpenBatch> {
+    motion::verify_recovery(physical, key, evaluations).ok()?;
     open_batch_matching(evaluations, |marker| {
         judge_recovery::accepts_marker(marker, rejected)
             && marker.details.as_ref().is_some_and(|details| {
@@ -250,6 +263,8 @@ fn incomplete_batch(marker: &Evaluation, evaluations: &[Evaluation]) -> Option<O
     for answer in answers.into_iter().filter(|answer| valid_vote(answer)) {
         let judge = answer.judge.as_ref()?;
         if !panel.contains(judge)
+            || (details["protocol"].get("requiredMotion").is_some()
+                && motion::vote(&details["protocol"], answer).is_none())
             || answer.evaluator_revision != marker.evaluator_revision
             || answer
                 .details
@@ -299,6 +314,58 @@ pub(in super::super) fn insert_judge_evaluation(
         .unwrap_or(attempt.evaluations.len());
     attempt.evaluations.insert(position, evaluation);
     position
+}
+
+/// Check the native writer's seat, sample and retry index against earlier
+/// receipts in this batch. Copies have no request, and corrections reuse the
+/// original key. Older opaque keys do not encode a seat.
+pub(super) fn verify_request(e: &Evaluation, batch: &[&Evaluation]) -> Option<()> {
+    let Some(d) = &e.details else { return Some(()) };
+    let Some(key) = d.get("requestKey").filter(|v| !v.is_null()) else {
+        return Some(());
+    };
+    let key = key.as_str()?;
+    if !key.starts_with("benchmark:") && !key.contains(":judge:") {
+        return Some(());
+    }
+    let (marker, prior) = batch.split_first()?;
+    let m = marker.details.as_ref()?;
+    let id = m["judgeBatchId"].as_str()?;
+    let (owner, suffix) = key.strip_prefix("benchmark:")?.rsplit_once(":judge:")?;
+    let (request_batch, index) = suffix.rsplit_once(':')?;
+    if marker.provenance != "render"
+        || owner.trim().is_empty()
+        || id.is_empty()
+        || request_batch != id
+        || d["judgeBatchId"] != id
+        || (e.provenance == "judge" && (e.verdict != "judged" || d["usageComplete"] != true))
+        || d["selectionNotAcknowledged"] == true
+        || d["sessionId"].as_str()?.trim().is_empty()
+        || e.created_at < marker.created_at
+        || e.evaluator_revision != marker.evaluator_revision
+    {
+        return None;
+    }
+    let p = &m["protocol"];
+    let panel: Vec<Configuration> = serde_json::from_value(p["panel"].clone()).ok()?;
+    let seat = panel.iter().position(|j| Some(j) == e.judge.as_ref())?;
+    let samples = p.get("samplesPerJudge").map_or(Some(1), Value::as_u64)?;
+    let expected = samples.checked_mul(panel.len() as u64)?;
+    if m["expectedJudges"] != expected || !ordinary_judging::distinct_models(&panel) {
+        return None;
+    }
+    let mut answered = 0;
+    let mut failures = 0;
+    for previous in prior.iter().filter(|other| other.judge == e.judge) {
+        match previous.provenance.as_str() {
+            "judge" => answered += 1,
+            "judge_failure" => failures += 1,
+            _ => {}
+        }
+    }
+    let sample = (seat as u64).checked_mul(samples)?.checked_add(answered)?;
+    let call = expected.checked_mul(failures)?.checked_add(sample)?;
+    (answered < samples && index == call.to_string()).then_some(())
 }
 
 /// A rejected paid turn gets a new idempotency key on explicit resume.
@@ -354,18 +421,19 @@ pub(in super::super) fn seat_samples(
 
 pub(in super::super) async fn saved_rendering(
     open: &OpenBatch,
-    textual: bool,
-    max_text_bytes: u64,
+    draft: &BenchmarkDraft,
 ) -> Result<Vec<u8>> {
+    use crate::services::benchmarks::worker;
     use tokio::io::AsyncReadExt;
     // Recorded by absolute path; the hash below proves a relocated copy.
     let path = crate::services::flock_root::relocated(std::path::Path::new(&open.rendering));
     let mut file = tokio::fs::File::open(&path).await?;
     let metadata = file.metadata().await?;
+    let textual = text_judged(draft);
     let cap = if textual {
-        max_text_bytes
+        draft.limits.max_artifact_bytes
     } else {
-        crate::services::benchmarks::worker::MAX_RENDER_PNG as u64
+        worker::MAX_RENDER_PNG as u64
     };
     if !metadata.is_file() || metadata.len() > cap {
         return Err(BenchmarkError::new(
@@ -378,13 +446,16 @@ pub(in super::super) async fn saved_rendering(
         .take(cap.saturating_add(1))
         .read_to_end(&mut bytes)
         .await?;
-    if bytes.len() as u64 > cap
-        || fixtures::hash(&bytes) != open.rendering_hash
-        || (!textual && !bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
-    {
+    if bytes.len() as u64 > cap || fixtures::hash(&bytes) != open.rendering_hash {
         return Err(BenchmarkError::new(
             "evidence_mismatch",
             "Saved judge evidence differs from its sealed artifact",
+        ));
+    }
+    if !textual && !worker::valid_render_png(&bytes, &worker::render_spec(&draft.environment)?) {
+        return Err(BenchmarkError::new(
+            "evidence_mismatch",
+            "Saved judge rendering is an invalid PNG or has unexpected dimensions",
         ));
     }
     Ok(bytes)
@@ -685,12 +756,28 @@ mod tests {
         assert_eq!(old.asked, vec![panel[0].clone()]);
     }
 
+    fn evidence_draft(input: &str) -> BenchmarkDraft {
+        let mut draft = crate::services::benchmarks::seeds::definitions()
+            .into_iter()
+            .find(|draft| draft.evaluator.kind == "rubric")
+            .unwrap();
+        draft.environment = json!({"judgeInput":input});
+        draft.limits.max_artifact_bytes = 64;
+        draft
+    }
+
     #[tokio::test]
     async fn a_large_judge_png_can_resume_only_with_its_saved_hash() {
+        use crate::services::benchmarks::worker::{png_fixture, MAX_RENDER_PNG};
+
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("rendering.png");
-        let mut png = vec![0; crate::services::benchmarks::worker::MAX_RENDER_PNG];
-        png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        let mut draft = evidence_draft("visual");
+        draft.environment["judgeViewport"] = json!({"width":430,"height":1000});
+        draft.environment["judgeTimeline"] =
+            json!({"timesMs":[0,750,1500,2250,3000,3750,4500,5250,6000],"topHeight":600});
+        let mut png = png_fixture::image(430, 2716, true, flate2::Compression::none());
+        assert!((MAX_RENDER_PNG - 65536..=MAX_RENDER_PNG).contains(&png.len()));
         tokio::fs::write(&path, &png).await.unwrap();
         let mut open = OpenBatch {
             id: "invented-batch".into(),
@@ -700,13 +787,28 @@ mod tests {
             rendering: path.to_string_lossy().into_owned(),
             rendering_hash: fixtures::hash(&png),
         };
-        assert!(saved_rendering(&open, false, 64).await.unwrap() == png);
+        assert!(saved_rendering(&open, &draft).await.unwrap() == png);
         open.rendering_hash.clear();
-        assert!(saved_rendering(&open, false, 64).await.is_err());
-        png.push(0);
+        assert!(saved_rendering(&open, &draft).await.is_err());
+        open.rendering_hash = fixtures::hash(&png);
+        draft.environment["judgeTimeline"]["topHeight"] = json!(602);
+        assert!(saved_rendering(&open, &draft).await.is_err());
+        draft.environment["judgeTimeline"]["topHeight"] = json!(600);
+        png[41] ^= 1;
+        open.rendering_hash = fixtures::hash(&png);
+        tokio::fs::write(&path, &png).await.unwrap();
+        assert_eq!(
+            saved_rendering(&open, &draft).await.unwrap_err().code,
+            "evidence_mismatch"
+        );
+        png.resize(MAX_RENDER_PNG + 1, 0);
         open.rendering_hash = fixtures::hash(&png);
         tokio::fs::write(&path, png).await.unwrap();
-        assert!(saved_rendering(&open, false, 64).await.is_err());
+        assert!(saved_rendering(&open, &draft)
+            .await
+            .unwrap_err()
+            .message
+            .contains("limit"));
     }
 
     #[tokio::test]
@@ -723,10 +825,15 @@ mod tests {
             rendering: path.to_string_lossy().into_owned(),
             rendering_hash: fixtures::hash(bytes),
         };
-        assert_eq!(saved_rendering(&open, true, 64).await.unwrap(), bytes);
-        assert!(saved_rendering(&open, true, 4).await.is_err());
+        let mut draft = evidence_draft("text");
+        assert_eq!(saved_rendering(&open, &draft).await.unwrap(), bytes);
+        assert!(saved_rendering(&open, &evidence_draft("visual"))
+            .await
+            .is_err());
+        draft.limits.max_artifact_bytes = 4;
+        assert!(saved_rendering(&open, &draft).await.is_err());
+        draft.limits.max_artifact_bytes = 64;
         tokio::fs::write(&path, b"changed evidence").await.unwrap();
-        assert!(saved_rendering(&open, true, 64).await.is_err());
-        assert!(saved_rendering(&open, false, 64).await.is_err());
+        assert!(saved_rendering(&open, &draft).await.is_err());
     }
 }

@@ -6,13 +6,16 @@
 //        node scripts/benchmark-linux-text-policy-probe.mjs --self-test
 //        node scripts/benchmark-linux-text-policy-probe.mjs --measure-cache codex
 // Add --diagnostic to run the suite without installing a proof receipt.
+// After the provider, add --report-file <new-file> to retain the exact
+// canonical UTF-8 report hashed by the receipt, including in diagnostic mode.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import fs from "node:fs/promises";
+import { parseArgs } from "node:util";
 
 const repo = new URL("../", import.meta.url);
-const source = async (path) => readFile(new URL(path, repo), "utf8");
+const source = async (path) => fs.readFile(new URL(path, repo), "utf8");
 // The router as the policy binds it: ROUTER_SOURCE in text_execution.rs reads
 // the same files in the same order.
 const routerModules = [
@@ -312,7 +315,90 @@ const PREPARE = await source(
   `${resources}benchmark-linux-text-probe-prepare.py`,
 );
 
-async function qualify(provider) {
+export function qualificationOptions(args) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      diagnostic: { type: "boolean", default: false },
+      "report-file": { type: "string", multiple: true },
+    },
+  });
+  const files = values["report-file"] ?? [];
+  const [reportFile] = files;
+  if (files.length) {
+    assert(
+      files.length === 1 && reportFile.trim() && !reportFile.startsWith("-"),
+      "Specify --report-file once with a new file path",
+    );
+    // Keep evidence local. Exclude Windows device namespaces and NTFS streams.
+    assert(
+      !/^[\\/]{2}/u.test(reportFile) &&
+        !reportFile.replace(/^[a-z]:[\\/]/iu, "").includes(":"),
+      "--report-file requires a local file path",
+    );
+  }
+  return { diagnostic: values.diagnostic, reportFile };
+}
+
+// The probe wraps JSON.stringify(ACP error) in Error, or appends stderr to
+// a timeout. Only these complete messages carry no extra data or diagnostics.
+const safeProbeErrors = new Set([
+  'Error: {"code":-32601,"message":"refused by the policy probe"}',
+  'Error: {"message":"refused by the policy probe","code":-32601}',
+  'Error: {"code":-32603,"message":"Internal error"}',
+  'Error: {"message":"Internal error","code":-32603}',
+  "Error: session/prompt timed out: ",
+]);
+const unsafeField =
+  /^(?:errors?|message|stderr|stack|auth(?:orization)?|api[_-]?key|credentials?|password|(?:client[_-]?)?secret|(?:(?:access|refresh|id)[_-]?)?token)$/iu;
+// No other report text should carry serialized objects or exception details.
+const unsafeText =
+  /\{\s*\\*"|^\s*Error:|synthetic-(?:test|probe)-key|fabricated-probe-(?:access|antigravity)-token|\bBearer\s+\S/iu;
+
+function safeForExport(value) {
+  if (typeof value === "string") return !unsafeText.test(value);
+  if (value === null || typeof value !== "object") return true;
+  return Object.entries(value).every(([key, child]) => {
+    if (key === "error") return safeProbeErrors.has(child);
+    return (
+      !unsafeField.test(key) && !unsafeText.test(key) && safeForExport(child)
+    );
+  });
+}
+
+async function saveReport(path, bytes) {
+  try {
+    await fs.writeFile(path, bytes, { flag: "wx", mode: 0o600, flush: true });
+    const stat = await fs.lstat(path);
+    if (
+      !stat.isFile() ||
+      stat.size !== bytes.length ||
+      !(await fs.readFile(path)).equals(bytes)
+    )
+      throw new Error("Saved report differs from the canonical report");
+  } catch (error) {
+    throw new Error("Cannot safely save --report-file", { cause: error });
+  }
+}
+
+export async function finishQualification(
+  report,
+  fields,
+  { diagnostic, reportFile },
+  install,
+) {
+  if (reportFile !== undefined && !safeForExport(report))
+    throw new Error(
+      "Refusing --report-file containing credential material or unreviewed diagnostics",
+    );
+  const bytes = Buffer.from(canonical(report), "utf8");
+  const receipt = { ...fields, probeReportHash: digest(bytes) };
+  if (reportFile !== undefined) await saveReport(reportFile, bytes);
+  if (!diagnostic) await install(receipt);
+  return { ...receipt, installedProof: !diagnostic, checks: report.checks };
+}
+
+async function qualify(provider, options) {
   assert(
     ["claude", "codex", "grok", "kimi", "zai", "antigravity"].includes(
       provider,
@@ -393,7 +479,7 @@ async function qualify(provider) {
       artifacts,
       "Linux executable changed during qualification",
     );
-    const receipt = {
+    const fields = {
       schemaVersion: 1,
       recipe: "linux-native-text-v1",
       provider,
@@ -402,20 +488,17 @@ async function qualify(provider) {
       runtimeArtifacts: artifacts,
       status: "passed",
       qualifiedAt: new Date().toISOString(),
-      probeReportHash: digest(canonical(report)),
     };
-    const installedProof = !process.argv.includes("--diagnostic");
-    if (installedProof)
-      await attest(attestation, ["write", provider, revision, fingerprint], {
-        input: JSON.stringify(receipt),
-      });
-    console.log(
-      JSON.stringify(
-        { ...receipt, installedProof, checks: report.checks },
-        null,
-        2,
-      ),
+    const summary = await finishQualification(
+      report,
+      fields,
+      options,
+      (receipt) =>
+        attest(attestation, ["write", provider, revision, fingerprint], {
+          input: JSON.stringify(receipt),
+        }),
     );
+    console.log(JSON.stringify(summary, null, 2));
   } finally {
     // Native supervisor deadline and independent reaper also cover host exit.
     await linux("/usr/local/sbin/bench-clean", [id], { timeout: 30_000 });
@@ -491,7 +574,13 @@ print(json.dumps({'provider': payload['provider'], 'samples': rows,
   console.log(output.stdout.trim());
 }
 
-if (process.argv[2] === "--self-test") await selfTest();
-else if (process.argv[2] === "--measure-cache")
-  await measureCache(process.argv[3]);
-else await qualify(process.argv[2]);
+if (import.meta.main) {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === "--self-test") {
+    assert.equal(args.length, 0, "--self-test takes no arguments");
+    await selfTest();
+  } else if (command === "--measure-cache") {
+    assert.equal(args.length, 1, "--measure-cache takes only a provider");
+    await measureCache(args[0]);
+  } else await qualify(command, qualificationOptions(args));
+}

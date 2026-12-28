@@ -404,6 +404,7 @@ pub fn dataset() -> QueryData {
             .iter()
             .map(|version| Attempt {
                 carried_from: None,
+                motion_scoring: None,
                 pre_answer_refusals: 0,
                 infrastructure_retries: 0,
                 id: format!("{run}-{}", version.id),
@@ -468,6 +469,7 @@ pub fn dataset() -> QueryData {
         },
     ];
     QueryData {
+        excluded_version_ids: Default::default(),
         releases: Vec::new(),
         definitions: vec![],
         versions,
@@ -478,6 +480,20 @@ pub fn dataset() -> QueryData {
         required_repetitions: 1,
     }
 }
+
+/// Feed a flat fixture through the same physical run projection as the store.
+pub(super) fn project_dataset(data: &mut QueryData) {
+    for run in &mut data.runs {
+        run.attempts = data
+            .attempts
+            .iter()
+            .filter(|a| a.run_id == run.id)
+            .cloned()
+            .collect();
+    }
+    project_measurements(data);
+}
+
 /// A case published at `at` whose family no run has measured yet.
 fn add_case(data: &mut QueryData, index: usize, at: i64) {
     let mut version = data.versions[0].clone();

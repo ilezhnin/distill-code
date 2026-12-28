@@ -8,7 +8,7 @@ pub(super) const DESIGN_ROWS: &str = "WITH runs AS MATERIALIZED (
     FROM run_plans
     WHERE COALESCE(json_extract(request_json,'$.preview'),0)=0 AND (? IS NULL OR id=?)
 )
-SELECT a.data_json,r.created_at,r.repetitions
+SELECT a.data_json,r.created_at,r.repetitions,a.version_id
 FROM attempts a JOIN runs r ON r.id=a.run_id
 WHERE a.phase='terminal' AND a.version_id IN (
     SELECT id FROM benchmark_versions
@@ -44,19 +44,28 @@ impl Store {
             {
                 continue;
             }
-            let version = match briefs.entry(attempt.version_id.clone()) {
+            let version = match briefs.entry(row.get::<String, _>(3)) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(self.version_shared(&attempt.version_id).await?)
+                    entry.insert(self.version_shared(row.get(3)).await?)
                 }
             };
             let manifest = &version.manifest;
+            use crate::services::benchmarks::runner::motion;
+            motion::bind(
+                &mut attempt,
+                row.get(3),
+                motion::identity(&version.id, manifest),
+            )?;
             crate::services::benchmarks::evidence::rendering_with_answer_cap(
                 &mut attempt,
                 manifest.limits.max_artifact_bytes,
             );
             if crate::services::benchmarks::analysis::score_as_of(&attempt, q.as_of).is_none() {
                 continue;
+            }
+            if let Some(at) = q.as_of {
+                attempt.evaluations.retain(|e| e.created_at <= at);
             }
             if attempt.observed.is_none() && attempt.configuration.effort.is_none() {
                 unacknowledged.insert(attempt.run_id.clone());

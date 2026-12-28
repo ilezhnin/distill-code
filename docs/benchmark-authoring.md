@@ -188,6 +188,62 @@ checks must exercise declared interactions, keyboard behavior and viewport state
 Visual judgments and functional correctness remain separately inspectable.
 Use invented examples in infrastructure tests rather than private task content.
 
+Visual rubrics default to one 1024 by 768 PNG at 400 ms. Set
+`environment.judgeViewport` to an object with integer `width` and `height`
+from 320 through 1600 each. The only extra size is 1920 by 320, for visual
+rubrics alone. The renderer rejects unsupported dimensions without resizing.
+
+For motion evidence, set `environment.judgeTimeline` on a visual rubric.
+Timeline v1 accepts exactly two fields. For example, a 900-pixel-high viewport
+can use `{"topHeight":700,"timesMs":[400,1400,2400,3400,4400]}`.
+`topHeight` is an integer from 320 to the viewport height, measured from the
+top across the full width. Choose one complete sequence in milliseconds.
+
+- `[0,750,1500,2250,3000,3750,4500,5250,6000]` samples eight equal intervals and the return.
+- `[400,1400,2400,3400,4400]` samples four equal intervals and the return.
+
+The full viewport at 400 ms appears first, followed by labeled half-scale
+crops in two columns, left to right. Running CSS document animations and SVG
+timelines, including nested SVGs, share each sample time. Paused elements
+stay paused. One sealed PNG goes to each judge for a single assessment per
+sample, including during qualification. Resuming an open batch reuses the
+hash-checked PNG. The layout version, viewport, crop and times enter the
+judge protocol. Missing frames or an oversized sheet fail rendering. The
+45-second render budget, 2 MiB source cap and 6 MiB base64 image cap still
+apply. State the sampled evidence in the brief and qualify with moving,
+frozen and wrong-period controls. Discrete samples cannot prove continuity
+between frames. Publish a new version and qualify it before measurement.
+
+When motion is mandatory, name one existing weighted criterion in the visual
+timeline rubric. For example, with a criterion whose ID is `pace`, set
+`environment.requiredMotion` to `{"policy":"required-motion-v1","criterionId":"pace"}`.
+These are the only two fields. Omit `judgeSamples` and text critical checks.
+Describe the mandatory timing in the brief and the evidence for failure in
+the rubric. The policy and criterion enter the judge prompt and both panel
+identities. Omitting the object keeps the original weighted scoring and
+protocol, including for existing timelines.
+
+Each judge returns one JSON object with string `notes` and `scores` containing
+exactly one number from 0 through 10 for every criterion. A score from 0
+through 2 inclusive on mandatory motion makes that vote zero. As with a
+critical text failure, any such vote makes the complete panel score zero.
+All other votes use the weighted result. Each vote keeps the original
+criterion shares (score divided by 10). An invalid sheet gives no vote.
+An incomplete panel gives no score.
+
+In the qualification request include a requirement with `id` equal to `criterionId`.
+Link at least one moving reference in `positiveControls` and at least two
+isolated timing failures in `negativeControls`. Pair the same drawing with
+each applicable fault, including a freeze, wrong speed, easing or wrong
+period. Keep unrelated negatives on their own requirements. Reviewers
+verify isolation and coverage. The service checks the signed links before
+reservation. Each judge must give motion **at least 8** on every linked
+positive and **at most 2** on every linked negative, in addition to the
+overall bands. These checks also apply to individual pool calibration on
+these controls. The existing control counts, rendering, call budget and
+frozen seat rules still apply. Change the evaluator revision, publish a
+fresh version and bind a fresh qualification request to its content hash.
+
 Browser specifications contain 1-200 `steps`, each with an `action` and a
 `selector`. `fill` and `press` take a `value`; `click` needs no value.
 `selectOption` selects a native select option by its exact string `value`, so

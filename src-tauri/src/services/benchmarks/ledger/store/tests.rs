@@ -1226,14 +1226,621 @@ fn history_progress_requires_the_whole_panel_and_every_repetition() {
         evaluation("judge", Some(0.6))
     ]);
     let rows = serde_json::json!([
-        ["model", "partial", "terminal", "pending_review", partial],
-        ["model", "partial", "terminal", "pass", null],
-        ["model", "complete", "terminal", "pending_review", complete],
-        ["model", "objective", "terminal", "pass", null],
-        ["model", "unfinished", "terminal", "pass", null],
-        ["model", "unfinished", "pending", null, null]
+        [
+            "model",
+            "partial",
+            1,
+            "pending_review",
+            partial.to_string(),
+            null
+        ],
+        ["model", "partial", 1, "pass", null, null],
+        [
+            "model",
+            "complete",
+            1,
+            "pending_review",
+            complete.to_string(),
+            null
+        ],
+        ["model", "objective", 1, "pass", null, null],
+        ["model", "unfinished", 1, "pass", null, null],
+        ["model", "unfinished", 0, null, null, null]
     ]);
-    assert_eq!(settled_cells(&rows.to_string()).unwrap(), 2);
+    assert_eq!(
+        count_settled_cells(
+            serde_json::from_value(rows).unwrap(),
+            &HashMap::from([("partial".into(), None), ("complete".into(), None)])
+        ),
+        2
+    );
+}
+
+async fn judged_run(motion: bool, frozen: bool) -> (crate::test_support::TempRoot, Store, Attempt) {
+    use crate::services::benchmarks::{judge_panel, judge_pool, pending_attempt, runner};
+
+    let config = |model: &str| -> Configuration {
+        serde_json::from_value(
+            json!({"id":model,"providerId":"claude-acp","accountId":"example",
+            "modelId":model,"fastMode":false,"billingMode":"subscription",
+            "executionProfile":"native_text","inventoryRevision":"v1"}),
+        )
+        .unwrap()
+    };
+    let panel = [config("opus[1m]"), config("sonnet")];
+    let directory = crate::test_support::TempRoot::new();
+    let store = Store::open(directory.path()).await.unwrap();
+    directory.register(&store.pool);
+    let mut draft = crate::services::benchmarks::seeds::definitions()
+        .into_iter()
+        .find(|d| d.evaluator.kind == "rubric")
+        .unwrap();
+    draft.environment = json!({"authoredBy":[],"judgeInput":"visual",
+        "rubricCriteria":[{"id":"pace","weight":1}]});
+    if motion {
+        draft.environment["judgeTimeline"] =
+            json!({"timesMs":[400,1400,2400,3400,4400],"topHeight":500});
+        draft.environment["requiredMotion"] =
+            json!({"policy":runner::motion::POLICY,"criterionId":"pace"});
+    }
+    if frozen {
+        draft.environment["judgePanel"] = json!({"recipe":judge_panel::RECIPE,"judges":panel});
+    }
+    let definition = store.save_draft(None, None, draft).await.unwrap();
+    let version = store.publish(&definition.id, 1).await.unwrap();
+    let mut a = pending_attempt("run", &version.id, &config("haiku"), 0);
+    let request = json!({"requestKey":"run","versionIds":[version.id],
+        "configurations":[a.configuration],"repetitions":1,"timeoutSeconds":30,"maxExecutions":1});
+    sqlx::query("INSERT INTO run_plans(id,request_key,state,revision,created_at,updated_at,request_json) VALUES('run','run','completed',1,0,0,?)")
+        .bind(request.to_string()).execute(&store.pool).await.unwrap();
+    let protocol = runner::judge_protocol(&version.manifest, &panel);
+    let hash = runner::judge_protocol_hash(
+        &panel,
+        protocol["prompt"].as_str().unwrap(),
+        protocol["renderer"].as_str().unwrap(),
+        (!frozen).then_some(judge_pool::PANEL_RECIPE),
+    );
+    let revision = &version.manifest.evaluator.revision;
+    a.phase = "terminal".into();
+    a.outcome = Some("judged".into());
+    a.finished_at = Some(1);
+    a.evaluations.push(serde_json::from_value(json!({
+        "id":"render","createdAt":1,"provenance":"render","verdict":"rendered",
+        "reason":"","evaluatorRevision":revision,
+        "artifacts":[{"kind":"screenshot","path":"sample.png","hash":"sealed","label":"Frame"}],
+        "details":{"judgeBatchId":"batch","expectedJudges":2,"protocol":protocol,"protocolHash":hash}
+    })).unwrap());
+    for (seat, judge) in panel.iter().enumerate() {
+        a.evaluations.push(serde_json::from_value(json!({
+            "id":judge.id,"createdAt":seat+2,"provenance":"judge","verdict":"judged",
+            "reason":"","evaluatorRevision":revision,"judge":judge,"score":1.0,
+            "details":{"judgeBatchId":"batch","sessionId":format!("session-{seat}"),
+                "requestKey":format!("turn-{seat}"),"usageComplete":true,"criteria":{"pace":1.0}}
+        })).unwrap());
+    }
+    store.insert_attempt(&a).await.unwrap();
+    (directory, store, a)
+}
+
+async fn assert_mixed_progress(store: &Store, path: &Path, expected: u64) {
+    let cold = Store::open(path).await.unwrap();
+    for reader in [&cold, &cold, store] {
+        let r = reader.runs().await.unwrap().remove(0);
+        assert_eq!((r.attempt_count, r.settled_count, r.cell_count), (2, 2, 2));
+        assert_eq!(r.settled_cell_count, expected);
+    }
+    cold.pool.close().await;
+}
+
+async fn assert_review_progress(store: &Store, path: &Path, a: &Attempt, expected: Option<f64>) {
+    use crate::services::benchmarks::analysis;
+
+    let detail = store.attempt(&a.id).await.unwrap();
+    assert_eq!(detail.outcome, a.outcome);
+    assert_eq!(analysis::score(&detail), expected);
+    for (offset, score) in [(0, Some(1.0)), (1, expected)] {
+        let page = store
+            .list_attempts(&ResultQuery {
+                limit: Some(1),
+                offset: Some(offset),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].score, score);
+        if offset == 1 {
+            assert_eq!(page[0].id, a.id);
+            assert_eq!(page[0].outcome, a.outcome);
+        }
+    }
+    assert_mixed_progress(store, path, 1 + u64::from(expected.is_some())).await;
+}
+
+#[tokio::test]
+async fn run_progress_validates_persisted_reviews() {
+    for motion in [false, true] {
+        let (directory, store, mut a) = judged_run(motion, true).await;
+        a.id = "reviewed".into();
+        a.configuration.id = "other".into();
+        // Bypass review submission. These overrides already exist in the ledger.
+        let reviewed = |verdict: &str, score: Option<f64>, details: Value| {
+            let mut row = a.clone();
+            row.outcome = Some(verdict.into());
+            row.evaluations.push(
+                serde_json::from_value(json!({
+                    "id":"review","createdAt":4,"provenance":"human","verdict":verdict,
+                    "reason":"Reviewed","evaluatorRevision":a.evaluations[0].evaluator_revision,
+                    "score":score,"details":details
+                }))
+                .unwrap(),
+            );
+            row
+        };
+        let numeric = reviewed("fail", Some(0.5), json!({"reusedEvaluationId":0.5}));
+        store.insert_attempt(&numeric).await.unwrap();
+        assert_review_progress(&store, directory.path(), &numeric, Some(0.5)).await;
+
+        for (verdict, score) in [("fail", 0.5), ("pass", 1.0)] {
+            let clean = reviewed(verdict, Some(score), json!({"quality":score}));
+            let mut denied = clean.clone();
+            denied.evaluations[1].details.as_mut().unwrap()["selectionNotAcknowledged"] =
+                json!(true);
+            store.save_attempt(&denied).await.unwrap();
+            assert_review_progress(&store, directory.path(), &denied, None).await;
+            store.save_attempt(&clean).await.unwrap();
+            assert_review_progress(&store, directory.path(), &clean, Some(score)).await;
+        }
+
+        for invalid in [
+            reviewed("fail", None, json!({"quality":0.5})),
+            reviewed("fail", Some(0.5), json!({"reusedEvaluationId":"missing"})),
+        ] {
+            store.save_attempt(&invalid).await.unwrap();
+            assert_review_progress(&store, directory.path(), &invalid, None).await;
+        }
+        let zero = reviewed("fail", Some(0.0), json!({"reusedEvaluationId":0.0}));
+        store.save_attempt(&zero).await.unwrap();
+        assert_review_progress(&store, directory.path(), &zero, Some(0.0)).await;
+        directory.close().await;
+    }
+}
+
+/// Malformed criteria as an older build or a damaged record could hold them.
+/// Review submission refuses every one, so tests write them into the Store.
+fn malformed_criteria() -> [Value; 7] {
+    [
+        json!({"look":"bad"}),
+        json!({"look":2}),
+        json!({"look":null}),
+        json!({}),
+        json!([0.4]),
+        json!("bare text"),
+        json!({"judgeBatchId":"batch","sessionId":"session"}),
+    ]
+}
+
+fn review_record(provenance: &str, created_at: i64, score: f64, details: Value) -> Evaluation {
+    serde_json::from_value(json!({
+        "id":format!("{provenance}-{created_at}"),"createdAt":created_at,"provenance":provenance,
+        "verdict":if score == 1.0 { "pass" } else { "fail" },"reason":"Reviewed",
+        "evaluatorRevision":"1","score":score,"details":details
+    }))
+    .unwrap()
+}
+
+/// A completed run of a visual task: an adjacent cell scored 1.0, then the
+/// returned attempt with only its objective evaluation. Publishing a visual
+/// task needs its browser checks, so a published fixture is relabelled here.
+async fn visual_run(score: f64) -> (crate::test_support::TempRoot, Store, Attempt) {
+    let directory = crate::test_support::TempRoot::new();
+    let store = Store::open(directory.path()).await.unwrap();
+    directory.register(&store.pool);
+    let draft = crate::services::benchmarks::seeds::definitions()
+        .into_iter()
+        .find(|d| d.evaluator.kind == "rubric")
+        .unwrap();
+    let definition = store.save_draft(None, None, draft).await.unwrap();
+    let version = store.publish(&definition.id, 1).await.unwrap();
+    sqlx::query(
+        "UPDATE benchmark_versions SET content_hash='visual-example',manifest_json=json_set(
+            manifest_json,'$.evaluator.kind','javascript','$.environment.visualRubric','Look')
+         WHERE id=?",
+    )
+    .bind(&version.id)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    let version = store.version(&version.id).await.unwrap();
+    assert_eq!(version.manifest.evaluator.kind, "javascript");
+    let config = |id: &str| -> Configuration {
+        serde_json::from_value(
+            json!({"id":id,"providerId":"provider","accountId":"example",
+            "modelId":id,"fastMode":false,"billingMode":"subscription",
+            "executionProfile":"native_text","inventoryRevision":"v1"}),
+        )
+        .unwrap()
+    };
+    let cell = |id: &str, score: f64| {
+        let mut a =
+            crate::services::benchmarks::pending_attempt("run", &version.id, &config(id), 0);
+        let verdict = if score == 1.0 { "pass" } else { "fail" };
+        a.id = id.into();
+        a.phase = "terminal".into();
+        a.outcome = Some(verdict.into());
+        a.output = Some("<p>Example answer</p>".into());
+        a.finished_at = Some(1);
+        a.evaluations.push(
+            serde_json::from_value(json!({
+                "id":"objective","createdAt":1,"provenance":"objective","verdict":verdict,
+                "reason":"Checked","evaluatorRevision":version.manifest.evaluator.revision,
+                "score":score
+            }))
+            .unwrap(),
+        );
+        a
+    };
+    let (adjacent, a) = (cell("adjacent", 1.0), cell("annotated", score));
+    let request = json!({"requestKey":"run","versionIds":[version.id],
+        "configurations":[adjacent.configuration,a.configuration],"repetitions":1,
+        "timeoutSeconds":30,"maxExecutions":2});
+    sqlx::query("INSERT INTO run_plans(id,request_key,state,revision,created_at,updated_at,request_json) VALUES('run','run','completed',1,0,0,?)")
+        .bind(request.to_string()).execute(&store.pool).await.unwrap();
+    store.insert_attempt(&adjacent).await.unwrap();
+    store.insert_attempt(&a).await.unwrap();
+    (directory, store, a)
+}
+
+/// Saves `a`, then reads it on the Store that already listed the run and on a
+/// reopened one. The adjacent cell keeps its score and stays complete, so the
+/// run counts one more cell exactly when `a` has a score.
+async fn assert_visual_progress(store: &Store, path: &Path, a: &Attempt, expected: Option<f64>) {
+    let adjacent = "SELECT data_json FROM attempts WHERE id='adjacent'";
+    let before: String = sqlx::query_scalar(adjacent)
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    store.runs().await.unwrap();
+    store.save_attempt(a).await.unwrap();
+    let reopened = Store::open(path).await.unwrap();
+    for reader in [store, &reopened] {
+        assert_review_progress(reader, path, a, expected).await;
+        let detail = reader.attempt(&a.id).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(&detail.evaluations).unwrap(),
+            serde_json::to_value(&a.evaluations).unwrap()
+        );
+        let after: String = sqlx::query_scalar(adjacent)
+            .fetch_one(&reader.pool)
+            .await
+            .unwrap();
+        assert_eq!(after, before);
+    }
+    reopened.pool.close().await;
+}
+
+#[tokio::test]
+async fn a_visual_score_stands_without_a_note_and_with_a_valid_one() {
+    for score in [1.0, 0.0] {
+        let (directory, store, mut a) = visual_run(score).await;
+        assert_visual_progress(&store, directory.path(), &a, Some(score)).await;
+        a.evaluations
+            .push(review_record("human_visual", 2, 0.4, json!({"look":0.4})));
+        assert_visual_progress(&store, directory.path(), &a, Some(score)).await;
+        directory.close().await;
+    }
+}
+
+/// A note never scores, so damage inside one hides neither a pass nor a
+/// genuine zero, and a later valid note changes nothing either.
+async fn assert_malformed_notes_are_neutral(score: f64, followed: bool) {
+    let (directory, store, a) = visual_run(score).await;
+    for details in malformed_criteria() {
+        let mut noted = a.clone();
+        noted
+            .evaluations
+            .push(review_record("human_visual", 2, 0.4, details));
+        if followed {
+            noted
+                .evaluations
+                .push(review_record("human_visual", 3, 0.6, json!({"look":0.6})));
+        }
+        assert_visual_progress(&store, directory.path(), &noted, Some(score)).await;
+    }
+    directory.close().await;
+}
+
+#[tokio::test]
+async fn a_malformed_note_keeps_a_visual_pass() {
+    assert_malformed_notes_are_neutral(1.0, false).await;
+}
+
+#[tokio::test]
+async fn a_malformed_note_keeps_a_visual_zero() {
+    assert_malformed_notes_are_neutral(0.0, false).await;
+}
+
+#[tokio::test]
+async fn a_valid_note_after_a_malformed_one_keeps_a_visual_pass() {
+    assert_malformed_notes_are_neutral(1.0, true).await;
+}
+
+#[tokio::test]
+async fn a_valid_note_after_a_malformed_one_keeps_a_visual_zero() {
+    assert_malformed_notes_are_neutral(0.0, true).await;
+}
+
+#[tokio::test]
+async fn an_event_brings_a_cell_with_a_malformed_note_into_the_run_list() {
+    for score in [1.0, 0.0] {
+        let (directory, store, mut a) = visual_run(score).await;
+        let settled = || async { store.runs().await.unwrap()[0].settled_cell_count };
+        let mut running = a.clone();
+        running.phase = "running".into();
+        running.outcome = None;
+        running.finished_at = None;
+        running.evaluations.clear();
+        store.save_attempt(&running).await.unwrap();
+        assert_eq!(settled().await, 1);
+
+        // Written around the Store, so no event names the run yet.
+        a.evaluations
+            .push(review_record("human_visual", 2, 0.4, json!({"look":"bad"})));
+        sqlx::query("UPDATE attempts SET phase='terminal',data_json=? WHERE id=?")
+            .bind(serde_json::to_string(&a).unwrap())
+            .bind(&a.id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(settled().await, 1);
+        let mut tx = store.pool.begin().await.unwrap();
+        event(&mut tx, "run", "attempt_changed").await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(settled().await, 2);
+        assert_review_progress(&store, directory.path(), &a, Some(score)).await;
+
+        // A note saved through the Store names the run by itself.
+        let seen: i64 = sqlx::query_scalar("SELECT MAX(sequence) FROM benchmark_events")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        a.evaluations
+            .push(review_record("human_visual", 3, 0.6, json!({"look":0.6})));
+        assert_visual_progress(&store, directory.path(), &a, Some(score)).await;
+        let events = store.events_since(seen).await.unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].entity_id, "run");
+        directory.close().await;
+    }
+}
+
+/// The control for notes: an override is the score, so a malformed one leaves
+/// none, and no note beside it brings the objective score back.
+#[tokio::test]
+async fn a_malformed_override_stays_unscorable_beside_a_valid_note() {
+    for score in [1.0, 0.0] {
+        let (directory, store, a) = visual_run(score).await;
+        let reviewed = |details: Value| {
+            let mut row = a.clone();
+            row.outcome = Some("fail".into());
+            row.evaluations
+                .push(review_record("human", 2, 0.5, details));
+            row
+        };
+        for details in malformed_criteria() {
+            let mut row = reviewed(details);
+            assert_visual_progress(&store, directory.path(), &row, None).await;
+            row.evaluations
+                .push(review_record("human_visual", 3, 0.6, json!({"look":0.6})));
+            assert_visual_progress(&store, directory.path(), &row, None).await;
+        }
+        let valid = reviewed(json!({"look":0.5}));
+        assert_visual_progress(&store, directory.path(), &valid, Some(0.5)).await;
+        directory.close().await;
+    }
+}
+
+#[tokio::test]
+async fn run_progress_validates_ordinary_retained_votes() {
+    use crate::services::benchmarks::analysis;
+
+    let (directory, store, mut a) = judged_run(false, false).await;
+    a.id = "retained".into();
+    a.configuration.id = "other".into();
+    let mut last = a.evaluations.pop().unwrap();
+    let mut marker = a.evaluations[0].clone();
+    marker.id = "recovery".into();
+    marker.created_at = 3;
+    let details = marker.details.as_mut().unwrap();
+    let recipe = "retained-artifact-panel-v1";
+    details["protocol"]["artifactJudgingPolicy"] = json!(recipe);
+    details["judgeBatchId"] = json!("new");
+    details["judgeRecovery"] = json!({"recipe":recipe,"sourceBatchId":"batch"});
+    let mut copy = a.evaluations[1].clone();
+    copy.id = "copy".into();
+    copy.created_at = 4;
+    let details = copy.details.as_mut().unwrap().as_object_mut().unwrap();
+    details.remove("sessionId");
+    details.remove("requestKey");
+    details.insert("reusedEvaluationId".into(), json!(a.evaluations[1].id));
+    details.insert("reusedJudgeBatchId".into(), json!("batch"));
+    details.insert("judgeBatchId".into(), json!("new"));
+    last.created_at = 5;
+    last.details.as_mut().unwrap()["judgeBatchId"] = json!("new");
+    a.evaluations.extend([marker, copy, last]);
+    store.insert_attempt(&a).await.unwrap();
+    assert_eq!(
+        analysis::score(&store.attempt(&a.id).await.unwrap()),
+        Some(1.0)
+    );
+    assert_mixed_progress(&store, directory.path(), 2).await;
+
+    let mut damaged = a.clone();
+    damaged.evaluations[3].details.as_mut().unwrap()["reusedEvaluationId"] = json!("missing");
+    store.save_attempt(&damaged).await.unwrap();
+    let detail = store.attempt(&a.id).await.unwrap();
+    assert_eq!(analysis::score(&detail), None);
+    let page = store
+        .list_attempts(&ResultQuery {
+            limit: Some(1),
+            offset: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(page[0].id, a.id);
+    assert_eq!(page[0].score, None);
+    assert_eq!(page[0].outcome.as_deref(), Some("pending_review"));
+    assert_mixed_progress(&store, directory.path(), 1).await;
+    assert_eq!(detail.outcome, page[0].outcome);
+    store.save_attempt(&a).await.unwrap();
+    assert_mixed_progress(&store, directory.path(), 2).await;
+
+    // A typed field inside one receipt is also local to its repetition.
+    let mut tx = store.pool.begin().await.unwrap();
+    sqlx::query("UPDATE attempts SET data_json=json_set(data_json,'$.evaluations[1].score','bad') WHERE id=?")
+        .bind(&a.id).execute(&mut *tx).await.unwrap();
+    event(&mut tx, "run", "attempt_changed").await.unwrap();
+    tx.commit().await.unwrap();
+    assert_mixed_progress(&store, directory.path(), 1).await;
+    directory.close().await;
+}
+
+#[tokio::test]
+async fn run_progress_isolates_malformed_scoring_fields() {
+    for motion in [true, false] {
+        let (directory, store, mut a) = judged_run(motion, false).await;
+        a.id = "damaged".into();
+        a.configuration.id = "other".into();
+        store.insert_attempt(&a).await.unwrap();
+        assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 2);
+        for key in [
+            json!(7),
+            json!(0.25),
+            json!(false),
+            json!(true),
+            json!({}),
+            json!([]),
+            json!(null),
+            json!(""),
+        ] {
+            let mut tx = store.pool.begin().await.unwrap();
+            sqlx::query("UPDATE attempts SET data_json=json_set(data_json,'$.motionScoring',json(?)) WHERE id=?")
+                .bind(key.to_string()).bind(&a.id).execute(&mut *tx).await.unwrap();
+            event(&mut tx, "run", "attempt_changed").await.unwrap();
+            tx.commit().await.unwrap();
+            assert_mixed_progress(&store, directory.path(), 1).await;
+            assert_eq!(
+                store.attempt(&a.id).await.unwrap_err().code,
+                "evidence_mismatch"
+            );
+            assert_eq!(
+                store.run("run").await.unwrap_err().code,
+                "evidence_mismatch"
+            );
+            let first = store
+                .list_attempts(&ResultQuery {
+                    limit: Some(1),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert_eq!(first[0].score, Some(1.0));
+            let second = store
+                .list_attempts(&ResultQuery {
+                    limit: Some(1),
+                    offset: Some(1),
+                    ..Default::default()
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(second.code, "evidence_mismatch");
+            store.save_attempt(&a).await.unwrap();
+            assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 2);
+        }
+        directory.close().await;
+    }
+}
+
+#[tokio::test]
+async fn run_progress_checks_saved_scoring_against_the_physical_version() {
+    use crate::services::benchmarks::analysis;
+
+    for (motion, frozen) in [(true, true), (true, false), (false, false)] {
+        let (directory, store, mut a) = judged_run(motion, frozen).await;
+        let revision = a.evaluations[0].evaluator_revision.clone();
+        let judge = a.evaluations[1].judge.clone();
+        // Historical rows predate the saved key. Only the physical manifest can supply it.
+        let bound = store.attempt(&a.id).await.unwrap();
+        assert_eq!(bound.motion_scoring.is_some(), motion);
+        assert_eq!(analysis::score(&bound), Some(1.0));
+        assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 1);
+        if motion {
+            let mut orphan = a.clone();
+            orphan.evaluations.remove(0);
+            store.save_attempt(&orphan).await.unwrap();
+            assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 0);
+            store.save_attempt(&a).await.unwrap();
+            assert_eq!(store.runs().await.unwrap()[0].settled_cell_count, 1);
+        }
+        a.motion_scoring = Some("contradiction".into());
+        store.save_attempt(&a).await.unwrap();
+        let cold = Store::open(directory.path()).await.unwrap();
+        directory.register(&cold.pool);
+        assert_eq!(
+            cold.attempt(&a.id).await.unwrap_err().code,
+            "evidence_mismatch"
+        );
+        assert_eq!(
+            cold.list_attempts(&ResultQuery::default())
+                .await
+                .unwrap_err()
+                .code,
+            "evidence_mismatch"
+        );
+        for reader in [&cold, &cold, &store] {
+            let summary = reader.runs().await.unwrap().remove(0);
+            assert_eq!(
+                (
+                    summary.attempt_count,
+                    summary.settled_count,
+                    summary.cell_count
+                ),
+                (1, 1, 1)
+            );
+            assert_eq!(
+                summary.settled_cell_count, 0,
+                "motion={motion} frozen={frozen}"
+            );
+        }
+        a.motion_scoring = bound.motion_scoring;
+        a.outcome = Some("pending_review".into());
+        let mut next = a.evaluations[0].clone();
+        next.id = "next".into();
+        next.created_at = 4;
+        next.details.as_mut().unwrap()["judgeBatchId"] = json!("next");
+        a.evaluations.push(next);
+        a.evaluations.push(
+            serde_json::from_value(json!({
+                "id":"flight","createdAt":5,"provenance":"judge_failure","verdict":"abstained",
+                "reason":"Judge turn in flight","evaluatorRevision":revision,"judge":judge,
+                "details":{"judgeBatchId":"next","inFlight":true,"usageComplete":false,
+                    "sessionId":"fresh-session","requestKey":"fresh-turn"}
+            }))
+            .unwrap(),
+        );
+        store.save_attempt(&a).await.unwrap();
+        // A new unfinished panel leaves the earlier complete result in force.
+        assert_eq!(
+            analysis::score(&store.attempt(&a.id).await.unwrap()),
+            Some(1.0)
+        );
+        assert_eq!(cold.runs().await.unwrap()[0].settled_cell_count, 1);
+        a.version_id = "different".into();
+        store.save_attempt(&a).await.unwrap();
+        assert_eq!(cold.runs().await.unwrap()[0].settled_cell_count, 0);
+        directory.close().await;
+    }
 }
 
 #[tokio::test]

@@ -5,10 +5,60 @@ use super::*;
 const REVISION: &str = "critical-failure-precedence-v1";
 const ABSTAINED: &str = "Critical checks unresolved; judge abstained. ";
 
-fn corrects(correction: &Evaluation, original: &Evaluation) -> bool {
-    correction.provenance == "judge"
+/// A retained correction is checked against its source by verify_transfer.
+/// In its first batch it must follow the abstention it interprets. A failed
+/// condition takes precedence even if the summary was changed to "pass".
+pub(super) fn valid_assessment(e: &Evaluation, prior: &[&Evaluation]) -> bool {
+    let Some(d) = &e.details else {
+        return true;
+    };
+    if d.get("correction").is_some()
+        && !ordinary_judging::is_copy(e)
+        && !prior.last().is_some_and(|source| corrects(e, source))
+    {
+        return false;
+    }
+    if d["criticalChecks"].is_null() {
+        // Legacy summaries without individual checks.
+        return d.get("correction").is_none();
+    }
+    let Some(checks) = d["criticalChecks"].as_object() else {
+        return false;
+    };
+    if checks.is_empty() || d["criticalCheckPolicy"] != judge_checks::POLICY {
+        return false;
+    }
+    let mut failed = false;
+    let mut unknown = false;
+    for check in checks.values() {
+        match check["verdict"].as_str() {
+            Some("fail") => failed = true,
+            Some("unknown") => unknown = true,
+            Some("pass") => {}
+            _ => return false,
+        }
+    }
+    if e.provenance == "judge_failure" {
+        // Older mixed sheets abstained until the dated correction.
+        unknown && d["criticalCheckStatus"] == "unknown"
+    } else if failed {
+        d["criticalCheckStatus"] == "fail" && e.score == Some(0.0)
+    } else {
+        !unknown && d["criticalCheckStatus"] == "pass"
+    }
+}
+
+pub(super) fn corrects(correction: &Evaluation, original: &Evaluation) -> bool {
+    original.provenance == "judge_failure"
+        && original.verdict == "abstained"
+        && original.score.is_none()
+        && correction.created_at >= original.created_at
+        && correction.provenance == "judge"
         && correction.verdict == "judged"
         && correction.score == Some(0.0)
+        && correction.id != original.id
+        && correction.usage.is_none()
+        && correction.judge.is_some()
         && correction.judge == original.judge
         && correction.evaluator_revision == original.evaluator_revision
         && correction.details.as_ref().is_some_and(|details| {
@@ -21,8 +71,29 @@ fn corrects(correction: &Evaluation, original: &Evaluation) -> bool {
                     .and_then(Value::as_str)
                     == Some(original.id.as_str())
                 && details["criticalCheckStatus"] == "fail"
+                && details["usageComplete"] == true
+                && details["criticalCheckPolicy"] == judge_checks::POLICY
+                && details["criticalChecks"].as_object().is_some_and(|checks| {
+                    checks.values().any(|c| c["verdict"] == "fail")
+                        && checks.values().any(|c| c["verdict"] == "unknown")
+                })
                 && original.details.as_ref().is_some_and(|source| {
-                    ["judgeBatchId", "sessionId", "requestKey"]
+                    source["criticalCheckStatus"] == "unknown"
+                        && source["usageComplete"] == true
+                        && source["inFlight"] != true
+                        && source["dispatched"] != false
+                        && source["selectionNotAcknowledged"] != true
+                        && ["sessionId", "judgeBatchId", "requestKey"]
+                            .iter()
+                            .all(|k| source[*k].as_str().is_some_and(|s| !s.trim().is_empty()))
+                        && [
+                            "judgeBatchId",
+                            "sessionId",
+                            "requestKey",
+                            "criteria",
+                            "criticalCheckPolicy",
+                            "criticalChecks",
+                        ]
                         .iter()
                         .all(|key| details[*key] == source[*key])
                 })

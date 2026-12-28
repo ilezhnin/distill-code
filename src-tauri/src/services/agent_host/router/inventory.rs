@@ -28,7 +28,7 @@ impl Inner {
         account: &'a str,
         refresh: bool,
         unattended: bool,
-    ) -> BoxFuture<'a, Result<Value, String>> {
+    ) -> BoxFuture<'a, Result<(Value, Vec<String>), String>> {
         Box::pin(async move {
             let native = NativeProvider::for_harness(provider)
                 .ok_or("capability_missing: provider has no isolated benchmark runtime")?;
@@ -52,9 +52,10 @@ impl Inner {
             // the host CLI model catalogue so stale proofs never hammer live
             // provider APIs.
             let status = text_execution::readiness(native, account).await?;
-            let catalog = ext::model_inventory(self, provider, Some(account), refresh, unattended)
-                .await
-                .map_err(|error| error_text(&error))?;
+            let (catalog, mut probed) =
+                ext::model_inventory(self, provider, Some(account), refresh, unattended)
+                    .await
+                    .map_err(|error| error_text(&error))?;
             let revision = text_execution::revision(native, &status);
             // Antigravity's benchmark adapter always requires a concrete
             // --model and agy fetches its model list dynamically from the
@@ -62,7 +63,10 @@ impl Inner {
             // already verified the Linux sandbox, agy binary digest and text
             // policy proof receipt.
             if native == NativeProvider::Antigravity {
-                return Ok(catalog_inventory(provider, account, &catalog, &revision));
+                return Ok((
+                    catalog_inventory(provider, account, &catalog, &revision),
+                    Vec::new(),
+                ));
             }
             // The listing runs on a lease of the account's Flock sign-in:
             // one too short for its session below, or whose renewal waits,
@@ -91,7 +95,7 @@ impl Inner {
                 cache.retain(|_, (observed, _)| observed.elapsed() < TEXT_INVENTORY_TTL);
                 if !refresh {
                     if let Some((_, inventory)) = cache.get(&cache_key) {
-                        return Ok(inventory.clone());
+                        return Ok((inventory.clone(), Vec::new()));
                     }
                 }
             }
@@ -173,6 +177,11 @@ impl Inner {
                     }
                 };
                 let observed = Self::probe_model_rows(&opened, select, close).await;
+                // Evidence travels beside this result only. Neither the catalogue
+                // cache nor TEXT_INVENTORY can replay it on a later read.
+                probed.retain(|id| {
+                    refresh && observed.iter().filter(|row| row["id"] == *id).count() == 1
+                });
                 let models = ext::benchmark_models(&catalog, &observed);
                 bridge.stop_sandbox().await?;
                 Ok::<_, String>((
@@ -206,7 +215,7 @@ impl Inner {
                 }
                 cache.insert(cache_key, (std::time::Instant::now(), inventory.clone()));
             }
-            Ok(inventory)
+            Ok((inventory, probed))
         })
     }
 
@@ -394,7 +403,7 @@ impl Inner {
         harness_id: &str,
         account_id: Option<&str>,
         unattended: bool,
-    ) -> Result<(Vec<Value>, Value), Value> {
+    ) -> Result<(Vec<Value>, Value, Vec<String>), Value> {
         // A probe: a CLI that failed to start for one is left alone for a
         // while by `unattended` ones (see `ensure_probe_bridge`).
         let bridge = self
@@ -408,7 +417,7 @@ impl Inner {
         let opened = Self::open_with_models(&bridge, harness_id, "session/new", params).await?;
         let Some(probe_session) = protocol::session_id(&opened) else {
             log::info!("[agent-host] {harness_id} named no session to probe its models in");
-            return Ok((Self::probe_rows(&opened), probed_on));
+            return Ok((Self::probe_rows(&opened), probed_on, Vec::new()));
         };
         let select = |config_id: String, model_id: String| {
             let bridge = Arc::clone(&bridge);
@@ -447,7 +456,14 @@ impl Inner {
                 .map_err(protocol::internal)?;
             crate::services::agent_host::kimi::annotate_models(&mut models, &catalog);
         }
-        Ok((models, probed_on))
+        // Take only the session's own answers, before granted or declared
+        // models can be merged into the account catalogue.
+        let probed = models
+            .iter()
+            .filter(|row| row["capabilitySource"] == "probed")
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect();
+        Ok((models, probed_on, probed))
     }
 
     /// Walk a throwaway session's model list. `select` puts the session on

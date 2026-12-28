@@ -2085,3 +2085,258 @@ fn later_and_partial_cells_stay_gaps_at_earlier_points() {
     );
     assert!(points.iter().all(|p| p.backfilled_version_ids.is_empty()));
 }
+
+#[test]
+fn exclusions_apply_before_discovery_even_with_a_pinned_release() {
+    let mut data = tests::dataset();
+    data.excluded_version_ids.insert("v0".into());
+    data.releases.push(PoolRelease {
+        id: "first".into(),
+        name: "first".into(),
+        created_at: 2,
+        version_ids: vec!["v0".into(), "v1".into()],
+    });
+    let query = ResultQuery {
+        as_of: Some(3),
+        ..Default::default()
+    };
+    let row = leaderboard(&data, &query).rows.remove(0);
+    assert_eq!(row.scored_version_ids, ["v1"]);
+    assert_eq!(row.planned, 1);
+    // An ordinary archive still waits for the next release. The correction
+    // applies even to the first release and the dates that precede it.
+    data.definitions.push(DefinitionState {
+        id: "d1".into(),
+        archived: true,
+        archived_at: Some(4),
+        ..Default::default()
+    });
+    data.releases.push(PoolRelease {
+        id: "second".into(),
+        name: "second".into(),
+        created_at: 6,
+        version_ids: vec!["v0".into()],
+    });
+    assert_eq!(dated_ids(&data, 1), ["v1", "v2", "v3", "v4", "v5"]);
+    for at in [2, 3, 4, 5] {
+        assert_eq!(dated_ids(&data, at), ["v1"]);
+    }
+    for at in [6, 7] {
+        assert!(dated_ids(&data, at).is_empty());
+    }
+}
+
+fn dated_ids(data: &QueryData, at: i64) -> Vec<&str> {
+    pool(
+        data,
+        &ResultQuery {
+            as_of: Some(at),
+            ..Default::default()
+        },
+    )
+    .into_iter()
+    .map(|v| v.id.as_str())
+    .collect()
+}
+
+#[test]
+fn excluded_heads_never_resurrect_older_versions_or_backdate_replacements() {
+    let mut data = tests::dataset();
+    data.versions.truncate(2);
+    for run in &mut data.runs {
+        run.request.version_ids.truncate(2);
+    }
+    data.attempts
+        .retain(|a| matches!(a.version_id.as_str(), "v0" | "v1"));
+    for (id, published_at) in [("bad", 10), ("fixed", 20)] {
+        let mut version = data.versions[0].clone();
+        version.id = id.into();
+        version.published_at = published_at;
+        data.versions.push(version);
+    }
+    data.excluded_version_ids.insert("bad".into());
+    tests::project_dataset(&mut data);
+    assert_eq!(data.versions.len(), 4);
+    assert_eq!(dated_ids(&data, 9), ["v0", "v1"]);
+    for at in [10, 11, 19] {
+        assert_eq!(dated_ids(&data, at), ["v1"]);
+    }
+    for at in [20, 21] {
+        assert_eq!(dated_ids(&data, at), ["fixed", "v1"]);
+    }
+    let row = leaderboard(&data, &ResultQuery::default()).rows.remove(0);
+    assert_eq!(row.missing_version_ids, ["fixed"]);
+    assert_eq!((row.scored, row.planned), (1, 2));
+    assert_eq!(row.status, "preliminary");
+    let fixed = case_tracker(&data).remove(0);
+    assert_eq!(fixed.version_id, "fixed");
+    assert_eq!((fixed.models, fixed.spread), (0, None));
+}
+
+#[test]
+fn a_filtered_plan_still_dates_a_legacy_archive_and_keeps_its_run_identity() {
+    let mut data = tests::dataset();
+    let mut old = data.versions[0].clone();
+    old.id = "old".into();
+    old.published_at = 0;
+    data.versions.push(old);
+    data.definitions.push(DefinitionState {
+        id: "d0".into(),
+        archived: true,
+        ..Default::default()
+    });
+    data.runs[1].request.version_ids = vec!["old".into()];
+    data.attempts
+        .retain(|a| a.run_id == "before" || a.version_id == "v0");
+    data.attempts.last_mut().unwrap().version_id = "old".into();
+    let mut preview = data.runs[1].clone();
+    preview.id = "preview".into();
+    preview.request.preview = true;
+    preview.updated_at = 20;
+    data.runs.push(preview);
+    data.excluded_version_ids.insert("old".into());
+    tests::project_dataset(&mut data);
+    assert!(dated_ids(&data, 6).contains(&"v0"));
+    assert!(!dated_ids(&data, 7).contains(&"v0"));
+    assert_eq!(data.runs[1].id, "after");
+    assert!(data.runs[1].request.version_ids.is_empty());
+    assert!(data.runs[1].attempts.is_empty());
+    assert_eq!(data.attempts.len(), 6);
+    for id in ["after", "absent"] {
+        let query = ResultQuery {
+            run_id: Some(id.into()),
+            ..Default::default()
+        };
+        assert!(pool(&data, &query).is_empty());
+        let report = leaderboard(&data, &query);
+        assert!(report.cohort.is_none() && report.rows.is_empty() && report.models.is_empty());
+    }
+}
+
+#[test]
+fn a_broken_carry_blocks_the_whole_origin_but_not_a_direct_successor() {
+    let mut raw = tests::dataset();
+    raw.versions.truncate(1);
+    for (id, from, at) in [("middle", "v0", 3), ("clean", "middle", 4)] {
+        let mut v = raw.versions[0].clone();
+        v.id = id.into();
+        v.published_at = at;
+        v.carries_from = Some(from.into());
+        raw.versions.push(v);
+    }
+    raw.releases.push(PoolRelease {
+        id: "first".into(),
+        name: "first".into(),
+        created_at: 2,
+        version_ids: vec!["v0".into()],
+    });
+    raw.runs[0].request.version_ids = vec!["v0".into()];
+    raw.runs[1].request.version_ids = vec!["v0".into(), "middle".into(), "clean".into()];
+    raw.attempts.retain(|a| a.version_id == "v0");
+    for id in ["middle", "clean"] {
+        let mut direct = raw.attempts[1].clone();
+        direct.id = id.into();
+        direct.version_id = id.into();
+        direct.started_at = Some(5);
+        direct.finished_at = Some(6);
+        direct.usage.cost = Some(0.25);
+        direct.outcome = Some("pass".into());
+        raw.attempts.push(direct);
+    }
+    let mut control = raw.clone();
+    tests::project_dataset(&mut control);
+    assert_eq!(dated_ids(&control, 2), ["clean"]);
+    assert_eq!(control.attempts[0].carried_from.as_deref(), Some("v0"));
+    assert_eq!(control.runs[1].request.version_ids, ["clean"]);
+    assert_eq!(control.attempts.len(), 4);
+
+    for excluded in ["middle", "v0", "clean"] {
+        let mut data = raw.clone();
+        data.excluded_version_ids.insert(excluded.into());
+        tests::project_dataset(&mut data);
+        assert!(data.runs[0].request.version_ids.is_empty());
+        assert!(data.runs[0].attempts.is_empty());
+        assert!(dated_ids(&data, 1).is_empty());
+        assert!(dated_ids(&data, 2).is_empty());
+        assert!(pool(&data, &ResultQuery::default()).is_empty());
+        assert!(case_tracker(&data).is_empty());
+        assert_eq!(data.releases[0].version_ids, ["v0"]);
+        if excluded == "clean" {
+            assert!(data.attempts.is_empty());
+            assert!(live_versions(&data, None).is_empty());
+            continue;
+        }
+        assert_eq!(live_versions(&data, None)[0].id, "clean");
+        assert_eq!(data.runs[1].request.version_ids, ["clean"]);
+        if excluded == "middle" {
+            assert_eq!(data.runs[1].attempts.len(), 1);
+            assert_eq!(data.attempts.len(), 1);
+            assert_eq!(data.attempts[0].id, "clean");
+            assert_eq!(data.attempts[0].carried_from, None);
+            assert_eq!(data.attempts[0].usage.cost, Some(0.25));
+        }
+        let query = ResultQuery {
+            run_id: Some("after".into()),
+            version_ids: Some(vec![excluded.into()]),
+            ..Default::default()
+        };
+        assert!(leaderboard(&data, &query).rows.is_empty());
+        data.releases.push(PoolRelease {
+            id: "second".into(),
+            name: "second".into(),
+            created_at: 10,
+            version_ids: vec!["clean".into()],
+        });
+        assert!(dated_ids(&data, 9).is_empty());
+        for at in [10, 11] {
+            assert_eq!(dated_ids(&data, at), ["clean"]);
+        }
+        let row = leaderboard(&data, &ResultQuery::default()).rows.remove(0);
+        assert_eq!(row.result_attempt_ids, ["clean"]);
+        assert_eq!(row.points, Some(1000));
+        assert_eq!(row.fully_tested_at, Some(10));
+    }
+}
+
+#[test]
+fn mixed_runs_rerank_peers_without_changing_the_retained_cell() {
+    let mut data = before_only();
+    data.versions.truncate(3);
+    data.runs[0].request.version_ids.truncate(3);
+    data.attempts.truncate(3);
+    add_candidate(&mut data, "peer");
+    for attempt in &mut data.attempts {
+        if (attempt.version_id == "v2") != (attempt.configuration.model_id == "peer") {
+            attempt.outcome = Some("fail".into());
+        }
+    }
+    let query = ResultQuery {
+        version_ids: Some(vec!["v2".into()]),
+        ..Default::default()
+    };
+    let retained = leaderboard(&data, &query);
+    assert_eq!(
+        leaderboard(&data, &ResultQuery::default()).models[0].model_id,
+        "model"
+    );
+    data.excluded_version_ids.extend(["v0".into(), "v1".into()]);
+    tests::project_dataset(&mut data);
+    assert_eq!(data.runs[0].request.version_ids, ["v2"]);
+    assert!(data.runs.iter().all(|run| run.attempts.len() == 1));
+    assert_eq!(data.attempts.len(), 2);
+    let board = leaderboard(&data, &ResultQuery::default());
+    assert_eq!(board.models[0].model_id, "peer");
+    assert_eq!(board.rows[0].configuration.model_id, "peer");
+    assert_eq!(board.rows[0].status, "comparable");
+    assert_eq!(
+        serde_json::to_value(board).unwrap(),
+        serde_json::to_value(retained).unwrap()
+    );
+    let stats = case_tracker(&data);
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].version_id, "v2");
+    assert_eq!(
+        (stats[0].models, stats[0].passed, stats[0].spread),
+        (2, 1, Some(1.0))
+    );
+}

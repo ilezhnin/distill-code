@@ -11,7 +11,11 @@ pub(crate) struct RubricCriterion {
 }
 
 pub(crate) fn rubric_criteria(draft: &BenchmarkDraft) -> Vec<RubricCriterion> {
-    draft.environment["rubricCriteria"]
+    criteria_from(&draft.environment)
+}
+
+pub(super) fn criteria_from(source: &Value) -> Vec<RubricCriterion> {
+    source["rubricCriteria"]
         .as_array()
         .into_iter()
         .flatten()
@@ -105,6 +109,13 @@ pub(in super::super) fn judge_renderer(draft: &BenchmarkDraft) -> String {
     } else {
         format!("chromium-{width}x{height}-v2")
     };
+    let viewport = match draft.environment.get("judgeTimeline") {
+        Some(t) => format!(
+            "{viewport}:timeline-v1:top{}:{}",
+            t["topHeight"], t["timesMs"]
+        ),
+        None => viewport,
+    };
     format!(
         "{viewport}:linux:{}",
         crate::services::benchmarks::worker::runtime_revision()
@@ -113,6 +124,16 @@ pub(in super::super) fn judge_renderer(draft: &BenchmarkDraft) -> String {
 
 pub(crate) fn validate_judge_input(draft: &BenchmarkDraft) -> Vec<String> {
     let mut issues = judge_checks::validate(draft);
+    if draft.environment.get("requiredMotion").is_some()
+        && (draft.evaluator.kind != "rubric"
+            || text_judged(draft)
+            || draft.environment.get("judgeTimeline").is_none()
+            || draft.environment.get("judgeSamples").is_some()
+            || frozen::validate_criteria(draft).is_err()
+            || motion::criterion(&draft.environment).is_none())
+    {
+        issues.push("Required motion needs required-motion-v1, one declared criterion and a visual timeline without judgeSamples".into());
+    }
     if let Err(error) = crate::services::benchmarks::judge_panel::frozen(draft, &[]) {
         issues.push(error.message);
     }
@@ -121,18 +142,15 @@ pub(crate) fn validate_judge_input(draft: &BenchmarkDraft) -> Vec<String> {
             issues.push("Judge input requires a rubric and either text or visual".into());
         }
     }
-    if let Some(viewport) = draft.environment.get("judgeViewport") {
-        if draft.evaluator.kind != "rubric"
-            || text_judged(draft)
-            || !["width", "height"].iter().all(|key| {
-                viewport[key]
-                    .as_u64()
-                    .is_some_and(|n| (320..=1600).contains(&n))
-            })
+    if draft.environment.get("judgeViewport").is_some()
+        || draft.environment.get("judgeTimeline").is_some()
+    {
+        if draft.evaluator.kind != "rubric" || text_judged(draft) {
+            issues.push("Judge viewport and timeline require a visual rubric".into());
+        } else if let Err(error) =
+            crate::services::benchmarks::worker::render_spec(&draft.environment)
         {
-            issues.push(
-                "A visual judge viewport requires width and height between 320 and 1600".into(),
-            );
+            issues.push(error.message);
         }
     }
     if let Some(limits) = draft.environment.get("textLimits") {
@@ -293,6 +311,10 @@ pub(in crate::services::benchmarks) fn judge_protocol(
         "samplesPerJudge":1, "expectedJudges":panel.len()});
     if judge_checks::enabled(draft) {
         protocol["criticalCheckPolicy"] = json!(judge_checks::POLICY);
+    }
+    if let Some(rule) = draft.environment.get("requiredMotion") {
+        protocol["requiredMotion"] = rule.clone();
+        protocol["rubricCriteria"] = draft.environment["rubricCriteria"].clone();
     }
     if draft.environment.get("judgePanel").is_some() {
         protocol["panelRecipe"] = json!(crate::services::benchmarks::judge_panel::RECIPE);
@@ -543,7 +565,22 @@ pub(in super::super) fn judge_prompt(
             criterion.id, criterion.label, criterion.weight
         ));
     }
+    if let Some(t) = draft.environment.get("judgeTimeline") {
+        let (width, height) = judge_viewport(draft);
+        // Ordinary panels can resume across runtime updates by matching the
+        // prompt and reusing the sealed PNG. Bind the layout and times here too.
+        prompt.push_str(&format!(
+            "\nTimeline v1. The full {width} by {height} rendering at 400 ms is followed by half-scale views of its top {} pixels at {} ms, labeled in reading order. Compare the same moving parts across frames, including the return. Static reference panels alone cannot demonstrate motion. Score the submission once.\n",
+            t["topHeight"], t["timesMs"]
+        ));
+    }
     prompt.push_str("\nScore every criterion from 0 to 10.");
+    if let Some(id) = motion::criterion(&draft.environment) {
+        prompt.push_str(&format!(
+            "\n{}: judge mandatory motion on criterion {} from the timed views. Use 0 through 2 for a clear failure and 8 through 10 for clearly correct motion. Score other criteria independently. A motion score at or below 2 from any judge makes the complete panel score zero.",
+            motion::POLICY, json!(id)
+        ));
+    }
     prompt.push_str(&judge_checks::instructions(draft));
     prompt
 }
@@ -618,6 +655,9 @@ pub(in super::super) fn judge_score_sheet(
     response: Option<&str>,
     criteria: &[RubricCriterion],
 ) -> Option<JudgeScoreSheet> {
+    if draft.environment.get("requiredMotion").is_some() {
+        return motion::sheet(draft, reply, criteria);
+    }
     if draft.environment.get("judgePanel").is_some() {
         // Frozen calibration admits the declared score sheet, not an extracted
         // fragment or an out-of-range score silently clamped into a pass.
@@ -670,7 +710,10 @@ pub(in super::super) fn judge_score_sheet(
     })
 }
 
-fn weighted_share(shares: &serde_json::Map<String, Value>, criteria: &[RubricCriterion]) -> f64 {
+pub(super) fn weighted_share(
+    shares: &serde_json::Map<String, Value>,
+    criteria: &[RubricCriterion],
+) -> f64 {
     let total: f64 = criteria.iter().map(|c| c.weight).sum();
     if total <= 0.0 {
         return 0.0;
@@ -1409,6 +1452,118 @@ mod tests {
     }
 
     #[test]
+    fn required_motion_must_name_one_timeline_criterion() {
+        let mut draft = creative();
+        draft.environment["rubricCriteria"] = json!([{"id":"pace","weight":1}]);
+        let rule = json!({"policy":"required-motion-v1","criterionId":"pace"});
+        draft.environment["requiredMotion"] = rule.clone();
+        assert!(!validate_judge_input(&draft).is_empty());
+        draft.environment["judgeTimeline"] =
+            json!({"timesMs":[400,1400,2400,3400,4400],"topHeight":500});
+        assert!(validate_judge_input(&draft).is_empty());
+        for bad in [
+            Value::Null,
+            json!({"criterionId":"pace"}),
+            json!({"policy":"required-motion-v2","criterionId":"pace"}),
+            json!({"policy":"required-motion-v1","criterionId":"absent"}),
+            json!({"policy":"required-motion-v1","criterionId":"pace","max":8}),
+        ] {
+            draft.environment["requiredMotion"] = bad;
+            assert!(!validate_judge_input(&draft).is_empty());
+        }
+        draft.environment["requiredMotion"] = rule;
+        for (field, value) in [
+            ("judgeInput", json!("text")),
+            ("judgeSamples", json!(3)),
+            ("criticalChecks", json!([{"id":"x","requirement":"text"}])),
+            (
+                "rubricCriteria",
+                json!([{"id":"pace","weight":1},{"id":"pace","weight":1}]),
+            ),
+        ] {
+            let mut invalid = draft.clone();
+            invalid.environment[field] = value;
+            assert!(!validate_judge_input(&invalid).is_empty());
+        }
+    }
+
+    #[test]
+    fn required_motion_preserves_shares_and_only_gates_complete_valid_sheets() {
+        let mut draft = creative();
+        draft.environment["judgeTimeline"] =
+            json!({"timesMs":[400,1400,2400,3400,4400],"topHeight":500});
+        for (weight, legacy) in [(15, 0.85), (10, 0.90)] {
+            draft.environment["rubricCriteria"] =
+                json!([{"id":"pace","weight":weight},{"id":"ink","weight":100-weight}]);
+            let criteria = rubric_criteria(&draft);
+            let reply =
+                |pace: f64| json!({"scores":{"pace":pace,"ink":10},"notes":"ok"}).to_string();
+            let parse =
+                |d: &BenchmarkDraft, text: &str| judge_score_sheet(d, text, None, &criteria);
+            assert_eq!(parse(&draft, &reply(0.)).unwrap().score, Some(legacy));
+            let mut gated = draft.clone();
+            gated.environment["requiredMotion"] =
+                json!({"policy":"required-motion-v1","criterionId":"pace"});
+            assert!(validate_judge_input(&gated).is_empty());
+            for pace in [0., 1., 2., 2.01, 9.] {
+                let sheet = parse(&gated, &reply(pace)).unwrap();
+                assert_eq!(sheet.shares["pace"], pace / 10.);
+                assert_eq!(sheet.shares["ink"], 1.);
+                let expected = if pace <= 2. {
+                    0.
+                } else {
+                    weighted_share(&sheet.shares, &criteria)
+                };
+                assert_eq!(sheet.score, Some(expected));
+            }
+            for bad in [
+                reply(-1.),
+                reply(11.),
+                r#"{"scores":{"ink":10},"notes":"missing"}"#.into(),
+                r#"{"scores":{"ink":10,"pace":9,"pace":0},"notes":"duplicate"}"#.into(),
+                r#"{"scores":{"ink":10,"pace":0,"other":9},"notes":"extra"}"#.into(),
+                r#"{"scores":{"pace":0,"ink":null},"notes":"invalid"}"#.into(),
+            ] {
+                assert!(parse(&gated, &bad).is_none(), "{bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn judge_timeline_rejects_partial_or_ambiguous_schedules() {
+        let mut draft = creative();
+        let times = json!([400, 1400, 2400, 3400, 4400]);
+        for invalid in [
+            Value::Null,
+            json!([]),
+            json!({"timesMs":times}),
+            json!({"timesMs":times,"topHeight":769}),
+            json!({"timesMs":times,"topHeight":319}),
+            json!({"timesMs":times,"topHeight":500.1}),
+            json!({"timesMs":times,"topHeight":500,"extra":true}),
+            json!({"timesMs":[0,750,1500,2250,3000,3750,4500,5250],"topHeight":500}),
+            json!({"timesMs":[400,1400,1400,3400,4400],"topHeight":500}),
+            json!({"timesMs":[400,2400,1400,3400,4400],"topHeight":500}),
+            json!({"timesMs":[400,1400,2400,3400,"4400"],"topHeight":500}),
+        ] {
+            draft.environment["judgeTimeline"] = invalid;
+            assert!(!validate_judge_input(&draft).is_empty());
+            assert!(judge_document(&draft, "<svg></svg>").is_none());
+        }
+        draft.environment["judgeTimeline"] = json!({"timesMs":times,"topHeight":500});
+        assert!(validate_judge_input(&draft).is_empty());
+        draft.environment["judgeInput"] = json!("text");
+        assert!(!validate_judge_input(&draft).is_empty());
+        draft
+            .environment
+            .as_object_mut()
+            .unwrap()
+            .remove("judgeInput");
+        draft.evaluator.kind = "browser".into();
+        assert!(!validate_judge_input(&draft).is_empty());
+    }
+
+    #[test]
     fn judge_viewports_are_published_constraints_and_default_protocols_stay_compatible() {
         let mut draft = creative();
         assert_eq!(
@@ -1428,7 +1583,15 @@ mod tests {
                 crate::services::benchmarks::worker::runtime_revision()
             )
         );
+        draft.environment["judgeViewport"] = json!({"width":1920,"height":320});
+        assert!(validate_judge_input(&draft).is_empty());
+        assert!(judge_renderer(&draft).starts_with("chromium-1920x320-v2:linux:"));
         for invalid in [
+            json!({"width":1920,"height":321}),
+            json!({"width":1919,"height":320}),
+            json!({"width":1601,"height":320}),
+            json!({"width":320,"height":1920}),
+            json!({"width":4294969216_u64,"height":320}),
             json!({"width": 10, "height": 800}),
             json!({"width": 1280}),
             json!({"width": "1280", "height": 800}),

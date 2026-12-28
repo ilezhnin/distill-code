@@ -263,15 +263,14 @@ impl Store {
         // The version current inside this transaction is the one checked
         // above, or the draft revision would have changed with it.
         let carries_from = if carry {
-            sqlx::query_scalar::<_, String>(
-                "SELECT id FROM benchmark_versions WHERE definition_id=? ORDER BY published_at DESC,rowid DESC LIMIT 1",
-            )
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
+            Self::head_in(&mut tx, id).await?
         } else {
             None
         };
+        // An excluded version has no answers another evaluator could keep.
+        if let Some(from) = &carries_from {
+            Self::refuse_excluded_in(&mut tx, from).await?;
+        }
         let v = BenchmarkVersion {
             id: uuid::Uuid::new_v4().to_string(),
             definition_id: id.into(),
@@ -285,8 +284,28 @@ impl Store {
         tx.commit().await?;
         Ok(v)
     }
+    /// `id`'s newest published version.
+    async fn head_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+    ) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM benchmark_versions WHERE definition_id=? ORDER BY published_at DESC,rowid DESC LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?)
+    }
+    /// Retires a test from new work or restores it. A test whose newest
+    /// version is excluded stays archived until a corrected one is published.
     pub async fn archive(&self, id: &str, archived: bool) -> Result<BenchmarkDefinition> {
-        let mut tx = self.pool.begin().await?;
+        // Immediate: a restore reads before it writes (see `publish_as`).
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if !archived {
+            if let Some(head) = Self::head_in(&mut tx, id).await? {
+                Self::refuse_excluded_in(&mut tx, &head).await?;
+            }
+        }
         let at = now();
         // A restore keeps the period it ends, so a dated pool inside it never
         // owes the definition; a later archive starts a new period. An archive
@@ -660,9 +679,133 @@ mod tests {
         assert_eq!(live.archive_history.len(), 2);
         directory.close().await;
     }
+    /// `count` versions of one invented test, each carrying the one before it.
+    async fn carried_chain(store: &Store, count: usize) -> Vec<BenchmarkVersion> {
+        let mut draft = crate::services::benchmarks::seeds::definitions().remove(0);
+        draft.name = "Invented carried test".into();
+        let mut definition = store.save_draft(None, None, draft).await.unwrap();
+        let mut versions = vec![store.publish(&definition.id, 1).await.unwrap()];
+        while versions.len() < count {
+            let draft = next_evaluator(&definition.draft, versions.len());
+            definition = store
+                .save_draft(Some(&definition.id), Some(definition.draft_revision), draft)
+                .await
+                .unwrap();
+            versions.push(
+                store
+                    .publish_carrying(&definition.id, definition.draft_revision)
+                    .await
+                    .unwrap(),
+            );
+        }
+        versions
+    }
+    fn next_evaluator(draft: &BenchmarkDraft, step: usize) -> BenchmarkDraft {
+        let mut next = draft.clone();
+        next.evaluator.expected = serde_json::json!({"invented": step}).to_string();
+        next.evaluator.known_good = next.evaluator.expected.clone();
+        next.evaluator.known_bad = "null".into();
+        next.evaluator.revision = format!("invented-revision-{step}");
+        next
+    }
+    fn code<T: std::fmt::Debug>(result: Result<T>) -> String {
+        result.unwrap_err().code
+    }
+    #[tokio::test]
+    async fn an_exclusion_blocks_every_version_carried_into_it_but_no_clean_successor() {
+        let directory = crate::test_support::TempRoot::new();
+        let store = Store::open(directory.path()).await.unwrap();
+        directory.register(&store.pool);
+        let ids: Vec<String> = carried_chain(&store, 3)
+            .await
+            .into_iter()
+            .map(|version| version.id)
+            .collect();
+        let [first, middle, last] = &ids[..] else {
+            unreachable!()
+        };
+        let one = std::slice::from_ref::<String>;
+        store.require_continuable_versions(&ids).await.unwrap();
+        // A break in the middle: what was measured before it counts nowhere,
+        // and the version after it takes work of its own.
+        store.exclude_version(middle).await;
+        for id in [first, middle] {
+            let refused = store.require_continuable_versions(one(id)).await;
+            assert_eq!(code(refused), "version_excluded");
+        }
+        let counted = store.counted_versions(&ids).await.unwrap();
+        assert_eq!(
+            counted.into_iter().collect::<Vec<_>>(),
+            [(last.clone(), last.clone())]
+        );
+        store.require_current_versions(one(last)).await.unwrap();
+        store.require_continuable_versions(one(last)).await.unwrap();
+        // An excluded version says so rather than that it is replaced.
+        let refused = store.require_current_versions(one(middle)).await;
+        assert_eq!(code(refused), "version_excluded");
+        let refused = store.require_current_versions(one(first)).await;
+        assert_eq!(code(refused), "version_retired");
+        store.lift_exclusion(middle).await;
+        store.require_continuable_versions(&ids).await.unwrap();
+        // The newest version excluded: nothing of the test takes work.
+        store.exclude_version(last).await;
+        for id in &ids {
+            let refused = store.require_continuable_versions(one(id)).await;
+            assert_eq!(code(refused), "version_excluded");
+        }
+        let refused = store.require_current_versions(one(last)).await;
+        assert_eq!(code(refused), "version_excluded");
+        directory.close().await;
+    }
+    #[tokio::test]
+    async fn a_test_with_an_excluded_newest_version_is_restored_only_by_a_correction() {
+        let directory = crate::test_support::TempRoot::new();
+        let store = Store::open(directory.path()).await.unwrap();
+        directory.register(&store.pool);
+        let excluded = carried_chain(&store, 1).await.remove(0);
+        let id = excluded.definition_id.as_str();
+        let archived = store.archive(id, true).await.unwrap();
+        store.exclude_version(&excluded.id).await;
+        assert_eq!(code(store.archive(id, false).await), "version_excluded");
+        let kept = store.definition(id).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(kept).unwrap(),
+            serde_json::to_value(archived).unwrap()
+        );
+        // Archiving again stays open, and a lift makes the restore possible.
+        store.archive(id, true).await.unwrap();
+        store.lift_exclusion(&excluded.id).await;
+        assert!(!store.archive(id, false).await.unwrap().archived);
+        // Were it live, no launch list would offer it.
+        store.exclude_version(&excluded.id).await;
+        assert!(store.definition_summaries().await.unwrap()[0].archived);
+        // Its answers cannot be kept, and the refusal publishes nothing.
+        let definition = store.definition(id).await.unwrap();
+        let next = next_evaluator(&definition.draft, 1);
+        let saved = store
+            .save_draft(Some(id), Some(definition.draft_revision), next)
+            .await
+            .unwrap();
+        let refused = store.publish_carrying(id, saved.draft_revision).await;
+        assert_eq!(code(refused), "version_excluded");
+        assert_eq!(store.versions_for(id).await.unwrap().len(), 1);
+        // An independent correction is a clean test again.
+        store.archive(id, true).await.unwrap();
+        let revision = store.definition(id).await.unwrap().draft_revision;
+        let corrected = store.publish(id, revision).await.unwrap();
+        assert_eq!(corrected.carries_from, None);
+        assert!(!store.archive(id, false).await.unwrap().archived);
+        assert!(!store.definition_summaries().await.unwrap()[0].archived);
+        store
+            .require_current_versions(&[corrected.id])
+            .await
+            .unwrap();
+        directory.close().await;
+    }
     /// The catalog and runs as the evidence queries read them.
     async fn query_data(store: &Store) -> QueryData {
         QueryData {
+            excluded_version_ids: Default::default(),
             releases: Vec::new(),
             versions: store.all_versions().await.unwrap(),
             definitions: store.definition_states().await.unwrap(),

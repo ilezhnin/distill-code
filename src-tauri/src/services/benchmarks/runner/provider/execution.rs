@@ -822,6 +822,17 @@ impl ExecutionBackend for NativeBackend {
         account: Option<&'a str>,
         refresh: bool,
     ) -> BoxFuture<'a, Result<Vec<InventoryModel>>> {
+        Box::pin(
+            self.listed_inventory(provider, account, refresh, false)
+                .map(|r| r.map(|(rows, _)| rows)),
+        )
+    }
+    fn observed_inventory<'a>(
+        &'a self,
+        provider: &'a str,
+        account: Option<&'a str>,
+        refresh: bool,
+    ) -> BoxFuture<'a, Result<(Vec<InventoryModel>, Vec<String>)>> {
         Box::pin(self.listed_inventory(provider, account, refresh, false))
     }
     fn unattended_inventory<'a>(
@@ -830,7 +841,10 @@ impl ExecutionBackend for NativeBackend {
         account: Option<&'a str>,
         refresh: bool,
     ) -> BoxFuture<'a, Result<Vec<InventoryModel>>> {
-        Box::pin(self.listed_inventory(provider, account, refresh, true))
+        Box::pin(
+            self.listed_inventory(provider, account, refresh, true)
+                .map(|r| r.map(|(rows, _)| rows)),
+        )
     }
     fn execute<'a>(
         &'a self,
@@ -1406,7 +1420,7 @@ impl NativeBackend {
         account: Option<&str>,
         refresh: bool,
         unattended: bool,
-    ) -> Result<Vec<InventoryModel>> {
+    ) -> Result<(Vec<InventoryModel>, Vec<String>)> {
         let account = account
             .ok_or_else(|| BenchmarkError::new("capability_missing", account_refusal(provider)))?;
         let host = self
@@ -1415,13 +1429,29 @@ impl NativeBackend {
             .get_or_start(&self.app)
             .await
             .map_err(host_error)?;
-        let result = host
+        let (result, mut probed) = host
             .benchmark_inventory(provider, account, refresh, unattended)
             .await
             .map_err(host_error)?;
         // The probe candidates are checked against seats judges too.
         self.inventories.observe(provider, account, result.clone());
-        self.inventory_rows(provider, account, &result).await
+        let rows = self.inventory_rows(provider, account, &result).await?;
+        // Readiness is checked again while mapping the rows. A changed
+        // runtime cannot confirm a listing from its predecessor.
+        probed.retain(|id| {
+            result["executable"]["revision"]
+                .as_str()
+                .is_some_and(|runtime| {
+                    let pin = text_inventory_revision(runtime, &result, id);
+                    rows.iter().any(|row| {
+                        let c = &row.configuration;
+                        c.execution_profile == "native_text"
+                            && c.model_id == *id
+                            && c.inventory_revision.as_ref() == Some(&pin)
+                    })
+                })
+        });
+        Ok((rows, probed))
     }
 
     /// Admits a try: its run still goes on, its account and provider are

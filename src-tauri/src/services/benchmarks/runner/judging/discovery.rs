@@ -763,6 +763,7 @@ pub(in crate::services::benchmarks) fn qualification_carrier(
     };
     let mut carrier =
         crate::services::benchmarks::pending_attempt(&record.id, &version.id, &configuration, 0);
+    carrier.motion_scoring = motion::identity(&version.id, &version.manifest);
     carrier.output = Some(record.request.controls[index].output.clone());
     carrier.outcome = Some("pending_review".into());
     carrier.phase = "terminal".into();

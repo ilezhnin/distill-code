@@ -107,6 +107,10 @@ impl Store {
                 "A retired executor-holdout certificate is history and authorizes nothing",
             ));
         }
+        // Before any evidence is read: the journaled look, the fit and the
+        // counted held-out versions must all still be eligible.
+        self.require_certificate_eligible("selector_certification", &certificate)
+            .await?;
         let evaluation = self
             .class_evaluation(&certificate.campaign_id)
             .await

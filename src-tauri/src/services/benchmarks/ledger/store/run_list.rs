@@ -18,6 +18,8 @@
 //! listing therefore reads again only the runs it kept nothing for, the runs
 //! an event named since the listing before, and the runs whose state or
 //! request differ from what it kept; it takes the others from memory.
+use super::runs::{settled_cells, Cell};
+use super::Result;
 use sqlx::{Row, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -47,7 +49,7 @@ pub(super) struct Figures {
     pub(super) issues: Option<String>,
     pub(super) workflow_result: Option<String>,
     pub(super) cell_count: i64,
-    pub(super) settled_cells: String,
+    pub(super) settled_cells: u64,
 }
 
 /// The figures of the runs the last listing showed, and the newest event they
@@ -75,6 +77,8 @@ const LISTED: i64 = 100;
 /// the `(run_id, phase)` index instead of a scan of every attempt. The last
 /// column lists the run's attempts in no defined order, as it always did (an
 /// automatic index ordered them before); `settled_cells` only counts them.
+/// A review can replace the stored outcome with pass or fail. Project the
+/// entire history even for a malformed override and let score_of validate it.
 const FIGURES: &str = "WITH recent_runs AS MATERIALIZED (
         SELECT * FROM run_plans WHERE id=?1
      ), recent_attempts AS MATERIALIZED (
@@ -86,11 +90,16 @@ const FIGURES: &str = "WITH recent_runs AS MATERIALIZED (
             json_extract(a.data_json,'$.observed.modelId') AS observed_model,
             json_extract(a.data_json,'$.configuration.modelId') AS configured_model,
             json_extract(a.data_json,'$.finishedAt') AS finished_at,
-            EXISTS(SELECT 1 FROM json_each(a.data_json,'$.evaluations') e
-                WHERE e.type='object' AND json_extract(e.value,'$.provenance')='human'
-                    AND json_extract(e.value,'$.score') IS NOT NULL) AS has_human_score,
-            CASE WHEN a.phase='terminal' AND json_extract(a.data_json,'$.outcome')='pending_review'
-                THEN json_extract(a.data_json,'$.evaluations') END AS pending_evaluations
+            a.phase='terminal' AND json_extract(a.data_json,'$.versionId') IS a.version_id
+                AS terminal_for_version,
+            a.data_json -> '$.motionScoring' AS motion_scoring,
+            CASE WHEN a.phase='terminal'
+                    AND (json_extract(a.data_json,'$.outcome') IN ('pending_review','judged')
+                        OR (json_extract(a.data_json,'$.outcome') IN ('pass','fail')
+                            AND EXISTS(SELECT 1 FROM json_each(a.data_json,'$.evaluations') e
+                                WHERE e.type='object' AND json_extract(e.value,'$.provenance')='human')))
+                THEN COALESCE(a.data_json -> '$.evaluations','[]')
+            END AS scoring_evaluations
         FROM attempts a WHERE a.run_id=?1
      ) SELECT
         (SELECT COUNT(*) FROM recent_attempts a WHERE a.run_id=r.id
@@ -118,7 +127,9 @@ const FIGURES: &str = "WITH recent_runs AS MATERIALIZED (
             FROM recent_attempts a WHERE a.run_id=r.id
                 AND COALESCE(a.reason,'')<>''
                 AND ((a.phase='terminal' AND a.outcome='pending_review'
-                    AND a.has_human_score=0)
+                    AND NOT EXISTS(SELECT 1 FROM json_each(a.scoring_evaluations) e
+                        WHERE e.type='object' AND json_extract(e.value,'$.provenance')='human'
+                            AND json_extract(e.value,'$.score') IS NOT NULL))
                 OR (a.phase='pending' AND CASE WHEN json_valid(a.reason)
                     THEN json_extract(a.reason,'$.data.kind')='account_quota_wait'
                         OR json_extract(a.reason,'$.data.type')='account_quota_wait'
@@ -144,8 +155,8 @@ const FIGURES: &str = "WITH recent_runs AS MATERIALIZED (
         (SELECT COUNT(*) FROM (SELECT 1 FROM recent_attempts a WHERE a.run_id=r.id
             AND COALESCE(a.outcome,'')<>'superseded'
             GROUP BY a.configuration_id,a.version_id)),
-        (SELECT json_group_array(json_array(a.configuration_id,a.version_id,a.phase,a.outcome,
-            json(a.pending_evaluations))) FROM recent_attempts a WHERE a.run_id=r.id
+        (SELECT json_group_array(json_array(a.configuration_id,a.version_id,a.terminal_for_version,
+            a.outcome,a.scoring_evaluations,a.motion_scoring)) FROM recent_attempts a WHERE a.run_id=r.id
             AND COALESCE(a.outcome,'')<>'superseded'
         )
      FROM recent_runs r";
@@ -157,7 +168,7 @@ const FIGURES: &str = "WITH recent_runs AS MATERIALIZED (
 pub(super) async fn newest(
     connection: &mut SqliteConnection,
     kept: &mut Kept,
-) -> sqlx::Result<Vec<Listed>> {
+) -> Result<Vec<Listed>> {
     let sequence: i64 =
         sqlx::query_scalar("SELECT COALESCE(MAX(sequence),0) FROM benchmark_events")
             .fetch_one(&mut *connection)
@@ -184,6 +195,7 @@ pub(super) async fn newest(
     .bind(LISTED)
     .fetch_all(&mut *connection)
     .await?;
+    let mut keys = HashMap::new();
     let mut listed = Vec::with_capacity(rows.len());
     let mut runs = HashMap::with_capacity(rows.len());
     for row in rows {
@@ -198,7 +210,7 @@ pub(super) async fn newest(
         });
         let figures = match unchanged {
             Some(run) => run.figures.clone(),
-            None => Arc::new(figures(connection, &id).await?),
+            None => Arc::new(figures(connection, &id, &mut keys).await?),
         };
         runs.insert(
             id.clone(),
@@ -227,11 +239,19 @@ pub(super) async fn newest(
 }
 
 /// Reads the figures of run `id` from its attempts.
-async fn figures(connection: &mut SqliteConnection, id: &str) -> sqlx::Result<Figures> {
+async fn figures(
+    connection: &mut SqliteConnection,
+    id: &str,
+    keys: &mut HashMap<String, Option<String>>,
+) -> Result<Figures> {
     let row = sqlx::query(FIGURES)
         .bind(id)
         .fetch_one(&mut *connection)
         .await?;
+    // Score changed runs in this snapshot. Keep the count, never the
+    // evaluation histories, between listings.
+    let cells: Vec<Cell> = serde_json::from_str(row.get(7))?;
+    let settled_cells = settled_cells(connection, cells, keys).await?;
     Ok(Figures {
         attempt_count: row.get(0),
         settled_count: row.get(1),
@@ -240,6 +260,6 @@ async fn figures(connection: &mut SqliteConnection, id: &str) -> sqlx::Result<Fi
         issues: row.get(4),
         workflow_result: row.get(5),
         cell_count: row.get(6),
-        settled_cells: row.get(7),
+        settled_cells,
     })
 }

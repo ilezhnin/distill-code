@@ -1,5 +1,50 @@
 //! Attempt records: reading, writing, superseding, and the usage ledger.
 use super::*;
+use crate::services::benchmarks::runner::motion;
+
+/// Resolve each physical version once per read, before analysis applies carry.
+#[derive(Default)]
+pub(super) struct ScoringKeys(pub(super) HashMap<String, Option<String>>);
+
+impl ScoringKeys {
+    pub(super) async fn load(&mut self, store: &Store, id: &str) -> Result<()> {
+        if !self.0.contains_key(id) {
+            let version = store.version_shared(id).await?;
+            self.0
+                .insert(id.to_owned(), motion::identity(id, &version.manifest));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn read(
+        &mut self,
+        store: &Store,
+        row: &sqlx::sqlite::SqliteRow,
+    ) -> Result<Attempt> {
+        // Option<String> alone would accept an explicit JSON null as a missing key.
+        if row
+            .get::<Option<&str>, _>(2)
+            .is_some_and(|kind| kind != "text")
+        {
+            return Err(motion::mismatch());
+        }
+        let id = row.get::<&str, _>(0);
+        let mut attempt: Attempt = serde_json::from_str(row.get(1))?;
+        self.load(store, id).await?;
+        motion::bind(&mut attempt, id, self.0[id].clone())?;
+        Ok(crate::services::benchmarks::analysis::normalize_outcome(
+            attempt,
+        ))
+    }
+}
+
+/// SQLite's -> preserves JSON types. Only a missing path returns SQL NULL
+/// and permits reconstructing a historical key from the physical version.
+pub(super) fn matches_scoring(saved: Option<&str>, key: Option<&str>) -> bool {
+    saved.is_none_or(|raw| {
+        serde_json::from_str::<String>(raw).is_ok_and(|value| Some(value.as_str()) == key)
+    })
+}
 
 // Omit absent filters. An OR for a nullable parameter makes SQLite scan
 // the whole ledger for every page of 100 known IDs in the run dialog.
@@ -37,11 +82,13 @@ pub(super) fn attempt_page(q: &ResultQuery) -> Result<sqlx::QueryBuilder<'_, sql
                 json_extract(a.data_json,'$.durationMs'),
                 json_extract(a.data_json,'$.usage.output'),
                 json_extract(a.data_json,'$.usage.cost'),
-                COALESCE(json_extract(a.data_json,'$.evaluations'),'[]'),
+                COALESCE(a.data_json -> '$.evaluations','[]'),
                 json_extract(a.data_json,'$.startedAt'),
                 json_extract(a.data_json,'$.resolvedModel'),
                 json_extract(a.data_json,'$.configuration'),
-                json_extract(a.data_json,'$.usage')
+                json_extract(a.data_json,'$.usage'),
+                json_extract(a.data_json,'$.versionId'),
+                a.data_json -> '$.motionScoring'
              FROM selected p JOIN attempts a ON a.rowid=p.attempt_rowid
              ORDER BY p.created_at DESC,p.run_id,p.attempt_rowid",
         );
@@ -52,9 +99,19 @@ impl Store {
     pub async fn list_attempts(&self, q: &ResultQuery) -> Result<Vec<AttemptSummary>> {
         let rows = attempt_page(q)?.build().fetch_all(&self.pool).await?;
         let catalog = self.catalog_entries().await?;
-        Ok(rows
-            .into_iter()
+        let mut keys = ScoringKeys::default();
+        for row in &rows {
+            keys.load(self, row.get(2)).await?;
+        }
+        rows.into_iter()
             .map(|r| {
+                let physical: &str = r.get(2);
+                let key = keys.0[physical].as_deref();
+                if r.get::<Option<&str>, _>(16) != Some(physical)
+                    || !matches_scoring(r.get(17), key)
+                {
+                    return Err(motion::mismatch());
+                }
                 let finished_at: Option<i64> = r.get(7);
                 let started_at: Option<i64> = r.get(12);
                 // Priced as every board, the points and the evidence price it:
@@ -74,8 +131,7 @@ impl Store {
                 };
                 let cost = priced().or_else(|| r.get::<Option<f64>, _>(10));
                 let outcome: Option<&str> = r.get(5);
-                let evaluations = serde_json::from_str::<Vec<Evaluation>>(r.get::<&str, _>(11))
-                    .unwrap_or_default();
+                let evaluations = serde_json::from_str::<Vec<Evaluation>>(r.get::<&str, _>(11))?;
                 let mut summary = AttemptSummary {
                     id: r.get(0),
                     run_id: r.get(1),
@@ -90,6 +146,7 @@ impl Store {
                         q.as_of,
                     ),
                     score: crate::services::benchmarks::analysis::score_of(
+                        (physical, key),
                         outcome,
                         finished_at,
                         &evaluations,
@@ -116,21 +173,26 @@ impl Store {
                     summary.resolved_model = None;
                     summary.score = None;
                 }
-                summary
+                if summary.outcome.as_deref() == Some("judged") && summary.score.is_none() {
+                    summary.outcome = Some("pending_review".into());
+                }
+                Ok(summary)
             })
-            .collect())
+            .collect()
     }
 
     pub async fn attempt(&self, id: &str) -> Result<Attempt> {
-        let data = sqlx::query_scalar::<_, String>("SELECT data_json FROM attempts WHERE id=? UNION ALL SELECT data_json FROM workflow_steps WHERE attempt_id=? LIMIT 1")
-            .bind(id)
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| BenchmarkError::new("evidence_missing", "Attempt not found"))?;
-        Ok(crate::services::benchmarks::analysis::normalize_outcome(
-            serde_json::from_str(&data)?,
-        ))
+        let row = sqlx::query(
+            "SELECT version_id,data_json,json_type(data_json,'$.motionScoring') FROM attempts WHERE id=?
+            UNION ALL SELECT a.version_id,s.data_json,json_type(s.data_json,'$.motionScoring') FROM workflow_steps s
+            JOIN attempts a ON a.id=s.root_attempt_id WHERE s.attempt_id=? LIMIT 1",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| BenchmarkError::new("evidence_missing", "Attempt not found"))?;
+        ScoringKeys::default().read(self, &row).await
     }
 
     /// Every settled native session and judge session in the store, for

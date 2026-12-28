@@ -338,14 +338,40 @@ impl Store {
         account: Option<&str>,
         models: &[InventoryModel],
     ) -> Result<()> {
-        let observation = CandidateObservation {
+        self.record_inventory_result(provider, account, models, None)
+            .await
+    }
+    pub(crate) async fn record_inventory_result(
+        &self,
+        provider: &str,
+        account: Option<&str>,
+        models: &[InventoryModel],
+        refresh: Option<(uuid::Uuid, i64, String)>,
+    ) -> Result<()> {
+        let mut observation = CandidateObservation {
             id: uuid::Uuid::new_v4().to_string(),
             captured_at: now(),
             provider_id: provider.into(),
             account_id: account.map(str::to_owned),
             models: models.to_vec(),
             authoritative: true,
+            forced_refresh: None,
         };
+        if let Some((window_id, started_at, model_id)) = refresh {
+            // Bind the exact list, route and observation id in this same insert.
+            let result_sha256 = hash(&serde_json::to_vec(&(
+                window_id,
+                started_at,
+                &model_id,
+                &observation,
+            ))?);
+            observation.forced_refresh = Some(InventoryRefresh {
+                window_id,
+                started_at,
+                model_id,
+                result_sha256,
+            });
+        }
         sqlx::query("INSERT INTO candidate_observations(id,captured_at,provider_id,account_id,data_json) VALUES(?,?,?,?,?)").bind(&observation.id).bind(observation.captured_at).bind(provider).bind(account).bind(serde_json::to_string(&observation)?).execute(&self.pool).await?;
         Ok(())
     }
@@ -473,6 +499,13 @@ pub(in crate::services::benchmarks) fn evidence_among(
     }
     let versions: BTreeMap<_, _> = data.versions.iter().map(|v| (v.id.as_str(), v)).collect();
     if let Some(id) = &q.target_version_id {
+        // An exact question bypasses the pool, which leaves such a case out.
+        if q.mode == "exact" && data.excluded_version_ids.contains(id) {
+            return Err(BenchmarkError::new(
+                "version_excluded",
+                "Exact target version is excluded from all results",
+            ));
+        }
         if let Some(target) = versions.get(id.as_str()) {
             if q.purpose == "selector" && target.manifest.task_family != q.target_family {
                 return Err(BenchmarkError::new(
@@ -780,6 +813,7 @@ mod tests {
     }
     fn matrix() -> (QueryData, RoutingEvidenceQuery) {
         let mut data = QueryData {
+            excluded_version_ids: Default::default(),
             releases: Vec::new(),
             definitions: vec![],
             versions: vec![],
@@ -823,6 +857,7 @@ mod tests {
                     });
                     data.attempts.push(Attempt {
                         carried_from: None,
+                        motion_scoring: None,
                         pre_answer_refusals: 0,
                         infrastructure_retries: 0,
                         id: id.clone(),
@@ -1009,6 +1044,33 @@ mod tests {
             get_evidence(&data, &q).unwrap().candidates[0].status,
             "untested"
         );
+    }
+    #[test]
+    fn an_excluded_case_answers_no_exact_question_and_leaves_its_class() {
+        let (mut data, mut q) = matrix();
+        q.purpose = "analysis".into();
+        let class = get_evidence(&data, &q).unwrap();
+        assert_eq!(class.candidates[0].sample_count, 2);
+        q.mode = "exact".into();
+        q.target_version_id = Some("easy-0".into());
+        let exact = get_evidence(&data, &q).unwrap();
+        assert_eq!(exact.candidates[0].sample_count, 1);
+        data.excluded_version_ids.insert("easy-0".into());
+        // Even as of a date before anyone knew of the defect.
+        for cutoff in [1000, q.cutoff_at] {
+            q.cutoff_at = cutoff;
+            assert_eq!(
+                get_evidence(&data, &q).unwrap_err().code,
+                "version_excluded"
+            );
+        }
+        q.target_version_id = Some("easy-1".into());
+        let other = get_evidence(&data, &q).unwrap();
+        assert_eq!(other.candidates[0].sample_count, 1);
+        q.mode = "class".into();
+        let class = get_evidence(&data, &q).unwrap();
+        assert_eq!(class.candidates[0].sample_count, 1);
+        assert_eq!(class.candidates[0].missing_count, 0);
     }
     #[test]
     fn target_preview_held_out_future_and_incomplete_labels_never_qualify() {

@@ -144,11 +144,7 @@ async function evaluate(kind, output, spec, image, expectedExitCode = 0) {
     errors += chunk;
   });
   child.stdin.end(
-    JSON.stringify({
-      kind,
-      output,
-      spec,
-    }),
+    Buffer.isBuffer(output) ? output : JSON.stringify({ kind, output, spec }),
   );
   const code = await new Promise((resolve, reject) => {
     child.on("error", reject);
@@ -246,6 +242,237 @@ test("judge screenshots sample CSS and SVG at 400 ms and keep paused styles", as
     animated === expected,
     "Expected the same pixels as the static frame",
   );
+});
+
+test("timeline sheets keep CSS and nested SMIL in phase and respect pauses", async () => {
+  const viewport = { width: 320, height: 320 };
+  const scene = (duration, shape) => `
+    <style>
+      body { margin: 0 }
+      @keyframes slide { from { transform: translateX(0) } to { transform: translateX(240px) } }
+      .slide { animation: slide ${duration}s linear infinite }
+    </style>
+    <svg width="320" height="320"><svg width="320" height="320">
+      ${shape}
+      <rect y="100" width="20" height="20" fill="red"/>
+    </svg></svg>`;
+  for (const [seconds, timesMs] of [
+    [6, [0, 750, 1500, 2250, 3000, 3750, 4500, 5250, 6000]],
+    [4, [400, 1400, 2400, 3400, 4400]],
+  ]) {
+    const timeline = { timesMs, topHeight: 320 };
+    const capture = async (body) => {
+      const frame = await evaluate("render", body, { viewport, timeline });
+      assert.deepEqual(frame.result.timeline, timeline);
+      const png = Buffer.from(frame.screenshot, "base64");
+      assert.equal(png.readUInt32BE(16), viewport.width);
+      assert.equal(
+        png.readUInt32BE(20),
+        356 + Math.ceil(timesMs.length / 2) * 196,
+      );
+      assert.ok(png.length <= 4.5 * 1024 * 1024);
+      return frame.screenshot;
+    };
+    const css = scene(seconds, '<rect class="slide" width="20" height="20"/>');
+    const smil = scene(
+      seconds,
+      `<rect width="20" height="20">
+      <animate attributeName="x" from="0" to="240" dur="${seconds}s" repeatCount="indefinite"/>
+    </rect>`,
+    );
+    const frozen = scene(
+      seconds,
+      `<rect x="${96 / seconds}" width="20" height="20"/>`,
+    );
+    const paused = scene(
+      seconds,
+      '<rect class="slide" style="animation-play-state:paused;animation-delay:-400ms" width="20" height="20"/>',
+    );
+    const moving = await capture(css);
+    assert.ok(moving === (await capture(smil)), "CSS and SMIL phase mismatch");
+    assert.ok(moving === (await capture(css)), "Repeat changed the sheet");
+    const still = await capture(frozen);
+    assert.ok(still === (await capture(paused)), "Paused CSS advanced");
+    assert.ok(moving !== still, "Motion lost outside the 400 ms frame");
+    assert.ok(
+      moving !==
+        (await capture(css.replace(`${seconds}s linear`, "5s linear"))),
+      "Wrong period went undetected",
+    );
+  }
+});
+
+test("an oversized sheet fails instead of returning a partial timeline", async () => {
+  const result = await evaluate(
+    "render",
+    `<style>body{margin:0}</style><svg width="1600" height="900">
+      <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".41" numOctaves="2"/></filter>
+      <rect width="100%" height="100%" filter="url(#grain)"/></svg>`,
+    {
+      viewport: { width: 1600, height: 900 },
+      timeline: {
+        topHeight: 900,
+        timesMs: [0, 750, 1500, 2250, 3000, 3750, 4500, 5250, 6000],
+      },
+    },
+    undefined,
+    1,
+  );
+  assert.match(result.error, /Isolated browser broker failed/);
+});
+
+test("only visual renders accept the wide strip or a supported timeline", async () => {
+  const viewport = { width: 1920, height: 320 };
+  const frame = await evaluate("render", "<svg/>", { viewport });
+  const png = Buffer.from(frame.screenshot, "base64");
+  assert.equal(png.readUInt32BE(16), 1920);
+  assert.equal(png.readUInt32BE(20), 320);
+  assert.equal(frame.result.timeline, undefined);
+  for (const [kind, spec] of [
+    ["browser", { viewport }],
+    ["render", { viewport: { width: 1920, height: 321 } }],
+    ["render", { viewport: { width: 1919, height: 320 } }],
+    ["render", { timeline: null }],
+    [
+      "render",
+      { timeline: { topHeight: 320, timesMs: [400, 1400, 2400, 3400] } },
+    ],
+    [
+      "render",
+      { timeline: { topHeight: 701, timesMs: [400, 1400, 2400, 3400, 4400] } },
+    ],
+    [
+      "browser",
+      { timeline: { topHeight: 320, timesMs: [400, 1400, 2400, 3400, 4400] } },
+    ],
+  ]) {
+    const failure = await evaluate(kind, "<svg/>", spec, undefined, 1);
+    assert.match(failure.error, /Isolated browser broker failed/);
+  }
+});
+
+function javascriptFrame(spec, pool, source) {
+  return rawFrame(JSON.stringify([spec, pool]), source);
+}
+
+function rawFrame(text, source) {
+  const header = Buffer.from(text);
+  const prefix = Buffer.alloc(8);
+  prefix.write("JS01");
+  prefix.writeUInt32BE(header.length, 4);
+  return Buffer.concat([prefix, header, Buffer.from(source)]);
+}
+
+test("literal and pooled numbers preserve the same compact JSON budget", async () => {
+  const source = "function f(a){return a.every(x=>x===1e20)?0:1}";
+  const array = `[${Array(20000).fill("1e+20").join(",")}]`;
+  const spec = (args) =>
+    `{"functionName":"f","argsCases":[${Array(10).fill(`{"args":${args},"expected":0}`).join(",")}]}`;
+  const literal = spec(`[${array}]`);
+  assert.equal(Buffer.byteLength(literal), 1200294);
+  assert.equal(Buffer.byteLength(JSON.stringify(JSON.parse(literal))), 4400294);
+  const direct = await evaluate(
+    "javascript",
+    rawFrame(`[${literal},[]]`, source),
+  );
+  const pooled = await evaluate(
+    "javascript",
+    rawFrame(`[${spec('{"refs":[0]}')},[${array}]]`, source),
+  );
+  assert.equal(direct.pass, true);
+  assert.equal(direct.checks.length, 10);
+  assert.deepEqual(pooled.checks, direct.checks);
+});
+
+test("expanded bytes include repeated numeric tokens, UTF-8 and the whole spec", async () => {
+  const values =
+    "[1E20,1e+20,-1.0E+20,1e-6,1E-7,5e-324,1.7976931348623157e+308,-0.0,9007199254740993," +
+    "1.0000000e+00,".repeat(20) +
+    "1]";
+  const source =
+    "function f(a,b){return a!==b && a.every((x,i)=>Object.is(x,b[i])) && Object.is(a[7],-0) && a[5]===Number.MIN_VALUE && a[6]===Number.MAX_VALUE}";
+  const label = JSON.stringify('🦊",]:[\\');
+  const spec = (args, pad) =>
+    `{"extra":{"args":${label},"n":1.000000E+00},"argsCases":[{"expected":true,"args":${args}}],"functionName":"f","padding":"${pad}"}`;
+  const literal = `[${values},${values}]`;
+  const direct = await evaluate(
+    "javascript",
+    rawFrame(`[${spec(literal, "")},[]]`, source),
+  );
+  assert.equal(direct.pass, true);
+  const room = 4194304 - Buffer.byteLength(spec(literal, ""));
+  const frame = (n) =>
+    rawFrame(`[${spec('{"refs":[0,0]}', "x".repeat(n))},[${values}]]`, source);
+  assert.ok(frame(room + 1).length < 4194304);
+  assert.deepEqual(
+    (await evaluate("javascript", frame(room))).checks,
+    direct.checks,
+  );
+  const refused = await evaluate(
+    "javascript",
+    frame(room + 1),
+    undefined,
+    undefined,
+    1,
+  );
+  assert.ok(refused.error);
+  assert.equal(refused.pass, undefined);
+});
+
+test("pooled inputs are independent across positions and fresh realms", async () => {
+  const spec = {
+    functionName: "probe",
+    immutableArgs: [1],
+    argsCases: [1, 2].map((id) => ({
+      args: { refs: [0, 0, id] },
+      expected: [0, 0, id, "undefined", "🦊"],
+    })),
+  };
+  const pool = [{ nested: [0] }, 1, 2];
+  const source = `function probe(a,b,id){
+    const prior = typeof globalThis.visited;
+    globalThis.visited = true;
+    return [a.nested[0]++, b.nested[0], id, prior, "🦊"];
+  }`;
+  const run = (code) =>
+    evaluate("javascript", javascriptFrame(spec, pool, code));
+  const padded = `${source}/*${"\v".repeat(1048576 - Buffer.byteLength(source) - 4)}*/`;
+  assert.equal((await run(padded)).pass, true);
+  const mutated = await run(
+    source.replace("return [", "b.extra = 1; return ["),
+  );
+  assert.equal(mutated.pass, false);
+  assert.ok(mutated.checks.every((c) => c.outputMatches && !c.inputsPreserved));
+});
+
+test("invalid pool references and oversized expansion produce no verdict", async () => {
+  for (const args of [
+    undefined,
+    [],
+    {},
+    { refs: [-1] },
+    { refs: [1] },
+    { refs: [0.5] },
+    { refs: ["0"] },
+    { refs: [null] },
+    { refs: [0], other: 1 },
+    { refs: [0, 0, 0, 0] },
+  ]) {
+    const frame = javascriptFrame(
+      { functionName: "f", argsCases: [{ args, expected: 1 }] },
+      [args?.refs?.length === 4 ? "x".repeat(1048576) : 1],
+      "function f(){return 1;}",
+    );
+    const refused = await evaluate(
+      "javascript",
+      frame,
+      undefined,
+      undefined,
+      1,
+    );
+    assert.ok(refused.error);
+    assert.equal(refused.pass, undefined);
+  }
 });
 
 test("protected function assertions distinguish correct and incorrect repairs", async () => {
