@@ -36,4 +36,11 @@ ignore = [
   "RUSTSEC-2025-0081",
   "RUSTSEC-2025-0098",
   "RUSTSEC-2025-0100",
+
+  # zbus 5.19.0 — a message with an unknown header field cuts the connection off
+  # from D-Bus. Fixed only in 6.9.0, which no release of `tauri-plugin-opener` or
+  # `tauri-plugin-single-instance` admits (both require `zbus ^5.9`). Not
+  # compiled: every dependent pulls it in for Linux/BSD targets only, and
+  # `cargo tree -i zbus --target x86_64-pc-windows-msvc` prints nothing.
+  "RUSTSEC-2026-0724",
 ]
