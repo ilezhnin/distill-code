@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   acpGetSessionInfo: vi.fn(),
   setComputerUse: vi.fn(),
-  harnessModelOptions: vi.fn(),
+  harnessModelRows: vi.fn(),
   reconcileSessionRunSettings: vi.fn(),
 }));
 
@@ -25,8 +25,7 @@ vi.mock(
       >();
     return {
       ...actual,
-      harnessModelOptions: (...args: unknown[]) =>
-        mocks.harnessModelOptions(...args),
+      harnessModelRows: (...args: unknown[]) => mocks.harnessModelRows(...args),
     };
   },
 );
@@ -153,14 +152,14 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
     mocks.setComputerUse.mockImplementation(
       async (_sessionId: string, enabled: boolean) => ({ enabled }),
     );
-    mocks.harnessModelOptions.mockResolvedValue([
+    mocks.harnessModelRows.mockResolvedValue([
       {
-        model_id: "gpt-6.3-astra",
+        id: "gpt-6.3-astra",
         name: "GPT-6.3 Astra",
         group: "main",
-        efforts: ["low", "high", "persistent"],
-        default_effort: "high",
-        supports_fast: true,
+        efforts: ["low", "high", "persistent"].map((id) => ({ id, name: id })),
+        defaultEffort: "high",
+        supportsFast: true,
       },
     ]);
     mocks.reconcileSessionRunSettings.mockResolvedValue({

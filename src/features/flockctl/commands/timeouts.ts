@@ -9,6 +9,8 @@ import type { AppCommand } from "./types";
  * - sessions.create declares 900s because startup worktree creation may take
  *   up to 15 minutes; send/fork declare 60s for backend work.
  * - sessions.archive declares 150s for Git inspection and cleanup.
+ * - sessions.configure declares 90s: a model that reopens the session has up to
+ *   60s to answer, and its refusal must still reach the caller.
  * - Everything else is a fast local operation.
  *
  * The broker's MAX_COMMAND_TIMEOUT (900s) matches the largest value here, and

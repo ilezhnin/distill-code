@@ -2911,6 +2911,61 @@ describe("agents", () => {
     });
     expect(result).toEqual({ agent_id: "/agents/planner.md" });
   });
+
+  it("create takes a model by an alias that info models leaves out", async () => {
+    seedModelRows("claude-acp", [
+      {
+        id: "claude-opus-5-6",
+        name: "Opus 5.6",
+        efforts: [{ id: "high", name: "High" }],
+      },
+      {
+        id: "opus[1m]",
+        name: "Opus 5.6",
+        aliasOf: "claude-opus-5-6",
+        efforts: [{ id: "high", name: "High" }],
+      },
+    ]);
+    mocks.createPersona.mockResolvedValue({
+      id: "/agents/planner.md",
+      displayName: "Planner",
+      systemPrompt: "Plan migrations",
+      isBuiltin: false,
+      writable: true,
+    });
+
+    const listed = (await dispatchCommand(
+      "info",
+      { action: "list_models", harness_id: "claude-acp" },
+      ctx,
+    )) as { harnesses: Array<{ models: Array<{ model_id: string }> }> };
+    expect(listed.harnesses[0]?.models.map((model) => model.model_id)).toEqual([
+      "claude-opus-5-6",
+    ]);
+
+    // The effort makes it check the id against what the harness lists.
+    const result = await dispatchCommand(
+      "agents",
+      {
+        action: "create",
+        name: "Planner",
+        system_prompt: "Plan migrations",
+        provider: "claude-acp",
+        model: "opus[1m]",
+        effort: "high",
+      },
+      ctx,
+    );
+
+    expect(mocks.createPersona).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "claude-acp",
+        model: "opus[1m]",
+        effort: "high",
+      }),
+    );
+    expect(result).toEqual({ agent_id: "/agents/planner.md" });
+  });
 });
 
 describe("skills", () => {
@@ -2958,6 +3013,42 @@ describe("info", () => {
         },
       ],
     });
+  });
+
+  it("list_models shows one row per model, as the model picker does, while create still takes an alias", async () => {
+    seedModelRows("claude-acp", [
+      { id: "claude-opus-5-6", name: "Opus 5.6" },
+      { id: "opus[1m]", name: "Opus 5.6", aliasOf: "claude-opus-5-6" },
+      { id: "opus", name: "Opus 5.6", aliasOf: "opus[1m]" },
+      { id: "default", name: "Opus 5.6" },
+      { id: "claude-fable-5-2[1m]", name: "Fable 5.2", opensOnModel: true },
+      { id: "fable", name: "Fable 5.2", aliasOf: "claude-fable-5-2[1m]" },
+      // Nothing listed stands for this alias, so it is the model's only row.
+      { id: "haiku", name: "Haiku 5.5", aliasOf: "claude-haiku-5-5" },
+    ]);
+
+    const result = (await dispatchCommand(
+      "info",
+      { action: "list_models", harness_id: "claude-acp" },
+      ctx,
+    )) as { harnesses: Array<{ models: Array<{ model_id: string }> }> };
+
+    expect(result.harnesses[0]?.models.map((model) => model.model_id)).toEqual([
+      "claude-opus-5-6",
+      "claude-fable-5-2[1m]",
+      "haiku",
+    ]);
+
+    await dispatchCommand(
+      "sessions",
+      { action: "create", prompt: "hello", model_id: "opus[1m]" },
+      ctx,
+    );
+    expect(mocks.acpCreateSession).toHaveBeenCalledWith(
+      "claude-acp",
+      "/resolved/cwd",
+      expect.objectContaining({ modelId: "opus[1m]" }),
+    );
   });
 
   it("list_harnesses says which ready harness has spent its allowance and until when", async () => {

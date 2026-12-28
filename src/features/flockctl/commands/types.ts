@@ -90,6 +90,7 @@ export const COMMAND_ERROR_CODES = [
   "harness_not_ready",
   "provider_limit_reached",
   "model_not_found",
+  "model_switch_failed",
   "effort_not_available",
   "fast_not_supported",
   "blocked_unsaved_changes",

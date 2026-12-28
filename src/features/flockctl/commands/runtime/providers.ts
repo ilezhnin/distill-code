@@ -1,3 +1,4 @@
+import { hideAliasTwins } from "@/features/chat/lib/modelAliases";
 import type { ModelOption, ModelPickerGroup } from "@/features/chat/types";
 import {
   readinessFromReport,
@@ -154,15 +155,38 @@ export function modelEntryFromOption(model: ModelOption): ModelEntry {
   };
 }
 
-export async function harnessModelOptions(
+/**
+ * Every row the harness lists, other names of a model included, as the app
+ * holds them.
+ */
+export async function harnessModelRows(
   harnessId: string,
-): Promise<ModelEntry[]> {
+): Promise<ModelOption[]> {
   if (getProviderModelSelectionHint(harnessId) != null) {
     return [];
   }
   const store = useProviderModelCacheStore.getState();
   await store.refreshProviderModels(harnessId);
-  return store.getModelsForProvider(harnessId).map(modelEntryFromOption);
+  return store.getModelsForProvider(harnessId);
+}
+
+/**
+ * The full inventory, for checking a model id a caller passes: a chat or a
+ * role may name a model by an alias.
+ */
+export async function harnessModelOptions(
+  harnessId: string,
+): Promise<ModelEntry[]> {
+  return (await harnessModelRows(harnessId)).map(modelEntryFromOption);
+}
+
+/** The inventory to choose from: one row per model, as the picker shows it. */
+export async function harnessPickerModels(
+  harnessId: string,
+): Promise<ModelEntry[]> {
+  return hideAliasTwins(await harnessModelRows(harnessId)).map(
+    modelEntryFromOption,
+  );
 }
 
 export interface RequestedModelSelection {

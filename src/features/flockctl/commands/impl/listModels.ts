@@ -91,7 +91,7 @@ Result:
         findReadyHarnessOrThrow,
         harnessAllowance,
         listHarnessStatuses,
-        harnessModelOptions,
+        harnessPickerModels,
       },
     ] = await Promise.all([
       import("@/features/providers/modelSelectionHints"),
@@ -106,7 +106,7 @@ Result:
     const harnesses = await Promise.all(
       targets.map(async (harness) => {
         const [models, allowance] = await Promise.all([
-          harnessModelOptions(harness.id),
+          harnessPickerModels(harness.id),
           harnessAllowance(harness.id),
         ]);
         const hint = getProviderModelSelectionHint(harness.id);
