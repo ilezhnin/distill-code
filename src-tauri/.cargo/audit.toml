@@ -13,7 +13,8 @@
 
 [advisories]
 ignore = [
-  # rsa 0.9.10 — Marvin attack timing sidechannel. No fixed release exists.
+  # rsa 0.9.10 — Marvin attack timing sidechannel. Fixed in 0.10,
+  # outside the 0.9 range required by sqlx-mysql 0.8.6.
   # Not compiled: the only lock entry naming `rsa` is `sqlx-mysql`, an optional
   # sqlx dependency we do not enable (`sqlx` is `default-features = false` with
   # the `sqlite` driver only). `cargo tree -i rsa --workspace` prints nothing.
@@ -36,11 +37,4 @@ ignore = [
   "RUSTSEC-2025-0081",
   "RUSTSEC-2025-0098",
   "RUSTSEC-2025-0100",
-
-  # zbus 5.19.0 — a message with an unknown header field cuts the connection off
-  # from D-Bus. Fixed only in 6.9.0, which no release of `tauri-plugin-opener` or
-  # `tauri-plugin-single-instance` admits (both require `zbus ^5.9`). Not
-  # compiled: every dependent pulls it in for Linux/BSD targets only, and
-  # `cargo tree -i zbus --target x86_64-pc-windows-msvc` prints nothing.
-  "RUSTSEC-2026-0724",
 ]
