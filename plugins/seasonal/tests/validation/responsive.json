@@ -1,0 +1,119 @@
+{
+  "format": "DecorationPack/1",
+  "id": "mini",
+  "images": [{ "id": "tile", "width": 1, "height": 1 }],
+  "curves": ["linear"],
+  "scenes": [],
+  "completion": null,
+  "slots": [
+    {
+      "slot": "chat-background",
+      "layers": [
+        {
+          "when": { "minWidth": 960 },
+          "width": 1,
+          "height": 1,
+          "fit": "fixed",
+          "anchor": [0, 0],
+          "layout": [
+            { "range": [0, 8192], "bias": -154.8, "terms": [["width", 0.18]] },
+            { "range": [0, 8192], "terms": [[0, 1], ["height", -0.216]] },
+            { "range": [0, 8192], "terms": [[0, 1], [1, -1]] },
+            { "range": [-8192, 0], "terms": [[2, -0.5]] },
+            { "range": [-10, 10], "bias": 1, "terms": [[2, -0.01]] }
+          ],
+          "root": {
+            "kind": "group",
+            "x": 0,
+            "y": 0,
+            "when": { "minHeight": 40 },
+            "base": { "ux": 0.5, "tx": 0.25 },
+            "bind": { "x": 3, "txGain": 2 },
+            "tracks": [
+              {
+                "fields": ["tx"],
+                "durationMs": 1000,
+                "delayMs": 0,
+                "loop": true,
+                "keys": [[0, 0, 0], [1, 0, 1]]
+              }
+            ],
+            "children": [
+              {
+                "kind": "image",
+                "image": "tile",
+                "source": [0, 0, 1, 1],
+                "width": 1,
+                "height": 1,
+                "x": 0,
+                "y": 0,
+                "bind": { "pivotY": 3, "sx": 4 }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "slot": "shell-background",
+      "layers": [
+        {
+          "when": { "view": "home" },
+          "width": 1,
+          "height": 1,
+          "fit": "fixed",
+          "anchor": [0, 0],
+          "layout": [
+            { "range": [0, 8192], "terms": [["insetLeft", 1]] },
+            {
+              "range": [0, 122],
+              "when": { "clear": true, "minHeight": 980, "maxWidth": 1600 },
+              "bias": 720,
+              "terms": [["width", -0.45]]
+            },
+            {
+              "range": [0, 1],
+              "bias": -1.0787878787878789,
+              "terms": [
+                ["availableWidth", 0.0015151515151515152],
+                [1, 0.0030303030303030303]
+              ]
+            }
+          ],
+          "root": {
+            "kind": "image",
+            "image": "tile",
+            "source": [0, 0, 1, 1],
+            "width": 330,
+            "height": 1,
+            "x": 0,
+            "y": 0,
+            "bind": { "x": 0, "sx": 2, "above": [2, 0.29] }
+          }
+        }
+      ]
+    },
+    {
+      "slot": "shell-corner",
+      "layers": [
+        {
+          "when": { "view": "chat" },
+          "width": 430,
+          "height": 150,
+          "fit": "fixed",
+          "anchor": [0, 1],
+          "root": {
+            "kind": "image",
+            "image": "tile",
+            "source": [0, 0, 1, 1],
+            "width": 1,
+            "height": 1,
+            "x": 0,
+            "y": 0,
+            "when": { "maxViewportWidth": 1540 }
+          }
+        }
+      ]
+    }
+  ]
+}

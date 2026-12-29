@@ -1,0 +1,374 @@
+{
+  "id": "seasonal",
+  "version": "0.1.0",
+  "name": "Seasonal themes",
+  "description": "Decorate Flock for seasonal occasions and optionally play sounds when a turn finishes.",
+  "hostApi": "^1.6",
+  "minApp": "0.6.2",
+  "dataSchema": 1,
+  "locales": ["en"],
+  "backend": {
+    "kind": "node",
+    "entry": "backend/index.mjs"
+  },
+  "permissions": ["decoration.render", "decoration.completion"],
+  "contributes": {
+    "decoration.pack": [
+      {
+        "id": "paper",
+        "format": "DecorationPack/1"
+      }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "fields": [
+          {
+            "key": "mode",
+            "label": "Mode",
+            "group": "Seasonal themes",
+            "type": "select",
+            "default": "off",
+            "options": [
+              {
+                "value": "off",
+                "label": "Off"
+              },
+              {
+                "value": "automatic",
+                "label": "Automatic"
+              },
+              {
+                "value": "manual",
+                "label": "Manual"
+              }
+            ]
+          },
+          {
+            "key": "manualEvent",
+            "label": "Occasion",
+            "group": "Seasonal themes",
+            "type": "select",
+            "default": "none",
+            "visibleWhen": {
+              "key": "mode",
+              "is": "manual"
+            },
+            "options": [
+              {
+                "value": "none",
+                "label": "Choose an occasion"
+              },
+              {
+                "value": "winter-wonderland",
+                "label": "Winter Wonderland"
+              },
+              {
+                "value": "valentines",
+                "label": "Valentine’s Day"
+              },
+              {
+                "value": "saint-patrick",
+                "label": "St. Patrick’s Day"
+              },
+              {
+                "value": "sakura",
+                "label": "Sakura"
+              },
+              {
+                "value": "spring-festival",
+                "label": "Spring Festival"
+              },
+              {
+                "value": "summer-solstice",
+                "label": "Summer Solstice"
+              },
+              {
+                "value": "tanabata",
+                "label": "Tanabata"
+              },
+              {
+                "value": "perseids",
+                "label": "Perseids"
+              },
+              {
+                "value": "harvest",
+                "label": "Harvest"
+              },
+              {
+                "value": "halloween",
+                "label": "Halloween"
+              },
+              {
+                "value": "flock-lantern-festival",
+                "label": "Flock Lantern Festival"
+              },
+              {
+                "value": "christmas-and-new-year",
+                "label": "Christmas and New Year"
+              },
+              {
+                "value": "lunar-new-year",
+                "label": "Lunar New Year"
+              },
+              {
+                "value": "easter",
+                "label": "Easter"
+              },
+              {
+                "value": "april-fools",
+                "label": "April Fools’ Day"
+              },
+              {
+                "value": "cosmonautics-day",
+                "label": "Cosmonautics Day"
+              },
+              {
+                "value": "earth-day",
+                "label": "Earth Day"
+              },
+              {
+                "value": "programmers-day",
+                "label": "Programmers’ Day"
+              },
+              {
+                "value": "talk-like-a-pirate-day",
+                "label": "Talk Like a Pirate Day"
+              },
+              {
+                "value": "flock-anniversary",
+                "label": "Flock Anniversary"
+              },
+              {
+                "value": "friday-the-13th",
+                "label": "Friday the 13th"
+              }
+            ]
+          },
+          {
+            "key": "atmosphere",
+            "label": "Atmospheric effects",
+            "group": "Visual effects",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "surfaceDecoration",
+            "label": "Surface decorations",
+            "group": "Visual effects",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "avatarDecoration",
+            "label": "Avatar decorations",
+            "group": "Visual effects",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "intensity",
+            "label": "Effect intensity",
+            "group": "Visual effects",
+            "type": "number",
+            "default": 0.5,
+            "min": 0,
+            "max": 1,
+            "step": 0.01
+          },
+          {
+            "key": "rareScenes",
+            "label": "Occasional scenes",
+            "group": "Scene frequency",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "minMinutes",
+            "label": "Minimum minutes between scenes",
+            "group": "Scene frequency",
+            "type": "number",
+            "default": 5,
+            "min": 1,
+            "max": 120,
+            "step": 1
+          },
+          {
+            "key": "maxMinutes",
+            "label": "Maximum minutes between scenes",
+            "group": "Scene frequency",
+            "type": "number",
+            "default": 10,
+            "min": 1,
+            "max": 120,
+            "step": 1
+          },
+          {
+            "key": "soundEnabled",
+            "label": "Use seasonal completion sounds",
+            "group": "Seasonal sounds",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "volume",
+            "label": "Seasonal sound volume",
+            "group": "Seasonal sounds",
+            "type": "number",
+            "default": 0.5,
+            "min": 0,
+            "max": 1,
+            "step": 0.01
+          },
+          {
+            "key": "exclude-winter-wonderland",
+            "label": "Winter Wonderland",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-valentines",
+            "label": "Valentine’s Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-saint-patrick",
+            "label": "St. Patrick’s Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-sakura",
+            "label": "Sakura",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-spring-festival",
+            "label": "Spring Festival",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-summer-solstice",
+            "label": "Summer Solstice",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-tanabata",
+            "label": "Tanabata",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-perseids",
+            "label": "Perseids",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-harvest",
+            "label": "Harvest",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-halloween",
+            "label": "Halloween",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-flock-lantern-festival",
+            "label": "Flock Lantern Festival",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-christmas-and-new-year",
+            "label": "Christmas and New Year",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-lunar-new-year",
+            "label": "Lunar New Year",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-easter",
+            "label": "Easter",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-april-fools",
+            "label": "April Fools’ Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-cosmonautics-day",
+            "label": "Cosmonautics Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-earth-day",
+            "label": "Earth Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-programmers-day",
+            "label": "Programmers’ Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-talk-like-a-pirate-day",
+            "label": "Talk Like a Pirate Day",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-flock-anniversary",
+            "label": "Flock Anniversary",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "key": "exclude-friday-the-13th",
+            "label": "Friday the 13th",
+            "group": "Excluded occasions",
+            "type": "boolean",
+            "default": false
+          }
+        ]
+      }
+    ]
+  }
+}

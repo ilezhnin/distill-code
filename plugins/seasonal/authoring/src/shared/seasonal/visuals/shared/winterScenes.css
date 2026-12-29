@@ -1,0 +1,115 @@
+/*
+ * The colours of the rare scenes that both winter occasions share. The drawings are
+ * in puppets/, and how they move is in scenes.css.
+ */
+.winter-puppets {
+  --ink: rgb(24 66 98);
+  --tone-snow-lit: oklch(0.965 0.025 230);
+  --tone-snow-shade: oklch(0.8 0.08 238);
+  --tone-snow-edge: oklch(1 0 0);
+  --tone-drift-lit: oklch(0.955 0.022 232);
+  --tone-drift-shade: oklch(0.86 0.05 235);
+  --tone-drift-edge: oklch(1 0 0);
+  --tone-soot-lit: oklch(0.4 0.035 240);
+  --tone-soot-shade: oklch(0.26 0.035 245);
+  --tone-soot-edge: oklch(0.66 0.045 235);
+  --tone-breast-lit: oklch(0.72 0.15 36);
+  --tone-breast-shade: oklch(0.55 0.155 30);
+  --tone-breast-edge: oklch(0.86 0.09 42);
+  --tone-mantle-lit: oklch(0.72 0.03 235);
+  --tone-mantle-shade: oklch(0.56 0.04 240);
+  --tone-mantle-edge: oklch(0.87 0.025 230);
+  --tone-beak-lit: oklch(0.55 0.02 240);
+  --tone-beak-shade: oklch(0.38 0.025 245);
+  --tone-beak-edge: oklch(0.74 0.02 235);
+  --tone-twig-lit: oklch(0.5 0.06 50);
+  --tone-twig-shade: oklch(0.38 0.055 45);
+  --tone-twig-edge: oklch(0.68 0.06 60);
+  --tone-fox-lit: oklch(0.73 0.155 55);
+  --tone-fox-shade: oklch(0.57 0.155 42);
+  --tone-fox-edge: oklch(0.88 0.09 70);
+  --tone-cream-lit: oklch(0.965 0.024 82);
+  --tone-cream-shade: oklch(0.86 0.05 68);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-far-lit: oklch(0.5 0.11 42);
+  --tone-far-shade: oklch(0.4 0.09 38);
+  --tone-far-edge: oklch(0.7 0.09 55);
+  --tone-sock-lit: oklch(0.4 0.05 42);
+  --tone-sock-shade: oklch(0.28 0.045 36);
+  --tone-sock-edge: oklch(0.66 0.06 50);
+  --tone-mouse-lit: oklch(0.66 0.025 245);
+  --tone-mouse-shade: oklch(0.5 0.035 250);
+  --tone-mouse-edge: oklch(0.84 0.02 240);
+  --tone-dent-lit: oklch(0.8 0.075 236);
+  --tone-dent-shade: oklch(0.75 0.08 239);
+  --tone-dent-edge: oklch(0.96 0.02 230);
+  --tone-hollow-lit: oklch(0.77 0.07 236);
+  --tone-hollow-shade: oklch(0.66 0.08 238);
+  --tone-hollow-edge: oklch(0.9 0.04 232);
+  --tone-berry-lit: oklch(0.6 0.15 18);
+  --tone-berry-shade: oklch(0.46 0.13 14);
+  --tone-berry-edge: oklch(0.8 0.09 22);
+  --tone-carrot-lit: oklch(0.76 0.15 62);
+  --tone-carrot-shade: oklch(0.64 0.16 48);
+  --tone-carrot-edge: oklch(0.88 0.1 75);
+}
+:is([data-theme="dark"], .dark) .winter-puppets {
+  --ink: rgb(2 9 15);
+  --tone-snow-lit: oklch(0.96 0.014 222);
+  --tone-snow-shade: oklch(0.8 0.04 231);
+  --tone-snow-edge: oklch(0.99 0.005 220);
+  --tone-drift-lit: oklch(0.82 0.035 228);
+  --tone-drift-shade: oklch(0.6 0.052 234);
+  --tone-drift-edge: oklch(0.97 0.012 222);
+  --tone-soot-lit: oklch(0.44 0.05 238);
+  --tone-soot-shade: oklch(0.3 0.045 243);
+  --tone-soot-edge: oklch(0.82 0.04 228);
+  --tone-breast-lit: oklch(0.75 0.14 37);
+  --tone-breast-shade: oklch(0.57 0.14 30);
+  --tone-breast-edge: oklch(0.88 0.08 45);
+  --tone-mantle-lit: oklch(0.78 0.03 230);
+  --tone-mantle-shade: oklch(0.58 0.045 236);
+  --tone-mantle-edge: oklch(0.94 0.015 225);
+  --tone-beak-lit: oklch(0.7 0.02 235);
+  --tone-beak-shade: oklch(0.5 0.03 240);
+  --tone-beak-edge: oklch(0.88 0.02 230);
+  --tone-twig-lit: oklch(0.72 0.07 60);
+  --tone-twig-shade: oklch(0.52 0.07 50);
+  --tone-twig-edge: oklch(0.86 0.06 70);
+  --tone-fox-lit: oklch(0.78 0.14 58);
+  --tone-fox-shade: oklch(0.6 0.15 44);
+  --tone-fox-edge: oklch(0.92 0.07 75);
+  --tone-cream-lit: oklch(0.96 0.018 82);
+  --tone-cream-shade: oklch(0.83 0.035 68);
+  --tone-cream-edge: oklch(1 0 0);
+  --tone-far-lit: oklch(0.54 0.11 44);
+  --tone-far-shade: oklch(0.43 0.09 40);
+  --tone-far-edge: oklch(0.74 0.09 58);
+  --tone-sock-lit: oklch(0.57 0.085 42);
+  --tone-sock-shade: oklch(0.45 0.075 38);
+  --tone-sock-edge: oklch(0.78 0.07 55);
+  --tone-mouse-lit: oklch(0.8 0.02 240);
+  --tone-mouse-shade: oklch(0.6 0.035 245);
+  --tone-mouse-edge: oklch(0.93 0.012 235);
+  --tone-dent-lit: oklch(0.74 0.045 232);
+  --tone-dent-shade: oklch(0.66 0.052 234);
+  --tone-dent-edge: oklch(0.88 0.025 226);
+  --tone-hollow-lit: oklch(0.4 0.05 238);
+  --tone-hollow-shade: oklch(0.33 0.045 241);
+  --tone-hollow-edge: oklch(0.7 0.04 230);
+  --tone-berry-lit: oklch(0.62 0.135 18);
+  --tone-berry-shade: oklch(0.47 0.115 14);
+  --tone-berry-edge: oklch(0.8 0.08 22);
+  --tone-carrot-lit: oklch(0.8 0.14 65);
+  --tone-carrot-shade: oklch(0.67 0.15 50);
+  --tone-carrot-edge: oklch(0.92 0.08 78);
+}
+.winter-glint {
+  fill: #fff;
+}
+.winter-pupil {
+  fill: oklch(0.24 0.035 245);
+}
+.winter-rose {
+  fill: oklch(0.72 0.12 15);
+}

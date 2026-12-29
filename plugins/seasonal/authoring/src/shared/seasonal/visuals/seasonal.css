@@ -1,0 +1,40 @@
+/* The exporter supplies the viewport and palette. Inline measurements override
+   these defaults for each drawing. Nothing here needs the app shell. */
+:root {
+  --seasonal-intensity: 1;
+  --seasonal-play-state: paused;
+  --seasonal-radius: 0px;
+}
+
+/* Map the standalone exporter's inline measurements at the shell boundary. */
+[data-seasonal-shell] {
+  --seasonal-sidebar-width: var(--app-sidebar-outer-width, 0px);
+  --seasonal-sidebar-height: var(--app-sidebar-outer-height, 0px);
+  --seasonal-bottom-gap: var(--spacing-app-panel-gutter-bottom, 0px);
+}
+
+.seasonal-layer *,
+.seasonal-layer *::before,
+.seasonal-layer *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: freeze even animation shorthands */
+  animation-play-state: var(--seasonal-play-state) !important;
+}
+
+/* Keep the compositor fade on the scene, separate from its moving parts. */
+.seasonal-scene {
+  display: block;
+  height: 100%;
+  animation: seasonal-scene var(--seasonal-scene-duration) ease-in-out both;
+  animation-play-state: var(--seasonal-play-state);
+}
+@keyframes seasonal-scene {
+  0%,
+  99%,
+  100% {
+    opacity: 0;
+  }
+  4%,
+  95% {
+    opacity: 1;
+  }
+}

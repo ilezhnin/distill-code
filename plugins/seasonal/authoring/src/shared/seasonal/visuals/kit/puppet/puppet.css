@@ -1,0 +1,43 @@
+/*
+ * A paper theatre on the composer's edge, see puppet.tsx. Where the parts are pinned
+ * and how they move is in the scenes.css of an occasion, compiled from its scores in
+ * scripts/seasonal-scenes.
+ */
+.kit-ledge {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 360px;
+  height: 34px;
+  opacity: min(1, calc(var(--seasonal-intensity) * 2));
+  /* Drawn at twice the size and shown at half of it. The compositor resamples a
+     layer that is turned, and from four times the pixels it stays sharp. */
+  zoom: 2;
+  scale: 0.5;
+  transform-origin: 0 100%;
+}
+.kit-part,
+.kit-cut {
+  position: absolute;
+}
+/* No size: the origin of a part is its pin, and it turns and scales around it. */
+.kit-part {
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.kit-ledge-wing {
+  position: absolute;
+  inset: auto 0 0;
+  height: 9px;
+}
+/* The trim that is on screen anyway comes to the front of the puppets. So nothing is
+   drawn twice, and no light on it starts again. The scene draws the wing itself only
+   for somebody who has switched the trim off. */
+[data-seasonal-slot="composer"]:has(.kit-ledge-wing) > .seasonal-surface-art {
+  z-index: 1;
+}
+[data-seasonal-slot="composer"]:has(> .seasonal-surface-art) .kit-ledge-wing {
+  display: none;
+}

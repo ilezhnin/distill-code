@@ -1,0 +1,28 @@
+/* The colours of the puppets in the rare scenes. How they move is in scenes.css. */
+.fools-puppets {
+  --tone-skin-lit: oklch(0.85 0.075 74);
+  --tone-skin-shade: oklch(0.69 0.095 56);
+  --tone-skin-edge: oklch(0.97 0.035 84);
+  --tone-stalk-lit: oklch(0.72 0.09 58);
+}
+:is([data-theme="dark"], .dark) .fools-puppets {
+  --tone-skin-lit: oklch(0.88 0.06 78);
+  --tone-skin-shade: oklch(0.68 0.08 58);
+  --tone-skin-edge: oklch(0.97 0.03 86);
+  --tone-stalk-lit: oklch(0.78 0.075 66);
+}
+.fools-eye {
+  fill: oklch(0.28 0.06 330);
+}
+/* One px of thread that its part stretches. It comes out of nothing at the top. */
+.fools-thread {
+  position: absolute;
+  left: -0.45px;
+  width: 0.9px;
+  height: 1px;
+  background: linear-gradient(
+    transparent 8%,
+    color-mix(in oklab, var(--tone-thread-lit) 35%, transparent) 30%,
+    var(--tone-thread-lit) 62%
+  );
+}

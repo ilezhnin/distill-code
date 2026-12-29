@@ -1,0 +1,199 @@
+{
+  "format": "DecorationPack/1",
+  "id": "blue",
+  "images": [
+    {
+      "id": "tiles",
+      "width": 96,
+      "height": 48
+    }
+  ],
+  "curves": [
+    "linear",
+    "hold",
+    [0.42, 0, 0.58, 1],
+    {
+      "steps": 60
+    }
+  ],
+  "slots": [
+    {
+      "slot": "sidebar-rim",
+      "layers": [
+        {
+          "when": {},
+          "width": 16,
+          "height": 9,
+          "fit": "fixed",
+          "anchor": [0, 1],
+          "root": {
+            "kind": "image",
+            "x": 0,
+            "y": -7,
+            "image": "tiles",
+            "source": [0, 0, 48, 48],
+            "width": 16,
+            "height": 16
+          }
+        },
+        {
+          "when": {
+            "minWidth": 380
+          },
+          "width": 16,
+          "height": 9,
+          "fit": "fixed",
+          "anchor": [1, 1],
+          "root": {
+            "kind": "image",
+            "x": 0,
+            "y": -7,
+            "image": "tiles",
+            "source": [48, 0, 48, 48],
+            "width": 16,
+            "height": 16
+          }
+        }
+      ]
+    },
+    {
+      "slot": "shell-corner",
+      "layers": [
+        {
+          "when": {
+            "view": "chat"
+          },
+          "width": 430,
+          "height": 150,
+          "fit": "fixed",
+          "anchor": [0, 1],
+          "root": {
+            "kind": "group",
+            "x": 8,
+            "y": 130,
+            "response": "offset",
+            "tracks": [
+              {
+                "fields": ["tx"],
+                "durationMs": 2539190,
+                "delayMs": -30550,
+                "loop": true,
+                "direction": "alternate",
+                "keys": [[0, 2, 0], [1, 0, 8]]
+              }
+            ],
+            "children": [
+              {
+                "kind": "image",
+                "x": 0,
+                "y": 0,
+                "image": "tiles",
+                "source": [0, 0, 48, 48],
+                "width": 16,
+                "height": 16
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "slot": "toast-card",
+      "light": {
+        "tint": [0.93, 0.07, 78, 0.75],
+        "line": [0.78, 0.13, 70, 0.9]
+      },
+      "dark": {
+        "tint": [0.5, 0.15, 16, 0.42],
+        "line": [0.82, 0.13, 74, 0.8]
+      }
+    },
+    {
+      "slot": "toast-emblem",
+      "layers": [
+        {
+          "when": {},
+          "width": 28,
+          "height": 28,
+          "fit": "contain",
+          "anchor": [0.5, 0.5],
+          "root": {
+            "kind": "group",
+            "x": 14,
+            "y": 14,
+            "response": "quadratic",
+            "appear": [0.2, 0.3],
+            "tracks": [
+              {
+                "fields": ["angle"],
+                "durationMs": 60000,
+                "delayMs": 0,
+                "loop": true,
+                "direction": "reverse",
+                "keys": [[0, 3, 0], [1, 0, 360]]
+              },
+              {
+                "fields": ["opacity"],
+                "durationMs": 8000,
+                "delayMs": 0,
+                "loop": true,
+                "keys": [[0, 1, 1], [0.5, 2, 0.8], [1, 0, 1]]
+              }
+            ],
+            "children": [
+              {
+                "kind": "image",
+                "x": -8,
+                "y": -8,
+                "image": "tiles",
+                "source": [0, 0, 48, 48],
+                "width": 16,
+                "height": 16
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pass",
+      "durationMs": 14000,
+      "layers": [
+        {
+          "when": {},
+          "width": 360,
+          "height": 34,
+          "fit": "fixed",
+          "anchor": [0, 1],
+          "root": {
+            "kind": "image",
+            "x": 0,
+            "y": 8,
+            "image": "tiles",
+            "source": [48, 0, 48, 48],
+            "width": 16,
+            "height": 16,
+            "response": "saturate",
+            "pivot": [8, 8],
+            "base": {
+              "tiltX": -36,
+              "innerX": 62
+            },
+            "tracks": [
+              {
+                "fields": ["tx", "turnY"],
+                "durationMs": 14000,
+                "delayMs": 0,
+                "loop": false,
+                "keys": [[0, 0, 0, 0], [1, 0, 210, 360]]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "completion": null
+}

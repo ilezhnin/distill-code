@@ -1,0 +1,79 @@
+/*
+ * What lives in a picture. Each thing that moves is a small layer of its own, and a
+ * picture may have about forty of them. baked.css has the frames. Without motion a flame
+ * stands upright, a plume of smoke hangs over its chimney and no snow is in the air.
+ */
+.kit-flame,
+.kit-firelight,
+.kit-smoke,
+.kit-puff,
+.kit-speck {
+  --unit: var(--kit-unit, 1px);
+  position: absolute;
+  display: block;
+}
+.kit-flame,
+.kit-smoke,
+.kit-speck {
+  top: calc(var(--y) * var(--unit));
+  left: calc(var(--x) * var(--unit));
+}
+.kit-flame,
+.kit-smoke,
+.kit-puff {
+  transform-origin: 0 0;
+}
+.kit-smoke[data-blow="left"] {
+  scale: -1 1;
+}
+.kit-firelight {
+  inset: 0;
+}
+:is(.kit-flame, .kit-firelight, .kit-puff, .kit-speck) > .kit-paper {
+  position: absolute;
+  top: calc(var(--kit-top) * var(--unit));
+  left: calc(var(--kit-left) * var(--unit));
+}
+/* As with particles, a box is a tenth of the way it goes. */
+.kit-puff {
+  width: calc(var(--drift) * var(--unit) / 10);
+  height: calc(var(--rise) * var(--unit) / 10);
+  transform: translate(
+      calc(var(--at) * var(--at) * 400%),
+      calc(var(--at) * var(--at) * -400%)
+    )
+    scale(calc(0.3 + 0.7 * var(--at)));
+  opacity: calc(1 - 0.7 * var(--at));
+}
+.kit-speck {
+  width: calc(var(--blow) * var(--unit) / 10);
+  height: calc(var(--fall) * var(--unit) / 10);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kit-flame {
+    animation: kit-burn var(--time) ease-in-out var(--late) infinite;
+  }
+  .kit-firelight {
+    animation: kit-hearth var(--time) ease-in-out var(--late) infinite;
+  }
+  .kit-firelight[data-of="flame"] {
+    animation-name: kit-shine;
+  }
+  .kit-smoke {
+    animation: kit-bend 576s linear infinite;
+  }
+  .kit-puff {
+    animation: kit-puff-1 var(--time) linear var(--late) infinite;
+  }
+  .kit-puff:nth-child(2) {
+    animation-name: kit-puff-2;
+  }
+  .kit-puff:nth-child(3) {
+    animation-name: kit-puff-3;
+  }
+  .kit-speck {
+    animation: kit-spindrift 576s linear var(--late) infinite;
+  }
+}
