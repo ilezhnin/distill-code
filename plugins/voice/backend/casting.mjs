@@ -4,10 +4,9 @@
 // 0.2.0 nor dictation, which bring the same through expressive.mjs. Like in
 // speech.mjs the builder rewrites the path.
 
-export { NEUTRAL, resolveClip } from "../src/emotion/emotion.mjs";
+export { resolveClip } from "../src/emotion/emotion.mjs";
 export {
   checkSpeakers,
   LIBRARY_COMMANDS,
   resolveSpeech,
-  speakerFor,
 } from "./commands.mjs";

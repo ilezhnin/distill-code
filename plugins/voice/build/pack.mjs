@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.6.0]
+//   node build/pack.mjs OUT_DIR [--version 0.6.1]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -189,10 +189,9 @@ export const RELEASES = {
   // A natural voice can follow a speaker of the library. The recordings of the
   // operator stay in the data folder: no package ever holds one.
   "0.5.0": { dataSchema: 5, files: WITH_CASTING },
-  "0.6.0": { dataSchema: 5, files: WITH_CASTING },
+  "0.6.1": { dataSchema: 5, files: WITH_CASTING },
 };
-const FIRST = "0.1.0";
-const LAST = "0.6.0";
+const LAST = "0.6.1";
 /** Those whose plugin.json is kept beside this file. */
 const KEPT = ["0.3.0", "0.3.1", "0.4.0", "0.5.0"];
 const WITH_EXPRESSIVE = "0.3.0";
@@ -203,7 +202,7 @@ const WITH_EXPRESSIVE = "0.3.0";
  */
 const MOVED = new Map([
   ["backend/speech.mjs", 2],
-  ["backend/library.mjs", 2],
+  ["backend/library.mjs", 3],
   ["backend/expressive.mjs", 2],
   ["backend/casting.mjs", 1],
   ["backend/tts-silero-adapter.mjs", 1],
@@ -347,15 +346,20 @@ export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
   const files = readZip(bytes);
   check(files.has(SUMS), `${SUMS} is missing.`);
   check(files.has("plugin.json"), "plugin.json is missing.");
+  const names = new Set([...files.keys()].map((path) => path.toLowerCase()));
+  check(names.size === files.size, "Package names differ only by case.");
+  const lines = files.get(SUMS).toString("utf8").split("\n");
+  check(lines.pop() === "", `${SUMS} must end with a newline.`);
   const listed = new Map();
-  for (const line of files
-    .get(SUMS)
-    .toString("utf8")
-    .split("\n")
-    .slice(0, -1)) {
+  let previous = "";
+  for (const line of lines) {
     const [, digest, path] = /^([0-9a-f]{64}) {2}(.+)$/.exec(line) ?? [];
-    check(path && !listed.has(path), `${SUMS} has a line that is not allowed.`);
+    check(
+      path && path > previous && path !== SUMS,
+      `${SUMS} has a line that is not allowed.`,
+    );
     listed.set(path, digest);
+    previous = path;
   }
   for (const [path, data] of files) {
     checkName(path);
@@ -482,7 +486,7 @@ function describeRelease(data, version) {
  */
 export function pack({
   outDir,
-  version = FIRST,
+  version = LAST,
   root = VOICE,
   files = RELEASES[version]?.files,
 }) {
@@ -523,8 +527,14 @@ export function pack({
   const { id } = readManifest(packed.get("plugin.json"));
   mkdirSync(outDir, { recursive: true });
   const path = join(resolve(outDir), `${id}-${version}.flockplugin`);
-  writeFileSync(path, bytes);
-  return { path, sha256: sha256(bytes), files: packed };
+  try {
+    writeFileSync(path, bytes, { flag: "wx", flush: true });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const saved = readFileSync(path);
+  check(saved.equals(bytes), "This version already exists with different bytes or was not completely written.");
+  return { path, sha256: sha256(saved), files: packed };
 }
 
 if (
@@ -532,11 +542,10 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const usage = () => {
-    const versions = Object.keys(RELEASES).join(" | ");
-    console.error(`Usage: node build/pack.mjs OUT_DIR [--version ${versions}]`);
+    console.error(`Usage: node build/pack.mjs OUT_DIR [--version ${LAST}]`);
     process.exit(2);
   };
-  const options = { version: { type: "string", default: FIRST } };
+  const options = { version: { type: "string", default: LAST } };
   let args;
   try {
     args = parseArgs({ options, allowPositionals: true });
@@ -545,7 +554,7 @@ if (
   }
   const [outDir, ...rest] = args.positionals;
   const { version } = args.values;
-  if (!outDir || rest.length > 0 || !Object.hasOwn(RELEASES, version)) usage();
+  if (!outDir || rest.length > 0 || version !== LAST) usage();
   const { path, sha256: digest, files } = pack({ outDir, version });
   console.log(`${digest}  ${path} (${files.size} files)`);
 }

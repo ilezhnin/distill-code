@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 
 import { bondStatus, setBond } from "../src/bond/bond.mjs";
 import {
+  admit,
   quietUntil,
   reportBudget,
   reserve,
@@ -72,7 +73,7 @@ import {
   setInitiative,
   stopInitiative,
 } from "../src/initiative/initiative.mjs";
-import { MemoryBook } from "../src/memory/memory-book.mjs";
+import { MemoryBook, wording } from "../src/memory/memory-book.mjs";
 import { findSecret } from "../src/memory/secrets.mjs";
 import {
   cancelSleep,
@@ -104,7 +105,6 @@ import {
   traitsOf,
   usedMemories,
   withoutSecrets,
-  withTexts,
 } from "./context-pack.mjs";
 import { fromForm } from "./forms.mjs";
 
@@ -185,7 +185,7 @@ function readMemoryText(value) {
 }
 
 /** The app lists its personas, and only this plugin knows their fingerprint. */
-function readPersonas(value) {
+export function readPersonas(value) {
   if (!Array.isArray(value)) throw invalid("personas");
   return value.map((persona) => ({
     locator: persona?.locator,
@@ -201,13 +201,6 @@ export function pick(store, args, chat) {
 }
 
 const bookOf = (history) => MemoryBook.open(history.toJSON().memories);
-
-/** Letters and digits only, as the memory book compares two statements. */
-const wording = (text) =>
-  text
-    .normalize("NFKD")
-    .replace(/[^\p{L}\p{N}]|\p{DI}/gu, "")
-    .toUpperCase();
 
 /**
  * The messages in use that still have the old words in them. The host cannot
@@ -234,9 +227,9 @@ function describe(memory, used) {
 
 /** What is in use, as sleep reads it. */
 const readable = (history) =>
-  inUse(history).map(({ item, line, said }) => ({
+  inUse(history).map(({ item, author, said }) => ({
     source: "memory" in item ? { memory: item.memory } : item.source,
-    author: JSON.parse(line).author,
+    author,
     text: said,
   }));
 
@@ -275,7 +268,7 @@ function endSleep(
   }
   const { traits, skipped } = addDrift(store.autonomy(id).traits, steps);
   store.saveHistory(id, history);
-  store.saveAutonomy(id, { ...changes, sleep, traits });
+  store.saveAutonomy(id, { ...changes, sleep, traits, review: null });
   const report = describeReport(sleep.reports.at(-1));
   return { companion: id, report, pinned: skipped };
 }
@@ -294,8 +287,7 @@ function describeInitiative(store, id, now) {
     next: enabled ? nextOpportunity(initiative, exchanges) : null,
     decision: checkInitiative(initiative, {
       ...initiativeFrom(store, id, now),
-      // Whether a cap has room for a real turn is only known with its size.
-      maximum: { tokens: 0, costMicroUsd: 0 },
+      notice: initiative.deliver === "notice",
     }),
   };
 }
@@ -307,10 +299,11 @@ const initiativeFrom = (store, id, now) => ({
   budget: store.autonomy(id).budget,
 });
 
-/** The memories of a companion that are in use, with their texts. */
-const ownMemories = (store, id) =>
+/** Automatic publication also checks overlap with recent conversation. */
+const ownWords = (store, id, includeMessages = false) =>
   inUse(store.history(id)).flatMap(({ item, said }) =>
-    "memory" in item ? [{ memory: item.memory, text: said }] : [],
+    "memory" in item ? [{ memory: item.memory, text: said }]
+      : includeMessages ? [{ text: said }] : [],
   );
 
 /**
@@ -369,7 +362,18 @@ function requireAccounts(store, members) {
 }
 
 /** As much of a list as one answer takes, and at least one of it. */
-function pageOf(list, describeOne) {
+function afterId(items, after) {
+  if (after === undefined) return items;
+  const index = items.findIndex(({ id }) => id === after);
+  if (index < 0) throw invalid("after");
+  return items.slice(index + 1);
+}
+
+function fitsResponse(context, result) {
+  return Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: context.rpcId ?? Number.MAX_SAFE_INTEGER, result })) + 1 <= 256 * 1024;
+}
+
+function pageOf(list, describeOne, fits = () => true) {
   const page = [];
   let size = 0;
   for (const one of list) {
@@ -377,8 +381,27 @@ function pageOf(list, describeOne) {
     size += Buffer.byteLength(JSON.stringify(line));
     if (size > PAGE_BYTES && page.length > 0) break;
     page.push(line);
+    if (!fits(page)) {
+      page.pop();
+      if (!page.length) throw new CommandError("too_large", {}, "A record exceeds the host response limit.");
+      break;
+    }
   }
   return page;
+}
+
+function councilPage(context, base, field, records, describe, key) {
+  const result = (page) => {
+    const more = page.length < records.length;
+    return {
+      ...base,
+      [field]: page,
+      more,
+      ...(more && { nextAfter: page.at(-1)[key] }),
+    };
+  };
+  const page = pageOf(records, describe, (items) => fitsResponse(context, result(items)));
+  return result(page);
 }
 
 /** What `council-round` does, by its `action`. */
@@ -393,8 +416,10 @@ const ROUND_ACTIONS = {
     const { store, now } = context;
     const { before, council } = openCouncil(context, args.council);
     const { companion, maximum } = args;
-    const attempt = randomUUID();
-    const next = requestTurn(council, { id: attempt, companion, maximum, now });
+    const attempt = context.attempt ?? randomUUID();
+    const next = requestTurn(council, {
+      id: attempt, companion, maximum, now, fits: context.fits, audience: context.audience,
+    });
     const { request, waiting } = next;
     if (!request) {
       const saved = saveCouncil(context, before, next.council);
@@ -438,6 +463,9 @@ const ROUND_ACTIONS = {
     readArgs(args, ["council", "action", "turn", "answer", "usage"]);
     const { turn, answer, usage } = args;
     const { before, council } = openCouncil(context, args.council);
+    const { member } = requireTurn(council, turn);
+    if (!context.automatic && context.store.autonomy(member.companion).attempts.some((one) => one.attempt === turn))
+      throw new CommandError("busy", {}, "Wait for the reply to this council request.");
     const after = holdAnswer(council, {
       turn,
       answer,
@@ -457,12 +485,14 @@ const ROUND_ACTIONS = {
     const { store, now } = context;
     const { before, council } = openCouncil(context, args.council);
     const { member } = requireTurn(council, args.turn);
-    const own = ownMemories(store, member.companion);
+    requireAccounts(store, council.members);
+    const own = ownWords(store, member.companion, context.automatic);
     const after = publishTurn(council, {
       turn: args.turn,
       own,
       now,
       automatic: context.automatic,
+      audience: context.audience,
     });
     return { ...saveCouncil(context, before, after), entry: args.turn };
   },
@@ -522,7 +552,6 @@ function steer({ store, now }, council, { action, text, to, members }) {
 function toItem({ store, now }, { id, name, role, style, avatar }, place) {
   const history = store.history(id);
   const said = history.toJSON().ledger.exchanges.flatMap((one) => one.messages);
-  const { disclosures } = store.index.companions.find((one) => one.id === id);
   const bound = store.index.chats.find(({ companion }) => companion === id);
   // A removed message stays in the ledger without its text.
   const messageCount = said.filter(({ text }) => text !== null).length;
@@ -531,18 +560,12 @@ function toItem({ store, now }, { id, name, role, style, avatar }, place) {
     id,
     name,
     ...(avatar && { avatar }),
-    subtitle: role || style,
-    role,
-    style,
-    messageCount,
+    subtitle: [...(role || style)].slice(0, 80).join(""),
     // The app's sidebar reads `count` and `quiet`.
     count: messageCount,
-    memoryCount: usedMemories(history).size,
-    quietMode,
     quiet: quietMode,
     primary: place === 0,
     chatId: bound?.chat ?? null,
-    allowedAccountsCount: disclosures.length,
   };
 }
 
@@ -643,7 +666,7 @@ const COMMANDS = {
 
   "companion-delete"({ store }, args, chat) {
     readArgs(args, ["companion"]);
-    const id = pick(store, args, chat);
+    const id = store.index.pendingDeletes.includes(args.companion) ? args.companion : pick(store, args, chat);
     if (
       store.councils.some(
         ({ control, members }) =>
@@ -658,31 +681,39 @@ const COMMANDS = {
 
   /** `items` is for a view of the app, and `companions` adds the details. */
   "companion-list"(context, args) {
-    readArgs(args, []);
+    readArgs(args, [], ["after"]);
     const { store } = context;
-    const { companions, profiles, chats } = store.index;
+    const { companions, profiles, chats, pendingDeletes } = store.index;
+    if (profiles.length > 200) throw new CommandError("too_large", {}, "The gallery supports up to 200 companions.");
     const items = profiles.map((one, place) => toItem(context, one, place));
-    return {
-      items,
-      companions: items.map((item) => {
-        const { id } = item;
-        const { persona, disclosures } = companions.find(
-          (companion) => companion.id === id,
-        );
-        const { ledger, memories } = store.history(id).toJSON();
-        return {
-          ...item,
-          companion: id,
-          persona: persona?.locator ?? null,
-          accounts: disclosures,
-          chats: chats
-            .filter(({ companion }) => companion === id)
-            .map(({ chat }) => chat),
-          turns: ledger.exchanges.length,
-          memories: memories.memories.length,
-        };
-      }),
-    };
+    const all = afterId(items, args.after);
+    const result = { items, ...(pendingDeletes.length && { pendingDeletes }), companions: [] };
+    for (const item of all) {
+      const { id } = item;
+      const { persona, disclosures } = companions.find((one) => one.id === id);
+      const { ledger, memories } = store.history(id).toJSON();
+      const attempts = store.autonomy(id).attempts;
+      const detail = {
+        ...item, companion: id, persona: persona?.locator ?? null,
+        accounts: disclosures,
+        chats: chats.filter(({ companion }) => companion === id).map(({ chat }) => chat),
+        turns: ledger.exchanges.length, memories: memories.memories.length,
+        memoryCount: usedMemories(store.history(id)).size,
+        ...(attempts.length && { attempts }),
+        ...(attempts.some((one) => one.state === "unresolved") && {
+          warning: "Delivery unresolved. Refresh chat history to check for a matching completed turn.",
+        }),
+      };
+      result.companions.push(detail);
+      if (!fitsResponse(context, { ...result, nextAfter: id, more: true })) {
+        result.companions.pop();
+        if (!result.companions.length) throw invalid("after");
+        result.nextAfter = result.companions.at(-1).id;
+        result.more = true;
+        break;
+      }
+    }
+    return result;
   },
 
   /**
@@ -828,6 +859,8 @@ const COMMANDS = {
       }
     } else if (!ids.size && args.messages === undefined)
       throw invalid("memory");
+    if (pruneStale && !ids.size && Array.isArray(messages) && !messages.length)
+      return { companion, forgotten: [], stillSaid: [] };
     const memories = [...ids];
     const old = memories.map((id) => book.inspect(id));
     const next = history.revoke({ memories, messages });
@@ -851,7 +884,7 @@ const COMMANDS = {
       )
     )
       throw invalid("kind");
-    if (!["all", "active", "stale", "replaced", "revoked"].includes(status))
+    if (!["all", "active", "stale", "replaced", "revoked", "archived"].includes(status))
       throw invalid("status");
     const needle = query.toLowerCase();
     const companion = pick(store, args, chat);
@@ -914,18 +947,17 @@ const COMMANDS = {
     if (!Number.isSafeInteger(limit) || limit < 0 || limit > limits.max) {
       throw invalid("contextBytes");
     }
-    const { text, items, omitted } = store.history(id).context({
-      companions: store.index.companions,
-      personas: readPersonas(args.personas),
-      provider: args.provider,
-      account: args.account,
-      limit,
-    });
-    const { told, withheld } = withoutSecrets(withTexts(text, items));
+    const { companions } = store.index;
+    requirePersona(companions, { id, personas: readPersonas(args.personas) });
+    requireDisclosure(companions, { id, provider: args.provider, account: args.account });
+    const view = store.history(id).project();
+    const used = new Set(view.memories.map(({ item }) => item.memory));
+    const { entries, omitted } = view.select(limit);
+    const { told, withheld } = withoutSecrets(entries);
     return {
       companion: id,
       name: profileOf(store, id).name,
-      character: characterOf(store, id, args.intent),
+      character: characterOf(store, id, args.intent, used),
       text: told.map(({ line }) => `${line}\n`).join(""),
       items: told.map(({ item }) => item),
       omitted,
@@ -1092,11 +1124,15 @@ const COMMANDS = {
     return { companion: id, ...reportBudget(budget, now) };
   },
 
-  "sleep-start"({ store, now, quietSleep }, args, chat) {
+  "sleep-start"({ store, now, quietSleep, fits }, args, chat) {
     readArgs(args, [], ["companion"]);
     const id = pick(store, args, chat);
     const used = readable(store.history(id));
-    const run = { id: randomUUID(), now, used };
+    const run = { id: randomUUID(), now, used, startedAt: now };
+    if (fits) {
+      const bond = bondOf(store, id, now);
+      run.fits = (items, basis) => fits(items, evaluationRubric(bond, run, { basis }, store.history(id), now));
+    }
     const sleep = startSleep(store.autonomy(id).sleep, run);
     if (
       quietSleep &&
@@ -1114,7 +1150,7 @@ const COMMANDS = {
   },
 
   /** The next batch for this provider account, if the budget has room. */
-  "sleep-next"({ store, now, automatic, quietSleep }, args, chat) {
+  "sleep-next"({ store, now, automatic, quietSleep, fits, attempt = randomUUID(), review }, args, chat) {
     readArgs(
       args,
       ["personas", "provider", "account"],
@@ -1127,11 +1163,12 @@ const COMMANDS = {
     if (!automatic) requirePersona(companions, { id, personas });
     requireDisclosure(companions, { id, provider, account });
     const history = store.history(id);
-    const { sleep, budget } = store.autonomy(id);
+    const { sleep, budget, attempts } = store.autonomy(id);
+    if (!automatic && attempts.some((one) => one.kind === "sleep"))
+      throw new CommandError("busy", {}, "Resolve the previous sleep request first.");
     const used = readable(history);
     const refused = refuseIfChanged(sleep, { now, used, history });
     if (refused) return endSleep(store, id, refused);
-    const attempt = randomUUID();
     const next = nextBatch(sleep, { attempt, used });
     const origin = "sleep";
     const taken = reserve(budget, {
@@ -1145,7 +1182,6 @@ const COMMANDS = {
       const { allowed: _, ...paused } = taken.decision;
       return { companion: id, ...describeSleep(sleep), paused };
     }
-    store.saveAutonomy(id, { sleep: next.sleep, budget: taken.budget });
     const { batch, batches, items } = next;
     const rubric = evaluationRubric(
       bondOf(store, id, now),
@@ -1154,6 +1190,9 @@ const COMMANDS = {
       history,
       now,
     );
+    if (fits && !fits(items, rubric))
+      throw new CommandError("too_long", {}, "The current sleep batch exceeds the message limit. Cancel and replan.");
+    store.saveAutonomy(id, { sleep: next.sleep, budget: taken.budget, ...(review && { review }) });
     return {
       companion: id,
       attempt,
@@ -1165,12 +1204,14 @@ const COMMANDS = {
   },
 
   /** `result` has `summaries`, texts, and `drift`, steps of traits. */
-  "sleep-finish"({ store, now }, args, chat) {
+  "sleep-finish"({ store, now, automatic }, args, chat) {
     readArgs(args, ["attempt", "result", "usage"], ["companion"]);
     const id = pick(store, args, chat);
     const { attempt, result, usage } = args;
     const history = store.history(id);
     const known = store.autonomy(id);
+    if (!automatic && known.attempts.some((one) => one.attempt === attempt))
+      throw new CommandError("busy", {}, "Wait for the reply to this sleep request.");
     const sleep = finishBatch(known.sleep, { attempt, result });
     const budget = settle(known.budget, { attempt, usage });
     const used = readable(history);
@@ -1181,12 +1222,15 @@ const COMMANDS = {
   },
 
   /** Writes the summaries, or ends as refused when something was forgotten. */
-  "sleep-commit"({ store, now }, args, chat) {
-    readArgs(args, [], ["companion"]);
+  "sleep-commit"({ store, now, verifiedReview }, args, chat) {
+    readArgs(args, ["run"], ["companion"]);
     const id = pick(store, args, chat);
     const history = store.history(id);
     const used = readable(history);
-    const { sleep } = store.autonomy(id);
+    const { sleep, review } = store.autonomy(id);
+    const previous = sleep.reports.find((one) => one.run === args.run && one.outcome === "committed");
+    if (previous && !sleep.run) return { companion: id, report: describeReport(previous) };
+    if (sleep.run?.id !== args.run || (review && verifiedReview !== review.run)) throw invalid("run");
     const bond = bondOf(store, id, now);
     return endSleep(
       store,
@@ -1217,14 +1261,28 @@ const COMMANDS = {
   },
 
   /** The sleep that is going on and the latest reports, newest first. */
-  "sleep-show"({ store }, args, chat) {
-    readArgs(args, [], ["companion"]);
+  "sleep-show"({ store, now }, args, chat) {
+    readArgs(args, [], ["companion", "batch"]);
     const id = pick(store, args, chat);
-    const { sleep } = store.autonomy(id);
+    const { sleep, budget } = store.autonomy(id);
+    const scheduled = admit(budget, { now, origin: "sleep", quietSleep: true });
     const reports = sleep.reports.slice(-MAX_REPORTS).reverse();
+    const batch = args.batch ?? 1;
+    const current = sleep.run?.batches[batch - 1];
+    if (args.batch !== undefined && (!Number.isSafeInteger(batch) || !current)) throw invalid("batch");
+    const review = current?.result && {
+      run: sleep.run.id, batch, origin: "generated", sources: current.basis,
+      ...current.result,
+      ...(batch < sleep.run.batches.length && { nextBatch: batch + 1 }),
+    };
     return {
       companion: id,
       ...describeSleep(sleep),
+      ...(review && { review }),
+      scheduled,
+      ...(scheduled.reason === "bound_missing" && {
+        hint: "Clear the cap for scheduled sleep or start manually with a positive estimate.",
+      }),
       reports: reports.map(describeReport),
     };
   },
@@ -1269,13 +1327,12 @@ const COMMANDS = {
   },
 
   /** Takes the next opportunity to speak first, if there is one now. */
-  "initiative-claim"({ store, now, targetChat }, args, chat) {
+  "initiative-claim"({ store, now, targetChat, notice, attempt = randomUUID() }, args, chat) {
     readArgs(args, [], ["companion", "maximum"]);
     const id = pick(store, args, chat);
-    const attempt = randomUUID();
     const { decision, ...taken } = claimInitiative(
       store.autonomy(id).initiative,
-      { ...initiativeFrom(store, id, now), attempt, maximum: args.maximum },
+      { ...initiativeFrom(store, id, now), attempt, notice, maximum: args.maximum },
     );
     if (!decision.allowed) {
       const { allowed: _, ...paused } = decision;
@@ -1333,7 +1390,7 @@ const COMMANDS = {
     if (!profileOf(store, owner)) throw new CommandError("unknown_companion");
     const { before, council } = openCouncil(context, args.council);
     requireOngoing(council);
-    const own = ownMemories(store, owner).find((one) => one.memory === memory);
+    const own = ownWords(store, owner).find((one) => one.memory === memory);
     if (!own) throw new CommandError("memory_not_in_use");
     const id = randomUUID();
     const { text } = own;
@@ -1394,15 +1451,15 @@ const COMMANDS = {
     readArgs(args, [], ["council", "after", "turn"]);
     const { store, now } = context;
     if (args.council === undefined) {
-      readArgs(args, []);
-      const all = store.councils.toReversed();
-      const councils = pageOf(all, (one) =>
-        describeCouncil(openCouncil(context, one.id).council, now),
-      );
-      return { councils, more: councils.length < all.length };
+      readArgs(args, [], ["after"]);
+      const all = afterId(store.councils.toReversed(), args.after);
+      return councilPage(context, {}, "councils", all,
+        (one) => describeCouncil(openCouncil(context, one.id).council, now),
+        "council");
     }
     const { council } = openCouncil(context, args.council);
     if (args.turn !== undefined) {
+      if (args.after !== undefined) throw invalid("after");
       const { id, member, status, reason, answer } = requireTurn(
         council,
         args.turn,
@@ -1413,6 +1470,10 @@ const COMMANDS = {
         ...member,
         status,
         reason,
+        ...(status === "held" && {
+          reviewReason: "Review this answer and all destination accounts before publishing.",
+          members: council.members,
+        }),
         answer,
       };
     }
@@ -1422,8 +1483,7 @@ const COMMANDS = {
       if (place < 0) throw invalid("after");
       entries = entries.slice(place + 1);
     }
-    const page = pageOf(entries, (one) => describeEntry(council, one, now));
-    return {
+    const base = {
       ...describeCouncil(council, now),
       turns: council.turns.map(
         ({ id, member, round, kind, status, reason, fenced }) => ({
@@ -1438,9 +1498,9 @@ const COMMANDS = {
       ),
       grants: council.grants.map(({ text: _, council: __, ...one }) => one),
       relations: council.relations,
-      entries: page,
-      more: page.length < entries.length,
     };
+    return councilPage(context, base, "entries", entries,
+      (one) => describeEntry(council, one, now), "id");
   },
 };
 

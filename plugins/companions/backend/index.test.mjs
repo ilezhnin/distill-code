@@ -300,7 +300,7 @@ describe("autonomy over stdio", () => {
     assert.equal(phase, "ready");
     assert.equal(await host.stop(), 0);
     host = await start();
-    const { report } = await host.command("sleep-commit", {}, CHAT);
+    const { report } = await host.command("sleep-commit", { run: (await host.command("sleep-show", {}, CHAT)).run.run }, CHAT);
     assert.equal(report.run, run.run);
     assert.equal(report.outcome, "committed");
     assert.equal(report.memories.length, 1);
@@ -324,7 +324,7 @@ describe("autonomy over stdio", () => {
     const { attempt } = await host.command("sleep-next", ASK, CHAT);
     const done = { attempt, result: RESULT, usage: {} };
     await host.command("sleep-finish", done, CHAT);
-    await host.command("sleep-commit", {}, CHAT);
+    await host.command("sleep-commit", { run: (await host.command("sleep-show", {}, CHAT)).run.run }, CHAT);
     await host.command("sleep-undo", { run: run.run }, CHAT);
     assert.equal((await preview(host)).text, before);
     assert.equal(await warmth(host), 0);
@@ -348,7 +348,7 @@ describe("autonomy over stdio", () => {
     const done = { attempt, result: RESULT, usage: { tokens: 1 } };
     await host.command("sleep-finish", done, CHAT);
     await host.command("memory-forget", { memory }, CHAT);
-    const { report } = await host.command("sleep-commit", {}, CHAT);
+    const { report } = await host.command("sleep-commit", { run: (await host.command("sleep-show", {}, CHAT)).run.run }, CHAT);
     assert.equal(report.outcome, "refused");
     assert.equal(report.changed, 1);
     assert.doesNotMatch((await preview(host)).text, /cat/);
@@ -406,7 +406,8 @@ describe("autonomy over stdio", () => {
     assert.equal(budget.paused.reason, "usage_unknown");
     const usage = { tokens: 40 };
     budget = await host.command("budget-settle", { attempt, usage }, CHAT);
-    assert.equal(budget.paused, null);
+    assert.equal(budget.paused.reason, "bound_missing");
+    assert.equal(budget.paused.metric, "tokens");
     assert.equal(budget.used.tokens, 40);
   });
 
@@ -616,11 +617,11 @@ describe("a command without an open chat", () => {
         [[memory, "Likes tea."]],
       );
       await invoke(host, "account-allow", { companion, ...ACCOUNT });
-      const { items } = await invoke(host, "companion-list");
+      const { items, companions } = await invoke(host, "companion-list");
       assert.equal(items.length, 1);
       assert.equal(items[0].subtitle, "A patient guide");
-      assert.equal(items[0].memoryCount, 1);
-      assert.equal(items[0].allowedAccountsCount, 1);
+      assert.equal(companions[0].memoryCount, 1);
+      assert.equal(companions[0].accounts.length, 1);
       assert.equal(items[0].chatId, null);
       await host.settled();
       assert.deepEqual(host.calls, []);
@@ -651,7 +652,7 @@ describe("a command without an open chat", () => {
       });
       assert.equal(error.data.code, "invalid_params");
       assert.equal(error.data.field, "chat");
-      const { items } = await invoke(host, "companion-list");
+      const { items, companions } = await invoke(host, "companion-list");
       assert.equal(items[0].chatId, null);
     });
   }
@@ -694,7 +695,7 @@ describe("a command without an open chat", () => {
     await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
     const { items } = await host.command("companion-list");
     assert.equal(items[0].chatId, CHAT);
-    assert.equal(items[0].messageCount, 2);
+    assert.equal(items[0].count, 2);
   });
 });
 
@@ -727,7 +728,7 @@ describe("the host's own protocol", () => {
     };
     assert.deepEqual(await host.call("initialize", hello), {
       id: "companions",
-      version: "0.5.0",
+      version: "0.5.1",
       hostApi: "^1.5",
     });
     assert.deepEqual(await host.call("activate", {}), { active: true });
@@ -886,7 +887,7 @@ describe("the life of the process", () => {
     );
     assert.deepEqual(await host.call("initialize"), {
       id: "companions",
-      version: "0.5.0",
+      version: "0.5.1",
       hostApi: "^1.5",
     });
     assert.deepEqual(await host.call("ping"), { active: false });
@@ -958,6 +959,7 @@ describe("the life of the process", () => {
     // Switched on again, it goes on with the same companion.
     host.gate = null;
     host.chats.add(CHAT);
+    await host.settled(); // Wait for a new subscription after revocation.
     await host.endTurn(CHAT, turn(1, "Hello", "Hi"));
     assert.equal(await turnsOf(host), 1);
   });

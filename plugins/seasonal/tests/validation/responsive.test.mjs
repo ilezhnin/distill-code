@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { validate } from "../../tooling/validate.mjs";
+import { readVisual } from "../../build/pack.mjs";
+import { table } from "../../tooling/responsive-validation.mjs";
+import { serializePack, validate } from "../../tooling/validate.mjs";
 import { neutral } from "./neutral.mjs";
 import mini from "./responsive.json" with { type: "json" };
 
@@ -15,6 +20,35 @@ function drawing(slot = "chat-left") {
   };
   return { pack, layer, root: layer.root, check: () => validate(pack, images) };
 }
+
+test("audit_seasonal_9_regression", () => {
+  for (const termsFirst of [false, true]) {
+    const { layout, row } = table({ termsFirst });
+    const range = [0, 16384];
+    const terms = [["width", 1]];
+    const first = row(terms);
+    assert.equal(first, 0);
+    assert.equal(row(terms, range), first);
+    const next = [[first, 0.5]];
+    const when = { minWidth: 300 };
+    assert.equal(row(next, range, 2, when), 1);
+    assert.equal(row(next, range, 2, when), 1);
+    assert.equal(
+      JSON.stringify(layout),
+      JSON.stringify(
+        termsFirst
+          ? [
+              { terms, range },
+              { terms: next, range, bias: 2, when },
+            ]
+          : [
+              { range, terms },
+              { range, terms: next, bias: 2, when },
+            ],
+      ),
+    );
+  }
+});
 
 test("legacy layout accepts inclusive limits and keeps the compiler input intact", () => {
   const { pack, layer, root, check } = drawing();
@@ -420,7 +454,7 @@ test("bound scales include zero, skew and interpolated child extrema in branch b
   assert.equal(check().maxScale, 0);
 });
 
-test("one million JSON values include layout terms even when the byte budget fits", () => {
+function millionValues() {
   const { pack, layer, root, check } = drawing();
   const offsets = Array.from({ length: 512 }, (_, i) =>
     i === 511 ? 1 : i / 1000,
@@ -471,8 +505,49 @@ test("one million JSON values include layout terms even when the byte budget fit
   const rows = structuredClone(layer.layout);
   pack.slots[0].layers[0] = { ...layer, layout: rows };
   for (const row of rows.slice(0, 73)) row.bias = 0;
+  return { pack, rows, check };
+}
+
+test("one million JSON values include layout terms even when the byte budget fits", () => {
+  const { pack, rows, check } = millionValues();
   assert.equal(check().nodes, 4096);
   rows[73].bias = 0;
   assert(Buffer.byteLength(JSON.stringify(pack)) < 4194304);
   assert.throws(check, /JSON value budget/);
+});
+
+function withCues(t, id, headroom) {
+  const { pack, rows } = millionValues();
+  pack.id = id;
+  for (const row of rows.slice(0, headroom)) delete row.bias;
+  const root = mkdtempSync(join(tmpdir(), "visual-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const dir = join(root, "decorations/paper/packs");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${id}.json`), JSON.stringify(pack));
+  return readVisual(root, id, images);
+}
+
+test("audit_seasonal_2_regression", (t) => {
+  assert.throws(() => withCues(t, "sakura", 0), /JSON value budget/);
+  assert.throws(() => withCues(t, "w-ambient", 3), /JSON value budget/);
+});
+
+test("audit_seasonal_2_control", (t) => {
+  const text = "\u00e9".repeat(2097151);
+  assert.equal(serializePack(text).length, 4194304);
+  assert.throws(() => serializePack(`${text}x`), /Pack size/);
+  for (const [id, spare] of [
+    ["sakura", 3],
+    ["w-ambient", 4],
+  ]) {
+    const { content, stats } = withCues(t, id, spare);
+    assert.equal(stats.bytes, content.length);
+    let count = 0;
+    JSON.parse(content, (_, value) => {
+      count++;
+      return value;
+    });
+    assert.equal(count, 1000000);
+  }
 });

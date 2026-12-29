@@ -407,3 +407,19 @@ it("requires one real exchange, an active rubric and automatic progression at co
   );
   assert.equal(check(talk(), enabled).length, 1);
 });
+
+it("audit_c17_regression", () => {
+  const used = usedIn(said(turn(1, "x".repeat(32000), "short")));
+  const fits = (items) => JSON.stringify(items).length + 500 <= 32000;
+  const sleep = startSleep(createSleep(), { id: "run", now: 1, used, fits });
+  assert.equal(sleep.run.skipped.tooLong, 1);
+  assert.deepEqual(nextBatch(sleep, { used, attempt: "one" }).items.map((one) => one.text), ["short"]);
+});
+
+it("audit_c17_control", () => {
+  const used = usedIn(said(turn(1, "one", "two")));
+  const fits = (items) => items.length <= 1;
+  const sleep = startSleep(createSleep(), { id: "run", now: 1, used, fits });
+  assert.equal(sleep.run.batches.length, 2);
+  assert.equal(sleep.run.skipped.tooLong, 0);
+});

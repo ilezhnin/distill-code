@@ -2,7 +2,7 @@
 // sentence per request. Nothing is downloaded and nothing stands in for a
 // missing part: whatever is absent or altered is an error.
 //
-//   <baseDir>/silero-runtime/Scripts/python.exe   Python 3.12 with torch for the CPU
+//   <baseDir>/silero-runtime-v2/Scripts/python.exe   Python 3.12 with torch for the CPU
 //   <baseDir>/models/silero/<file>                the files of MODELS
 //
 // The voice decides which file is loaded. The runtime of KittenTTS lies beside
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { respell } from "../src/speakable/respell.mjs";
 import { VoiceError } from "./errors.mjs";
-import { Worker } from "./worker.mjs";
+import { verifier, Worker } from "./worker.mjs";
 
 const ADDRESS = "https://models.silero.ai/models/tts/ru";
 const LICENCES =
@@ -59,7 +59,7 @@ const SILENCE = Buffer.alloc((RATE / 100) * 2);
 const isFile = (path) =>
   statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
-export const runtimeOf = (baseDir) => join(baseDir, "silero-runtime");
+export const runtimeOf = (baseDir) => join(baseDir, "silero-runtime-v2");
 export const pythonOf = (baseDir) =>
   join(runtimeOf(baseDir), "Scripts", "python.exe");
 export const modelPathOf = (baseDir, { file }) =>
@@ -83,8 +83,21 @@ function inParts(text) {
   return parts;
 }
 
+export const PINS = "d2a989dda428d6ebd1266a39b3b1d2a86f77a633a75582b15d7f5557ffb0df50";
+export const runtimeOptions = (baseDir, dataDir) => ({
+  engine: "silero", python: pythonOf(baseDir), dataDir, pins: PINS, accepted: {},
+});
+
 export class SileroEngine {
   #baseDir;
+  #epoch = 0;
+
+  get python() {
+    return pythonOf(this.#baseDir);
+  }
+  get sampleRate() {
+    return RATE;
+  }
   #startWorker;
   #patience;
   /** The process, once it has loaded `#model`. */
@@ -94,16 +107,20 @@ export class SileroEngine {
 
   /**
    * @param {object} options
+   * @param {string} options.dataDir
    * @param {string} options.baseDir
    * @param {(options: { name: string, command: string, args: string[] }) => Worker} [options.startWorker]
    *   Tests pass a stand-in.
    */
   constructor({
     baseDir,
+    dataDir,
+    verify,
     startWorker = (options) => new Worker(options),
     patience = PATIENCE_MS,
   }) {
     this.#baseDir = baseDir;
+    this.verify = verify ?? verifier(runtimeOptions(baseDir, dataDir));
     this.#startWorker = startWorker;
     this.#patience = patience;
   }
@@ -160,6 +177,7 @@ export class SileroEngine {
 
   /** Ends the process. A later sentence would start a new one. */
   async close() {
+    this.#epoch++;
     const worker = this.#worker;
     this.#worker = null;
     this.#ready = null;
@@ -167,17 +185,21 @@ export class SileroEngine {
   }
 
   /** A process holds one model, so a voice of the other one starts another. */
-  #load(model, voice) {
+  async #load(model, voice) {
     if (this.#ready && !this.#worker.ended && this.#model === model) {
       return this.#ready;
     }
     void this.#worker?.kill();
     const { bytes, sha256, accentor } = model;
+    const epoch = this.#epoch;
+    await this.verify();
+    if (epoch !== this.#epoch) throw new VoiceError("cancelled", "Speech was stopped");
+    if (this.#ready && !this.#worker.ended && this.#model === model) return this.#ready;
     const worker = this.#startWorker({
       name: "The speech engine",
-      command: pythonOf(this.#baseDir),
+      command: this.python,
       args: [
-        "-I",
+        "-I", "-B",
         fileURLToPath(new URL("./tts_silero_worker.py", import.meta.url)),
         modelPathOf(this.#baseDir, model),
         JSON.stringify({ bytes, sha256, accentor }),

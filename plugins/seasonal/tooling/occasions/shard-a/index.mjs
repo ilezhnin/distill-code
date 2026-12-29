@@ -1,7 +1,8 @@
-// node tooling/occasions/shard-a/index.mjs <new output root> [--verify] [--legacy]
+// node tooling/occasions/shard-a/index.mjs <new output root> [--verify]
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
 import {
   EASE,
@@ -9,7 +10,6 @@ import {
   valueAt,
 } from "../../../authoring/scripts/seasonal-scenes/keys.mjs";
 import { readVisual } from "../../../build/pack.mjs";
-import { condition } from "../../responsive-validation.mjs";
 import { validate } from "../../validate.mjs";
 import { assemble } from "../../winter/index.mjs";
 import { analyze, raster } from "./atlas.mjs";
@@ -146,66 +146,16 @@ export async function capture(draw, id) {
   return assemble(id, fragments, new Map());
 }
 
-// For the original pack validator, before composer presence and panel
-// width were added. Never start the live wing again on the scene clock.
-function originalContract(pack) {
-  const composer = pack.slots.find((s) => s.slot === "composer");
-  for (const scene of pack.scenes)
-    scene.layers = scene.layers.filter((l) => l.when.composer === undefined);
-  if (pack.id === "easter") {
-    for (const layer of composer.layers.filter((l) => !l.anchor[0])) {
-      const lamp = layer.root.children.find(
-        (n) => n.when?.maxPanelWidth === 1210,
-      );
-      assert(lamp);
-      delete lamp.when;
-    }
-  }
-  // This host stacks scenes on top. Keep only the static shore in front.
-  if (pack.id === "earth-day") {
-    for (const scene of pack.scenes) {
-      for (const layer of composer.layers) {
-        const children = layer.root.children.filter((n) => n.kind === "image");
-        assert(children.length);
-        scene.layers.push({
-          ...layer,
-          when: {
-            ...layer.when,
-            ...(layer.anchor[0] === 1 && { maxWidth: 360 }),
-          },
-          root: { ...layer.root, children },
-        });
-      }
-    }
-  }
-}
-// The shard can be assembled in parallel with the validator update.
-// Select the schema explicitly and fail if only half of it is installed.
-function originalSchema() {
-  const panel = condition.safeParse({ maxPanelWidth: 1210 }).success;
-  const composer = condition.safeParse({ composer: false }).success;
-  assert.equal(panel, composer, "Incomplete composer conditions");
-  if (!panel)
-    console.warn(
-      "Original pack schema: no panel width or fallback wing conditions",
-    );
-  return !panel;
-}
-export async function compile(draw, id, legacy = originalSchema()) {
+export async function compile(draw, id) {
   const visual = await capture(draw, id);
   const { pack, images } = visual;
-  if (legacy) originalContract(pack);
   assert.equal(pack.slots.length, 11);
   assert.equal(pack.scenes.length, 2);
   const stats = validate(pack, images);
   return { ...visual, stats };
 }
 
-export async function exportAll(
-  root,
-  verify = false,
-  legacy = originalSchema(),
-) {
+export async function exportAll(root, verify = false) {
   const directory = join(root, "decorations/paper");
   if (!verify) {
     mkdirSync(root, { recursive: true });
@@ -219,7 +169,7 @@ export async function exportAll(
   try {
     const draw = await studio(browser);
     for (const id of occasions) {
-      const { pack, images } = await compile(draw, id, legacy);
+      const { pack, images } = await compile(draw, id);
       const emit = (file, buffer) => {
         const path = join(directory, file);
         if (verify)
@@ -240,11 +190,12 @@ export async function exportAll(
 }
 if (import.meta.main) {
   try {
-    await exportAll(
-      process.argv[2],
-      process.argv.includes("--verify"),
-      process.argv.includes("--legacy") || originalSchema(),
-    );
+    const { values, positionals } = parseArgs({
+      allowPositionals: true,
+      options: { verify: { type: "boolean" } },
+    });
+    assert.equal(positionals.length, 1, "Expected one output directory");
+    await exportAll(positionals[0], values.verify);
   } catch (e) {
     console.error(e);
     console.log(`Failed: ${e.message.slice(0, 500)}`);

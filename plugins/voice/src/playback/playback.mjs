@@ -187,6 +187,7 @@ export class SpeechQueue {
       cancel: (options) => {
         const fade = readFade(options);
         reply.cancelled = true;
+        reply.texts.length = 0;
         return this.#end((utterance) => utterance.reply === reply, fade);
       },
       /** Whether nothing more of it can be heard, whatever is said. */

@@ -25,8 +25,6 @@ sys.dont_write_bytecode = True      # Flock takes a file it does not know in thi
 
 from tts_qwen_stress import Stress, load_accent, refuse_network, sentences  # noqa: E402
 
-sys.dont_write_bytecode = False     # The packages of the runtime load faster with theirs
-
 RATE = 24000
 FRAME = 1920                        # samples of one frame of codes, 80 ms
 HELD = 240                          # 10 ms between two chunks are decoded twice and crossfaded
@@ -67,10 +65,14 @@ def clauses(sentence):
     a breath. A long sentence without a clause is cut between words.
     """
     cuts = [end.end() for end in CLAUSE_END.finditer(sentence)]
-    if len(sentence) <= LONGEST:
+    if len(closed(sentence)) <= LONGEST:
         cuts = [cut for cut in cuts if words_of(sentence[:cut]) & words_of(sentence[cut:])]
-    elif not cuts:
-        cuts = [gap.end() for gap in re.finditer(r"\s+", sentence)]
+    else:
+        cuts = [at for at in cuts if at < LONGEST]
+        if not cuts:
+            cuts = [gap.end() for gap in re.finditer(r"\s+", sentence) if gap.start() < LONGEST]
+        if not cuts:
+            cuts = [LONGEST - 1]
     if not cuts:
         return [sentence]
     cut = min(cuts, key=lambda at: abs(at - len(sentence) / 2))

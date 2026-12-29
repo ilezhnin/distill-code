@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { readVisual } from "../../../build/pack.mjs";
 import {
@@ -9,22 +9,44 @@ import {
   studio,
 } from "../../../tooling/occasions/shard-e/studio.mjs";
 
+function tracks(node) {
+  return [...(node.tracks ?? []), ...(node.children ?? []).flatMap(tracks)];
+}
+
+export function checkScene(scene) {
+  for (const scheme of ["dark", "light"]) {
+    const layers = scene.layers.filter((l) => l.when.scheme === scheme);
+    assert.equal(
+      layers.filter((l) => l.when.composer === false).length,
+      1,
+      "Expected one fallback wing per palette",
+    );
+    const actions = layers.filter((l) => l.when.composer !== false);
+    assert(actions.length, "Missing scene action");
+    for (const { root } of actions) {
+      const motion = tracks(root);
+      assert(motion.length, "Static scene action");
+      assert(!motion.some((t) => t.loop), "Ambient motion in a scene");
+    }
+  }
+}
+
 const hostModules = `
 export {parsePack} from "../../decorations/contract";
 export {Painter} from "../../decorations/visuals/paint";
 export {matches,drawing} from "../../decorations/visuals/layout";
 export {cardPaint} from "../../decorations/visuals/card";
-export {envelope} from "../../decorations/visuals/motion";
+export {envelope, sample, strength} from "../../decorations/visuals/motion";
 `;
 
-async function compose({ scheme, boxes, still, width }) {
+async function compose({ scheme, boxes, still, width, composer }) {
   const { pack, images, Stage } = window;
   for (const el of document.querySelectorAll("[data-output]")) el.remove();
   document.body.classList.add("app-zoom-scope");
   Stage.draw(
     boxes.map((b) => ({
       ...b,
-      combined: true,
+      combined: b.slot !== "scene" || composer,
       height: ["sidebar-rim", "chat-rim"].includes(b.slot)
         ? 18
         : b.slot === "composer"
@@ -71,16 +93,17 @@ async function compose({ scheme, boxes, still, width }) {
       const wing = original.querySelector(".kit-ledge-wing");
       if (
         !wing ||
-        getComputedStyle(wing).display !== "none" ||
-        !original.querySelector(".seasonal-scene").clientWidth
+        (getComputedStyle(wing).display === "none") !== composer ||
+        !(composer ? original.querySelector(".seasonal-scene") : original)
+          ?.clientWidth
       )
-        throw Error("Expected one live composer and a visible scene");
+        throw Error("Wrong reference wing or hidden scene");
     }
   }
-  // The host places the scene canvas over the live composer. Their
-  // independent clocks expose any duplicate trim inside the scene.
+  // Paint a live trim once, independently of the scene clock. With the
+  // composer absent the matching fallback is part of the scene itself.
   for (const b of boxes.flatMap((b) =>
-    b.slot === "scene"
+    b.slot === "scene" && composer
       ? [{ ...b, slot: "composer", height: 9, y: b.y + 8 }, b]
       : [b],
   )) {
@@ -105,6 +128,8 @@ async function compose({ scheme, boxes, still, width }) {
       width: `${b.width}px`,
       height: `${rise === 10 ? 18 : b.height + rise}px`,
     });
+    if (b.slot === "composer" && pack.scenes.some((s) => s.id === name))
+      target.style.zIndex = "1";
     target.dataset.output = "";
     document.body.append(target);
     if (slot === "toast-card") {
@@ -126,10 +151,16 @@ async function compose({ scheme, boxes, still, width }) {
       scheme,
       view,
       clear: view === "home",
+      composer,
       viewportWidth: innerWidth,
       viewportHeight: innerHeight,
     };
     const layers = entry.layers.filter((l) => Stage.matches(l, box, slot));
+    if (slot === "scene") {
+      const wings = layers.filter((l) => l.when.composer === false);
+      if (wings.length !== Number(!composer) || layers.length === wings.length)
+        throw Error("Wrong scene composition");
+    }
     const drawing = Stage.drawing(target, slot, box, layers, 1);
     if (
       !painter.paint(
@@ -147,9 +178,13 @@ async function compose({ scheme, boxes, still, width }) {
   await new Promise(requestAnimationFrame);
   for (const anim of document.getAnimations()) {
     anim.pause();
-    anim.currentTime = anim.effect.target.closest(".seasonal-scene")
-      ? 6200
-      : 720;
+    const scene = anim.effect.target.closest(".seasonal-scene");
+    if (still && scene) {
+      const id = scene.closest("[id]").id;
+      anim.currentTime =
+        { "snowman-build": 9800, "fox-pounce": 3500, bullfinch: 3200 }[id] ??
+        pack.scenes.find((s) => s.id === id).durationMs / 2;
+    } else anim.currentTime = scene ? 6200 : 720;
   }
 }
 
@@ -186,7 +221,11 @@ async function summarize(png) {
 }
 
 export async function compare(browser, root, host, scratch, id) {
-  const render = await studio(id, host, hostModules);
+  const modules = hostModules.replaceAll(
+    "../../decorations",
+    resolve(host, "src/shared/decorations").replaceAll("\\", "/"),
+  );
+  const render = await studio(id, undefined, modules);
   const { content, stats } = readVisual(root, id);
   assert(
     stats.pixels < 23000000 && stats.nodes < 3600,
@@ -195,9 +234,6 @@ export async function compare(browser, root, host, scratch, id) {
   const pack = JSON.parse(content);
   assert.equal(pack.slots.length, 11);
   const slot = (name) => pack.slots.find((item) => item.slot === name);
-  function tracks(node) {
-    return [...(node.tracks ?? []), ...(node.children ?? []).flatMap(tracks)];
-  }
   function checkLight(n) {
     if (
       n.response === "quadratic" &&
@@ -233,11 +269,7 @@ export async function compare(browser, root, host, scratch, id) {
     );
     assert.equal(lights.length, 2, "Fence light missing on narrow sidebars");
   }
-  for (const scene of pack.scenes)
-    for (const { root } of scene.layers) {
-      assert(tracks(root).length > 0);
-      assert(!tracks(root).some((t) => t.loop), "Ambient motion in a scene");
-    }
+  for (const scene of pack.scenes) checkScene(scene);
   for (const scheme of ["dark", "light"]) {
     const page = await browser.newPage({
       offline: true,
@@ -245,6 +277,16 @@ export async function compare(browser, root, host, scratch, id) {
     });
     try {
       const scenes = await render(page, scheme);
+      // The standalone authoring sheet leaves the app's mounting boxes to us.
+      await page.addStyleTag({
+        content: `
+        .seasonal-surface-art { position:absolute; inset:0 }
+        [data-seasonal-slot="chat-hang"] > .seasonal-surface-art { inset-inline:12px }
+        [data-seasonal-slot="composer"] > .seasonal-surface-art,
+        [data-seasonal-slot$="-rim"] > .seasonal-surface-art { top:auto; height:9px }
+        .seasonal-scene-anchor { position:absolute; inset:0 }
+      `,
+      });
       assert.deepEqual(
         pack.scenes.map(({ layers, ...s }) => s),
         scenes,
@@ -256,6 +298,40 @@ export async function compare(browser, root, host, scratch, id) {
         },
         { pack, id },
       );
+      if (id === "tanabata") {
+        const poses = await page.evaluate((scheme) => {
+          const { pack, Stage } = window;
+          const stars = [];
+          function visit(n) {
+            if (n.appear && n.tracks?.[0].fields.join() === "opacity") {
+              const track = n.tracks[0];
+              const start = track.durationMs + track.delayMs;
+              stars.push([
+                Stage.strength(n, 1),
+                Stage.sample(n, pack.curves, null).opacity,
+                Stage.sample(n, pack.curves, start).opacity,
+              ]);
+            }
+            n.children?.forEach(visit);
+          }
+          for (const layer of pack.slots.find(
+            (s) => s.slot === "chat-background",
+          ).layers)
+            if (layer.when.scheme === scheme) visit(layer.root);
+          return stars;
+        }, scheme);
+        assert.equal(
+          poses.filter(
+            ([strength, base, first]) =>
+              strength === 1 && base === 0.14 && first === 0.042,
+          ).length,
+          8,
+        );
+        assert.equal(
+          poses.filter(([, base, first]) => base === 1 && first === 0.3).length,
+          22,
+        );
+      }
       for (const { id: key } of pack.images) {
         assert(key.startsWith(`${id}-`));
         const png = readFileSync(
@@ -357,39 +433,42 @@ export async function compare(browser, root, host, scratch, id) {
             name: "wide-hang",
           },
         );
-        if (!still)
-          scenes.forEach((s, i) => {
-            boxes.push({
-              name: s.id,
-              slot: "scene",
-              width: 360,
-              height: 34,
-              x: 370 * i,
-              y: 1710,
-            });
+        scenes.forEach((s, i) => {
+          boxes.push({
+            name: s.id,
+            slot: "scene",
+            width: 360,
+            height: 34,
+            x: 370 * i,
+            y: 1710,
           });
-        await page.evaluate(compose, { scheme, boxes, still, width });
-        const png = await page.screenshot();
-        if (process.env.FULL_SHEETS)
-          writeFileSync(
-            join(scratch, `${id}-${scheme}${still ? "-still" : ""}-full.png`),
-            png,
+        });
+        for (const composer of [true, false]) {
+          const mode =
+            (still ? "still" : "motion") + (composer ? "-live" : "-wing");
+          await page.evaluate(compose, {
+            scheme,
+            boxes,
+            still,
+            width,
+            composer,
+          });
+          const png = await page.screenshot();
+          if (process.env.FULL_SHEETS)
+            writeFileSync(
+              join(scratch, `${id}-${scheme}-${mode}-full.png`),
+              png,
+            );
+          const { mean, bad, preview } = await page.evaluate(
+            summarize,
+            png.toString("base64"),
           );
-        const { mean, bad, preview } = await page.evaluate(
-          summarize,
-          png.toString("base64"),
-        );
-        console.log(
-          id,
-          scheme,
-          still ? "still" : "motion",
-          mean.toFixed(3),
-          bad,
-        );
-        writeFileSync(
-          join(scratch, `${id}-${scheme}${still ? "-still" : ""}.png`),
-          Buffer.from(preview, "base64"),
-        );
+          console.log(id, scheme, mode, mean.toFixed(3), bad);
+          writeFileSync(
+            join(scratch, `${id}-${scheme}-${mode}.png`),
+            Buffer.from(preview, "base64"),
+          );
+        }
       }
     } finally {
       await page.close();

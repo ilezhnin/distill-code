@@ -37,5 +37,7 @@ node build/pack.mjs "$OUT/compiled" "$OUT/es" --locale es
 `tooling/all.mjs` combines 26 packs and their images under
 `compiled/decorations/paper`. The packager adds the backend, localized
 manifest and [completion sounds](decorations/paper/CREDITS.md), verifies
-the archive and prints its SHA-256. English is the default. Both locales
-write `seasonal-0.1.0.flockplugin` and refuse to overwrite an existing file.
+the archive and prints its SHA-256. English is the default. Keep the two
+outputs in separate directories. Both reject existing files. Distribute
+`en/seasonal-0.1.1.flockplugin` as `seasonal-0.1.1.flockplugin` and
+`es/seasonal-0.1.1.flockplugin` as `seasonal-0.1.1-es.flockplugin`.

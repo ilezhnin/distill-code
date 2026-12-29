@@ -499,6 +499,10 @@ test("a permission is no wildcard, prefix, other spelling or joined name", () =>
       provider,
       account,
     }));
+    if (given.provider.includes(":")) {
+      assert.throws(() => allowDisclosure(PAIR, given), { code: "invalid-input" });
+      continue;
+    }
     const list = allowDisclosure(PAIR, given);
     assert.equal(requireDisclosure(list, given).id, ASTER);
     refuses("disclosure-not-allowed", () => requireDisclosure(list, wanted));
@@ -814,4 +818,20 @@ test("a fingerprint needs a name and instructions", () => {
       refuses("invalid-input", () => personaFingerprint(damaged));
     }
   }
+});
+
+test("audit_c24_regression", () => {
+  const list = addCompanion([], { id: ASTER });
+  assert.throws(() => allowDisclosure(list, { id: ASTER, provider: "a", account: "a".repeat(127) }));
+  let many = list;
+  for (let i = 0; i < 32; i++)
+    many = allowDisclosure(many, { id: ASTER, provider: "a", account: String(i) });
+  assert.throws(() => allowDisclosure(many, { id: ASTER, provider: "a", account: "extra" }));
+});
+
+test("audit_c24_control", () => {
+  const grant = { id: ASTER, provider: "a", account: "a".repeat(126) };
+  const list = allowDisclosure(addCompanion([], { id: ASTER }), grant);
+  assert.deepEqual(allowDisclosure(list, grant), list);
+  assert.equal(requireDisclosure(list, grant).disclosures.length, 1);
 });

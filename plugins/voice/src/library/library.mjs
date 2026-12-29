@@ -66,7 +66,8 @@ export class SpeakerLibrary {
   static open(dataDir) {
     const library = new SpeakerLibrary();
     library.#dataDir = dataDir;
-    library.#state = checkState(readStateFile(dataDir) ?? emptyState());
+    const state = readStateFile(dataDir);
+    library.#state = checkState(state === undefined ? emptyState() : state);
     return library;
   }
 
@@ -150,9 +151,10 @@ export class SpeakerLibrary {
    * about it. When it fails half way the clip is still listed, and purging it
    * again finishes the work.
    */
-  purgeClip(digest) {
+  purgeClip(digest, onPurge) {
     const speaker = this.#ownerOf(digest);
     check(speaker, "unknown_clip");
+    onPurge?.();
     onDisk(() => rmSync(this.#pathOf(digest), { force: true }));
     this.#saveClips(
       speaker,

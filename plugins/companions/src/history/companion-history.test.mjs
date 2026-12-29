@@ -560,3 +560,35 @@ describe("saving", () => {
     refuses(() => CompanionHistory.open(null), "unsupported_version");
   });
 });
+
+it("audit_c26_regression", () => {
+  const history = new CompanionHistory(ID).record([CAT]);
+  const view = history.project();
+  const row = view.select(8000).entries[0];
+  assert.equal(row.author, "operator");
+  assert.equal(row.said, CAT.messages[0].text);
+  assert.equal(view.select(8000).entries[0], row);
+  assert.equal(view.select(0).omitted.exchanges, 1);
+});
+
+it("audit_c26_control", () => {
+  const history = new CompanionHistory(ID).record([CAT]);
+  assert.throws(() => history.context({ companions: COMPANIONS, personas: PERSONAS, ...FIRST, account: "denied", limit: 9000 }),
+    { code: "disclosure-not-allowed" });
+});
+
+it("audit_c19_regression", () => {
+  const history = new CompanionHistory(ID).record([{
+    ...CAT, messages: [operator("q", "a ".repeat(17000) + "end"), companion("r", "small")],
+  }]);
+  const view = history.project(32000).select(192000);
+  assert.equal(view.entries.length, 0);
+  assert.equal(view.omitted.exchanges, 1);
+});
+
+it("audit_c19_control", () => {
+  const text = '   "word" ' + "葉".repeat(7900) + "  ";
+  const history = new CompanionHistory(ID).record([{ ...CAT, messages: [operator("q", text)] }]);
+  const [row] = history.project(8000).select(30000).entries;
+  assert.equal(JSON.parse(row.line).text, text);
+});

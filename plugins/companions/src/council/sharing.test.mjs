@@ -149,3 +149,13 @@ describe("a relationship", () => {
     }
   });
 });
+
+it("requires full evidence for a relation even after text coverage", () => {
+  const held = hold(ask(start(), "note").council, "note", "Public", {
+    relations: [{ toward: "otto", note: "Private" }],
+  });
+  const room = publish(held, "note", { audience: held.members });
+  const copy = structuredClone(room);
+  copy.relations[0].note = "Changed";
+  assert.throws(() => change(room, copy), { code: "invalid_input" });
+});

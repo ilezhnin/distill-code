@@ -146,15 +146,17 @@ export function nextOpportunity(initiative, exchanges) {
  */
 export function checkInitiative(
   initiative,
-  { now, exchanges, hasChat, budget, maximum },
+  { now, exchanges, hasChat, budget, maximum, notice = false },
 ) {
   const refuse = (reason, until = null) => ({ allowed: false, reason, until });
   if (!initiative.enabled) return refuse("initiative_off");
   if (isStopped(initiative, exchanges)) return refuse("operator_stop");
   if (!hasChat) return refuse("no_chat");
+  const decision = admit(budget, { origin: "initiative", now, maximum, notice });
+  if (decision.reason === "bound_missing") return decision;
   const due = nextOpportunity(initiative, exchanges);
   if (now < due) return refuse("not_due", due);
-  return admit(budget, { origin: "initiative", now, maximum });
+  return decision;
 }
 
 /** Takes the opportunity: it is counted before anything is sent. */
@@ -164,6 +166,7 @@ export function claimInitiative(initiative, { attempt, ...from }) {
   if (!decision.allowed) return { initiative, budget: from.budget, decision };
   const taken = reserve(from.budget, {
     attempt,
+    notice: from.notice,
     origin: "initiative",
     now,
     maximum,

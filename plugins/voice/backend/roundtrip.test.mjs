@@ -68,6 +68,26 @@ it("starts, speaks a stream, stops and shuts down", async () => {
   );
 });
 
+it("accepts Stop while processing a 64 KiB protected line", async (t) => {
+  const { child, host, exited, notes } = startBackend(STUB);
+  t.after(() => child.kill());
+  await host.request("initialize");
+  await host.request("activate", { dataDir, settings: { speakMode: "live" } });
+  await host.event("segment.open", { ...at, replay: false });
+  const text = '<a title="' + "x".repeat(65526);
+  const before = performance.now();
+  host.send({ method: "chat.event", params: { kind: "text.delta", ...at, offset: 0, text } });
+  await host.event("turn.stopping", { chat: at.chat, turn: at.turn });
+  const latency = performance.now() - before;
+  t.diagnostic("Stop accepted in " + latency.toFixed(1) + " ms");
+  assert.ok(latency < 100, "Stop acceptance took " + latency + " ms");
+  await host.event("segment.closed", at);
+  await host.event("turn.ended", { ...at, outcome: "cancelled" });
+  await host.request("deactivate");
+  assert.equal(await exited, 0);
+  assert.equal(notes().filter((note) => note.written).length, 0);
+});
+
 it("ends when the host closes the pipe", async () => {
   const { child, host, exited, notes } = startBackend(STUB);
   await host.request("activate", { dataDir });
@@ -81,7 +101,7 @@ it("names what is missing when no engine is installed", async () => {
   const { engine } = await host.request("activate", { dataDir });
   assert.equal(engine.ready, false);
   assert.equal(engine.code, "runtime_missing");
-  const runtime = join(dataDir, "silero-runtime");
+  const runtime = join(dataDir, "silero-runtime-v2");
   assert.ok(engine.message.includes(runtime), engine.message);
   await host.event("segment.open", { ...at, replay: false });
   await host.event("text.delta", { ...at, offset: 0, text: "Тайна. " });

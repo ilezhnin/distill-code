@@ -1,7 +1,7 @@
 // Does Voice say all of a text? Speaks with the installed natural voices and has
 // Whisper listen:
 //
-//   node build/check-endings.mjs CACHE_DIR --whisper DIR --out DIR [--control DIR]
+//   node build/check-endings.mjs CACHE_DIR DATA_DIR --whisper DIR --out DIR [--control DIR]
 //     [--only control|texts|presets|replies|passages]
 //
 // Check A takes a finished WAV: is every clause heard and are the last words, is
@@ -28,8 +28,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { GRAMMAR } from "../backend/grammar.mjs";
-import { PRESETS, pythonOf, QwenEngine } from "../backend/tts-qwen-adapter.mjs";
-import { Worker } from "../backend/worker.mjs";
+import { PRESETS, pythonOf, QwenEngine, runtimeOptions } from "../backend/tts-qwen-adapter.mjs";
+import { verifier, Worker } from "../backend/worker.mjs";
 import { SpeechQueue } from "../src/playback/playback.mjs";
 import { respell } from "../src/speakable/respell.mjs";
 import { startTurn } from "../src/turn/turn.mjs";
@@ -213,9 +213,10 @@ export class Speaking {
   #engine;
   #runs = [];
 
-  constructor(cacheDir) {
+  constructor(cacheDir, dataDir) {
     this.#engine = new QwenEngine({
       baseDir: cacheDir,
+      dataDir,
       startWorker: (options) => {
         const worker = new Worker(options);
         const request = worker.request.bind(worker);
@@ -293,7 +294,12 @@ export class Speaking {
     const segment = turn.openSegment({ message: "reply", voice: { name } });
     segment.write(Buffer.from(reply));
     segment.close();
-    await promise;
+    try {
+      if (!texts.length) throw Object.assign(new Error("Nothing to say"), { code: "nothing_to_say" });
+      await promise;
+    } finally {
+      await queue.close();
+    }
     const pcm = Buffer.concat(chunks);
     const speed = (performance.now() - start) / (pcm.length / 48);
     const text = texts.join(" ");
@@ -326,10 +332,12 @@ export class Speaking {
 const passesB = ({ ended, tailDb }) => ended === "eos" && tailDb < QUIET_DB;
 
 /** What check A says about files, in their order. */
-async function listen(entries, { cacheDir, whisper, out, name }) {
+async function listen(entries, { cacheDir, dataDir, whisper, out, name }) {
+  if (!entries.length) throw new Error("No recordings to evaluate");
   const list = join(out, `${name}.json`);
   writeFileSync(list, JSON.stringify(entries));
-  const args = ["-I", LISTEN, whisper, list];
+  await verifier(runtimeOptions(cacheDir, dataDir))();
+  const args = ["-I", "-B", LISTEN, whisper, list];
   const printed = await runProgram(pythonOf(cacheDir), args);
   const heard = printed
     .trim()
@@ -390,7 +398,8 @@ const median = (values) => {
 
 /** Speaks and listens. `isEnough` decides from the takes that failed a check. */
 async function checkLive(name, wanted, isEnough, options) {
-  const speaking = new Speaking(options.cacheDir);
+  if (!wanted.length) throw new Error("No texts to evaluate");
+  const speaking = new Speaking(options.cacheDir, options.dataDir);
   const entries = [];
   const sounds = [];
   try {
@@ -408,6 +417,7 @@ async function checkLive(name, wanted, isEnough, options) {
     await speaking.close();
   }
   const requests = entries.map((entry) => entry.requests);
+  await verifier(runtimeOptions(options.cacheDir, options.dataDir))();
   const parts = await partsOf(pythonOf(options.cacheDir), requests);
   entries.forEach((entry, i) => {
     entry.short = shortRuns(sounds[i], parts[i]);
@@ -447,16 +457,27 @@ async function main() {
     allowPositionals: true,
   });
   const { whisper, control, only } = values;
-  if (positionals.length !== 1 || !whisper || !values.out) {
+  const suites = ["control", "texts", "presets", "replies", "passages"];
+  const usable = (dir) => {
+    try {
+      return ["samples", "round2/samples"].every((part) =>
+        readdirSync(join(dir, part)).some((name) => /\.wav$/i.test(name)));
+    } catch {
+      return false;
+    }
+  };
+  if (positionals.length !== 2 || !whisper || !values.out ||
+      (only !== undefined && !suites.includes(only)) ||
+      ((only === "control" || control !== undefined) && !usable(control))) {
     console.error(
-      "Usage: node build/check-endings.mjs CACHE_DIR --whisper DIR --out DIR [--control DIR] [--only control|texts|presets|replies|passages]",
+      "Usage: node build/check-endings.mjs CACHE_DIR DATA_DIR --whisper DIR --out DIR [--control DIR] [--only control|texts|presets|replies|passages]",
     );
     process.exitCode = 2;
     return;
   }
   const out = resolve(values.out);
   if (!existsSync(out)) mkdirSync(out, { recursive: true });
-  const options = { cacheDir: resolve(positionals[0]), whisper, control, out };
+  const options = { cacheDir: resolve(positionals[0]), dataDir: resolve(positionals[1]), whisper, control, out };
   const voices = Object.keys(PRESETS);
   const eachVoice = (part, names) =>
     voices.flatMap((voice) =>
@@ -506,12 +527,15 @@ async function main() {
         options,
       ),
   };
+  let evaluated = 0;
   for (const [name, check] of Object.entries(parts)) {
     if ((only && only !== name) || (name === "control" && !control)) continue;
     const isRight = await check();
+    evaluated++;
     console.log(`${name}: ${isRight ? "passed" : "FAILED"}`);
     if (!isRight) process.exitCode = 1;
   }
+  if (!evaluated) throw new Error("No suites evaluated");
 }
 
 if (

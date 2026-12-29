@@ -13,7 +13,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -21,6 +20,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 
+import { LIBRARY_COMMANDS, resolveClip, resolveSpeech } from "./casting.mjs";
+import { SpeakerLibrary } from "./library.mjs";
+import { SpeechQueue } from "./speech.mjs";
 import { ECHO, starter } from "./testing/stand-in.mjs";
 import { wav } from "./testing/wav.mjs";
 import {
@@ -71,11 +73,11 @@ function installed({ required = SMALL } = {}) {
     const full = join(baseDir, path);
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, "x".repeat(bytes));
-    return [path, bytes, Math.trunc(statSync(full).mtimeMs)];
+    return [path, bytes, sha256(readFileSync(full))];
   });
   const test = { baseDir, files };
   test.write = (change = {}) => {
-    const receipt = { format: 1, pins: PINS, accepted: ACCEPTED, files };
+    const receipt = { format: 2, pins: PINS, accepted: ACCEPTED, files };
     const text = JSON.stringify({ ...receipt, ...change });
     writeFileSync(receiptOf(baseDir), text);
   };
@@ -91,6 +93,8 @@ function open(t, behave = TALK, options = {}) {
   const logs = [];
   const engine = new QwenEngine({
     baseDir: ready.baseDir,
+    dataDir: options.baseDir ?? ready.baseDir,
+    verify: async () => {},
     required: SMALL,
     startWorker: worker.startWorker,
     freeMemory: async () => NEEDED_MIB,
@@ -158,7 +162,7 @@ describe("the natural voices", () => {
     assert.match(texts[1], /6\.5 GB of graphics memory, 6\.4 GB is free/);
     for (const [change, code] of [
       [{ baseDir: join(root, "nothing") }, "runtime_missing"],
-      [{ required: [{ path: "qwen-runtime/none" }] }, "runtime_damaged"],
+      [{ required: [{ path: "qwen-runtime-v2/none" }] }, "runtime_damaged"],
     ]) {
       const other = open(t, TALK, change).engine;
       assert.throws(
@@ -177,7 +181,7 @@ describe("the natural voices", () => {
 });
 
 describe("the list of required files", () => {
-  it("has the 34 files of the models with their sizes and 28 of the runtime", () => {
+  it("requires every model file with its size and unique runtime paths", () => {
     const models = Object.values(MODELS).flatMap(({ folder, files }) =>
       Object.entries(files).map(([name, [bytes, digest]]) => {
         assert.match(digest, /^[0-9a-f]{64}$/);
@@ -188,29 +192,29 @@ describe("the list of required files", () => {
       Object.values(MODELS).map(({ files }) => Object.keys(files).length),
       [11, 23],
     );
-    assert.deepEqual(REQUIRED_FILES.slice(0, 34), models);
-    const runtime = REQUIRED_FILES.slice(34);
-    assert.equal(runtime.length, 28);
+    assert.deepEqual(REQUIRED_FILES.slice(0, models.length), models);
+    const runtime = REQUIRED_FILES.slice(models.length);
+    assert.equal(runtime.length, 30);
     for (const { path, bytes } of runtime) {
-      assert.match(path, /^qwen-runtime\//);
+      assert.match(path, /^qwen-runtime-v2\//);
       assert.equal(bytes, undefined);
     }
-    assert.equal(new Set(REQUIRED_FILES.map(({ path }) => path)).size, 62);
+    assert.equal(new Set(REQUIRED_FILES.map(({ path }) => path)).size, REQUIRED_FILES.length);
   });
 
   it("is passed by itself and by a longer list, and by no shorter one", () => {
-    const files = REQUIRED_FILES.map(({ path, bytes = 1 }) => [path, bytes, 1]);
-    assert.equal(entriesOf(files).size, 62);
-    const more = [...files, ["qwen-runtime/Lib/site-packages/a.dll", 1, 1]];
-    assert.equal(entriesOf(more).size, 63);
+    const files = REQUIRED_FILES.map(({ path, bytes = 1 }) => [path, bytes, sha256(path)]);
+    assert.equal(entriesOf(files).size, files.length);
+    const more = [...files, ["qwen-runtime-v2/Lib/site-packages/a.dll", 1, sha256("dll")]];
+    assert.equal(entriesOf(more).size, more.length);
     for (const [i, [path]] of files.entries()) {
       assert.equal(entriesOf(files.toSpliced(i, 1)), null, path);
-      const empty = files.with(i, [path, 0, 1]);
+      const empty = files.with(i, [path, 0, sha256(path)]);
       assert.equal(entriesOf(empty), null, `${path}, empty`);
     }
     for (let i = 0; i < 34; i += 1) {
       const [path, bytes] = files[i];
-      assert.equal(entriesOf(files.with(i, [path, bytes + 1, 1])), null, path);
+      assert.equal(entriesOf(files.with(i, [path, bytes + 1, sha256(path)])), null, path);
     }
   });
 });
@@ -218,23 +222,23 @@ describe("the list of required files", () => {
 describe("the receipt", () => {
   const refused = (code, baseDir, required = SMALL) => {
     const { started, startWorker } = starter(TALK);
-    const engine = new QwenEngine({ baseDir, required, startWorker });
+    const engine = new QwenEngine({ baseDir, dataDir: baseDir, required, startWorker });
     assert.throws(() => engine.check({ name: "sveta" }), { code });
     assert.equal(started.length, 0);
   };
   const accepted = ({ baseDir }) =>
-    new QwenEngine({ baseDir, required: SMALL }).check({ name: "sveta" });
+    new QwenEngine({ baseDir, dataDir: baseDir, required: SMALL }).check({ name: "sveta" });
 
   it("lets a complete installation speak, and looks at it quickly", () => {
     accepted(ready);
     const many = [
       ...SMALL,
       ...Array.from({ length: 480 }, (_, i) => ({
-        path: `qwen-runtime/Lib/site-packages/p${i % 20}/${i}.dll`,
+        path: `qwen-runtime-v2/Lib/site-packages/p${i % 20}/${i}.dll`,
       })),
     ];
     const test = installed({ required: many });
-    const engine = new QwenEngine({ baseDir: test.baseDir, required: SMALL });
+    const engine = new QwenEngine({ baseDir: test.baseDir, dataDir: test.baseDir, required: SMALL });
     engine.check({ name: "sveta" });
     const start = performance.now();
     engine.check({ name: "sveta" });
@@ -246,7 +250,7 @@ describe("the receipt", () => {
     const test = installed();
     rmSync(receiptOf(test.baseDir));
     refused("runtime_damaged", test.baseDir);
-    rmSync(join(test.baseDir, "qwen-runtime"), { recursive: true });
+    rmSync(join(test.baseDir, "qwen-runtime-v2"), { recursive: true });
     refused("runtime_missing", test.baseDir);
     const alone = mkdtempSync(join(root, "alone-"));
     mkdirSync(dirname(pythonOf(alone)), { recursive: true });
@@ -254,10 +258,10 @@ describe("the receipt", () => {
     refused("runtime_damaged", alone);
   });
 
-  it("is refused when a file is gone, shorter or changed since", () => {
+  it("refuses a missing or shorter file and allows an unchanged file with a new timestamp", () => {
     const names = [
-      "qwen-runtime/Lib/site-packages/torch/lib/c10.dll",
-      "qwen-runtime/Lib/site-packages/torch-2.8.0+cu128.dist-info/RECORD",
+      "qwen-runtime-v2/Lib/site-packages/torch/lib/c10.dll",
+      "qwen-runtime-v2/Lib/site-packages/torch-2.16.0+cu132.dist-info/RECORD",
       "models/qwen/tts/model.safetensors",
     ];
     for (const [i, name] of names.entries()) {
@@ -270,13 +274,13 @@ describe("the receipt", () => {
     const test = installed();
     const path = join(test.baseDir, names[2]);
     utimesSync(path, new Date(), new Date(Date.now() - 60_000));
-    refused("runtime_damaged", test.baseDir);
+    accepted(test);
   });
 
   it("is refused when it is not one of this version, or not one at all", () => {
     const test = installed();
     for (const change of [
-      { format: 2 },
+      { format: 1 },
       { pins: "0".repeat(64) },
       { accepted: { ...ACCEPTED, notice: "0".repeat(64) } },
       { accepted: { ...ACCEPTED, licence: "0".repeat(64) } },
@@ -309,7 +313,7 @@ describe("the receipt", () => {
     const [path, bytes] = test.files[3];
     const full = join(test.baseDir, path);
     writeFileSync(full, "x".repeat(bytes + 1));
-    const changed = Math.trunc(statSync(full).mtimeMs);
+    const changed = sha256(readFileSync(full));
     test.write({ files: test.files.with(3, [path, bytes + 1, changed]) });
     refused("runtime_damaged", test.baseDir);
   });
@@ -318,7 +322,7 @@ describe("the receipt", () => {
     const test = installed();
     const outside = join(root, "outside.txt");
     writeFileSync(outside, "x");
-    const changed = Math.trunc(statSync(outside).mtimeMs);
+    const changed = sha256("x");
     for (const path of [
       "../outside.txt",
       "C:/x",
@@ -329,7 +333,7 @@ describe("the receipt", () => {
       "models/qwen/",
       "models/qwen/tts/x:y",
       "models/other/x",
-      "qwen-runtime/ ../x",
+      "qwen-runtime-v2/ ../x",
       "",
       7,
       test.files[0][0],
@@ -342,11 +346,11 @@ describe("the receipt", () => {
     for (const entry of [
       null,
       "x",
-      ["qwen-runtime/x"],
-      ["qwen-runtime/x", -1, 1],
-      ["qwen-runtime/x", 1.5, 1],
-      ["qwen-runtime/x", 1, "1"],
-      ["qwen-runtime/x", 1, 1, 1],
+      ["qwen-runtime-v2/x"],
+      ["qwen-runtime-v2/x", -1, changed],
+      ["qwen-runtime-v2/x", 1.5, changed],
+      ["qwen-runtime-v2/x", 1, "1"],
+      ["qwen-runtime-v2/x", 1, 1, 1],
     ])
       assert.equal(entriesOf([...test.files, entry], SMALL), null);
   });
@@ -375,8 +379,9 @@ describe("the engine", () => {
     const [{ command, args }] = commands;
     assert.equal(command, pythonOf(ready.baseDir));
     assert.equal(args[0], "-I");
-    assert.match(args[1], /tts_qwen_worker\.py$/);
-    assert.deepEqual(args.slice(2), [
+    assert.equal(args[1], "-B");
+    assert.match(args[2], /tts_qwen_worker\.py$/);
+    assert.deepEqual(args.slice(3), [
       modelDirOf(ready.baseDir, MODELS.tts),
       modelDirOf(ready.baseDir, MODELS.ruaccent),
     ]);
@@ -410,11 +415,12 @@ describe("the engine", () => {
       "6.5 GB of graphics memory is free, 6.5 GB is needed.",
     );
     engine.prepare({ name: "sveta" });
+    await assert.rejects(engine.probe(), { code: "loading" });
+    await speak(engine, "Раз.");
     free = 0;
     assert.equal(await engine.probe(), "The model is loaded.");
-    await speak(engine, "Раз.").catch(() => {});
-    // What the first load was told is what counted.
-    assert.ok(started.length <= 1);
+    await speak(engine, "Раз.");
+    assert.equal(started.length, 1);
   });
 
   it("tells a card that has run out while it speaks from a broken engine", async (t) => {
@@ -443,16 +449,20 @@ describe("the engine", () => {
     }
   });
 
-  it("loads once for all who ask, also early", async (t) => {
+  it("audit_v06_control: shares one warm load and loses readiness on worker exit", async (t) => {
     const { engine, started } = open(t);
     engine.prepare({ name: "sveta" });
     const both = await Promise.all([
       speak(engine, "Раз."),
-      engine.probe(),
+      assert.rejects(engine.probe(), { code: "loading" }),
       engine.prepare({ name: "sveta" }),
     ]);
     assert.deepEqual(both[0], whole("Раз."));
     assert.equal(started.length, 1);
+    assert.equal(engine.isWarm, true);
+    assert.equal(await engine.probe(), "The model is loaded.");
+    await started[0].kill();
+    assert.equal(engine.isWarm, false);
   });
 
   it("says nothing more after a stop, and speaks the next text whole", async (t) => {
@@ -545,7 +555,7 @@ describe("the speaker from the library", () => {
     engine.check({ name: CUSTOM_VOICE });
     for (const [change, code] of [
       [{ baseDir: join(root, "nothing") }, "runtime_missing"],
-      [{ required: [{ path: "qwen-runtime/none" }] }, "runtime_damaged"],
+      [{ required: [{ path: "qwen-runtime-v2/none" }] }, "runtime_damaged"],
     ]) {
       const other = open(t, TALK, change).engine;
       assert.throws(() => other.check({ name: CUSTOM_VOICE }), { code });
@@ -556,11 +566,20 @@ describe("the speaker from the library", () => {
     assert.equal(started.length, 0);
   });
 
-  it("is spoken with its recording, the text said in it and its loudness", async (t) => {
+  it("audit_v23_regression: preserves both gain limits from clip import through reopen and Qwen", async (t) => {
     const { engine, started } = open(t, ECHO);
     for (const [index, gainDb] of [0, -12, 4.5, 12].entries()) {
-      const parts = recorded({ emotion: "sad" });
-      parts.speakerClip.gainDb = gainDb;
+      const dataDir = mkdtempSync(join(root, "gain-"));
+      const speakers = SpeakerLibrary.open(dataDir);
+      const speaker = speakers.addSpeaker("Мира");
+      speakers.bind("default", speaker);
+      const source = join(dataDir, "source.wav");
+      writeFileSync(source, wav(600 + index));
+      LIBRARY_COMMANDS["clip-import"]({ speakers }, {
+        speaker, emotion: "neutral", transcript: "Привет, это я.", gainDb, path: source,
+      });
+      const reopened = SpeakerLibrary.open(dataDir);
+      const { request: parts } = resolveSpeech(resolveClip, reopened, "c1", "sad");
       const { path } = parts.speakerClip;
       const { loaded, speak } = await toldFor(engine, "Раз.", parts);
       assert.deepEqual(speak, {
@@ -619,7 +638,7 @@ describe("the speaker from the library", () => {
     }
   });
 
-  it("is refused without the recording that the library chose, also for a text without a letter", async (t) => {
+  it("audit_v23_control: rejects invalid gains and unusable recordings before starting Qwen", async (t) => {
     const { engine, started } = open(t, ECHO);
     const good = recorded();
     const clip = good.speakerClip;
@@ -875,9 +894,10 @@ describe("an idle engine", () => {
 
 describe("the installed model", () => {
   const real = process.env.FLOCK_VOICE_ENGINE_DIR;
-  const isThere = real && existsSync(receiptOf(real));
+  const dataDir = process.env.FLOCK_VOICE_DATA_DIR;
+  const isThere = real && dataDir && existsSync(receiptOf(dataDir));
   it("really speaks as every voice", { skip: !isThere }, async (t) => {
-    const engine = new QwenEngine({ baseDir: real });
+    const engine = new QwenEngine({ baseDir: real, dataDir });
     t.after(() => engine.close());
     const { signal } = new AbortController();
     for (const name of Object.keys(PRESETS)) {
@@ -894,7 +914,7 @@ describe("the installed model", () => {
   it("really speaks as a speaker from the library, quieter when told so", {
     skip: !isThere,
   }, async (t) => {
-    const engine = new QwenEngine({ baseDir: real });
+    const engine = new QwenEngine({ baseDir: real, dataDir });
     t.after(() => engine.close());
     // A recording of the package stands in for one of the operator: it is
     // copied to where a library would keep it, under the name of its hash.
@@ -931,4 +951,55 @@ describe("the installed model", () => {
     await engine.forget();
     assert.equal(engine.isWarm, false);
   });
+});
+
+it("refuses a pending load without a second GPU query", async (t) => {
+  const gpu = Promise.withResolvers();
+  let queries = 0;
+  const { engine } = open(t, undefined, { freeMemory: () => { queries++; return gpu.promise; } });
+  engine.prepare({ name: "sveta" });
+  const check = engine.probe();
+  gpu.resolve(0);
+  await assert.rejects(check, { code: "loading" });
+  await assert.rejects(speak(engine, "Раз."), { code: "gpu_memory_low" });
+  assert.equal(queries, 1);
+});
+
+async function checkEnding(t, ended, expected) {
+  const worker = TALK.replace("left: 3", "left: 1")
+    .replace('ended: "eos",', ended === undefined ? "" : `ended: ${JSON.stringify(ended)},`);
+  const { engine } = open(t, worker);
+  const events = [];
+  const done = Promise.withResolvers();
+  const queue = new SpeechQueue({
+    engine,
+    sink: {
+      async write({ pcm }) { assert.ok(pcm.length); events.push("write"); },
+      async drain() { events.push("drain"); },
+      async stop() { return 0; },
+    },
+    onChange({ state, error }) {
+      if (state === "spoken" || state === "failed") {
+        events.push([state, error?.code]);
+        done.resolve();
+      }
+    },
+  });
+  t.after(() => queue.close());
+  await queue.switchChat("a");
+  queue.openReply({ chat: "a", message: "m" }).say({
+    index: 0, text: "Да.", voice: { name: "sveta" },
+  });
+  await done.promise;
+  assert.deepEqual(events, ["write", "drain", [expected ? "failed" : "spoken", expected]], ended);
+}
+
+it("audit_v07_regression: drains partial speech once and fails both length limits", async (t) => {
+  for (const ended of ["max_seq_len", "max_new_tokens"])
+    await checkEnding(t, ended, "incomplete_speech");
+});
+
+it("audit_v07_control: only eos succeeds and missing or unknown endings are invalid", async (t) => {
+  for (const ended of [undefined, "other"]) await checkEnding(t, ended, "invalid_response");
+  await checkEnding(t, "eos");
 });

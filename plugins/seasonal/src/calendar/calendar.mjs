@@ -360,7 +360,12 @@ export function resolveSeasonalCalendar(now, optedOut = []) {
   const boundaries = [
     ...new Set(windows.flatMap(({ start, end }) => [start, end])),
   ]
-    .filter((at) => at > +now && at < horizon)
+    .filter(
+      (at) =>
+        Number.isFinite(at) &&
+        at > +now &&
+        (!Number.isFinite(horizon) || at < horizon),
+    )
     .sort((a, b) => a - b);
   for (const at of boundaries) {
     const event = eventAt(windows, at);

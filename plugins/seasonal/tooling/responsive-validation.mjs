@@ -63,14 +63,39 @@ const source = z.union([
     "availableHeight",
   ]),
 ]);
+const maxTerms = 4;
+const maxRows = 512;
+
+// Keep dependencies ahead of their users and reuse the first identical
+// row within a layer. Shard A writes the terms before the range on disk.
+export function table({ termsFirst = false } = {}) {
+  const layout = [];
+  const rows = new Map();
+  function row(terms, range = [0, 16384], bias = 0, when) {
+    const data = termsFirst ? { terms, range } : { range, terms };
+    if (bias) data.bias = bias;
+    if (when) data.when = when;
+    const key = JSON.stringify(data);
+    if (!rows.has(key)) {
+      assert(
+        terms.length <= maxTerms && layout.length < maxRows,
+        "Layout budget",
+      );
+      rows.set(key, layout.push(data) - 1);
+    }
+    return rows.get(key);
+  }
+  return { layout, row };
+}
+
 const row = z.strictObject({
   range: z.tuple([scalar, scalar]),
-  terms: z.array(z.tuple([source, scalar])).max(4),
+  terms: z.array(z.tuple([source, scalar])).max(maxTerms),
   bias: scalar.optional(),
   when: condition.optional(),
 });
 // Charge the entire layer before parsing its rows, including unused ones.
-export const layout = z.array(z.unknown()).min(1).max(512);
+export const layout = z.array(z.unknown()).min(1).max(maxRows);
 export function checkLayout(layer, slot, stats) {
   checkCondition(layer.when, slot);
   if (!layer.layout) return;

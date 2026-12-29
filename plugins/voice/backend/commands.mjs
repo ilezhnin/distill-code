@@ -18,12 +18,11 @@
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
+import { GAIN_DB, isGainDb } from "./library.mjs";
 import { VoiceError } from "./errors.mjs";
 
 const DEFAULT = "default";
 const NEUTRAL = "neutral";
-/** How much louder or quieter than its recording a clip may be heard, in dB. */
-const GAIN_DB = { min: -12, max: 12 };
 /** 30 seconds of stereo at 48 kHz take less than 6 MB. */
 const MAX_CLIP_BYTES = 16 * 1024 * 1024;
 /** The host stops a backend that sends a line of 256 KiB. */
@@ -68,7 +67,7 @@ function needChat(chat) {
 }
 
 /** The speaker of a chat, or else the default one, or null. */
-export const speakerFor = (speakers, chat) =>
+const speakerFor = (speakers, chat) =>
   speakers.speakerOf(`chat:${chat}`) ?? speakers.speakerOf(DEFAULT);
 
 function findSpeaker(speakers, id) {
@@ -96,11 +95,7 @@ export function resolveSpeech(resolveClip, speakers, chat, emotion) {
     const text = "No speaker is chosen for this chat";
     throw new VoiceError("no_speaker", text);
   }
-  const { clip, error, cause, requested, unknownLabel } = resolveClip({
-    speaker,
-    emotion,
-    isIntact: (clip) => speakers.isIntact(clip),
-  });
+  const { clip, error, cause, requested, unknownLabel } = eligibleClip(resolveClip, speakers, speaker, emotion);
   if (error) throw new VoiceError(error, SILENT[error]);
   const { sha256, transcript } = clip;
   return {
@@ -119,6 +114,24 @@ export function resolveSpeech(resolveClip, speakers, chat, emotion) {
       emotion: unknownLabel ? clip.emotion : requested,
     },
   };
+}
+
+// Ranking remains independent. A usable neutral is a condition of casting.
+function eligibleClip(resolveClip, speakers, speaker, emotion) {
+  const neutral = resolveClip({
+    speaker, emotion: NEUTRAL, isIntact: (clip) => speakers.isIntact(clip),
+  });
+  if (emotion === NEUTRAL) return neutral;
+  if (neutral.error) return {
+    ...neutral, requested: emotion,
+    cause: speaker.clips.some((clip) => clip.emotion === emotion) ? null : "absent-emotion",
+  };
+  return resolveClip({
+    speaker, emotion,
+    isIntact: (clip) => clip.emotion === NEUTRAL
+      ? clip === neutral.clip
+      : speakers.isIntact(clip),
+  });
 }
 
 const UNREADY = {
@@ -140,24 +153,24 @@ const UNREADY = {
  * @param {typeof import("../src/emotion/emotion.mjs").resolveClip} resolveClip
  */
 export function checkSpeakers(resolveClip, speakers) {
-  const chosen = Object.keys(speakers.bindings);
-  if (chosen.length === 0) throw new VoiceError("no_speaker", UNREADY.none);
-  /** Why the speaker that is bound to `key` cannot speak, or null. */
+  const bindings = speakers.bindings;
   const faultOf = (key) =>
-    resolveClip({
-      speaker: speakers.speakerOf(key),
-      emotion: NEUTRAL,
-      isIntact: (clip) => speakers.isIntact(clip),
-    }).error;
-  if (chosen.includes(DEFAULT)) {
+    eligibleClip(resolveClip, speakers, speakers.speakerOf(key), NEUTRAL).error;
+  if (Object.hasOwn(bindings, DEFAULT)) {
     const fault = faultOf(DEFAULT);
     if (fault) throw new VoiceError(fault, UNREADY[fault]);
     return;
   }
-  const faults = chosen.map(faultOf);
-  if (faults.includes(null)) return;
-  const isAbsent = faults.includes("absent-neutral");
-  const code = isAbsent ? "absent-neutral" : "corrupt-neutral";
+  const checked = new Set();
+  let code = "corrupt-neutral";
+  for (const [key, id] of Object.entries(bindings)) {
+    if (!/^chat:.+/s.test(key) || checked.has(id)) continue;
+    checked.add(id);
+    const fault = faultOf(key);
+    if (!fault) return;
+    if (fault === "absent-neutral") code = fault;
+  }
+  if (!checked.size) throw new VoiceError("no_speaker", UNREADY.none);
   throw new VoiceError(code, UNREADY.nobody);
 }
 
@@ -165,8 +178,28 @@ export function checkSpeakers(resolveClip, speakers) {
 const describe = ({ transcript: _, ...clip }) => clip;
 
 function list({ speakers }, args) {
-  const { speaker: id } = readArgs(args, [], ["speaker"]);
-  if (id !== undefined) return { speaker: findSpeaker(speakers, id) };
+  const { speaker: id, afterClip } = readArgs(args, [], ["speaker", "afterClip"]);
+  if (id !== undefined) {
+    const { clips, ...speaker } = findSpeaker(speakers, id);
+    const start = afterClip === undefined ? 0 :
+      clips.findIndex(({ sha256 }) => sha256 === afterClip) + 1;
+    if (afterClip && !start) throw invalid("Unknown recording cursor for this speaker");
+    const page = { speaker: { ...speaker, clips: [] }, more: false, next: null };
+    // Reserve the longest cursor before adding whole records, in import order.
+    let bytes = Buffer.byteLength(JSON.stringify({ ...page, next: "0".repeat(64) }));
+    for (let i = start; i < clips.length; i++) {
+      bytes += Buffer.byteLength(JSON.stringify(clips[i])) + (i > start ? 1 : 0);
+      if (bytes > MAX_ANSWER_BYTES) {
+        if (i === start) throw new VoiceError("too_large", "One recording exceeds the reply limit");
+        page.more = true;
+        page.next = clips[i - 1].sha256;
+        break;
+      }
+      page.speaker.clips.push(clips[i]);
+    }
+    return page;
+  }
+  if (afterClip) throw invalid("Choose a speaker for this recording cursor");
   return {
     speakers: speakers.speakers.map(({ clips, ...speaker }) => ({
       ...speaker,
@@ -227,7 +260,7 @@ function readGain(value) {
     /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim());
   const gainDb = isNumeral ? Number(value) : value;
   const { min, max } = GAIN_DB;
-  if (!Number.isFinite(gainDb) || gainDb < min || gainDb > max) {
+  if (!isGainDb(gainDb)) {
     throw invalid(`The loudness must be a number from ${min} to ${max} dB`);
   }
   return gainDb;
@@ -244,9 +277,9 @@ function importClip({ speakers }, args) {
   return { clip: describe(speakers.addClip(speaker, recording)) };
 }
 
-function purgeClip({ speakers }, args) {
+function purgeClip({ speakers, onPurge }, args) {
   const { clip } = readArgs(args, ["clip"]);
-  speakers.purgeClip(clip);
+  speakers.purgeClip(clip, onPurge);
   return { purged: clip };
 }
 
@@ -260,11 +293,7 @@ function resolve({ speakers, chat, resolveClip }, args) {
     const text = "No speaker is chosen for this chat";
     throw new VoiceError("no_speaker", text);
   }
-  const { clip, ...resolution } = resolveClip({
-    speaker,
-    emotion,
-    isIntact: (clip) => speakers.isIntact(clip),
-  });
+  const { clip, ...resolution } = eligibleClip(resolveClip, speakers, speaker, emotion);
   return { ...resolution, speaker: speaker.id, clip: clip?.sha256 ?? null };
 }
 

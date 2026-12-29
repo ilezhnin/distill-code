@@ -2,7 +2,7 @@
 
     python -I audio_sink_worker.py
 
-Requests: write (rate and PCM), drain, stop (fade). The device is open from the first write to the next drain or stop,
+Requests: probe (rate), write (rate and PCM), drain, stop (fade). The device is open from the first write to the next drain or stop,
 so a new sound always goes to the current default device. When stdin closes, the sound ends and so does the process.
 """
 import ctypes
@@ -127,7 +127,14 @@ class Player:
         self.drain = None
 
     def take(self, request, pcm):
-        if request["op"] == "write":
+        if request["op"] == "probe":
+            try:
+                device = Device(request["rate"])
+                device.close()
+                self.answer({"id": request["id"], "player": True, "python": sys.executable})
+            except DeviceError as error:
+                self.answer({"id": request["id"], "error": "player_unavailable", "message": str(error)})
+        elif request["op"] == "write":
             self.writes.append(request["id"])
             if self.device is None:
                 self.device = Device(request["rate"])

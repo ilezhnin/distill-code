@@ -109,8 +109,12 @@ const messageKey = ({ session, turn }) =>
 
 /** One line of a context. JSON keeps a text from posing as the next line. */
 function toEntry(record, item) {
-  const line = `${JSON.stringify(record)}\n`;
-  return { line, item, size: Buffer.byteLength(line) };
+  const line = JSON.stringify(record);
+  return Object.freeze({
+    line, item: Object.freeze(item), author: record.author, said: record.memory ?? record.text,
+    size: Buffer.byteLength(line) + 1, chars: [...line].length,
+    wire: Buffer.byteLength(JSON.stringify(line)) - 2,
+  });
 }
 
 const sizeOf = (entries) => entries.reduce((sum, { size }) => sum + size, 0);
@@ -120,7 +124,7 @@ function newestThatFit(groups, limit) {
   let first = groups.length;
   let left = limit;
   while (first > 0) {
-    left -= sizeOf(groups[first - 1]);
+    left -= groups[first - 1].size;
     if (left < 0) break;
     first -= 1;
   }
@@ -263,34 +267,47 @@ export class CompanionHistory {
   context({ companions, personas, provider, account, limit }) {
     requirePersona(companions, { id: this.#id, personas });
     requireDisclosure(companions, { id: this.#id, provider, account });
-    if (!Number.isSafeInteger(limit) || limit < 0) throw invalid("limit");
+    const { entries, omitted } = this.project().select(limit);
+    return {
+      text: entries.map(({ line }) => line + "\n").join(""),
+      items: entries.map(({ item }) => item),
+      omitted,
+    };
+  }
 
+  /** Local projection. Share the immutable rows across all fitting probes. */
+  project(maxChars = Infinity) {
     const view = this.#view();
     const memories = view.memories.map(({ id, author, text, sources }) => [
       toEntry({ author, memory: text }, { memory: id, sources }),
     ]);
     const exchanges = view.exchanges.map((messages) =>
       messages.map(({ place, author, text, source }) =>
-        toEntry({ author, text }, { ...place, source }),
+        toEntry({ author, text }, { ...place, source: Object.freeze(source) }),
       ),
     );
-    const reserved = Math.min(
-      sizeOf(memories.flat()),
-      Math.floor((limit * 7) / 10),
-    );
-    const recent = newestThatFit(exchanges, limit - reserved);
-    const remembered = newestThatFit(memories, limit - sizeOf(recent.flat()));
-    // A whole memory may not fit its share. Give any spare bytes back to turns.
-    const said = newestThatFit(exchanges, limit - sizeOf(remembered.flat()));
-    const entries = [...remembered, ...said].flat();
-    return {
-      text: entries.map(({ line }) => line).join(""),
-      items: entries.map(({ item }) => item),
-      omitted: {
-        memories: memories.length - remembered.length,
-        exchanges: exchanges.length - said.length,
+    const fits = (group) => group.every(({ chars }) => chars <= maxChars);
+    const group = (rows) => ({ rows, size: sizeOf(rows) });
+    const notes = memories.filter(fits).map(group);
+    const turns = exchanges.filter(fits).map(group);
+    const total = sizeOf(notes);
+    return Object.freeze({
+      memories: Object.freeze(memories.flat()),
+      select(limit) {
+        if (!Number.isSafeInteger(limit) || limit < 0) throw invalid("limit");
+        const reserved = Math.min(total, Math.floor((limit * 7) / 10));
+        const recent = newestThatFit(turns, limit - reserved);
+        const remembered = newestThatFit(notes, limit - sizeOf(recent));
+        const said = newestThatFit(turns, limit - sizeOf(remembered));
+        return {
+          entries: [...remembered, ...said].flatMap(({ rows }) => rows),
+          omitted: {
+            memories: memories.length - remembered.length,
+            exchanges: exchanges.length - said.length,
+          },
+        };
       },
-    };
+    });
   }
 
   /** Plain data for the caller's store. */

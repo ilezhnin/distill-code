@@ -228,3 +228,25 @@ describe("a change of the members", () => {
     );
   });
 });
+
+it("audit_c01_regression", () => {
+  const room = say(start(), "sealed", "orchid", { to: "mira" });
+  const first = speak(room, "private", "mira", "derived");
+  assert.doesNotMatch(ask(first, "second").request.text, /sealed|orchid/);
+  const next = speak(speak(first, "public", "otto"), "other", "vera");
+  const later = speak(next, "child", "mira", "descendant");
+  assert.doesNotMatch(ask(later, "again").request.text, /orchid|derived|descendant/);
+});
+
+it("audit_c01_control", () => {
+  const room = say(start(), "sealed", "orchid", { to: "mira" });
+  assert.deepEqual(entriesIn(ask(room, "first")), ["topic-1", "sealed"]);
+  assert.ok(entriesIn(ask(round(room, "one"), "second", { companion: "otto" })).includes("one-vera"));
+});
+
+it("rejects empty room estimates before asking", () => {
+  for (const metric of ["tokens", "costMicroUsd"]) {
+    const room = start({ limits: { [metric]: 0 } });
+    assert.equal(ask(room, "first", { maximum: { [metric]: 0 } }).waiting.reason, "bound_missing");
+  }
+});

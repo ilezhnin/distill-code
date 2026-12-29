@@ -36,6 +36,8 @@ import { readStep, TRAITS } from "../traits/traits.mjs";
 
 const VERSION = 1;
 const BATCH_BYTES = 16 * 1024;
+// Leave room for the summary, proposals and recent reports in sleep-show.
+const BASIS_BYTES = 112 * 1024;
 /** A longer message is left out. The answer to the host has a limit too. */
 const MAX_ITEM_BYTES = 32 * 1024;
 /** What does not fit into one run is left for the next. */
@@ -257,7 +259,7 @@ function memoryIds(used) {
  * into the run when not all fit.
  * @param {{ id: string, now: number, used: readonly Used[] }} from
  */
-export function startSleep(sleep, { id, now, used }) {
+export function startSleep(sleep, { id, now, used, fits = () => true }) {
   if (sleep.run) throw refusal("sleep_running", { run: sleep.run.id });
   const read = alreadyRead(sleep, memoryIds(used));
   const skipped = { secret: 0, tooLong: 0, later: 0 };
@@ -266,24 +268,34 @@ export function startSleep(sleep, { id, now, used }) {
   for (const { source, author, text } of used) {
     if (author === "sleep" || read.has(keyOf(source))) continue;
     const size = Buffer.byteLength(text);
+    const item = { author, text };
+    const bytes = Buffer.byteLength(JSON.stringify(source)) + 1;
     if (findSecret(text)) skipped.secret += 1;
-    else if (size > MAX_ITEM_BYTES) skipped.tooLong += 1;
+    else if (size > MAX_ITEM_BYTES || !fits([item], [source])) skipped.tooLong += 1;
     else {
       const group = groups.at(-1);
-      if (open === groupOf(source) && group.size + size <= BATCH_BYTES) {
+      if (open === groupOf(source) && group.size + size <= BATCH_BYTES &&
+          group.bytes + bytes <= BASIS_BYTES &&
+          fits([...group.items, item], [...group.basis, source])) {
         group.size += size;
+        group.bytes += bytes;
         group.basis.push(source);
-      } else groups.push({ size, basis: [source] });
+        group.items.push(item);
+      } else groups.push({ size, bytes, basis: [source], items: [item] });
       open = groupOf(source);
     }
   }
   const planned = [];
-  for (const { size, basis } of groups) {
+  for (const { size, bytes, basis, items } of groups) {
     const last = planned.at(-1);
-    if (last && last.size + size <= BATCH_BYTES) {
+    if (last && last.size + size <= BATCH_BYTES &&
+        last.bytes + bytes <= BASIS_BYTES &&
+        fits([...last.items, ...items], [...last.basis, ...basis])) {
       last.size += size;
+      last.bytes += bytes;
       last.basis.push(...basis);
-    } else planned.push({ size, basis: [...basis] });
+      last.items.push(...items);
+    } else planned.push({ size, bytes, basis: [...basis], items: [...items] });
   }
   if (planned.length === 0) throw refusal("nothing_new", { skipped });
   const chosen = planned.slice(-MAX_BATCHES);

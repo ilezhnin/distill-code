@@ -373,3 +373,32 @@ describe("the round that everybody was given the memory in", () => {
     assert.deepEqual(excluded(revoke(built())), ["e1", "e2", "e3"]);
   });
 });
+
+function withNote() {
+  const held = hold(asked(), "t1", "Main text", {
+    dissent: "Secret dissent", relations: [{ toward: "otto", note: "Secret note" }],
+  });
+  return speak(speak(publish(held, "t1"), "t2", "otto"), "t3", "vera");
+}
+
+it("audit_c02_regression", () => {
+  const room = letIn(revoke(withNote()), "t1");
+  const text = ask(room, "next").request.text;
+  assert.match(text, /Main text/);
+  assert.doesNotMatch(text, /Secret|LIMEWORD/);
+});
+
+it("audit_c02_control", () => {
+  const room = withNote();
+  assert.match(ask(room, "next").request.text, /Secret note/);
+  assert.match(ask(room, "next").request.text, /Secret dissent/);
+  assert.throws(() => letIn(revoke(room), "t1", { hash: "wrong" }), { code: "text_not_confirmed" });
+});
+
+it("a covered text cannot silently restore its old memory grant", () => {
+  const room = letIn(revoke(withNote()), "t1");
+  const held = hold(ask(room, "next").council, "next", SOIL);
+  assert.throws(() => publish(held, "next", {
+    own: [{ memory: "m-g1", text: SOIL }],
+  }), { code: "private_words" });
+});

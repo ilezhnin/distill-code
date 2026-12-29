@@ -2,7 +2,7 @@
 // speaks one sentence per request. Nothing is downloaded and nothing stands in
 // for a missing part: whatever is absent or altered is an error.
 //
-//   <baseDir>/runtime/Scripts/python.exe        Python 3.12 with kittenml 0.9.9
+//   <baseDir>/runtime-v2/Scripts/python.exe        Python 3.12 with kittenml 0.9.9
 //   <baseDir>/models/kitten-tts-2-nano/<file>   the files of MODEL
 
 import { statSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { VoiceError } from "./errors.mjs";
-import { Worker } from "./worker.mjs";
+import { verifier, Worker } from "./worker.mjs";
 
 /** The publisher's files at one revision. The worker checks each before use. */
 export const MODEL = Object.freeze({
@@ -47,10 +47,20 @@ const isFile = (path) =>
   statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 export const pythonOf = (baseDir) =>
-  join(baseDir, "runtime", "Scripts", "python.exe");
+  join(baseDir, "runtime-v2", "Scripts", "python.exe");
+
+export const PINS = "c075b45713be41401ddf22d7d870f2e81ea1d04128fdf8bee1b62a49a4ccb3df";
+export const runtimeOptions = (baseDir, dataDir) => ({
+  engine: "nano", python: pythonOf(baseDir), dataDir, pins: PINS, accepted: {},
+});
 
 export class NanoEngine {
   #baseDir;
+  #epoch = 0;
+
+  get python() {
+    return pythonOf(this.#baseDir);
+  }
   #startWorker;
   #patience;
   /** The process, once it has loaded the model. */
@@ -59,16 +69,20 @@ export class NanoEngine {
 
   /**
    * @param {object} options
+   * @param {string} options.dataDir
    * @param {string} options.baseDir
    * @param {(options: { name: string, command: string, args: string[] }) => Worker} [options.startWorker]
    *   Tests pass a stand-in.
    */
   constructor({
     baseDir,
+    dataDir,
+    verify,
     startWorker = (options) => new Worker(options),
     patience = PATIENCE_MS,
   }) {
     this.#baseDir = baseDir;
+    this.verify = verify ?? verifier(runtimeOptions(baseDir, dataDir));
     this.#startWorker = startWorker;
     this.#patience = patience;
   }
@@ -114,19 +128,24 @@ export class NanoEngine {
 
   /** Ends the process. A later sentence would start a new one. */
   async close() {
+    this.#epoch++;
     const worker = this.#worker;
     this.#worker = null;
     this.#ready = null;
     await worker?.kill();
   }
 
-  #load() {
+  async #load() {
+    if (this.#ready && !this.#worker.ended) return this.#ready;
+    const epoch = this.#epoch;
+    await this.verify();
+    if (epoch !== this.#epoch) throw new VoiceError("cancelled", "Speech was stopped");
     if (this.#ready && !this.#worker.ended) return this.#ready;
     const worker = this.#startWorker({
       name: "The speech engine",
-      command: pythonOf(this.#baseDir),
+      command: this.python,
       args: [
-        "-I",
+        "-I", "-B",
         fileURLToPath(new URL("./tts_nano_worker.py", import.meta.url)),
         this.#modelDir,
         JSON.stringify(MODEL.files),

@@ -13,7 +13,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { brokenFilters, VALID } from "./broken-filters.mjs";
+import { brokenFilters, checkCli, VALID } from "./broken-filters.mjs";
 import { buildCases } from "./cases.mjs";
 import { checkFilter } from "./check.mjs";
 
@@ -29,6 +29,7 @@ async function readGrammars(file) {
   const files = file
     ? [resolve(file)]
     : (await readdir(folder)).sort().map((name) => join(folder, name));
+  if (!files.length) throw new Error("No speech filter grammars found.");
   return Promise.all(
     files.map(async (path) => JSON.parse(await readFile(path, "utf8"))),
   );
@@ -146,6 +147,7 @@ async function checkFixture(grammars) {
   console.log(
     `Self-check of the speech filter fixture, Node ${process.version}\n`,
   );
+  checkCli(grammars[0]);
   let passed = true;
   const coverage = [];
   const valid = [];
@@ -190,6 +192,7 @@ async function checkFixture(grammars) {
         grammar,
         everyCutTwice: false,
       });
+      filter.verify?.(report);
       const result = compareWithFault(report, filter, grammar);
       passed &&= result.wrong.length === 0;
       const fails = Object.entries(filter.fails(grammar));

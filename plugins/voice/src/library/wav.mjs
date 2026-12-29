@@ -74,11 +74,11 @@ export function describeWav(bytes) {
   const data = chunks.get("data");
   const frame = format.channels * 2;
   check(data?.length > 0 && data.length % frame === 0, "its sound is damaged");
-  const durationMs = Math.round(
-    (data.length / frame / format.sampleRate) * 1000,
-  );
+  const frames = data.length / frame;
+  const durationMs = Math.round((frames / format.sampleRate) * 1000);
   check(
-    durationMs >= DURATION_MS.min && durationMs <= DURATION_MS.max,
+    frames * 1000 >= DURATION_MS.min * format.sampleRate &&
+      frames * 1000 <= DURATION_MS.max * format.sampleRate,
     `it is not between ${DURATION_MS.min / 1000} and ${DURATION_MS.max / 1000} seconds long`,
   );
   let peak = 0;

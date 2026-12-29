@@ -13,6 +13,19 @@ const only = (enabled) => SEASONAL_EVENT_IDS.filter((id) => id !== enabled);
 const empty = { current: null, upcoming: null };
 
 describe("local seasonal calendar", () => {
+  it("audit_seasonal_11_control", () => {
+    assert.equal(
+      resolveSeasonalCalendar(new Date(8640000000000000)).upcoming,
+      null,
+    );
+    assert.throws(
+      () => resolveSeasonalCalendar(new Date(8640000000000001)),
+      RangeError,
+    );
+    const now = local(2026, 3, 7);
+    assert.equal(resolveSeasonalCalendar(now).upcoming.at, +local(2026, 3, 13));
+  });
+
   for (const [month, id] of SEASONAL_EVENT_IDS.slice(0, 12).entries()) {
     it(`selects ${id} as the baseline for month ${month + 1}`, () => {
       assert.deepEqual(

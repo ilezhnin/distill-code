@@ -236,10 +236,12 @@ describe("the emotion of a segment", () => {
       "The speaker has no recording for this emotion",
     ]);
     assert.ok(test.logs.includes("speech absent-neutral"));
-    // The next segment is not hurt by it.
+    // Even an exact emotion needs an intact neutral from this speaker.
     await test.say("Ура.", emotion("excited"), { segment: 1 });
-    await until(() => test.spoken.length === 1, "the next segment");
-    assert.equal(test.spoken[0].transcript, "Мира: excited.");
+    await settled();
+    assert.deepEqual(test.spoken, []);
+    const preview = await test.run("emotion-resolve", { emotion: "excited" });
+    assert.equal(preview.error, "absent-neutral");
     assert.ok(speaker);
   });
 
@@ -550,7 +552,7 @@ describe("another engine in the settings", () => {
     await test.say("Раз. Два.");
     await until(() => test.written === 1, "the first sentence");
     const change = (key, value) =>
-      test.host.notify("settings.changed", { key, value });
+      test.host.request("settings.changed", { key, value });
     await change("device", "cpu");
     assert.deepEqual(test.engines, ["voxcpm2", "voxcpm2"]);
     await change("engine", "nano");

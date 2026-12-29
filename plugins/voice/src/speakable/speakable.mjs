@@ -182,8 +182,7 @@ function decimalWords(whole, fraction, genitive = false) {
       ? "ноль целых"
       : `${integerWords(whole, { gender: "f" })} ${formOf(whole) === 0 ? "целая" : "целых"}`;
   if (digits.length > 3)
-    return `${integerWords(whole)} и ${[...digits]
-      .slice(0, 3)
+    return `${integerWords(whole)} и ${[...fraction]
       .map((d) => ONES[d])
       .join(" ")}`;
   const value = Number(digits);
@@ -971,39 +970,36 @@ const withStop = (text) => {
     : `${line}.`;
 };
 
-/** Where `whole` goes on after `said`. Later text may move a sign, never a word. */
-function endOfSaid(whole, said) {
-  if (whole.startsWith(said)) return said.length;
-  let words = [...said].filter((char) => HAS_WORD.test(char)).length;
-  let at = 0;
-  for (; words > 0 && at < whole.length; at += 1)
-    if (HAS_WORD.test(whole[at])) words -= 1;
-  return at;
-}
+const LINE_LIMIT = 2000;
+const TARGET = 300;
+const SENTENCE = /[.!?…]["»”)\]*_~]*$/;
+const CONTEXT = /(?:^|\s)(?:по|в|на|из|с|к|см\.?|через|около|до|от|более|менее|верси\p{L}+|sha-?\d*:?|md5:?|х[еэ]ш:?|hash:?|--?[\w-]+)$/iu;
+const MARKED = /^\s*(?:>\s*)*(?:[|#]|[-*+•_]|\d{1,3}[.)])/;
 
-/** Types that have not ended: "Map<string, List". */
-const OPEN_TYPES = /^<[A-Za-z_][\w\s,.?[\]|&<>]*$/;
-/** A path that may still go on after the next space: "C:\Users\Иван" + " Петров\". */
-const OPEN_PATH = new RegExp(
-  String.raw`[\\/]\S*(?<![.;:!?…]["»”)\]*_~]*)(?:${NAME_WORD},?){0,6}$`,
-  "u",
-);
-/** A word that a folder can begin with: "My" + " Files/a.txt". */
-const OPEN_NAME = /(?:^|[\s«"“'(<])[\p{Lu}\d(&][^\s.;:!?…]*$/u;
-const MAX_HELD = 300;
-
-export function createSpeakable() {
+/** Scan each scalar once. Only complete, bounded pieces reach the normalizer. */
+export function createSpeakable(metrics) {
   let pending = "";
-  /** Has a part of this line been released already? */
+  let size = 0;
   let begun = false;
-  /** What of this line has been read, and what was said for it. */
-  let read = "";
-  let said = "";
-  /** The first row of a table, until the next line tells whether it is a head. */
   let row = null;
+  let tableOpen = false;
   let ended = false;
-  /** Inside "<!-- … -->", which may go over empty lines too. It ends its line. */
-  let comment = false;
+  let mode = "";
+  let start = 0;
+  let quote = "";
+  let braces = 0;
+  let depth = 0;
+  let ticks = 0;
+  let run = 0;
+  let muted = false;
+  let suffix = "";
+  let token = "";
+  let path = false;
+  let url = false;
+  let cut = 0;
+  let cutSize = 0;
+  let high = "";
+  if (metrics) Object.assign(metrics, { scanned: 0, normalized: 0, maxHeld: 0 });
 
   const speakRow = (line) => {
     const cells = line
@@ -1018,34 +1014,21 @@ export function createSpeakable() {
       : withStop(others.length ? `${first}: ${others.join(", ")}` : first);
   };
 
-  /** Says what `more` adds to the line. Its start is read again for the context. */
-  function speakMore(more, final = true, isCut = false) {
-    read += more;
-    const whole = speakText(read, isCut);
-    const settled =
-      final || /[.!?…]["»)\]]*\s+$/.test(whole)
-        ? whole
-        : whole.replace(/[\s,;:([«"'—–-]+$/, "");
-    const added = settled.slice(endOfSaid(settled, said));
-    said = settled;
-    return added;
-  }
-
   function speakLine(line, isCut = false) {
-    if (begun) return speakMore(line, true, isCut);
+    if (begun) return speakText(line, isCut);
     if (/^\s*(?:>\s*)*\|/.test(line)) {
       if (TABLE_RULE.test(line)) {
         row = null;
         return "";
       }
-      const before = row ? `${speakRow(row)}\n` : "";
+      const before = row ? `${row}\n` : "";
       row = null;
-      if (tableOpen) return speakRow(line);
-      row = line;
+      if (tableOpen) return before + speakRow(line);
+      row = speakRow(line);
       tableOpen = true;
       return before;
     }
-    const held = row ? `${speakRow(row)}\n` : "";
+    const held = row ? `${row}\n` : "";
     row = null;
     tableOpen = false;
     if (TABLE_RULE.test(line) || /^\s*(?:[-*_]\s*){3,}$/.test(line))
@@ -1067,141 +1050,168 @@ export function createSpeakable() {
       );
     return held + text;
   }
-  let tableOpen = false;
 
-  /**
-   * Where the line ends that `pending` starts with, or where a comment opens in
-   * it. A line break inside a tag does not end the line. -1: not certain yet.
-   */
-  function lineEnd(final) {
-    for (let at = 0; at < pending.length; at += 1) {
-      if (
-        pending[at] === "\n" ||
-        (pending.startsWith("<!--", at) && pending[at - 1] !== "`")
-      )
-        return at;
-      if (pending[at] === "`") {
-        // A code span closes on its line, or it is none.
-        const marks = /^`+/.exec(pending.slice(at))[0];
-        const line = pending.indexOf("\n", at);
-        const close = pending
-          .slice(0, line < 0 ? undefined : line)
-          .indexOf(marks, at + marks.length);
-        if (close < 0 && line < 0 && !final) return -1;
-        at = (close < 0 ? at : close) + marks.length - 1;
-      } else if (pending[at] === "<") {
-        const end = tagEnd(pending, at, final);
-        if (end > 0) at = end - 1;
-        else if (end < 0 && !final) return -1;
-        // Cut off inside a tag: its other lines are attributes as well.
-        else if (end < 0 && isCutTag(pending.slice(at))) return -1;
-      }
-    }
-    return -1;
+  function commit(units = pending.length, count = size, final = false) {
+    const line = pending.slice(0, units);
+    pending = pending.slice(units);
+    size -= count;
+    start = Math.max(0, start - units);
+    cut = cutSize = 0;
+    if (metrics) metrics.normalized += units;
+    const words = speakLine(line, final);
+    begun = true;
+    return words;
   }
 
-  /** The last place where what stands before cannot change any more. */
-  function safeCut() {
-    // Whole lines: a table row, a heading, a rule, a list item.
-    if (
-      !begun &&
-      /^\s*(?:>\s*)*(?:$|[|#]|[-*+•_]|\d{1,3}(?:[.)]|$))/.test(pending)
-    )
-      return 0;
-    if (row || tableOpen) return 0;
-    let cut = 0;
-    let code = 0;
-    /** Without a full stop the chunker cuts at this length as well. */
-    const isLong = pending.length > MAX_HELD;
-    for (let at = 0; at < pending.length; at += 1) {
-      const char = pending[at];
-      if (char === "`") {
-        let size = 1;
-        while (pending[at + size] === "`") size += 1;
-        if (code === 0) code = size;
-        else if (code === size) code = 0;
-        at += size - 1;
-      } else if (code > 0) continue;
-      else if (char === "[") {
-        const link =
-          /^\[[^\]]*(?:\](?:$|\((?:[^()]|\([^()]*(?:$|\)))*(?:$|\))|\[[^\]]*(?:$|\])))?/.exec(
-            pending.slice(at),
-          );
-        if (link && link[0].length === pending.length - at) return cut;
-        if (link && /[)\]]$/.test(link[0])) at += link[0].length - 1;
-      } else if (char === "<") {
-        const end = tagEnd(pending, at);
-        if (end > 0) at = end - 1;
-        else if (
-          end < 0 ||
-          OPEN_TYPES.test(pending.slice(at)) ||
-          /^<!-{0,2}$/.test(pending.slice(at))
-        )
-          return cut;
-      } else if (/\s/.test(char)) {
-        const before = pending.slice(0, at);
-        if (!isLong && !/[.!?…]["»”)\]*_~]*$/.test(before)) continue;
-        const isOpen =
-          OPEN_PATH.test(before) ||
-          OPEN_NAME.test(before) ||
-          /(?:\d|[~≈≤≥№#$<>+–—-]|(?<![\p{L}])[A-Za-z]:[\\/]\S*|\d\s\S{0,3}|\d\s?[×x])$/u.test(
-            before,
-          ) ||
-          /(?:^|\s)(?:по|в|на|из|с|к|см\.?|через|около|до|от|более|менее|верси\p{L}+|sha-?\d*:?|md5:?|х[еэ]ш:?|hash:?|--?[\w-]+)$/iu.test(
-            before,
-          );
-        if (!isOpen) cut = at + 1;
-      }
-    }
-    return cut;
+  function newline() {
+    const words = commit() + "\n";
+    begun = false;
+    token = "";
+    path = url = false;
+    return words;
   }
 
-  function release(final) {
-    let spoken = "";
-    for (;;) {
-      if (comment) {
-        const close = pending.indexOf("-->");
-        // What never closes stays silent to the end, as in the filter.
-        if (close < 0) {
-          pending = final ? "" : pending.slice(-2);
-          break;
-        }
-        pending = pending.slice(close + 3);
-        comment = false;
+  function force() {
+    if (cut) return commit(cut, cutSize);
+    if (!mode && !path && !url && /^\d+$/.test(token) && /(?:^|\s)\d+$/.test(pending)) {
+      const digits = pending.match(/\d+$/)[0];
+      pending = pending.slice(0, -digits.length);
+      mode = "digits";
+      return commit() + digits.replace(/\d/g, (d) => ONES[d] + " ");
+    }
+    if (mode || path || /[\\/@]|^www\.|^[\w-]{96}$/i.test(token)) {
+      if (!mode) mode = path && !url ? "path" : "token";
+      muted = true;
+      const prefix = pending.slice(0, mode === "path" || mode === "token" ? 0 : start);
+      pending = prefix;
+      return commit() + " ";
+    }
+    return commit();
+  }
+
+  function scan(char) {
+    if (metrics) metrics.scanned++;
+    if (mode === "comment") {
+      suffix = (suffix + char).slice(-3);
+      if (suffix === "-->") mode = suffix = "";
+      return "";
+    }
+    if (mode === "digits") {
+      if (/\d/.test(char)) return ONES[char] + " ";
+      mode = "";
+    }
+    if (mode === "token" || mode === "path") {
+      if (!(mode === "path" ? /[\n"»]/.test(char) : /\s/.test(char))) return "";
+      mode = token = "";
+      muted = path = url = false;
+    }
+    if (mode === "ticks" && char !== "`") mode = "code";
+    if (mode === "code" && char !== "`" && run) {
+      if (run === ticks) {
+        mode = "";
+        muted = false;
       }
-      const end = lineEnd(final);
-      if (end < 0) break;
-      comment = pending[end] === "<";
-      spoken += `${speakLine(pending.slice(0, end))}\n`;
-      pending = pending.slice(end + (comment ? 4 : 1));
-      begun = false;
-      read = said = "";
+      run = 0;
     }
-    if (comment) return spoken;
-    if (final) {
-      spoken += speakLine(pending, true) + (row ? speakRow(row) : "");
-      pending = "";
-      return spoken;
+    if (mode === "afterLabel" && char !== "(" && char !== "[") {
+      mode = "";
+      muted = false;
     }
-    const cut = safeCut();
-    if (cut > 0) {
-      spoken += speakMore(pending.slice(0, cut), false);
-      pending = pending.slice(cut);
-      begun = true;
+    if (char === "\n" && !["tag", "link"].includes(mode)) {
+      mode = "";
+      muted = false;
+      return newline();
     }
-    return spoken;
+    const offset = pending.length;
+    if (!muted) {
+      pending += char;
+      size++;
+      if (metrics) metrics.maxHeld = Math.max(metrics.maxHeld, size);
+    }
+    if (mode === "ticks") ticks++;
+    else if (mode === "code") {
+      if (char === "`") run++;
+    } else if (mode === "label") {
+      if (char === "]") mode = "afterLabel";
+    } else if (mode === "afterLabel") {
+      mode = "link";
+      depth = 1;
+      quote = char === "(" ? ")" : "]";
+    } else if (mode === "link") {
+      if (char === (quote === ")" ? "(" : "[")) depth++;
+      if (char === quote && --depth === 0) {
+        mode = quote = "";
+        muted = false;
+      }
+    } else if (mode === "tag") {
+      if (pending.endsWith("<!--") && !quote) {
+        pending = pending.slice(0, -4);
+        size -= 4;
+        mode = "comment";
+        return newline();
+      }
+      if (quote) {
+        if (quote === char) quote = "";
+      } else if (char === '"' || char === "'" || (braces && char === "`")) quote = char;
+      else if (char === "{") braces++;
+      else if (char === "}" && braces) braces--;
+      else if (char === ">" && !braces) {
+        mode = "";
+        muted = false;
+      } else if (offset === start + 1 && !/[A-Za-z/! ]/.test(char) && !muted) mode = "";
+    } else if (char === "<" || char === "`" || char === "[") {
+      start = offset;
+      mode = char === "<" ? "tag" : char === "[" ? "label" : "ticks";
+      quote = "";
+      braces = run = 0;
+      ticks = 1;
+    } else if (/\s/.test(char)) {
+      const stop = SENTENCE.test(token);
+      if (stop || url || /[,;]$/.test(token)) path = url = false;
+      const safe = token && !path && !CONTEXT.test(token) &&
+        !/[\d~≈≤≥№#$<>+–—-]$/.test(token) &&
+        (stop || !/^[\p{Lu}(&]/u.test(token) || token.endsWith(","));
+      token = "";
+      if (safe && !row && !tableOpen && (begun || !MARKED.test(pending.slice(0, 32)))) {
+        cut = pending.length;
+        cutSize = size;
+        if (stop || size >= TARGET) return commit();
+      }
+    }
+    if (!mode && !/\s/.test(char)) {
+      token = (token + char).slice(-96);
+      if (token.endsWith("://") || /^www\.$/i.test(token)) url = true;
+      if (char === "/" || char === "\\") path = true;
+    }
+    if (size === LINE_LIMIT) return force();
+    return "";
   }
 
   return {
     push(text) {
       if (ended) throw new Error("The text has ended.");
-      pending += text;
-      return release(false);
+      let spoken = "";
+      for (const char of text) {
+        if (high) {
+          const pair = high + char;
+          high = "";
+          if (/^[\uDC00-\uDFFF]$/.test(char)) {
+            spoken += scan(pair);
+            continue;
+          }
+          spoken += scan(pair[0]);
+        }
+        if (/^[\uD800-\uDBFF]$/.test(char)) high = char;
+        else spoken += scan(char);
+      }
+      return spoken;
     },
     end() {
       if (ended) throw new Error("The text has ended.");
       ended = true;
-      return release(true);
+      const last = high ? scan(high) : "";
+      const cutTag = mode !== "tag" || !pending.includes("\n\n");
+      return last + commit(pending.length, size, cutTag) + (row ?? "");
     },
   };
 }

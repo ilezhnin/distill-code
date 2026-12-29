@@ -1,13 +1,14 @@
 // The Russian engine around a stand-in process. With the real one, silently:
 //
-//   FLOCK_VOICE_ENGINE_DIR=<folder with silero-runtime and models> node --test tts-silero-adapter.test.mjs
+//   Set FLOCK_VOICE_ENGINE_DIR and FLOCK_VOICE_DATA_DIR before running this test.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 
+import { WaveSink } from "./audio-sink.mjs";
 import {
   MODELS,
   modelPathOf,
@@ -115,7 +116,7 @@ describe("the Russian engine", () => {
   it("names the part that this voice needs, and takes no other voice", async (t) => {
     const { started, startWorker } = starter();
     const baseDir = installed(MODELS.open);
-    const engine = closing(t, new SileroEngine({ baseDir, startWorker }));
+    const engine = closing(t, new SileroEngine({ baseDir, verify: async () => {}, startWorker }));
     engine.check({ name: "ru_ekaterina" });
     assert.throws(() => engine.check({ name: "xenia" }), {
       code: "model_missing",
@@ -127,7 +128,7 @@ describe("the Russian engine", () => {
     assert.throws(() => engine.check({ name: "olga" }), {
       code: "unknown_voice",
     });
-    rmSync(join(baseDir, "silero-runtime"), { recursive: true });
+    rmSync(join(baseDir, "silero-runtime-v2"), { recursive: true });
     assert.throws(() => engine.check({ name: "ru_ekaterina" }), {
       code: "runtime_missing",
       message:
@@ -139,7 +140,7 @@ describe("the Russian engine", () => {
   it("keeps one process for the voices of a file, and another for the other file", async (t) => {
     const { started, startWorker } = starter();
     const baseDir = installed(MODELS.open, MODELS.personal);
-    const engine = closing(t, new SileroEngine({ baseDir, startWorker }));
+    const engine = closing(t, new SileroEngine({ baseDir, verify: async () => {}, startWorker }));
     for (const name of ["ru_ekaterina", "ru_dmitriy"]) {
       const chunks = await speak(engine, "Раз.", name);
       assert.deepEqual(texts(chunks), [`Раз.|${name}`]);
@@ -171,7 +172,7 @@ describe("the Russian engine", () => {
   it("is given no Latin letter, and stays silent without a Russian one", async (t) => {
     const { started, startWorker } = starter();
     const baseDir = installed(MODELS.open);
-    const engine = closing(t, new SileroEngine({ baseDir, startWorker }));
+    const engine = closing(t, new SileroEngine({ baseDir, verify: async () => {}, startWorker }));
     const [silence] = await speak(engine, "...");
     assert.ok(silence.pcm.every((byte) => byte === 0));
     assert.equal(started.length, 0);
@@ -183,7 +184,7 @@ describe("the Russian engine", () => {
   it("cuts a sentence the model cannot take, between words", async (t) => {
     const { startWorker } = starter();
     const baseDir = installed(MODELS.open);
-    const engine = closing(t, new SileroEngine({ baseDir, startWorker }));
+    const engine = closing(t, new SileroEngine({ baseDir, verify: async () => {}, startWorker }));
     const text = `${"слово ".repeat(300).trim()}.`;
     const parts = texts(await speak(engine, text)).map(
       (part) => part.split("|")[0],
@@ -196,7 +197,7 @@ describe("the Russian engine", () => {
   it("gives nothing of a sentence that was stopped", async (t) => {
     const { startWorker } = starter();
     const baseDir = installed(MODELS.open);
-    const engine = closing(t, new SileroEngine({ baseDir, startWorker }));
+    const engine = closing(t, new SileroEngine({ baseDir, verify: async () => {}, startWorker }));
     await speak(engine, "Раз.");
     const controller = new AbortController();
     controller.abort();
@@ -212,7 +213,7 @@ describe("the Russian engine", () => {
       `() => ({ error: "model_altered", message: "Not the published file" })`,
     );
     const baseDir = installed(MODELS.open);
-    const engine = closing(t, new SileroEngine({ baseDir, startWorker }));
+    const engine = closing(t, new SileroEngine({ baseDir, verify: async () => {}, startWorker }));
     for (const count of [1, 2]) {
       await assert.rejects(speak(engine, "Раз."), { code: "model_altered" });
       assert.equal(started.length, count);
@@ -224,18 +225,30 @@ describe("the Russian engine", () => {
     const baseDir = installed(MODELS.open);
     const engine = closing(
       t,
-      new SileroEngine({ baseDir, startWorker, patience: 400 }),
+      new SileroEngine({ baseDir, verify: async () => {}, startWorker, patience: 400 }),
     );
     await assert.rejects(speak(engine, "Раз."), { code: "engine_hung" });
   });
 
   const real = process.env.FLOCK_VOICE_ENGINE_DIR;
-  for (const { voices } of Object.values(MODELS))
-    it(`really speaks as ${voices[0]}`, { skip: !real }, async (t) => {
-      const engine = closing(t, new SileroEngine({ baseDir: real }));
+  for (const model of Object.values(MODELS)) {
+    const { voices } = model;
+    const optional = real && model === MODELS.personal && !existsSync(modelPathOf(real, model));
+    it(`really speaks as ${voices[0]}`, { skip: !real || optional }, async (t) => {
+      const engine = closing(t, new SileroEngine({ baseDir: real, dataDir: process.env.FLOCK_VOICE_DATA_DIR }));
       const chunks = await speak(engine, "Сборка GitHub готова.", voices[0]);
       const bytes = chunks.reduce((sum, { pcm }) => sum + pcm.length, 0);
       assert.ok(bytes > 48000, "half a second of sound");
       assert.ok(chunks.some(({ pcm }) => pcm.some((byte) => byte !== 0)));
+      const sink = closing(t, new WaveSink({
+        command: engine.python, verify: engine.verify, rate: engine.sampleRate,
+      }));
+      await sink.probe();
+      for (const { rate, pcm } of chunks) {
+        assert.equal(rate, engine.sampleRate);
+        await sink.write({ rate, pcm: Buffer.alloc(pcm.length) });
+      }
+      await sink.drain();
     });
+  }
 });

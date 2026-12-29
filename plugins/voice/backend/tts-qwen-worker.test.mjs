@@ -1,8 +1,8 @@
 // The Python side of the natural voices without a model: how a text is cut into
 // parts, how stress marks are laid on its words, and which recording a voice is
 // cloned from. RUAccent and the model are played by the test. With
-// FLOCK_VOICE_ENGINE_DIR=<cache folder> the installed runtime also shows, without
-// a graphics card, how a run ends.
+// FLOCK_VOICE_ENGINE_DIR and FLOCK_VOICE_DATA_DIR the installed runtime also
+// shows, without a graphics card, how a run ends.
 //
 // Run: node --test tts-qwen-worker.test.mjs
 
@@ -27,7 +27,9 @@ import {
   PRESETS,
   pythonOf,
   receiptOf,
+  runtimeOptions,
 } from "./tts-qwen-adapter.mjs";
+import { verifier } from "./worker.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const python = ["python", "python3"].find(
@@ -36,7 +38,8 @@ const python = ["python", "python3"].find(
 const hasNumpy =
   python && spawnSync(python, ["-I", "-B", "-c", "import numpy"]).status === 0;
 const real = process.env.FLOCK_VOICE_ENGINE_DIR;
-const isInstalled = real && existsSync(receiptOf(real));
+const dataDir = process.env.FLOCK_VOICE_DATA_DIR;
+const isInstalled = real && dataDir && existsSync(receiptOf(dataDir));
 
 function run(command, args, options = {}) {
   const { status, stdout, stderr } = spawnSync(command, args, {
@@ -214,13 +217,24 @@ print(json.dumps([[[part, names[silence]] for part, silence in in_parts(text)] f
     );
   });
 
-  it("is cut only when it has to be, and between words when it has no clause", () => {
+  it("audit_v21_regression: splits unbroken tokens within the model budget", () => {
+    for (const size of [139, 175, 700]) {
+      const word = "я".repeat(size);
+      const [parts] = partsOf([word + "."]);
+      assert.ok(parts.every(([text]) => text.length > 0 && text.length <= LONGEST));
+      assert.equal(parts.map(([text]) => text.replaceAll(".", "")).join(""), word);
+    }
+  });
+
+  it("audit_v21_control: keeps a 140-character sentence whole and prefers word boundaries", () => {
     const fits = `${phrase(LONGEST - 1)}.`;
     const isOver = `${phrase(LONGEST)}.`;
     const huge = `${phrase(700)}.`;
     const listed = `${phrase(200).replaceAll(" ", ", ")}.`;
     const [whole, two, many, list] = partsOf([fits, isOver, huge, listed]);
     assert.deepEqual(whole, [[fits, "pause"]]);
+    const token = "я".repeat(LONGEST - 1) + ".";
+    assert.deepEqual(partsOf([token]), [[[token, "pause"]]]);
     assert.equal(two.length, 2);
     const wordsOf = (text) => text.match(/[а-я]+/g);
     for (const [text, parts] of [
@@ -442,6 +456,10 @@ print(json.dumps([custom, preset, parts[:2]]))`,
 });
 
 describe("the process", { skip: !python }, () => {
+  it("keeps bytecode disabled for packages in the verified runtime", () => {
+    assert.equal(runCode("import tts_qwen_worker\nprint(json.dumps(sys.dont_write_bytecode))"), true);
+  });
+
   it("leaves no file in its folder, which would pass for tampering", () => {
     const folder = mkdtempSync(join(tmpdir(), "voice-worker-"));
     try {
@@ -462,20 +480,23 @@ describe("the process", { skip: !python }, () => {
 });
 
 describe("the installed runtime", { skip: !isInstalled }, () => {
-  const runtime = (...args) =>
-    run(pythonOf(real), ["-I", ...args], {
+  const runtime = async (...args) => {
+    await verifier(runtimeOptions(real, dataDir))();
+    return run(pythonOf(real), ["-I", "-B", ...args], {
       // No graphics card is needed, and none is touched.
       env: { ...process.env, CUDA_VISIBLE_DEVICES: "-1" },
     });
 
-  it("sets the marks of four known texts", () => {
+  };
+
+  it("sets the marks of four known texts", async () => {
     const accents = modelDirOf(real, MODELS.ruaccent);
-    const said = runtime(`${HERE}tts_qwen_stress.py`, accents, "--self-test");
+    const said = await runtime(`${HERE}tts_qwen_stress.py`, accents, "--self-test");
     assert.match(said, /4 texts are right/);
   });
 
-  it("tells how a run ended, and holds back an end that is still loud", () => {
-    const lines = runtime(`${HERE}testing/check_gate.py`).trim().split("\n");
+  it("tells how a run ended, and holds back an end that is still loud", async () => {
+    const lines = (await runtime(`${HERE}testing/check_gate.py`)).trim().split("\n");
     const ends = lines.map((line) => {
       const { name, ended, frames, extra, heldBack } = JSON.parse(line);
       assert.equal(heldBack, extra > 0 ? 1 : 0);

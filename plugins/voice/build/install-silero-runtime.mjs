@@ -1,12 +1,12 @@
 // Puts the Russian voices of Silero into the folder where Voice looks for them,
 // or checks what is there:
 //
-//   node build/install-silero-runtime.mjs CACHE_DIR
-//   node build/install-silero-runtime.mjs CACHE_DIR --personal
-//   node build/install-silero-runtime.mjs CACHE_DIR --verify [--personal]
+//   node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR
+//   node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR --personal
+//   node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR --verify [--personal]
 //
 //   <CACHE_DIR>/models/silero/<file>   the files of MODELS
-//   <CACHE_DIR>/silero-runtime/        Python 3.12, torch for the CPU, silero-stress
+//   <CACHE_DIR>/silero-runtime-v2/        Python 3.12, torch for the CPU, silero-stress
 //
 // Without a flag it installs the voices under the MIT licence. `--personal` adds
 // Xenia, Kseniya, Baya, Aidar and Eugene, whose licence allows personal,
@@ -28,7 +28,7 @@ import { parseArgs } from "node:util";
 import {
   MODELS,
   modelPathOf,
-  pythonOf,
+  runtimeOptions,
   runtimeOf,
 } from "../backend/tts-silero-adapter.mjs";
 import {
@@ -36,11 +36,10 @@ import {
   fetchBytes,
   InstallError,
   installFile,
-  installRuntime,
+  ensureRuntime,
   PYTHON,
   runProgram,
   verifyFile,
-  verifyRuntime,
 } from "./install-nano-runtime.mjs";
 
 const LOCK = fileURLToPath(
@@ -78,12 +77,14 @@ export const termsOf = ({ voices, licence, licenceUrl }) =>
  */
 export async function verify({
   cacheDir,
+  dataDir,
   personal = false,
   models = MODELS,
   lock = LOCK,
   run = runProgram,
 }) {
   checkCacheDir(cacheDir);
+  checkCacheDir(dataDir);
   const checked = [models.open];
   if (personal || existsSync(modelPathOf(cacheDir, models.personal))) {
     checked.push(models.personal);
@@ -91,7 +92,7 @@ export async function verify({
   for (const model of checked) {
     await verifyFile(modelPathOf(cacheDir, model), model);
   }
-  await verifyRuntime(pythonOf(cacheDir), { run, lock });
+  await ensureRuntime(runtimeOptions(cacheDir, dataDir), { run, lock, model: models });
   return checked.flatMap(({ voices }) => voices);
 }
 
@@ -106,6 +107,7 @@ export async function verify({
  */
 export async function install({
   cacheDir,
+  dataDir,
   personal = false,
   models = MODELS,
   lock = LOCK,
@@ -115,6 +117,7 @@ export async function install({
   report = () => {},
 }) {
   checkCacheDir(cacheDir);
+  checkCacheDir(dataDir);
   const missing = !existsSync(modelPathOf(cacheDir, models.personal));
   if (personal && missing && !(await agree(termsOf(models.personal)))) {
     throw new InstallError(
@@ -133,10 +136,9 @@ export async function install({
     report(`${model.file}: ${isThere ? "already there" : "installed"}`);
   }
   const isThere = existsSync(runtimeOf(cacheDir));
-  if (isThere) await verifyRuntime(pythonOf(cacheDir), { run, lock });
-  else {
-    await installRuntime(runtimeOf(cacheDir), { run, lock, indexes: INDEXES });
-  }
+  await ensureRuntime(runtimeOptions(cacheDir, dataDir), {
+    install: true, run, lock, model: models, indexes: INDEXES,
+  });
   report(`Python ${PYTHON}: ${isThere ? "already there" : "installed"}`);
 }
 
@@ -157,21 +159,22 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const usage =
-    "Usage: node build/install-silero-runtime.mjs CACHE_DIR [--personal] [--verify]";
+    "Usage: node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR [--personal] [--verify]";
   try {
     const flag = { type: "boolean", default: false };
     const { positionals, values } = parseArgs({
       options: { verify: flag, personal: flag },
       allowPositionals: true,
     });
-    if (positionals.length !== 1) throw new InstallError("usage", usage);
+    if (positionals.length !== 2) throw new InstallError("usage", usage);
     const cacheDir = resolve(positionals[0]);
+    const dataDir = resolve(positionals[1]);
     const { personal } = values;
     if (!values.verify) {
       const report = (text) => console.log(text);
-      await install({ cacheDir, personal, agree: askAtConsole, report });
+      await install({ dataDir, cacheDir, personal, agree: askAtConsole, report });
     }
-    const voices = await verify({ cacheDir, personal });
+    const voices = await verify({ dataDir, cacheDir, personal });
     console.log(`Silero is complete in ${cacheDir}: ${voices.join(", ")}`);
   } catch (error) {
     console.error(error.code ? `${error.code}: ${error.message}` : error);

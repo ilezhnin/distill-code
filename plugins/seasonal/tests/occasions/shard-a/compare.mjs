@@ -138,11 +138,16 @@ function mount({ pack, id, scheme, boxes, scenes, samples, mode, reduced }) {
   const lookup = (id) => document.getElementById(id);
   if (mode === "combined") {
     for (const [i, scene] of scenes.entries()) {
-      const responsive = parsed.scenes
-        .find((s) => s.id === scene.id)
-        .layers.some((l) => l.when.composer !== undefined);
+      const layers = parsed.scenes.find((s) => s.id === scene.id).layers;
+      for (const scheme of ["dark", "light"]) {
+        if (
+          layers.filter(
+            (l) => l.when.scheme === scheme && l.when.composer === false,
+          ).length !== 1
+        )
+          throw Error("Expected a fallback wing in each palette");
+      }
       for (const [j, [width, phase, panel]] of samples.entries()) {
-        if (!responsive && (panel === 0 || panel >= 1210)) continue;
         const x = i * 752,
           y = j * 38;
         const time = scene.durationMs * phase;
@@ -188,8 +193,8 @@ function mount({ pack, id, scheme, boxes, scenes, samples, mode, reduced }) {
           time,
         );
         // The built-in CSS moves the live trim above the puppet and hides
-        // its fallback wing. The new host opts in via layer.when.composer.
-        if (responsive) frames.at(-2).parent.style.zIndex = "1";
+        // its fallback wing.
+        frames.at(-2).parent.style.zIndex = "1";
         const slot = frames.at(-1).parent;
         slot.dataset.seasonalSlot = "composer";
         slot.style.width = `${panel}px`;
@@ -359,8 +364,7 @@ try {
     const { content } = readVisual(root, id);
     let pack = content.toString();
     if (preview) {
-      // Exercise the panel-aware host while the release builder still
-      // accepts only the original conditions. Use the same verified PNGs.
+      // Preview the current geometry using only the verified PNGs.
       const candidate = await capture(draw, id);
       for (const [name, bytes] of candidate.images)
         assert(

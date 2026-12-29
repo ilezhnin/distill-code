@@ -72,14 +72,13 @@ export function itemsFor(council, member, now) {
 }
 
 /** Adds what an answer says of other members. It rests on the answer's entry. */
-export function addRelations(council, { from, relations, entry }) {
-  if (relations.length === 0) return council;
+export function addRelations(council, { from, relations, entry, publication }) {
   const added = relations.map(({ toward, note }) => {
     if (toward === from) throw invalid("toward");
     requireMember(council, toward, "toward");
     return { from, toward, note, evidence: [entry] };
   });
-  return change(council, { relations: [...council.relations, ...added] });
+  return change(council, { ...publication, relations: [...council.relations, ...added] });
 }
 
 /**
@@ -88,11 +87,11 @@ export function addRelations(council, { from, relations, entry }) {
  * one that does not.
  * @param {ReadonlySet<string>} usable The ids of the usable entries.
  */
-export function relationsOf({ relations }, from, usable) {
+export function relationsOf({ relations }, from, usable, textOnly) {
   const latest = new Map();
   for (const one of relations) {
     if (one.from !== from) continue;
-    if (one.evidence.every((id) => usable.has(id))) latest.set(one.toward, one);
+    if (one.evidence.every((id) => usable.has(id) && !textOnly.has(id))) latest.set(one.toward, one);
   }
   return [...latest.values()];
 }

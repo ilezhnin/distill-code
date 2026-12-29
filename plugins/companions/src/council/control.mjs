@@ -228,6 +228,8 @@ export function admitTurn(council, { member, maximum = {} }) {
     return stop("turns_reached");
   }
   for (const metric of METRICS) {
+    if (usage[metric] !== null && (!Number.isSafeInteger(usage[metric]) || usage[metric] <= 0))
+      return { waiting: { reason: "bound_missing", metric } };
     const limit = council.limits[metric];
     if (limit === null) continue;
     if (usage[metric] === null) {
@@ -325,7 +327,9 @@ export function changeMembers(council, { members: value, now }) {
     cause: "owner_left",
     now,
   });
-  next = change(next, { members });
+  // A later return to this membership cannot reinstate an old approval.
+  const entries = next.entries.map(({ approvedAudience, ...entry }) => entry);
+  next = change(next, { members, entries });
   // The round may have waited for nobody but who left.
   return advance(fenceMembers(next, left), now);
 }

@@ -109,6 +109,18 @@ function say(turn, message, ...pieces) {
   segment.close();
 }
 
+it("drops held speech and makes a delayed release harmless", async () => {
+  const { sink, start } = setUp();
+  let release;
+  const turn = start("chat-a", (_, go) => { release = go; });
+  say(turn, "m1", "Раз. Два.");
+  await turn.stopMessage("m1");
+  assert.equal(turn.eligible("m1"), false);
+  assert.equal(release(), false);
+  await settled();
+  assert.deepEqual(sink.written, []);
+});
+
 describe("a reply that is being written", () => {
   it("is heard sentence by sentence before it is complete", async () => {
     const log = [];

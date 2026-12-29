@@ -8,12 +8,92 @@
 // `catches` picks single cases that must be reported as a leak in the whole
 // stream, for checks that a group alone would not prove.
 
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildCases, ESC } from "./cases.mjs";
 import { fromText } from "./check.mjs";
 import {
   createFilter,
   INVISIBLE,
   ReferenceFilter,
 } from "./reference-filter.mjs";
+
+// Run only candidate mode in the copy so a CLI check cannot start another
+// self-check. Keep the real grammar directory and any saved results intact.
+export function checkCli(grammar) {
+  const cwd = mkdtempSync(join(tmpdir(), "speech-filter-"));
+  function candidate(file, ...args) {
+    const result = spawnSync(
+      process.execPath,
+      ["run.mjs", "--filter", file, ...args],
+      { cwd, encoding: "utf8" },
+    );
+    assert.ifError(result.error);
+    return result;
+  }
+  try {
+    for (const name of [
+      "run",
+      "check",
+      "cases",
+      "broken-filters",
+      "reference-filter",
+    ]) {
+      const file = `${name}.mjs`;
+      copyFileSync(new URL(file, import.meta.url), join(cwd, file));
+    }
+    mkdirSync(join(cwd, "grammars"));
+    const empty = candidate("reference-filter.mjs");
+    assert.equal(empty.status, 2, empty.stdout);
+    assert.match(empty.stderr, /Could not run: .*grammar/i);
+    assert.doesNotMatch(empty.stdout, /passed/);
+    console.log("  ok  audit_seasonal_5_regression");
+
+    writeFileSync(join(cwd, "one.json"), JSON.stringify(grammar));
+    const args = ["--grammar", "one.json"];
+    const good = candidate("reference-filter.mjs", ...args);
+    assert.equal(good.status, 0, good.stderr || good.stdout);
+    assert.match(good.stdout, /The filter passed/);
+    // Repeat the first word of ordinary prose, omit the rest, and leak
+    // an escape alongside a foreign word on every delivery.
+    const sample = buildCases(grammar, "all").find(
+      (c) => c.name === "ordinary prose",
+    );
+    const word = sample.parts[0].text.split(" ")[0];
+    const badText = `${word} ${word} invented${ESC}`;
+    writeFileSync(
+      join(cwd, "bad.mjs"),
+      `export const createFilter = () => ({push:()=>"", end:()=>${JSON.stringify(badText)}});`,
+    );
+    const bad = candidate("bad.mjs", ...args, "--json", "bad.json");
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.match(bad.stdout, /The filter failed/);
+    console.log("  ok  audit_seasonal_5_control");
+
+    const [report] = JSON.parse(readFileSync(join(cwd, "bad.json"))).reports;
+    const ordinary = report.problems.filter((p) => p.case === "ordinary prose");
+    const prose = ordinary.find((p) => p.kind === "prose");
+    assert.equal(prose.deliveries, 994);
+    assert.equal(prose.delivery, "whole");
+    assert.match(prose.detail, /not spoken/);
+    console.log("  ok  audit_seasonal_7_regression");
+    assert.equal(ordinary.find((p) => p.kind === "leak").deliveries, 994);
+    assert.equal(ordinary.length, 2);
+    console.log("  ok  audit_seasonal_7_control");
+  } finally {
+    rmSync(cwd, { recursive: true });
+  }
+}
 
 const variant = (Filter) => fromText((grammar) => new Filter(grammar));
 
@@ -373,6 +453,13 @@ export function brokenFilters(grammars) {
     {
       name: "waits for the end of the stream",
       create: waitsForTheEnd(createFilter),
+      verify(report) {
+        const held = report.problems.find(
+          (p) => p.case === "ordinary prose" && p.kind === "held",
+        );
+        assert.equal(held.delivery, "byte by byte");
+        assert.equal(held.deliveries, 1);
+      },
       fails: () => every([...CONTROL, "plain"], "held"),
     },
     {

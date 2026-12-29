@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+﻿import { table } from "../../responsive-validation.mjs";
 import { tallHome } from "../../winter/F/geometry.mjs";
 import { field } from "./field.mjs";
 
@@ -6,25 +6,6 @@ const expanded = { ...tallHome, clear: true };
 const positive = [0, 16384];
 const coord = [-8192, 8192];
 const unit = [0, 1];
-
-function table() {
-  const layout = [];
-  const rows = new Map();
-  // Equal rows from different paths (depth, wind or cutting size) share
-  // a cell. Append dependencies before use, without changing paint order.
-  function row(terms, range = positive, bias = 0, when) {
-    const data = { range, terms };
-    if (bias) data.bias = bias;
-    if (when) data.when = when;
-    const key = JSON.stringify(data);
-    if (!rows.has(key)) {
-      assert(terms.length <= 4 && layout.length < 512, "Layout budget");
-      rows.set(key, layout.push(data) - 1);
-    }
-    return rows.get(key);
-  }
-  return { layout, row };
-}
 
 function pieceScale(row, piece, home) {
   const { width, height, side } = piece;

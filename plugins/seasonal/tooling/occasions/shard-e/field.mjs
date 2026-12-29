@@ -255,7 +255,7 @@ function star(row, p, view, when) {
   return group(p.faces, {
     when: { ...when, minHeight: Math.max(300, when.minHeight) },
     bind: { x },
-    base: { ux: 0.5, uy: p.y, ty: -p.y * p.size },
+    base: { opacity: p.opacity, ux: 0.5, uy: p.y, ty: -p.y * p.size },
     response: "quadratic",
     appear: [(p.rank - 0.5) / 0.7, (p.rank - 0.5 + 1 / 60) / 0.7],
     tracks: p.tracks.map((t) => ({

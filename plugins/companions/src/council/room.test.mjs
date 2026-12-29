@@ -260,3 +260,16 @@ describe("a saved council", () => {
     assert.throws(() => ask(start(), "t1", { now: at(61) }).request.text);
   });
 });
+
+it("audit_c18_regression", () => {
+  const room = round(round(start({ limits: { rounds: 4 } }), "one"), "two");
+  const { request } = ask(room, "next", { fits: (text) => text.length <= 220 });
+  assert.ok(request.text.length <= 220 && request.omitted > 0);
+  assert.match(request.text, /topic-1/);
+});
+
+it("audit_c18_control", () => {
+  const room = start();
+  assert.throws(() => ask(room, "next", { fits: () => false }), { code: "request_too_large" });
+  assert.equal(room.turns.length, 0);
+});

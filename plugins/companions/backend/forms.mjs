@@ -5,6 +5,8 @@
 // because the host holds an argument to the type of the field with its name. An
 // argument that already has its own shape passes as it is.
 
+import { nextSpeaker } from "../src/council/control.mjs";
+
 const MESSAGES = {
   ambiguous_companion:
     "More than one companion has this name. Use its ID instead.",
@@ -148,8 +150,17 @@ export function fromForm(store, args, Refused) {
   }
   const { answerText, dissent, summary, personaInstructions } = args;
   if (answerText !== undefined) {
+    let sources;
+    if (args.sources !== undefined) {
+      if (typeof args.sources !== "string") throw new Refused("invalid_params", { argument: "sources" });
+      sources = args.sources.split(/[,\n]/).map((one) => one.trim());
+      if (sources.includes("") || new Set(sources).size !== sources.length)
+        throw new Refused("invalid_params", { argument: "sources" });
+      delete next.sources;
+    }
     put("answerText", "answer", {
       text: answerText,
+      ...(sources && { sources }),
       ...(dissent !== undefined && { dissent }),
     });
     delete next.dissent;
@@ -165,17 +176,33 @@ export function fromForm(store, args, Refused) {
     delete next.bondDelta;
     next.usage ??= {};
   }
+  if (typeof args.memberNames === "string")
+    put("memberNames", "members", membersOf(store, args.memberNames, Refused));
   if (personaInstructions !== undefined) {
-    // A form links a persona under its name, and so finds it again by that.
-    const linked = store.index.companions.flatMap(({ persona }) =>
-      persona ? [persona.locator] : [],
-    );
-    const locators = args.persona === undefined ? linked : [args.persona];
-    const personas = locators.map((locator) => ({
-      locator,
-      name: locator,
-      instructions: personaInstructions,
-    }));
+    const fail = () => { throw new Refused("invalid_params", { argument: "personaInstructions" }); };
+    if (typeof personaInstructions !== "string") fail();
+    const room = store.council(args.council);
+    const members = next.members ?? room?.members;
+    const target = next.companion ?? (args.action === "next" && room ? nextSpeaker(room)?.member.companion : undefined);
+    const linked = store.index.companions.filter(({ id, persona }) =>
+      persona && (target ? id === target : !members || members.some((one) => one.companion === id)));
+    const locator = args.persona ?? linked[0]?.persona.locator;
+    let personas;
+    if (members && personaInstructions.trimStart().startsWith("[")) {
+      try {
+        personas = JSON.parse(personaInstructions);
+      } catch {
+        fail();
+      }
+      if (!Array.isArray(personas) ||
+          personas.some((one) => typeof one?.locator !== "string" ||
+            typeof one.name !== "string" || typeof one.instructions !== "string" ||
+            Object.keys(one).length !== 3) ||
+          new Set(personas.map((one) => one.locator)).size !== personas.length) fail();
+    } else {
+      if (!args.persona && linked.length > 1) fail();
+      personas = locator ? [{ locator, name: locator, instructions: personaInstructions }] : [];
+    }
     put("personaInstructions", "personas", personas);
   }
   if (typeof args.boundaryList === "string") {
@@ -185,9 +212,6 @@ export function fromForm(store, args, Refused) {
     const [start, end] = parts(args.quietTimes, "-");
     const isOff = ["", "off"].includes(args.quietTimes.trim().toLowerCase());
     put("quietTimes", "quietHours", isOff ? null : { start, end });
-  }
-  if (typeof args.memberNames === "string") {
-    put("memberNames", "members", membersOf(store, args.memberNames, Refused));
   }
   if (typeof args.sharedWith === "string") {
     const names = parts(args.sharedWith, ",");

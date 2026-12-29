@@ -13,8 +13,9 @@ import {
 
 /** Voice 0.1.0 has no settings of its own to save, so a file may be missing. */
 export function migrate1to2(dataDir) {
-  const old = readStateFile(dataDir) ?? { schemaVersion: 1 };
-  if (!isObject(old) || !isObject(old.settings ?? {})) {
+  const saved = readStateFile(dataDir);
+  const old = saved === undefined ? { schemaVersion: 1 } : saved;
+  if (!isObject(old) || (Object.hasOwn(old, "settings") && !isObject(old.settings))) {
     throw new LibraryError("state_damaged");
   }
   if (old.schemaVersion !== 1) throw new LibraryError("state_version");

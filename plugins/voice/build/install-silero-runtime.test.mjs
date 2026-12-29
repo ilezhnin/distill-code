@@ -19,10 +19,11 @@ import { after, describe, it } from "node:test";
 
 import {
   MODELS,
+  PINS,
   modelPathOf,
   runtimeOf,
 } from "../backend/tts-silero-adapter.mjs";
-import { InstallError, readLock } from "./install-nano-runtime.mjs";
+import { InstallError, pinsOf, readLock } from "./install-nano-runtime.mjs";
 import { install, termsOf, verify } from "./install-silero-runtime.mjs";
 
 const temp = mkdtempSync(join(tmpdir(), "voice-install-silero-"));
@@ -41,7 +42,7 @@ const models = Object.fromEntries(
     return [kind, { ...model, data, bytes: data.length, sha256 }];
   }),
 );
-const PACKAGES = { torch: "2.8.0+cpu", "silero-stress": "1.5" };
+const PACKAGES = { torch: "2.16.0+cpu", "silero-stress": "1.5" };
 const lock = join(temp, "lock.txt");
 writeFileSync(
   lock,
@@ -54,13 +55,19 @@ writeFileSync(
 function world({ altered = false, packages = PACKAGES, agrees = true } = {}) {
   const cacheDir = mkdtempSync(join(temp, "cache-"));
   const test = { cacheDir, fetched: [], commands: [], asked: [] };
+  test.dataDir = mkdtempSync(join(temp, "proof-"));
+  const home = mkdtempSync(join(temp, "bootstrap-"));
+  for (const name of ["python.exe", "python312.dll"]) writeFileSync(join(home, name), "trusted");
+  const config = `home = ${home}\ninclude-system-site-packages = false\n`;
   const run = async (command, args) => {
     test.commands.push([command, ...args]);
+    if (args.at(-1).includes("RECORD")) return JSON.stringify({ verified: [] });
     if (command !== "uv") return JSON.stringify({ python: "3.12", packages });
     if (args[0] === "venv") {
       const scripts = join(args.at(-1), "Scripts");
       mkdirSync(scripts, { recursive: true });
-      writeFileSync(join(scripts, "python.exe"), "");
+      writeFileSync(join(scripts, "python.exe"), "venv");
+      writeFileSync(join(args.at(-1), "pyvenv.cfg"), config);
     }
     return "";
   };
@@ -73,20 +80,21 @@ function world({ altered = false, packages = PACKAGES, agrees = true } = {}) {
     test.asked.push(terms);
     return agrees;
   };
-  test.options = { cacheDir, models, lock, run, agree, fetchFile };
+  test.options = { dataDir: test.dataDir, cacheDir, models, lock, run, agree, fetchFile };
   test.has = (model) => existsSync(modelPathOf(cacheDir, model));
   return test;
 }
 
 describe("the lock", () => {
   it("gives every package a version and a hash", () => {
-    const text = readFileSync(
-      new URL("./silero-requirements.lock.txt", import.meta.url),
-      "utf8",
-    );
+    const file = new URL("./silero-requirements.lock.txt", import.meta.url);
+    assert.equal(PINS, pinsOf(file, MODELS));
+    const text = readFileSync(file, "utf8");
     const pins = readLock(text);
-    assert.equal(pins.torch, "2.8.0+cpu");
+    assert.equal(pins.torch, "2.16.0+cpu");
     assert.equal(pins["silero-stress"], "1.5");
+    assert.equal(pins.numpy, "2.6.0");
+    assert.equal(pins.setuptools, "84.2.1");
     for (const line of text.trim().split("\n")) {
       if (line.startsWith("#")) continue;
       assert.match(line, /^\S+==\S+ --hash=sha256:[0-9a-f]{64}$/);
@@ -105,7 +113,8 @@ describe("the installer of the Russian voices", () => {
     assert.deepEqual(await verify(test.options), MODELS.open.voices);
     // Every package has to have the hash of the lock.
     const uv = test.commands.filter(([command]) => command === "uv");
-    assert.ok(uv.some((args) => args.includes("--require-hashes")));
+    const packages = uv.find((args) => args.includes("--require-hashes"));
+    assert.equal(packages[packages.indexOf("--only-binary") + 1], ":all:");
   });
 
   it("shows the licence of the personal voices before it downloads them", async () => {

@@ -18,6 +18,7 @@ import {
   existsSync,
   fsyncSync,
   mkdirSync,
+  lstatSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -26,9 +27,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readId, readList, readObject, readOneOf } from "../src/refusal.mjs";
 import { readBond } from "../src/bond/bond.mjs";
 import { createBudget, readBudget } from "../src/budget/budget.mjs";
 import { pauseAfterRestart } from "../src/council/control.mjs";
@@ -86,6 +88,9 @@ const autonomyFile = (id) => `${AUTONOMY}/${id}.json`;
 const councilFile = (id) => `${COUNCILS}/${id}.json`;
 
 const UNTOUCHED = Object.freeze({
+  review: null,
+  attempts: Object.freeze([]),
+  excluded: Object.freeze([]),
   bond: null,
   traits: createTraits(),
   budget: createBudget(),
@@ -96,7 +101,7 @@ const UNTOUCHED = Object.freeze({
 export class CompanionStore {
   #folder;
   /** @type {Index} */
-  #index = Object.freeze({ companions: [], profiles: [], chats: [] });
+  #index = Object.freeze({ companions: [], profiles: [], chats: [], pendingDeletes: [] });
   /** @type {Map<string, CompanionHistory>} */
   #histories = new Map();
   /** @type {Map<string, typeof UNTOUCHED>} */
@@ -109,10 +114,28 @@ export class CompanionStore {
    * @param {string} dataDir
    */
   static open(dataDir) {
+    const store = CompanionStore.#load(dataDir);
+    store.#cleanTemporary();
+    for (const id of store.index.pendingDeletes) {
+      try {
+        store.deleteCompanion(id);
+      } catch (error) {
+        if (!(error instanceof StoreError)) throw error;
+        // The durable tombstone is still listed for operator retry.
+      }
+    }
+    return store;
+  }
+
+  static #load(dataDir, from) {
     const store = new CompanionStore();
-    store.#folder = prepare(dataDir);
+    store.#folder = prepare(dataDir, from === undefined);
     const saved = store.#read(INDEX);
-    if (saved !== undefined) store.#index = check(INDEX, readIndex, saved);
+    if (saved !== undefined) {
+      store.#index = check(INDEX, readIndex, saved);
+      if (from && saved.version !== from && saved.version !== VERSION)
+        throw new StoreError("store_damaged", { file: INDEX });
+    }
     for (const { id } of store.#index.companions) {
       const file = historyFile(id);
       const open = (value) => {
@@ -143,30 +166,41 @@ export class CompanionStore {
         return council;
       };
       // Nothing was running while the plugin was not.
-      const council = pauseAfterRestart(check(file, open, store.#read(file)));
+      const room = check(file, open, store.#read(file));
+      const council = from ? room : pauseAfterRestart(room);
       store.#councils.set(id, council);
     }
     return store;
   }
 
   // Validate every input before replacing any file in the host's staging generation.
-  static upgrade(dataDir) {
-    const store = new CompanionStore();
-    store.#folder = prepare(dataDir);
-    const saved = store.#read(INDEX);
-    const index = saved === undefined ? null : check(INDEX, readIndex, saved);
+  static upgrade(dataDir, from = 0) {
+    const store = CompanionStore.#load(dataDir, from);
     const folder = join(store.#folder, AUTONOMY);
     const files = existsSync(folder) ? readdirSync(folder) : [];
     const changes = new Map();
     for (const name of files.filter((one) => one.endsWith(".json"))) {
-      const file = `${AUTONOMY}/${name}`;
+      const file = join(AUTONOMY, name).replaceAll(sep, "/");
       const value = store.#read(file);
       const state = check(file, readAutonomy, value);
+      if (!store.history(name.slice(0, -5))) throw new StoreError("store_damaged", { file });
       if (value.version < VERSION) changes.set(file, state);
     }
-    if (saved?.version < VERSION) changes.set(INDEX, index);
+    if (store.#read(INDEX)?.version < VERSION) changes.set(INDEX, store.index);
+    store.#cleanTemporary();
     for (const [file, state] of changes) {
       store.#write(file, { version: VERSION, ...state });
+    }
+    CompanionStore.#load(dataDir, VERSION);
+  }
+
+  #cleanTemporary() {
+    for (const part of ["", HISTORIES, AUTONOMY, COUNCILS]) {
+      const folder = join(this.#folder, part);
+      if (!existsSync(folder)) continue;
+      for (const name of readdirSync(folder)) {
+        if (name.endsWith(".json" + TEMPORARY)) rmSync(join(folder, name));
+      }
     }
   }
 
@@ -193,22 +227,27 @@ export class CompanionStore {
   }
 
   deleteCompanion(id) {
-    if (!this.#histories.has(id)) throw new StoreError("store_damaged");
-    const { companions, profiles, chats } = this.#index;
-    this.saveIndex({
-      companions: companions.filter((one) => one.id !== id),
-      profiles: profiles.filter((one) => one.id !== id),
-      chats: chats.filter((one) => one.companion !== id),
-    });
-    this.#histories.delete(id);
-    this.#autonomy.delete(id);
+    const { companions, profiles, chats, pendingDeletes } = this.#index;
+    if (!pendingDeletes.includes(id)) {
+      if (!this.#histories.has(id)) throw new StoreError("store_damaged");
+      this.saveIndex({
+        companions: companions.filter((one) => one.id !== id),
+        profiles: profiles.filter((one) => one.id !== id),
+        chats: chats.filter((one) => one.companion !== id),
+        pendingDeletes: [...pendingDeletes, id],
+      });
+      this.#histories.delete(id);
+      this.#autonomy.delete(id);
+    }
     for (const file of [historyFile(id), autonomyFile(id)]) {
       try {
-        rmSync(join(this.#folder, file), { force: true });
+        rmSync(join(this.#folder, file));
       } catch (error) {
-        throw new StoreError("store_failed", { file, reason: error.code });
+        if (error.code !== "ENOENT")
+          throw new StoreError("store_failed", { file, reason: error.code });
       }
     }
+    this.saveIndex({ pendingDeletes: this.#index.pendingDeletes.filter((one) => one !== id) });
   }
 
   /** Saves the history of one companion, unless it is the one that is saved. */
@@ -274,6 +313,14 @@ export class CompanionStore {
 
   #write(file, value) {
     // Older packs use the same readers, but must write only their own fields.
+    if (VERSION < 4) {
+      if (file === INDEX) delete value.pendingDeletes;
+      if (file.startsWith(AUTONOMY + "/")) {
+        delete value.review;
+        delete value.attempts;
+        delete value.excluded;
+      }
+    }
     if (VERSION < 3 && file === INDEX) {
       value.profiles = value.profiles.map(
         ({
@@ -299,7 +346,7 @@ export class CompanionStore {
     try {
       // The first state of autonomy and the first council make their folders.
       if (file !== INDEX) makeFolder(dirname(path));
-      const handle = openSync(temporary, "w");
+      const handle = openSync(temporary, "wx");
       try {
         writeFileSync(handle, `${JSON.stringify(value)}\n`);
         fsyncSync(handle);
@@ -308,7 +355,7 @@ export class CompanionStore {
       }
       replace(temporary, path);
     } catch (error) {
-      rmSync(temporary, { force: true });
+      if (error.code !== "EEXIST") rmSync(temporary, { force: true });
       throw new StoreError("store_failed", { file, reason: error.code });
     }
   }
@@ -323,29 +370,35 @@ function makeFolder(path) {
   }
 }
 
-/** Checks the folder and removes what an interrupted write left in it. */
-function prepare(dataDir) {
-  if (typeof dataDir !== "string" || !isAbsolute(dataDir)) {
+/** Check the nearest existing parent before creating the last component. */
+function prepare(dataDir, create) {
+  if (typeof dataDir !== "string" || !isAbsolute(dataDir))
     throw new StoreError("invalid_data_dir");
+  const root = realpathSync.native(PACKAGE);
+  function outside(path) {
+    const rel = relative(root, path);
+    if (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel))
+      throw new StoreError("data_dir_in_package");
   }
   try {
-    // Only the last folder may be new, so a wrong path is not made real.
-    makeFolder(dataDir);
+    outside(dataDir);
+    const parent = realpathSync.native(dirname(dataDir));
+    outside(join(parent, basename(dataDir)));
+    if (!existsSync(dataDir)) {
+      if (!create) return join(parent, basename(dataDir));
+      makeFolder(dataDir);
+    }
     const folder = realpathSync.native(dataDir);
-    const inside = relative(realpathSync.native(PACKAGE), folder);
-    if (!inside.startsWith("..") && !isAbsolute(inside)) {
-      throw new StoreError("data_dir_in_package");
+    outside(folder);
+    for (const name of [INDEX, HISTORIES, AUTONOMY, COUNCILS]) {
+      const path = join(folder, name);
+      if (!existsSync(path)) continue;
+      if (lstatSync(path).isSymbolicLink()) throw new StoreError("invalid_data_dir");
+      if (name !== INDEX && readdirSync(path, { withFileTypes: true }).some((file) =>
+        file.isSymbolicLink() && file.name.endsWith(".json")))
+        throw new StoreError("invalid_data_dir");
     }
-    mkdirSync(join(folder, HISTORIES), { recursive: true });
-    const parts = [
-      folder,
-      ...[HISTORIES, AUTONOMY, COUNCILS].map((name) => join(folder, name)),
-    ];
-    for (const part of parts.filter((one) => existsSync(one))) {
-      for (const name of readdirSync(part)) {
-        if (name.endsWith(`.json${TEMPORARY}`)) rmSync(join(part, name));
-      }
-    }
+    if (create) makeFolder(join(folder, HISTORIES));
     return folder;
   } catch (error) {
     if (error instanceof StoreError) throw error;
@@ -394,12 +447,20 @@ function readAutonomy(value) {
     sleep,
     initiative,
     bond = null,
+    review = null,
+    attempts = version < 4 ? [] : undefined,
+    excluded = version < 4 ? [] : undefined,
     ...unknown
   } = value;
-  if (!supported(version) || Object.keys(unknown).length > 0) {
+  if (!supported(version) || Object.keys(unknown).length > 0 ||
+      (VERSION === 4 && version < 4 &&
+        ["attempts", "excluded", "review"].some((key) => Object.hasOwn(value, key)))) {
     throw new TypeError();
   }
   return Object.freeze({
+    review: readReview(review, sleep),
+    attempts: readTracking(attempts, "attempts", ["attempt", "kind", "chat", "state"]),
+    excluded: readTracking(excluded, "excluded", ["lineage", "turn", "chat", "kind"]),
     bond: readBond(bond),
     traits: readTraits(traits),
     budget: readBudget(budget),
@@ -410,17 +471,26 @@ function readAutonomy(value) {
 
 /** @returns {Index} */
 function readIndex(value) {
-  const { version, companions, profiles, chats, ...unknown } = value;
+  const { version, companions, profiles, chats, pendingDeletes = version < 4 ? [] : undefined, ...unknown } = value;
   const damaged = () => new StoreError("store_damaged", { file: INDEX });
-  if (!supported(version) || Object.keys(unknown).length > 0) throw damaged();
+  if (!supported(version) || Object.keys(unknown).length > 0 ||
+      (VERSION === 4 && version < 4 && Object.hasOwn(value, "pendingDeletes"))) throw damaged();
   const list = readCompanions(companions);
   const ids = new Set(list.map(({ id }) => id));
+  const deleted = readList(pendingDeletes, "pendingDeletes", (id) => {
+    readCompanions([{ id, persona: null, disclosures: [] }]);
+    if (ids.has(id)) throw damaged();
+    return id;
+  });
+  if (new Set(deleted).size !== deleted.length) throw damaged();
   const named = profiles.map(({ id, ...profile }) => {
     if (!ids.has(id)) throw damaged();
     return Object.freeze({ id, ...readProfile(profile) });
   });
-  const bound = chats.map(({ chat, companion }) => {
-    if (typeof chat !== "string" || !ids.has(companion)) throw damaged();
+  const bound = chats.map((one) => {
+    const { chat, companion } = readObject(one, "chat", ["chat", "companion"]);
+    readLabel(chat);
+    if (!ids.has(companion)) throw damaged();
     return Object.freeze({ chat, companion });
   });
   if (
@@ -431,8 +501,41 @@ function readIndex(value) {
     throw damaged();
   }
   return Object.freeze({
+    pendingDeletes: deleted,
     companions: list,
     profiles: Object.freeze(named),
     chats: Object.freeze(bound),
   });
+}
+
+// Host identifiers and account labels may contain spaces or non-ASCII text.
+function readLabel(value) {
+  if (typeof value !== "string" || !value || !value.isWellFormed() ||
+      value !== value.trim() || /\p{Cc}/u.test(value)) throw new TypeError();
+}
+
+function readTracking(values, name, fields) {
+  const keys = new Set();
+  return readList(values, name, (value) => {
+    const row = readObject(value, name, fields);
+    for (const field of fields) readLabel(row[field]);
+    readOneOf(row.kind, "kind", ["sleep", "initiative", "council"]);
+    if (name === "attempts") {
+      readId(row.attempt, "attempt");
+      readOneOf(row.state, "state", ["pending", "unresolved"]);
+    }
+    const key = row.attempt ?? JSON.stringify([row.lineage, row.turn]);
+    if (keys.has(key)) throw new TypeError();
+    keys.add(key);
+    return Object.freeze({ ...row });
+  });
+}
+
+function readReview(value, sleep) {
+  if (value === null) return null;
+  const fields = ["run", "provider", "account", "allowedProvider", "allowedAccount", "chat"];
+  readObject(value, "review", fields);
+  for (const field of fields) readLabel(value[field]);
+  if (sleep.run?.id !== value.run) throw new TypeError();
+  return Object.freeze({ ...value });
 }

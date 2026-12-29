@@ -22,6 +22,13 @@ const resolve = (clips, emotion) =>
 const STATES = ["valid", "absent", "corrupt"];
 const OTHERS = EMOTIONS.filter((emotion) => emotion !== "neutral");
 
+it("ranks an exact match independently of the library readiness gate", () => {
+  const warm = clip("warm", true);
+  const result = resolve([warm, clip("neutral", false)], "warm");
+  assert.equal(result.clip, warm);
+  assert.equal(result.error, null);
+});
+
 it("knows six emotions", () => {
   assert.deepEqual(EMOTIONS, [
     "neutral",

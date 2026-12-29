@@ -68,11 +68,15 @@ describe("the migration from schema 1 to 2", () => {
     assert.deepEqual(library.settings, SETTINGS);
   });
 
-  it("starts from nothing where 0.1.0 has saved nothing", () => {
+  it("audit_v09_control: initializes missing data and preserves unknown saved fields", () => {
     const dataDir = folder();
     migrate1to2(dataDir);
     assert.deepEqual(stateOf(dataDir).settings, {});
     assert.deepEqual(stateOf(dataDir).speakerBindings, {});
+    const saved = schema1({ schemaVersion: 1, seen: [3] });
+    migrate1to2(saved);
+    assert.deepEqual(stateOf(saved).settings, {});
+    assert.deepEqual(stateOf(saved).seen, [3]);
   });
 
   it("does not touch the original, which a rollback goes back to", () => {
@@ -123,4 +127,13 @@ describe("the migration from schema 1 to 2", () => {
       );
       assert.deepEqual(contentOf(dataDir), before);
     });
+});
+
+it("audit_v09_regression: refuses a null root or null settings without rewriting the file", () => {
+  for (const text of ["null", '{"schemaVersion":1,"settings":null}']) {
+    const dir = folder();
+    writeFileSync(join(dir, "state.json"), text);
+    assert.throws(() => migrate1to2(dir), LibraryError);
+    assert.equal(readFileSync(join(dir, "state.json"), "utf8"), text);
+  }
 });

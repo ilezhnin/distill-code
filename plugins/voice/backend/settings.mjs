@@ -42,7 +42,7 @@ export function readSettings(manifest, values = {}) {
   return Object.freeze(
     Object.fromEntries(
       fields.map((field) => {
-        const value = values[field.key] ?? field.default;
+        const value = Object.hasOwn(values, field.key) ? values[field.key] : field.default;
         if (!fits(field, value)) {
           throw new VoiceError(
             "invalid_params",

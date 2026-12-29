@@ -53,7 +53,7 @@ runBackend({
   casting,
   createEngine,
   createInput: (options) => new expressive.SpeechInput(options),
-  createSink: (options) => new WaveSink(options),
+  createSink: ({ command, verify, rate }) => new WaveSink({ command, verify, rate }),
   log: (code) => process.stderr.write(`voice: ${code}\n`),
   exit: (code) => process.exit(code),
 });

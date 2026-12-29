@@ -114,6 +114,7 @@ export function checkState(state) {
   check(state.librarySchemaVersion === LIBRARY_SCHEMA_VERSION, "state_version");
   const { settings, speakers, speakerBindings } = state;
   check(isObject(settings) && isObject(speakerBindings));
+  check(settings.engine !== null);
   check(Array.isArray(speakers) && speakers.every(isSpeaker));
   const ids = speakers.map(({ id }) => id);
   check(isUnique(ids));
@@ -144,7 +145,9 @@ export function readStateFile(dataDir) {
     throw new LibraryError("storage_failed", error.code);
   }
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const root = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (!isObject(root)) throw new LibraryError("state_damaged");
+    return root;
   } catch {
     throw new LibraryError("state_damaged");
   }

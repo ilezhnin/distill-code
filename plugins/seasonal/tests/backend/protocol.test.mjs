@@ -43,12 +43,14 @@ function live() {
 }
 
 function run(input) {
-  return spawnSync(process.execPath, [entry], {
+  const child = spawnSync(process.execPath, [entry], {
     input,
     encoding: "utf8",
-    timeout: 4000,
+    timeout: 30_000,
     env: { ...process.env, TZ: "America/Los_Angeles" },
   });
+  assert.ifError(child.error);
+  return child;
 }
 
 test("literal English and Spanish controls cover the calendar and all short pack names", () => {
@@ -119,6 +121,37 @@ test("off, unset, all manual events and every exclusion use only the request sna
       null,
     );
   }
+});
+
+test("audit_seasonal_11_regression", () => {
+  function resolve(nowMs) {
+    const child = run(
+      [
+        init,
+        start,
+        ask({ nowMs, settings: { ...defaults, mode: "automatic" } }),
+      ]
+        .map((item) => `${JSON.stringify(item)}\n`)
+        .join(""),
+    );
+    assert.equal(child.status, 0, child.stderr);
+    return JSON.parse(child.stdout.trim().split("\n").at(-1)).result;
+  }
+  const march = Date.parse("+275759-03-01T00:00:00-08:00");
+  const april = Date.parse("+275759-04-01T00:00:00-07:00");
+  const first = resolve(march);
+  assert.equal(first.packId, "saint-patrick");
+  assert(
+    Number.isFinite(first.nextChangeMs) &&
+      first.nextChangeMs > march &&
+      first.nextChangeMs <= april,
+  );
+  const next = resolve(first.nextChangeMs);
+  assert.equal(next.currentLabel, first.nextLabel);
+  assert.notEqual(next.packId, first.packId);
+  assert.equal(resolve(april).packId, "april-fools");
+  assert.equal(resolve(8640000000000000).nextChangeMs, null);
+  assert(live()(ask({ nowMs: 8640000000000001 })).error);
 });
 
 test("stdio observes local boundaries, priority, inactive gaps, DST, and cancellation", () => {

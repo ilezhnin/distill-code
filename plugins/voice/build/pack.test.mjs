@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -47,7 +48,7 @@ function copy(name, files = FILES) {
 }
 
 describe("the package", () => {
-  const { path, files, sha256 } = pack({ outDir: join(temp, "out") });
+  const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version: "0.1.0" });
 
   it("holds the listed files and their sums, and nothing else", () => {
     assert.match(path, /voice-0\.1\.0\.flockplugin$/);
@@ -61,7 +62,7 @@ describe("the package", () => {
   });
 
   it("has the same bytes each time", () => {
-    const again = pack({ outDir: join(temp, "again") });
+    const again = pack({ outDir: join(temp, "again"), version: "0.1.0" });
     assert.equal(again.sha256, sha256);
     assert.notEqual(again.path, path);
   });
@@ -92,7 +93,7 @@ describe("the package of 0.1.1", () => {
   it("holds the library and the migration, which 0.1.0 does not", () => {
     assert.match(path, /voice-0\.1\.1\.flockplugin$/);
     assert.deepEqual([...files.keys()].sort(), ["SHA256SUMS", ...names].sort());
-    const first = pack({ outDir });
+    const first = pack({ outDir, version: "0.1.0" });
     assert.deepEqual(
       names.filter((name) => !first.files.has(name)),
       [
@@ -109,7 +110,7 @@ describe("the package of 0.1.1", () => {
 
   it("differs from 0.1.0 in its manifest by version and data schema only", () => {
     const manifest = JSON.parse(files.get("plugin.json"));
-    const first = JSON.parse(pack({ outDir }).files.get("plugin.json"));
+    const first = JSON.parse(pack({ outDir, version: "0.1.0" }).files.get("plugin.json"));
     assert.deepEqual(manifest, { ...first, version: "0.1.1", dataSchema: 2 });
   });
 
@@ -741,7 +742,7 @@ function describeRecordings(version) {
   });
 }
 
-for (const version of ["0.4.0", "0.5.0", "0.6.0"])
+for (const version of ["0.4.0", "0.5.0", "0.6.1"])
   describe(`the recordings in the package of ${version}`, () =>
     describeRecordings(version));
 
@@ -1069,13 +1070,524 @@ describe("the package of 0.5.0", () => {
   });
 });
 
-describe("the package of 0.6.0", () => {
-  const version = "0.6.0";
+// The previously shipped descriptor, independent of the current manifest.
+const manifest060 = {
+  "id": "voice",
+  "version": "0.6.0",
+  "name": "Voice",
+  "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
+  "hostApi": "^1.5",
+  "minApp": "0.6.2",
+  "dataSchema": 5,
+  "backend": {
+    "kind": "node",
+    "entry": "backend/index.mjs"
+  },
+  "permissions": [
+    "ui",
+    "chat.events:text",
+    "chat.message:read",
+    "device.audio",
+    "process.spawn"
+  ],
+  "contributes": {
+    "chat.toggle": [
+      {
+        "id": "speak-replies",
+        "label": "Speak replies",
+        "description": "Read the replies of this chat aloud.",
+        "icon": "volume"
+      }
+    ],
+    "message.action": [
+      {
+        "id": "speak",
+        "label": "Read aloud",
+        "icon": "volume",
+        "activeLabel": "Stop reading aloud",
+        "activeIcon": "stop",
+        "roles": [
+          "assistant"
+        ],
+        "readsMessage": true
+      }
+    ],
+    "chat.status": [
+      {
+        "id": "speech",
+        "label": "Voice",
+        "icon": "volume",
+        "optional": true
+      }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "optional": true,
+        "fields": [
+          {
+            "key": "engine",
+            "label": "Voice type",
+            "description": "Natural voices need an NVIDIA graphics card with 6.5 GB of free memory. The others run on the processor.",
+            "type": "select",
+            "group": "Reading aloud",
+            "default": "silero",
+            "options": [
+              {
+                "value": "qwen",
+                "label": "Natural voices"
+              },
+              {
+                "value": "silero",
+                "label": "Russian voices"
+              },
+              {
+                "value": "nano",
+                "label": "Compact"
+              }
+            ]
+          },
+          {
+            "key": "qwenVoice",
+            "label": "Voice",
+            "description": "Model under Apache-2.0, but part of its training texts has no stated licence: check before commercial use. Voices from Dialogs, OpenRAIL: using them binds you to Section 2 of LICENSE.md.",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "qwen"
+            },
+            "default": "masha-lively",
+            "options": [
+              {
+                "value": "masha-lively",
+                "label": "Masha, lively"
+              },
+              {
+                "value": "dima-warm",
+                "label": "Dima, warm"
+              },
+              {
+                "value": "sveta",
+                "label": "Sveta"
+              },
+              {
+                "value": "dima-low",
+                "label": "Dima, calm"
+              },
+              {
+                "value": "custom",
+                "label": "Speaker from library"
+              }
+            ]
+          },
+          {
+            "key": "sileroVoice",
+            "label": "Voice",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "silero"
+            },
+            "default": "ru_ekaterina",
+            "options": [
+              {
+                "value": "ru_ekaterina",
+                "label": "Ekaterina"
+              },
+              {
+                "value": "ru_vika",
+                "label": "Vika"
+              },
+              {
+                "value": "ru_dmitriy",
+                "label": "Dmitriy"
+              },
+              {
+                "value": "xenia",
+                "label": "Xenia (personal use only)"
+              },
+              {
+                "value": "kseniya",
+                "label": "Kseniya (personal use only)"
+              },
+              {
+                "value": "baya",
+                "label": "Baya (personal use only)"
+              },
+              {
+                "value": "aidar",
+                "label": "Aidar (personal use only)"
+              },
+              {
+                "value": "eugene",
+                "label": "Eugene (personal use only)"
+              }
+            ]
+          },
+          {
+            "key": "voice",
+            "label": "Voice",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "nano"
+            },
+            "default": "olga",
+            "options": [
+              {
+                "value": "olga",
+                "label": "Olga"
+              },
+              {
+                "value": "tatiana",
+                "label": "Tatiana"
+              },
+              {
+                "value": "sergei",
+                "label": "Sergei"
+              },
+              {
+                "value": "alexei",
+                "label": "Alexei"
+              }
+            ]
+          },
+          {
+            "key": "speed",
+            "label": "Speed",
+            "type": "number",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "nano"
+            },
+            "default": 1,
+            "min": 0.5,
+            "max": 2,
+            "step": 0.1
+          },
+          {
+            "key": "speakMode",
+            "label": "What to read",
+            "description": "Everything while it is written, or only the last part of a finished reply.",
+            "type": "select",
+            "group": "Reading aloud",
+            "default": "live",
+            "options": [
+              {
+                "value": "live",
+                "label": "Everything, live"
+              },
+              {
+                "value": "answer",
+                "label": "The final answer only"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "command": [
+      {
+        "id": "voice-status",
+        "label": "Check voice types",
+        "description": "Tells for each voice type whether it can speak now, or why not."
+      },
+      {
+        "id": "speaker-add",
+        "label": "Add speaker",
+        "description": "Create a speaker whose recordings a cloned voice can follow.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "name",
+            "label": "Name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "speaker-list",
+        "label": "Show speakers",
+        "description": "List the speakers, their recordings and where they speak.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for all. One speaker is shown with full transcripts.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "speaker-bind",
+        "label": "Choose who speaks",
+        "description": "Pick the speaker for this chat or for all other chats.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "requiresChatOn": {
+          "key": "to",
+          "is": "chat"
+        },
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs. Leave empty to remove the choice.",
+            "type": "string"
+          },
+          {
+            "key": "to",
+            "label": "Speaks in",
+            "type": "select",
+            "default": "chat",
+            "options": [
+              {
+                "value": "chat",
+                "label": "This chat"
+              },
+              {
+                "value": "default",
+                "label": "Chats without their own speaker"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "clip-import",
+        "label": "Add recording",
+        "description": "Give a speaker a WAV recording for one emotion.",
+        "group": "Recordings",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "transcript",
+            "label": "What is said",
+            "description": "The exact words of the recording.",
+            "type": "string",
+            "multiline": true,
+            "required": true
+          },
+          {
+            "key": "path",
+            "label": "WAV file",
+            "description": "The full path of a file on this computer.",
+            "type": "string",
+            "fileExtensions": [
+              "wav"
+            ],
+            "placeholder": "D:\\Recordings\\hello.wav",
+            "required": true
+          },
+          {
+            "key": "gainDb",
+            "label": "Loudness, dB",
+            "description": "From -12 to 12. Leave empty to keep the loudness of the recording.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "clip-purge",
+        "label": "Delete recording for good",
+        "description": "Remove a recording and its transcript. This cannot be undone.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "clip",
+            "label": "Recording ID",
+            "description": "The sha256 of the recording in Show speakers.",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "emotion-resolve",
+        "label": "Check the recording for an emotion",
+        "description": "Show which recording would be used, without speaking.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "requiresChatOn": {
+          "key": "speaker",
+          "is": ""
+        },
+        "fields": [
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for the speaker of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "item-voice-detail",
+        "label": "Show voice for this item",
+        "group": "Speakers",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "itemId",
+            "label": "Item ID",
+            "type": "string"
+          },
+          {
+            "key": "itemName",
+            "label": "Item name",
+            "type": "string"
+          }
+        ]
+      }
+    ],
+    "sidebar.itemSection": [
+      {
+        "id": "item-voice",
+        "title": "Voice",
+        "detailCommand": "item-voice-detail",
+        "commands": [
+          "speaker-add",
+          "speaker-bind",
+          "clip-import",
+          "clip-purge",
+          "speaker-list"
+        ]
+      }
+    ]
+  },
+  "activation": [
+    "chat.enabled",
+    "command"
+  ]
+};
+
+it("audit_v11_control: never replaces a different archive", () => {
+  const outDir = join(temp, "collisions");
+  mkdirSync(outDir);
+  for (const version of ["0.1.0", "0.6.1"]) {
+    const path = join(outDir, `voice-${version}.flockplugin`);
+    writeFileSync(path, "existing");
+    assert.throws(() => pack({ outDir, version }), PackError);
+    assert.equal(readFileSync(path, "utf8"), "existing");
+  }
+});
+
+it("audit_v11_regression: defaults to the patch", () => {
+  const current = pack({ outDir: join(temp, "default") });
+  const next = JSON.parse(current.files.get("plugin.json"));
+  assert.equal(next.version, "0.6.1");
+  const fields = next.contributes.command.find(({ id }) => id === "speaker-list").fields;
+  assert.equal(fields.pop().key, "afterClip");
+  assert.deepEqual({ ...next, version: "0.6.0" }, manifest060);
+});
+
+it("audit_f_08_regression: resumes without rewriting an identical archive", () => {
+  const outDir = join(temp, "resume");
+  const { path, sha256 } = pack({ outDir });
+  const before = statSync(path, { bigint: true });
+  assert.equal(pack({ outDir }).sha256, sha256);
+  const after = statSync(path, { bigint: true });
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.mtimeNs, before.mtimeNs);
+  assert.equal(digest(readFileSync(path)), sha256);
+});
+
+describe("the package of 0.6.1", () => {
+  const version = "0.6.1";
   const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version });
   const older = pack({ outDir: join(temp, "out"), version: "0.5.0" });
 
   it("is deterministic and changes only the manifest and library commands", () => {
-    assert.match(path, /voice-0\.6\.0\.flockplugin$/);
+    assert.match(path, /voice-0\.6\.1\.flockplugin$/);
     assert.deepEqual(files.get("plugin.json"), readFileSync(join(VOICE, "plugin.json")));
     const again = pack({ outDir: join(temp, "again"), version });
     assert.equal(again.sha256, sha256);
@@ -1144,7 +1656,7 @@ describe("the builder refuses", () => {
     const root = copy("missing");
     rmSync(join(root, "src/turn/turn.mjs"));
     assert.throws(
-      () => pack({ outDir, root }),
+      () => pack({ outDir, root, version: "0.1.0" }),
       refused(/turn\.mjs is missing/),
     );
   });
@@ -1153,11 +1665,11 @@ describe("the builder refuses", () => {
     for (const name of ["extra.mjs", "verification.log"]) {
       const root = copy(`extra-${name}`);
       writeFileSync(join(root, "backend", name), "");
-      assert.throws(() => pack({ outDir, root }), refused(/not in the list/));
+      assert.throws(() => pack({ outDir, root, version: "0.1.0" }), refused(/not in the list/));
     }
     const root = copy("extra-data");
     mkdirSync(join(root, "backend/data"));
-    assert.throws(() => pack({ outDir, root }), refused(/not in the list/));
+    assert.throws(() => pack({ outDir, root, version: "0.1.0" }), refused(/not in the list/));
   });
 
   for (const name of [
@@ -1208,7 +1720,7 @@ describe("the builder refuses", () => {
       const root = copy(`home-${index}`);
       writeFileSync(join(root, "backend/errors.mjs"), data);
       assert.throws(
-        () => pack({ outDir, root }),
+        () => pack({ outDir, root, version: "0.1.0" }),
         refused(/private text/),
         index,
       );
@@ -1221,7 +1733,7 @@ describe("the builder refuses", () => {
       "0.3.2",
       "0.4.1",
       "0.5.1",
-      "0.6.1",
+      "0.6.0",
       "",
       "toString",
     ])
@@ -1236,22 +1748,22 @@ describe("the builder refuses", () => {
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
     for (const [from, to] of [
       ['"dataSchema": 5', '"dataSchema": 4'],
-      ['"version": "0.6.0"', '"version": "0.5.0"'],
-      ['"version": "0.6.0"', '"version": "0.6.1"'],
+      ['"version": "0.6.1"', '"version": "0.5.0"'],
+      ['"version": "0.6.1"', '"version": "0.6.2"'],
     ]) {
       assert.ok(text.includes(from), from);
       writeFileSync(join(root, "plugin.json"), text.replace(from, to));
-      assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
+      assert.throws(() => pack({ outDir, root, version: "0.1.0" }), refused(/does not describe/));
     }
     // Nor is the manifest of 0.4.0 that of the last version.
     cpSync(join(VOICE, "build/plugin-0.4.0.json"), join(root, "plugin.json"));
-    assert.throws(() => pack({ outDir, root }), refused(/does not describe/));
+    assert.throws(() => pack({ outDir, root, version: "0.1.0" }), refused(/does not describe/));
   });
 
   it("a manifest the host would refuse", () => {
     const root = copy("manifest");
     writeFileSync(join(root, "plugin.json"), "{}");
-    assert.throws(() => pack({ outDir, root }), ManifestError);
+    assert.throws(() => pack({ outDir, root, version: "0.1.0" }), ManifestError);
   });
 });
 
@@ -1266,6 +1778,16 @@ describe("the check of a finished package finds", () => {
 
   it("nothing wrong with the original", () => {
     assert.doesNotThrow(verify(() => {}));
+  });
+  it("audit_f_08_control: rejects extra checksum data and case aliases", () => {
+    const sums = new Map(original).get("SHA256SUMS").toString();
+    const first = sums.slice(0, sums.indexOf("\n") + 1);
+    for (const text of [sums + "trailing", `${"0".repeat(64)}  SHA256SUMS\n${sums}`, first + sums]) {
+      const change = (files) => files.set("SHA256SUMS", Buffer.from(text));
+      assert.throws(verify(change), refused(/SHA256SUMS/));
+    }
+    const alias = (files) => files.set("PLUGIN.JSON", files.get("plugin.json"));
+    assert.throws(verify(alias), refused(/only by case/));
   });
   it("a changed file", () => {
     const change = (files) =>
@@ -1304,7 +1826,7 @@ describe("the manifest", () => {
   const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
 
   it("of 0.1.0 asks for what that version needs", () => {
-    const { files } = pack({ outDir: join(temp, "first") });
+    const { files } = pack({ outDir: join(temp, "first"), version: "0.1.0" });
     const { contributes, ...rest } = readManifest(files.get("plugin.json"));
     assert.deepEqual(rest, {
       id: "voice",
@@ -1377,7 +1899,7 @@ describe("the manifest", () => {
   it("of 0.3.0 asks for no more rights than 0.2.0", () => {
     const { contributes, version, dataSchema, permissions } = read(manifest);
     assert.deepEqual([version, dataSchema], ["0.3.0", 2]);
-    const { files } = pack({ outDir: join(temp, "first") });
+    const { files } = pack({ outDir: join(temp, "first"), version: "0.1.0" });
     const first = readManifest(files.get("plugin.json"));
     assert.deepEqual(
       permissions.filter((name) => !first.permissions.includes(name)),
@@ -1693,7 +2215,7 @@ describe("the manifest", () => {
   });
 
   it("of 0.6.0 adds an item section and recording editors on schema 5", () => {
-    const { contributes, ...rest } = read(last);
+    const { contributes, ...rest } = structuredClone(manifest060);
     const { contributes: before, ...older } = manifest050;
     assert.deepEqual(rest, { ...older, version: "0.6.0", hostApi: "^1.5" });
     const { "sidebar.itemSection": sections, command, ...kept } = contributes;

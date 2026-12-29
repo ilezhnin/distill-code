@@ -4,7 +4,7 @@
 // paths.
 
 export { CaptureError, Dictation } from "../src/capture/capture.mjs";
-export { NEUTRAL, resolveClip } from "../src/emotion/emotion.mjs";
-export { LIBRARY_COMMANDS, resolveSpeech, speakerFor } from "./commands.mjs";
+export { resolveClip } from "../src/emotion/emotion.mjs";
+export { LIBRARY_COMMANDS, resolveSpeech } from "./commands.mjs";
 export { SpeechInput } from "./stt-adapter.mjs";
 export { CloneEngine } from "./tts-clone-adapter.mjs";

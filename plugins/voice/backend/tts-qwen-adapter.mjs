@@ -5,8 +5,8 @@
 //
 //   <baseDir>/models/qwen/tts/        the speech model
 //   <baseDir>/models/qwen/ruaccent/   what sets the stress marks
-//   <baseDir>/qwen-runtime/           Python 3.12 with torch for CUDA
-//   <baseDir>/qwen-receipt.json       says that all of the above has passed
+//   <baseDir>/qwen-runtime-v2/           Python 3.12 with torch for CUDA
+//   <dataDir>/qwen-receipt.json       says that all of the above has passed
 //
 // The process starts with the first sentence and ends after five idle minutes,
 // so that the graphics memory is free again.
@@ -24,7 +24,8 @@ import { fileURLToPath } from "node:url";
 
 import { respell } from "../src/speakable/respell.mjs";
 import { VoiceError } from "./errors.mjs";
-import { Worker } from "./worker.mjs";
+import { GAIN_DB, isGainDb } from "./library.mjs";
+import { receiptPath, verifier, Worker } from "./worker.mjs";
 
 /** The published files: path, bytes and SHA-256. */
 export const MODELS = Object.freeze({
@@ -182,14 +183,14 @@ export const MODELS = Object.freeze({
 
 /** Over the Python version, the lock file and MODELS. The installer has `pinsOf`. */
 export const PINS =
-  "1f9b3e89a1091142d6c1bf97a50dcce828989315f9ee89efd32960b7ff43f736";
+  "3a83a0ae18b730b52e57d697ed5d14691f206661b85217844f87ae22cf251114";
 /** What the operator said yes to: LICENSE.md and NOTICE.md of the recordings. */
 export const ACCEPTED = Object.freeze({
   licence: "e136a6af001dd43a9002f20f39dd56d200afa9a6d408e28a625d90c9a0c22143",
   notice: "dbbdbbdafb75160b6674aa2214f1a885408e402fd848649d6867162ffa5ee8d4",
 });
 
-const PACKAGES = "qwen-runtime/Lib/site-packages";
+const PACKAGES = "qwen-runtime-v2/Lib/site-packages";
 /**
  * What has to be there, whatever a receipt says. The receipt adds files to this
  * list and cannot shorten it.
@@ -202,8 +203,8 @@ export const REQUIRED_FILES = Object.freeze([
     })),
   ),
   ...[
-    "qwen-runtime/pyvenv.cfg",
-    "qwen-runtime/Scripts/python.exe",
+    "qwen-runtime-v2/pyvenv.cfg",
+    "qwen-runtime-v2/Scripts/python.exe",
     ...[
       "torch/__init__.py",
       "torch/_C.cp312-win_amd64.pyd",
@@ -225,8 +226,10 @@ export const REQUIRED_FILES = Object.freeze([
       "qwen_tts/__init__.py",
       "ruaccent/__init__.py",
       "ruaccent/ruaccent.py",
-      "torch-2.8.0+cu128.dist-info/RECORD",
-      "transformers-5.15.1.dist-info/RECORD",
+      "torch-2.16.0+cu132.dist-info/RECORD",
+      "torchaudio-2.11.1+cu132.dist-info/RECORD",
+      "transformers-5.16.1.dist-info/RECORD",
+      "tokenizers-0.23.3.dist-info/RECORD",
       "onnxruntime-1.32.0.dist-info/RECORD",
       "faster_qwen3_tts-0.5.4.dist-info/RECORD",
       "qwen_tts_hf-0.1.1.post1.dist-info/RECORD",
@@ -241,8 +244,6 @@ export const PRESETS = JSON.parse(
 ).presets;
 /** The voice that has no recording here: it is the speaker from the library. */
 export const CUSTOM_VOICE = "custom";
-/** How much louder or quieter than its recording a speaker may be, in dB. */
-const GAIN_DB = { min: -12, max: 12 };
 
 const RATE = 24_000;
 /** 10 ms, for a sentence that has no letter the model is given. */
@@ -276,7 +277,7 @@ const WORDS = {
   transcript_missing:
     "Natural voices need the exact text of the recording. Add the recording again with it.",
   invalid_gain:
-    "The loudness of the recording is not a number from -12 to 12 dB. Add the recording again.",
+    `The loudness of the recording is not a number from ${GAIN_DB.min} to ${GAIN_DB.max} dB. Add the recording again.`,
 };
 const refusal = (code) => new VoiceError(code, WORDS[code]);
 
@@ -288,10 +289,14 @@ export const lowMemory = (mib) =>
     `Natural voices need 6.5 GB of graphics memory, ${inGb(mib)} GB is free. Close a program that uses it or choose Russian voices.`,
   );
 
-export const runtimeOf = (baseDir) => join(baseDir, "qwen-runtime");
+export const runtimeOf = (baseDir) => join(baseDir, "qwen-runtime-v2");
 export const pythonOf = (baseDir) =>
   join(runtimeOf(baseDir), "Scripts", "python.exe");
-export const receiptOf = (baseDir) => join(baseDir, "qwen-receipt.json");
+export const receiptOf = (dataDir) => receiptPath(dataDir, "qwen");
+export const runtimeOptions = (baseDir, dataDir) => ({
+  engine: "qwen", python: pythonOf(baseDir), dataDir, pins: PINS, accepted: ACCEPTED,
+  models: [{ folder: join(baseDir, "models", "qwen"), prefix: "models/qwen" }],
+});
 export const modelDirOf = (baseDir, { folder }) =>
   join(baseDir, ...folder.split("/"));
 
@@ -299,7 +304,7 @@ export const modelDirOf = (baseDir, { folder }) =>
 
 /** Relative, "/" between the parts, below one of the two folders, no way out. */
 const INSIDE =
-  /^(?:models\/qwen|qwen-runtime)(?:\/(?![. ]+(?:\/|$))[^\\/:]+)+$/;
+  /^(?:models\/qwen|qwen-runtime-v2)(?:\/(?![. ]+(?:\/|$))[^\\/:]+)+$/;
 
 /**
  * The files a receipt vouches for, by path, or null when it is not one of a
@@ -310,16 +315,16 @@ export function entriesOf(files, required = REQUIRED_FILES) {
   const entries = new Map();
   for (const entry of files) {
     if (!Array.isArray(entry) || entry.length !== 3) return null;
-    const [path, bytes, changed] = entry;
+    const [path, bytes, digest] = entry;
     const isSound =
       typeof path === "string" &&
       INSIDE.test(path) &&
       !entries.has(path) &&
       Number.isSafeInteger(bytes) &&
       bytes >= 0 &&
-      Number.isSafeInteger(changed);
+      typeof digest === "string" && /^[0-9a-f]{64}$/.test(digest);
     if (!isSound) return null;
-    entries.set(path, { bytes, changed });
+    entries.set(path, { bytes, digest });
   }
   const isListed = ({ path, bytes }) => {
     const listed = entries.get(path)?.bytes ?? 0;
@@ -328,9 +333,9 @@ export function entriesOf(files, required = REQUIRED_FILES) {
   return required.every(isListed) ? entries : null;
 }
 
-function readReceipt(baseDir) {
+function readReceipt(baseDir, dataDir) {
   try {
-    return JSON.parse(readFileSync(receiptOf(baseDir), "utf8")) ?? {};
+    return JSON.parse(readFileSync(receiptOf(dataDir), "utf8")) ?? {};
   } catch (error) {
     if (error.code !== "ENOENT") throw refusal("runtime_damaged");
     // Without a receipt an installation was broken off, or never begun.
@@ -339,34 +344,17 @@ function readReceipt(baseDir) {
   }
 }
 
-function isUnchanged(path, { bytes, changed }) {
-  try {
-    const stat = statSync(path);
-    return (
-      stat.isFile() &&
-      stat.size === bytes &&
-      Math.trunc(stat.mtimeMs) === changed
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Looks at sizes and times. The installer has compared every hash. */
-function checkReceipt(baseDir, required) {
-  const { format, pins, accepted, files } = readReceipt(baseDir);
-  const isOfThisVersion =
-    format === 1 &&
-    pins === PINS &&
-    accepted?.licence === ACCEPTED.licence &&
-    accepted?.notice === ACCEPTED.notice;
-  const entries = isOfThisVersion ? entriesOf(files, required) : null;
-  const isComplete =
-    entries !== null &&
-    [...entries].every(([path, want]) =>
-      isUnchanged(join(baseDir, path), want),
-    );
-  if (!isComplete) throw refusal("runtime_damaged");
+// Quick readiness gate. Full hashes are checked asynchronously before launch.
+function checkReceipt(baseDir, dataDir, required) {
+  if (!dataDir) throw refusal("runtime_missing");
+  const { format, pins, accepted, files } = readReceipt(baseDir, dataDir);
+  const entries = format === 2 && pins === PINS &&
+    accepted?.licence === ACCEPTED.licence && accepted?.notice === ACCEPTED.notice &&
+    entriesOf(files, required);
+  if (!entries || !required.every(({ path }) => {
+    const stat = statSync(join(baseDir, path), { throwIfNoEntry: false });
+    return stat?.isFile() && stat.size === entries.get(path).bytes;
+  })) throw refusal("runtime_damaged");
 }
 
 // --- the graphics card ---------------------------------------------------------
@@ -426,8 +414,7 @@ function referenceOf({ speakerClip, refTranscript }) {
   if (typeof refTranscript !== "string" || refTranscript.trim() === "") {
     throw refusal("transcript_missing");
   }
-  const { min, max } = GAIN_DB;
-  if (!Number.isFinite(gainDb) || gainDb < min || gainDb > max) {
+  if (!isGainDb(gainDb)) {
     throw refusal("invalid_gain");
   }
   let bytes;
@@ -449,6 +436,11 @@ const SINCE_START = { words: 0, unmatched: 0, stressFailed: 0, heldBack: 0 };
 
 export class QwenEngine {
   #baseDir;
+  #dataDir;
+
+  get python() {
+    return pythonOf(this.#baseDir);
+  }
   #startWorker;
   #freeMemory;
   #required;
@@ -473,6 +465,7 @@ export class QwenEngine {
 
   /**
    * @param {object} options
+   * @param {string} options.dataDir
    * @param {string} options.baseDir
    * @param {(options: { name: string, command: string, args: string[] }) => Worker} [options.startWorker]
    *   Tests pass a stand-in, and so for the next three.
@@ -484,6 +477,8 @@ export class QwenEngine {
    */
   constructor({
     baseDir,
+    dataDir,
+    verify,
     startWorker = (options) => new Worker(options),
     freeMemory = askCard,
     required = REQUIRED_FILES,
@@ -495,6 +490,8 @@ export class QwenEngine {
     stopMs = STOP_MS,
   }) {
     this.#baseDir = baseDir;
+    this.#dataDir = dataDir;
+    this.verify = verify ?? verifier(runtimeOptions(baseDir, dataDir));
     this.#startWorker = startWorker;
     this.#freeMemory = freeMemory;
     this.#required = required;
@@ -533,7 +530,7 @@ export class QwenEngine {
     if (name !== CUSTOM_VOICE && !Object.hasOwn(PRESETS, name)) {
       throw new VoiceError("unknown_voice", "There is no such natural voice");
     }
-    checkReceipt(this.#baseDir, this.#required);
+    checkReceipt(this.#baseDir, this.#dataDir, this.#required);
   }
 
   /**
@@ -542,7 +539,9 @@ export class QwenEngine {
    * Resolves to what the operator may read about it.
    */
   async probe({ signal } = {}) {
-    if (this.#ready && !this.#worker?.ended) return "The model is loaded.";
+    if (this.isWarm) return "The model is loaded.";
+    if (this.#ready && !this.#worker?.ended)
+      throw new VoiceError("loading", "Preparing the voice. Wait for loading to finish or press Stop.");
     await hasLeft(LEAVE_MS);
     const free = await this.#freeMemory({ signal });
     if (free < NEEDED_MIB) throw lowMemory(free);
@@ -611,6 +610,11 @@ export class QwenEngine {
       }
       if (signal.aborted) return;
       run = null; // Spoken to its end: there is nothing to stop.
+      const { ended } = answer.header;
+      if (ended === "max_seq_len" || ended === "max_new_tokens")
+        throw new VoiceError("incomplete_speech", "The voice reached its limit and stopped before the end.");
+      if (ended !== "eos")
+        throw new VoiceError("invalid_response", "The speech engine did not confirm the end.");
       this.#count(answer.header);
     } finally {
       leave();
@@ -689,11 +693,13 @@ export class QwenEngine {
     const free = await this.#freeMemory({});
     if (!isCurrent()) throw closed();
     if (free < NEEDED_MIB) throw lowMemory(free);
+    await this.verify();
+    if (!isCurrent()) throw closed();
     const worker = this.#startWorker({
       name: "The speech engine",
-      command: pythonOf(this.#baseDir),
+      command: this.python,
       args: [
-        "-I",
+        "-I", "-B",
         fileURLToPath(new URL("./tts_qwen_worker.py", import.meta.url)),
         ...Object.values(MODELS).map((model) =>
           modelDirOf(this.#baseDir, model),

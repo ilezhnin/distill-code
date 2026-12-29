@@ -72,6 +72,29 @@ const quickEngine = {
     yield text;
   },
 };
+it("drains partial audio and reports only one failure on truncation", async () => {
+  const states = [];
+  const sink = quickSink();
+  let drains = 0;
+  sink.drain = async () => { drains++; };
+  const queue = new SpeechQueue({
+    sink,
+    engine: { async *synthesize() {
+      yield "part";
+      throw Object.assign(new Error("limit"), { code: "incomplete_speech" });
+    } },
+    onChange: ({ state }) => states.push(state),
+  });
+  await queue.switchChat("a");
+  const refused = queue.openReply({ chat: "b", message: "x" });
+  assert.equal(refused.isOver(), true);
+  queue.openReply({ chat: "a", message: "m" }).say({ index: 0, text: "Hello" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(drains, 1);
+  assert.deepEqual(states.filter((s) => ["spoken", "failed"].includes(s)), ["failed"]);
+  await queue.close();
+});
+
 function quickSink() {
   const written = [];
   return {

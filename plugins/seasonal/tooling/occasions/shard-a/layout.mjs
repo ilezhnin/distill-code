@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { table } from "../../responsive-validation.mjs";
 import { condition } from "../../winter/F/particles/layout.mjs";
 
 const coord = [-8192, 8192],
@@ -12,27 +13,11 @@ const group = (children, props = {}) => ({
   children,
   ...props,
 });
-function table() {
-  const layout = [],
-    ids = new Map();
-  function row(terms, range = positive, bias = 0, when) {
-    const entry = {
-      terms,
-      range,
-      ...(bias && { bias }),
-      ...(when && { when }),
-    };
-    const key = JSON.stringify(entry);
-    if (!ids.has(key)) ids.set(key, layout.push(entry) - 1);
-    return ids.get(key);
-  }
-  return { layout, row };
-}
 
 // Typed CSS lengths reduce to clamped affine rows. Mirror the field before
 // placement, then turn the paper back about its centre, as kit-face does.
 function field(wind, view, scheme) {
-  const { row, layout } = table();
+  const { row, layout } = table({ termsFirst: true });
   const { motion, mirror, depth, paths } = wind;
   const home = view === "home",
     strip = view === "strip",
@@ -380,7 +365,7 @@ function field(wind, view, scheme) {
   };
   if (side) when.minWidth = Math.min(...children.map((c) => c.when.minWidth));
   if (view !== "chat") when.view = strip ? "chat" : view;
-  const compact = table(),
+  const compact = table({ termsFirst: true }),
     mapped = new Map();
   function map(index) {
     if (typeof index === "string") return index;
@@ -416,7 +401,7 @@ function field(wind, view, scheme) {
 
 const expansion = { clear: true, minHeight: 980, maxWidth: 1600 };
 function margin(piece, id, scheme) {
-  const { row, layout } = table();
+  const { row, layout } = table({ termsFirst: true });
   const { width, height, side, anchor, least, view, root, edge, center } =
     piece;
   const home = view === "home",

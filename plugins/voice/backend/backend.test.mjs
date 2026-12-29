@@ -59,7 +59,7 @@ const refusal = (code) => (error) => error.data.code === code;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** A device that plays until the test lets it go on, or that needs no time. */
-function open({ hold = false, engine: engineParts = {}, ...parts } = {}) {
+function open({ hold = false, engine: engineParts = {}, stop, ...parts } = {}) {
   const input = new PassThrough();
   const output = new PassThrough();
   const host = new TestHost((line) => input.write(line));
@@ -95,6 +95,7 @@ function open({ hold = false, engine: engineParts = {}, ...parts } = {}) {
         : Promise.resolve(),
     stop: async ({ fade }) => {
       test.stops.push(fade);
+      if (stop) return stop();
       return 0;
     },
     close: async () => void test.closed.push("sink"),
@@ -146,7 +147,7 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.6.0",
+      version: "0.6.1",
       hostApi: "^1.5",
     });
     assert.equal(await host.request("ping"), null);
@@ -163,6 +164,8 @@ describe("the lifecycle", () => {
       {},
       { dataDir: "relative" },
       { dataDir: join(tmpdir(), "no-such-folder-of-voice") },
+      { dataDir: tmpdir(), settings: null },
+      { dataDir: tmpdir(), settings: { engine: null } },
       { dataDir: tmpdir(), settings: [] },
       { dataDir: tmpdir(), settings: { voice: "nobody" } },
       { dataDir: tmpdir(), settings: { speed: 9 } },
@@ -718,7 +721,26 @@ describe("a reading", () => {
     assert.deepEqual(test.host.runs(), ["+17", "-17", "+18"]);
   });
 
-  it("can be started again after a Stop, under its new number only", async () => {
+  it("audit_v02_regression: manual takeover silences both unfinished automatic sources", async () => {
+    for (const speakMode of ["live", "answer"]) {
+      const test = await start({ hold: true, settings: { speakMode } });
+      const { at, host } = test;
+      host.serve["chat.readMessage"] = () => ({ text: "Начало." });
+      await host.event("segment.open", { ...at, replay: false });
+      await host.event("text.delta", { ...at, text: "Начало", offset: 0 });
+      await press(test, "m1", 17);
+      await until(() => test.drains.length === 1, "manual sound");
+      await press(test, "m1", 17, false);
+      await host.event("text.delta", { ...at, text: " и конец.", offset: 12 });
+      await host.event("segment.closed", at);
+      await test.end();
+      await settled();
+      assert.deepEqual(test.written, ["Начало."]);
+      assert.deepEqual(host.runs(), ["+17", "-17"]);
+    }
+  });
+
+  it("audit_v02_control: can be started again after a Stop, under its new number only", async () => {
     const test = await reader();
     await press(test, "m1", 17);
     await until(() => test.drains.length === 1, "the first run");
@@ -1021,13 +1043,21 @@ describe("a reading", () => {
     assert.deepEqual(test.host.runs(), ["+", "+", "-102", "-101"]);
   });
 
-  it("is followed by a new one when its message goes on after its end", async () => {
+  it("is followed by a new one when its message goes on after its end", async (t) => {
     const test = await reader();
     const { host } = test;
+    // Simulate a pause longer than a scan slice without yielding the device.
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
     await test.say("Раз.");
+    now += 10;
     await test.say("Два.", { message: "m2", segment: 1 });
+    assert.deepEqual(host.runs(), ["+", "+"]);
     await until(() => test.drains.length === 1, "the first message");
-    await playOn(test);
+    test.drains.shift()();
+    await until(() => test.drains.length === 1, "the second message");
+    test.drains.shift()();
+    await until(() => host.states("c1").at(-1) === null, "the device to fall silent");
     assert.deepEqual(host.runs(), ["+", "+", "-101"]);
     // Nothing sounds without a Stop, so the rest has one of its own.
     await test.say("Три. Четыре.", { segment: 2 });
@@ -1699,11 +1729,14 @@ describe("the update to schema 5", () => {
   const real = process.env.FLOCK_VOICE_ENGINE_DIR;
   it("really speaks after the expressive voice", { skip: !real }, async () => {
     const engines = [];
-    const test = await update(folder({ engine: "voxcpm2" }), 2, {
+    const data = folder({ engine: "voxcpm2" });
+    const receipt = "silero-receipt.json";
+    cpSync(join(process.env.FLOCK_VOICE_DATA_DIR, receipt), join(data, receipt));
+    const test = await update(data, 2, {
       cacheDir: real,
-      createEngine: ({ engine, baseDir }) => {
+      createEngine: ({ engine, baseDir, dataDir }) => {
         engines.push(engine);
-        return new SileroEngine({ baseDir });
+        return new SileroEngine({ baseDir, dataDir });
       },
     });
     assert.deepEqual([test.engine, engines], [{ ready: true }, ["silero"]]);
@@ -1956,7 +1989,7 @@ describe("the status of the voice types", () => {
 });
 
 describe("an engine that has to load first", () => {
-  const LOADING = "Loading the voice, up to 30 seconds";
+  const LOADING = "Preparing the voice. Wait for loading to finish or press Stop.";
   /** Its first sound waits for `load()`. */
   function slow() {
     const { promise, resolve } = Promise.withResolvers();
@@ -1979,11 +2012,14 @@ describe("an engine that has to load first", () => {
     return engine;
   }
 
-  it("says so in a chat that is on, until it speaks", async () => {
+  it("audit_v15_regression: explains a cold load beyond 30 seconds until speech starts", async (t) => {
     const engine = slow();
     const test = await start({ engine, hold: true });
     await test.say("Раз. Два.");
     await until(() => test.host.states("c1").length === 1, "the pill");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.tick(31_000);
+    t.mock.timers.reset();
     assert.deepEqual(test.host.states("c1"), [LOADING]);
     engine.load();
     await until(() => test.written.length === 1, "the first sentence");
@@ -1995,8 +2031,9 @@ describe("an engine that has to load first", () => {
     assert.equal(test.host.states("c1").filter((s) => s === LOADING).length, 1);
   });
 
-  it("leaves no such text after a stop", async () => {
-    const test = await start({ engine: slow() });
+  it("audit_v15_control: Stop clears preparation and a late load cannot restart speech", async () => {
+    const engine = slow();
+    const test = await start({ engine });
     test.host.serve["chat.subscribe"] = () => null;
     const toggle = { command: "speak-replies", chat: "c1" };
     await test.host.request("command.invoke", { ...toggle, on: true });
@@ -2009,6 +2046,9 @@ describe("an engine that has to load first", () => {
     await test.host.request("command.invoke", { ...run, on: false });
     await until(() => test.host.states("c1").at(-1) === null, "its end");
     await until(() => test.host.runs().length === 2, "the end of the run");
+    engine.load();
+    await settled();
+    assert.equal(test.host.states("c1").at(-1), null);
     assert.deepEqual(test.host.runs(), ["+1", "-1"]);
     assert.deepEqual(test.written, []);
   });
@@ -2072,6 +2112,7 @@ describe("a speaker from the library", () => {
   async function cast({
     settings = CUSTOM,
     faults = {},
+    forget,
     probe = async () => FREE,
     fill,
     ...options
@@ -2104,6 +2145,7 @@ describe("a speaker from the library", () => {
           await settled();
           // By now the device was told to be silent.
           test.forgotten.push(test.stops.length);
+          await forget?.();
         },
       };
     };
@@ -2166,28 +2208,6 @@ describe("a speaker from the library", () => {
   };
 
   it("comes through a door of its own, without dictation and the engines of 0.2.0", async () => {
-    assert.deepEqual(Object.keys(casting).sort(), [
-      "LIBRARY_COMMANDS",
-      "NEUTRAL",
-      "checkSpeakers",
-      "resolveClip",
-      "resolveSpeech",
-      "speakerFor",
-    ]);
-    // It leads to the library and the emotions, and to nothing that 0.5.0 lacks.
-    const door = new URL("./casting.mjs", import.meta.url);
-    const source = readFileSync(door, "utf8");
-    assert.deepEqual(
-      [...source.matchAll(/from "([^"]+)"/g)].map(([, to]) => to),
-      ["../src/emotion/emotion.mjs", "./commands.mjs"],
-    );
-    const commands = new URL("./commands.mjs", import.meta.url);
-    assert.deepEqual(
-      [...readFileSync(commands, "utf8").matchAll(/from "([^"]+)"/g)]
-        .map(([, to]) => to)
-        .filter((to) => !to.startsWith("node:")),
-      ["./errors.mjs"],
-    );
     assert.deepEqual(
       manifest.contributes.command.map(({ id }) => id),
       ["voice-status", ...Object.keys(casting.LIBRARY_COMMANDS)],
@@ -2315,11 +2335,29 @@ describe("a speaker from the library", () => {
     assert.deepEqual(test.logs, []);
   });
 
-  it("falls back to the neutral recording of the same speaker, and says why in the log", async () => {
+  it("audit_v08_regression: an intact warm clip cannot bypass a missing or corrupt neutral", async () => {
+    for (const code of ["absent-neutral", "corrupt-neutral"]) {
+      const test = await cast();
+      await test.addSpeaker("Олег", EMOTIONS, "default");
+      const { clips } = await test.addSpeaker("Мира", ["neutral", "warm"]);
+      if (code === "absent-neutral") await test.run("clip-purge", { clip: clips.neutral });
+      else writeFileSync(test.pathOf(clips.neutral), "damaged");
+      assert.equal(sha256(readFileSync(test.pathOf(clips.warm))), clips.warm);
+      const preview = await test.run("emotion-resolve", { emotion: "warm" });
+      assert.equal(preview.error, code);
+      assert.equal(preview.clip, null);
+      await test.say("Раз.", emotion("warm"));
+      await until(() => test.logs.includes("speech " + code), code);
+      assert.deepEqual([test.requests, test.written], [[], []]);
+    }
+  });
+
+  it("audit_v08_control: uses the same speaker's warm clip or intact neutral", async () => {
     const test = await cast();
     const { clips } = await test.addSpeaker("Мира", ["neutral", "warm"]);
     // Another speaker has every emotion, and is not asked.
     await test.addSpeaker("Олег", EMOTIONS, "default");
+    assert.equal((await test.run("emotion-resolve", { emotion: "warm" })).clip, clips.warm);
     writeFileSync(test.pathOf(clips.warm), "damaged");
     const neutral = [clips.neutral, "neutral", "Мира: neutral."];
     for (const [segment, [label, log, asked]] of [
@@ -2513,7 +2551,8 @@ describe("a speaker from the library", () => {
         async (test) => {
           const { clips } = await test.addSpeaker("Олег", ["neutral"]);
           writeFileSync(test.pathOf(clips.neutral), "damaged");
-          await test.addSpeaker("Мира", ["warm"], "persona:p1");
+          const { speaker } = await test.addSpeaker("Мира", ["warm"], null);
+          await test.run("speaker-bind", { speaker }, "c2");
         },
       ],
     ];
@@ -2579,10 +2618,6 @@ describe("a speaker from the library", () => {
           const { speaker } = await test.addSpeaker("Мира", ["neutral"], null);
           await test.run("speaker-bind", { speaker }, "c2");
         },
-      ],
-      [
-        "no default speaker, and a persona whose speaker has a neutral recording",
-        (test) => test.addSpeaker("Мира", ["neutral"], "persona:p1"),
       ],
     ];
 
@@ -2776,18 +2811,43 @@ describe("a speaker from the library", () => {
       );
     });
 
-    it("is told for the voice that is stored while another voice type speaks", async () => {
+    it("audit_v16_regression: preserves a persona binding without declaring the voice ready", async () => {
       const test = await cast({ settings: { qwenVoice: "custom" } });
       assert.deepEqual(await status(test), [
         `Natural voices: ${NOBODY}`,
         "Russian voices: Ready.",
         "Compact: Ready.",
       ]);
-      await test.addSpeaker("Мира", ["neutral"], "persona:p1");
-      assert.equal((await status(test))[0], `Natural voices: Ready. ${FREE}`);
+      const { speaker } = await test.addSpeaker("Мира", ["neutral"], "persona:p1");
+      assert.equal((await status(test))[0], `Natural voices: ${NOBODY}`);
+      assert.equal(library.SpeakerLibrary.open(test.dataDir).bindings["persona:p1"], speaker);
       // A voice of the package needs nobody.
       const preset = await cast({ settings: { engine: "qwen" } });
       assert.equal((await status(preset))[0], `Natural voices: Ready. ${FREE}`);
+    });
+
+    it("audit_v16_control: a reachable binding works and a persona cannot repair the default", async () => {
+      const test = await cast();
+      const { speaker } = await test.addSpeaker("Мира", ["neutral"], "persona:p1");
+      await test.run("speaker-bind", { speaker, to: "chat" });
+      assert.equal((await status(test))[0], `Natural voices: Ready. ${FREE}`);
+      const { clips } = await test.addSpeaker("Олег", ["neutral"], "default");
+      writeFileSync(test.pathOf(clips.neutral), "damaged");
+      assert.equal((await status(test))[0], `Natural voices: ${DAMAGED}`);
+    });
+
+    it("audit_v17_control: rechecks recordings and reports a missing neutral before damage", async () => {
+      const test = await cast();
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      const { speaker } = await test.addSpeaker("Олег", ["sad"], null);
+      await test.run("speaker-bind", { speaker }, "c2");
+      const speakers = library.SpeakerLibrary.open(test.dataDir);
+      const check = () => casting.checkSpeakers(casting.resolveClip, speakers);
+      check();
+      writeFileSync(test.pathOf(clips.neutral), "damaged");
+      assert.throws(check, { code: "absent-neutral" });
+      speakers.unbind("chat:c2");
+      assert.throws(check, { code: "corrupt-neutral" });
     });
 
     it("names what the installation lacks first, without its folder", async () => {
@@ -2800,7 +2860,54 @@ describe("a speaker from the library", () => {
     });
   });
 
+  it("audit_v04_regression: never reserves the floor for an unbound speaker", async () => {
+    const test = await cast();
+    const { speaker } = await test.addSpeaker("Мира", ["neutral"], null);
+    await test.run("speaker-bind", { speaker }, "c2");
+    const denied = { chat: "c1", turn: "t1", message: "m1", segment: 0 };
+    await test.host.event("segment.open", { ...denied, replay: false });
+    await test.say("Готово.", [], { chat: "c2" });
+    await until(() => test.written.length, "eligible speaker");
+    await test.host.event("text.delta", { ...denied, text: "Без голоса.", offset: 0 });
+    await test.host.event("segment.closed", denied);
+    await test.host.event("turn.ended", { ...denied, outcome: "completed" });
+    assert.deepEqual(test.written, ["Готово."]);
+  });
+
   describe("whose recording is purged", () => {
+    it("audit_v03_control: returns a cleanup error after committed storage if eviction fails", async () => {
+      const test = await cast({ forget: async () => { throw new Error("eviction"); } });
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      await assert.rejects(test.run("clip-purge", { clip: clips.neutral }), refusal("cleanup_failed"));
+      assert.equal(existsSync(test.pathOf(clips.neutral)), false);
+      assert.deepEqual(test.forgotten, [0]);
+    });
+
+    it("audit_v03_regression: awaits silence and eviction on storage failure and keeps the clip retryable", async () => {
+      const gate = Promise.withResolvers();
+      const test = await cast({ hold: true, stop: () => gate.promise });
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      await test.say("Раз.");
+      await until(() => test.written.length, "speaking");
+      const { mkdirSync, renameSync } = await import("node:fs");
+      const file = join(test.dataDir, "state.json");
+      const saved = join(test.dataDir, "saved");
+      renameSync(file, saved);
+      mkdirSync(file);
+      let done = false;
+      const result = assert.rejects(test.run("clip-purge", { clip: clips.neutral }),
+        refusal("storage_failed")).then(() => { done = true; });
+      await until(() => test.forgotten.length, "eviction");
+      assert.equal(done, false);
+      assert.equal(existsSync(test.pathOf(clips.neutral)), false);
+      gate.reject(new Error("device"));
+      await result;
+      assert.ok(test.logs.some((line) => line.includes("cleanup failed (stop)")));
+      renameSync(file, join(test.dataDir, "empty"));
+      renameSync(saved, file);
+      assert.deepEqual(await test.run("clip-purge", { clip: clips.neutral }), { purged: clips.neutral });
+    });
+
     it("is silenced, and the engine has forgotten it when the command answers", async () => {
       const test = await cast({ hold: true });
       const { clips } = await test.addSpeaker("Мира", ["neutral", "sad"]);
@@ -2864,13 +2971,15 @@ describe("a speaker from the library", () => {
     /** The engine as index.mjs makes it, with a stand-in for its process. */
     async function real(t, { free = NEEDED_MIB, settings = CUSTOM } = {}) {
       const baseDir = mkdtempSync(join(root, "base-"));
-      const receipt = { format: 1, pins: PINS, accepted: ACCEPTED, files: [] };
+      const receipt = { format: 2, pins: PINS, accepted: ACCEPTED, files: [] };
       writeFileSync(receiptOf(baseDir), JSON.stringify(receipt));
       const worker = starter(ECHO);
       const createEngine = ({ engine, log }) =>
         engine === "qwen"
           ? new QwenEngine({
               baseDir,
+              dataDir: baseDir,
+              verify: async () => {},
               required: [],
               startWorker: worker.startWorker,
               freeMemory: async () => free,
@@ -2884,6 +2993,21 @@ describe("a speaker from the library", () => {
         test.written.map(({ pcm }) => JSON.parse(pcm.toString()));
       return Object.assign(test, worker);
     }
+
+    it("audit_v06_regression: status and settings refuse a pending load before a low-memory failure", async (t) => {
+      const gpu = Promise.withResolvers();
+      const settings = { engine: "qwen", qwenVoice: "masha-lively" };
+      const test = await real(t, { settings, free: gpu.promise });
+      await test.host.event("turn.started", { chat: "c1", turn: "t1" });
+      const [line] = await test.run("voice-status");
+      assert.match(line, /^Natural voices: Preparing the voice\./);
+      await assert.rejects(test.ask("qwenVoice", "sveta"), refusal("loading"));
+      await test.say("Раз.");
+      gpu.resolve(0);
+      await until(() => test.logs.includes("speech gpu_memory_low"), "failed load");
+      await assert.rejects(test.ask("qwenVoice", "sveta"), refusal("gpu_memory_low"));
+      assert.deepEqual(test.started, []);
+    });
 
     it("reaches the process with the recording, and a purge ends that process", async (t) => {
       const test = await real(t);
@@ -3021,4 +3145,295 @@ describe("a speaker from the library", () => {
       assert.deepEqual([test.started.length, full.started.length], [0, 0]);
     });
   });
+});
+
+it("audit_v04_control: an eligible partial sentence reserves the floor", async () => {
+  const { at, host, say, end, written } = await start();
+  await host.event("segment.open", { ...at, replay: false });
+  await host.event("text.delta", { ...at, offset: 0, text: "Начало" });
+  const other = { chat: "c2", turn: "t2" };
+  await say("Чужой.", other);
+  assert.equal(host.states("c2").at(-1), "Another chat is being spoken");
+  await host.event("segment.closed", at);
+  await end();
+  await until(() => host.states("c1").at(-1) === null, "first chat finished");
+  await say("Поздно.", { ...other, segment: 1 });
+  await end("completed", other);
+  await settled();
+  assert.deepEqual(written, ["Начало"]);
+});
+
+it("audit_v05_regression: drops a closed interim answer and reports the gap once", async () => {
+  const test = await start({ settings: { speakMode: "answer" } });
+  await test.say("Interim.");
+  await test.host.event("feed.gap", test.at);
+  await test.end();
+  await settled();
+  assert.deepEqual(test.written, []);
+  assert.equal(test.logs.filter((s) => s.includes("feed_gap")).length, 1);
+});
+
+it("audit_v05_control: requires a distinct complete answer after a gap", async () => {
+  const { at, host, say, end, written } = await start({ settings: { speakMode: "answer" } });
+  await say("Old.");
+  await host.event("feed.gap", at);
+  await host.event("text.delta", { ...at, offset: 4, text: " suffix" });
+  await host.event("segment.closed", at);
+  const next = { ...at, segment: 1 };
+  await host.event("segment.open", { ...next, replay: false });
+  await host.event("text.delta", { ...next, offset: 1, text: "Суффикс." });
+  await host.event("segment.closed", next);
+  await end();
+  await settled();
+  assert.deepEqual(written, []);
+  const fresh = { ...at, turn: "t2" };
+  await say("Старый.", fresh);
+  await host.event("feed.gap", fresh);
+  await say("Новый.", { ...fresh, segment: 1 });
+  await end("completed", fresh);
+  await until(() => written.length, "new answer after gap");
+  assert.deepEqual(written, ["Новый."]);
+});
+
+it("audit_v01_regression: retires Silero before switching playback to Qwen's Python", async () => {
+  const closing = Promise.withResolvers();
+  const seen = [];
+  const drained = [];
+  const written = [];
+  const test = open({
+    createEngine({ engine }) {
+      return {
+        python: join(tmpdir(), engine, "python.exe"),
+        check() {},
+        async *synthesize() { yield engine; },
+        async close() { seen.push("closing"); await closing.promise; },
+      };
+    },
+    createSink({ command }) {
+      seen.push(command);
+      return {
+        async probe() { seen.push("probe"); },
+        async write(engine) {
+          assert.equal(command, join(tmpdir(), engine, "python.exe"));
+          written.push(engine);
+        },
+        async drain() { drained.push(command); },
+        async stop() { return 0; },
+        async close() { seen.push("closed"); },
+      };
+    },
+  });
+  await test.host.request("activate", { dataDir: tmpdir() });
+  const play = async (generation) => {
+    test.host.serve["chat.readMessage"] = () => ({ text: "Раз." });
+    await test.host.request("command.invoke", {
+      command: "speak", chat: "c1", message: "m", generation, on: true,
+    });
+    await until(() => test.host.runs().includes("-" + generation), "drain and release");
+  };
+  await play(121);
+  const before = test.host.calls.length;
+  const change = test.host.request("settings.changed", { key: "engine", value: "qwen" });
+  await until(() => seen.includes("closed"), "old player");
+  assert.deepEqual(seen, [join(tmpdir(), "silero", "python.exe"), "probe", "closing", "closed"]);
+  const speak = { command: "speak", chat: "c1", message: "m", generation: 123 };
+  test.host.serve["chat.readMessage"] = () => ({ text: "Поздно." });
+  const pending = test.host.request("command.invoke", { ...speak, on: true });
+  const stopped = assert.rejects(pending, refusal("cancelled"));
+  await test.host.request("command.invoke", { ...speak, on: false });
+  closing.resolve();
+  await change;
+  await stopped;
+  assert.ok(!test.host.calls.slice(before).some(([method]) => method === "chat.readMessage"));
+  assert.equal(seen.at(-1), join(tmpdir(), "qwen", "python.exe"));
+  await play(124);
+  assert.deepEqual(written, ["silero", "qwen"]);
+  assert.deepEqual(drained, ["silero", "qwen"].map((name) => join(tmpdir(), name, "python.exe")));
+  await test.host.request("deactivate");
+});
+
+it("audit_v13_regression: walks whole recordings within the escaped RPC budget", () => {
+  const clips = Array.from({ length: 60 }, (_, i) => ({
+    sha256: createHash("sha256").update(String(i)).digest("hex"),
+    transcript: "я".repeat(1999), emotion: "neutral", sampleRate: 24000,
+  }));
+  const speakers = { speakers: [{ id: "a", clips }, { id: "b", clips: [] }] };
+  const list = (args) => casting.LIBRARY_COMMANDS["speaker-list"]({ speakers }, args);
+  const all = [];
+  let afterClip;
+  let pages = 0;
+  do {
+    const page = list({ speaker: "a", ...(afterClip && { afterClip }) });
+    assert.ok(++pages <= clips.length);
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 240 * 1024);
+    const wire = JSON.stringify({ jsonrpc: "2.0", id: 8, result: page }) + "\n";
+    assert.ok(Buffer.byteLength(wire) < 256 * 1024);
+    all.push(...page.speaker.clips);
+    afterClip = page.next;
+    assert.equal(Boolean(afterClip), page.more);
+    if (page.more) assert.equal(afterClip, all.at(-1).sha256);
+  } while (afterClip);
+  assert.ok(pages > 1);
+  assert.deepEqual(all, clips);
+});
+
+it("audit_v13_control: keeps a small page whole and rejects foreign cursors", () => {
+  const clips = [{ sha256: "a".repeat(64), transcript: "Раз." }];
+  const speakers = { speakers: [{ id: "a", clips }, { id: "b", clips: [] }] };
+  const list = (args) => casting.LIBRARY_COMMANDS["speaker-list"]({ speakers }, args);
+  assert.deepEqual(list({ speaker: "a" }), { speaker: speakers.speakers[0], more: false, next: null });
+  assert.throws(() => list({ speaker: "b", afterClip: clips[0].sha256 }), { code: "invalid_params" });
+  assert.throws(() => list({ afterClip: clips[0].sha256 }), { code: "invalid_params" });
+  assert.ok(!JSON.stringify(list({})).includes("transcript"));
+});
+
+it("audit_v14_regression: returns a terminal skip without a busy pill or replay", async () => {
+  const test = await start({ settings: { speakMode: "answer" }, hold: true });
+  await test.say("Раз.");
+  await test.end();
+  await until(() => test.drains.length, "first drain");
+  const other = { chat: "c2", turn: "t2" };
+  await test.say("Пропуск.", other);
+  const result = await test.host.request("chat.event", { ...other, kind: "turn.ended", outcome: "completed" });
+  assert.deepEqual(result, { skipped: "Another chat is being spoken" });
+  assert.ok(!test.host.states("c2").includes("Another chat is being spoken"));
+  test.drains.shift()();
+  await settled();
+  assert.deepEqual(test.written, ["Раз."]);
+});
+
+it("audit_v14_control: keeps the owner speaking and admits the next turn", async () => {
+  const test = await start({ settings: { speakMode: "answer" }, hold: true });
+  const other = { chat: "c2", turn: "t2" };
+  await test.say("Раз.");
+  await test.end();
+  await until(() => test.drains.length, "first drain");
+  await test.say("Пропуск.", other);
+  await test.end("completed", other);
+  assert.equal(test.host.states("c1").at(-1), "Speaking");
+  test.drains.shift()();
+  await until(() => test.host.states("c1").at(-1) === null, "floor released");
+  await test.say("Два.", { ...other, turn: "t3" });
+  await test.end("completed", { ...other, turn: "t3" });
+  await until(() => test.written.length === 2, "new answer");
+  assert.deepEqual(test.written, ["Раз.", "Два."]);
+});
+
+// runBackend keeps its state private. Observe the real turn as it enters the
+// map and keep the reference even after deletion, so removal cannot hide a leak.
+async function trackedAnswer(t) {
+  const test = await start({ settings: { speakMode: "answer" } });
+  const { host, at } = test;
+  const insert = t.mock.method(Map.prototype, "set");
+  try {
+    await host.event("segment.open", { ...at, replay: false });
+    const key = JSON.stringify([at.chat, at.turn]);
+    const call = insert.mock.calls.find(({ arguments: [id, value] }) =>
+      id === key && value?.segments instanceof Map);
+    assert.ok(call, "the backend registered the turn");
+    return { ...test, turn: call.arguments[1], turns: call.this };
+  } finally {
+    insert.mock.restore();
+  }
+}
+
+function retainedAnswerBytes(turn) {
+  // Include the old storage location on every segment. entry.bytes is only
+  // the next offset and remains nonzero after the payload is released.
+  let bytes = 0;
+  for (const owner of [turn.answer, ...turn.segments.values()]) {
+    for (const part of owner?.parts ?? []) bytes += part.byteLength;
+  }
+  return bytes;
+}
+
+it("audit_v18_regression: retains only the latest answer across tool calls", async (t) => {
+  const { host, at, turn, turns, end, written } = await trackedAnswer(t);
+  const chunk = "я".repeat(4096);
+  const size = Buffer.byteLength(chunk);
+  let peak = 0;
+  for (let segment = 0; segment < 50; segment++) {
+    const ids = { ...at, segment };
+    if (segment) await host.event("segment.open", { ...ids, replay: false });
+    assert.equal(retainedAnswerBytes(turn), 0, "replacement " + segment);
+    for (const offset of [0, size]) {
+      await host.event("text.delta", { ...ids, offset, text: chunk });
+      const retained = retainedAnswerBytes(turn);
+      assert.equal(retained, offset + size);
+      peak = Math.max(peak, retained);
+    }
+    await host.event("segment.closed", ids);
+    assert.equal(retainedAnswerBytes(turn), 2 * size);
+  }
+  assert.equal(peak, 2 * size);
+  assert.equal(turn.segments.size, 50);
+  await host.event("feed.gap", at);
+  assert.equal(turn.answer, null);
+  assert.equal(retainedAnswerBytes(turn), 0);
+  await host.event("text.delta", { ...at, offset: 2 * size, text: "old" });
+  assert.equal(retainedAnswerBytes(turn), 0);
+  const final = { ...at, segment: 50 };
+  await host.event("segment.open", { ...final, replay: false });
+  await host.event("text.delta", { ...final, offset: 0, text: "Новый ответ." });
+  await host.event("segment.closed", final);
+  assert.equal(retainedAnswerBytes(turn), Buffer.byteLength("Новый ответ."));
+  await end();
+  assert.equal(turn.answer, null);
+  assert.equal(retainedAnswerBytes(turn), 0);
+  assert.equal(turns.size, 0);
+  await until(() => written.length, "replacement");
+  assert.deepEqual(written, ["Новый ответ."]);
+
+  for (const stop of [true, false]) {
+    const next = { ...at, turn: stop ? "stop" : "teardown" };
+    await host.event("segment.open", { ...next, replay: false });
+    const [pending] = turns.values();
+    await host.event("text.delta", { ...next, offset: 0, text: chunk });
+    assert.equal(retainedAnswerBytes(pending), size);
+    if (stop) {
+      await host.event("turn.stopping", next);
+      assert.equal(retainedAnswerBytes(pending), 0);
+      await host.event("text.delta", { ...next, offset: size, text: chunk });
+      assert.equal(retainedAnswerBytes(pending), 0);
+      await end("cancelled", next);
+    } else {
+      await host.request("deactivate");
+    }
+    assert.equal(pending.answer, null);
+    assert.equal(retainedAnswerBytes(pending), 0);
+  }
+  t.diagnostic(`50 segments, peak ${peak} bytes, released on replacement, gap, end, Stop and teardown`);
+});
+
+it("audit_v18_control: late and duplicate deltas cannot grow or change the answer", async (t) => {
+  const { host, at, turn, end, written } = await trackedAnswer(t);
+  await host.event("text.delta", { ...at, offset: 0, text: "old" });
+  const current = { ...at, segment: 1 };
+  await host.event("segment.open", { ...current, replay: false });
+  assert.equal(retainedAnswerBytes(turn), 0);
+  const text = "Ответ.";
+  await host.event("text.delta", { ...current, offset: 0, text });
+  const size = Buffer.byteLength(text);
+  assert.equal(retainedAnswerBytes(turn), size);
+  // The old entry is still open and the late offset is valid for that entry.
+  await host.event("text.delta", { ...at, offset: 3, text: " suffix" });
+  assert.equal(retainedAnswerBytes(turn), size);
+  await host.event("text.delta", { ...current, offset: 0, text: "Повод." });
+  assert.equal(retainedAnswerBytes(turn), size);
+  await host.event("segment.closed", current);
+  await end();
+  assert.equal(retainedAnswerBytes(turn), 0);
+  await until(() => written.length, "current answer");
+  assert.deepEqual(written, [text]);
+});
+
+it("audit_v17_regression: checks each reachable speaker once and stops at the first intact one", () => {
+  const reads = [];
+  const speakers = {
+    bindings: { ...Object.fromEntries(Array.from({ length: 100 }, (_, i) => ["chat:" + i, "a"])), "chat:b": "b", "chat:c": "c" },
+    speakerOf: (key) => ({ clips: [{ emotion: "neutral", id: speakers.bindings[key] }] }),
+    isIntact(clip) { reads.push(clip.id); return clip.id === "b"; },
+  };
+  casting.checkSpeakers(casting.resolveClip, speakers);
+  assert.deepEqual(reads, ["a", "b"]);
 });

@@ -212,7 +212,7 @@ function mergeExchange(known, copy) {
   if (
     known.ordinal !== copy.ordinal ||
     known.startedAt !== copy.startedAt ||
-    known.outcome !== copy.outcome
+    (known.outcome !== copy.outcome && known.outcome !== "unknown" && copy.outcome !== "unknown")
   ) {
     throw new LedgerError("turn-conflict", { lineage, turn });
   }
@@ -222,10 +222,11 @@ function mergeExchange(known, copy) {
     ),
     ...copy.messages.slice(known.messages.length),
   ];
-  if (messages.every((message, place) => message === known.messages[place])) {
+  const outcome = known.outcome === "unknown" ? copy.outcome : known.outcome;
+  if (outcome === known.outcome && messages.every((message, place) => message === known.messages[place])) {
     return known;
   }
-  return Object.freeze({ ...known, messages: Object.freeze(messages) });
+  return Object.freeze({ ...known, outcome, messages: Object.freeze(messages) });
 }
 
 function mergeMessage(known, copy, { lineage, turn }) {

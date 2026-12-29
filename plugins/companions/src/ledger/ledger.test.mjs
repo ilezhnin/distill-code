@@ -744,3 +744,19 @@ test("any delivery of a random history ends in its last state", () => {
   }
   assert.ok(edits > 100, `${edits} edits`);
 });
+
+test("audit_c14_regression", () => {
+  const unknown = { ...CAT, outcome: "unknown" };
+  const { ledger } = recordExchanges(createLedger(), [unknown, CAT, unknown]);
+  assert.deepEqual(ledger.exchanges, [CAT]);
+  const edit = { ...unknown, messages: [operator("a1", null, 2)] };
+  const next = recordExchanges(ledger, [edit, CAT]).ledger;
+  assert.equal(next.exchanges[0].messages[0].text, null);
+  assert.equal(next.exchanges[0].outcome, "completed");
+});
+
+test("audit_c14_control", () => {
+  const { ledger } = recordExchanges(createLedger(), [CAT]);
+  assert.throws(() => recordExchanges(ledger, [VET, { ...CAT, outcome: "cancelled" }]), { code: "turn-conflict" });
+  assert.deepEqual(ledger.exchanges, [CAT]);
+});

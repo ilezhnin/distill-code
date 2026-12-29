@@ -11,8 +11,7 @@
 // While no account is allowed, the pack holds the character alone.
 
 import { bondStatus, localDay, realExchange } from "../src/bond/bond.mjs";
-import { CompanionHistory } from "../src/history/companion-history.mjs";
-import { personaFingerprint } from "../src/identity/identity.mjs";
+import { accountLabels } from "../src/identity/identity.mjs";
 import { findSecret } from "../src/memory/secrets.mjs";
 import {
   intentDirective,
@@ -33,13 +32,8 @@ const EXPANDED = {
   MAX_PACK_CHARS: 96_000,
   FULL_ENOUGH: 24_000,
 };
-/** The host's bound on the accounts that a block names. */
-export const MAX_ACCOUNTS = 32;
-
 const characters = (blocks) =>
   blocks.reduce((sum, { text }) => sum + [...text].length, 0);
-
-const HERE = { provider: "here", account: "here" };
 
 /** The companion bound to a chat, or undefined. */
 export function companionOf(store, chat) {
@@ -50,54 +44,13 @@ export function profileOf(store, id) {
   return store.index.profiles.find((profile) => profile.id === id);
 }
 
-/**
- * The accounts that the operator allowed to receive the memories and the
- * history, as the host compares them. One over the bound is not told of, so it
- * receives the character alone.
- */
 export function allowedAccountsOf(store, id) {
   const { disclosures } = store.index.companions.find((one) => one.id === id);
-  const accounts = disclosures.map(({ provider, account }) =>
-    provider ? `${provider}:${account}` : account,
-  );
-  return [...new Set(accounts)].sort().slice(0, MAX_ACCOUNTS);
+  return accountLabels(disclosures);
 }
 
-/** Whether the operator has allowed any account to receive the context. */
-export const isShared = (store, id) => allowedAccountsOf(store, id).length > 0;
-
-/** @param {CompanionHistory} history */
-function read(history, limit) {
-  const id = history.toJSON().companion;
-  const persona = {
-    locator: "here",
-    fingerprint: personaFingerprint({ name: "", instructions: "" }),
-  };
-  const { text, items, omitted } = history.context({
-    companions: [{ id, persona, disclosures: [HERE] }],
-    personas: [persona],
-    ...HERE,
-    limit,
-  });
-  return { entries: withTexts(text, items), omitted };
-}
-
-/**
- * The memories and the messages that are in use, each with its text. Only a
- * context tells them, because the history withholds more than the book knows.
- * This one has no limit and is for this plugin alone.
- */
 export const inUse = (history) =>
-  read(history, Number.MAX_SAFE_INTEGER).entries;
-
-/** Joins every line of a context with the item it comes from. */
-export function withTexts(text, items) {
-  const lines = text.split("\n");
-  return items.map((item, place) => {
-    const record = JSON.parse(lines[place]);
-    return { item, line: lines[place], said: record.memory ?? record.text };
-  });
-}
+  history.project().select(Number.MAX_SAFE_INTEGER).entries;
 
 export const placeOf = ({ lineage, turn, messageId }) => ({
   lineage,
@@ -120,11 +73,7 @@ export function withoutSecrets(entries) {
 }
 
 export function usedMemories(history) {
-  return new Set(
-    inUse(history).flatMap(({ item }) =>
-      "memory" in item ? [item.memory] : [],
-    ),
-  );
+  return new Set(history.project().memories.map(({ item }) => item.memory));
 }
 
 export const traitsOf = (store, id, used = usedMemories(store.history(id))) =>
@@ -232,6 +181,7 @@ export function presenceOf(store, id, now) {
 export function presenceKey(store, id, now) {
   if (!profileOf(store, id).timeAware && !store.autonomy(id).bond?.enabled)
     return null;
+  if (!profileOf(store, id).timeAware) return String(localDay(now));
   const { period, absence } = presenceOf(store, id, now);
   return [localDay(now), period, absence].join("/");
 }
@@ -239,11 +189,12 @@ export function presenceKey(store, id, now) {
 function currentContext(store, id, now, used) {
   const enabled = store.autonomy(id).bond?.enabled;
   if (!enabled && !profileOf(store, id).timeAware) return null;
-  const { period, absence, greeting } = presenceOf(store, id, now);
+  const aware = profileOf(store, id).timeAware;
+  const { period, absence, greeting } = aware ? presenceOf(store, id, now) : {};
   const stage = enabled && bondOf(store, id, now, used).stage;
   // Even maximal names, guidance and greeting together fit in 1024 characters.
   return [
-    "Local time: " + period + ". Absence: " + absence + ".",
+    aware && "Local time: " + period + ". Absence: " + absence + ".",
     greeting && "Suggested greeting: " + greeting,
     stage && "Stage: " + stage.name,
     stage && stage.guidance,
@@ -252,7 +203,21 @@ function currentContext(store, id, now, used) {
     .join("\n");
 }
 
-const linesOf = (entries) => entries.map(({ line }) => `${line}\n`).join("");
+function recordBlocks(label, entries, { MAX_BLOCK_CHARS }) {
+  const blocks = [];
+  for (const row of entries) {
+    let block = blocks.at(-1);
+    if (!block || block.chars + 1 + row.chars > MAX_BLOCK_CHARS) {
+      const title = blocks.length ? label + ", part " + (blocks.length + 1) : label;
+      block = { label: title, rows: [], chars: 0, wire: 0 };
+      blocks.push(block);
+    }
+    block.chars += row.chars + (block.rows.length ? 1 : 0);
+    block.wire += row.wire + (block.rows.length ? 2 : 0); // JSON escapes each newline.
+    block.rows.push(row.line);
+  }
+  return blocks;
+}
 
 /**
  * The pack of a companion as `context.set` takes it, and what is not in it:
@@ -269,7 +234,8 @@ export function buildPack(
   { api = [1, 0], chat = "" } = {},
 ) {
   const limits = api[0] === 1 && api[1] >= 5 ? EXPANDED : LEGACY;
-  const used = usedMemories(store.history(id));
+  const view = store.history(id).project(limits.MAX_BLOCK_CHARS);
+  const used = new Set(view.memories.map(({ item }) => item.memory));
   const character = characterOf(store, id, undefined, used);
   const { name } = profileOf(store, id);
   const blocks = [
@@ -288,28 +254,23 @@ export function buildPack(
     throw new RangeError("The companion profile exceeds the host context limit.");
   const fit = (limit) => {
     // The history selects whole memories and exchanges, newest first.
-    const { entries, omitted } = read(store.history(id), limit);
+    const { entries, omitted } = view.select(limit);
     const { told, withheld } = withoutSecrets(entries);
     const memories = told.filter(({ item }) => "memory" in item);
     const messages = told.filter(({ item }) => !("memory" in item));
     const personal = [
-      ...toBlocks(
-        "What you remember, one record in a line",
-        linesOf(memories),
-        limits,
-      ),
-      ...toBlocks("Recent conversation, oldest first", linesOf(messages), limits),
-    ].map((block) => ({ ...block, allowedAccounts }));
-    if (
-      personal.length + blocks.length > MAX_BLOCKS ||
-      characters(personal) > room
-    )
-      return null;
-    const all = [...blocks, ...personal];
-    const params = { chat, blocks: all, allowedAccounts };
-    if (Buffer.byteLength(JSON.stringify(params), "utf8") > MAX_PACK_BYTES)
-      return null;
-    return { blocks: all, shared: true, withheld, omitted };
+      ...recordBlocks("What you remember, one record in a line", memories, limits),
+      ...recordBlocks("Recent conversation, oldest first", messages, limits),
+    ];
+    if (personal.length + blocks.length > MAX_BLOCKS ||
+        personal.reduce((n, part) => n + part.chars, 0) > room) return null;
+    const headers = personal.map(({ label }) => ({ label, text: "", allowedAccounts }));
+    const params = { chat, blocks: [...blocks, ...headers], allowedAccounts };
+    const bytes = Buffer.byteLength(JSON.stringify(params)) +
+      personal.reduce((n, part) => n + part.wire, 0);
+    if (bytes > MAX_PACK_BYTES) return null;
+    for (const [i, part] of personal.entries()) headers[i].text = part.rows.join("\n");
+    return { blocks: params.blocks, shared: true, withheld, omitted };
   };
 
   // Try once in the common case. At most 18 further probes for 192000 bytes.

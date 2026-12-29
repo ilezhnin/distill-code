@@ -60,7 +60,7 @@ export function manifest(locale = "en") {
   ];
   const result = {
     id: "seasonal",
-    version: "0.1.0",
+    version: "0.1.1",
     name: text.title,
     description: text.description,
     hostApi: "^1.6",

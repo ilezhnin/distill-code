@@ -438,3 +438,19 @@ describe("a council over stdio", () => {
     }
   });
 });
+
+it("audit_c15_regression", () => {
+  const ids = Array.from({ length: 14 }, () => create({ topic: "葉".repeat(3950) }));
+  const first = run("council-status");
+  assert.ok(first.more && first.nextAfter);
+  const last = run("council-status", { after: first.nextAfter });
+  assert.equal(last.more, false);
+  assert.deepEqual([...first.councils, ...last.councils].map((one) => one.council), ids.reverse());
+});
+
+it("audit_c15_control", () => {
+  create();
+  refuses("invalid_params", "council-status", { after: "missing" });
+  refuses("invalid_params", "council-status", { turn: "missing" });
+  assert.equal(run("council-status").nextAfter, undefined);
+});

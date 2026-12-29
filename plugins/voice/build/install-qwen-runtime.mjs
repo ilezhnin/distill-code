@@ -1,43 +1,39 @@
 // Puts the natural voices of Qwen3-TTS into the folder where Voice looks for
 // them, or checks what is there:
 //
-//   node build/install-qwen-runtime.mjs CACHE_DIR [--from MODELS_DIR]
-//   node build/install-qwen-runtime.mjs CACHE_DIR --verify
+//   node build/install-qwen-runtime.mjs CACHE_DIR DATA_DIR [--from MODELS_DIR]
+//   node build/install-qwen-runtime.mjs CACHE_DIR DATA_DIR --verify
 //
 //   <CACHE_DIR>/models/qwen/tts/        the speech model, 4.5 GB
 //   <CACHE_DIR>/models/qwen/ruaccent/   what sets the stress marks, 0.4 GB
-//   <CACHE_DIR>/qwen-runtime/           Python 3.12, torch for CUDA, 7.9 GB
-//   <CACHE_DIR>/qwen-receipt.json       written last: all of it has passed
+//   <CACHE_DIR>/qwen-runtime-v2/        Python 3.12, torch for CUDA 13.2, about 4 GB
+//   <DATA_DIR>/qwen-receipt.json       written last: all of it has passed
 //
 // It shows the terms of the recordings and of the model and asks before it does
 // anything. `--from` takes model files from `qwen/` and `ruaccent/` of a folder,
 // through the same hash check, and downloads only what is missing there.
-// `--verify` changes nothing and names the first file that is wrong.
+// `--verify` changes nothing. Missing or stale receipts require a clean installation.
 //
 // The pins and the shape are those of install-nano-runtime.mjs: a part gets its
 // final name after it has passed, and one that is wrong is reported and left.
 // Voice speaks only with a receipt, so an installation that was broken off never
-// counts as one. Running this again repairs it.
+// counts as one.
 
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
-  ACCEPTED,
   entriesOf,
   MODELS,
   modelDirOf,
-  PINS,
   PRESETS,
-  pythonOf,
   QwenEngine,
   REQUIRED_FILES,
-  receiptOf,
+  runtimeOptions,
   runtimeOf,
 } from "../backend/tts-qwen-adapter.mjs";
 import {
@@ -45,11 +41,11 @@ import {
   fetchBytes,
   InstallError,
   installFile,
-  installRuntime,
+  ensureRuntime,
+  pinsOf as fingerprint,
   PYTHON,
   runProgram,
   verifyFile,
-  verifyRuntime,
 } from "./install-nano-runtime.mjs";
 
 const pathTo = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -60,7 +56,7 @@ const STRESS = pathTo("../backend/tts_qwen_stress.py");
 /** torch for CUDA is on its own index. See install-silero-runtime.mjs. */
 const INDEXES = [
   ...["--index-url", "https://pypi.org/simple"],
-  ...["--extra-index-url", "https://download.pytorch.org/whl/cu128"],
+  ...["--extra-index-url", "https://download.pytorch.org/whl/cu132"],
   ...["--index-strategy", "unsafe-best-match"],
 ];
 /** The folders below the one of `--from`. */
@@ -78,68 +74,7 @@ export const termsOf = () =>
     CAVEAT,
   ].join("\n");
 
-const sha256 = (data) => createHash("sha256").update(data).digest("hex");
-
-/** What `PINS` of the adapter has to be. */
-export const pinsOf = (lock = LOCK, models = MODELS) =>
-  sha256(
-    JSON.stringify([
-      PYTHON,
-      readFileSync(lock, "utf8").replaceAll("\r\n", "\n"),
-      models,
-    ]),
-  );
-
-// --- checks -------------------------------------------------------------------
-
-const CHECK_RECORDS = `
-import base64, hashlib, json, sys
-from concurrent.futures import ThreadPoolExecutor
-from importlib.metadata import distributions
-from pathlib import Path
-root = Path(sys.prefix).resolve()
-def named(path):
-    return path.relative_to(root).as_posix()
-def is_right(entry):
-    path, size, digest = entry
-    if not path.is_file() or path.stat().st_size != size:
-        return False
-    with path.open("rb") as file:
-        found = hashlib.file_digest(file, "sha256").digest()
-    return base64.urlsafe_b64encode(found).rstrip(b"=").decode() == digest
-entries, records = [], []
-for package in sorted(distributions(), key=lambda package: package.metadata["Name"].lower()):
-    record = Path(package.locate_file(f"{Path(package._path).name}/RECORD")).resolve()
-    if not record.is_file():
-        print(json.dumps({"wrong": named(record)}))
-        sys.exit()
-    records.append(record)
-    for file in package.files:
-        if file.hash is not None and file.hash.mode == "sha256":
-            entries.append((Path(file.locate()).resolve(), file.size, file.hash.value))
-with ThreadPoolExecutor(8) as pool:
-    wrong = [entry[0] for entry, right in zip(entries, pool.map(is_right, entries)) if not right]
-print(json.dumps({"wrong": named(wrong[0]) if wrong else None,
-                  "verified": [named(entry[0]) for entry in entries] + [named(path) for path in records]}))
-`;
-
-/**
- * Compares every file of the installed packages with the RECORD of its wheel:
- * size and SHA-256. uv has taken only wheels whose hash is in the lock file.
- * Returns the paths that passed, relative to the cache folder.
- */
-export async function verifyRecords(cacheDir, { run }) {
-  const folder = basename(runtimeOf(cacheDir));
-  const printed = await run(pythonOf(cacheDir), ["-I", "-c", CHECK_RECORDS]);
-  const { wrong, verified } = JSON.parse(printed);
-  if (wrong) {
-    throw new InstallError(
-      "runtime_altered",
-      `${join(runtimeOf(cacheDir), wrong)} is missing or is not the published file`,
-    );
-  }
-  return verified.map((path) => `${folder}/${path}`);
-}
+export const pinsOf = (lock = LOCK, models = MODELS) => fingerprint(lock, models);
 
 const modelFiles = (cacheDir, models) =>
   Object.entries(models).flatMap(([part, model]) =>
@@ -152,19 +87,18 @@ const modelFiles = (cacheDir, models) =>
     })),
   );
 
-/** The packages, their files, and the stress marks of four known texts. */
-async function verifyRunning(cacheDir, { run, lock, models }) {
-  await verifyRuntime(pythonOf(cacheDir), { run, lock });
-  const verified = await verifyRecords(cacheDir, { run });
+async function checkRuntime(cacheDir, dataDir, { run, lock, models, required, install }) {
   const accents = modelDirOf(cacheDir, models.ruaccent);
-  await run(pythonOf(cacheDir), ["-I", STRESS, accents, "--self-test"]);
-  return verified;
-}
-
-/** Refuses what Voice would refuse. */
-function checkLikeVoice(cacheDir, required) {
+  await ensureRuntime(runtimeOptions(cacheDir, dataDir), {
+    run, lock, model: models, indexes: INDEXES, install,
+    check: (python) => run(python, ["-I", "-B", STRESS, accents, "--self-test"]),
+    validate({ files }) {
+      if (!entriesOf(files, required))
+        throw new InstallError("receipt_refused", "Required voice files are missing");
+    },
+  });
   const [name] = Object.keys(PRESETS);
-  new QwenEngine({ baseDir: cacheDir, required }).check({ name });
+  new QwenEngine({ baseDir: cacheDir, dataDir, required }).check({ name });
 }
 
 /**
@@ -180,61 +114,18 @@ function checkLikeVoice(cacheDir, required) {
  */
 export async function verify({
   cacheDir,
+  dataDir,
   models = MODELS,
   required = REQUIRED_FILES,
   lock = LOCK,
   run = runProgram,
 }) {
   checkCacheDir(cacheDir);
+  checkCacheDir(dataDir);
   for (const { path, want } of modelFiles(cacheDir, models)) {
     await verifyFile(path, want);
   }
-  await verifyRunning(cacheDir, { run, lock, models });
-  checkLikeVoice(cacheDir, required);
-}
-
-// --- the receipt --------------------------------------------------------------
-
-/** What an antivirus takes away, and the list of files of each package. */
-const ALSO = /\.(?:exe|dll|pyd)$|\.dist-info\/RECORD$/;
-
-/**
- * The files the receipt vouches for: everything Voice requires, and what else is
- * likely to disappear. `verified` are the paths whose hash was right just now.
- */
-export function receiptFiles(cacheDir, verified, required = REQUIRED_FILES) {
-  const paths = new Set([
-    ...required.map(({ path }) => path),
-    ...verified.filter((path) => ALSO.test(path)),
-  ]);
-  return [...paths].sort().map((path) => {
-    const { size, mtimeMs } = statSync(join(cacheDir, path));
-    return [path, size, Math.trunc(mtimeMs)];
-  });
-}
-
-async function writeReceipt(cacheDir, verified, required) {
-  const files = receiptFiles(cacheDir, verified, required);
-  if (!entriesOf(files, required)) {
-    const text = "The receipt would not be accepted, so none was written";
-    throw new InstallError("receipt_refused", text);
-  }
-  const receipt = { format: 1, pins: PINS, accepted: ACCEPTED, files };
-  const path = receiptOf(cacheDir);
-  const part = `${path}.${randomUUID()}.part`;
-  try {
-    const file = await open(part, "wx");
-    try {
-      await file.writeFile(JSON.stringify(receipt));
-      await file.sync();
-    } finally {
-      await file.close();
-    }
-    await rename(part, path);
-  } catch (error) {
-    await rm(part, { force: true });
-    throw error;
-  }
+  await checkRuntime(cacheDir, dataDir, { run, lock, models, required });
 }
 
 // --- the installation ---------------------------------------------------------
@@ -253,6 +144,7 @@ const download = ({ repo, revision }, name) =>
  */
 export async function install({
   cacheDir,
+  dataDir,
   from,
   models = MODELS,
   required = REQUIRED_FILES,
@@ -263,14 +155,13 @@ export async function install({
   report = () => {},
 }) {
   checkCacheDir(cacheDir);
+  checkCacheDir(dataDir);
   if (!(await agree(termsOf()))) {
     throw new InstallError(
       "licence_refused",
       "Nothing was installed: the terms were not accepted",
     );
   }
-  // Until all of it has passed again, Voice must not speak with it.
-  await rm(receiptOf(cacheDir), { force: true });
   for (const file of modelFiles(cacheDir, models)) {
     const { part, model, name, path, want } = file;
     await mkdir(dirname(path), { recursive: true });
@@ -288,12 +179,8 @@ export async function install({
   }
   const folder = runtimeOf(cacheDir);
   const isThere = existsSync(folder);
-  if (!isThere) await installRuntime(folder, { run, lock, indexes: INDEXES });
+  await checkRuntime(cacheDir, dataDir, { run, lock, models, required, install: true });
   report(`Python ${PYTHON}: ${isThere ? "already there" : "installed"}`);
-  const verified = await verifyRunning(cacheDir, { run, lock, models });
-  report(`Files of the packages: ${verified.length} are right`);
-  await writeReceipt(cacheDir, verified, required);
-  checkLikeVoice(cacheDir, required);
 }
 
 /** Takes "yes" from the console. No answer at all is a no. */
@@ -313,7 +200,7 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const usage =
-    "Usage: node build/install-qwen-runtime.mjs CACHE_DIR [--from MODELS_DIR] [--verify]";
+    "Usage: node build/install-qwen-runtime.mjs CACHE_DIR DATA_DIR [--from MODELS_DIR] [--verify]";
   try {
     const { positionals, values } = parseArgs({
       options: {
@@ -322,13 +209,14 @@ if (
       },
       allowPositionals: true,
     });
-    if (positionals.length !== 1) throw new InstallError("usage", usage);
+    if (positionals.length !== 2) throw new InstallError("usage", usage);
     const cacheDir = resolve(positionals[0]);
-    if (values.verify) await verify({ cacheDir });
+    const dataDir = resolve(positionals[1]);
+    if (values.verify) await verify({ dataDir, cacheDir });
     else {
       const from = values.from && resolve(values.from);
       const report = (text) => console.log(text);
-      await install({ cacheDir, from, agree: askAtConsole, report });
+      await install({ dataDir, cacheDir, from, agree: askAtConsole, report });
     }
     console.log(`The natural voices are complete in ${cacheDir}`);
   } catch (error) {

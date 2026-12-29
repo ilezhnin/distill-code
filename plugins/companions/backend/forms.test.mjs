@@ -217,7 +217,7 @@ describe("a form", () => {
     });
     const summary = "Prefers tea to coffee.";
     submit("sleep-finish", { companion, attempt, summary, usedTokens: 9 });
-    const { report } = submit("sleep-commit", { companion });
+    const { report } = submit("sleep-commit", { companion, run: submit("sleep-show", { companion }).run.run });
     assert.equal(report.outcome, "committed");
   });
 
@@ -267,35 +267,24 @@ describe("the list of companions", () => {
         id: mira.id,
         name: "Mira",
         subtitle: "Short.",
-        role: "",
-        style: "Short.",
-        messageCount: 0,
         count: 0,
-        memoryCount: 0,
-        quietMode: false,
         quiet: false,
         primary: true,
         chatId: CHAT,
-        allowedAccountsCount: 1,
       },
       {
         id: otto.id,
         name: "Otto",
         subtitle: "",
-        role: "",
-        style: "",
-        messageCount: 0,
         count: 0,
-        memoryCount: 0,
-        quietMode: false,
         quiet: false,
         primary: false,
         chatId: null,
-        allowedAccountsCount: 0,
       },
     ]);
     assert.deepEqual(companions[0], {
       ...items[0],
+      memoryCount: 0,
       companion: mira.id,
       persona: "Mira",
       accounts: [{ provider: "provider-a", account: "main" }],
@@ -319,16 +308,16 @@ describe("the list of companions", () => {
     const cat = remember("Has a cat.");
     remember("Lives by the sea.");
     let [item] = list().items;
-    assert.equal(item.messageCount, 5);
-    assert.equal(item.memoryCount, 3);
+    assert.equal(item.count, 5);
+    assert.equal(list().companions[0].memoryCount, 3);
 
     record(exchange(2, ["Bye", null], 2));
     submit("memory-forget", { companion: "Mira", memory: tea });
     const text = "Has two cats.";
     submit("memory-correct", { companion: "Mira", memory: cat, text });
     [item] = list().items;
-    assert.equal(item.messageCount, 4);
-    assert.equal(item.memoryCount, 2);
+    assert.equal(item.count, 4);
+    assert.equal(list().companions[0].memoryCount, 2);
     const { turns, memories } = list().companions[0];
     assert.deepEqual([turns, memories], [2, 4]);
   });
@@ -344,7 +333,7 @@ describe("the list of companions", () => {
       ["off", false],
     ]) {
       submit("budget-set", { companion: "Mira", quietTimes });
-      assert.equal(list().items[0].quietMode, isQuiet, quietTimes);
+      assert.equal(list().items[0].quiet, isQuiet, quietTimes);
     }
   });
 
@@ -378,8 +367,8 @@ describe("the list of companions", () => {
     };
     assert.deepEqual(items.map(read), [wanted]);
     assert.deepEqual(companions.map(read), [wanted]);
-    assert.equal(items[0].messageCount, 3);
-    assert.equal(items[0].quietMode, true);
+    assert.equal(items[0].count, 3);
+    assert.equal(items[0].quiet, true);
   });
 });
 
@@ -400,7 +389,7 @@ describe("the view of the manifest", () => {
       assert.ok(command, wanted);
       return (command.fields ?? []).map(({ key }) => key);
     };
-    assert.deepEqual(fieldsOf(listCommand), []);
+    assert.deepEqual(fieldsOf(listCommand), ["after"]);
     for (const action of ["detail", "avatar", "primary", "delete"]) {
       const id = view[action + "Command"];
       assert.equal(id, "companion-" + action);
@@ -466,6 +455,9 @@ describe("the forms of the manifest", () => {
       "memory-remember": ["text"],
       "memory-correct": ["text"],
       "memory-forget": ["memoryIds"],
+      "council-create": ["personaInstructions"],
+      "council-run": ["personaInstructions"],
+      "council-round": ["personaInstructions", "sources"],
     };
     for (const { id, fields = [] } of COMMANDS) {
       const multiline = fields.filter((field) => "multiline" in field);
@@ -508,7 +500,7 @@ describe("the forms of the manifest", () => {
           ["string", "number", "boolean", "select"].includes(field.type),
         );
         assert.equal(field.type === "select", Array.isArray(field.options));
-        if (id !== "bond-set" || field.key !== "rulesJson")
+        if (field.key !== "personaInstructions" && (id !== "bond-set" || field.key !== "rulesJson"))
           assert.doesNotMatch(JSON.stringify(field), /json/i);
       }
     }
@@ -834,4 +826,136 @@ it("selects a stable greeting and refreshes the local date even within the night
     assert.equal(text.match(/Hello|Welcome/g).length, 1);
     assert.equal(data.greeting, presenceOf(store, companion, now + 1).greeting);
   }
+});
+
+it("audit_c16_regression", () => {
+  const style = "葉".repeat(1500);
+  for (let n = 0; n < 16; n++) submit("companion-create", { name: "Tree" + n, style });
+  const result = submit("companion-list");
+  assert.equal(result.items.length, 16);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) < 256 * 1024);
+  for (const { id, subtitle } of result.items) {
+    assert.ok([...subtitle].length <= 80);
+    assert.equal(submit("companion-detail", { companion: id }).values.style, style);
+  }
+});
+
+it("audit_c16_control", () => {
+  add("Tree");
+  refuses("invalid_params", "companion-list", { after: "missing" });
+  const [item] = submit("companion-list").items;
+  assert.ok(item.primary && !item.quiet);
+  assert.equal(item.count, 0);
+});
+
+it("audit_c25_regression", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  submit("account-allow", { companion, provider: "p", account: "a" });
+  submit("companion-profile", { companion, timeAware: false, starterList: "Marker" });
+  submit("bond-set", { companion, bondEnabled: true });
+  const { text } = submit("context-preview", { companion });
+  assert.match(text, /Stage/);
+  assert.doesNotMatch(text, /Marker|Absence|Local time/);
+  assert.equal(presenceKey(store, companion, NOW), presenceKey(store, companion, NOW + 3600000 * 7));
+});
+
+it("audit_c25_control", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  submit("account-allow", { companion, provider: "p", account: "a" });
+  submit("companion-profile", { companion, timeAware: true, starterList: "Marker" });
+  assert.match(submit("context-preview", { companion }).text, /Marker/);
+});
+
+it("audit_c27_regression", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  const before = store.history(companion);
+  assert.deepEqual(submit("memory-forget", { companion, pruneStale: true }).forgotten, []);
+  assert.equal(store.history(companion), before);
+});
+
+it("audit_c27_control", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  refuses("invalid_params", "memory-forget", { companion });
+  const { memory } = submit("memory-remember", { companion, text: "Pears" });
+  assert.deepEqual(submit("memory-forget", { companion, memory, pruneStale: true }).forgotten, [memory]);
+});
+
+it("audit_c28_regression", () => {
+  add("Tree");
+  const companion = "Tree";
+  submit("memory-remember", { companion, text: "Pears" });
+  const { run: { run } } = submit("sleep-start", { companion });
+  const { attempt } = submit("sleep-next", { companion, personaInstructions: "Be kind.", provider: "provider-Tree", account: "main" });
+  submit("sleep-finish", { companion, attempt, summary: "Pears grow here" });
+  const { report } = submit("sleep-commit", { companion, run });
+  const [memory] = report.memories;
+  submit("sleep-undo", { companion, run });
+  assert.equal(submit("memory-inspect", { companion, status: "archived" }).memories[0].id, memory);
+  assert.equal(submit("memory-inspect", { companion, status: "active" }).memories.length, 1);
+});
+
+it("audit_c28_control", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  assert.throws(() => runCommand({ store }, "memory-inspect", { companion, status: "bogus" }), { code: "invalid_params" });
+});
+
+it("audit_c31_regression", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  const { memory } = submit("memory-remember", { companion, text: "Café noir" });
+  store.saveHistory(companion, store.history(companion).record([{
+    lineage: CHAT, turn: "one", ordinal: 1, outcome: "completed", startedAt: 1,
+    messages: [{ id: "m", author: "operator", revision: 1, text: "CAFE\u0301  NOIR" }],
+  }]));
+  assert.equal(submit("memory-forget", { companion, memory }).stillSaid.length, 1);
+});
+
+it("audit_c31_control", () => {
+  const { companion } = submit("companion-create", { name: "Tree" });
+  const { memory } = submit("memory-remember", { companion, text: "Noir" });
+  assert.deepEqual(submit("memory-forget", { companion, memory }).stillSaid, []);
+});
+
+it("audit_c23_regression", () => {
+  add("Mira");
+  add("Otto");
+  const { council } = submit("council-create", { memberNames: "Mira, Otto", rounds: 1, topic: "Trees" });
+  let first;
+  for (const companion of ["Mira", "Otto", "Mira"]) {
+    const { request } = submit("council-round", { council, action: "next", companion, personaInstructions: "Be kind." });
+    first ??= request.turn;
+    const step = { council, turn: request.turn };
+    submit("council-round", { ...step, action: "hold", answerText: "Trees", ...(request.kind === "synthesis" && { sources: first }) });
+    submit("council-round", { ...step, action: "publish" });
+  }
+  assert.deepEqual(submit("council-status", { council }).entries.at(-1).sources, [first]);
+});
+
+it("audit_c23_control", () => {
+  for (const sources of ["", "one,one", "one,\ntwo"]) {
+    assert.throws(() => fromForm(store, { answerText: "Hello", sources }, CommandError), { code: "invalid_params" });
+  }
+});
+
+it("uses a single projection for repeated fitting of a large history", () => {
+  add("Mira");
+  const [{ id }] = store.index.companions;
+  const records = Array.from({ length: 100 }, (_, ordinal) => ({
+    lineage: CHAT, turn: "turn-" + ordinal, ordinal, outcome: "completed", startedAt: ordinal,
+    messages: [{ id: "question-" + ordinal, revision: 1, author: "operator",
+      text: "New " + ordinal + " " + "long line ".repeat(405) }],
+  }));
+  const history = store.history(id).record(records);
+  store.saveHistory(id, history);
+  const original = history.project.bind(history);
+  let calls = 0;
+  history.project = (...args) => {
+    calls++;
+    return original(...args);
+  };
+  const { blocks, omitted } = buildPack(store, id, { contextBytes: 192000 }, NOW, { api: [1, 5] });
+  assert.equal(calls, 1);
+  const rows = blocks.filter((block) => block.label.startsWith("Recent"))
+    .flatMap(({ text }) => text.split("\n").map((line) => JSON.parse(line).text));
+  assert.equal(omitted.exchanges + rows.length, 100);
+  assert.equal(rows.at(-1), records[99].messages[0].text);
 });

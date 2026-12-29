@@ -3,8 +3,108 @@
 // It ends when its stdin closes, so it cannot outlive this process.
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { VoiceError } from "./errors.mjs";
+
+const damaged = () => new VoiceError("runtime_damaged",
+  "Voice files changed or have no valid receipt. Reinstall the selected voice in a clean cache.");
+
+export const receiptPath = (dataDir, engine) => join(dataDir, engine + "-receipt.json");
+
+async function ordinary(path, directory = false) {
+  const stat = await lstat(path);
+  if (stat.isSymbolicLink() ||
+      !(directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1)) throw damaged();
+  return stat;
+}
+
+// Enumerate from the selected roots. Never open a file named by a receipt.
+async function inventory(root, prefix) {
+  const files = [];
+  const seen = new Set();
+  async function collect(folder, relative) {
+    await ordinary(folder, true);
+    for (const name of await readdir(folder)) {
+      if (/[\\/:]|[. ]$/.test(name)) throw damaged();
+      const path = join(folder, name);
+      const key = relative + "/" + name;
+      // Isolated venv with include-system-site-packages=false never imports these.
+      if (key.toLowerCase() === "base/lib/site-packages") continue;
+      if (relative === "base" && !/^(?:DLLs|Lib|.*\.(?:exe|dll|pyd|zip|_pth))$/i.test(name))
+        continue;
+      const folded = key.toLowerCase();
+      if (seen.has(folded)) throw damaged();
+      seen.add(folded);
+      const stat = await lstat(path);
+      if (stat.isDirectory() && !stat.isSymbolicLink()) await collect(path, key);
+      else if (stat.isFile() && stat.nlink === 1) files.push([key, stat.size, path]);
+      else throw damaged();
+    }
+  }
+  await collect(root, prefix);
+  files.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  let next = 0;
+  async function hashNext() {
+    while (next < files.length) {
+      const record = files[next++];
+      const hash = createHash("sha256");
+      if (record[1] <= 64 * 1024) hash.update(await readFile(record[2]));
+      else for await (const chunk of createReadStream(record[2])) hash.update(chunk);
+      record[2] = hash.digest("hex");
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, hashNext));
+  return files;
+}
+
+/** The installer calls this only for a newly built and checked environment. */
+export async function runtimeSnapshot({ engine, python, pins, accepted, models = [] }, previous) {
+  const root = dirname(dirname(python));
+  await ordinary(root, true);
+  const config = join(root, "pyvenv.cfg");
+  await ordinary(config);
+  const cfg = await readFile(config, "utf8");
+  const home = /^home\s*=\s*(.+)$/m.exec(cfg)?.[1].trim();
+  if (!home || !isAbsolute(home) || !/^include-system-site-packages = false$/mi.test(cfg))
+    throw damaged();
+  if (previous && previous.home !== home) throw damaged();
+  const bootstrap = await realpath(home);
+  if (previous && previous.bootstrap !== bootstrap) throw damaged();
+  const base = await inventory(bootstrap, "base");
+  for (const name of ["python.exe", "python312.dll"])
+    if (!base.some(([path]) => path === "base/" + name)) throw damaged();
+  const files = await inventory(root, basename(root));
+  if (!files.some(([path]) => path === basename(root) + "/Scripts/python.exe")) throw damaged();
+  for (const { folder, prefix } of models) files.push(...await inventory(folder, prefix));
+  files.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return { format: 2, engine, python: "3.12", pins, accepted, home, bootstrap, base, files };
+}
+
+/** Share only an unfinished pass within one engine lifetime. */
+export function verifier(options) {
+  let pending;
+  async function verify() {
+    try {
+      const { dataDir, engine, python, pins, accepted } = options;
+      if (!isAbsolute(dataDir) || !isAbsolute(python)) throw damaged();
+      const path = receiptPath(dataDir, engine);
+      await ordinary(path);
+      const receipt = JSON.parse(await readFile(path, "utf8"));
+      if (receipt.format !== 2 || receipt.engine !== engine || receipt.pins !== pins ||
+          !isDeepStrictEqual(receipt.accepted, accepted)) throw damaged();
+      const actual = await runtimeSnapshot(options, receipt);
+      if (!isDeepStrictEqual(receipt, actual)) throw damaged();
+    } catch {
+      throw damaged();
+    }
+  }
+  return () => pending ??= verify().finally(() => { pending = undefined; });
+}
 
 export class Worker {
   #child;
@@ -26,7 +126,10 @@ export class Worker {
    */
   constructor({ name, command, args }) {
     this.#name = name;
-    this.#child = spawn(command, args, {
+    // Isolated Python ignores PYTHONDONTWRITEBYTECODE. Legacy callers only
+    // pass -I, so enforce the bytecode policy at the process boundary too.
+    const flags = args[0] === "-I" && !args.includes("-B") ? ["-B", ...args] : args;
+    this.#child = spawn(command, flags, {
       // What a library prints may quote a reply, so nobody reads its stderr.
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,

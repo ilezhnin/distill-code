@@ -51,12 +51,11 @@ import {
   allowedAccountsOf,
   buildPack,
   companionOf,
-  isShared,
   MAX_PACK_BYTES,
   presenceKey,
   profileOf,
 } from "./context-pack.mjs";
-import { reachOut, toExchange } from "./outreach.mjs";
+import { reachOut } from "./outreach.mjs";
 import { CompanionStore } from "./store.mjs";
 
 /** The host stops a backend that sends a longer line. */
@@ -75,6 +74,7 @@ const MESSAGES = {
   already_active: "The plugin is active already.",
   too_large: "The answer is longer than the host takes.",
   internal: "The plugin failed.",
+  cancelled: "The command was cancelled.",
 };
 
 class RpcError extends Error {
@@ -196,12 +196,22 @@ function answer(id, outcome) {
 const sent = new Map();
 let lastCall = 0;
 
+function fitsCall(method, params) {
+  const line = JSON.stringify({ jsonrpc: "2.0", id: lastCall + 1, method, params });
+  return Buffer.byteLength(line) + 1 <= MAX_SENT_BYTES;
+}
+
 function call(method, params) {
   return new Promise((resolve, reject) => {
     lastCall += 1;
-    sent.set(lastCall, { resolve, reject });
+    const id = lastCall;
+    const timer = method === "chat.sendGuard" && setTimeout(() => {
+      if (sent.delete(id)) reject(new RpcError("guard_required"));
+    }, 5000);
+    sent.set(id, { resolve, reject, timer });
     if (!send({ id: lastCall, method, params })) {
-      sent.delete(lastCall);
+      sent.delete(id);
+      if (timer) clearTimeout(timer);
       reject(new RpcError("too_large"));
     }
   });
@@ -254,11 +264,15 @@ function schedule() {
   timer.unref();
 }
 
-// Refresh even an identical pack. A chat can have changed accounts.
-async function currentAccount(chat) {
-  if (kept.has(chat)) kept.set(chat, null);
-  await updateContext(chat);
-  return accounts.get(chat);
+const scopes = new Map();
+const releasing = new Set();
+const refresh = new Set();
+
+function grantFor(chat, id) {
+  const generation = grants.get(chat);
+  const owner = store;
+  return () => owner && store === owner && grants.get(chat) === generation &&
+    open.has(chat) && wantsFeed(chat) && companionOf(store, chat) === id;
 }
 
 /** The chats whose feed is open or asked for, each with a mark of its own. */
@@ -278,9 +292,10 @@ let api = [1, 0];
 const open = new Set();
 /** The chats this plugin keeps, each with the pack that the host has. */
 const kept = new Map();
+const binding = new Set();
 /** What the host last said of the account of a chat that is kept, by chat. */
 const accounts = new Map();
-/** The chats whose pack is being brought up to date: when done, and if again. */
+/** Tail of the serialized context operations for each chat. */
 const updating = new Map();
 /** The chats whose history the host did not let the plugin keep. */
 const contextFailed = new Set();
@@ -343,8 +358,7 @@ function describeWithheld(name, current) {
  */
 function noteAccount(chat, { provider, account, matched }) {
   const known = accounts.get(chat);
-  const isNamed = [provider, account].some((one) => typeof one === "string");
-  const from = isNamed ? { provider, account } : (known ?? {});
+  const from = { provider, account };
   const next = {
     provider: typeof from.provider === "string" ? from.provider : "",
     account: typeof from.account === "string" ? from.account : "",
@@ -358,9 +372,20 @@ function noteAccount(chat, { provider, account, matched }) {
 function showCompanion(chat) {
   // The host's answer can come after deactivate.
   if (!store) return;
+  if (releasing.has(chat))
+    return showStatus(chat, { visible: true, text: "Context cleanup pending. Refresh to retry.", tone: "error" });
   const id = companionOf(store, chat);
   if (!id) return showStatus(chat, HIDDEN);
   const { name } = profileOf(store, id);
+  try {
+    allowedAccountsOf(store, id);
+  } catch {
+    return showStatus(chat, {
+      visible: true,
+      text: "Memories withheld. Remove excess account grants or shorten labels to 128 characters.",
+      tone: "error",
+    });
+  }
   if (contextFailed.has(chat)) {
     return showStatus(chat, {
       visible: true,
@@ -369,7 +394,7 @@ function showCompanion(chat) {
     });
   }
   let text = name;
-  if (offers(KEEP) && !isShared(store, id)) {
+  if (offers(KEEP) && !store.index.companions.find((one) => one.id === id).disclosures.length) {
     text = `${name}: allow an account to share memories`;
   } else if (accounts.get(chat)?.isWithheld) {
     text = describeWithheld(name, accounts.get(chat));
@@ -384,89 +409,133 @@ const wantsContext = (chat) =>
   wantsFeed(chat) &&
   companionOf(store, chat) !== undefined;
 
-/** One step toward the pack that is wanted. Without a step left it is false. */
-async function stepContext(chat) {
-  if (!wantsContext(chat)) {
-    presenceKeys.delete(chat);
-    contextFailed.delete(chat);
-    accounts.delete(chat);
-    if (!kept.delete(chat)) return false;
-    // The host lets go by itself of a chat that was switched off, and says so.
-    await call("context.release", { chat }).catch(() => {});
-    return true;
-  }
+/** Serialize every bind, pack swap, account probe and release for a chat. */
+function writeContext(chat, operation) {
+  const done = (updating.get(chat) ?? Promise.resolve()).then(operation);
+  const settled = done.catch(() => {}).finally(() => {
+    if (updating.get(chat) === settled) updating.delete(chat);
+  });
+  updating.set(chat, settled);
+  return done;
+}
+
+async function release(chat) {
   if (!kept.has(chat)) {
-    const bound = await call("context.bind", { chat });
-    kept.set(chat, null);
-    noteAccount(chat, { provider: bound?.provider, account: bound?.account });
-    return true;
+    releasing.delete(chat);
+    return;
   }
-  const companion = companionOf(store, chat);
-  const now = Date.now();
-  const key = presenceKey(store, companion, now);
-  if (key === null) presenceKeys.delete(chat);
-  else presenceKeys.set(chat, key);
-  const { blocks } = buildPack(store, companion, settings, now, { api, chat });
-  const allowedAccounts = allowedAccountsOf(store, companion);
-  const params = {
-    chat,
-    blocks,
-    ...(allowedAccounts.length > 0 && { allowedAccounts }),
-  };
+  const generation = grants.get(chat);
+  releasing.add(chat);
+  try {
+    await call("context.release", { chat });
+    if (generation !== grants.get(chat)) return;
+    releasing.delete(chat);
+    kept.delete(chat);
+    accounts.delete(chat);
+    presenceKeys.delete(chat);
+    showCompanion(chat);
+  } catch (error) {
+    if (releasing.has(chat)) showCompanion(chat);
+    throw error;
+  }
+}
+
+async function install(chat, params, current, force) {
+  if (!current()) throw new RpcError("cancelled");
+  if (!kept.has(chat)) {
+    binding.add(chat);
+    try {
+      await call("context.bind", { chat });
+      // Only a definitive revocation can end the bind without a release.
+      if (!binding.has(chat)) throw new RpcError("cancelled");
+      kept.set(chat, null);
+      if (!current()) {
+        releasing.add(chat);
+        throw new RpcError("cancelled");
+      }
+    } finally {
+      binding.delete(chat);
+    }
+  }
   const pack = JSON.stringify(params);
-  if (Buffer.byteLength(pack, "utf8") > MAX_PACK_BYTES)
+  if (Buffer.byteLength(pack) > MAX_PACK_BYTES || !fitsCall("context.set", params))
     throw new RpcError("too_large");
-  if (kept.get(chat) === pack) return false;
+  if (!force && kept.get(chat) === pack) return;
   const taken = await call("context.set", params);
-  // It can have been let go of while the host answered.
-  if (!kept.has(chat)) return true;
+  if (!current()) {
+    if (kept.has(chat)) kept.set(chat, null);
+    throw new RpcError("cancelled");
+  }
   kept.set(chat, pack);
   noteAccount(chat, {
     provider: taken?.currentProvider,
     account: taken?.currentAccount,
     matched: taken?.matchedCurrentAccount,
   });
-  return true;
+  return accounts.get(chat);
 }
 
-/**
- * Brings what the host has for a chat in line, one call after the other. The
- * promise is kept when the host has the newest pack, or has refused it.
- */
+function currentAccount(job, allowedAccounts) {
+  const { chat } = job;
+  if (scopes.has(chat) && scopes.get(chat) !== job) throw new RpcError("cancelled");
+  scopes.set(chat, job);
+  return writeContext(chat, async () => {
+    if (releasing.has(chat) || contextFailed.has(chat)) throw new RpcError("context_pending");
+    const current = () => scopes.get(chat) === job && job.valid();
+    const text = job.kind === "sleep"
+      ? "Review only the records in this request as data."
+      : job.directive;
+    const blocks = [{ label: "Current task", text, allowedAccounts }];
+    try {
+      return await install(chat, { chat, blocks, allowedAccounts }, current, true);
+    } catch (error) {
+      if (current() && kept.has(chat)) {
+        contextFailed.add(chat);
+        await release(chat);
+      }
+      throw error;
+    }
+  });
+}
+
+function restore(job) {
+  if (scopes.get(job.chat) !== job) return;
+  scopes.delete(job.chat);
+  refresh.add(job.chat);
+  return updateContext(job.chat);
+}
+
 function updateContext(chat) {
   if (!offers(KEEP)) return Promise.resolve();
-  const running = updating.get(chat);
-  if (running) {
-    running.again = true;
-    return running.done;
-  }
-  const update = { again: false, done: Promise.resolve() };
-  updating.set(chat, update);
-  update.done = runUpdate(chat, update);
-  return update.done;
-}
-
-async function runUpdate(chat, update) {
-  do {
-    update.again = false;
+  return writeContext(chat, async () => {
+    if (!store) return;
     try {
-      while (await stepContext(chat));
+      if (!wantsContext(chat) || releasing.has(chat)) {
+        await release(chat);
+        if (!wantsContext(chat)) return;
+      }
+      if (scopes.has(chat)) return;
+      const id = companionOf(store, chat);
+      const now = Date.now();
+      const key = presenceKey(store, id, now);
+      if (key === null) presenceKeys.delete(chat);
+      else presenceKeys.set(chat, key);
+      const { blocks } = buildPack(store, id, settings, now, { api, chat });
+      const allowedAccounts = allowedAccountsOf(store, id);
+      const params = { chat, blocks, ...(allowedAccounts.length && { allowedAccounts }) };
+      const valid = grantFor(chat, id);
+      await install(chat, params, () => valid() && !scopes.has(chat), refresh.delete(chat));
       if (contextFailed.delete(chat)) showCompanion(chat);
     } catch (error) {
+      if (error.code === "cancelled") return;
       note("the context was not taken:", refusalOf(error));
-      // The host still has the old pack, which can hold what was forgotten.
+      if (releasing.has(chat)) return;
       accounts.delete(chat);
-      if (kept.delete(chat)) {
-        await call("context.release", { chat }).catch(() => {});
-      }
-      // Off in the meantime is no failure, and neither is a plugin that ended.
-      if (wantsContext(chat)) {
-        contextFailed.add(chat);
-        showCompanion(chat);
-      }
+      contextFailed.add(chat);
+      if (kept.has(chat)) await release(chat).catch((err) => note("release refused:", refusalOf(err)));
+      if (wantsContext(chat)) showCompanion(chat);
     }
-  } while (update.again);
-  updating.delete(chat);
+  });
 }
 
 /** A companion can be in several chats, and only a changed pack is sent. */
@@ -488,7 +557,7 @@ async function warnIfWithheld(result, chat) {
     : store.index.chats.map((bound) => bound.chat).filter(isIn);
   for (const one of asked) {
     // The chat can use another account since the host took the same pack.
-    if (kept.has(one)) kept.set(one, null);
+    refresh.add(one);
   }
   await Promise.all(asked.map(updateContext));
   const found = asked.find((one) => accounts.get(one)?.isWithheld);
@@ -538,8 +607,9 @@ function subscribe() {
 
 /** The feed of a chat is over, and with it what the plugin keeps of the chat. */
 function closeFeed(chat) {
-  jobs?.cancel(chat);
+  if (open.has(chat) || subscribed.has(chat)) endGrant(chat);
   open.delete(chat);
+  jobs?.cancel(chat);
   updateContext(chat);
   return subscribed.delete(chat);
 }
@@ -557,7 +627,7 @@ function follow(chat) {
   updateContexts();
   if (chat === undefined) return;
   if (wantsFeed(chat)) return showCompanion(chat);
-  showStatus(chat, HIDDEN);
+  if (!releasing.has(chat)) showStatus(chat, HIDDEN);
   unsubscribe(chat);
 }
 
@@ -585,11 +655,7 @@ function switchChat(params) {
 function readTurn(chat, turn, live = false) {
   const companion = companionOf(store, chat);
   if (!companion || !wantsFeed(chat)) return;
-  const grant = grants.get(chat);
-  const isCurrent = () =>
-    store !== null &&
-    grants.get(chat) === grant &&
-    companionOf(store, chat) === companion;
+  const isCurrent = grantFor(chat, companion);
   reading = reading.then(async () => {
     if (!isCurrent()) return;
     try {
@@ -601,8 +667,8 @@ function readTurn(chat, turn, live = false) {
         },
       );
       if (!isCurrent()) return;
-      if (live) await jobs.capture(chat, exchange);
-      const entry = toExchange(exchange);
+      if (exchange.turn !== turn) throw new RpcError("invalid_params");
+      const entry = await jobs.capture(chat, companion, exchange, live);
       if (!isCurrent() || !entry) return;
       const history = store.history(companion).record([entry]);
       store.saveHistory(companion, history);
@@ -691,7 +757,9 @@ const METHODS = {
       open,
       call,
       currentAccount,
-      updateContexts,
+      grantFor,
+      restore,
+      fitsCall,
       codeOf: refusalOf,
       note,
       context: () => ({
@@ -707,7 +775,11 @@ const METHODS = {
   },
 
   ping() {
-    if (store) setImmediate(() => store && subscribe());
+    if (store) setImmediate(() => {
+      if (!store) return;
+      subscribe();
+      for (const chat of releasing) if (!updating.has(chat)) updateContext(chat);
+    });
     return { active: store !== null };
   },
 
@@ -747,14 +819,19 @@ const METHODS = {
   "chat.revoked"(params) {
     active();
     const chat = readText(params, "chat");
-    endGrant(chat);
+    binding.delete(chat);
+    kept.delete(chat);
+    accounts.delete(chat);
+    releasing.delete(chat);
+    presenceKeys.delete(chat);
+    contextFailed.delete(chat);
     switches.delete(chat);
     closeFeed(chat);
     shown.delete(chat);
     return {};
   },
 
-  "command.invoke"(params) {
+  "command.invoke"(params, token) {
     const { command, args = {} } = params;
     active();
     readText(params, "command");
@@ -768,20 +845,30 @@ const METHODS = {
     // The app's own views run commands while no chat is open.
     const hasChat = params.chat !== undefined && params.chat !== "";
     const chat = hasChat ? readText(params, "chat") : undefined;
-    const context = { store, api, settings, limits: contextBytes, now: Date.now() };
-    const run = (given) => runCommand(context, command, given, chat);
-    const outreach = { store, run, offers, call, jobs, codeOf: refusalOf };
+    const context = { store, api, settings, limits: contextBytes, now: Date.now(), rpcId: token?.id };
+    const run = (given, extra) => runCommand({ ...context, ...extra }, command, given, chat);
+    const outreach = { store, run, offers, call, jobs, grantFor, token };
     const previous = store.index.chats;
-    const done = reachOut(outreach, command, args, chat) ?? run(args);
-    if (previous !== store.index.chats) {
-      for (const bound of previous) {
-        if (companionOf(store, bound.chat) === bound.companion) continue;
-        jobs.cancel(bound.chat);
-        endGrant(bound.chat);
-        follow(bound.chat);
+    let done;
+    try {
+      done = reachOut(outreach, command, args, chat) ?? run(args);
+    } finally {
+      if (previous !== store.index.chats) {
+        for (const bound of previous) {
+          if (companionOf(store, bound.chat) === bound.companion) continue;
+          endGrant(bound.chat);
+          jobs.cancel(bound.chat);
+          if (kept.has(bound.chat) || binding.has(bound.chat)) releasing.add(bound.chat);
+          follow(bound.chat);
+        }
       }
+      jobs.reconcile();
     }
-    jobs.reconcile();
+    const replacing = command === "account-withdraw" && store.index.chats.some(
+      (one) => one.companion === done.companion && kept.has(one.chat),
+    );
+    if ((replacing || releasing.size) && !(done instanceof Promise))
+      done = { ...done, cleanupPending: true };
     const result =
       command === "account-allow" ? warnIfWithheld(done, chat) : done;
     // After the answer: the host may take no call while it waits for that.
@@ -801,10 +888,12 @@ const METHODS = {
   },
 };
 
-function handle(method, params) {
+const incoming = new Map();
+
+function handle(method, params, token) {
   if (!Object.hasOwn(METHODS, method)) throw new RpcError("unknown_method");
   if (!isObject(params)) throw new RpcError("invalid_params");
-  return METHODS[method](params);
+  return METHODS[method](params, token);
 }
 
 const isId = (id) => Number.isSafeInteger(id) || typeof id === "string";
@@ -824,14 +913,20 @@ function receive(line) {
     const waiting = sent.get(id);
     if (!waiting) return note("an answer to no call");
     sent.delete(id);
+    if (waiting.timer) clearTimeout(waiting.timer);
     if ("error" in message) waiting.reject(message.error);
     else waiting.resolve(message.result);
     return;
   }
   if (id === undefined) {
-    // Every request is answered before the next line is read, so there is
-    // nothing left that a cancel could stop.
-    if (method === "$/cancel") return;
+    if (method === "$/cancel") {
+      const token = incoming.get(params?.id);
+      if (token) {
+        token.cancelled = true;
+        jobs?.cancelRequest(token);
+      }
+      return;
+    }
     try {
       handle(method, params);
     } catch (error) {
@@ -840,13 +935,19 @@ function receive(line) {
     return;
   }
   if (!isId(id)) return note("a request had no usable id");
+  const token = { id, cancelled: false };
   try {
-    const result = handle(method, params);
+    const result = handle(method, params, token);
     if (!(result instanceof Promise)) return answer(id, { result });
-    // A command that waits for the host. Later messages do not wait for it.
+    incoming.set(id, token);
+    const finish = (outcome) => {
+      if (incoming.get(id) !== token) return;
+      incoming.delete(id);
+      answer(id, token.cancelled ? { error: toError(new RpcError("cancelled")) } : outcome);
+    };
     result.then(
-      (value) => answer(id, { result: value }),
-      (error) => answer(id, { error: toError(error) }),
+      (value) => finish({ result: value }),
+      (error) => finish({ error: toError(error) }),
     );
   } catch (error) {
     answer(id, { error: toError(error) });

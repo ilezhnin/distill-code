@@ -372,6 +372,7 @@ describe("the library", () => {
       ["", "state_damaged"],
       ["[]", "state_damaged"],
       [spoil((state) => delete state.settings), "state_damaged"],
+      [spoil((state) => { state.settings.engine = null; }), "state_damaged"],
       [spoil((state) => delete state.speakers), "state_damaged"],
       [
         spoil((state) => state.speakers.push(state.speakers[0])),
@@ -462,4 +463,27 @@ describe("the library", () => {
     assert.deepEqual({ ...rest, speakers: [] }, state);
     assert.equal(speakers.length, 1);
   });
+});
+
+it("audit_v20_regression: rejects one frame outside the limits before rounding duration", () => {
+  for (const [rate, channels] of [[16000, 1], [44100, 2]]) {
+    const sound = (frames) => wav({ rate, channels, seconds: frames / rate });
+    for (const frames of [rate - 1, 30 * rate + 1])
+      assert.throws(() => describeWav(sound(frames)), refused("invalid_audio"));
+  }
+});
+
+it("audit_v20_control: accepts exact and adjacent in-range frame counts in mono and stereo", () => {
+  for (const [rate, channels] of [[16000, 1], [44100, 2]]) {
+    const sound = (frames) => wav({ rate, channels, seconds: frames / rate });
+    for (const frames of [rate, rate + 1, 30 * rate - 1, 30 * rate])
+      assert.equal(describeWav(sound(frames)).channels, channels);
+  }
+});
+
+it("never initializes over literal null", () => {
+  const dir = folder();
+  writeFileSync(join(dir, "state.json"), "null");
+  assert.throws(() => SpeakerLibrary.open(dir), refused("state_damaged"));
+  assert.equal(readFileSync(join(dir, "state.json"), "utf8"), "null");
 });

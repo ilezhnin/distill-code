@@ -4,8 +4,8 @@
 //                |        |
 //                +--------+--> discarded or failed
 //
-// - Each turn has a sealed session of its own, named by the turn. Its request is
-//   all that the member is given, so `inputs` is all that the answer rests on.
+// - Inputs record what this room gives the member. The host chat can also
+//   contain earlier conversation outside the room.
 // - Round one is blind: a member is given no word of another one, whatever is in
 //   the room already. Round two asks for the strongest objection, later ones are
 //   a dialogue, and at the end one member writes the synthesis.
@@ -122,13 +122,13 @@ const kindOf = (council) => {
 const sizeOf = (line) => Buffer.byteLength(JSON.stringify(line));
 
 /** One entry as a member reads it. */
-const tell = ({ id, author, to, text, dissent }) =>
+const tell = ({ id, author, to, text, dissent }, textOnly) =>
   JSON.stringify({
     entry: id,
     from: author?.companion ?? "operator",
     ...(to && { to }),
     text,
-    ...(dissent && { dissent }),
+    ...(!textOnly.has(id) && dissent && { dissent }),
   });
 
 /**
@@ -137,8 +137,8 @@ const tell = ({ id, author, to, text, dissent }) =>
  * part of it. The operator's new words come first. When not all of the room
  * fits, the newest entries stay and `omitted` counts the rest.
  */
-function buildRequest(council, { member, kind, now }) {
-  const usable = usableEntries(council, member, now);
+function buildRequest(council, { member, kind, now, fits, audience }) {
+  const { usable, textOnly } = usableEntries(council, member, now, audience);
   const isBlind = council.round === 1;
   const seen = council.entries.filter(
     ({ id, author }) =>
@@ -147,44 +147,46 @@ function buildRequest(council, { member, kind, now }) {
   );
   // The topic is always there, also when the start of the room does not fit.
   const topic = council.entries.findLast((one) => one.kind === "topic");
-  const pending = pendingFor(council, member);
+  if (!topic || !usable.has(topic.id))
+    throw new Refusal("basis_revoked", "The topic is unavailable to this member.");
+  const pending = pendingFor(council, member).filter(({ id }) => usable.has(id));
   if (!pending.includes(topic)) pending.push(topic);
   const items = itemsFor(council, member, now);
-  const shown = new Set(seen.map(({ id }) => id));
-  const relations = relationsOf(council, member.companion, shown);
   const lines = [
-    ...pending.map(tell),
+    ...pending.map((entry) => tell(entry, textOnly)),
     JSON.stringify({ task: TASKS[kind] }),
     ...items.map(({ owner, text }) =>
       JSON.stringify({ sharedBy: owner, memory: text }),
     ),
-    ...relations.map(({ toward, note }) => JSON.stringify({ toward, note })),
   ];
-  let left =
-    MAX_REQUEST_BYTES - lines.reduce((sum, one) => sum + sizeOf(one), 0);
-  if (left < 0) {
+  const prefix = lines.join("\n") + "\n";
+  const accepts = (text) =>
+    sizeOf(text) <= MAX_REQUEST_BYTES && fits(text, kind, council.round);
+  if (!accepts(prefix)) {
     throw new Refusal(
       "request_too_large",
-      "The operator's messages and the shared memories do not fit a request.",
+      "The required council records exceed the message or wire size limit.",
     );
   }
   const earlier = seen.filter((entry) => !pending.includes(entry));
   const room = [];
+  let tail = "";
   for (const entry of earlier.toReversed()) {
-    const line = tell(entry);
-    left -= sizeOf(line);
-    if (left < 0) break;
-    room.unshift({ id: entry.id, line });
+    const next = tell(entry, textOnly) + "\n" + tail;
+    if (!accepts(prefix + next)) break;
+    tail = next;
+    room.push(entry);
   }
-  const entries = new Set([
-    ...pending.map(({ id }) => id),
-    ...relations.flatMap(({ evidence }) => evidence),
-    ...room.map(({ id }) => id),
-  ]);
+  // Only quote a relation when its evidence was itself included in this
+  // request. A trimmed record cannot become a valid synthesis source.
+  const entries = new Set([...pending, ...room.reverse()].map(({ id }) => id));
+  const relations = relationsOf(council, member.companion, entries, textOnly);
+  for (const { toward, note } of relations) {
+    const next = tail + JSON.stringify({ toward, note }) + "\n";
+    if (accepts(prefix + next)) tail = next;
+  }
   return {
-    text: [...lines, ...room.map(({ line }) => line)]
-      .map((line) => `${line}\n`)
-      .join(""),
+    text: prefix + tail,
     inputs: [
       ...items.map(({ grant }) => ({ grant })),
       ...[...entries].map((entry) => ({ entry })),
@@ -208,7 +210,7 @@ const wordsIn = (council, inputs) => {
  * @param {string} asked.id The id of the turn and of its sealed session.
  * @param {string} [asked.companion] Who is to be asked, when it is its turn.
  */
-export function requestTurn(council, { id, companion, maximum, now }) {
+export function requestTurn(council, { id, companion, maximum, now, fits = () => true, audience }) {
   const known = settleCouncil(council, { now });
   if (known !== council && known.control.status === "ended") {
     return { council: known };
@@ -223,7 +225,7 @@ export function requestTurn(council, { id, companion, maximum, now }) {
   if (admitted.ended) {
     return { council: endCouncil(known, admitted.ended, now) };
   }
-  const { text, inputs, omitted } = buildRequest(known, { member, kind, now });
+  const { text, inputs, omitted } = buildRequest(known, { member, kind, now, fits, audience });
   if (kind === "synthesis" && wordsIn(known, inputs).length === 0) {
     return { council: endCouncil(known, "nothing_to_sum_up", now) };
   }
@@ -267,6 +269,7 @@ export function holdAnswer(council, { turn: id, answer, usage = {}, now }) {
   const known = settleCouncil(council, { now });
   const turn = requireTurn(known, id);
   requireStatus(turn, "asked");
+  requireBasis(known, turn, now);
   const settled = settleTurn(known, { turn: id, usage });
   let read;
   try {
@@ -282,6 +285,7 @@ export function holdAnswer(council, { turn: id, answer, usage = {}, now }) {
   const isSynthesis = turn.kind === "synthesis";
   if (
     isSynthesis !== read.sources.length > 0 ||
+    new Set(read.sources).size !== read.sources.length ||
     read.sources.some((source) => !given.has(source))
   ) {
     throw new Refusal(
@@ -324,14 +328,14 @@ export function dropTurn(council, { turn: id, usage = {}, now }) {
  */
 export function publishTurn(
   council,
-  { turn: id, own, now, automatic = false },
+  { turn: id, own, now, automatic = false, audience },
 ) {
   const known = settleCouncil(council, { now });
   const turn = requireTurn(known, id);
   // First, because it says more than that the council ended or waits.
   requireStatus(turn, "held");
   requireRunning(known);
-  requireBasis(known, turn, now);
+  requireBasis(known, turn, now, audience);
   const { grants, unshared } = findRepeated(known, turn, own, now, automatic);
   if (unshared.length > 0) {
     throw new Refusal(
@@ -341,6 +345,11 @@ export function publishTurn(
     );
   }
   const { member, round, kind, answer } = turn;
+  if (automatic && (!audience || audience.length !== known.members.length ||
+      audience.some(({ account, provider }) =>
+        account !== audience[0].account || provider !== audience[0].provider))) {
+    throw new Refusal("audience_review", "Review the answer and destination accounts before publishing.");
+  }
   const dissents = kind === "synthesis" ? dissentsOf(known, now) : [];
   const given = new Set(turn.inputs.map(({ entry }) => entry));
   const seq = known.seq + 1;
@@ -354,6 +363,12 @@ export function publishTurn(
     to: null,
     text: answer.text,
     hash: hashOf(answer.text),
+    ...(audience && { approvedAudience: {
+      action: automatic ? "same_account" : "operator_publish",
+      members: known.members,
+      accounts: audience,
+      hash: hashOf(JSON.stringify(answer)),
+    } }),
     dissent: answer.dissent,
     inputs: [
       ...turn.inputs,
@@ -365,12 +380,16 @@ export function publishTurn(
     sources: answer.sources,
     dissents,
   };
-  let next = change(known, { seq, entries: [...known.entries, entry] });
-  next = replaceTurn(next, { ...turn, status: "published", answer: null });
-  next = addRelations(next, {
+  const next = addRelations(known, {
     from: member.companion,
     relations: answer.relations,
     entry: id,
+    publication: {
+      seq,
+      entries: [...known.entries, entry],
+      turns: known.turns.map((one) => one.id === id
+        ? { ...turn, status: "published", answer: null } : one),
+    },
   });
   return advance(next, now);
 }

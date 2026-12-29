@@ -11,21 +11,16 @@
 
 import { settle } from "../src/budget/budget.mjs";
 import { CommandError, invalid } from "./commands.mjs";
-import { characterOf, companionOf, profileOf } from "./context-pack.mjs";
-import { fromForm } from "./forms.mjs";
+import { companionOf, profileOf } from "./context-pack.mjs";
 
 /** The first line of all that the plugin sends into a chat. */
 export const SENDER = "[Sent by the Companions plugin, not by the operator]";
 
 const MESSAGES = {
   not_offered: "This version of Flock or of the plugin cannot do that.",
-  not_sent:
-    "Flock did not send the message. Check that the companion is on in its chat.",
   not_shown: "Flock did not show the notice.",
   not_read:
     "Flock did not give the earlier turns. Check that the companion is on in this chat.",
-  member_without_chat:
-    "This member is in no chat. Bind it to a chat of its own first.",
   opening_only:
     "Only the first round of a council can be asked in a chat, because later rounds hold what other members said.",
 };
@@ -37,22 +32,6 @@ const MAX_PAGES = 20;
 
 /** Nothing was started, so nothing was used. */
 const UNUSED = { tokens: 0, costMicroUsd: 0 };
-const STOPPED = { reason: "operator_stop", until: null };
-
-const speakFirst = (directive) =>
-  [
-    SENDER,
-    "You may speak first now. Write one short message to the operator that fits your character and your conversation so far. Do not mention this note.",
-    directive,
-  ].join("\n");
-
-const askForView = (topic, directive) =>
-  [
-    SENDER,
-    "The operator holds a council and asks for your own view of its topic. The other members answer in other places.",
-    `Topic: ${JSON.stringify(topic)}`,
-    directive,
-  ].join("\n");
 
 const COUNCIL_NOTICES = {
   ended: "A council has ended.",
@@ -79,7 +58,8 @@ export function toExchange(turn) {
       ({ author, text }) => author !== "operator" || !text?.includes(SENDER),
     )
     .map(({ annotations: _, ...message }) => message);
-  return { ...turn, messages };
+  const { attemptId, origin, ...exchange } = turn;
+  return { ...exchange, messages };
 }
 
 /**
@@ -88,7 +68,6 @@ export function toExchange(turn) {
  * @property {(args: object) => any} run Runs the command itself.
  * @property {(permission: string) => boolean} offers
  * @property {(method: string, params: object) => Promise<any>} call
- * @property {(error: any) => string} codeOf The host's word for a refusal.
  */
 
 function requireOffer({ offers }, deliver) {
@@ -110,123 +89,86 @@ function release({ store }, id, attempt) {
   store.saveAutonomy(id, { budget });
 }
 
-/** Whether the text went out. False means that the operator pressed Stop. */
-async function sendTo({ call, codeOf }, chat, text) {
-  try {
-    await call("chat.send", { chat, text });
-    return true;
-  } catch (error) {
-    if (codeOf(error) === "stopped") return false;
-    throw refuse("not_sent");
-  }
-}
-
 const DELIVERIES = {
-  async "initiative-claim"(outreach, args, deliver) {
-    const { store, run } = outreach;
-    const claimed = run(args);
+  async "initiative-claim"(outreach, args, deliver, chat) {
+    if (deliver === "chat") return outreach.jobs.initiative(args, chat, outreach.token);
+    const claimed = outreach.run(args, { notice: true });
     if (claimed.paused) return claimed;
-    const { companion: id, chat, attempt } = claimed;
-    if (deliver === "notice") {
-      // No model runs for a notice.
-      release(outreach, id, attempt);
-      const { name } = profileOf(store, id);
-      await showNotice(outreach, `${name} would like to talk to you.`);
-      return { ...claimed, delivered: deliver };
-    }
-    const { directive } = characterOf(store, id);
-    const text = `${speakFirst(directive)}\n[companions:attempt=${attempt}]`;
-    const isSent = await outreach.jobs.send(
-      { kind: "initiative", id, chat, attempt },
-      text,
-    );
-    if (isSent) return { ...claimed, delivered: deliver };
-    return { companion: id, paused: STOPPED };
+    const { companion: id, attempt } = claimed;
+    release(outreach, id, attempt);
+    const { name } = profileOf(outreach.store, id);
+    await showNotice(outreach, name + " would like to talk to you.");
+    return { ...claimed, delivered: deliver };
   },
 
-  async "council-round"(outreach, args, deliver) {
-    const { store, run } = outreach;
-    if (deliver === "notice") {
-      const done = run(args);
-      await showNotice(outreach, COUNCIL_NOTICES[done.status]);
-      return { ...done, delivered: deliver };
+  async "council-round"(outreach, args, deliver, chat) {
+    if (deliver === "chat") {
+      if (args.action !== "next" || !args.companion) throw invalid("companion");
+      if (outreach.store.council(args.council)?.round > 1) throw refuse("opening_only");
+      return outreach.jobs.council(args, outreach.token, true, chat);
     }
-    const {
-      council: id,
-      action,
-      companion,
-    } = fromForm(store, args, CommandError);
-    if (action !== "next") throw invalid("deliver");
-    // Its chat has to be known before a turn is taken for it.
-    if (companion === undefined) throw invalid("companion");
-    if (store.council(id)?.round > 1) throw refuse("opening_only");
-    const known = store.index.chats.find((one) => one.companion === companion);
-    if (!known) throw refuse("member_without_chat");
-    const asked = run(args);
-    if (!asked.request) return asked;
-    const { turn, character } = asked.request;
-    const { text: topic } = store
-      .council(id)
-      .entries.findLast(({ kind }) => kind === "topic");
-    let isSent = false;
-    try {
-      const text = askForView(topic, character.directive);
-      isSent = await sendTo(outreach, known.chat, text);
-    } finally {
-      if (!isSent) {
-        run({ council: id, action: "discard", turn, usage: UNUSED });
-      }
-    }
-    if (isSent) return { ...asked, delivered: deliver };
-    const { request: _, ...council } = asked;
-    return { ...council, companion, paused: STOPPED };
+    const done = args.action === "publish"
+      ? await outreach.jobs.publish(args, outreach.token)
+      : outreach.run(args);
+    await showNotice(outreach, COUNCIL_NOTICES[done.status]);
+    return { ...done, delivered: deliver };
   },
 };
 
 /** The turns of a chat, oldest first, from the newest page back. */
-async function readTurns(call, chat) {
+async function readTurns(call, chat, before, check) {
   let turns = [];
   let more = true;
   for (let page = 0; more && page < MAX_PAGES; page += 1) {
-    const before = turns[0]?.turn;
+    check();
     const params = { chat, limit: TURNS_IN_PAGE, ...(before && { before }) };
     const read = await call("chat.turns", params).catch(() => {
       throw refuse("not_read");
     });
+    check();
+    if (read.more && (!read.turns.length || read.turns[0].turn === before))
+      throw refuse("not_read");
     turns = [...read.turns, ...turns];
-    more = read.more && read.turns.length > 0;
+    more = read.more;
+    before = turns[0]?.turn;
   }
-  return { turns, more };
+  return { turns, more, ...(more && { nextBefore: before }) };
 }
 
 const HOST_COMMANDS = {
-  "sleep-run"({ jobs }, args, chat) {
-    return jobs.sleep(args, chat);
+  "sleep-run"({ jobs, token }, args, chat) {
+    return jobs.sleep(args, chat, token);
   },
-  "council-run"({ jobs }, args) {
-    return jobs.council(args);
+  "council-run"({ jobs, token }, args) {
+    return jobs.council(args, token);
   },
-  /** Records the turns that this chat had before the companion came to it. */
-  async "history-import"(outreach, args, chat) {
-    const { store, offers, call } = outreach;
-    const [unknown] = Object.keys(args);
+  async "history-import"({ store, offers, call, grantFor, token, jobs }, args, chat) {
+    const [unknown] = Object.keys(args).filter((key) => key !== "before");
     if (unknown !== undefined) throw invalid(unknown);
+    if (args.before !== undefined && (typeof args.before !== "string" || !args.before.trim()))
+      throw invalid("before");
     if (!offers("chat.history:read")) throw refuse("not_offered");
     const id = companionOf(store, chat);
     if (id === undefined) throw new CommandError("chat_unbound");
-    const { turns, more } = await readTurns(call, chat);
-    // The operator can have released the chat in the meantime.
-    if (companionOf(store, chat) !== id) throw new CommandError("chat_unbound");
+    const current = grantFor(chat, id);
+    const check = () => {
+      if (token?.cancelled || !current()) throw refuse("not_read");
+    };
+    const { turns, ...page } = await readTurns(call, chat, args.before, check);
     const history = store.history(id);
-    const { exchanges } = history.toJSON().ledger;
-    // The host no longer knows how an old turn ended, and the ledger does.
-    const isNew = ({ lineage, turn, outcome, messages }) =>
-      outcome !== "running" &&
-      messages.length > 0 &&
-      !exchanges.some((one) => one.lineage === lineage && one.turn === turn);
-    const added = turns.map(toExchange).filter((one) => one && isNew(one));
-    store.saveHistory(id, history.record(added));
-    return { companion: id, added: added.length, more };
+    const entries = [];
+    const exclusions = [];
+    for (const turn of turns) {
+      if (turn.outcome === "running") continue;
+      const entry = jobs.project(chat, id, turn, exclusions);
+      if (entry?.messages.length) entries.push(entry);
+    }
+    const next = history.record(entries);
+    check();
+    jobs.exclude(id, exclusions);
+    store.saveHistory(id, next);
+    const added = next.toJSON().ledger.exchanges.length - history.toJSON().ledger.exchanges.length;
+    return { companion: id, added, ...page };
   },
 };
 
@@ -242,10 +184,11 @@ export const HOST_COMMAND_IDS = Object.keys(HOST_COMMANDS);
  * @returns {Promise<any> | null}
  */
 export function reachOut(outreach, command, args, chat) {
+  if (command === "sleep-commit") return outreach.jobs.commit(args, chat, outreach.token);
   if (command === "council-create" && "autoRun" in args) {
     const { autoRun, ...rest } = args;
     if (typeof autoRun !== "boolean") throw invalid("autoRun");
-    if (autoRun) return outreach.jobs.create(rest);
+    if (autoRun) return outreach.jobs.create(rest, outreach.token);
     return outreach.run(rest);
   }
   if (Object.hasOwn(HOST_COMMANDS, command)) {
@@ -253,7 +196,9 @@ export function reachOut(outreach, command, args, chat) {
   }
   if (!Object.hasOwn(DELIVERIES, command)) return null;
   const { deliver = "none", ...rest } = args;
+  if (deliver === "none" && command === "council-round" && args.action === "publish")
+    return outreach.jobs.publish(rest, outreach.token);
   if (deliver === "none") return "deliver" in args ? outreach.run(rest) : null;
   requireOffer(outreach, deliver);
-  return DELIVERIES[command](outreach, rest, deliver);
+  return DELIVERIES[command](outreach, rest, deliver, chat);
 }

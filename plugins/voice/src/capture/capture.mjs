@@ -209,7 +209,7 @@ export class Dictation {
         if (this.#capture !== capture) return;
         this.#take(capture, heard);
       }
-      await capture.telling;
+      while (capture.telling) await capture.telling;
     } catch (error) {
       this.#fail(capture, error);
       return;
@@ -247,9 +247,7 @@ export class Dictation {
     if (capture.calls.at(-1)?.method === "setDraft") capture.calls.pop();
     capture.calls.push({ method, text });
     if (capture.telling) return;
-    capture.telling = this.#work(capture).finally(() => {
-      capture.telling = null;
-    });
+    capture.telling = this.#work(capture);
     capture.telling.catch((error) => this.#fail(capture, error));
   }
 
@@ -272,6 +270,8 @@ export class Dictation {
         capture.sent += 1;
       }
     }
+    // Release ownership in the same tick as the empty observation.
+    capture.telling = null;
   }
 }
 

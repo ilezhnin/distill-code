@@ -1,11 +1,11 @@
 {
   "id": "companions",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "name": "Companions",
   "description": "Companions with a character and a memory of their own, in your chats and in councils.",
   "hostApi": "^1.5",
   "minApp": "0.6.2",
-  "dataSchema": 3,
+  "dataSchema": 4,
   "backend": {
     "kind": "node",
     "entry": "backend/index.mjs"
@@ -240,7 +240,14 @@
         "description": "List the companions with their chats, personas and allowed accounts.",
         "group": "Companion",
         "advanced": false,
-        "optional": true
+        "optional": true,
+        "fields": [
+          {
+            "key": "after",
+            "label": "Continue details after companion ID",
+            "type": "string"
+          }
+        ]
       },
       {
         "id": "companion-bind",
@@ -578,6 +585,10 @@
               {
                 "value": "revoked",
                 "label": "Revoked"
+              },
+              {
+                "value": "archived",
+                "label": "Archived"
               }
             ]
           }
@@ -755,7 +766,7 @@
       {
         "id": "companion-delete",
         "label": "Delete companion",
-        "description": "Permanently remove this companion, its history and memories, and release its chats.",
+        "description": "Remove this companion and release its chats. Retry pending file cleanup with the same ID.",
         "group": "Companion",
         "advanced": false,
         "optional": true,
@@ -1053,7 +1064,7 @@
       {
         "id": "sleep-run",
         "label": "Run sleep",
-        "description": "Summarize new messages in a bound chat. The request and reply stay in that chat.",
+        "description": "Summarize new messages in a visible chat. Review the result in Show sleep reports before keeping it.",
         "group": "Sleep",
         "advanced": false,
         "optional": true,
@@ -1066,18 +1077,18 @@
           },
           {
             "key": "maxTokens",
-            "label": "Most tokens it may use",
-            "description": "Needed when the companion has a token limit.",
+            "label": "Estimated tokens",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 1,
             "step": 1
           },
           {
             "key": "maxCostUsd",
-            "label": "Maximum cost in USD",
-            "description": "Needed when the companion has a cost limit.",
+            "label": "Estimated cost in USD",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 0.000001,
             "step": 0.000001
           }
         ]
@@ -1129,18 +1140,18 @@
           },
           {
             "key": "maxTokens",
-            "label": "Most tokens it may use",
-            "description": "Needed when the companion has a token limit.",
+            "label": "Estimated tokens",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 1,
             "step": 1
           },
           {
             "key": "maxCostUsd",
-            "label": "Maximum cost in USD",
-            "description": "Needed when the companion has a cost limit.",
+            "label": "Estimated cost in USD",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 0.000001,
             "step": 0.000001
           },
           {
@@ -1217,6 +1228,12 @@
             "label": "Companion",
             "description": "Name or ID. Leave empty for the companion of this chat.",
             "type": "string"
+          },
+          {
+            "key": "run",
+            "label": "Reviewed run ID",
+            "type": "string",
+            "required": true
           }
         ]
       },
@@ -1262,7 +1279,7 @@
       {
         "id": "sleep-show",
         "label": "Show sleep reports",
-        "description": "Show the sleep in progress and the latest reports.",
+        "description": "Review each generated summary, its sources and proposed changes before keeping the run.",
         "group": "Sleep",
         "advanced": true,
         "optional": true,
@@ -1272,6 +1289,13 @@
             "label": "Companion",
             "description": "Name or ID. Leave empty for the companion of this chat.",
             "type": "string"
+          },
+          {
+            "key": "batch",
+            "label": "Batch to review",
+            "type": "number",
+            "min": 1,
+            "step": 1
           }
         ]
       },
@@ -1294,7 +1318,7 @@
       {
         "id": "initiative-set",
         "label": "Let it speak first",
-        "description": "Allow the companion to start a conversation, or stop allowing it.",
+        "description": "Scheduled chat turns have no cost or token estimate. Clear those caps or start manually with estimates.",
         "group": "Speaking first",
         "advanced": false,
         "optional": true,
@@ -1384,18 +1408,18 @@
           },
           {
             "key": "maxTokens",
-            "label": "Most tokens it may use",
-            "description": "Needed when the companion has a token limit.",
+            "label": "Estimated tokens",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 1,
             "step": 1
           },
           {
             "key": "maxCostUsd",
-            "label": "Maximum cost in USD",
-            "description": "Needed when the companion has a cost limit.",
+            "label": "Estimated cost in USD",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 0.000001,
             "step": 0.000001
           },
           {
@@ -1454,6 +1478,29 @@
             "label": "Run now in member chats",
             "type": "boolean",
             "default": false
+          },
+          {
+            "key": "maxTokens",
+            "label": "Estimated tokens",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
+            "type": "number",
+            "min": 1,
+            "step": 1
+          },
+          {
+            "key": "maxCostUsd",
+            "label": "Estimated cost in USD",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
+            "type": "number",
+            "min": 0.000001,
+            "step": 0.000001
+          },
+          {
+            "key": "personaInstructions",
+            "label": "Persona instructions",
+            "description": "For each linked persona supply a JSON array of locator, name and instructions. For one, enter its current instructions.",
+            "type": "string",
+            "multiline": true
           }
         ]
       },
@@ -1474,32 +1521,33 @@
           },
           {
             "key": "maxTokens",
-            "label": "Most tokens it may use",
-            "description": "Needed when the companion has a token limit.",
+            "label": "Estimated tokens",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 1,
             "step": 1
           },
           {
             "key": "maxCostUsd",
-            "label": "Maximum cost in USD",
-            "description": "Needed when the companion has a cost limit.",
+            "label": "Estimated cost in USD",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 0.000001,
             "step": 0.000001
           },
           {
             "key": "personaInstructions",
             "label": "Persona instructions",
-            "description": "To ask a member: the full current text of its linked persona.",
-            "type": "string"
+            "description": "For each linked persona supply a JSON array of locator, name and instructions. For one, enter its current instructions.",
+            "type": "string",
+            "multiline": true
           }
         ]
       },
       {
         "id": "council-round",
         "label": "Take a council step",
-        "description": "Ask the next member, bring in its answer, publish it or drop it.",
+        "description": "Ask a member, hold, publish or drop an answer. Report actual costs separately with the turn ID in budget settlement.",
         "group": "Council",
         "advanced": true,
         "optional": true,
@@ -1545,8 +1593,9 @@
           {
             "key": "personaInstructions",
             "label": "Persona instructions",
-            "description": "To ask a member: the full current text of its linked persona.",
-            "type": "string"
+            "description": "For each linked persona supply a JSON array of locator, name and instructions. For one, enter its current instructions.",
+            "type": "string",
+            "multiline": true
           },
           {
             "key": "turn",
@@ -1575,27 +1624,19 @@
             "step": 1
           },
           {
-            "key": "usedCostUsd",
-            "label": "Cost in USD",
-            "description": "Leave empty if unknown.",
-            "type": "number",
-            "min": 0,
-            "step": 0.000001
-          },
-          {
             "key": "maxTokens",
-            "label": "Most tokens it may use",
-            "description": "Needed when the companion has a token limit.",
+            "label": "Estimated tokens",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 1,
             "step": 1
           },
           {
             "key": "maxCostUsd",
-            "label": "Maximum cost in USD",
-            "description": "Needed when the companion has a cost limit.",
+            "label": "Estimated cost in USD",
+            "description": "Positive reservation estimate for a capped metric. Actual use can exceed it.",
             "type": "number",
-            "min": 0,
+            "min": 0.000001,
             "step": 0.000001
           },
           {
@@ -1617,6 +1658,13 @@
                 "label": "Show a notice"
               }
             ]
+          },
+          {
+            "key": "sources",
+            "label": "Synthesis source entry IDs",
+            "type": "string",
+            "description": "Separate member entry IDs with commas or new lines.",
+            "multiline": true
           }
         ]
       },
@@ -1812,8 +1860,8 @@
           },
           {
             "key": "after",
-            "label": "Continue after entry ID",
-            "description": "For the next page of a long council.",
+            "label": "Continue after council or entry ID",
+            "description": "Use the council ID for a list, or entry ID inside one council.",
             "type": "string"
           }
         ]
@@ -1825,7 +1873,14 @@
         "group": "Memory",
         "advanced": false,
         "optional": true,
-        "requiresChatOn": true
+        "requiresChatOn": true,
+        "fields": [
+          {
+            "key": "before",
+            "label": "Continue before turn ID",
+            "type": "string"
+          }
+        ]
       },
       {
         "id": "bond-show",

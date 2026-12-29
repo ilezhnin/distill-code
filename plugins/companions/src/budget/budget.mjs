@@ -161,24 +161,19 @@ function midnight(now, days) {
 export function quietUntil({ quietHours }, now) {
   if (!quietHours) return null;
   const { start, end } = quietHours;
-  const date = new Date(now);
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  const isOvernight = start > end;
-  const isQuiet = isOvernight
-    ? time >= start || time < end
-    : time >= start && time < end;
-  if (!isQuiet) return null;
-  const [hours, minutes] = end.split(":").map(Number);
-  const until = new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate() + (isOvernight && time >= start ? 1 : 0),
-    hours,
-    minutes,
-  );
-  // When the clocks go back, an hour is there twice, and this names its first.
-  while (until.getTime() <= now) until.setTime(until.getTime() + 30 * 60_000);
-  return until.getTime();
+  function quiet(at) {
+    const date = new Date(at);
+    if (!Number.isFinite(date.getTime())) throw invalid("now");
+    const time = pad(date.getHours()) + ":" + pad(date.getMinutes());
+    return start > end
+      ? time >= start || time < end
+      : time >= start && time < end;
+  }
+  if (!quiet(now)) return null;
+  // Walk real minutes across repeated and nonexistent local times.
+  let until = (Math.floor(now / 60_000) + 1) * 60_000;
+  while (quiet(until)) until += 60_000;
+  return until;
 }
 
 /** What a day has used, reservations included. One unknown makes all unknown. */
@@ -212,7 +207,7 @@ function readMaximum(value) {
  */
 export function admit(
   budget,
-  { origin, now, maximum = {}, quietSleep = false },
+  { origin, now, maximum = {}, quietSleep = false, notice = false },
 ) {
   if (origin === "operator") return { allowed: true };
   readOneOf(origin, "origin", AUTONOMOUS);
@@ -228,7 +223,12 @@ export function admit(
   if (quiet !== null && !(origin === "sleep" && quietSleep))
     return refuse("quiet_hours", quiet);
 
-  const capped = METRICS.filter((metric) => budget.limits[metric] !== null);
+  const capped = METRICS.filter((metric) =>
+    budget.limits[metric] !== null && (!notice || metric === "turns"));
+  if (!notice) {
+    for (const metric of REPORTED)
+      if (most[metric] === 0) return refuse("bound_missing", null, metric);
+  }
   for (const { estimated, accepted } of budget.entries) {
     const metric = !accepted && estimated.find((one) => capped.includes(one));
     if (metric) return refuse("usage_unknown", null, metric);
@@ -254,10 +254,10 @@ export function admit(
  */
 export function reserve(
   budget,
-  { attempt, origin, now, maximum = {}, quietSleep = false },
+  { attempt, origin, now, maximum = {}, quietSleep = false, notice = false },
 ) {
   readId(attempt, "attempt");
-  const decision = admit(budget, { origin, now, maximum, quietSleep });
+  const decision = admit(budget, { origin, now, maximum, quietSleep, notice });
   if (!decision.allowed || origin === "operator") return { budget, decision };
   const oldest = dayOf(midnight(now, -KEPT_DAYS));
   const kept = budget.entries.filter(
@@ -314,7 +314,7 @@ export function reportBudget(budget, now) {
   const next = admit(budget, {
     origin: "sleep",
     now,
-    maximum: { tokens: 0, costMicroUsd: 0 },
+    quietSleep: false,
   });
   return {
     limits: budget.limits,

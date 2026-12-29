@@ -72,7 +72,7 @@ test("all 15 drawings, both card palettes and 8 scenes coexist", () => {
   assert.throws(() => check(p));
 });
 
-test("a card alone needs no images or curves, accepts opaque OKLCH and alpha zero", () => {
+test("audit_seasonal_1_control: a card alone needs no images or curves, accepts opaque OKLCH and alpha zero", () => {
   const p = {
     ...blue,
     slots: [structuredClone(card(blue))],

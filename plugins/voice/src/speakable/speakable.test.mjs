@@ -496,3 +496,66 @@ describe("respell", () => {
     assert.equal(respell(russian), russian);
   });
 });
+
+it("audit_f_02_regression: bounds retained and normalized text independently of delivery size", (t) => {
+  for (const pattern of ["</a", "<a ", "C:\\Program Files\\Long Folder ", "Aa, "]) {
+    for (const size of [16384, 32768, 65536]) {
+      const input = pattern.repeat(Math.ceil(size / pattern.length)).slice(0, size);
+      const outputs = [];
+      for (const step of [size, 64]) {
+        const metrics = {};
+        const stage = createSpeakable(metrics);
+        const start = performance.now();
+        let output = "";
+        for (let i = 0; i < size; i += step) output += stage.push(input.slice(i, i + step));
+        outputs.push(output + stage.end());
+        assert.equal(metrics.scanned, size);
+        assert.ok(metrics.normalized <= size && metrics.maxHeld <= 2000);
+        t.diagnostic(JSON.stringify({ pattern, size, step, ...metrics, ms: performance.now() - start }));
+      }
+      assert.equal(outputs[0], outputs[1]);
+    }
+  }
+});
+
+it("audit_f_02_control: keeps long protected spans silent until their own closing delimiter", () => {
+  for (const [open, close] of [['<x title="', '">'], ["<!--", "-->"], ["\x60", "\x60"],
+    ["[name](", ")"], ["https://site/", " "], ["C:\\folder\\", "\n"]]) {
+    const text = "Привет. " + open + "тайна".repeat(1400) + close + " Готово.";
+    const bytes = Buffer.from(text);
+    const pieces = Array.from({ length: Math.ceil(bytes.length / 63) }, (_, i) =>
+      bytes.subarray(i * 63, (i + 1) * 63));
+    for (const said of [speakable(...text), heard(sentencesOf(pieces))]) {
+      assert.doesNotMatch(said, /тайна/);
+      assert.equal((said.match(/Привет/g) ?? []).length, 1);
+      assert.equal((said.match(/Готово/g) ?? []).length, 1);
+    }
+  }
+});
+
+it("audit_v10_regression: speaks all fractional digits of percentages and measures", () => {
+  const long = speakable("8".repeat(2003));
+  assert.equal(long.match(/восемь/g)?.length, 2003);
+  assert.equal(speakable("0,0001%"), "ноль и ноль ноль ноль один процента");
+  assert.equal(speakable("0,0009%"), "ноль и ноль ноль ноль девять процента");
+  assert.equal(speakable("1,2349 кг"), "один и два три четыре девять килограмма");
+});
+
+it("audit_v10_control: retains trailing zeros and the existing short number readings", () => {
+  assert.equal(speakable("1,23490 кг"), "один и два три четыре девять ноль килограмма");
+  assert.equal(speakable("1,25"), "одна целая двадцать пять сотых");
+  assert.equal(speakable("12"), "двенадцать");
+  assert.equal(speakable("Версия 2.0.3"), "Версия два ноль три");
+  assert.equal(speakable("2026-12-25"), "двадцать пятого декабря");
+});
+
+it("audit_v19_regression: speaks both pipe rows once at every byte split", () => {
+  const lines = "| Первая | 12 |\n| Вторая | 44 |";
+  assert.equal(heard(speak(lines)), "Первая: двенадцать. Вторая: сорок четыре.");
+});
+
+it("audit_v19_control: drops a true table header and flushes a lone row", () => {
+  const first = "| Первая | 12 |";
+  assert.equal(heard(speak(first + "\n| --- | --- |\n| Вторая | 44 |")), "Вторая: сорок четыре.");
+  assert.equal(heard(speak(first)), "Первая: двенадцать.");
+});

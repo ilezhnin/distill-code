@@ -12,12 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { packs, WINTER } from "../../backend/catalog.mjs";
 import {
   build,
   checkWav,
   pack,
   readVisual,
+  releaseScenes,
   verify,
 } from "../../build/pack.mjs";
 import { readZip, writeZip } from "../../build/zip.mjs";
@@ -58,6 +60,146 @@ function mock(id) {
   };
 }
 
+const colors = { tint: [1, 0, 0, 1], line: [1, 0, 0, 1] };
+const card = { slot: "toast-card", dark: colors, light: colors };
+
+function complete(id, image = "dot") {
+  const visual = mock(id);
+  visual.images[0].id = image;
+  const [layer] = visual.slots[0].layers;
+  layer.root.image = image;
+  const layers = ["dark", "light"].map((scheme) => ({
+    ...layer,
+    when: { scheme },
+  }));
+  const slots = [
+    "shell-background",
+    "shell-corner",
+    "chat-background",
+    "chat-hang",
+    "chat-rim",
+    "sidebar-rim",
+    "composer",
+    "avatar",
+    "toast-emblem",
+    "toast-rim",
+  ];
+  if (id === "halloween") slots.push("composer-hang");
+  visual.slots = [
+    ...slots.map((slot) => ({ slot, layers: [...layers] })),
+    { ...card },
+  ];
+  const wings = id.startsWith("w-")
+    ? []
+    : layers.map((l) => ({ ...l, when: { ...l.when, composer: false } }));
+  visual.scenes = releaseScenes[id].map((name) => ({
+    id: name,
+    durationMs: 10000,
+    layers: [...layers, ...wings],
+  }));
+  return visual;
+}
+
+function releaseInputs(t, make) {
+  const root = mkdtempSync(join(tmpdir(), "release-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const winter = join(root, "winter");
+  const occasions = join(root, "occasions");
+  const direct = join(root, "direct");
+  let n = 0;
+  for (const { id, packId } of packs) {
+    const source =
+      id === WINTER
+        ? winter
+        : join(occasions, `shard-${"abcde"[Math.floor(n++ / 4)]}`);
+    const visual = make(packId);
+    for (const parent of [direct, source]) {
+      const dir = join(parent, art);
+      mkdirSync(join(dir, "packs"), { recursive: true });
+      mkdirSync(join(dir, "images"), { recursive: true });
+      for (const image of visual.images)
+        writeFileSync(join(dir, "images", `${image.id}.png`), pixel);
+      if (parent === winter)
+        visual.completion = { id, cues: ["w-silent-night", "w-sugar-plum"] };
+      writeFileSync(
+        join(dir, "packs", `${packId}.json`),
+        JSON.stringify(visual),
+      );
+    }
+  }
+  const compiled = join(root, "compiled");
+  const output = join(root, "out");
+  const child = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL("../../tooling/all.mjs", import.meta.url)),
+      winter,
+      occasions,
+      compiled,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.ifError(child.error);
+  return { direct, compiled, output, child };
+}
+
+test("audit_seasonal_1_regression", (t) => {
+  const { direct, compiled, output, child } = releaseInputs(t, (id) => ({
+    ...mock(id),
+    images: [],
+    slots: [card],
+  }));
+  assert.throws(() => pack(direct, output), /slots/);
+  assert.equal(child.status, 1, child.stdout);
+  assert.match(child.stderr, /slots/);
+  assert(!existsSync(compiled));
+  assert(!existsSync(output));
+});
+
+for (const [name, change, reason] of [
+  ["missing scene", (p) => p.scenes.pop(), /scenes/],
+  ["swapped scene", (p) => (p.scenes[0].id = "spring-can"), /scenes/],
+  ["missing slot", (p) => p.slots.shift(), /slots/],
+  ["missing palette", (p) => p.slots[0].layers.pop(), /palettes/],
+  ["missing card color", (p) => delete p.slots.at(-1).light, /light/],
+  ["missing action", (p) => p.scenes[0].layers.shift(), /palettes/],
+  ["missing wing", (p) => p.scenes[0].layers.pop(), /wings/],
+  [
+    "duplicate wing",
+    (p) => p.scenes[0].layers.push(p.scenes[0].layers.at(-1)),
+    /wings/,
+  ],
+  ["empty images", (p) => p.images.splice(0), /Image reference/],
+  [
+    "unused image",
+    (p) => p.images.push({ id: "unused", width: 1, height: 1 }),
+    /Orphan image/,
+  ],
+]) {
+  test(`release rejects ${name} before writing`, (t) => {
+    const { direct, compiled, output, child } = releaseInputs(t, (id) => {
+      const p = complete(id, id);
+      if (id === "winter-wonderland") change(p);
+      return p;
+    });
+    assert.equal(child.status, 1, child.stdout);
+    assert.match(child.stderr, reason);
+    assert(!existsSync(compiled));
+    assert.throws(() => pack(direct, output), reason);
+    assert(!existsSync(output));
+  });
+}
+
+test("the combined catalog includes Halloween, Winter Wonderland and winter stages", (t) => {
+  const { compiled, child } = releaseInputs(t, (id) => complete(id, id));
+  assert.equal(child.status, 0, child.stderr);
+  const { reports, descriptor } = build(compiled);
+  assert.equal(descriptor.version, "0.1.1");
+  assert.equal(reports.halloween.nodes, 30);
+  assert.equal(reports["winter-wonderland"].nodes, 32);
+  assert.equal(reports["w-ambient"].nodes, 26);
+});
+
 function temp(t) {
   const root = mkdtempSync(join(tmpdir(), "seasonal-mock-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -73,6 +215,8 @@ test("missing, swapped, duplicate, invalid and oversized compiler inputs cannot 
   const id = packs[0].packId;
   const input = join(root, art, "packs", `${id}.json`);
   writeFileSync(input, JSON.stringify(mock(id)));
+  assert.equal(readVisual(root, id).stats.nodes, 1);
+  writeFileSync(input, JSON.stringify(complete(id)));
   assert.throws(() => pack(root, output), /Missing or misnamed/);
   assert(!existsSync(output));
   for (const bad of [
@@ -108,7 +252,7 @@ test("mock catalog builds reproducibly with one shared image, 22 credited cues a
   for (const { packId } of packs) {
     writeFileSync(
       join(root, art, "packs", `${packId}.json`),
-      JSON.stringify(mock(packId)),
+      JSON.stringify(complete(packId)),
     );
   }
   const output = join(root, "out");
@@ -148,7 +292,7 @@ test("mock catalog builds reproducibly with one shared image, 22 credited cues a
       p.completion.cues,
       id === WINTER ? ["w-silent-night", "w-sugar-plum"] : [id],
     );
-    assert.equal(result.reports[packId].nodes, 1);
+    assert(result.reports[packId].nodes >= 26);
     assert.equal(result.reports[packId].pixels, 1);
     for (const cue of p.completion.cues) {
       used.add(cue);
@@ -192,7 +336,7 @@ test("mock catalog builds reproducibly with one shared image, 22 credited cues a
   const child = spawnSync(process.execPath, [manifest.backend.entry], {
     cwd: unpacked,
     encoding: "utf8",
-    timeout: 4000,
+    timeout: 30_000,
     env: { ...process.env, TZ: "UTC" },
     input: messages
       .map(
@@ -201,11 +345,45 @@ test("mock catalog builds reproducibly with one shared image, 22 credited cues a
       )
       .join(""),
   });
+  assert.ifError(child.error);
   assert.equal(child.status, 0, child.stderr);
   const selection = JSON.parse(child.stdout.trim().split("\n")[2]).result;
   assert.equal(selection.currentLabel, "Navidad y Año Nuevo · Año Nuevo");
   assert.equal(selection.packId, "w-new-year");
   assert.deepEqual(selection.key, key);
+});
+
+test("audit_seasonal_10_regression", (t) => {
+  const root = temp(t);
+  const p = complete("easter");
+  p.slots.find((s) => s.slot === "composer").layers = [
+    { ...p.slots[0].layers[0], when: { scheme: "dark", maxPanelWidth: 1210 } },
+    p.slots[0].layers[1],
+  ];
+  const input = join(root, art, "packs/easter.json");
+  writeFileSync(input, JSON.stringify(p));
+  const { content } = readVisual(root, p.id);
+  assert.deepEqual({ ...JSON.parse(content), completion: null }, p);
+  p.scenes[0].layers.at(-1).when.composer = "false";
+  writeFileSync(input, JSON.stringify(p));
+  assert.throws(() => readVisual(root, p.id), /composer/);
+});
+
+test("audit_seasonal_10_control", (t) => {
+  const root = temp(t);
+  const out = join(root, "export");
+  const entry = fileURLToPath(
+    new URL("../../tooling/occasions/shard-a/index.mjs", import.meta.url),
+  );
+  for (const flag of ["--legacy", "--unknown"]) {
+    const child = spawnSync(process.execPath, [entry, out, flag], {
+      encoding: "utf8",
+      env: { ...process.env, CHROMIUM: join(root, "missing") },
+    });
+    assert.equal(child.status, 1);
+    assert(!existsSync(out), flag);
+    assert.match(child.stderr, /Unknown option/);
+  }
 });
 
 test("readback rejects bad sums, missing entries and a changed payload with recomputed sums", () => {

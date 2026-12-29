@@ -52,11 +52,17 @@ const markedEntries = ({ marks }) =>
 const liveCoverage = ({ coverages }, entry, now) =>
   coverages.find((one) => one.entry === entry && isLive(one, now));
 
-/**
- * The ids of the entries that a member may be given now. An entry needs no mark
- * and nothing but usable inputs, or a coverage for exactly this member.
- */
-export function usableEntries(council, member, now) {
+const sameSet = (a, b) =>
+  a.length === b.length && a.every((one) => includesMember(b, one));
+
+function canForward(proof, members, audience) {
+  return proof && sameSet(proof.members, members) && sameSet(proof.accounts, audience);
+}
+
+/** Coverage authorizes the text alone. Denials propagate even through coverage. */
+export function usableEntries(council, member, now, audience) {
+  const denied = new Set();
+  const textOnly = new Set();
   const marked = markedEntries(council);
   const allowed = grantsFor(council, member, now);
   const usable = new Set();
@@ -69,18 +75,28 @@ export function usableEntries(council, member, now) {
       .map(({ id }) => id),
   );
   // Inputs are earlier entries, so one pass from the start settles them all.
-  for (const { id, inputs } of council.entries) {
+  for (const entry of council.entries) {
+    const { id, inputs, author, to, approvedAudience } = entry;
+    if ((author === null && to !== null && to !== member.companion) ||
+        inputs.some((input) => denied.has(input.entry)) ||
+        (author && audience && !canForward(approvedAudience, council.members, audience))) {
+      denied.add(id);
+      continue;
+    }
     const coverage = liveCoverage(council, id, now);
     const isCovered =
-      coverage !== undefined && includesMember(coverage.recipients, member);
+      coverage?.hash === hashOf(entry.text) &&
+      includesMember(coverage.recipients, member) &&
+      includesMember(council.members, member);
     const isSound =
       !marked.has(id) &&
       inputs.every(({ entry, grant }) =>
         entry === undefined ? live.has(grant) : usable.has(entry),
       );
+    if (isCovered && !isSound) textOnly.add(id);
     if (isCovered || isSound) usable.add(id);
   }
-  return usable;
+  return { usable, textOnly };
 }
 
 /** Marked, and not let back in for anybody. */
@@ -90,8 +106,8 @@ export function excludedEntries(council, now) {
 }
 
 /** Refuses a turn that was given something it may not have any more. */
-export function requireBasis(council, { member, inputs }, now) {
-  const usable = usableEntries(council, member, now);
+export function requireBasis(council, { member, inputs }, now, audience) {
+  const { usable } = usableEntries(council, member, now, audience);
   const grants = new Set(grantsFor(council, member, now).map(({ id }) => id));
   const isSound = inputs.every(({ entry, grant }) =>
     entry === undefined ? grants.has(grant) : usable.has(entry),
@@ -312,23 +328,6 @@ export function readRecipients(council, to) {
 export const readExpiry = (expiresAt, now) =>
   expiresAt === null ? null : readWhole(expiresAt, "expiresAt", now + 1);
 
-/** The shares that the inputs rest on, however far away. */
-function ancestry(council, inputs) {
-  const grants = new Set();
-  const entries = new Set();
-  const take = (list) => {
-    for (const { entry, grant } of list) {
-      if (entry === undefined) grants.add(grant);
-      else entries.add(entry);
-    }
-  };
-  take(inputs);
-  for (const one of council.entries.toReversed()) {
-    if (entries.has(one.id)) take(one.inputs);
-  }
-  return council.grants.filter(({ id }) => grants.has(id));
-}
-
 /**
  * Looks for the member's own memories in its answer, word for word. A paraphrase
  * is not found: this is the second line, after what the request leaves out.
@@ -338,24 +337,35 @@ function ancestry(council, inputs) {
  */
 export function findRepeated(council, turn, own, now, automatic = false) {
   const { text, dissent, relations } = turn.answer;
-  const said = wording(
-    [text, dissent ?? "", ...relations.map(({ note }) => note)].join(" "),
-  );
+  const combined = [text, dissent ?? "", ...relations.map(({ note }) => note)].join(" ");
+  const said = wording(combined);
+  const tokens = (value) => value.normalize("NFKD").match(/[\p{L}\p{N}]+/gu)?.map(wording) ?? [];
   const { companion: owner } = turn.member;
-  const known = ancestry(council, turn.inputs);
+  // Text-only coverage cannot make an old underlying grant live again.
+  const given = new Set(turn.inputs.map(({ grant }) => grant));
   const allowed = grantsFor(council, turn.member, now);
   const grants = [];
   const unshared = [];
+  const runs = new Set();
+  if (automatic) {
+    const words = tokens(combined);
+    for (let i = 4; i < words.length; i++)
+      runs.add(words.slice(i - 4, i + 1).join(" "));
+  }
   for (const { memory, text: words } of own) {
     const old = wording(words);
     // Automatic publication has no operator review, even for short memories.
-    if (old.length < (automatic ? 1 : MIN_REPEATED) || !said.includes(old))
+    const parts = tokens(words);
+    const overlap = automatic && parts.some((_, i) =>
+      i >= 4 && runs.has(parts.slice(i - 4, i + 1).join(" ")),
+    );
+    if (old.length < (automatic ? 1 : MIN_REPEATED) || (!said.includes(old) && !overlap))
       continue;
+    if (!memory) throw new Refusal("private_words", "Review the answer because it repeats recent conversation.");
     const item = { owner, memory };
-    if (known.some((grant) => sameItem(grant, item))) continue;
     const share = allowed.find((grant) => sameItem(grant, item));
-    if (share) grants.push(share.id);
-    else unshared.push(memory);
+    if (!share) unshared.push(memory);
+    else if (!given.has(share.id)) grants.push(share.id);
   }
   return { grants, unshared };
 }

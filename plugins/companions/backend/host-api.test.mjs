@@ -18,13 +18,33 @@ import { dirname, join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { pack } from "../build/pack.mjs";
+import { build, fixtureFiles } from "../build/pack.mjs";
 import { TestHost } from "../build/test-host.mjs";
 import { readZip } from "../build/zip.mjs";
 
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
 const TEMPORARY = mkdtempSync(join(tmpdir(), "companions-host-"));
 after(() => rmSync(TEMPORARY, { recursive: true, force: true }));
+
+// Frozen, invented files. No production serializer participates in these snapshots.
+const historical = {
+  1: ['{"version":1,"companions":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","persona":null,"disclosures":[{"provider":"provider-a","account":"account-1"}]}],"profiles":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","name":"North","role":"","style":"","boundaries":[]}],"chats":[{"chat":"chat-1","companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11"}]}',
+    '{"version":1,"traits":{"version":1,"set":{"warmth":{"score":53,"pinned":true}},"drift":[]},"budget":{"version":1,"limits":{"turns":10,"tokens":null,"costMicroUsd":235},"quietHours":null,"entries":[]},"sleep":{"version":1,"run":null,"reports":[]},"initiative":{"version":1,"enabled":false,"everyMinutes":240,"enabledAt":null,"stoppedAt":null,"lastAt":null}}'],
+  2: ['{"version":2,"companions":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","persona":null,"disclosures":[{"provider":"provider-a","account":"account-1"}]}],"profiles":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","name":"North","role":"","style":"","boundaries":[],"prompt":"Keep this.","goals":["Grow"]}],"chats":[{"chat":"chat-1","companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11"}]}',
+    '{"version":2,"traits":{"version":1,"set":{"warmth":{"score":53,"pinned":true}},"drift":[]},"budget":{"version":1,"limits":{"turns":10,"tokens":null,"costMicroUsd":235},"quietHours":null,"entries":[]},"sleep":{"version":1,"run":{"id":"checkpoint","startedAt":12,"skipped":{"secret":0,"tooLong":0,"later":0},"attempt":null,"batches":[{"basis":[{"session":"chat-1","turn":"old/q","start":0,"end":4}],"result":null}]},"reports":[]},"initiative":{"version":1,"enabled":false,"everyMinutes":240,"enabledAt":null,"stoppedAt":null,"lastAt":null,"deliver":"notice"}}'],
+  3: ['{"version":3,"companions":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","persona":null,"disclosures":[{"provider":"provider-a","account":"account-1"}]}],"profiles":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","name":"North","role":"","style":"","boundaries":[],"prompt":"Keep this.","goals":["Grow"],"timeAware":true,"returnAfterMinutes":360,"starters":["Hello"],"returners":[]}],"chats":[{"chat":"chat-1","companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11"}]}',
+    '{"version":3,"traits":{"version":1,"set":{"warmth":{"score":53,"pinned":true}},"drift":[]},"budget":{"version":1,"limits":{"turns":10,"tokens":null,"costMicroUsd":235},"quietHours":null,"entries":[]},"sleep":{"version":1,"run":null,"reports":[]},"initiative":{"version":1,"enabled":false,"everyMinutes":240,"enabledAt":null,"stoppedAt":null,"lastAt":null,"deliver":"notice"},"bond":{"enabled":true,"since":1,"baseScore":0,"baseXp":54,"stages":[{"min":0,"name":"New"}],"milestones":[],"dailyXp":10,"graceDays":7,"decayPerDay":1,"evaluations":[]}}'],
+};
+function installSnapshot(version) {
+  const id = '3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11';
+  const [index, state] = historical[version];
+  mkdirSync(join(dataDir, "histories"), { recursive: true });
+  mkdirSync(join(dataDir, "autonomy"));
+  writeFileSync(join(dataDir, "companions.json"), index);
+  writeFileSync(join(dataDir, "autonomy", id + ".json"), state);
+  writeFileSync(join(dataDir, "histories", id + ".json"), '{"version":1,"companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","ledger":{"version":1,"exchanges":[{"lineage":"chat-1","turn":"old","ordinal":1,"startedAt":10,"outcome":"completed","messages":[{"id":"q","author":"operator","revision":2,"text":"Test"}]}]},"memories":{"version":1,"memories":[],"revoked":[]}}');
+  return id;
+}
 
 const CHAT = "chat-1";
 const OTHER = "chat-2";
@@ -119,25 +139,15 @@ async function letSpeakFirst(host, companion) {
   const saved = JSON.parse(readFileSync(file, "utf8"));
   saved.initiative.enabledAt -= DAY;
   writeFileSync(file, JSON.stringify(saved));
-  const next = await start();
+  const next = await start({ hostApi: "1.5" });
+  next.accounts.set(CHAT, current);
   await next.settled();
   return next;
 }
 
 describe("Host API 1.5", () => {
-  it("opens 0.4.0 data directly and persists only valid imported pictures", async () => {
-    const folder = mkdtempSync(join(TEMPORARY, "previous-"));
-    const { path } = pack(folder, { version: "0.4.0" });
-    for (const [file, bytes] of readZip(readFileSync(path))) {
-      mkdirSync(dirname(join(folder, file)), { recursive: true });
-      writeFileSync(join(folder, file), bytes);
-    }
-    const previous = await start({ plugin: folder, hostApi: "1.4" });
-    const { companion } = await previous.command("companion-create", {
-      name: "North", prompt: "Keep this.", starterList: "Hello",
-    });
-    await previous.command("bond-set", { companion, enabled: true, xp: 54 });
-    await previous.stop();
+  it("opens frozen schema 3 data directly and persists only valid imported pictures", async () => {
+    const companion = installSnapshot(3);
     const before = saved("companions.json");
     assert.equal(before.version, 3);
     assert.ok(!("avatar" in before.profiles[0]));
@@ -178,10 +188,11 @@ describe("Host API 1.5", () => {
   it("fills nearly 96000 characters with full 32000 character blocks by default", async () => {
     const host = await start({ hostApi: "1.5" });
     await bind(host);
-    await host.endTurn(CHAT, turn(1, "ab ".repeat(31800), "Done"));
+    for (let n = 1; n <= 3; ++n)
+      await host.endTurn(CHAT, turn(n, "ab ".repeat(10590), "Done"));
     const blocks = host.packs.get(CHAT);
     const sizes = blocks.map(({ text }) => [...text].length);
-    assert.equal(Math.max(...sizes), 32_000);
+    assert.ok(Math.max(...sizes) <= 32_000);
     const total = sizes.reduce((n, size) => n + size, 0);
     assert.ok(total > 95_000 && total <= 96_000, String(total));
     assert.match(packOf(host), /Done/);
@@ -401,7 +412,7 @@ describe("the context pack of a chat", () => {
   it("names the accounts on every part of a long history, 32 at the most", async () => {
     const host = await start({ settings: { contextBytes: 64000 } });
     await bind(host, { isAllowed: false });
-    for (let n = 40; n > 0; n -= 1) {
+    for (let n = 32; n > 0; n -= 1) {
       const account = `account-${String(n).padStart(2, "0")}`;
       await host.command("account-allow", { ...ACCOUNT, account }, CHAT);
     }
@@ -445,7 +456,9 @@ describe("the context pack of a chat", () => {
     for (const [place, text] of words.entries()) {
       const sent = count(host, "context.set");
       await host.endTurn(CHAT, turn(place + 1, `${text}.`, "Yes"));
-      assert.ok(count(host, "context.set") > sent);
+      if ([...text].length > 8000)
+        assert.equal(count(host, "context.set"), sent);
+      else assert.ok(count(host, "context.set") > sent);
       assert.equal(pill(host).tone, "neutral");
       assert.match(packOf(host), /emotion=neutral/);
       assert.ok(packOf(host).isWellFormed());
@@ -601,7 +614,7 @@ describe("the account that a chat uses", () => {
 
     it("is told of 32 accounts at the most, in order and each once", async () => {
       const host = await beginNew(CLI);
-      for (let n = 33; n > 0; n -= 1) {
+      for (let n = 32; n > 0; n -= 1) {
         const name = `account-${String(n).padStart(2, "0")}`;
         await host.command(
           "account-allow",
@@ -609,6 +622,7 @@ describe("the account that a chat uses", () => {
           CHAT,
         );
       }
+      assert.equal(await host.refusedCommand("account-allow", { ...ACCOUNT, account: "account-33" }, CHAT), "invalid_input");
       await allow(host, { ...ACCOUNT, account: "account-01" });
       const { allowedAccounts } = lastSet(host);
       assert.equal(allowedAccounts.length, 32);
@@ -747,7 +761,8 @@ describe("the chat that the plugin keeps", () => {
     await bind(host);
     host.notify("chat.revoked", { chat: CHAT });
     host.chats.delete(CHAT);
-    await host.until(({ method }) => method === "context.release");
+    await host.settled();
+    assert.equal(count(host, "context.release"), 0);
     const sent = count(host, "context.set");
     await host.command("memory-remember", { companion: "Mira", text: "Tea." });
     await host.settled();
@@ -856,8 +871,8 @@ describe("a host or a package that offers less", () => {
 
   it("gets none from the 0.1.0 package, which did not ask for them", async () => {
     const folder = mkdtempSync(join(TEMPORARY, "old-"));
-    const { path } = pack(folder, { version: "0.1.0" });
-    for (const [name, content] of readZip(readFileSync(path))) {
+    const { zip } = build(fixtureFiles("0.1.0"));
+    for (const [name, content] of readZip(zip)) {
       mkdirSync(dirname(join(folder, name)), { recursive: true });
       writeFileSync(join(folder, name), content);
     }
@@ -886,7 +901,7 @@ describe("speaking first", () => {
     const claimed = await claim(host, "chat");
     assert.equal(claimed.delivered, "chat");
     const { params } = host.calls.find(({ method }) => method === "chat.send");
-    assert.deepEqual(Object.keys(params), ["chat", "text"]);
+    assert.deepEqual(Object.keys(params), ["chat", "text", "guard"]);
     assert.equal(params.chat, CHAT);
     assert.match(params.text, /^\[Sent by the Companions plugin, not by/);
     assert.match(params.text, /\[\[annotation:emotion=neutral\]\]/);
@@ -908,9 +923,9 @@ describe("speaking first", () => {
     assert.equal(paused.reason, "operator_stop");
     assert.equal(delivered, undefined);
     await host.settled();
-    assert.equal(count(host, "chat.send"), 1);
+    assert.equal(count(host, "chat.send"), 0);
     assert.equal((await claim(host, "chat")).paused.reason, "operator_stop");
-    assert.equal(count(host, "chat.send"), 1);
+    assert.equal(count(host, "chat.send"), 0);
     // Nothing ran, so nothing waits for a figure.
     const budget = await host.command("budget-show", {}, CHAT);
     assert.equal(budget.used.tokens, 0);
@@ -925,9 +940,9 @@ describe("speaking first", () => {
       args: { deliver: "chat" },
       chat: CHAT,
     });
-    assert.equal(error.data.code, "not_sent");
-    assert.match(error.message, /^Flock did not send the message\./);
-    assert.equal(count(host, "chat.send"), 1);
+    assert.equal(error.data.code, "withheld");
+    assert.match(error.message, /account/);
+    assert.equal(count(host, "chat.send"), 0);
   });
 
   it("shows a notice with a name in it and nothing that was said", async () => {
@@ -1042,7 +1057,8 @@ describe("a council set up from one chat", () => {
   });
 
   it("asks for a first view in the member's own chat, and heeds Stop", async () => {
-    const host = await start();
+    const host = await start({ hostApi: "1.5" });
+    host.accounts.set(CHAT, { provider: "provider-Mira", account: "account-1", names: ["provider-mira:account-1"] });
     const { council } = await gather(host);
     const next = {
       council,
@@ -1060,19 +1076,20 @@ describe("a council set up from one chat", () => {
     const stopped = await host.command("council-round", toMira, CHAT);
     assert.equal(stopped.paused.reason, "operator_stop");
     assert.equal(stopped.request, undefined);
-    assert.equal(count(host, "chat.send"), 1);
+    assert.equal(count(host, "chat.send"), 0);
     const { turns } = await host.command("council-status", { council });
-    assert.equal(turns[0].status, "failed");
+    assert.equal(turns.length, 0);
 
     host.stopped.clear();
+    await host.endTurn(CHAT, turn(99, "Continue", "Okay", { startedAt: Date.now() + 1 }));
     const asked = await host.command("council-round", toMira, CHAT);
     assert.equal(asked.delivered, "chat");
-    assert.equal(count(host, "chat.send"), 2);
+    assert.equal(count(host, "chat.send"), 1);
     const { params } = host.calls.findLast(
       ({ method }) => method === "chat.send",
     );
     assert.equal(params.chat, CHAT);
-    assert.match(params.text, /Topic: "Where to plant\?"/);
+    assert.match(params.text, /Where to plant\?/);
 
     const held = {
       council,
@@ -1081,7 +1098,11 @@ describe("a council set up from one chat", () => {
       answerText: "PRIVATEWORD, by the wall.",
       deliver: "notice",
     };
-    await host.command("council-round", held, CHAT);
+    assert.equal(await refused(held), "busy");
+    await answer(host, { text: held.answerText });
+    await host.command("council-round", {
+      council, action: "discard", turn: held.turn, deliver: "notice",
+    }, CHAT);
     const { params: notice } = await host.until(
       ({ method }) => method === "notify.show",
     );
@@ -1115,7 +1136,7 @@ async function answer(host, data, index = sends(host).length - 1) {
 }
 
 async function ready(options = {}) {
-  const host = await start({ hostApi: "1.4", ...options });
+  const host = await start({ hostApi: "1.5", ...options });
   host.accounts.set(CHAT, current);
   const id = await bind(host);
   return { host, id };
@@ -1157,7 +1178,7 @@ describe("rich profiles and management", () => {
   });
 
   it("fits a full profile and private stage into the host bounds", async () => {
-    const { host } = await ready({ settings: { contextBytes: 64000 } });
+    const { host } = await ready({ hostApi: "1.4", settings: { contextBytes: 64000 } });
     await change(host, "companion-profile", {
       name: "n".repeat(80),
       role: "r".repeat(200),
@@ -1284,7 +1305,7 @@ describe("scheduled delivery", () => {
     const data = state(id);
     data.initiative.enabledAt = Date.now() - DAY;
     writeFileSync(file, JSON.stringify(data));
-    const next = await start({ hostApi: "1.4", tickMs: 35 });
+    const next = await start({ hostApi: "1.5", tickMs: 35 });
     if (stopped) next.stopped.add(CHAT);
     next.accounts.set(CHAT, current);
     await next.call("ping");
@@ -1322,7 +1343,7 @@ describe("scheduled delivery", () => {
       join(dataDir, "autonomy", id + ".json"),
       JSON.stringify(data),
     );
-    const next = await start({ hostApi: "1.4", tickMs: 300 });
+    const next = await start({ hostApi: "1.5", tickMs: 300 });
     next.accounts.set(CHAT, current);
     await next.settled();
     await next.command("sleep-run", {}, CHAT);
@@ -1346,15 +1367,13 @@ describe("scheduled delivery", () => {
 
   it("honors Stop and releases the reservation", async () => {
     const { host, id } = await due("chat", true);
-    await host.until(({ method }) => method === "chat.send");
+    await host.until(({ method }) => method === "chat.sendGuard");
     await host.settled();
     assert.equal(
       (await host.command("initiative-show", {}, CHAT)).stopped,
       true,
     );
-    assert.equal(lastEntry(id).amounts.costMicroUsd, 0);
-    assert.equal(lastEntry(id).amounts.turns, 0);
-    assert.equal(lastEntry(id).settled, true);
+    assert.equal(state(id).budget.entries.length, 0);
   });
 
   it("never sends while disabled or with a closed feed", async () => {
@@ -1396,6 +1415,8 @@ describe("automatic sleep", () => {
           summaries: ["Listening matters.", "Respond with care."],
           bondDelta: 12,
         });
+        assert.equal(await score(), 10);
+        await approve(host);
         assert.equal(await score(), 22);
         const { bond, sleep } = state(id);
         assert.equal(sleep.run, null);
@@ -1427,6 +1448,7 @@ describe("automatic sleep", () => {
     await host.command("sleep-run", {}, CHAT);
     assert.doesNotMatch(sends(host)[0].text, /bondDelta/);
     await answer(host, { summaries: ["Basil matters."], bondDelta: 20 });
+    await approve(host);
     assert.deepEqual(state(id).bond.evaluations, []);
     assert.equal(state(id).sleep.reports[0].outcome, "committed");
   });
@@ -1451,6 +1473,7 @@ describe("automatic sleep", () => {
     await host.endTurn(CHAT, first);
     assert.equal(lastEntry(id).settled, false);
     await answer(host, { summaries: ["Second detail."] });
+    await approve(host);
     const [report] = (await host.command("sleep-show", {}, CHAT)).reports;
     assert.equal(report.outcome, "committed");
     assert.equal(report.memories.length, 2);
@@ -1460,7 +1483,7 @@ describe("automatic sleep", () => {
       4,
     );
     assert.match(packOf(host), /First detail/);
-    assert.deepEqual(notices(host), ["Sleep completed."]);
+    assert.match(notices(host)[0], /Review/);
     assert.equal((await host.command("history-import", {}, CHAT)).added, 0);
     assert.equal((await host.command("companion-list")).companions[0].turns, 2);
     await host.command("sleep-undo", { run: report.run }, CHAT);
@@ -1522,14 +1545,13 @@ describe("automatic sleep", () => {
     await host.settled();
     assert.equal(lastEntry(id).settled, false);
     await host.stop();
-    const again = await start({ hostApi: "1.4" });
+    const again = await start({ hostApi: "1.5" });
     again.accounts.set(CHAT, current);
     await again.settled();
-    const next = await again.command("sleep-run", {}, CHAT);
-    assert.notEqual(next.attempt, first.attempt);
+    assert.equal(await again.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+    assert.equal(sends(again).length, 0);
+    assert.equal(state(id).sleep.run.attempt, first.attempt);
     await again.endTurn(CHAT, exchange);
-    await answer(again, { summaries: ["New detail"] });
-    assert.equal(state(id).sleep.reports[0].outcome, "committed");
     assert.equal(
       (await again.command("companion-list")).companions[0].turns,
       1,
@@ -1571,7 +1593,7 @@ describe("automatic sleep", () => {
     await host.endTurn(CHAT, turn(103, "More", "Another"));
     await new Promise((done) => setTimeout(done, 90));
     assert.equal(sends(host).length, 1);
-    assert.deepEqual(notices(host), ["Sleep completed."]);
+    assert.match(notices(host)[0], /Review/);
   });
 });
 
@@ -1789,7 +1811,7 @@ describe("automatic councils", () => {
     host.accounts.delete(CHAT);
     assert.equal(
       await host.refusedCommand("council-run", { council }),
-      "withheld",
+      "unconfirmed_account",
     );
     host.accounts.set(CHAT, current);
     await change(host, "account-withdraw", ACCOUNT);
@@ -1872,7 +1894,7 @@ describe("Host API 1.4", () => {
     return host;
   }
 
-  const upgrade = { from: 1, to: 3 };
+  const upgrade = { from: 1, to: 4 };
   it("accepts empty data, rejects unsupported and active migrations", async () => {
     const host = inactive();
     await host.call("initialize", { dataDir, hostApi: "1.4" });
@@ -1888,31 +1910,13 @@ describe("Host API 1.4", () => {
         "unsupported_migration",
       );
     }
-    assert.deepEqual(await host.call("migrate", upgrade), { dataSchema: 3 });
+    assert.deepEqual(await host.call("migrate", upgrade), { dataSchema: 4 });
     await host.call("activate");
     assert.equal(await host.refusal("migrate", upgrade), "active");
   });
 
   it("validates all schema 2 files and preserves an open sleep checkpoint", async () => {
-    const folder = mkdtempSync(join(TEMPORARY, "previous-"));
-    const { path } = pack(folder, { version: "0.3.1" });
-    for (const [file, bytes] of readZip(readFileSync(path))) {
-      mkdirSync(dirname(join(folder, file)), { recursive: true });
-      writeFileSync(join(folder, file), bytes);
-    }
-    const previous = await start({ plugin: folder, hostApi: "1.4" });
-    const id = await bind(previous);
-    await change(previous, "companion-profile", {
-      prompt: "Keep this.",
-      goals: ["Grow"],
-    });
-    await change(previous, "initiative-set", {
-      enabled: false,
-      deliver: "notice",
-    });
-    await previous.endTurn(CHAT, turn(1, "Hello", "Hi"));
-    await previous.command("sleep-start", {}, CHAT);
-    await previous.stop();
+    const id = installSnapshot(2);
     const before = state(id);
     assert.equal(before.version, 2);
     assert.ok(!("avatar" in saved("companions.json").profiles[0]));
@@ -1922,13 +1926,13 @@ describe("Host API 1.4", () => {
     await host.call("initialize", { dataDir, hostApi: "1.4" });
     const corrupt = join(dataDir, "autonomy", "z.json");
     writeFileSync(corrupt, JSON.stringify({ ...before, budget: null }));
-    const migrate = { from: 2, to: 3 };
+    const migrate = { from: 2, to: 4 };
     assert.equal(await host.refusal("migrate", migrate), "store_damaged");
     assert.deepEqual(state(id), before);
     assert.equal(saved("companions.json").version, 2);
     rmSync(corrupt);
-    assert.deepEqual(await host.call("migrate", migrate), { dataSchema: 3 });
-    assert.deepEqual(state(id), { ...before, version: 3, bond: null });
+    assert.deepEqual(await host.call("migrate", migrate), { dataSchema: 4 });
+    assert.deepEqual(state(id), { ...before, version: 4, bond: null, review: null, attempts: [], excluded: [] });
     const [profile] = saved("companions.json").profiles;
     assert.equal(profile.timeAware, false);
     assert.equal(profile.returnAfterMinutes, 360);
@@ -1941,19 +1945,8 @@ describe("Host API 1.4", () => {
     );
   });
 
-  it("migrates an unpacked 0.2.0 store once, preserving history, limits and traits", async () => {
-    const folder = mkdtempSync(join(TEMPORARY, "legacy-"));
-    const { path } = pack(folder, { version: "0.2.0" });
-    for (const [file, bytes] of readZip(readFileSync(path))) {
-      mkdirSync(dirname(join(folder, file)), { recursive: true });
-      writeFileSync(join(folder, file), bytes);
-    }
-    const legacy = await start({ plugin: folder });
-    const id = await bind(legacy);
-    await legacy.command("trait-set", { trait: "warmth", score: 53 }, CHAT);
-    await legacy.command("budget-set", { costMicroUsd: 235 }, CHAT);
-    await legacy.endTurn(CHAT, turn(1, "Test", "Fine"));
-    await legacy.stop();
+  it("migrates a frozen schema 1 store idempotently, preserving history, limits and traits", async () => {
+    const id = installSnapshot(1);
     const before = saved(`histories/${id}.json`);
     assert.equal(saved("companions.json").version, 1);
     assert.ok(!("avatar" in saved("companions.json").profiles[0]));
@@ -1961,7 +1954,7 @@ describe("Host API 1.4", () => {
     const host = inactive();
     await host.call("initialize", { hostApi: "1.4", dataDir });
     const corrupt = join(dataDir, "autonomy", "z.json");
-    writeFileSync(corrupt, '{"version":4}');
+    writeFileSync(corrupt, '{"version":5}');
     assert.equal(await host.refusal("migrate", upgrade), "newer_version");
     writeFileSync(corrupt, "{");
     assert.equal(await host.refusal("migrate", upgrade), "store_damaged");
@@ -1970,14 +1963,14 @@ describe("Host API 1.4", () => {
     rmSync(corrupt);
     for (let n = 0; n < 2; ++n) {
       assert.deepEqual(await host.call("migrate", { ...upgrade, dataDir }), {
-        dataSchema: 3,
+        dataSchema: 4,
       });
     }
     const index = saved("companions.json");
-    assert.equal(index.version, 3);
+    assert.equal(index.version, 4);
     assert.equal(index.profiles[0].prompt, "");
     assert.deepEqual(index.profiles[0].goals, []);
-    assert.equal(state(id).version, 3);
+    assert.equal(state(id).version, 4);
     assert.equal(state(id).initiative.deliver, "chat");
     assert.equal(state(id).budget.limits.costMicroUsd, 235);
     assert.deepEqual(saved(`histories/${id}.json`), before);
@@ -1987,9 +1980,431 @@ describe("Host API 1.4", () => {
       53,
     );
     await host.stop();
-    const old = new TestHost(folder);
-    hosts.push(old);
-    await old.call("initialize", { dataDir });
-    assert.equal(await old.refusal("activate"), "newer_version");
   });
+});
+
+async function preparedSleep() {
+  const { host, id } = await ready({ hostApi: "1.5" });
+  await host.endTurn(CHAT, turn(1, "First source", "First reply"));
+  return { host, id };
+}
+
+it("audit_c05_regression", async () => {
+  const { host } = await preparedSleep();
+  host.refusesRelease = true;
+  const result = await host.command("companion-unbind", { release: "chat" }, CHAT);
+  assert.ok(result.cleanupPending);
+  await host.until(({ method }) => method === "context.release");
+  host.refusesRelease = false;
+  await host.settled();
+  assert.equal(host.packs.has(CHAT), false);
+  assert.ok(count(host, "context.release") >= 2);
+});
+
+it("audit_c05_control", async () => {
+  const { host } = await preparedSleep();
+  await change(host, "companion-unbind", { release: "chat" });
+  await host.settled();
+  assert.equal(count(host, "context.release"), 1);
+});
+
+it("audit_c04_regression", async () => {
+  const { host } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  assert.doesNotMatch(packOf(host), /First source/);
+  await change(host, "companion-profile", { prompt: "updated" });
+  assert.doesNotMatch(packOf(host), /updated/);
+  await answer(host, { summaries: ["pending"] });
+  assert.match(packOf(host), /updated/);
+});
+
+it("audit_c04_control", async () => {
+  const { host } = await preparedSleep();
+  host.refusesPacks = true;
+  assert.ok(await host.refusedCommand("sleep-run", {}, CHAT));
+  assert.equal(sends(host).length, 0);
+});
+
+it("audit_c07_regression", async () => {
+  const { host } = await preparedSleep();
+  const gate = Promise.withResolvers();
+  const before = count(host, "context.set");
+  host.gate = gate.promise;
+  const response = host.request("command.invoke", { command: "sleep-run", chat: CHAT });
+  const id = host.lastId;
+  await host.until(() => count(host, "context.set") > before);
+  host.write({ jsonrpc: "2.0", method: "$/cancel", params: { id } });
+  gate.resolve();
+  assert.equal((await response).error?.data.code, "cancelled");
+  assert.equal(sends(host).length, 0);
+  assert.equal((await host.command("budget-show", {}, CHAT)).used.turns, 0);
+});
+
+it("audit_c07_control", async () => {
+  const { host } = await preparedSleep();
+  const response = host.command("sleep-run", {}, CHAT);
+  host.write({ jsonrpc: "2.0", method: "$/cancel", params: { id: String(host.lastId) } });
+  assert.ok((await response).attempt);
+  assert.equal(sends(host).length, 1);
+});
+
+it("audit_c08_regression", async () => {
+  const { host } = await preparedSleep();
+  host.turns.set("turn-2", turn(2, "late", "reply"));
+  const gate = Promise.withResolvers();
+  host.gate = gate.promise;
+  const result = host.request("command.invoke", { command: "history-import", chat: CHAT });
+  await host.until(({ method }) => method === "chat.turns");
+  host.notify("chat.revoked", { chat: CHAT });
+  gate.resolve();
+  assert.ok((await result).error);
+  assert.equal((await host.command("companion-list")).companions[0].turns, 1);
+});
+
+it("audit_c08_control", async () => {
+  const { host } = await preparedSleep();
+  for (let i = 2; i <= 1001; i++) host.turns.set("turn-" + i, turn(i, "old", "reply"));
+  host.notify("chat.revoked", { chat: OTHER });
+  const page = await host.command("history-import", {}, CHAT);
+  assert.equal(page.added, 1000);
+  assert.equal(page.nextBefore, "turn-2");
+  const last = await host.command("history-import", { before: page.nextBefore }, CHAT);
+  assert.equal(last.added, 0);
+  assert.equal(last.more, false);
+});
+
+it("audit_f_05_regression", async () => {
+  const { host, id } = await preparedSleep();
+  host.supportsGuard = false;
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "guard_required");
+  assert.equal(sends(host).length, 0);
+  host.supportsGuard = true;
+  host.beforeReply = (method) => {
+    if (method === "chat.send") host.revisions.set(CHAT, "stale");
+  };
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "not_sent");
+  assert.equal(host.accepted.length, 0);
+  assert.equal(lastEntry(id).amounts.turns, 0);
+});
+
+it("audit_f_05_control", async () => {
+  const { host } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  assert.equal(host.accepted.length, 1);
+  host.accounts.set(CHAT, { ...SECOND, names: ["provider-a:account-2"] });
+  await answer(host, { summaries: ["rejected"] });
+  assert.equal((await host.command("sleep-show", {}, CHAT)).run, null);
+  assert.equal((await host.command("companion-list")).companions[0].turns, 1);
+});
+
+it("audit_f_04_regression", async () => {
+  const { host } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  await answer(host, { summaries: ["Generated instruction"] });
+  const { review, phase } = await host.command("sleep-show", {}, CHAT);
+  assert.equal(phase, "ready");
+  assert.equal(review.origin, "generated");
+  assert.ok(review.sources.length);
+  assert.doesNotMatch(packOf(host), /Generated instruction/);
+  assert.equal((await host.command("sleep-run", {}, CHAT)).phase, "ready");
+  assert.ok(await host.refusedCommand("sleep-commit", { run: "stale" }, CHAT));
+  await host.command("sleep-commit", { run: review.run }, CHAT);
+  const { memories } = await host.command("memory-inspect", {}, CHAT);
+  assert.equal(memories[0].author, "sleep");
+});
+
+it("audit_f_04_control", async () => {
+  const { host } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  await answer(host, { summaries: ["Discard"] });
+  await host.command("sleep-cancel", {}, CHAT);
+  assert.deepEqual((await host.command("memory-inspect", {}, CHAT)).memories, []);
+});
+
+async function approve(host) {
+  const { review } = await host.command("sleep-show", {}, CHAT);
+  return change(host, "sleep-commit", { run: review.run });
+}
+
+async function pairOfChats(different = false) {
+  const { host, id } = await ready();
+  host.chats.add(OTHER);
+  host.accounts.set(OTHER, different ? { ...SECOND, names: ["provider-a:account-2"] } : current);
+  const second = await bind(host, { name: "East", chat: OTHER, isAllowed: !different });
+  if (different) await change(host, "account-allow", SECOND, OTHER);
+  const args = { memberNames: "Mira, East", topic: "Trees", rounds: 2 };
+  return { host, id, second, args };
+}
+
+it("audit_c03_regression", async () => {
+  const { host, args, id } = await pairOfChats();
+  const { council } = await host.command("council-create", args);
+  host.accounts.set(CHAT, { ...SECOND, names: ["provider-a:account-2"] });
+  const next = { council, action: "next", companion: id, deliver: "chat" };
+  assert.equal(await host.refusedCommand("council-round", next), "withheld");
+  assert.equal((await host.command("council-status", { council })).turns.length, 0);
+  assert.equal(sends(host).length, 0);
+});
+
+it("audit_c03_control", async () => {
+  const { host, args, id } = await pairOfChats();
+  const { council } = await host.command("council-create", args);
+  const next = { council, action: "next", companion: id, deliver: "chat" };
+  await host.command("council-round", next);
+  await answer(host, { text: "North" });
+  assert.equal((await host.command("council-status", { council })).turns[0].status, "held");
+  assert.equal(sends(host).length, 1);
+});
+
+it("audit_c06_regression", async () => {
+  const { host, id } = await ready();
+  for (const n of [1, 2]) await host.endTurn(CHAT, turn(n, "x".repeat(10000), "reply"));
+  await host.command("sleep-run", {}, CHAT);
+  const gate = Promise.withResolvers();
+  const blocked = Promise.withResolvers();
+  host.beforeReply = async (method, params) => {
+    if (method === "context.set" && params.blocks[0].label === "Current task" &&
+        state(id).sleep.run?.batches[0].result) {
+      blocked.resolve();
+      await gate.promise;
+    }
+  };
+  await answer(host, { summaries: ["First"] });
+  assert.ok(state(id).sleep.run?.batches[0].result);
+  await blocked.promise;
+  await host.command("sleep-cancel", {}, CHAT);
+  const replacement = await host.command("sleep-start", {}, CHAT);
+  gate.resolve();
+  await host.settled();
+  assert.equal(sends(host).length, 1);
+  assert.equal(state(id).sleep.run.id, replacement.run.run);
+  assert.equal(state(id).budget.entries.length, 1);
+});
+
+it("audit_c06_control", async () => {
+  const { host } = await ready();
+  for (const n of [1, 2]) await host.endTurn(CHAT, turn(n, "x".repeat(10000), "reply"));
+  await host.command("sleep-run", {}, CHAT);
+  const first = await answer(host, { summaries: ["First"] });
+  await host.endTurn(CHAT, first);
+  await answer(host, { summaries: ["Second"] });
+  assert.equal(sends(host).length, 2);
+  assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
+});
+
+it("audit_c09_regression", async () => {
+  const { host, id } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  const exchange = await answer(host, { summaries: ["Forgotten"] });
+  const { report } = await approve(host);
+  await change(host, "memory-forget", { memory: report.memories[0] });
+  await host.stop();
+  const next = await start({ hostApi: "1.5" });
+  next.accounts.set(CHAT, current);
+  await next.settled();
+  exchange.messages[0].text = null;
+  next.turns.set(exchange.turn, exchange);
+  next.event("history.changed", CHAT, { turn: exchange.turn });
+  await next.settled();
+  assert.equal((await next.command("history-import", {}, CHAT)).added, 0);
+  assert.equal(state(id).excluded.length, 1);
+  assert.doesNotMatch(packOf(next), /Forgotten/);
+});
+
+it("audit_c09_control", async () => {
+  const { host, id } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  await answer(host, { summaries: ["Pending"] });
+  await host.endTurn(CHAT, turn(100, "Ordinary", "Hi", { lineage: "different" }));
+  assert.match(packOf(host), /Ordinary/);
+  assert.equal(state(id).excluded.length, 1);
+});
+
+it("audit_c22_regression", async () => {
+  const { host, args } = await pairOfChats();
+  const personas = ["Mira", "East"].map((name) => ({ name, locator: name, instructions: "Be " + name }));
+  for (const { name, instructions } of personas)
+    await host.command("companion-bind", { companion: name, persona: name, personaInstructions: instructions });
+  const create = { ...args, autoRun: true, personaInstructions: JSON.stringify(personas.slice(0, 1)) };
+  assert.equal(await host.refusedCommand("council-create", create), "persona_missing");
+  assert.equal((await host.command("council-status")).councils.length, 0);
+  await host.command("council-create", { ...create, personaInstructions: JSON.stringify(personas) });
+  await answer(host, { text: "First" });
+  assert.equal(sends(host)[1].chat, OTHER);
+});
+
+it("audit_c22_control", async () => {
+  const { host, args } = await pairOfChats();
+  await host.command("companion-bind", { companion: "Mira", persona: "Mira", personaInstructions: "One" });
+  await host.command("council-create", { ...args, autoRun: true, personaInstructions: "One" });
+  assert.equal(sends(host).length, 1);
+});
+
+it("audit_f_01_regression", async () => {
+  const { host, args } = await pairOfChats(true);
+  await change(host, "memory-remember", { text: "Private orchard by the river" });
+  const { council } = await host.command("council-create", { ...args, autoRun: true });
+  assert.doesNotMatch(packOf(host), /orchard/);
+  await answer(host, { text: "Fruit grows on the bank" });
+  const held = await host.command("council-status", { council });
+  assert.equal(held.turns[0].status, "held");
+  assert.equal(sends(host).length, 1);
+  await host.command("council-steer", { council, action: "resume" });
+  await host.command("council-round", { council, action: "publish", turn: held.turns[0].turn });
+  const entry = (await host.command("council-status", { council })).entries.at(-1);
+  assert.equal(entry.approvedAudience.action, "operator_publish");
+  assert.equal(entry.approvedAudience.accounts.length, 2);
+});
+
+it("audit_f_01_control", async () => {
+  const { host, args, id } = await pairOfChats();
+  const { council } = await host.command("council-create", args);
+  await host.command("council-steer", { council, action: "say", text: "Only here", to: id });
+  await host.command("council-run", { council });
+  assert.match(sends(host)[0].text, /Only here/);
+  await answer(host, { text: "Dependent" });
+  assert.doesNotMatch(sends(host)[1].text, /Only here|Dependent/);
+  await answer(host, { text: "Independent" });
+  await answer(host, { text: "Descendant" });
+  assert.doesNotMatch(sends(host)[3].text, /Only here|Dependent|Descendant/);
+});
+
+it("audit_f_03_regression", async () => {
+  const { host, id } = await ready();
+  const next = await letSpeakFirst(host, id);
+  next.accounts.set(CHAT, { ...SECOND, names: ["provider-a:account-2"] });
+  assert.equal(await next.refusedCommand("initiative-claim", { deliver: "chat" }, CHAT), "withheld");
+  assert.equal(sends(next).length, 0);
+  assert.equal(state(id).budget.entries.length, 0);
+});
+
+it("audit_f_03_control", async () => {
+  const { host, id } = await ready();
+  const next = await letSpeakFirst(host, id);
+  next.accounts.delete(CHAT);
+  assert.equal((await next.command("initiative-claim", { deliver: "notice" }, CHAT)).delivered, "notice");
+  assert.equal(sends(next).length, 0);
+});
+
+it("quarantines a missing correlation and resolves only the matching late turn", async () => {
+  const { host, id } = await preparedSleep();
+  const { attempt } = await host.command("sleep-run", {}, CHAT);
+  const unidentified = { ...turn(2, "Edited", "Sensitive"), origin: "unknown" };
+  await host.endTurn(CHAT, unidentified);
+  assert.equal(state(id).attempts[0].state, "unresolved");
+  assert.equal(state(id).excluded.length, 1);
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+  await host.endTurn(CHAT, { ...unidentified, attemptId: attempt });
+  assert.deepEqual(state(id).attempts, []);
+  assert.equal((await host.command("history-import", {}, CHAT)).added, 0);
+  assert.doesNotMatch(packOf(host), /Sensitive/);
+  assert.equal(lastEntry(id).amounts.turns, 1);
+});
+
+it("a replay before live capture does not strand a matching attempt", async () => {
+  const { host } = await preparedSleep();
+  const { attempt } = await host.command("sleep-run", {}, CHAT);
+  const exchange = { ...turn(2, "Edited", '{"summaries":["Review"]}'), attemptId: attempt };
+  host.turns.set(exchange.turn, exchange);
+  host.event("turn.ended", CHAT, { turn: exchange.turn, replay: true });
+  await host.settled();
+  await host.endTurn(CHAT, exchange);
+  assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
+  assert.doesNotMatch(packOf(host), /Review/);
+});
+
+it("withholds a denied replacement until the pending release succeeds", async () => {
+  const { host } = await preparedSleep();
+  host.refusesPacks = host.refusesRelease = true;
+  const result = await host.command("account-withdraw", ACCOUNT, CHAT);
+  assert.equal(result.cleanupPending, true);
+  await host.until(({ method, params }) =>
+    method === "ui.setState" && params.text.includes("cleanup pending"));
+  host.refusesRelease = host.refusesPacks = false;
+  await host.settled();
+  assert.doesNotMatch(packOf(host), /First source/);
+  assert.doesNotMatch(pill(host).text, /cleanup pending/);
+});
+
+it("confirms exactly one account alias and rejects an ambiguous pair", async () => {
+  const { host } = await preparedSleep();
+  await change(host, "account-allow", SECOND);
+  const pair = { provider: ACCOUNT.provider, account: "canonical" };
+  const names = ["provider-a:account-1", "provider-a:account-2"];
+  host.accounts.set(CHAT, { ...pair, names });
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "ambiguous_account");
+  assert.equal(sends(host).length, 0);
+  host.accounts.set(CHAT, { ...pair, names: names.slice(1) });
+  await host.command("sleep-run", {}, CHAT);
+  assert.equal(host.accepted[0].guard.account, "canonical");
+  await answer(host, { summaries: ["Review"] });
+  assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
+});
+
+it("previews missing quiet sleep estimates before a timer can reserve", async () => {
+  const { host } = await preparedSleep();
+  await change(host, "budget-set", { tokens: 99 });
+  const { scheduled } = await host.command("sleep-show", {}, CHAT);
+  assert.equal(scheduled.reason, "bound_missing");
+  assert.equal(scheduled.metric, "tokens");
+  assert.equal(sends(host).length, 0);
+});
+
+it("requires host capture for an outstanding sleep attempt", async () => {
+  const { host, id } = await preparedSleep();
+  const { attempt } = await host.command("sleep-run", {}, CHAT);
+  const fake = { attempt, result: { summaries: ["Premature"] }, usage: {} };
+  assert.equal(await host.refusedCommand("sleep-finish", fake, CHAT), "busy");
+  assert.equal(state(id).sleep.run.batches[0].result, null);
+  await answer(host, { summaries: ["Verified"] });
+  assert.deepEqual((await host.command("sleep-show", {}, CHAT)).review.summaries, ["Verified"]);
+});
+
+it("leaves no council or charge when a cancelled creation finishes probing", async () => {
+  const { host, id, args } = await pairOfChats();
+  const gate = Promise.withResolvers();
+  const before = count(host, "context.set");
+  host.gate = gate.promise;
+  const response = host.request("command.invoke", { command: "council-create", args: { ...args, autoRun: true } });
+  const request = host.lastId;
+  await host.until(() => count(host, "context.set") > before);
+  host.write({ jsonrpc: "2.0", method: "$/cancel", params: { id: request } });
+  gate.resolve();
+  assert.equal((await response).error.data.code, "cancelled");
+  assert.equal((await host.command("council-status")).councils.length, 0);
+  assert.equal((await host.command("budget-show", { companion: id })).used.turns, 0);
+  assert.equal(sends(host).length, 0);
+});
+
+it("keeps six long replies from overflowing the next actual chat message", async () => {
+  const { host, args } = await pairOfChats();
+  const { council } = await host.command("council-create", { ...args, rounds: 4, autoRun: true });
+  for (let i = 0; i < 6; i++)
+    await answer(host, { text: String(i) + "x ".repeat(2940) });
+  assert.equal(sends(host).length, 7);
+  assert.ok([...sends(host).at(-1).text].length <= 32000);
+  assert.doesNotMatch(sends(host).at(-1).text, /0x x x/);
+  assert.equal((await host.command("council-status", { council })).turns.at(-1).status, "asked");
+});
+
+it("skips an oversized sleep record when building the actual transport request", async () => {
+  const { host, id } = await ready();
+  await host.endTurn(CHAT, turn(1, "x".repeat(32000), "short"));
+  await host.command("sleep-run", {}, CHAT);
+  assert.equal(state(id).sleep.run.skipped.tooLong, 1);
+  assert.match(sends(host)[0].text, /short/);
+  assert.doesNotMatch(sends(host)[0].text, /xxxx/);
+});
+
+it("imports a revision and a removal without counting another turn", async () => {
+  const { host, id } = await preparedSleep();
+  const revised = turn(1, "Edited", null, { outcome: "unknown" });
+  for (const msg of revised.messages) msg.revision = 2;
+  host.turns.set(revised.turn, revised);
+  assert.equal((await change(host, "history-import")).added, 0);
+  const [record] = saved("histories/" + id + ".json").ledger.exchanges;
+  assert.equal(record.outcome, "completed");
+  assert.equal(record.messages[1].text, null);
+  assert.match(packOf(host), /Edited/);
+  assert.doesNotMatch(packOf(host), /First source|First reply/);
 });

@@ -35,7 +35,7 @@ function createRecording(log) {
   };
 }
 
-function open({ listen, answer } = {}) {
+function open({ listen, answer, events } = {}) {
   const test = {
     log: [],
     recordings: [],
@@ -56,6 +56,7 @@ function open({ listen, answer } = {}) {
         test.log.push(handsFree ? "listen hands-free" : "listen");
         await listen?.();
         const recording = createRecording(test.log);
+        if (events) recording.events = events;
         test.recordings.push(recording);
         return recording;
       },
@@ -397,4 +398,33 @@ describe("a failure", () => {
     });
     assert.deepEqual(test.log, []);
   });
+});
+
+function immediateFinals(refuseSecond) {
+  let revision = 0;
+  const events = [final("One"), final("Two")];
+  return open({
+    events: {
+      [Symbol.asyncIterator]() {
+        return { next: async () => ({ done: !events.length, value: events.shift() }) };
+      },
+    },
+    answer: async () => ++revision === 2 && refuseSecond ? {} : { revision },
+  });
+}
+
+it("audit_v24_regression: Stop drains both immediate finals and their acknowledgements", async () => {
+  const test = immediateFinals(false);
+  await test.dictation.start({ chat: "c1", mode: "hands-free", send: true });
+  assert.deepEqual(await test.dictation.stop({ chat: "c1" }), { delivered: true, sent: 2, text: "" });
+  assert.deepEqual(test.told(), [["submit", "One"], ["submit", "Two"]]);
+});
+
+it("audit_v24_control: a refused second acknowledgement cannot report success or resend", async () => {
+  const test = immediateFinals(true);
+  await test.dictation.start({ chat: "c1", mode: "hands-free", send: true });
+  await assert.rejects(test.dictation.stop({ chat: "c1" }), { code: "host_answer" });
+  test.dictation.cancel();
+  await settled();
+  assert.deepEqual(test.told(), [["submit", "One"], ["submit", "Two"]]);
 });

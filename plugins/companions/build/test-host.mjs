@@ -23,6 +23,7 @@ const SINCE_1_2 = {
   "context.release": "chat.history:read",
   "chat.turns": "chat.history:read",
   "chat.send": "chat.send",
+  "chat.sendGuard": "chat.send",
   "notify.show": "notify",
 };
 /** What the host tells without an id, and the plugin never answers. */
@@ -75,6 +76,12 @@ export class TestHost {
   accounts = new Map();
   /** Refuses every new pack, as a host does with one over a bound. */
   refusesPacks = false;
+  refusesRelease = false;
+  supportsGuard = true;
+  revisions = new Map();
+  accepted = [];
+  beforeReply = null;
+  get lastId() { return this.#lastId; }
   /** The chats in which the operator pressed Stop. */
   stopped = new Set();
   /** Chats that the plugin is switched on for. */
@@ -190,7 +197,12 @@ export class TestHost {
 
   /** Delivers the end of a turn and waits until the plugin is done with it. */
   async endTurn(chat, exchange) {
-    this.turns.set(exchange.turn, exchange);
+    const sent = this.accepted.find((one) => one.chat === chat &&
+      exchange.messages.some((msg) => msg.author === "operator" && msg.text === one.text));
+    this.turns.set(exchange.turn, {
+      ...(sent ? { attemptId: sent.guard.attemptId } : { origin: "operator" }),
+      ...exchange,
+    });
     this.event("turn.ended", chat, { turn: exchange.turn });
     await this.settled();
   }
@@ -281,6 +293,7 @@ export class TestHost {
       assert.ok(["neutral", "error"].includes(params.tone));
     }
     await this.gate;
+    await this.beforeReply?.(method, params);
     const refuse = (code) =>
       this.write({
         jsonrpc: "2.0",
@@ -302,7 +315,11 @@ export class TestHost {
       }
       if (!this.packs.has(params.chat)) this.packs.set(params.chat, []);
     }
-    if (method === "context.release") this.packs.delete(params.chat);
+    if (method === "context.release") {
+      if (this.refusesRelease) return refuse("release_failed");
+      this.packs.delete(params.chat);
+      this.revisions.delete(params.chat);
+    }
     if (method === "context.set") {
       const { chat: _, blocks, ...rest } = params;
       const expanded = Number(this.hostApi.split(".")[1]) >= 5;
@@ -319,9 +336,23 @@ export class TestHost {
         return fail("The plugin does not keep this chat's history");
       }
       this.packs.set(params.chat, params.blocks);
+      this.revisions.set(params.chat, String(id));
     }
-    if (method === "chat.send" && this.stopped.has(params.chat)) {
-      return refuse("stopped");
+    if (method === "chat.sendGuard" || method === "chat.send") {
+      if (this.stopped.has(params.chat)) return refuse("stopped");
+      const revision = this.revisions.get(params.chat);
+      if (method === "chat.sendGuard") {
+        if (!this.supportsGuard || Number(this.hostApi.split(".")[1]) < 5) return refuse("unsupported");
+        return this.write({ jsonrpc: "2.0", id, result: { version: 1, revision } });
+      }
+      const { guard } = params;
+      const account = this.accounts.get(params.chat);
+      if (!guard || guard.version !== 1 || revision !== guard.revision ||
+          guard.account !== account?.account || guard.provider !== account?.provider)
+        return refuse("guard_mismatch");
+      assert.ok([...params.text].length <= 32000);
+      assert.ok(guard.attemptId);
+      this.accepted.push(params);
     }
     if (method === "chat.turns") {
       const all = [...this.turns.values()];

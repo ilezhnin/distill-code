@@ -4,3 +4,4 @@
 
 export { migrate1to2 } from "../migrations/migrate-1-to-2.mjs";
 export { LibraryError, SpeakerLibrary } from "../src/library/library.mjs";
+export { GAIN_DB, isGainDb } from "../src/library/state.mjs";

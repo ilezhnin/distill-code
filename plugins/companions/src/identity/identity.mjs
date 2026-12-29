@@ -172,6 +172,7 @@ export function allowDisclosure(companions, { id, provider, account }) {
     return list;
   }
   const disclosures = [...companion.disclosures, asked];
+  accountLabels(disclosures);
   return replace(list, { ...companion, disclosures });
 }
 
@@ -181,7 +182,7 @@ export function allowDisclosure(companions, { id, provider, account }) {
  */
 export function withdrawDisclosure(companions, { id, provider, account }) {
   const list = readCompanions(companions);
-  const companion = requireDisclosure(list, { id, provider, account });
+  const companion = permitted(list, { id, provider, account });
   const disclosures = companion.disclosures.filter(
     (known) => !sameAccount(known, { provider, account }),
   );
@@ -189,8 +190,14 @@ export function withdrawDisclosure(companions, { id, provider, account }) {
 }
 
 /** The companion with this id, if its context may go to exactly this account. */
-export function requireDisclosure(companions, { id, provider, account }) {
-  const companion = pick(readCompanions(companions), id);
+export function requireDisclosure(companions, asked) {
+  const companion = permitted(readCompanions(companions), asked);
+  accountLabels(companion.disclosures);
+  return companion;
+}
+
+function permitted(companions, { id, provider, account }) {
+  const companion = pick(companions, id);
   const asked = readDisclosure({ provider, account });
   if (!companion.disclosures.some((known) => sameAccount(known, asked))) {
     throw new IdentityError("disclosure-not-allowed");
@@ -313,4 +320,17 @@ function readText(value, name) {
       `${name} must be non-empty text without control characters or outer spaces.`,
     );
   }
+}
+
+/** Legacy grants stay editable even if the host cannot represent the list. */
+export function accountLabels(disclosures) {
+  const labels = new Set();
+  for (const { provider, account } of disclosures) {
+    const label = provider + ":" + account;
+    if (provider.includes(":") || [...label].length > 128)
+      throw invalid("Shorten provider and account to 128 characters including the separator.");
+    labels.add(label);
+  }
+  if (labels.size > 32) throw invalid("Remove account grants until at most 32 remain.");
+  return [...labels].sort();
 }

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { crc32, inflateSync } from "node:zlib";
 import { z } from "zod";
+import { fileId as isFileId } from "../backend/catalog.mjs";
 import {
   binding,
   checkBindings,
@@ -12,9 +13,7 @@ import {
 } from "./responsive-validation.mjs";
 
 const slug = z.string().regex(/^[a-z0-9-]{1,32}$/);
-const fileId = slug.refine(
-  (s) => !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(s),
-);
+const fileId = z.string().refine(isFileId);
 const bound = (lo, hi) => z.number().min(lo).max(hi);
 const size = z.number().positive().max(8192);
 const unit = bound(0, 1),
@@ -486,6 +485,11 @@ export function validate(pack, resources, context) {
     }
   }
   assert.equal(used.size, images.size, "Orphan image");
+  stats.bytes = serializePack(pack).length;
+  return stats;
+}
+
+export function serializePack(pack) {
   // The closed shapes and tree depth imply the raw member and nesting
   // caps. Count actual JSON values, including repeated object instances.
   let values = 0;
@@ -494,7 +498,7 @@ export function validate(pack, resources, context) {
       assert.fail("JSON value budget");
     return value;
   });
-  stats.bytes = Buffer.byteLength(json);
-  assert(stats.bytes <= 4194304, "Pack size");
-  return stats;
+  const bytes = Buffer.from(json);
+  assert(bytes.length <= 4194304, "Pack size");
+  return bytes;
 }

@@ -4,14 +4,75 @@ Reads replies aloud in Levocat Flock. Three voice types: Natural voices (Qwen3-T
 voices (Silero) and Compact (KittenTTS), both on the processor.
 
 ```text
-node build/pack.mjs OUT_DIR --version 0.5.0
-node build/install-qwen-runtime.mjs CACHE_DIR [--from MODELS_DIR] [--verify]
+node build/pack.mjs OUT_DIR --version 0.6.1
+node build/install-nano-runtime.mjs CACHE_DIR DATA_DIR [--verify]
+node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR [--personal] [--verify]
+node build/install-qwen-runtime.mjs CACHE_DIR DATA_DIR [--from MODELS_DIR] [--verify]
+node build/check-endings.mjs CACHE_DIR DATA_DIR --whisper DIR --out DIR [--control DIR]
 ```
 
 The package holds no model. `CACHE_DIR` is the folder `cache/plugins/voice` of the Flock data folder. The installer needs
 [uv](https://docs.astral.sh/uv/) and about 13 GB, shows the terms and asks before it does anything.
 
-To go back to 0.4.0, use Rollback, and before Uninstall: an uninstall keeps the data of 0.5.0, which 0.4.0 refuses.
+`DATA_DIR` must be the active plugin data directory supplied by the host. Use an isolated cache and
+data directory for tests. Set `FLOCK_VOICE_ENGINE_DIR` and `FLOCK_VOICE_DATA_DIR` to those directories
+when running installed-engine tests. The installer builds a fresh Python 3.12 Windows x64 environment
+in a directory ending in `-v2`. Older environments remain available for rollback. Verification reads
+the complete SHA-256 inventory under plugin data before running Python. A missing or stale receipt
+requires a fresh installation. Preserve the affected environment for review and use a clean cache.
+The receipt detects cache changes while the data directory and bootstrap Python remain trusted.
+
+Silero uses torch 2.16.0 for CPU. Qwen uses torch 2.16.0 and torchaudio 2.11.1 for CUDA 13.2.
+Natural voices need a compatible NVIDIA card and [CUDA 13 driver](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html).
+Install into a clean cache when switching from the CUDA 12.8 runtime.
+
+The packer defaults to 0.6.1. Use fresh output directories. Existing files are accepted only after
+an identical readback. For rollback select the previously verified archive and its data generation.
+For large transcript lists, supply a speaker ID and continue with the previous page's `next` hash
+in `afterClip` while `more` is true.
+
+## F-07 dependency review
+
+The 2026-12-29 review covers stable CPython 3.12 Windows x64 wheels. PyPI lists no advisories
+for the Silero or Nano pins. Both torch builds clear PYSEC-2026-139 and GHSA-rrmf-rvhw-rf47.
+Voice 0.6.1 retains three reviewed Qwen exposures. Recheck them when compatible wheels ship.
+
+| Advisory | Upstream limit | Disposition for Voice 0.6.1 |
+| --- | --- | --- |
+| [GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6) | Transformers 5.16.1 is the last release compatible with the speech tokenizer. The fix in 5.25.0 requires huggingface-hub >=2.4.0. [Faster Qwen3 TTS 0.5.4](https://pypi.org/project/faster-qwen3-tts/0.5.4/) still requires >=1.5.0,<2.0. The lock uses 1.33.0. | Voice never runs Transformers serve. It loads only local models with pinned SHA-256 hashes. |
+| [GHSA-4j2p-28q2-5m79](https://github.com/advisories/GHSA-4j2p-28q2-5m79) and PYSEC-2026-3804 (same CVE) | qwen-tts-hf 0.1.1.post1 requires Accelerate ==1.12.0. The advisory covers versions through 1.14.0 and names no patched version. | Voice loads single-file safetensors for the model and speech tokenizer. It accepts no external checkpoint index or shard paths. |
+| [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) | Gradio 6.34.0 requires Pillow >=8.0,<14.0. The latest wheel is 13.0.0, still affected. No patched release is listed. | Voice accepts WAV audio and text. It never processes images or calls ImageMath. |
+
+The installer checks model weights against their SHA-256 pins. Workers load them offline.
+Before each engine worker or player launch, Voice verifies the runtime file inventory and
+SHA-256 hashes against a format-2 receipt in `DATA_DIR`. The Qwen inventory includes model files.
+Workers communicate locally over stdio. qwen-tts-hf requires Gradio and its web dependencies,
+but Voice starts no Gradio or other web server.
+
+Transformers 5.17.0 through 5.20.2 apply the default RoPE initializer from qwen-tts-hf to Mimi.
+It expects `config.rope_theta`, which Mimi stores in `config.rope_parameters`. From 5.21.0
+through 5.24.1 the tokenizer fails earlier when it assigns to the read-only `MimiModel.upsample`.
+The offline stress loader uses `RUAccent.normalize` from 1.5.8.3. Version 1.6 removes it
+and 2.0 changes the loader API. Transformers 5.16.1 requires tokenizers <0.24.0, so the lock
+uses 0.23.3. Numba 0.68.1 keeps Qwen on NumPy 2.5.5 (<2.6). Silero uses NumPy 2.6.0.
+
+### Nano offline inference
+
+Voice 0.6.1 uses an intentionally minimal [32-wheel lock](build/nano-requirements.lock.txt)
+for offline CPU inference with ONNX Runtime and eSpeak NG. The 2026-12-29 review found
+**zero security advisories** for those 32 pins. Repeat the review when the lock changes.
+
+The installer uses `--no-deps` with hash-checked binary wheels. The worker loads
+`kittenml.kittentts2_tiny.KittenTTS2Tiny` with local int8 weights. The lock omits 19 dependencies
+for upstream CLI, UI, training and other unused features. They are optional for this worker.
+`kittenml==0.9.9` declares them as requirements in its distribution metadata, so a bare
+`uv pip check` exits 1 and reports all 19 missing. This exception covers only the 19 names
+in the [Nano installer test](build/install-nano-runtime.test.mjs). A missing inference wheel
+or a changed runtime still fails verification.
+
+The offline check verified the four pinned model files and produced 120,000 bytes of PCM at
+24 kHz. The installer checks the pinned versions and wheel records. Before launch, Voice checks
+the runtime against its format-2 receipt. These checks cover the supported inference path only.
 
 ## Your own speakers
 

@@ -1,27 +1,25 @@
 // Builds companions-<version>.flockplugin: a zip with plugin.json, the modules
 // that the backend runs, and SHA256SUMS over them.
 //
-//   node build/pack.mjs <folder outside the plugin> [--version 0.1.0]
+//   node build/pack.mjs <folder outside the plugin> [--version 0.5.1]
 //
-// Without a version the package has the one of plugin.json. A named one is
-// written into the packed manifest and nowhere else. A version before 0.2.0 also
-// asks for no more than it did then: the code is the same and finds out from its
-// manifest what it may ask the host for.
+// Historical manifest transformations are only for in-memory test fixtures.
 //
 // Only modules get in. Tests and the local logs that Git ignores are left out,
 // and any other file, such as data, a log or a key, stops the build: nobody meant
 // to put it there. The finished package is read back and checked before it is
 // written.
 
+import { spawnSync } from "node:child_process";
+import { isBuiltin } from "node:module";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -110,16 +108,29 @@ function checkFile(name, content) {
   checkNeutrality(name, text);
 }
 
-/** Every `import` of a file must find its module in the package. */
-function checkImports(name, content, names) {
-  const imports = content
-    .toString("utf8")
-    .matchAll(/^(?:import|export)\s(?:[^"';]*\sfrom\s)?"([^"]+)";/gm);
-  for (const [, target] of imports) {
-    if (target.startsWith("node:")) continue;
-    const path = new URL(target, `file:///${name}`).pathname.slice(1);
-    if (!target.startsWith(".") || !names.has(path)) {
-      throw new Error(`${name} imports ${target}, which is not packed.`);
+// Parse as data in a single build-only process. No linking or evaluation.
+function checkImports(files) {
+  const modules = files.filter(([name]) => name.endsWith(".mjs"));
+  const names = new Set(modules.map(([name]) => name));
+  const parser = [
+    'const { SourceTextModule } = require("node:vm");',
+    'const sources = JSON.parse(require("node:fs").readFileSync(0, "utf8"));',
+    'if (process.versions.node.split(".")[0] !== "24") throw Error("Node 24 required");',
+    'process.stdout.write(JSON.stringify(sources.map(source => new SourceTextModule(source).moduleRequests)));',
+  ].join("\n");
+  const result = spawnSync(process.execPath, ["--experimental-vm-modules", "-e", parser], {
+    input: JSON.stringify(modules.map(([, content]) => content.toString("utf8"))),
+    encoding: "utf8",
+  });
+  if (result.status !== 0) throw new Error("Module parsing failed. Use Node 24.");
+  const requests = JSON.parse(result.stdout);
+  for (const [index, [name]] of modules.entries()) {
+    for (const { specifier, attributes } of requests[index]) {
+      if (Object.keys(attributes).length) throw new Error("Unsupported module attributes.");
+      if (isBuiltin(specifier)) continue;
+      const path = posix.join(posix.dirname(name), specifier);
+      if (!/^\.{1,2}\//.test(specifier) || !names.has(path))
+        throw new Error(name + " imports " + specifier + ", which is not packed.");
     }
   }
 }
@@ -150,11 +161,13 @@ export function verify(zip) {
       throw new Error(`${name} is not the file that ${SUMS} lists.`);
     }
     listed.delete(name);
-    checkImports(name, content, contents);
   }
   for (const name of listed.keys()) {
     throw new Error(`${name} is listed and missing.`);
   }
+  if (!contents.get(SUMS).equals(checksums(files.filter(([name]) => name !== SUMS))))
+    throw new Error("The SHA256SUMS rows are not unique and canonical.");
+  checkImports(files);
   const manifest = JSON.parse(contents.get(MANIFEST).toString("utf8"));
   if (!contents.has(manifest.backend.entry)) {
     throw new Error(`${manifest.backend.entry} is missing.`);
@@ -162,15 +175,19 @@ export function verify(zip) {
   return manifest;
 }
 
+function checksums(files) {
+  const sums = files
+    .map(([name, content]) => `${sha256(content)}  ${name}\n`)
+    .join("");
+  return Buffer.from(sums);
+}
+
 /**
  * Puts SHA256SUMS before the files and checks the result.
  * @param {[name: string, content: Buffer][]} files
  */
 export function build(files) {
-  const sums = files
-    .map(([name, content]) => `${sha256(content)}  ${name}\n`)
-    .join("");
-  const zip = writeZip([[SUMS, Buffer.from(sums)], ...files]);
+  const zip = writeZip([[SUMS, checksums(files)], ...files]);
   return { zip, manifest: verify(zip) };
 }
 
@@ -209,20 +226,15 @@ function asBefore(manifest, version) {
 }
 
 /** The same files, with another version in the manifest. */
-function withVersion(files, version) {
-  if (version === undefined) return files;
-  if (!VERSION.test(version)) throw new Error("A version looks like 0.2.0.");
-  return files.map(([name, content]) => {
+export function fixtureFiles(version) {
+  const snapshot = new Map([
+    ["0.1.0", "0.2.0"], ["0.2.0", "0.2.0"],
+    ["0.3.0", "0.3.1"], ["0.3.1", "0.3.1"], ["0.4.0", "0.4.0"],
+  ]).get(version);
+  if (!snapshot) throw new Error("Unknown fixture version.");
+  return collect().map(([name, content]) => {
     if (name !== MANIFEST) return [name, content];
-    const snapshot = {
-      "0.1": "0.2.0",
-      "0.2": "0.2.0",
-      "0.3": "0.3.1",
-      "0.4": "0.4.0",
-    }[version.slice(0, version.lastIndexOf("."))];
-    const source = snapshot
-      ? readFileSync(new URL(`./plugin-${snapshot}.json`, import.meta.url))
-      : content;
+    const source = readFileSync(new URL("./plugin-" + snapshot + ".json", import.meta.url));
     const current = JSON.parse(source.toString("utf8"));
     const manifest = version.startsWith("0.1.")
       ? asBefore(current, version)
@@ -242,11 +254,20 @@ export function pack(folder, { version } = {}) {
   if (!inside.startsWith("..") && !isAbsolute(inside)) {
     throw new Error("The package goes to a folder outside the plugin.");
   }
-  const { zip, manifest } = build(withVersion(collect(), version));
+  if (version !== undefined && !VERSION.test(version)) throw new Error("A version looks like 0.5.1.");
+  const { zip, manifest } = build(collect());
+  if (version !== undefined && version !== manifest.version)
+    throw new Error("Only the current version can be packed.");
   const path = join(target, `${manifest.id}-${manifest.version}.flockplugin`);
   mkdirSync(target, { recursive: true });
-  writeFileSync(`${path}.tmp`, zip);
-  renameSync(`${path}.tmp`, path);
+  try {
+    writeFileSync(path, zip, { flag: "wx", flush: true });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const actual = readFileSync(path);
+  if (!actual.equals(zip) || sha256(actual) !== sha256(zip))
+    throw new Error("Archive differs from the candidate. Keep the existing file.");
   return { path, sha256: sha256(zip) };
 }
 
@@ -263,7 +284,7 @@ if (import.meta.main) {
   );
   if (!isKnown || positionals.length !== 1 || version === true) {
     console.error(
-      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.1.0]",
+      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.5.1]",
     );
     process.exitCode = 2;
   } else {

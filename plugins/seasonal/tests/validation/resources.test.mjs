@@ -1,8 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { crc32, deflateSync } from "node:zlib";
+import { checkSlug } from "../../backend/catalog.mjs";
 import { validate } from "../../tooling/validate.mjs";
 import { audioFixture, neutral, wav } from "./neutral.mjs";
+
+function namedImage(id) {
+  const { pack, images } = neutral();
+  const named = JSON.parse(
+    JSON.stringify(pack).replaceAll('"tiles"', JSON.stringify(id)),
+  );
+  return validate(named, new Map([[id, images.get("tiles")]]));
+}
+
+test("audit_seasonal_8_regression", () => {
+  for (const id of [
+    "com0",
+    "com1",
+    "com9",
+    "lpt0",
+    "lpt1",
+    "lpt9",
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    "a.b",
+    "a".repeat(33),
+  ]) {
+    assert.throws(() => checkSlug(id), /Invalid resource name/);
+    assert.throws(() => namedImage(id), id);
+  }
+});
+
+test("audit_seasonal_8_control", () => {
+  for (const id of ["com10", "lpt-light", "sakura", "a".repeat(32)]) {
+    checkSlug(id);
+    assert.equal(namedImage(id).nodes, 7);
+  }
+});
 
 test("pair fixture changes only completion, defaults to sound off and preserves cue order", () => {
   const { pack, resources, context } = audioFixture();

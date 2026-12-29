@@ -398,9 +398,13 @@ async function checkCase(testCase, run) {
   const { context, report } = run;
   const total = report.groups[testCase.group];
   const found = new Map();
+  const counted = new Set();
   const undecided = {};
   const add = (problems, delivery) => {
     for (const [kind, detail] of problems) {
+      const pair = `${delivery}:${kind}`;
+      if (counted.has(pair)) continue;
+      counted.add(pair);
       const entry = found.get(kind) ?? {
         kind,
         deliveries: 0,

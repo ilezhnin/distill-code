@@ -5,10 +5,15 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { partsOf, passages, shortRuns } from "./check-endings.mjs";
+import { QwenEngine, runtimeOptions } from "../backend/tts-qwen-adapter.mjs";
+import { receiptPath, runtimeSnapshot } from "../backend/worker.mjs";
+import { Speaking, partsOf, passages, shortRuns, wav } from "./check-endings.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const python = ["python", "python3"].find(
@@ -185,4 +190,95 @@ describe("the passages", () => {
     assert.ok(long.length >= 30, `${long.length} long ones`);
     assert.ok(long.every(({ length }) => length <= 400));
   });
+});
+
+it("audit_v22_regression: refuses an empty speech plan before waiting for playback", { timeout: 1000 }, async (t) => {
+  const reader = new Speaking(HERE, HERE);
+  t.after(() => reader.close());
+  for (const text of ["", "```js\nconst n = 1;\n```"])
+    await assert.rejects(reader.read("sveta", text), { code: "nothing_to_say" });
+});
+
+it("audit_v22_control: waits for sound, reports metrics and preserves a sink error", async (t) => {
+  const reader = new Speaking(HERE, HERE);
+  t.after(() => reader.close());
+  const finish = Promise.withResolvers();
+  const written = Promise.withResolvers();
+  const pcm = Buffer.alloc(480, 1);
+  const failure = new Error("Cannot read PCM");
+  t.mock.method(QwenEngine.prototype, "synthesize", async function* ({ text }) {
+    if (text === "Ошибка.") {
+      yield { get pcm() { throw failure; } };
+      return;
+    }
+    yield { pcm };
+    written.resolve();
+    await finish.promise;
+  });
+  let done = false;
+  const reading = reader.read("sveta", "Раз.").finally(() => { done = true; });
+  await written.promise;
+  assert.equal(done, false);
+  finish.resolve();
+  const take = await reading;
+  assert.deepEqual(take.requests, ["Раз."]);
+  assert.deepEqual(take.pcm, pcm);
+  assert.ok(Number.isFinite(take.first) && Number.isFinite(take.speed));
+  await assert.rejects(reader.read("sveta", "Ошибка."), (error) => error === failure);
+});
+
+function controlFolders(t) {
+  const root = mkdtempSync(join(tmpdir(), "voice-endings-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const out = join(root, "out");
+  const samples = ["samples", "round2/samples"].map((name) => join(root, name));
+  for (const folder of samples) mkdirSync(folder, { recursive: true });
+  const args = [HERE + "check-endings.mjs", root, root, "--whisper", root, "--out", out];
+  return { root, out, samples, args };
+}
+
+it("audit_v12_regression: rejects unknown, unconfigured and empty suites before creating output", (t) => {
+  const { root, out, args } = controlFolders(t);
+  for (const only of [["typo"], ["control"], ["control", "--control", root]]) {
+    const result = spawnSync(process.execPath, [...args, "--only", ...only], { encoding: "utf8" });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /Usage/);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+it("audit_v12_control: evaluates both selected control folders and emits the results", async (t) => {
+  const { root, out, samples, args } = controlFolders(t);
+  for (const folder of samples) writeFileSync(join(folder, "sample_A.wav"), wav(Buffer.alloc(480), 24000));
+
+  const options = runtimeOptions(root, root);
+  const home = join(root, "home");
+  mkdirSync(home);
+  for (const file of ["python.exe", "python312.dll"]) writeFileSync(join(home, file), "test");
+  mkdirSync(dirname(options.python), { recursive: true });
+  writeFileSync(options.python, "test");
+  writeFileSync(join(dirname(options.python), "..", "pyvenv.cfg"),
+    `home = ${home}\ninclude-system-site-packages = false\n`);
+  for (const { folder } of options.models) mkdirSync(folder, { recursive: true });
+  writeFileSync(receiptPath(root, "qwen"), JSON.stringify(await runtimeSnapshot(options)));
+
+  // Run the CLI with a stand-in for Whisper. It reads the actual selected input list.
+  const installer = new URL("./install-nano-runtime.mjs", import.meta.url);
+  const whisper = `
+    import { mock } from "node:test";
+    import { readFileSync } from "node:fs";
+    async function runProgram(command, args) {
+      const entries = JSON.parse(readFileSync(args.at(-1), "utf8"));
+      return entries.map(entry => JSON.stringify({ ...entry, failed: [] })).join("\\n");
+    }
+    mock.module(${JSON.stringify(installer.href)}, { namedExports: { runProgram } });
+  `;
+  const result = spawnSync(process.execPath, [
+    "--experimental-test-module-mocks", "--import", "data:text/javascript," + encodeURIComponent(whisper),
+    ...args, "--only", "control", "--control", root,
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /control: passed/);
+  const heard = JSON.parse(readFileSync(join(out, "control.heard.json"), "utf8"));
+  assert.deepEqual(heard.map(({ file }) => file), samples.map((folder) => join(folder, "sample_A.wav")));
 });

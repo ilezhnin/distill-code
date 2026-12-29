@@ -162,6 +162,20 @@ function readInput(value) {
 
 const readInputs = (value) => readList(value, "inputs", readInput);
 
+function readAudience(value, author) {
+  const proof = readObject(value, "approvedAudience", ["action", "members", "accounts", "hash"]);
+  const members = readMembers(proof.members);
+  const accounts = readMembers(proof.accounts);
+  const action = readOneOf(proof.action, "action", ["operator_publish", "same_account"]);
+  if (!author || !members.some((one) => sameMember(one, author)) ||
+      accounts.length !== members.length ||
+      members.some((member) => !accounts.some((one) => one.companion === member.companion)) ||
+      (action === "same_account" && accounts.some((one) =>
+        one.account !== accounts[0].account || one.provider !== accounts[0].provider)))
+    throw invalid("approvedAudience");
+  return Object.freeze({ members, accounts, action, hash: readId(proof.hash, "hash") });
+}
+
 function readEntry(value) {
   const entry = readObject(value, "entry", [
     "id",
@@ -177,6 +191,7 @@ function readEntry(value) {
     "inputs",
     "sources",
     "dissents",
+    "approvedAudience",
   ]);
   const { author, kind, text } = entry;
   const kinds = author === null ? OPERATOR_KINDS : TURN_KINDS;
@@ -196,6 +211,9 @@ function readEntry(value) {
     to: orNull(entry.to, (one) => readId(one, "to")),
     text: readProse(text, "text", MAX_TEXT),
     hash: entry.hash,
+    ...(entry.approvedAudience !== undefined && {
+      approvedAudience: readAudience(entry.approvedAudience, author),
+    }),
     dissent: orNull(entry.dissent, (one) =>
       readProse(one, "dissent", MAX_DISSENT),
     ),
@@ -419,6 +437,13 @@ function checkLinks({
     needAll(inputs, earlier);
     for (const one of [...sources, ...dissents]) need(earlier, one, "sources");
     earlier.add(entry);
+  }
+  for (const { id, text, dissent, sources, approvedAudience } of entries) {
+    if (!approvedAudience) continue;
+    const notes = relations.filter((one) => one.evidence.includes(id))
+      .map(({ toward, note }) => ({ toward, note }));
+    if (hashOf(JSON.stringify({ text, dissent, sources, relations: notes })) !== approvedAudience.hash)
+      throw invalid("approvedAudience");
   }
   for (const { inputs } of turns) needAll(inputs, known);
   for (const { entries: marked } of marks) {

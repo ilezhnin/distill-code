@@ -71,7 +71,7 @@ describe("caps", () => {
     budget = take(budget, "a1", { maximum: { costMicroUsd: 500 } });
     budget = settle(budget, { attempt: "a1", usage: { costMicroUsd: 900 } });
     assert.equal(reportBudget(budget, NOON).used.costMicroUsd, 900);
-    const { reason } = ask(budget, { maximum: { costMicroUsd: 0 } });
+    const { reason } = ask(budget, { maximum: { costMicroUsd: 1 } });
     assert.equal(reason, "cap_reached");
   });
 
@@ -250,4 +250,47 @@ describe("the ledger", () => {
       });
     }
   });
+});
+
+it("audit_c10_regression", () => {
+  for (const metric of ["tokens", "costMicroUsd"]) {
+    const budget = setLimits(createBudget(), { [metric]: 0 });
+    for (const origin of ["council", "sleep", "initiative"]) {
+      const result = reserve(budget, { origin, attempt: "zero", now: NOON, maximum: { [metric]: 0 } });
+      assert.equal(result.decision.allowed, false);
+      assert.equal(result.budget, budget);
+    }
+  }
+});
+
+it("audit_c10_control", () => {
+  const budget = take(setLimits(createBudget(), { tokens: 1 }), "one", { maximum: { tokens: 1 } });
+  const done = settle(budget, { attempt: "one", usage: { tokens: 0 } });
+  assert.equal(reportBudget(done, NOON).used.tokens, 0);
+});
+
+it("audit_c21_regression", () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    for (const [start, end, expected] of [
+      ["2026-11-01T01:05:00-08:00", "01:45", "2026-11-01T01:45:00-08:00"],
+      ["2026-03-08T01:55:00-08:00", "02:30", "2026-03-08T03:00:00-07:00"],
+    ]) {
+      const budget = setQuietHours(createBudget(), { start: "00:30", end });
+      const until = Date.parse(expected);
+      assert.equal(quietUntil(budget, Date.parse(start)), until);
+      assert.equal(quietUntil(budget, until - 1), until);
+      assert.equal(quietUntil(budget, until), null);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+it("audit_c21_control", () => {
+  const budget = setQuietHours(createBudget(), { start: "23:00", end: "06:00" });
+  assert.equal(quietUntil(budget, at(9, 23)), quietUntil(budget, at(10, 5)));
+  assert.equal(quietUntil(budget, at(10, 6)), null);
 });

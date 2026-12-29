@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkSlug, packs, WINTER } from "../backend/catalog.mjs";
 import { parseJson } from "../backend/json.mjs";
-import { validate } from "../tooling/validate.mjs";
+import { serializePack, validate } from "../tooling/validate.mjs";
 import { manifest } from "./manifest.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
@@ -32,7 +32,6 @@ const MODULES = [
 ];
 const MiB = 1024 * 1024;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const json = (value) => Buffer.from(JSON.stringify(value));
 const cueIds = (id) =>
   id === WINTER ? ["w-silent-night", "w-sugar-plum"] : [id];
 const allCues = [...new Set(packs.flatMap((row) => cueIds(row.id)))];
@@ -75,11 +74,111 @@ export function checkWav(bytes) {
   );
 }
 
+// Release inventory is independent of the export under test. Responsive
+// alternatives share a slot or scene and may add layers within a palette.
+const baseSlots = [
+  "avatar",
+  "chat-background",
+  "chat-hang",
+  "chat-rim",
+  "composer",
+  "shell-background",
+  "shell-corner",
+  "sidebar-rim",
+  "toast-card",
+  "toast-emblem",
+  "toast-rim",
+];
+export const releaseScenes = {
+  "april-fools": ["spring-can", "stowaway-paper-fish"],
+  "cosmonautics-day": ["liftoff", "capsule-returns"],
+  "earth-day": ["maple-key-grows", "hatchling-meets-tide"],
+  easter: ["hare-hides-egg", "chick-hatches"],
+  "flock-anniversary": ["room-on-the-wire", "candle-courier"],
+  "flock-lantern-festival": ["lantern-kindling", "lantern-relay"],
+  "friday-the-13th": ["cat-under-ladder", "mending-mirror"],
+  halloween: ["blinking-eyes", "pumpkin-vigil"],
+  harvest: ["harvest-mouse", "harvest-scarecrow"],
+  "lunar-new-year": ["lunar-dragon", "lunar-plum"],
+  perseids: ["perseids-goose", "perseids-observatory"],
+  "programmers-day": ["carry-the-one", "duck-untangles"],
+  "saint-patrick": ["saint-patrick-fourth-leaf", "saint-patrick-empty-shoes"],
+  sakura: ["sakura-blossoms", "sakura-gust"],
+  "spring-festival": [
+    "spring-festival-maypole-bees",
+    "spring-festival-dandelion-flight",
+  ],
+  "summer-solstice": ["solstice-sun-gate", "solstice-bee-visit"],
+  "talk-like-a-pirate-day": ["kraken-courtesy", "buried-treasure"],
+  tanabata: ["tanabata-wish-on-wind", "tanabata-magpie-bridge"],
+  valentines: ["valentines-love-letter", "valentines-snail-meeting"],
+  "w-afterglow": ["fox-pounce", "sleigh-delivery", "bullfinch"],
+  "w-ambient": ["snowman-build", "sleigh-delivery", "fox-pounce"],
+  "w-buildup": ["snowman-build", "sleigh-delivery", "bullfinch"],
+  "w-celebration": ["bullfinch", "sleigh-delivery", "snowman-build"],
+  "w-new-year-countdown": [
+    "snowman-build",
+    "midnight-clock",
+    "sleigh-delivery",
+  ],
+  "w-new-year": ["bullfinch", "midnight-clock", "sleigh-delivery"],
+  "winter-wonderland": ["snowman-build", "bullfinch", "fox-pounce"],
+};
+
+assert.deepEqual(
+  Object.keys(releaseScenes).sort(),
+  packs.map((p) => p.packId).sort(),
+  "Seasonal release catalog",
+);
+
+// validate() already proves unique IDs, both card colors, nonempty trees
+// ending in actual images, and exact image usage for this pack.
+function checkRelease(pack, winter) {
+  const slots =
+    pack.id === "halloween" ? [...baseSlots, "composer-hang"] : baseSlots;
+  assert.deepEqual(
+    pack.slots.map((s) => s.slot).sort(),
+    slots.toSorted(),
+    `${pack.id} slots`,
+  );
+  assert.deepEqual(
+    pack.scenes.map((s) => s.id).sort(),
+    releaseScenes[pack.id].toSorted(),
+    `${pack.id} scenes`,
+  );
+  function checkAction(node) {
+    assert(!node.tracks?.some((t) => t.loop), "Ambient motion in a scene");
+    node.children?.forEach(checkAction);
+  }
+  for (const item of [...pack.slots, ...pack.scenes]) {
+    if (item.slot === "toast-card") continue;
+    const schemes = new Set();
+    const wings = [];
+    for (const { when, root } of item.layers) {
+      if (when.composer === false) wings.push(when.scheme);
+      else {
+        schemes.add(when.scheme);
+        if (item.id && !winter) checkAction(root);
+      }
+    }
+    const name = `${pack.id}/${item.slot ?? item.id}`;
+    assert.deepEqual(schemes, new Set(["dark", "light"]), `${name} palettes`);
+    if (item.id && !winter)
+      assert.deepEqual(wings.sort(), ["dark", "light"], `${name} wings`);
+  }
+}
+
 // A single compiler result can be checked independently of a release build.
-export function readVisual(root, packId, images = new Map()) {
+export function readVisual(
+  root,
+  packId,
+  images = new Map(),
+  { release = false, winterExport = false } = {},
+) {
   const row = packs.find((item) => item.packId === packId);
   assert(row, "Unknown pack");
-  const pack = parseJson(read(root, `${ART}/packs/${packId}.json`, 4 * MiB));
+  const input = read(root, `${ART}/packs/${packId}.json`, 4 * MiB);
+  const pack = parseJson(input);
   assert.equal(pack.id, packId, "Wrong pack in file");
   assert(
     Array.isArray(pack.images) && pack.images.length <= 128,
@@ -96,11 +195,16 @@ export function readVisual(root, packId, images = new Map()) {
     assert(encoded <= 32 * MiB, "Image budget");
     resources.set(id, bytes);
   }
+  // Winter's exporter has already inserted cues. Reconstruct its exact
+  // bytes from the visual input before accepting it into the combined set.
+  if (winterExport) pack.completion = null;
   const stats = validate(pack, resources);
+  if (release) checkRelease(pack, row.id === WINTER);
+  const visual = winterExport ? serializePack(pack) : input;
   pack.completion = { id: row.id, cues: cueIds(row.id) };
-  const content = json(pack);
-  assert(content.length <= 4 * MiB, "Pack with cues exceeds 4 MiB");
-  return { content, stats: { ...stats, bytes: content.length } };
+  const content = serializePack(pack);
+  if (winterExport) assert(content.equals(input), packId);
+  return { pack, visual, content, stats: { ...stats, bytes: content.length } };
 }
 
 function sums(entries) {
@@ -159,7 +263,9 @@ export function build(input, locale = "en") {
   const reports = {};
   const images = new Map();
   for (const { packId } of packs) {
-    const { content, stats } = readVisual(root, packId, images);
+    const { content, stats } = readVisual(root, packId, images, {
+      release: true,
+    });
     add(`${ART}/packs/${packId}.json`, content);
     reports[packId] = stats;
   }
@@ -204,7 +310,7 @@ export function pack(input, outDir, locale = "en") {
     target,
     `${descriptor.id}-${descriptor.version}.flockplugin`,
   );
-  writeFileSync(file, zip, { flag: "wx" });
+  writeFileSync(file, zip, { flag: "wx", flush: true });
   assert(readFileSync(file).equals(zip), "Package write mismatch");
   return {
     file,

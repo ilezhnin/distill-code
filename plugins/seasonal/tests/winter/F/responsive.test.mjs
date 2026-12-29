@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { table } from "../../../tooling/responsive-validation.mjs";
 import { capturePalette, placeAt } from "../../../tooling/winter/F/index.mjs";
 import { background } from "../../../tooling/winter/F/responsive.mjs";
 import { studio } from "../../../tooling/winter/F/studio.mjs";
 import { resolve } from "./resolve.mjs";
+
+test("audit_seasonal_9_control", () => {
+  for (const termsFirst of [false, true]) {
+    const { row, layout } = table({ termsFirst });
+    assert.throws(() => row(Array(5).fill(["width", 1])), /Layout budget/);
+    for (let i = 0; i < 512; i++) assert.equal(row([["width", i]]), i);
+    assert.equal(row([["width", 0]]), 0);
+    assert.throws(() => row([["width", 512]]), /Layout budget/);
+    assert.equal(layout.length, 512);
+    assert.deepEqual(table({ termsFirst }).layout, []);
+  }
+});
 
 function near(actual, expected) {
   assert(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);

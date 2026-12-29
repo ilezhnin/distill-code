@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  symlinkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -99,7 +100,7 @@ describe("the store", () => {
         ['{"private":"canary', "store_damaged"],
         ["null", "store_damaged"],
         ["{}", "store_damaged"],
-        ['{"version":4}', "newer_version"],
+        ['{"version":5}', "newer_version"],
       ]) {
         filled();
         writeFileSync(path, text);
@@ -140,7 +141,7 @@ describe("the store", () => {
     assert.equal(existsSync(`${file}.tmp`), false);
     for (const [text, code] of [
       ['{"version":1}', "store_damaged"],
-      ['{"version":4}', "newer_version"],
+      ['{"version":5}', "newer_version"],
     ]) {
       writeFileSync(file, text);
       assert.throws(() => CompanionStore.open(dataDir), { code });
@@ -193,4 +194,106 @@ describe("the store", () => {
     }
     assert.deepEqual(CompanionStore.open(dataDir).index, store.index);
   });
+});
+
+// Frozen, invented files. No production serializer participates in these snapshots.
+const historical = {
+  1: ['{"version":1,"companions":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","persona":null,"disclosures":[{"provider":"provider-a","account":"account-1"}]}],"profiles":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","name":"North","role":"","style":"","boundaries":[]}],"chats":[{"chat":"chat-1","companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11"}]}',
+    '{"version":1,"traits":{"version":1,"set":{"warmth":{"score":53,"pinned":true}},"drift":[]},"budget":{"version":1,"limits":{"turns":10,"tokens":null,"costMicroUsd":235},"quietHours":null,"entries":[]},"sleep":{"version":1,"run":null,"reports":[]},"initiative":{"version":1,"enabled":false,"everyMinutes":240,"enabledAt":null,"stoppedAt":null,"lastAt":null}}'],
+  2: ['{"version":2,"companions":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","persona":null,"disclosures":[{"provider":"provider-a","account":"account-1"}]}],"profiles":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","name":"North","role":"","style":"","boundaries":[],"prompt":"Keep this.","goals":["Grow"]}],"chats":[{"chat":"chat-1","companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11"}]}',
+    '{"version":2,"traits":{"version":1,"set":{"warmth":{"score":53,"pinned":true}},"drift":[]},"budget":{"version":1,"limits":{"turns":10,"tokens":null,"costMicroUsd":235},"quietHours":null,"entries":[]},"sleep":{"version":1,"run":{"id":"checkpoint","startedAt":12,"skipped":{"secret":0,"tooLong":0,"later":0},"attempt":null,"batches":[{"basis":[{"session":"chat-1","turn":"old/q","start":0,"end":4}],"result":null}]},"reports":[]},"initiative":{"version":1,"enabled":false,"everyMinutes":240,"enabledAt":null,"stoppedAt":null,"lastAt":null,"deliver":"notice"}}'],
+  3: ['{"version":3,"companions":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","persona":null,"disclosures":[{"provider":"provider-a","account":"account-1"}]}],"profiles":[{"id":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","name":"North","role":"","style":"","boundaries":[],"prompt":"Keep this.","goals":["Grow"],"timeAware":true,"returnAfterMinutes":360,"starters":["Hello"],"returners":[]}],"chats":[{"chat":"chat-1","companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11"}]}',
+    '{"version":3,"traits":{"version":1,"set":{"warmth":{"score":53,"pinned":true}},"drift":[]},"budget":{"version":1,"limits":{"turns":10,"tokens":null,"costMicroUsd":235},"quietHours":null,"entries":[]},"sleep":{"version":1,"run":null,"reports":[]},"initiative":{"version":1,"enabled":false,"everyMinutes":240,"enabledAt":null,"stoppedAt":null,"lastAt":null,"deliver":"notice"},"bond":{"enabled":true,"since":1,"baseScore":0,"baseXp":54,"stages":[{"min":0,"name":"New"}],"milestones":[],"dailyXp":10,"graceDays":7,"decayPerDay":1,"evaluations":[]}}'],
+};
+function installSnapshot(version) {
+  const id = '3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11';
+  const [index, state] = historical[version];
+  mkdirSync(join(dataDir, "histories"), { recursive: true });
+  mkdirSync(join(dataDir, "autonomy"));
+  writeFileSync(join(dataDir, "companions.json"), index);
+  writeFileSync(join(dataDir, "autonomy", id + ".json"), state);
+  writeFileSync(join(dataDir, "histories", id + ".json"), '{"version":1,"companion":"3f0c5a52-6d0e-4b43-9a51-0c6c1d5a7e11","ledger":{"version":1,"exchanges":[{"lineage":"chat-1","turn":"old","ordinal":1,"startedAt":10,"outcome":"completed","messages":[{"id":"q","author":"operator","revision":2,"text":"Test"}]}]},"memories":{"version":1,"memories":[],"revoked":[]}}');
+  return id;
+}
+
+it("audit_c32_regression", () => {
+  for (const version of [1, 2, 3]) {
+    dataDir = mkdtempSync(join(TEMPORARY, "legacy-"));
+    installSnapshot(version);
+    const store = CompanionStore.open(dataDir);
+    assert.equal(store.history(ID).toJSON().ledger.exchanges[0].messages[0].revision, 2);
+    assert.equal(store.index.companions[0].disclosures[0].account, "account-1");
+    assert.equal(store.index.profiles[0].prompt, version === 1 ? "" : "Keep this.");
+    assert.equal(store.autonomy(ID).initiative.deliver, version === 1 ? "chat" : "notice");
+    if (version === 3) assert.equal(store.autonomy(ID).bond.baseXp, 54);
+  }
+});
+
+it("audit_c32_control", () => {
+  installSnapshot(2);
+  writeFileSync(join(dataDir, "companions.json"), historical[2][0].replace('"North"', "null"));
+  assert.throws(() => CompanionStore.upgrade(dataDir), { code: "store_damaged" });
+});
+
+it("audit_c13_regression", () => {
+  installSnapshot(2);
+  const index = join(dataDir, "companions.json");
+  const history = join(dataDir, "histories", ID + ".json");
+  const original = readFileSync(history, "utf8");
+  for (const damaged of ["null", "{", original.replace(ID, "other")]) {
+    writeFileSync(history, damaged);
+    assert.throws(() => CompanionStore.upgrade(dataDir), { code: "store_damaged" });
+    assert.equal(readFileSync(index, "utf8"), historical[2][0]);
+  }
+  writeFileSync(history, original);
+  mkdirSync(join(dataDir, "councils"));
+  writeFileSync(join(dataDir, "councils", "room.json"), "null");
+  assert.throws(() => CompanionStore.upgrade(dataDir), { code: "store_damaged" });
+  assert.equal(readFileSync(index, "utf8"), historical[2][0]);
+});
+
+it("audit_c13_control", () => {
+  installSnapshot(3);
+  CompanionStore.upgrade(dataDir);
+  const store = CompanionStore.open(dataDir);
+  assert.deepEqual(store.autonomy(ID).attempts, []);
+  assert.deepEqual(store.index.pendingDeletes, []);
+  assert.equal(store.autonomy(ID).bond.baseXp, 54);
+});
+
+it("audit_c11_regression", () => {
+  const store = filled();
+  const path = join(dataDir, "autonomy", ID + ".json");
+  mkdirSync(path, { recursive: true });
+  assert.throws(() => store.deleteCompanion(ID), { code: "store_failed" });
+  assert.deepEqual(CompanionStore.open(dataDir).index.pendingDeletes, [ID]);
+  assert.equal(store.history(ID), undefined);
+  assert.throws(() => store.saveIndex(INDEX));
+  rmSync(path, { recursive: true });
+  assert.deepEqual(CompanionStore.open(dataDir).index.pendingDeletes, []);
+});
+
+it("audit_c11_control", () => {
+  const store = filled();
+  mkdirSync(join(dataDir, "companions.json.tmp"));
+  assert.throws(() => store.deleteCompanion(ID));
+  assert.ok(store.history(ID));
+  assert.equal(store.index.chats.length, 1);
+});
+
+it("audit_c29_regression", () => {
+  const alias = join(dataDir, "alias");
+  symlinkSync(join(import.meta.dirname, ".."), alias, "junction");
+  const target = join(alias, "absent-" + Date.now());
+  try {
+    assert.throws(() => CompanionStore.open(target), { code: "data_dir_in_package" });
+    assert.equal(existsSync(target), false);
+  } finally {
+    if (existsSync(target)) rmSync(target, { recursive: true });
+  }
+});
+
+it("audit_c29_control", () => {
+  const sibling = join(dataDir, "companions-other");
+  assert.deepEqual(CompanionStore.open(sibling).index.chats, []);
 });

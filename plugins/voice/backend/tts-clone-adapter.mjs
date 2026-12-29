@@ -262,7 +262,7 @@ export class CloneEngine {
     return ENGINES[this.#name].capabilities;
   }
 
-  get #python() {
+  get python() {
     const folder = join(this.#baseDir, "runtimes", this.#name);
     return join(folder, "Scripts", "python.exe");
   }
@@ -275,10 +275,10 @@ export class CloneEngine {
   check() {
     if (this.#stub) return;
     const { files, label } = ENGINES[this.#name];
-    if (!isFile(this.#python)) {
+    if (!isFile(this.python)) {
       refuse(
         "runtime_missing",
-        `The runtime of ${label} is not installed: ${this.#python}`,
+        `The runtime of ${label} is not installed: ${this.python}`,
       );
     }
     for (const name of Object.keys(files)) {
@@ -345,7 +345,7 @@ export class CloneEngine {
     if (this.#ready && !this.#worker.ended) return this.#ready;
     const worker = this.#startWorker({
       name: "The speech engine",
-      command: this.#python,
+      command: this.python,
       args: [
         "-I",
         fileURLToPath(new URL("./tts_clone_worker.py", import.meta.url)),

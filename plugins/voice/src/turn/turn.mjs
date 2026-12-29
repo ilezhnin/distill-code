@@ -37,7 +37,7 @@ const VOICED = /[\p{L}\p{N}]/u;
  *   nothing of it can be heard any more. Without `onReady` a message speaks at
  *   once.
  */
-export function startTurn({ queue, chat, grammar, maxLength, onReady }) {
+export function startTurn({ queue, chat, grammar, maxLength, onReady, planOnly = false }) {
   /** The replies of this turn in the queue, by message. */
   const replies = new Map();
   let stopped = false;
@@ -45,8 +45,18 @@ export function startTurn({ queue, chat, grammar, maxLength, onReady }) {
   function replyTo(message) {
     if (!replies.has(message)) {
       const held = onReady ? [] : null;
-      const reply = queue.openReply({ chat, message });
-      replies.set(message, { ...reply, said: 0, held });
+      // A manual plan must not acquire or disturb the floor before validation.
+      const output = planOnly ? null : queue.openReply({ chat, message });
+      const reply = {
+        output, said: 0, held, cancelled: false,
+        isOver: () => reply.cancelled || reply.output?.isOver() === true,
+        cancel(options) {
+          reply.held = null;
+          reply.cancelled = true;
+          return reply.output?.cancel(options) ?? Promise.resolve();
+        },
+      };
+      replies.set(message, reply);
     }
     const reply = replies.get(message);
     // A message that begins after the stop is opened too, but over at once.
@@ -56,17 +66,19 @@ export function startTurn({ queue, chat, grammar, maxLength, onReady }) {
 
   /** The queue counts the sentences of a message through all segments. */
   function say(reply, { text, voice }) {
-    const answer = reply.say({ index: reply.said, text, voice });
+    const answer = reply.output.say({ index: reply.said, text, voice });
     if (answer === "queued") reply.said += 1;
   }
 
   /** Says it now, or keeps it until the message is released. */
   function sayOrHold(message, reply, sentence) {
-    if (!reply.held) return say(reply, sentence);
     if (reply.isOver()) return;
+    if (!reply.held) return say(reply, sentence);
     reply.held.push(sentence);
     if (reply.held.length > 1) return;
     onReady(message, () => {
+      if (reply.isOver()) return false;
+      reply.output ??= queue.openReply({ chat, message });
       const sentences = reply.held ?? [];
       reply.held = null;
       for (const held of sentences) say(reply, held);
@@ -93,10 +105,12 @@ export function startTurn({ queue, chat, grammar, maxLength, onReady }) {
       return Object.freeze({
         /** Takes the next bytes, cut anywhere. Every byte comes once, in order. */
         write(bytes) {
+          if (reply.isOver()) return;
           speak(chunker.push(speakable.push(filter.push(bytes))));
         },
         /** No more text comes: the segment is complete or was cut off. */
         close() {
+          if (reply.isOver()) return;
           speak(chunker.push(speakable.push(filter.end())));
           speak(chunker.push(speakable.end()));
           speak(chunker.end());
@@ -120,11 +134,11 @@ export function startTurn({ queue, chat, grammar, maxLength, onReady }) {
       return silence;
     },
 
-    /**
-     * One message was stopped. Nothing of it is heard any more, whatever still
-     * arrives. The others of the turn speak on, also one that begins later.
-     * Takes and returns the same as `stop()`.
-     */
+    eligible(message) {
+      return !stopped && !replies.get(message)?.isOver();
+    },
+
+    /** Stops this message, including future segments, and no other one. */
     stopMessage(message, options) {
       return replyTo(message).cancel(options);
     },

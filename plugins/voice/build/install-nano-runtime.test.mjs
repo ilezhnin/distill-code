@@ -17,11 +17,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { MODEL, NanoEngine, pythonOf } from "../backend/tts-nano-adapter.mjs";
+import { MODEL, NanoEngine, PINS, pythonOf } from "../backend/tts-nano-adapter.mjs";
 import {
   InstallError,
   install,
+  pinsOf,
   readLock,
   verify,
 } from "./install-nano-runtime.mjs";
@@ -72,14 +74,20 @@ function world({
   fail,
 } = {}) {
   const test = { cacheDir: folder(), fetched: [], commands: [] };
+  test.dataDir = mkdtempSync(join(temp, "proof-"));
+  const home = mkdtempSync(join(temp, "bootstrap-"));
+  for (const name of ["python.exe", "python312.dll"]) writeFileSync(join(home, name), "trusted");
+  const config = `home = ${home}\ninclude-system-site-packages = false\n`;
   const run = async (command, args) => {
     test.commands.push([command, ...args]);
+    if (args.at(-1).includes("RECORD")) return JSON.stringify({ verified: [] });
     if (command === "uv") {
       if (fail === args[0]) throw new InstallError("program_failed", "uv");
       if (args[0] === "venv") {
         const scripts = join(args.at(-1), "Scripts");
         mkdirSync(scripts, { recursive: true });
-        writeFileSync(join(scripts, "python.exe"), "");
+        writeFileSync(join(scripts, "python.exe"), "venv");
+        writeFileSync(join(args.at(-1), "pyvenv.cfg"), config);
       }
       return "";
     }
@@ -93,7 +101,7 @@ function world({
     yield data.subarray(0, 3);
     yield data.subarray(3);
   }
-  test.options = { cacheDir: test.cacheDir, model, lock, run, fetchFile };
+  test.options = { dataDir: test.dataDir, cacheDir: test.cacheDir, model, lock, run, fetchFile };
   test.pathOf = (name) =>
     join(test.cacheDir, "models", "kitten-tts-2-nano", name);
   test.left = () =>
@@ -131,21 +139,66 @@ describe("the pins", () => {
     });
   });
 
-  it("give every package a version and a hash", () => {
-    const text = readFileSync(
-      new URL("./nano-requirements.lock.txt", import.meta.url),
-      "utf8",
-    );
+  const nanoLock = fileURLToPath(new URL("./nano-requirements.lock.txt", import.meta.url));
+
+  it("audit_f_07_regression: verifies the reviewed 32-wheel offline ONNX and eSpeak subset", async () => {
+    const text = readFileSync(nanoLock, "utf8").replaceAll("\r\n", "\n");
+    // The 2026-12-29 advisory scan applies only to this exact set of pins and wheel hashes.
+    const reviewedAdvisories = new Map([
+      ["d07d9cf6753adbc0752feae720a4fd541cb1e8d410c2e678a23a11d4b91b2da9", 0],
+    ]);
+    const digest = createHash("sha256").update(text).digest("hex");
+    assert.equal(reviewedAdvisories.get(digest), 0, "Recheck Nano security advisories for this lock");
+    assert.equal(pinsOf(nanoLock, MODEL), PINS);
     const pins = readLock(text);
     assert.equal(Object.keys(pins).length, 32);
     assert.equal(pins.kittenml, "0.9.9");
     assert.equal(pins.onnxruntime, "1.22.0");
+    assert.equal(pins.numpy, "2.5.5");
+    assert.equal(pins.phonemizer, "3.6.0");
+    assert.equal(pins["espeakng-loader"], "0.2.4");
     for (const entry of text.split(/^(?=[a-z])/m))
       assert.match(
         entry,
         /^\S+==\S+ \\\n( {4}--hash=sha256:[0-9a-f]{64}.*\n)+$/,
       );
     assert.throws(() => readLock("# nothing"), refused("lock_damaged"));
+    // uv pip check reports these declared kittenml requirements. The offline
+    // worker uses KittenTTS2Tiny without the CLI, UI or training paths.
+    const omitted = [
+      "torch", "torchaudio", "transformers", "safetensors", "scipy", "soundfile",
+      "librosa", "brotli", "einops", "diffusers", "omegaconf", "hydra-core",
+      "s3tokenizer", "resemble-perth", "pyloudnorm", "kitten-text-processing",
+      "misaki", "spacy", "num2words",
+    ];
+    assert.equal(new Set(omitted).size, 19);
+    for (const name of omitted) assert.equal(Object.hasOwn(pins, name), false, name);
+
+    const test = world({ packages: pins });
+    const options = { ...test.options, lock: nanoLock };
+    await install(options);
+    const [, pip] = test.commands;
+    assert.ok(pip.includes("--no-deps") && pip.includes("--require-hashes"));
+    assert.equal(pip[pip.indexOf("--only-binary") + 1], ":all:");
+    assert.equal(pip.at(-1), nanoLock);
+    await verify(options);
+    await new NanoEngine({ baseDir: test.cacheDir, dataDir: test.dataDir }).verify();
+  });
+
+  it("audit_f_07_control: rejects missing inference wheels and changed wheel records", async () => {
+    const packages = readLock(readFileSync(nanoLock, "utf8"));
+    for (const name of ["onnxruntime", "espeakng-loader"]) {
+      const test = world({ packages: { ...packages, [name]: null } });
+      await assert.rejects(install({ ...test.options, lock: nanoLock }),
+        refused("runtime_altered", new RegExp(name + " not at all")));
+    }
+    const test = world({ packages });
+    const options = { ...test.options, lock: nanoLock };
+    await install(options);
+    const run = (command, args) => args.at(-1).includes("RECORD")
+      ? JSON.stringify({ wrong: "onnxruntime.dll" })
+      : options.run(command, args);
+    await assert.rejects(verify({ ...options, run }), refused("runtime_altered", /onnxruntime\.dll/));
   });
 });
 
@@ -154,7 +207,7 @@ describe("the installer", () => {
     const test = world();
     const reports = [];
     await install({ ...test.options, report: (text) => reports.push(text) });
-    assert.deepEqual(test.left(), [...NAMES, "python.exe"].sort());
+    assert.deepEqual(test.left(), [...NAMES, "python.exe", "pyvenv.cfg"].sort());
     for (const name of NAMES)
       assert.ok(readFileSync(test.pathOf(name)).equals(CONTENT[name]));
     new NanoEngine({ baseDir: test.cacheDir }).check();
@@ -239,10 +292,10 @@ describe("the installer", () => {
 
   it("does not repair a runtime by itself", async () => {
     const test = world();
-    mkdirSync(join(test.cacheDir, "runtime"));
-    writeFileSync(join(test.cacheDir, "runtime", "mine"), "");
+    mkdirSync(join(test.cacheDir, "runtime-v2"));
+    writeFileSync(join(test.cacheDir, "runtime-v2", "mine"), "");
     await assert.rejects(install(test.options), refused("runtime_missing"));
-    assert.ok(existsSync(join(test.cacheDir, "runtime", "mine")));
+    assert.ok(existsSync(join(test.cacheDir, "runtime-v2", "mine")));
   });
 
   it("needs an absolute folder", async () => {

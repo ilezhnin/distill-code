@@ -18,14 +18,16 @@ const winter = {
   ],
 };
 
+export function fileId(id) {
+  return (
+    typeof id === "string" &&
+    /^[a-z0-9-]{1,32}$/.test(id) &&
+    !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)
+  );
+}
+
 export function checkSlug(id) {
-  if (
-    typeof id !== "string" ||
-    !/^[a-z0-9-]{1,32}$/.test(id) ||
-    /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)
-  ) {
-    throw new Error("Invalid resource name");
-  }
+  if (!fileId(id)) throw new Error("Invalid resource name");
 }
 
 export const packs = SEASONAL_EVENT_IDS.flatMap((id) =>

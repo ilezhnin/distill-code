@@ -1,11 +1,11 @@
 // Puts KittenTTS 2 Nano, Russian, into the folder where Voice looks for it, or
 // checks what is there:
 //
-//   node build/install-nano-runtime.mjs CACHE_DIR
-//   node build/install-nano-runtime.mjs CACHE_DIR --verify
+//   node build/install-nano-runtime.mjs CACHE_DIR DATA_DIR
+//   node build/install-nano-runtime.mjs CACHE_DIR DATA_DIR --verify
 //
 //   <CACHE_DIR>/models/kitten-tts-2-nano/<file>   the files of MODEL
-//   <CACHE_DIR>/runtime/                          Python 3.12 and its packages
+//   <CACHE_DIR>/runtime-v2/                          Python 3.12 and its packages
 //
 // Every model file has to be the pinned one, byte for byte, and pip takes only
 // packages with a hash in nano-requirements.lock.txt. A part gets its final name
@@ -17,12 +17,13 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { MODEL, pythonOf } from "../backend/tts-nano-adapter.mjs";
+import { runtimeSnapshot, receiptPath, verifier } from "../backend/worker.mjs";
+import { MODEL, pythonOf, runtimeOptions } from "../backend/tts-nano-adapter.mjs";
 
 export const PYTHON = "3.12";
 const LOCK = fileURLToPath(
@@ -41,7 +42,7 @@ export class InstallError extends Error {
 }
 
 const modelDir = (cacheDir) => join(cacheDir, "models", "kitten-tts-2-nano");
-const runtimeDir = (cacheDir) => join(cacheDir, "runtime");
+const runtimeDir = (cacheDir) => join(cacheDir, "runtime-v2");
 
 // --- what the installer needs from outside ------------------------------------
 
@@ -164,26 +165,69 @@ export function readLock(text) {
   return Object.fromEntries(pins.map(([, name, version]) => [name, version]));
 }
 
+const CHECK_RECORDS = `
+import base64, hashlib, json, sys
+from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import distributions
+from pathlib import Path
+root = Path(sys.prefix).resolve()
+def named(path):
+    return path.relative_to(root).as_posix()
+def is_right(entry):
+    path, size, digest = entry
+    if not path.is_relative_to(root) or not path.is_file() or path.stat().st_size != size:
+        return False
+    with path.open("rb") as file:
+        found = hashlib.file_digest(file, "sha256").digest()
+    return base64.urlsafe_b64encode(found).rstrip(b"=").decode() == digest
+entries, records = [], []
+for package in sorted(distributions(), key=lambda package: package.metadata["Name"].lower()):
+    record = Path(package.locate_file(f"{Path(package._path).name}/RECORD")).resolve()
+    if not record.is_relative_to(root) or not record.is_file():
+        print(json.dumps({"wrong": named(record)}))
+        sys.exit()
+    records.append(record)
+    for file in package.files:
+        if file.hash is not None and file.hash.mode == "sha256":
+            entries.append((Path(file.locate()).resolve(), file.size, file.hash.value))
+with ThreadPoolExecutor(8) as pool:
+    wrong = [entry[0] for entry, right in zip(entries, pool.map(is_right, entries)) if not right]
+print(json.dumps({"wrong": named(wrong[0]) if wrong else None,
+                  "verified": [named(entry[0]) for entry in entries] + [named(path) for path in records]}))
+`;
+
+async function verifyRecords(python, run) {
+  const result = JSON.parse(await run(python, ["-I", "-B", "-c", CHECK_RECORDS]));
+  if (result.wrong || !Array.isArray(result.verified))
+    throw new InstallError("runtime_altered",
+      (result.wrong ?? "Package metadata") + " is missing or is not the published file");
+}
+
 const ASK_VERSIONS = `
 import json, sys
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import distributions, PackageNotFoundError, version
+import re
 def find(name):
     try:
         return version(name)
     except PackageNotFoundError:
         return None
 names = json.loads(sys.argv[1])
+normalize = lambda s: re.sub(r"[-_.]+", "-", s.lower())
+actual = sorted(normalize(d.metadata["Name"]) for d in distributions())
+if actual != sorted(map(normalize, names)):
+    sys.exit("Unexpected package inventory")
 print(json.dumps({"python": "%d.%d" % sys.version_info[:2], "packages": {n: find(n) for n in names}}))
 `;
 
-export async function verifyRuntime(python, { run, lock }) {
+async function verifyRuntime(python, { run, lock }) {
   if (!existsSync(python)) {
     throw new InstallError("runtime_missing", `${python} is missing`);
   }
   const wanted = readLock(readFileSync(lock, "utf8"));
   const names = JSON.stringify(Object.keys(wanted));
   const found = JSON.parse(
-    await run(python, ["-I", "-c", ASK_VERSIONS, names]),
+    await run(python, ["-I", "-B", "-c", ASK_VERSIONS, names]),
   );
   if (found.python !== PYTHON) {
     throw new InstallError(
@@ -205,25 +249,81 @@ export async function verifyRuntime(python, { run, lock }) {
  * Builds it under another name, so that half a runtime is never found.
  * `indexes` are options of uv that say where packages come from.
  */
-export async function installRuntime(folder, { run, lock, indexes = [] }) {
-  const staging = `${folder}-${randomUUID()}.part`;
+async function installRuntime(folder, { run, lock, indexes = [], check }) {
+  // Deep wheel paths must still fit Windows MAX_PATH during verification.
+  const staging = await mkdtemp(join(dirname(folder), ".v-"));
   const python = join(staging, "Scripts", "python.exe");
   try {
     await run("uv", [
-      ...["venv", "--no-config", "--relocatable"],
+      ...["venv", "--no-config", "--no-project", "--managed-python", "--relocatable"],
       ...["--python", PYTHON, staging],
     ]);
     await run("uv", [
       ...["pip", "install", "--no-config", "--python", python],
-      ...["--no-deps", "--require-hashes", "--only-binary", ":all:"],
+      ...["--link-mode", "copy", "--no-deps", "--require-hashes", "--only-binary", ":all:"],
       ...indexes,
       ...["--requirements", lock],
     ]);
     await verifyRuntime(python, { run, lock });
+    await verifyRecords(python, run);
+    await check?.(python);
     await rename(staging, folder);
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw error;
+  }
+}
+
+export const pinsOf = (lock, model) => createHash("sha256")
+  .update(JSON.stringify([PYTHON, readFileSync(lock, "utf8").replaceAll("\r\n", "\n"), model]))
+  .digest("hex");
+
+// Reuse requires a valid prior receipt. A new one is issued only after a
+// successful build from pinned wheels, never to recover an existing tree.
+export async function ensureRuntime(options, { install = false, run, lock, model, indexes, check, validate }) {
+  const { engine, dataDir, python } = options;
+  const folder = resolve(python, "../..");
+  if (run === runProgram && pinsOf(lock, model) !== options.pins)
+    throw new InstallError("stale_pins", "The installer and runtime pins disagree");
+  if (!existsSync(folder)) {
+    if (!install) throw new InstallError("runtime_missing", "Install the voice first");
+    await installRuntime(folder, { run, lock, indexes, check });
+    const snapshot = await runtimeSnapshot(options);
+    validate?.(snapshot);
+    await mkdir(dataDir, { recursive: true });
+    const target = receiptPath(dataDir, engine);
+    const staging = target + "." + randomUUID() + ".part";
+    const file = await open(staging, "wx");
+    try {
+      try {
+        await file.writeFile(JSON.stringify(snapshot));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await rename(staging, target);
+    } catch (error) {
+      await rm(staging, { force: true });
+      throw error;
+    }
+    return;
+  }
+  if (!existsSync(python)) throw new InstallError("runtime_missing", "The voice interpreter is missing");
+  const verify = verifier(options);
+  async function beforeLaunch() {
+    try {
+      await verify();
+    } catch (error) {
+      throw new InstallError(error.code, error.message);
+    }
+  }
+  await beforeLaunch();
+  await verifyRuntime(python, { run, lock });
+  await beforeLaunch();
+  await verifyRecords(python, run);
+  if (check) {
+    await beforeLaunch();
+    await check(python);
   }
 }
 
@@ -250,15 +350,17 @@ export function checkCacheDir(cacheDir) {
  */
 export async function verify({
   cacheDir,
+  dataDir,
   model = MODEL,
   lock = LOCK,
   run = runProgram,
 }) {
   checkCacheDir(cacheDir);
+  checkCacheDir(dataDir);
   for (const [name, want] of Object.entries(model.files)) {
     await verifyFile(join(modelDir(cacheDir), name), want);
   }
-  await verifyRuntime(pythonOf(cacheDir), { run, lock });
+  await ensureRuntime(runtimeOptions(cacheDir, dataDir), { run, lock, model });
 }
 
 /**
@@ -270,6 +372,7 @@ export async function verify({
  */
 export async function install({
   cacheDir,
+  dataDir,
   model = MODEL,
   lock = LOCK,
   run = runProgram,
@@ -277,6 +380,7 @@ export async function install({
   report = () => {},
 }) {
   checkCacheDir(cacheDir);
+  checkCacheDir(dataDir);
   await mkdir(modelDir(cacheDir), { recursive: true });
   for (const [name, want] of Object.entries(model.files)) {
     const path = join(modelDir(cacheDir), name);
@@ -286,8 +390,7 @@ export async function install({
     report(`${name}: ${isThere ? "already there" : "installed"}`);
   }
   const isThere = existsSync(runtimeDir(cacheDir));
-  if (isThere) await verifyRuntime(pythonOf(cacheDir), { run, lock });
-  else await installRuntime(runtimeDir(cacheDir), { run, lock });
+  await ensureRuntime(runtimeOptions(cacheDir, dataDir), { install: true, run, lock, model });
   report(`Python ${PYTHON}: ${isThere ? "already there" : "installed"}`);
 }
 
@@ -296,16 +399,17 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const usage =
-    "Usage: node build/install-nano-runtime.mjs CACHE_DIR [--verify]";
+    "Usage: node build/install-nano-runtime.mjs CACHE_DIR DATA_DIR [--verify]";
   try {
     const { positionals, values } = parseArgs({
       options: { verify: { type: "boolean", default: false } },
       allowPositionals: true,
     });
-    if (positionals.length !== 1) throw new InstallError("usage", usage);
+    if (positionals.length !== 2) throw new InstallError("usage", usage);
     const cacheDir = resolve(positionals[0]);
-    if (values.verify) await verify({ cacheDir });
-    else await install({ cacheDir, report: (text) => console.log(text) });
+    const dataDir = resolve(positionals[1]);
+    if (values.verify) await verify({ dataDir, cacheDir });
+    else await install({ dataDir, cacheDir, report: (text) => console.log(text) });
     console.log(`KittenTTS 2 Nano is complete in ${cacheDir}`);
   } catch (error) {
     console.error(error.code ? `${error.code}: ${error.message}` : error);

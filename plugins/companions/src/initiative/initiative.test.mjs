@@ -142,3 +142,18 @@ it("refuses settings it cannot keep", () => {
     });
   }
 });
+
+it("audit_c20_regression", () => {
+  for (const metric of ["tokens", "costMicroUsd"]) {
+    const budget = setLimits(createBudget(), { [metric]: 99 });
+    assert.equal(check(on, START, { budget }).reason, "bound_missing");
+    assert.equal(check(on, at(2), { budget }).metric, metric);
+    assert.equal(check(on, at(2), { budget, maximum: { [metric]: 1 } }).allowed, true);
+  }
+});
+
+it("audit_c20_control", () => {
+  const budget = setLimits(createBudget(), { tokens: 0 });
+  assert.equal(check(on, at(2), { budget, notice: true }).allowed, true);
+  assert.equal(check(on, at(2), { budget: setLimits(budget, { tokens: null }) }).allowed, true);
+});
