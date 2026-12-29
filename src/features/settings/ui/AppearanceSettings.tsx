@@ -11,7 +11,6 @@ import {
 import { Switch } from "@/shared/ui/switch";
 import { useTheme } from "@/shared/theme/ThemeProvider";
 import { useWorkingIndicatorAnimationPreference } from "@/shared/preferences/workingIndicatorAnimationPreference";
-import { SeasonalThemeSettings } from "./SeasonalThemeSettings";
 
 // Appearance (rev 3): purely visual settings, split out of the old
 // GeneralSettings.tsx. Theme is the primary -- first, no sub-header.
@@ -140,7 +139,6 @@ export function AppearanceSettings() {
             />
           </SettingsRow>
         </SettingsSection>
-        <SeasonalThemeSettings />
       </SettingsSections>
     </SettingsPage>
   );

@@ -127,6 +127,8 @@ pub enum Permission {
     ChatHistory,
     ChatSend,
     Notify,
+    DecorationRender,
+    DecorationCompletion,
     DeviceAudio,
     Network,
     ProcessSpawn,
@@ -137,7 +139,7 @@ impl Permission {
     /// Each permission, its name in a manifest and the API version that
     /// brought it. The last four open no method: they are statements by the
     /// plugin's author, which the host shows and cannot enforce.
-    pub const ALL: [(Self, &'static str, ApiVersion); 11] = [
+    pub const ALL: [(Self, &'static str, ApiVersion); 13] = [
         (Self::Ui, "ui", ApiVersion(1, 0)),
         (Self::ChatEvents, "chat.events:text", ApiVersion(1, 0)),
         (Self::ChatMessage, "chat.message:read", ApiVersion(1, 0)),
@@ -145,6 +147,16 @@ impl Permission {
         (Self::ChatHistory, "chat.history:read", ApiVersion(1, 2)),
         (Self::ChatSend, "chat.send", ApiVersion(1, 2)),
         (Self::Notify, "notify", ApiVersion(1, 2)),
+        (
+            Self::DecorationRender,
+            "decoration.render",
+            ApiVersion(1, 6),
+        ),
+        (
+            Self::DecorationCompletion,
+            "decoration.completion",
+            ApiVersion(1, 6),
+        ),
         (Self::DeviceAudio, "device.audio", ApiVersion(1, 0)),
         (Self::Network, "network", ApiVersion(1, 0)),
         (Self::ProcessSpawn, "process.spawn", ApiVersion(1, 0)),

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useDecorationState } from "@/shared/decorations/store";
 import { cn } from "@/shared/lib/cn";
 import { Input } from "@/shared/ui/input";
 import {
@@ -36,6 +37,7 @@ interface FieldProps<Field extends PluginSettingField> {
   /** The draft is one the host did not keep. */
   refused: boolean;
   onCommit: (value: PluginSettingValue) => void;
+  onEdit: () => void;
 }
 
 type TextField = Extract<PluginSettingField, { type: "string" | "number" }>;
@@ -49,6 +51,7 @@ function TextSettingField({
   noticeId,
   refused,
   onCommit,
+  onEdit,
 }: FieldProps<TextField>) {
   const { t } = useTranslation("plugins");
   const saved = value === undefined ? "" : String(value);
@@ -101,7 +104,11 @@ function TextSettingField({
         min={field.type === "number" ? field.min : undefined}
         max={field.type === "number" ? field.max : undefined}
         step={field.type === "number" ? field.step : undefined}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setInvalid(null);
+          onEdit();
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") commit();
@@ -145,6 +152,11 @@ function SettingField({
 }) {
   const { t } = useTranslation("plugins");
   const name = pluginDisplayName(plugin);
+  const decorates = plugin.permissions.includes("decoration.render");
+  const consent =
+    decorates &&
+    plugin.permissions.includes("decoration.completion") &&
+    field.key === "soundEnabled";
   const busy = usePluginStore((state) => Boolean(state.pending[plugin.id]));
   const setSetting = usePluginStore((state) => state.setSetting);
   const [asking, setAsking] = useState(false);
@@ -154,6 +166,30 @@ function SettingField({
   const noticeId = refusal || checking ? id : undefined;
 
   const commit = async (next: PluginSettingValue) => {
+    if (decorates && typeof next === "number") {
+      if (field.key === "minMinutes" || field.key === "maxMinutes") {
+        if (!Number.isInteger(next) || next < 1 || next > 120) {
+          setRefusal(t("decoration.minutes"));
+          return;
+        }
+        const values = settingValues(plugin);
+        const min =
+          field.key === "minMinutes" ? next : (values.minMinutes ?? 5);
+        const max =
+          field.key === "maxMinutes" ? next : (values.maxMinutes ?? 10);
+        if (typeof min !== "number" || typeof max !== "number" || min > max) {
+          setRefusal(t("decoration.order"));
+          return;
+        }
+      }
+      if (
+        (field.key === "intensity" || field.key === "volume") &&
+        (next < 0 || next > 1)
+      ) {
+        setRefusal(t("decoration.unit"));
+        return;
+      }
+    }
     setRefusal(null);
     setAsking(true);
     const outcome = await setSetting(plugin.id, field.key, next);
@@ -166,8 +202,8 @@ function SettingField({
   return (
     <SettingsRow
       density="compact"
-      label={field.label}
-      description={field.description}
+      label={consent ? t("decoration.sound") : field.label}
+      description={consent ? t("decoration.purpose") : field.description}
       details={
         refusal ? (
           <p id={id} role="alert" className="text-xs text-destructive">
@@ -179,12 +215,16 @@ function SettingField({
           </p>
         ) : null
       }
-      action={({ labelId }) => {
+      action={({ labelId, descriptionId }) => {
         if (field.type === "boolean") {
           return (
             <Switch
               aria-labelledby={labelId}
-              aria-describedby={noticeId}
+              aria-describedby={
+                consent
+                  ? [descriptionId, noticeId].filter(Boolean).join(" ")
+                  : noticeId
+              }
               checked={value === true}
               disabled={busy}
               onCheckedChange={commit}
@@ -224,10 +264,88 @@ function SettingField({
             noticeId={noticeId}
             refused={refusal !== null}
             onCommit={commit}
+            onEdit={() => setRefusal(null)}
           />
         );
       }}
     />
+  );
+}
+
+function DecorationStatus({ plugin }: { plugin: PluginInfo }) {
+  const { t, i18n } = useTranslation("plugins");
+  const { providers, error } = useDecorationState();
+  const plugins = usePluginStore((state) => state.plugins);
+  const provider = providers.find((p) => p.pluginId === plugin.id);
+  if (!provider && !error) return null;
+  const locale = i18n.resolvedLanguage || i18n.language;
+  let refusal: string | null = null;
+  if (provider?.status === "conflict") {
+    const names = providers
+      .filter((p) => p.status === "conflict")
+      .map((p) =>
+        pluginDisplayName(
+          plugins.find((candidate) => candidate.id === p.pluginId) ?? {
+            id: p.pluginId,
+          },
+        ),
+      );
+    refusal = t("decoration.conflict", {
+      names: new Intl.ListFormat(locale).format(names),
+    });
+  } else if (provider?.status === "error") {
+    refusal = t("decoration.error", { message: provider.message });
+  } else if (
+    error &&
+    (!provider ||
+      provider.status === "active" ||
+      provider.status === "resolving")
+  ) {
+    refusal = t("decoration.unavailable");
+  }
+  const date =
+    provider?.nextChangeMs == null
+      ? null
+      : new Intl.DateTimeFormat(locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(provider.nextChangeMs);
+  return (
+    <SettingsSection title={t("decoration.title")}>
+      {refusal ? (
+        <p role="alert" className="text-sm text-destructive">
+          {refusal}
+        </p>
+      ) : (
+        <div role="status">
+          {provider?.status === "resolving" ? (
+            <p className="text-sm text-muted-foreground">
+              {t("decoration.resolving")}
+            </p>
+          ) : (
+            <SettingsRow
+              density="compact"
+              label={t("decoration.current")}
+              description={provider?.currentLabel ?? t("decoration.inactive")}
+            />
+          )}
+          {date && (
+            <SettingsRow
+              density="compact"
+              label={t("decoration.next")}
+              description={
+                provider?.nextLabel
+                  ? t("decoration.upcoming", {
+                      label: provider.nextLabel,
+                      date,
+                    })
+                  : t("decoration.clearing", { date })
+              }
+            />
+          )}
+        </div>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -242,6 +360,8 @@ export function PluginSettingsForm({ plugin }: { plugin: PluginInfo }) {
 
   return (
     <SettingsSections data-slot="plugin-settings-form">
+      {plugin.permissions.includes("decoration.render") &&
+        plugin.status === "enabled" && <DecorationStatus plugin={plugin} />}
       {grouped(shown).map((group) => (
         <SettingsSection key={group.name ?? ""} title={group.name}>
           {group.entries.map((field) => (

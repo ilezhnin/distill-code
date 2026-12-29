@@ -2874,6 +2874,7 @@ dependencies = [
  "mime_guess",
  "nucleo-matcher",
  "percent-encoding",
+ "png 0.18.1",
  "portable-pty",
  "reqwest",
  "rmcp",

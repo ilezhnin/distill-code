@@ -1,4 +1,4 @@
-import { SeasonalToastOrnament } from "@/shared/seasonal/visuals/runtime";
+import { DecorationToastOrnament } from "@/shared/decorations/visuals/runtime";
 import { toast } from "sonner";
 import { i18n } from "@/shared/i18n";
 import { ToastActionButton, ToastActionGroup } from "@/shared/ui/sonner";
@@ -60,7 +60,7 @@ export function showCompletionNotificationToast({
     action: (
       <>
         {action}
-        <SeasonalToastOrnament />
+        <DecorationToastOrnament />
       </>
     ),
     description: getCompletionToastDescription(outcome),

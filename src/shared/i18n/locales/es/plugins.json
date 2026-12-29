@@ -90,6 +90,14 @@
       "title": "Notificaciones",
       "detail": "Muestra avisos breves en Flock."
     },
+    "decorationRender": {
+      "title": "Decoraciones de la aplicación",
+      "detail": "Permite a Flock mostrar imágenes del paquete del complemento en la aplicación."
+    },
+    "decorationCompletion": {
+      "title": "Sonidos de finalización",
+      "detail": "Permite a Flock sustituir el sonido al terminar un turno si activas esta opción. El complemento no recibe avisos de finalización."
+    },
     "deviceAudio": {
       "title": "Micrófono y altavoces",
       "detail": "Usa los dispositivos de sonido de este equipo."
@@ -116,6 +124,23 @@
     "uninstall": "{{name}} no se desinstaló.",
     "chatToggle": "{{name}} no se cambió para el chat.",
     "setting": "El ajuste de {{name}} no se guardó."
+  },
+  "decoration": {
+    "title": "Decoraciones",
+    "current": "Decoración actual",
+    "inactive": "Sin decoración",
+    "resolving": "El complemento tiene hasta 5 segundos para elegir una decoración. Flock puede tardar hasta 10 segundos más en comprobar los archivos.",
+    "next": "Siguiente cambio",
+    "upcoming": "{{label}} el {{date}}",
+    "clearing": "Se quitará la decoración el {{date}}.",
+    "error": "{{message}} Reinicia el complemento para volver a intentarlo.",
+    "unavailable": "Flock no pudo cargar las decoraciones. Reinicia el complemento para volver a intentarlo.",
+    "conflict": "Estos complementos han elegido decoraciones al mismo tiempo. Deja solo uno activo entre {{names}}.",
+    "sound": "Usar los sonidos de este complemento",
+    "purpose": "Flock sustituirá el sonido de las notificaciones de fin de turno. Se respetarán los ajustes de silencio y de notificaciones.",
+    "minutes": "Introduce un número entero de minutos del 1 al 120.",
+    "order": "El mínimo no puede superar el máximo.",
+    "unit": "Introduce un valor entre 0 y 1."
   },
   "settingsForm": {
     "notANumber": "Introduce un número.",

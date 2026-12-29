@@ -19,6 +19,9 @@ use crate::services::agent_host::AgentHost;
 use crate::services::managed_node::managed_node_bin_dir;
 use crate::services::plugin_host::chat_feed::{self, ChatFeed};
 use crate::services::plugin_host::context::{self, ContextPacks, TurnAccount};
+use crate::services::plugin_host::decoration::{
+    DecorationError, DecorationState, Key, ResourceKind,
+};
 use crate::services::plugin_host::drafts::Drafts;
 use crate::services::plugin_host::manager::{
     Chats, Config, Confirm, Ineligible, InstallQuestion, PluginHostSnapshot, PluginInfo,
@@ -111,6 +114,26 @@ impl PluginHost {
         opened.as_ref().map_err(Clone::clone)
     }
 
+    /// Native notifications must not wait for startup or call the provider.
+    pub(crate) fn decoration_cue(
+        &self,
+        key: &Key,
+        id: &str,
+    ) -> Result<(Vec<u8>, f64), DecorationError> {
+        self.ready()?.decoration_cue(key, id)
+    }
+
+    pub(crate) fn decoration_volume(&self, key: &Key, id: &str) -> Result<f64, DecorationError> {
+        self.ready()?.decoration_volume(key, id)
+    }
+
+    fn ready(&self) -> Result<&PluginManager, DecorationError> {
+        self.manager
+            .get()
+            .and_then(|result| result.as_ref().ok())
+            .ok_or(DecorationError::UNAVAILABLE)
+    }
+
     /// Starts every plugin that is switched on, at app start.
     pub async fn start(&self) {
         match self.manager().await {
@@ -155,6 +178,20 @@ async fn restore_stored_chat(store: &SessionStore, chat: &str) -> Result<bool, S
 }
 
 impl Chats for AppChats {
+    fn decoration_changed(&self, state: DecorationState) {
+        if self
+            .app
+            .emit_to(
+                tauri::EventTarget::webview("main"),
+                "plugin-decoration-changed",
+                state,
+            )
+            .is_err()
+        {
+            log::error!("[plugin-host] Decoration state delivery failed");
+        }
+    }
+
     fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>> {
         let (app, chat) = (self.app.clone(), chat.to_owned());
         Box::pin(async move {
@@ -337,6 +374,82 @@ fn confirm_install(app: AppHandle) -> Confirm {
             answered.await.unwrap_or(false)
         })
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackRequest {
+    key: Key,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResourceRequest {
+    key: Key,
+    kind: ResourceKind,
+    id: String,
+}
+
+fn decoration_request<'a>(
+    webview: &tauri::Webview,
+    request: &'a tauri::ipc::Request<'_>,
+) -> Result<&'a Value, DecorationError> {
+    if webview.label() != "main" || webview.window().label() != "main" {
+        return Err(DecorationError::DENIED);
+    }
+    match request.body() {
+        tauri::ipc::InvokeBody::Json(body)
+            if body.is_object() && body.get("key").is_none_or(Value::is_object) =>
+        {
+            Ok(body)
+        }
+        _ => Err(DecorationError::INVALID),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn plugin_decoration_state(
+    webview: tauri::Webview,
+    host: State<'_, PluginHost>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<DecorationState, DecorationError> {
+    if !decoration_request(&webview, &request)?
+        .as_object()
+        .is_some_and(Map::is_empty)
+    {
+        return Err(DecorationError::INVALID);
+    }
+    Ok(host
+        .manager()
+        .await
+        .map_err(|_| DecorationError::UNAVAILABLE)?
+        .decoration_state())
+}
+
+#[tauri::command]
+pub(crate) async fn plugin_decoration_pack(
+    webview: tauri::Webview,
+    host: State<'_, PluginHost>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Value, DecorationError> {
+    let body = decoration_request(&webview, &request)?;
+    let PackRequest { key } =
+        serde::Deserialize::deserialize(body).map_err(|_| DecorationError::INVALID)?;
+    host.ready()?.decoration_pack(&key)
+}
+
+#[tauri::command]
+pub(crate) async fn plugin_decoration_resource(
+    webview: tauri::Webview,
+    host: State<'_, PluginHost>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<tauri::ipc::Response, DecorationError> {
+    let body = decoration_request(&webview, &request)?;
+    let ResourceRequest { key, kind, id } =
+        serde::Deserialize::deserialize(body).map_err(|_| DecorationError::INVALID)?;
+    host.ready()?
+        .decoration_resource(&key, kind, &id)
+        .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]

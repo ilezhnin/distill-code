@@ -46,6 +46,22 @@ test("a branch on a plugin's name is a finding", () => {
   assert.deepEqual(finding, { path: "src/a.ts", line: 3, text: "voice" });
 });
 
+test("seasonal identifiers are findings only as complete name segments", () => {
+  for (const name of [
+    "seasonal",
+    "plugin.Seasonal",
+    "flock:seasonal-themes:v1",
+    "seasonal_completion_sound_failed",
+    "shared/seasonal/audio",
+  ]) {
+    assert.deepEqual(texts("src/a.ts", JSON.stringify(name)), [name]);
+  }
+  assert.deepEqual(texts("src/a.ts", '"seasonality"'), []);
+  assert.deepEqual(texts("src/a.ts", '"unseasonal"'), []);
+  assert.deepEqual(texts("src/a.ts", '"seasonal colors"'), []);
+  assert.deepEqual(texts("src/a.ts", '// "seasonal"'), []);
+});
+
 test("prose, comments and other words are not findings", () => {
   for (const source of [
     '// the "voice" plugin reads this',

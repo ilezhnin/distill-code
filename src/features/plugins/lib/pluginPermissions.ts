@@ -7,7 +7,9 @@ import {
   Keyboard,
   MessageSquare,
   Mic,
+  Palette,
   Puzzle,
+  Volume2,
   Send,
   Terminal,
   type LucideIcon,
@@ -64,6 +66,18 @@ export const PLUGIN_PERMISSIONS: Readonly<Record<string, PluginPermission>> = {
     titleKey: "permissions.notify.title",
     detailKey: "permissions.notify.detail",
     icon: Bell,
+    enforced: true,
+  },
+  "decoration.render": {
+    titleKey: "permissions.decorationRender.title",
+    detailKey: "permissions.decorationRender.detail",
+    icon: Palette,
+    enforced: true,
+  },
+  "decoration.completion": {
+    titleKey: "permissions.decorationCompletion.title",
+    detailKey: "permissions.decorationCompletion.detail",
+    icon: Volume2,
     enforced: true,
   },
   "device.audio": {

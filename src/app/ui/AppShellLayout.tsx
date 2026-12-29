@@ -1,9 +1,9 @@
 import {
-  SeasonalAtmosphere,
-  SeasonalChatAtmosphere,
-  type SeasonalShellView,
-  SeasonalVisualRuntime,
-} from "@/shared/seasonal/visuals/runtime";
+  DecorationAtmosphere,
+  DecorationChatAtmosphere,
+  type DecorationShellView,
+  DecorationVisualRuntime,
+} from "@/shared/decorations/visuals/runtime";
 import { useBenchmarkProgress } from "@/features/benchmarks/hooks/useBenchmarks";
 import {
   useEffect,
@@ -87,10 +87,10 @@ function findFirstFocusable(
 }
 
 /** The chat view without an open session is Home. */
-function seasonalShellView({
+function decorationShellView({
   activeView,
   activeSessionId,
-}: ComponentProps<typeof NavigationPanesView>): SeasonalShellView {
+}: ComponentProps<typeof NavigationPanesView>): DecorationShellView {
   if (activeView === "chat" && activeSessionId) return "chat";
   return activeView === "chat" || activeView === "home" ? "home" : "page";
 }
@@ -182,7 +182,12 @@ export function AppShellLayout({
     "--app-sidebar-outer-width": `${sidebarOuterWidth}px`,
     "--app-sidebar-outer-height": `${sidebarOuterHeight}px`,
   } as CSSProperties;
-  const seasonalView = seasonalShellView(navigationPanes);
+  const decorationView = decorationShellView(navigationPanes);
+  const sidebarVisible =
+    !contentTakeover &&
+    !sidebarCollapsed &&
+    sidebarOuterWidth > 0 &&
+    sidebarOuterHeight > 0;
   useFocusRegion(
     useMemo(
       () => ({
@@ -236,7 +241,10 @@ export function AppShellLayout({
       />
 
       <div className="app-zoom-scope relative flex min-h-0 flex-1">
-        <SeasonalAtmosphere view={seasonalView} />
+        <DecorationAtmosphere
+          view={decorationView}
+          sidebarVisible={sidebarVisible}
+        />
         {/*
           This slot owns the sidebar/content gap. The panel is right-aligned
           inside the slot, so animating the slot width moves the panel and main
@@ -286,6 +294,7 @@ export function AppShellLayout({
             <div className="relative h-full pt-[var(--spacing-app-panel-gutter-top)] pl-3">
               <BenchmarkNavigationPanes
                 {...navigationPanes}
+                showRim={sidebarVisible}
                 elevatedShadow={isResizing}
               />
             </div>
@@ -400,14 +409,14 @@ export function AppShellLayout({
           className={
             contentUnderSidebar
               ? "absolute inset-0 z-0 min-h-0 min-w-0"
-              : // The chat's seasonal rim rises into the clip margin.
+              : // The chat rim rises into the clip margin.
                 "min-h-0 min-w-0 flex-1 overflow-clip [overflow-clip-margin:6px]"
           }
         >
           {children}
         </main>
         {/* After the chat, because it is anchored to the chat's panel. */}
-        <SeasonalChatAtmosphere open={seasonalView === "chat"} />
+        <DecorationChatAtmosphere open={decorationView === "chat"} />
       </div>
 
       <StatusBar />
@@ -421,5 +430,5 @@ export function AppShellLayout({
       ) : null}
     </div>
   );
-  return <SeasonalVisualRuntime>{shell}</SeasonalVisualRuntime>;
+  return <DecorationVisualRuntime>{shell}</DecorationVisualRuntime>;
 }

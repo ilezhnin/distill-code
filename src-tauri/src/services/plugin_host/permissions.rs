@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use super::manifest::Manifest;
@@ -38,7 +38,7 @@ enum Access {
 /// Some rows have a check of their own beside the table: a call that names a
 /// message ([`Authority::use_of`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
 /// `chat.send` ([`STARTS_WORK`]).
-const METHODS: [(&str, Direction, ApiVersion, Access, bool); 27] = {
+const METHODS: [(&str, Direction, ApiVersion, Access, bool); 28] = {
     use Access::{Implicit, Lifecycle, Needs, Teardown};
     use Direction::{ToHost, ToPlugin};
     use Permission::{ChatEvents, ChatHistory, ChatInput, ChatMessage, ChatSend, Notify, Ui};
@@ -53,6 +53,13 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 27] = {
         ("ping", ToPlugin, V1_0, Lifecycle, false),
         ("deactivate", ToPlugin, V1_0, Teardown, false),
         ("command.invoke", ToPlugin, V1_0, Needs(Ui), false),
+        (
+            "decoration.resolve",
+            ToPlugin,
+            ApiVersion(1, 6),
+            Needs(Permission::DecorationRender),
+            false,
+        ),
         ("settings.check", ToPlugin, V1_4, Implicit, false),
         ("settings.changed", ToPlugin, V1_0, Implicit, false),
         ("chat.revoked", ToPlugin, V1_0, Implicit, false),
@@ -223,7 +230,7 @@ pub struct Authority {
     declared: BTreeSet<Permission>,
     granted: BTreeSet<Permission>,
     /// Changes whenever what was admitted before must stop counting.
-    epoch: u64,
+    epoch: Arc<u64>,
     /// Whether the current process gets more than lifecycle calls.
     serving: bool,
     /// The chats the plugin is switched on for, each with its grant's number.
@@ -245,7 +252,7 @@ impl Authority {
             api: manifest.api,
             declared: manifest.permissions.clone(),
             granted: &manifest.permissions & approved,
-            epoch: unique(),
+            epoch: Arc::new(unique()),
             serving: false,
             chats: HashMap::new(),
             uses: Mutex::new(HashMap::new()),
@@ -267,7 +274,7 @@ impl Authority {
         self.retire();
         Pipe {
             plugin: self.plugin.clone(),
-            epoch: self.epoch,
+            epoch: *self.epoch,
         }
     }
 
@@ -279,10 +286,16 @@ impl Authority {
         Ok(())
     }
 
+    /// Published resources may check for retirement without taking the
+    /// async authority lock. The witness cannot keep the epoch alive.
+    pub fn epoch_witness(&self) -> Weak<u64> {
+        Arc::downgrade(&self.epoch)
+    }
+
     /// Ends the epoch: the running process and everything it still has open
     /// lose their rights at once.
     pub fn retire(&mut self) {
-        self.epoch = unique();
+        self.epoch = Arc::new(unique());
         self.serving = false;
         self.uses().clear();
     }
@@ -466,7 +479,7 @@ impl Authority {
         if pipe.plugin != self.plugin {
             return Err(Refusal::ForeignPipe);
         }
-        if pipe.epoch != self.epoch {
+        if pipe.epoch != *self.epoch {
             return Err(Refusal::StaleEpoch);
         }
         Ok(())
@@ -515,7 +528,7 @@ impl Authority {
         let scope = self.scope(method, in_chat, params)?;
         Ok(Admission {
             method,
-            epoch: self.epoch,
+            epoch: *self.epoch,
             scope,
         })
     }
@@ -617,7 +630,7 @@ impl Authority {
     /// gives the call its effect asks this, and keeps hold of the authority
     /// until the effect is there.
     pub fn confirm(&self, admission: &Admission) -> Result<(), Refusal> {
-        if admission.epoch != self.epoch {
+        if admission.epoch != *self.epoch {
             return Err(Refusal::StaleEpoch);
         }
         match &admission.scope {
@@ -662,7 +675,7 @@ mod tests {
     use serde_json::json;
     use Direction::{ToHost, ToPlugin};
 
-    const NEWEST: ApiVersion = ApiVersion(1, 4);
+    const NEWEST: ApiVersion = ApiVersion(1, 6);
     const LIFECYCLE: [&str; 5] = ["initialize", "activate", "migrate", "ping", "deactivate"];
 
     fn all() -> BTreeSet<Permission> {
@@ -676,7 +689,7 @@ mod tests {
             .filter(|(.., since)| api.includes(*since))
             .map(|(_, name, _)| *name)
             .collect();
-        let manifest = json!({
+        let mut manifest = json!({
             "id": id,
             "version": "1.0.0",
             "hostApi": "*",
@@ -685,10 +698,20 @@ mod tests {
             "backend": { "kind": "exe", "entry": "backend/echo.exe" },
             "permissions": names,
         });
+        if api.includes(ApiVersion(1, 6)) {
+            manifest["backend"] = json!({"kind":"node","entry":"backend/main.js"});
+            manifest["contributes"] = json!({
+                "decoration.pack":[{"id":"paper","format":"DecorationPack/1"}],
+                "settings.schema":[{"id":"settings","fields":[
+                    {"key":"soundEnabled","type":"boolean","label":"Sounds","default":false},
+                    {"key":"volume","type":"number","label":"Volume","default":0.5}
+                ]}]
+            });
+        }
         let host = Host {
             app: &semver::Version::new(1, 0, 0),
             api: &[api],
-            contributions: &[],
+            contributions: &["decoration.pack", "settings.schema"],
         };
         let manifest = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
         Authority::new(&manifest, approved)
@@ -780,7 +803,7 @@ mod tests {
 
     #[test]
     fn each_permission_opens_its_own_methods_only() {
-        let opened: [(Permission, &[&str]); 11] = [
+        let opened: [(Permission, &[&str]); 13] = [
             (Permission::Ui, &["command.invoke", "ui.setState"]),
             (
                 Permission::ChatEvents,
@@ -806,6 +829,8 @@ mod tests {
                 ],
             ),
             (Permission::ChatSend, &["chat.send"]),
+            (Permission::DecorationRender, &["decoration.resolve"]),
+            (Permission::DecorationCompletion, &[]),
             (Permission::Notify, &["notify.show"]),
             (Permission::DeviceAudio, &[]),
             (Permission::Network, &[]),
@@ -856,6 +881,7 @@ mod tests {
             &LIFECYCLE[..],
             &[
                 "command.invoke",
+                "decoration.resolve",
                 "settings.check",
                 "settings.changed",
                 "chat.revoked",
@@ -893,7 +919,7 @@ mod tests {
             "context.set",
         ];
         // Listed first: the table has it with the other calls to a plugin.
-        let since_1_4 = ["settings.check"];
+        let since_1_4 = ["decoration.resolve", "settings.check"];
         assert_eq!(
             missing(ApiVersion(1, 0)),
             [&since_1_4[..], &since_1_1, &since_1_2].concat()
@@ -904,7 +930,9 @@ mod tests {
         );
         assert_eq!(missing(ApiVersion(1, 2)), since_1_4);
         assert_eq!(missing(ApiVersion(1, 3)), since_1_4);
-        assert_eq!(missing(ApiVersion(1, 4)), [""; 0]);
+        assert_eq!(missing(ApiVersion(1, 4)), ["decoration.resolve"]);
+        assert_eq!(missing(ApiVersion(1, 5)), ["decoration.resolve"]);
+        assert_eq!(missing(ApiVersion(1, 6)), [""; 0]);
         // A new major has nothing until a row says so.
         assert_eq!(missing(ApiVersion(2, 5)).len(), METHODS.len());
     }

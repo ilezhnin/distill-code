@@ -32,14 +32,6 @@ export const startup = initializeRootSettings()
     const { installCloseGuard } = await import("@/app/lib/closeGuard");
     await installCloseGuard();
     const { renderApp } = await import("@/app/renderRoot");
-    const { launchLook } = await import(
-      "@/shared/seasonal/visuals/themeLoader"
-    );
-    // The window is still hidden. A slow disk must not keep it so.
-    await Promise.race([
-      launchLook,
-      new Promise((resolve) => window.setTimeout(resolve, 300)),
-    ]);
     renderApp();
     clearStartupRetry();
   })

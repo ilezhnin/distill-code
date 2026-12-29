@@ -37,7 +37,7 @@ use super::drafts::Drafts;
 use super::manifest::{
     is_arg_key, Host, Manifest, MAX_VIEW_LABEL_CHARS, MAX_VIEW_SECTIONS, MAX_VIEW_SECTION_COMMANDS,
 };
-use super::package::MANIFEST;
+use super::package::{ApprovedPackage, MANIFEST};
 use super::permissions::{ActionOn, Authority};
 use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
 use super::sidebar_chats::SidebarChats;
@@ -46,19 +46,24 @@ use super::supervisor::{Backoff, Ended, Failure, Launch, Order, Running, Service
 use super::types::{safe_line, unique, ApiVersion, PluginId, Refusal};
 use crate::services::agent_host::protocol;
 
+#[path = "decoration.rs"]
+pub(crate) mod decoration;
+
 /// The host API this app serves.
-const API: [ApiVersion; 5] = [
+const API: [ApiVersion; 6] = [
     ApiVersion(1, 0),
     ApiVersion(1, 2),
     ApiVersion(1, 3),
     ApiVersion(1, 4),
     ApiVersion(1, 5),
+    ApiVersion(1, 6),
 ];
 /// The switch of a plugin in a chat's toolbar.
 const TOGGLE: &str = "chat.toggle";
 const STATUS_PILL: &str = "chat.status";
 /// The contribution types this app has.
-const CONTRIBUTIONS: [&str; 7] = [
+const CONTRIBUTIONS: [&str; 8] = [
+    descriptors::DECORATION,
     TOGGLE,
     MESSAGE_ACTION,
     STATUS_PILL,
@@ -76,6 +81,7 @@ const READY: &[&str] = &[
     "migrate",
     "deactivate",
     "command.invoke",
+    "decoration.resolve",
     "settings.check",
     "settings.changed",
     "chat.revoked",
@@ -156,6 +162,7 @@ pub trait Chats: Send + Sync + 'static {
     fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String>;
     /// Shows `shown` in the app's window. It does not wait.
     fn show(&self, shown: Shown);
+    fn decoration_changed(&self, _state: decoration::DecorationState) {}
 }
 
 /// Why a plugin was not let into a chat.
@@ -396,6 +403,7 @@ struct Backend {
 
 /// Which process was asked about a setting, and about which settings.
 struct Checked {
+    decoration: bool,
     turn: u64,
     backend_id: u64,
     orders: mpsc::UnboundedSender<Order>,
@@ -413,6 +421,7 @@ enum Leave {
 }
 
 struct Plugin {
+    decoration: Option<decoration::Session>,
     id: PluginId,
     record: Record,
     /// `None` when this app cannot read the installed manifest.
@@ -817,6 +826,9 @@ impl NoticeWindow {
 }
 
 struct Inner {
+    decoration_sequence: std::sync::atomic::AtomicU64,
+    decoration_validation: Arc<Mutex<()>>,
+    closing: AtomicBool,
     config: Config,
     /// Held by whatever changes what is installed or running.
     registry: Mutex<Registry>,
@@ -910,15 +922,29 @@ fn shown_field(field: &Value) -> bool {
     }
 }
 
+fn approved_manifest(folder: &Path, sums: &str) -> Result<Vec<u8>, String> {
+    ApprovedPackage::open(folder, sums)
+        .and_then(|package| package.read(MANIFEST, super::manifest::MAX_MANIFEST_BYTES as u64))
+        .map_err(|_| "The approved decoration manifest could not be verified.".into())
+}
+
 /// The operator's settings in the data folder `data`. A file that is not
 /// there holds none; one that cannot be read is an error.
-fn read_settings(data: &Path) -> Result<Map<String, Value>, String> {
+fn read_settings(data: &Path, manifest: Option<&Manifest>) -> Result<Map<String, Value>, String> {
     let path = data.join(SETTINGS_FILE);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
+    if let Some(manifest) = manifest.filter(|m| decoration::contributes(m)) {
+        if !super::rpc::unique_members(&bytes) {
+            return Err("Invalid JSON or duplicate decoration setting".into());
+        }
+        let stored = serde_json::from_slice(&bytes).map_err(|_| "Invalid decoration settings")?;
+        decoration::effective(manifest, &stored)?;
+        return Ok(stored);
+    }
     serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))
 }
 
@@ -1050,6 +1076,9 @@ impl PluginManager {
             }
         }
         let inner = Arc::new(Inner {
+            decoration_sequence: std::sync::atomic::AtomicU64::new(1),
+            decoration_validation: Arc::new(Mutex::new(())),
+            closing: AtomicBool::new(false),
             config,
             registry: Mutex::new(registry),
             owned: StateLock::new(SidebarChats::open(&folder).map_err(PluginError::Failed)?),
@@ -1102,6 +1131,8 @@ impl PluginManager {
 
     /// Stops every backend, at app exit.
     pub async fn shutdown(&self) {
+        self.inner.closing.store(true, Ordering::Release);
+        self.inner.publish_decorations(self.inner.plugins(), false);
         let _registry = self.inner.registry.lock().await;
         let ids: Vec<PluginId> = self
             .inner
@@ -1180,10 +1211,19 @@ impl PluginManager {
             .folder()
             .ok_or_else(|| PluginError::Failed("The staged package is gone".into()))?
             .to_path_buf();
-        let bytes = std::fs::read(folder.join(MANIFEST))
-            .map_err(|error| PluginError::Failed(format!("{MANIFEST}: {error}")))?;
+        let bytes = if decoration::contributes(&staged.manifest) {
+            approved_manifest(&folder, &staged.digests.sums).map_err(PluginError::Failed)?
+        } else {
+            std::fs::read(folder.join(MANIFEST))
+                .map_err(|error| PluginError::Failed(format!("{MANIFEST}: {error}")))?
+        };
         let manifest = Manifest::read(&bytes, None, host)
             .map_err(|error| PluginError::Failed(error.to_string()))?;
+        if manifest != staged.manifest {
+            return Err(PluginError::Refused(
+                "The manifest changed after review.".into(),
+            ));
+        }
         let node = (inner.config.node)();
         let step = inner.config.step;
         let runtime = tokio::runtime::Handle::current();
@@ -1648,9 +1688,14 @@ impl PluginManager {
             let mut params = Map::new();
             params.insert("key".into(), key.into());
             params.insert("value".into(), value.clone());
-            ask(&checked.orders, "settings.check", params, deadline)
+            let answer = ask(&checked.orders, "settings.check", params, deadline)
                 .await
                 .map_err(no_leave)?;
+            if checked.decoration && !answer.as_object().is_some_and(Map::is_empty) {
+                return Err(PluginError::Refused(
+                    "Invalid settings check response.".into(),
+                ));
+            }
         }
         let registry = match &leave {
             Leave::NotNeeded => inner.registry.lock().await,
@@ -1670,7 +1715,7 @@ impl PluginManager {
                 }
             }
         }
-        let (record, mut settings) = {
+        let (record, settings, controls) = {
             let plugins = inner.plugins();
             let plugin = plugins
                 .get(&id.to_string())
@@ -1685,12 +1730,20 @@ impl PluginManager {
                     return Err(PluginError::Refused(ANOTHER_SETTING.into()));
                 }
             }
-            (plugin.record.clone(), plugin.settings.clone())
+            let mut merged = plugin.settings.clone();
+            merged.insert(key.to_string(), value.clone());
+            let controls = plugin
+                .manifest
+                .as_deref()
+                .filter(|m| decoration::contributes(m))
+                .map(|m| decoration::effective(m, &merged).map(|(_, c)| c))
+                .transpose()
+                .map_err(PluginError::Refused)?;
+            (plugin.record.clone(), merged, controls)
         };
         let data = registry
             .current_data(id, &record)
             .ok_or_else(|| PluginError::Failed(format!("{id} has no data folder")))?;
-        settings.insert(key.to_string(), value.clone());
         write_settings(&data, &settings).map_err(PluginError::Failed)?;
         {
             let mut plugins = inner.plugins();
@@ -1706,6 +1759,10 @@ impl PluginManager {
                     method: "settings.changed",
                     params,
                 });
+            }
+            if let (Some(session), Some(controls)) = (&mut plugin.decoration, controls) {
+                session.settings_changed(controls);
+                inner.publish_decorations(plugins, true);
             }
         }
         drop(registry);
@@ -2115,11 +2172,21 @@ impl Inner {
             .find(|field| field["key"] == key)
             .ok_or_else(|| PluginError::Refused(format!("{id} has no setting {key:?}")))?;
         check_setting(field, value).map_err(PluginError::Refused)?;
+        let decoration = plugin
+            .manifest
+            .as_deref()
+            .filter(|m| decoration::contributes(m));
+        if let Some(manifest) = decoration {
+            let mut proposed = plugin.settings.clone();
+            proposed.insert(key.to_string(), value.clone());
+            decoration::effective(manifest, &proposed).map_err(PluginError::Refused)?;
+        }
         if !plugin.checks_settings() {
             return Ok(Leave::NotNeeded);
         }
         match &plugin.backend {
             Some(backend) => Ok(Leave::Yes(Checked {
+                decoration: decoration.is_some(),
                 turn: plugin.turn,
                 backend_id: backend.id,
                 orders: backend.orders.clone(),
@@ -2180,13 +2247,21 @@ impl Inner {
             detail = Some(reason.clone());
         } else {
             let version = registry::version(&active)?;
-            let path = registry.package_folder(id, &active).join(MANIFEST);
-            let read = std::fs::read(&path)
-                .map_err(|error| format!("{}: {error}", path.display()))
-                .and_then(|bytes| {
-                    Manifest::read(&bytes, Some((id, &version)), self.host())
-                        .map_err(|error| error.to_string())
-                });
+            let folder = registry.package_folder(id, &active);
+            let read = if active
+                .permissions
+                .iter()
+                .any(|name| name == super::types::Permission::DecorationRender.name())
+            {
+                approved_manifest(&folder, &active.sums)
+            } else {
+                let path = folder.join(MANIFEST);
+                std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))
+            }
+            .and_then(|bytes| {
+                Manifest::read(&bytes, Some((id, &version)), self.host())
+                    .map_err(|error| error.to_string())
+            });
             match read {
                 Ok(read) => manifest = Some(Arc::new(read)),
                 Err(reason) => {
@@ -2197,7 +2272,7 @@ impl Inner {
         }
         let mut settings = Map::new();
         if let Some(data) = registry.current_data(id, &record) {
-            match read_settings(&data) {
+            match read_settings(&data, manifest.as_deref()) {
                 Ok(read) => settings = read,
                 Err(reason) => {
                     // Not started on settings nobody chose.
@@ -2228,6 +2303,7 @@ impl Inner {
         plugins.insert(
             key,
             Plugin {
+                decoration: None,
                 id: id.clone(),
                 record,
                 manifest,
@@ -2283,6 +2359,21 @@ impl Inner {
                 plugin.settings_values(),
             )
         };
+        if decoration::contributes(&manifest) {
+            let grants = record
+                .active
+                .as_ref()
+                .ok_or_else(|| PluginError::NotInstalled(key.clone()))?
+                .approved()?;
+            if !manifest.permissions.is_subset(&grants) {
+                let reason = "The installed decoration permissions are not approved.";
+                if let Some(plugin) = self.plugins().get_mut(&key) {
+                    plugin.status = PluginStatus::Incompatible;
+                    plugin.detail = Some(reason.into());
+                }
+                return Err(PluginError::Refused(reason.into()));
+            }
+        }
         let started = self
             .launch(registry, id, &record, &manifest, &authority, &settings)
             .await;
@@ -2291,7 +2382,7 @@ impl Inner {
             return Ok(());
         };
         match started {
-            Ok(running) => {
+            Ok((running, epoch)) => {
                 let (orders, inbox) = mpsc::unbounded_channel();
                 let service: Arc<dyn Service> = Arc::new(Served {
                     inner: self.clone(),
@@ -2338,6 +2429,9 @@ impl Inner {
                 plugin.status = PluginStatus::Enabled;
                 plugin.detail = None;
                 plugin.backoff.started(Instant::now());
+                if decoration::contributes(&manifest) {
+                    self.start_decoration(plugins, registry, &key, epoch)?;
+                }
                 Ok(())
             }
             Err(reason) => {
@@ -2356,7 +2450,7 @@ impl Inner {
         manifest: &Manifest,
         authority: &Mutex<Authority>,
         settings: &Map<String, Value>,
-    ) -> Result<Running, String> {
+    ) -> Result<(Running, Weak<u64>), String> {
         let active = record
             .active
             .as_ref()
@@ -2382,6 +2476,7 @@ impl Inner {
         let mut authority = authority.lock().await;
         Running::start(&launch, &mut authority)
             .await
+            .map(|running| (running, authority.epoch_witness()))
             .map_err(|failure| describe(&failure))
     }
 
@@ -2398,7 +2493,11 @@ impl Inner {
             // that the plugin is no longer its own.
             plugin.turn = unique();
             plugin.clear_shown();
-            plugin.backend.take()
+            let backend = plugin.backend.take();
+            if plugin.decoration.is_some() {
+                self.publish_decorations(plugins, false);
+            }
+            backend
         };
         self.feed.forget(&key);
         self.context.forget(&key);
@@ -2446,13 +2545,32 @@ impl Inner {
                 return;
             };
             tokio::time::sleep(wait).await;
-            let registry = self.registry.lock().await;
-            let still_ours = self
-                .plugins()
-                .get(&key)
-                .is_some_and(|plugin| plugin.turn == turn);
-            if !still_ours {
-                return;
+            let mut registry = self.registry.lock().await;
+            let approval = {
+                let plugins = self.plugins();
+                let Some(plugin) = plugins.get(&key).filter(|p| p.turn == turn) else {
+                    return;
+                };
+                plugin
+                    .manifest
+                    .as_deref()
+                    .filter(|m| decoration::contributes(m))
+                    .map(|_| plugin.record.clone())
+            };
+            if let Some(approval) = approval {
+                if !registry.verify(&id).is_ok_and(|record| record == approval) {
+                    if let Some(plugin) = self.plugins().get_mut(&key) {
+                        plugin.status = PluginStatus::Tampered;
+                        plugin.detail = Some(
+                            "The decoration could not be verified after exit. Reinstall the plugin.".into()
+                        );
+                        plugin.manifest = None;
+                        plugin.authority = None;
+                    }
+                    drop(registry);
+                    self.emit();
+                    return;
+                }
             }
             let started = self.start(&registry, &id).await;
             drop(registry);
@@ -2734,6 +2852,10 @@ struct Served {
 }
 
 impl Service for Served {
+    fn ended(&self) {
+        self.inner.publish_decorations(self.inner.plugins(), false);
+    }
+
     fn prepare(
         &self,
         method: &'static str,
@@ -2951,6 +3073,190 @@ lines.on('line', async (line) => {
   }
 });
 "#;
+
+    fn paper(folder: &Path, id: &str) -> PathBuf {
+        let manifest = json!({
+            "id":id,"version":"1.0.0","hostApi":"^1.6","minApp":"0.6.2","dataSchema":1,
+            "backend":{"kind":"node","entry":"backend/index.mjs"},
+            "permissions":["decoration.render","decoration.completion"],
+            "contributes":{
+                "decoration.pack":[{"id":"paper","format":"DecorationPack/1"}],
+                "settings.schema":[{"id":"controls","fields":[
+                    {"key":"soundEnabled","type":"boolean","label":"Sounds","default":false},
+                    {"key":"volume","type":"number","label":"Volume","min":0,"max":1,"default":0.5},
+                    {"key":"minMinutes","type":"number","label":"Minimum","default":5},
+                    {"key":"maxMinutes","type":"number","label":"Maximum","default":10}
+                ]}]
+            }
+        })
+        .to_string();
+        let script = r#"
+import {createInterface} from 'node:readline';
+let saved, scheduled=false;
+for await (const line of createInterface({input:process.stdin})) {
+  const {method,id,params}=JSON.parse(line);
+  if(method==='initialize') {
+    if(params.hostApi!=='1.6') process.exit(2);
+    saved=params.settings;
+  }
+  if(method==='settings.changed') saved[params.key]=params.value;
+  if(id===undefined) continue;
+  let result={};
+  if(method==='decoration.resolve') {
+    const {key,settings}=params;
+    if(JSON.stringify(saved)!==JSON.stringify(settings)) process.exit(3);
+    if(settings.volume===0.2) continue;
+    const active=settings.volume!==0.3;
+    result={key,packId:active?'blue':null,currentLabel:active?'Blue':null,nextChangeMs:null,nextLabel:null};
+    if(settings.volume===0.4) result.key.revision='0';
+    if(settings.volume===0.6 && !scheduled) {
+      scheduled=true;
+      result.packId=result.currentLabel=null;
+      result.nextChangeMs=params.nowMs+250;
+      result.nextLabel='Blue';
+    }
+    if(settings.volume===0.7) {
+      result.nextChangeMs=params.nowMs+1;
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+  }
+  console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+  if(method==='deactivate') process.exit(0);
+}
+"#;
+        let card = json!({"tint":[0.93,0.07,78,0.75],"line":[0.78,0.13,70,0.9]});
+        let pack=json!({"format":"DecorationPack/1","id":"blue","images":[],"curves":[],"scenes":[],
+            "slots":[{"slot":"toast-card","light":card,"dark":card}],"completion":{"id":"pair","cues":["first","second"]}}).to_string();
+        let wav=hex::decode("524946462800000057415645666d7420100000000100020080bb000000ee020004001000646174610400000000000000").unwrap();
+        let bytes = fixture::package_of(&[
+            (MANIFEST, manifest.as_bytes()),
+            ("backend/index.mjs", script.as_bytes()),
+            ("decorations/paper/packs/blue.json", pack.as_bytes()),
+            ("decorations/paper/cues/first.wav", &wav),
+            ("decorations/paper/cues/second.wav", &wav),
+        ]);
+        fixture::write(folder, &format!("{id}.flockplugin"), &bytes).0
+    }
+
+    async fn decoration_status(manager: &PluginManager, status: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let state = json!(manager.decoration_state());
+            if state["providers"][0]["status"] == status {
+                return state;
+            }
+            assert!(Instant::now() < deadline, "expected {status}: {state}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn decoration_keys_bind_grants_edits_conflict_and_restart() {
+        use decoration::{Key, ResourceKind};
+        let host = host();
+        let manager = &host.manager;
+        let id = "paper-demo";
+        manager
+            .install(&paper(host.root.path(), id), answer(true))
+            .await
+            .unwrap();
+        let active = decoration_status(manager, "active").await;
+        let key =
+            |state: &Value| serde_json::from_value::<Key>(state["active"]["key"].clone()).unwrap();
+        let first = key(&active);
+        assert_eq!(manager.decoration_pack(&first).unwrap()["id"], "blue");
+        assert!(manager.decoration_cue(&first, "first").is_err());
+        assert!(manager
+            .set_setting(id, "minMinutes", json!(5.5))
+            .await
+            .is_err());
+        assert_eq!(active, json!(manager.decoration_state()));
+        manager
+            .set_setting(id, "soundEnabled", json!(true))
+            .await
+            .unwrap();
+        let second = key(&decoration_status(manager, "active").await);
+        assert_eq!(first.activation_id, second.activation_id);
+        assert_ne!(first.revision, second.revision);
+        assert!(manager.decoration_pack(&first).is_err());
+        assert_eq!(
+            manager.decoration_cue(&second, "first").unwrap().0.len(),
+            48
+        );
+        assert!(manager
+            .decoration_resource(&second, ResourceKind::Image, "first")
+            .is_err());
+        manager.set_setting(id, "volume", json!(0.2)).await.unwrap();
+        let refreshing = decoration_status(manager, "resolving").await;
+        assert_eq!(key(&refreshing), second);
+        assert_eq!(manager.decoration_volume(&second, "second").unwrap(), 0.2);
+        manager
+            .set_setting(id, "soundEnabled", json!(false))
+            .await
+            .unwrap();
+        assert!(manager.decoration_cue(&second, "first").is_err());
+        manager.set_setting(id, "volume", json!(0.4)).await.unwrap();
+        assert!(decoration_status(manager, "error").await["active"].is_null());
+        manager.restart(id).await.unwrap();
+        decoration_status(manager, "error").await;
+        manager.set_setting(id, "volume", json!(0.5)).await.unwrap();
+        let fresh = key(&decoration_status(manager, "active").await);
+        assert_ne!(second.activation_id, fresh.activation_id);
+        manager
+            .install(&paper(host.root.path(), "paper-other"), answer(true))
+            .await
+            .unwrap();
+        let conflict = decoration_status(manager, "conflict").await;
+        assert!(conflict["active"].is_null());
+        assert_eq!(conflict["providers"][1]["status"], "conflict");
+        assert!(manager.decoration_pack(&fresh).is_err());
+        manager
+            .set_setting("paper-other", "volume", json!(0.3))
+            .await
+            .unwrap();
+        let restored = key(&decoration_status(manager, "active").await);
+        assert_ne!(fresh, restored);
+        manager.set_setting(id, "volume", json!(0.6)).await.unwrap();
+        let inactive = decoration_status(manager, "inactive").await;
+        assert_eq!(inactive["providers"][0]["nextLabel"], "Blue");
+        assert!(inactive["active"].is_null());
+        let transitioned = key(&decoration_status(manager, "active").await);
+        decoration::clock_changed();
+        assert!(manager.decoration_pack(&transitioned).is_err());
+        assert_ne!(
+            key(&decoration_status(manager, "active").await),
+            transitioned
+        );
+        manager.set_setting(id, "volume", json!(0.7)).await.unwrap();
+        assert!(decoration_status(manager, "error").await["active"].is_null());
+        manager.set_setting(id, "volume", json!(0.5)).await.unwrap();
+        manager
+            .set_setting(id, "maxMinutes", json!(20))
+            .await
+            .unwrap();
+        manager
+            .set_setting(id, "minMinutes", json!(15))
+            .await
+            .unwrap();
+        let approved = key(&decoration_status(manager, "active").await);
+        manager
+            .inner
+            .authority(&parse(id).unwrap())
+            .unwrap()
+            .lock()
+            .await
+            .approve(&BTreeSet::new());
+        assert!(manager.decoration_pack(&approved).is_err());
+        manager.set_enabled(id, false).await.unwrap();
+        assert!(manager
+            .set_setting(id, "maxMinutes", json!(10))
+            .await
+            .is_err());
+        assert_eq!(manager.get(id).unwrap().settings_values["maxMinutes"], 20);
+        assert!(json!(manager.decoration_state())["active"].is_null());
+        manager.shutdown().await;
+        assert_eq!(json!(manager.decoration_state())["providers"], json!([]));
+    }
 
     fn node() -> PathBuf {
         let path = std::env::var_os("PATH").expect("PATH");
@@ -4338,12 +4644,14 @@ lines.on('line', async (line) => {
             contributions: &CONTRIBUTIONS,
         };
         for (wanted, agreed) in [
-            ("^1.0", ApiVersion(1, 5)),
-            ("^1.1", ApiVersion(1, 5)),
-            ("^1.2", ApiVersion(1, 5)),
-            ("^1.3", ApiVersion(1, 5)),
-            ("^1.4", ApiVersion(1, 5)),
-            ("^1.5", ApiVersion(1, 5)),
+            ("^1.0", ApiVersion(1, 6)),
+            ("^1.1", ApiVersion(1, 6)),
+            ("^1.2", ApiVersion(1, 6)),
+            ("^1.3", ApiVersion(1, 6)),
+            ("^1.4", ApiVersion(1, 6)),
+            ("^1.5", ApiVersion(1, 6)),
+            ("^1.6", ApiVersion(1, 6)),
+            ("~1.5", ApiVersion(1, 5)),
             ("~1.4", ApiVersion(1, 4)),
             ("~1.3", ApiVersion(1, 3)),
             ("~1.2", ApiVersion(1, 2)),
@@ -4359,7 +4667,7 @@ lines.on('line', async (line) => {
             let asked = read.oldest_api.includes(CHECKS_SINCE);
             assert_eq!(
                 asked,
-                matches!(wanted, "^1.4" | "^1.5" | "~1.4"),
+                matches!(wanted, "^1.4" | "^1.5" | "^1.6" | "~1.5" | "~1.4"),
                 "{wanted}"
             );
         }

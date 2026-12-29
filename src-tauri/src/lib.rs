@@ -434,7 +434,15 @@ pub fn run() {
 
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(windows)]
-                follow_main_window_visibility(&window);
+                {
+                    follow_main_window_visibility(&window);
+                    if let Err(reason) = window.hwnd()
+                        .map_err(|_| "No window for decoration clock events")
+                        .and_then(|hwnd| services::plugin_host::decoration::follow_clock(hwnd.0))
+                    {
+                        log::error!("[plugin-host] {reason}");
+                    }
+                }
                 renderer_recovery::reload_when_renderer_dies(&window);
                 services::navigation_guard::refuse_unreadable_addresses(&window);
             }
@@ -443,6 +451,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::plugins::plugin_list,
+            commands::plugins::plugin_decoration_state,
+            commands::plugins::plugin_decoration_pack,
+            commands::plugins::plugin_decoration_resource,
             commands::plugins::plugin_restore_chat,
             commands::plugins::plugin_sidebar_visibility_update,
             commands::plugins::plugin_sidebar_visibility_unlock,
@@ -671,6 +682,7 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(move |app, event| match event {
+            RunEvent::Resumed => services::plugin_host::decoration::clock_changed(),
             RunEvent::Exit => {
                 app.state::<commands::terminal::TerminalState>().stop_all();
                 app.state::<services::cron_runner::CronRunnerState>().stop_all();

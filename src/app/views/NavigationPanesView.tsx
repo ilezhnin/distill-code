@@ -30,13 +30,15 @@ import {
 } from "@/features/settings/ui/settingsSections";
 import { useProfileCapabilities } from "@/shared/profile/capabilities";
 import { usePaneScrollIntoView } from "./usePaneScrollIntoView";
-import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
+import { DecorationOrnament } from "@/shared/decorations/visuals/runtime";
 import { PaneLayoutFrame } from "@/app/layout/panes/paneChrome";
 
 type ArchiveChatResult = CommandOutcome | undefined;
 
 export interface NavigationPanesViewProps {
   collapsed: boolean;
+  /** The shell can slide the whole pane out while keeping its contents expanded. */
+  showRim?: boolean;
   width: number;
   isResizing?: boolean;
   /** Drop shadow on the panel when hovering the sidebar (or actively resizing). */
@@ -219,6 +221,7 @@ function getRovingSidebarButtons(container: HTMLElement) {
 
 export function NavigationPanesView({
   collapsed,
+  showRim = true,
   width,
   isResizing = false,
   elevatedShadow = false,
@@ -387,7 +390,7 @@ export function NavigationPanesView({
       testId="sidebar-root"
       width={width}
     >
-      {!collapsed && <SeasonalOrnament slot="sidebar-rim" />}
+      {showRim && !collapsed && <DecorationOrnament slot="sidebar-rim" />}
       <PrimaryNavigationSurface
         activeBenchmarkSection={activeBenchmarkSection}
         activePluginView={activePluginView}

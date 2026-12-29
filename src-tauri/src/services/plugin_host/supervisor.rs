@@ -184,6 +184,8 @@ pub trait Service: Send + Sync + 'static {
     /// nothing else was since. What the backend has to know first, such as
     /// the number of a run it started, takes effect for the app here.
     fn answered(&self, _authority: &Authority) {}
+    /// Invalidate process-bound state before waiting for any cleanup.
+    fn ended(&self) {}
 }
 
 /// The most characters of a backend's error the operator is shown.
@@ -205,7 +207,7 @@ pub enum Order {
         /// `limit` from the moment the order leaves the queue.
         deadline: Option<tokio::time::Instant>,
         /// The call is worth nothing without its caller and is not written
-        /// once nobody waits. `true` for `settings.check` only.
+        /// once nobody waits. Used by settings checks and decoration resolution.
         cancel_if_abandoned: bool,
         answer: oneshot::Sender<Result<Value, Failure>>,
     },
@@ -600,6 +602,7 @@ impl Running {
                 // the pipe open, so the loop reads on to its end.
                 _ = self.child.wait(), if alive.load(Ordering::Acquire) => {
                     alive.store(false, Ordering::Release);
+                    service.ended();
                 }
                 order = orders.recv() => match order {
                     None => {
@@ -620,6 +623,17 @@ impl Running {
                         cancel_if_abandoned,
                         answer,
                     }) => {
+                        // A refresh abandons the previous receiver before
+                        // enqueueing its replacement. Withdraw it on the wire
+                        // before sending another resolve on this pipe.
+                        if method == "decoration.resolve" {
+                            for call in waiting.values_mut().filter(|c| c.method == method && c.answer.is_closed()) {
+                                call.deadline = tokio::time::Instant::now();
+                            }
+                            if let Err(failure) = self.withdraw_late(&mut waiting).await {
+                                break failure;
+                            }
+                        }
                         let called = {
                             let authority = authority.lock().await;
                             self.broker.call(method, params, &authority)
@@ -717,6 +731,7 @@ impl Running {
         // hold past the cutoff of an open check.
         alive.store(false, Ordering::Release);
         self.job.kill();
+        service.ended();
         // Whoever still waits learns from the closed channel that it is gone.
         drop(waiting);
         let mut authority = authority.lock().await;

@@ -90,6 +90,14 @@
       "title": "Notifications",
       "detail": "Shows short notices in Flock."
     },
+    "decorationRender": {
+      "title": "App decorations",
+      "detail": "Allows Flock to display images from the plugin package across the app."
+    },
+    "decorationCompletion": {
+      "title": "Completion sounds",
+      "detail": "Allows Flock to replace the sound when a turn ends if you opt in. The plugin receives no completion events."
+    },
     "deviceAudio": {
       "title": "Microphone and speakers",
       "detail": "Uses the sound devices of this computer."
@@ -116,6 +124,23 @@
     "uninstall": "{{name}} was not uninstalled.",
     "chatToggle": "{{name}} was not switched for the chat.",
     "setting": "The setting of {{name}} was not saved."
+  },
+  "decoration": {
+    "title": "Decorations",
+    "current": "Current decoration",
+    "inactive": "No decoration",
+    "resolving": "The plugin has up to 5 seconds to choose a decoration. Flock may take up to 10 more seconds to check its files.",
+    "next": "Next change",
+    "upcoming": "{{label}} on {{date}}",
+    "clearing": "The decoration will end on {{date}}.",
+    "error": "{{message}} Restart the plugin to try again.",
+    "unavailable": "Flock could not load decorations. Restart the plugin to try again.",
+    "conflict": "{{names}} selected decorations at the same time. Turn off all but one of these plugins.",
+    "sound": "Use this plugin’s sounds",
+    "purpose": "Flock will replace the sound for turn completion notifications. Mute and notification settings still apply.",
+    "minutes": "Enter whole minutes from 1 to 120.",
+    "order": "The minimum cannot exceed the maximum.",
+    "unit": "Enter a value between 0 and 1."
   },
   "settingsForm": {
     "notANumber": "Enter a number.",

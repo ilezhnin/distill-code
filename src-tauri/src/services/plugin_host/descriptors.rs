@@ -12,6 +12,7 @@ use super::types::ApiVersion;
 
 /// A button the plugin adds to a message.
 pub const MESSAGE_ACTION: &str = "message.action";
+pub const DECORATION: &str = "decoration.pack";
 /// The fields of a plugin's settings.
 pub const SETTINGS: &str = "settings.schema";
 /// A command the plugin runs on request.
@@ -67,6 +68,20 @@ pub fn check(api: ApiVersion, kind: &str, id: &str, descriptor: &Value) -> Resul
         return Ok(());
     }
     match kind {
+        DECORATION => {
+            if descriptor["format"] != "DecorationPack/1"
+                || descriptor.get("optional").is_some_and(|flag| flag != false)
+                || !descriptor.as_object().is_some_and(|members| {
+                    members
+                        .keys()
+                        .all(|key| matches!(key.as_str(), "format" | "id" | "optional"))
+                })
+                || super::types::PluginId::parse(id).is_none()
+            {
+                return Err("Expected a required DecorationPack/1 with a file-safe id".into());
+            }
+            Ok(())
+        }
         MESSAGE_ACTION => check_action(descriptor),
         SETTINGS => check_settings(descriptor),
         COMMAND => check_command(descriptor),

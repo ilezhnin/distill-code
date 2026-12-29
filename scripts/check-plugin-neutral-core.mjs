@@ -20,7 +20,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Names of plugins and of what they are for. */
-export const NAMES = ["voice", "companions", "kittentts"];
+export const NAMES = ["voice", "companions", "kittentts", "seasonal"];
 /** Product names: any mention in code is a finding, quoted or not. */
 const PRODUCT_NAMES = ["kittentts"];
 

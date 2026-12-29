@@ -18,7 +18,7 @@ use super::types::{is_slug, ApiVersion, Object, Permission, PluginId};
 use crate::services::flock_root::reject_document_links;
 use crate::services::windows_names::reject_unusable_windows_name;
 
-const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+pub(super) const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 pub(super) const MAX_VIEW_LABEL_CHARS: usize = 60;
 pub(super) const MAX_VIEW_SECTIONS: usize = 6;
 pub(super) const MAX_VIEW_SECTION_COMMANDS: usize = 12;
@@ -119,6 +119,12 @@ struct Header {
     version: String,
     host_api: String,
     min_app: String,
+}
+
+#[derive(Deserialize)]
+struct Declared {
+    #[serde(default)]
+    permissions: Vec<String>,
 }
 
 /// The whole manifest. Members that start with `_` are checked for their type
@@ -326,6 +332,18 @@ impl Manifest {
             )));
         }
 
+        // Select the strict parser without first turning descriptors into
+        // maps. A pack without the matching grant is refused below.
+        let declared: Declared = parse(bytes)?;
+        let decorates = declared
+            .permissions
+            .iter()
+            .any(|name| name == "decoration.render");
+        if decorates && !super::rpc::unique_members(bytes) {
+            return Err(Invalid(
+                "Expected unique JSON members in plugin.json".into(),
+            ));
+        }
         let body: Body = parse(bytes)?;
         let name = shown("name", body.name, MAX_NAME_CHARS)?;
         let description = shown("description", body.description, MAX_DESCRIPTION_CHARS)?;
@@ -346,8 +364,35 @@ impl Manifest {
             };
         }
 
+        if body
+            .contributes
+            .iter()
+            .any(|(kind, _)| kind == descriptors::DECORATION)
+        {
+            let since = ApiVersion(1, 6);
+            if !api.includes(since)
+                || !oldest_api.includes(since)
+                || backend.kind != BackendKind::Node
+                || !permissions.contains(&Permission::DecorationRender)
+            {
+                return Err(Unsupported(
+                    "decoration.pack requires Node, host API 1.6 minimum and decoration.render"
+                        .into(),
+                ));
+            }
+        } else if permissions.contains(&Permission::DecorationRender)
+            || permissions.contains(&Permission::DecorationCompletion)
+        {
+            return Err(Invalid(
+                "Decoration permissions require decoration.pack".into(),
+            ));
+        }
+
         let mut contributions: Vec<Contribution> = Vec::new();
         for (kind, descriptors) in body.contributes {
+            if kind == descriptors::DECORATION && descriptors.len() != 1 {
+                return Err(Invalid("Declare exactly one decoration.pack".into()));
+            }
             let available = host.contributions.contains(&kind.as_str())
                 && (kind != SIDEBAR_ITEM_SECTION || api.includes(ITEM_FORMS_SINCE));
             if available && kind == SIDEBAR_ITEM_SECTION && descriptors.len() > MAX_VIEW_SECTIONS {
@@ -391,7 +436,7 @@ impl Manifest {
             check_sidebar(&contributions).map_err(Invalid)?;
         }
 
-        Ok(Self {
+        let manifest = Self {
             id,
             name,
             description,
@@ -402,7 +447,11 @@ impl Manifest {
             permissions,
             contributions,
             data_schema: body.data_schema,
-        })
+        };
+        if decorates {
+            super::decoration::effective(&manifest, &Map::new()).map_err(Invalid)?;
+        }
+        Ok(manifest)
     }
 }
 
@@ -1221,7 +1270,12 @@ mod tests {
             }
         }
         let listed = since_1_0.len() + since_1_1.len() + since_1_2.len();
-        assert_eq!(listed, Permission::ALL.len());
+        for name in ["decoration.render", "decoration.completion"] {
+            assert_eq!(Permission::parse(name).unwrap().1, ApiVersion(1, 6));
+            read_on(name, ApiVersion(1, 5)).unwrap_err();
+            read_on(name, ApiVersion(1, 6)).unwrap_err();
+        }
+        assert_eq!(listed + 2, Permission::ALL.len());
 
         for name in ["", "UI", "chat.events", "chat.*", "operator"] {
             refusal(

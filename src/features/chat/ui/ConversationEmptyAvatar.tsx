@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { resolveAgentIcon } from "@/features/agents/lib/resolveAgentIcon";
-import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
+import { DecorationOrnament } from "@/shared/decorations/visuals/runtime";
 import { AvatarVisual } from "@/shared/ui/avatar-visual";
 import type { Persona } from "@/shared/types/agents";
 
@@ -46,7 +46,7 @@ export function ConversationEmptyAvatar({ persona }: { persona: Persona }) {
           <PersonaAvatarMedia persona={persona} />
         </motion.div>
       </AnimatePresence>
-      <SeasonalOrnament slot="avatar" />
+      <DecorationOrnament slot="avatar" />
     </div>
   );
 }

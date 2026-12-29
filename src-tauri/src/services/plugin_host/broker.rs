@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
 use super::permissions::{Admission, Authority, Direction, Pipe};
-use super::rpc::{decode, Id, Lines, Message};
+use super::rpc::{decode_for, Id, Lines, Message};
 use super::types::{unique, Refusal};
 use crate::services::agent_host::protocol;
 
@@ -169,7 +169,15 @@ impl Broker {
     }
 
     fn read(&mut self, line: &[u8], authority: &Authority) -> Event {
-        match decode(line) {
+        let resolving = |id: &Id| match id {
+            Id::Number(call) => self
+                .sent
+                .get(call)
+                .and_then(Option::as_ref)
+                .is_some_and(|a| a.method() == "decoration.resolve"),
+            Id::Text(_) => false,
+        };
+        match decode_for(line, resolving) {
             None => refused(Refusal::Malformed),
             Some(Message::Request { id, method, params }) => {
                 self.request(id, &method, params, authority)

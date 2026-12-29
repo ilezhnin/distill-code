@@ -37,6 +37,8 @@ mod broker;
 pub mod chat_feed;
 pub mod context;
 mod data;
+pub(crate) use manager::decoration;
+mod decoration_pack;
 mod descriptors;
 pub mod drafts;
 pub mod manager;

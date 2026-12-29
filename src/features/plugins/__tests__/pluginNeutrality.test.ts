@@ -39,7 +39,7 @@ describe("plugin host neutrality", () => {
   it("names no particular plugin or what one is for", () => {
     // Words of features a plugin may bring. The host knows none of them.
     const particular =
-      /\b(voice|speech|dictat\w*|transcri\w*|tts|stt|companion\w*|persona\w*|listening)\b/i;
+      /\b(voice|speech|dictat\w*|transcri\w*|tts|stt|companion\w*|persona\w*|seasonal\w*|listening)\b/i;
     for (const { path, text } of shipped) {
       expect(particular.exec(text)?.[0], path).toBeUndefined();
     }

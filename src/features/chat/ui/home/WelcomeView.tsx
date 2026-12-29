@@ -77,7 +77,7 @@ export function WelcomeView({
         </div>
         <div className="flex w-full max-w-[600px] flex-col gap-6">
           <ReviewQueuePanel
-            // Seasonal art keeps out of its way, see kit/margin.css.
+            // The review queue shares the composer's protected text column.
             className="home-review-queue"
             onOpenSession={onActivateSession}
           />

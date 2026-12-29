@@ -62,7 +62,11 @@ export function PluginDetail({
   const trouble = PLUGIN_TROUBLES[plugin.status];
   const canRestart = isSwitchedOn(plugin.status);
   const tabs: { id: string; label: string; content: ReactNode }[] = [];
-  if (plugin.contributions.settings.length > 0) {
+  if (
+    plugin.contributions.settings.length > 0 ||
+    (plugin.status === "enabled" &&
+      plugin.permissions.includes("decoration.render"))
+  ) {
     tabs.push({
       id: "settings",
       label: t("detail.settings"),

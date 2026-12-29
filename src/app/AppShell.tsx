@@ -106,6 +106,8 @@ import {
 import { registerConductorSession } from "@/features/conductor/spawnOrchestrator";
 import { ConductorAgentPickerDialog } from "@/features/conductor/ui/ConductorAgentPickerDialog";
 import { useAppStartup } from "./hooks/useAppStartup";
+import { scheduleAfterNextPaint } from "./lib/scheduleAfterNextPaint";
+import { startDecorationSync } from "@/shared/decorations/store";
 import { useCompletionNotifications } from "@/shared/hooks/useCompletionNotifications";
 import { useHomeSessionStateSync } from "./hooks/useHomeSessionStateSync";
 import { useProjectDialog } from "./hooks/useProjectDialog";
@@ -585,6 +587,18 @@ function getTopBarChromeInsets(
 }
 
 export function AppShell({ children }: { children?: React.ReactNode }) {
+  // Local navigation and the first paint never wait for a decoration provider.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    const cancel = scheduleAfterNextPaint(() => {
+      stop = startDecorationSync();
+    });
+    return () => {
+      cancel();
+      stop?.();
+    };
+  }, []);
+
   return (
     <>
       <BenchmarkRuntime />

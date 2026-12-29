@@ -1,0 +1,231 @@
+.decoration-shell,
+.decoration-chat-stage,
+.decoration-ledge,
+[data-decoration-slot] {
+  pointer-events: none;
+  user-select: none;
+  display: block;
+}
+
+[data-decoration-slot] {
+  contain: strict;
+  overflow: clip;
+  flex: none;
+}
+
+.app-zoom-scope:has(> .decoration-shell, > .decoration-chat-stage) {
+  isolation: isolate;
+}
+.decoration-shell,
+.decoration-chat-stage {
+  position: absolute;
+  z-index: -1;
+  overflow: clip;
+  contain: strict;
+  container-type: size;
+}
+.decoration-shell {
+  inset: 0;
+  --decoration-start: var(--app-sidebar-outer-width, 0px);
+  --decoration-column: 664px;
+  mask-image: linear-gradient(
+    transparent,
+    rgb(0 0 0 / 0.16) 14px,
+    rgb(0 0 0 / 0.5) 28px,
+    rgb(0 0 0 / 0.84) 42px,
+    black 56px
+  );
+}
+.decoration-shell[data-sidebar="false"] {
+  --decoration-start: 0px;
+}
+/* Notify ResizeObserver even if only the sidebar or review list changes.
+   The probe stays out of flow and carries no content. */
+.decoration-home-space {
+  position: absolute;
+  visibility: hidden;
+  width: clamp(0px, var(--decoration-start), 100%);
+  height: 100%;
+}
+.app-zoom-scope:has(.home-review-queue)
+  > .decoration-shell
+  > .decoration-home-space {
+  height: 0;
+}
+.decoration-chat-stage {
+  position-anchor: --decoration-chat;
+  top: anchor(top, 0);
+  left: anchor(left, 0);
+  width: anchor-size(width, 0);
+  height: anchor-size(height, 0);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  --decoration-start: 0px;
+  --decoration-column: var(--chat-transcript-container-max-width);
+}
+[data-decoration-chat] {
+  anchor-name: --decoration-chat;
+  container: decoration-chat / size;
+}
+.app-zoom-scope:has(> .decoration-chat-stage) [data-decoration-chat].bg-card,
+.app-zoom-scope:has(> .decoration-chat-stage)
+  [data-decoration-chat]
+  > div
+  > :is(
+    [data-testid="message-timeline-surface"],
+    [data-testid="message-timeline-scroll"].bg-card
+  ) {
+  background-color: transparent;
+}
+:is(.decoration-shell, .decoration-chat-stage) > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+:is(.decoration-shell, .decoration-chat-stage)
+  > :is([data-decoration-slot$="-left"], [data-decoration-slot$="-right"]) {
+  --free: max(
+    0px,
+    (100cqw - var(--decoration-start) - var(--decoration-column)) /
+    2
+  );
+  width: max(0px, var(--free) - clamp(24px, var(--free) * 0.065, 40px));
+  left: var(--decoration-start);
+}
+:is(.decoration-shell, .decoration-chat-stage)
+  > [data-decoration-slot$="-right"] {
+  left: auto;
+  right: 0;
+}
+.app-zoom-scope:has([data-decoration-chat] > [data-chat-overlay])
+  [data-decoration-slot="chat-right"] {
+  display: none;
+}
+.decoration-shell > [data-decoration-slot="shell-corner"] {
+  top: auto;
+  bottom: 0;
+  width: clamp(0px, var(--decoration-start), 100%);
+  height: clamp(
+    0px,
+    max(
+      100% -
+      var(--app-sidebar-outer-height, 100%),
+      var(--spacing-app-panel-gutter-bottom)
+    ),
+    100%
+  );
+}
+:is([data-decoration-slot="sidebar-rim"], [data-decoration-slot="chat-rim"]) {
+  position: relative;
+  width: calc(100% - 24px);
+  height: 18px;
+  margin: -10px 12px 0;
+}
+[data-decoration-slot="chat-hang"] {
+  width: calc(100% - 24px);
+  margin-inline: 12px;
+  height: 17px;
+}
+[data-decoration-slot="chat-hang"] ~ [data-chat-overlay] {
+  margin-top: 17px;
+}
+.decoration-ledge {
+  position: relative;
+  container: decoration-composer / inline-size;
+}
+.decoration-ledge:has(> [data-decoration-slot="composer-hang"]) {
+  min-height: 1px;
+  z-index: 11;
+}
+[data-decoration-slot="composer"],
+[data-decoration-slot="composer-hang"] {
+  width: calc(100% - 20px);
+  margin-inline: 10px;
+  height: 26px;
+}
+[data-decoration-slot="composer-hang"] {
+  position: absolute;
+  inset: calc(100% - 1px) 0 auto;
+  height: 9px;
+}
+[data-decoration-slot="scene"] {
+  display: none;
+  width: min(360px, 100% - 20px);
+  margin-left: 10px;
+  height: 34px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @container decoration-composer (width >= 260px) {
+    [data-decoration-slot="scene"] {
+      position: relative;
+      display: block;
+      transition: visibility 1ms;
+    }
+    [data-decoration-slot="composer"]:has(~ [data-decoration-slot="scene"]) {
+      position: absolute;
+      bottom: 0;
+    }
+    [data-decoration-slot="composer"]:has(~ [data-behind-composer]) {
+      z-index: 1;
+    }
+  }
+}
+@container decoration-chat (height < 360px) {
+  [data-decoration-slot]:is(
+      [data-decoration-slot="chat-hang"],
+      [data-decoration-slot="composer"],
+      [data-decoration-slot="scene"]
+    ) {
+    display: none;
+  }
+}
+[data-role="assistant-persona-avatar"]:has(> [data-decoration-slot="avatar"]) {
+  position: relative;
+}
+[data-decoration-slot="avatar"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+[data-decoration-slot^="toast-"] {
+  display: none;
+}
+[data-sonner-toast][data-styled="true"] [data-decoration-slot="toast-card"] {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  display: block;
+  border-radius: inherit;
+}
+[data-decoration-slot="toast-card"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--decoration-line);
+  mask:
+    linear-gradient(black 0 0) content-box exclude,
+    linear-gradient(black 0 0);
+}
+[data-sonner-toast][data-styled="true"]:not(:focus-visible):not(
+    :has(:focus-visible)
+  )
+  [data-decoration-slot="toast-rim"] {
+  position: absolute;
+  inset: auto 13px 100%;
+  width: calc(100% - 26px);
+  height: 9px;
+  display: block;
+}
+[data-sonner-toast][data-styled="true"] [data-decoration-slot="toast-emblem"] {
+  order: -1;
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin-inline: -4px 3px;
+}

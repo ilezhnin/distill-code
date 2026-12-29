@@ -363,6 +363,180 @@ pub fn verify_installed(package: &Path, approved_sums: &str) -> Result<(), Packa
     Ok(())
 }
 
+/// A registry-approved directory and its pinned index, for a single batch of
+/// reads. No file name supplied by a plugin is interpreted as a path here.
+pub(super) struct ApprovedPackage {
+    root: File,
+    sums: BTreeMap<String, String>,
+}
+
+impl ApprovedPackage {
+    pub(super) fn open(path: &Path, approved_sums: &str) -> Result<Self, PackageError> {
+        let root = confined::directory(path).map_err(read_error)?;
+        let bytes = verified_read(&root, SUMS, approved_sums, MAX_SUMS_BYTES)?;
+        let sums = read_sums(&bytes)?;
+        Ok(Self { root, sums })
+    }
+
+    pub(super) fn read(&self, name: &str, limit: u64) -> Result<Vec<u8>, PackageError> {
+        // read_sums already checked every component with check_name. Require
+        // the exact spelling even on a case-insensitive volume.
+        let expected = self.sums.get(name).ok_or_else(|| {
+            PackageError::Invalid("Resource is not listed in the approved package".into())
+        })?;
+        verified_read(&self.root, name, expected, limit)
+    }
+}
+
+fn read_error(error: io::Error) -> PackageError {
+    io_error("Approved package entry", error)
+}
+
+fn verified_read(
+    root: &File,
+    name: &str,
+    expected: &str,
+    limit: u64,
+) -> Result<Vec<u8>, PackageError> {
+    let mut file = confined::file(root, name).map_err(read_error)?;
+    let len = file.metadata().map_err(read_error)?.len();
+    if len > limit {
+        return Err(PackageError::Invalid(
+            "Package entry exceeds its size limit".into(),
+        ));
+    }
+    let mut bytes = Vec::with_capacity(len as usize);
+    let (digest, _) = hash_copy(&mut file, Some(&mut bytes), limit).map_err(read_error)?;
+    if digest != expected {
+        return Err(PackageError::Mismatch(
+            "Package entry changed after approval".into(),
+        ));
+    }
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+mod confined {
+    use super::*;
+    use std::ffi::OsString;
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, GetFileType, GetFinalPathNameByHandleW,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_TYPE_DISK,
+    };
+
+    fn final_path(file: &File) -> io::Result<PathBuf> {
+        let mut path = vec![0_u16; 32768];
+        // SAFETY: a live file and a writable buffer of the indicated length.
+        let n = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                path.as_mut_ptr(),
+                path.len() as u32,
+                0,
+            )
+        } as usize;
+        if n == 0 || n >= path.len() {
+            return Err(io::Error::other("Cannot establish package containment"));
+        }
+        Ok(OsString::from_wide(&path[..n]).into())
+    }
+
+    fn open(path: &Path, directory: bool) -> io::Result<File> {
+        let handle = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        // SAFETY: all-zero integer fields are valid and the file owns the
+        // handle throughout both calls. Inspect only successful output.
+        let info = unsafe {
+            let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+            if GetFileType(handle.as_raw_handle()) != FILE_TYPE_DISK
+                || GetFileInformationByHandle(handle.as_raw_handle(), &mut info) == 0
+            {
+                return Err(io::Error::other("Cannot inspect package entry"));
+            }
+            info
+        };
+        if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
+            || (!directory && info.nNumberOfLinks != 1)
+        {
+            return Err(io::Error::other("Not a plain package entry"));
+        }
+        Ok(handle)
+    }
+
+    pub(super) fn directory(path: &Path) -> io::Result<File> {
+        open(path, true)
+    }
+
+    pub(super) fn file(root: &File, name: &str) -> io::Result<File> {
+        // Resolve only one new component per open. Pin every parent against
+        // rename and write until the final handle is checked. Compare actual
+        // names (including case) to reject short names and other aliases.
+        let mut parents = Vec::new();
+        let mut path = final_path(root)?;
+        let mut parts = name.split('/').peekable();
+        while let Some(part) = parts.next() {
+            path.push(part);
+            let directory = parts.peek().is_some();
+            let handle = open(&path, directory)?;
+            if final_path(&handle)?.as_os_str() != path.as_os_str() {
+                return Err(io::Error::other("Package path does not match"));
+            }
+            if !directory {
+                return Ok(handle);
+            }
+            parents.push(handle);
+        }
+        Err(io::Error::other("Missing package entry"))
+    }
+}
+
+#[cfg(unix)]
+mod confined {
+    use super::*;
+    use std::ffi::CString;
+    use std::os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::{AsRawFd, FromRawFd},
+    };
+
+    pub(super) fn directory(path: &Path) -> io::Result<File> {
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)
+    }
+
+    pub(super) fn file(root: &File, name: &str) -> io::Result<File> {
+        let mut parent = root.try_clone()?;
+        let mut parts = name.split('/').peekable();
+        while let Some(part) = parts.next() {
+            let part = CString::new(part)?;
+            let mut flags = libc::O_NOFOLLOW | libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NONBLOCK;
+            if parts.peek().is_some() {
+                flags |= libc::O_DIRECTORY;
+            }
+            // SAFETY: the parent and NUL-terminated single component live
+            // through openat. Transfer ownership only on success.
+            let fd = unsafe { libc::openat(parent.as_raw_fd(), part.as_ptr(), flags) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            parent = unsafe { File::from_raw_fd(fd) };
+        }
+        let meta = parent.metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 {
+            return Err(io::Error::other("Not a plain package file"));
+        }
+        Ok(parent)
+    }
+}
+
 /// Builds package files for the tests of this module and its neighbours.
 #[cfg(test)]
 pub mod fixture {

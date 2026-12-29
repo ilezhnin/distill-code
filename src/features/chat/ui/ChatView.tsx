@@ -22,7 +22,7 @@ import { WorkspaceSetupChoice } from "./WorkspaceSetupChoice";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import { ChatAutomationIndicator } from "./ChatAutomationIndicator";
 import { PluginStatusPills } from "@/features/plugins/contributions/PluginStatusPills";
-import { SeasonalOrnament } from "@/shared/seasonal/visuals/runtime";
+import { DecorationOrnament } from "@/shared/decorations/visuals/runtime";
 import { ChatInput } from "./ChatInput";
 import { BackgroundTasksPanel } from "./BackgroundTasksPanel";
 import { OwnedTaskLauncher } from "./OwnedTaskLauncher";
@@ -1539,7 +1539,7 @@ export function ChatView({
             // @container: the chat row is a size container so the viewer/
             // conversation min-width floors (cqw units) resolve against the
             // row's actual width — sidebar occlusion included — not the
-            // viewport. The seasonal rim rises into the clip margins of this
+            // viewport. The chat rim rises into the clip margins of this
             // row and of the chat column.
             "@container h-full min-h-0 min-w-0 overflow-clip [overflow-clip-margin:6px] px-[var(--spacing-app-panel-gutter-inline)] pb-[var(--spacing-app-panel-gutter-bottom)] pt-[var(--spacing-app-panel-gutter-top)]",
             !composerHandoffActive && "page-transition",
@@ -1606,16 +1606,16 @@ export function ChatView({
                 : null),
             }}
           >
-            <SeasonalOrnament slot="chat-rim" />
+            <DecorationOrnament slot="chat-rim" />
             <div
               ref={conversationDropTargetRef}
-              data-seasonal-chat
+              data-decoration-chat
               className={cn(
                 "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md bg-card",
                 terminal.visible && !terminal.isFloating && "min-h-[280px]",
               )}
             >
-              <SeasonalOrnament slot="chat-hang" />
+              <DecorationOrnament slot="chat-hang" />
               {isAgentBuilderSession || isSidePanelOpen ? (
                 <button
                   type="button"

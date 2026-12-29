@@ -113,7 +113,7 @@ struct Envelope {
     #[serde(default, deserialize_with = "present")]
     params: Option<Map<String, Value>>,
     #[serde(default, deserialize_with = "present")]
-    result: Option<Value>,
+    result: Option<Box<serde_json::value::RawValue>>,
     #[serde(default, deserialize_with = "present")]
     error: Option<Value>,
 }
@@ -128,7 +128,12 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 
 /// Reads one line. `None` says only that it is no message: the reason would
 /// quote the line, and what a backend prints must not reach a log.
-pub fn decode(line: &[u8]) -> Option<Message> {
+#[cfg(test)]
+fn decode(line: &[u8]) -> Option<Message> {
+    decode_for(line, |_| false)
+}
+
+pub fn decode_for(line: &[u8], resolving: impl FnOnce(&Id) -> bool) -> Option<Message> {
     let Object(envelope) = serde_json::from_slice::<Object<Envelope>>(line).ok()?;
     if envelope.jsonrpc != "2.0" {
         return None;
@@ -151,16 +156,77 @@ pub fn decode(line: &[u8]) -> Option<Message> {
             method,
             params: params.unwrap_or_default(),
         }),
-        (None, Some(id), None, Some(result), None) => Some(Message::Response {
-            id,
-            result: Ok(result),
-        }),
+        (None, Some(id), None, Some(result), None) => {
+            // Correlate first. Only this method has a limit on the original
+            // bytes of the result and rejects duplicate nested members.
+            let raw = result.get();
+            let result = if resolving(&id) && (raw.len() > 2048 || !unique_members(raw.as_bytes()))
+            {
+                Err(serde_json::json!({"code":-32602,"message":"Invalid decoration result"}))
+            } else {
+                Ok(serde_json::from_str(raw).ok()?)
+            };
+            Some(Message::Response { id, result })
+        }
         (None, Some(id), None, None, Some(error)) if is_error(&error) => Some(Message::Response {
             id,
             result: Err(error),
         }),
         _ => None,
     }
+}
+
+/// Check decoded member names before a JSON map can overwrite one. Use
+/// serde_json's normal recursion limit, Unicode and numeric checks.
+pub(super) fn unique_members(bytes: &[u8]) -> bool {
+    use serde::de::{Error, MapAccess, SeqAccess, Visitor};
+    struct Check;
+    impl<'de> Deserialize<'de> for Check {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_any(Self)
+        }
+    }
+    impl<'de> Visitor<'de> for Check {
+        type Value = Self;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("unique JSON members")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self, A::Error> {
+            let mut names = std::collections::BTreeSet::new();
+            while let Some(key) = map.next_key::<String>()? {
+                // serde_json reserves these names for its internal numeric
+                // and raw representations. They are not protocol members.
+                if key.starts_with("$serde_json::private::") || !names.insert(key) {
+                    return Err(A::Error::custom("duplicate member"));
+                }
+                map.next_value::<Check>()?;
+            }
+            Ok(self)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self, A::Error> {
+            while seq.next_element::<Check>()?.is_some() {}
+            Ok(self)
+        }
+        fn visit_unit<E>(self) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_i64<E>(self, _: i64) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_u64<E>(self, _: u64) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_f64<E>(self, _: f64) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_str<E>(self, _: &str) -> Result<Self, E> {
+            Ok(self)
+        }
+    }
+    serde_json::from_slice::<Check>(bytes).is_ok()
 }
 
 fn is_error(error: &Value) -> bool {
@@ -172,6 +238,27 @@ fn is_error(error: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn decoration_results_count_raw_utf8_and_compare_decoded_member_names() {
+        let accepted = |result: &str, strict: bool| {
+            let line = format!(r#"{{"jsonrpc":"2.0","result":{result},"id":35}}"#);
+            matches!(
+                decode_for(line.as_bytes(), |id| strict && id == &Id::Number(35)),
+                Some(Message::Response { result: Ok(_), .. })
+            )
+        };
+        let duplicate = r#"{"key":{"revision":"31","rev\u0069sion":"31"}}"#;
+        assert!(!accepted(duplicate, true));
+        assert!(accepted(duplicate, false));
+        let exact = format!(r#"{{"x":{}"a"}}"#, " ".repeat(2039));
+        assert_eq!(exact.len(), 2048);
+        assert!(accepted(&exact, true));
+        assert!(!accepted(&exact.replace("a", "aa"), true));
+        assert!(accepted(&exact.replace("a", "aa"), false));
+        assert!(!unique_members(br#"[{"x":[{"a":null,"a":null}]}]"#));
+        assert!(unique_members(br#"[{"a":null},{"a":false}]"#));
+    }
 
     /// Everything `reads` deliver, line by line.
     fn cut(limit: usize, reads: &[&[u8]]) -> Result<Vec<Vec<u8>>, LineTooLong> {

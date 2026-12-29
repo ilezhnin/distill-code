@@ -18,7 +18,8 @@ import type { Message } from "@/shared/types/messages";
 import type { GitState } from "@/shared/types/git";
 import { useShortcutsDialogStore } from "@/features/shortcuts/stores/shortcutsDialogStore";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
-import { updateSeasonalPreferences } from "@/shared/seasonal";
+import * as decorations from "@/shared/decorations/store";
+import type { Layer } from "@/shared/decorations/contract";
 import { ThemeProvider } from "@/shared/theme/ThemeProvider";
 import { useProviderModelCacheStore } from "@/features/providers/stores/providerModelCacheStore";
 import { useProviderCatalogStore } from "@/features/providers/stores/providerCatalogStore";
@@ -77,6 +78,11 @@ const mockToastError = vi.hoisted(() => vi.fn());
 const mockListenSessionDeepLinkErrors = vi.hoisted(() => vi.fn());
 const mockAfterNextPaint = vi.hoisted(() => ({
   callbacks: [] as Array<{ callback: () => void; cancelled: boolean }>,
+}));
+
+// Exercise the host mounts without a canvas implementation or package reads.
+vi.mock("@/shared/decorations/visuals/player", () => ({
+  player: { start: vi.fn(), attach: vi.fn() },
 }));
 
 function deferred<T>() {
@@ -1661,7 +1667,37 @@ describe("AppShell global navigation", () => {
     });
   });
 
-  it("tells the seasonal backdrop whether Home, a page or a chat is over it", async () => {
+  it("navigates before decoration sync and stops the subscription on unmount", async ({
+    onTestFinished,
+  }) => {
+    const stop = vi.fn();
+    const start = vi
+      .spyOn(decorations, "startDecorationSync")
+      .mockReturnValue(stop);
+    onTestFinished(() => start.mockRestore());
+    const user = userEvent.setup();
+    const { container, unmount } = renderAppShell();
+    await user.click(
+      screen.getByRole("button", { name: "Sidebar benchmarks" }),
+    );
+    expect(
+      screen.getByTestId("mock-sidebar-benchmark-section"),
+    ).toHaveTextContent("leaderboard");
+    expect(start).not.toHaveBeenCalled();
+    act(() => {
+      for (const entry of mockAfterNextPaint.callbacks.slice()) {
+        if (!entry.cancelled) entry.callback();
+      }
+    });
+    expect(start).toHaveBeenCalledOnce();
+    expect(container.querySelector("[data-decoration-slot]")).toBeNull();
+    unmount();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("mounts the appropriate decoration surfaces for Home, a page and a chat", async ({
+    onTestFinished,
+  }) => {
     const user = userEvent.setup();
     useChatSessionStore.setState({
       sessions: [
@@ -1676,27 +1712,107 @@ describe("AppShell global navigation", () => {
         },
       ],
     });
-    updateSeasonalPreferences({
-      mode: "manual",
-      manualEvent: "winter-wonderland",
-      // jsdom has no IntersectionObserver for them.
-      rareScenes: false,
+    const layer: Layer = {
+      when: {},
+      width: 1,
+      height: 1,
+      fit: "fixed",
+      anchor: [0, 1],
+      root: {
+        kind: "image",
+        image: "tile",
+        x: 0,
+        y: 0,
+        source: [0, 0, 1, 1],
+        width: 1,
+        height: 1,
+      },
+    };
+    const state = vi.spyOn(decorations, "useDecorationState").mockReturnValue({
+      sequence: "1",
+      providers: [
+        {
+          pluginId: "paper-demo",
+          contributionId: "paper",
+          status: "active",
+          currentLabel: "Blue",
+          nextLabel: null,
+          nextChangeMs: null,
+          message: null,
+        },
+      ],
+      error: null,
+      active: {
+        key: {
+          pluginId: "paper-demo",
+          contributionId: "paper",
+          activationId: "1",
+          revision: "2",
+        },
+        nextChangeMs: null,
+        packId: "blue",
+        controls: {
+          atmosphere: true,
+          surfaceDecoration: true,
+          avatarDecoration: true,
+          rareScenes: false,
+          intensity: 0.5,
+          minMinutes: 5,
+          maxMinutes: 10,
+          soundEnabled: false,
+          volume: 0.5,
+        },
+        pack: {
+          format: "DecorationPack/1",
+          id: "blue",
+          curves: [],
+          scenes: [],
+          completion: null,
+          images: [{ id: "tile", width: 1, height: 1 }],
+          slots: [
+            { slot: "shell-background", layers: [layer] },
+            { slot: "shell-left", layers: [layer] },
+            { slot: "shell-corner", layers: [layer] },
+            { slot: "chat-background", layers: [layer] },
+          ],
+        },
+      },
     });
+    onTestFinished(() => state.mockRestore());
     const { container } = renderAppShell();
-    const backdrop = () => container.querySelector(".seasonal-atmosphere");
-    await act(() => vi.dynamicImportSettled());
-
-    expect(backdrop()).toHaveAttribute("data-seasonal-shell", "home");
+    const slot = (name: string) =>
+      container.querySelector(`[data-decoration-slot="${name}"]`);
+    const background = slot("shell-background");
+    expect(background).toHaveAttribute("aria-hidden", "true");
+    expect(background).toHaveAttribute("inert");
+    expect(background?.parentElement).toHaveAttribute("data-view", "home");
+    expect(slot("shell-left")).toBeInTheDocument();
+    expect(slot("chat-background")).toBeNull();
+    expect(slot("shell-corner")).toBeNull();
     await user.click(
       screen.getByRole("button", { name: "Sidebar benchmarks" }),
     );
-    expect(backdrop()).toHaveAttribute("data-seasonal-shell", "page");
+    expect(background?.parentElement).toHaveAttribute("data-view", "page");
+    expect(slot("shell-left")).toBeNull();
+    expect(slot("chat-background")).toBeNull();
     await user.click(
       screen.getByRole("button", { name: "Open session 1 from Home" }),
     );
     await waitFor(() => {
-      expect(backdrop()).toHaveAttribute("data-seasonal-shell", "chat");
+      expect(background?.parentElement).toHaveAttribute("data-view", "chat");
     });
+    expect(slot("shell-background")).toBe(background);
+    expect(slot("chat-background")).toBeInTheDocument();
+    expect(slot("shell-corner")).toBeInTheDocument();
+    vi.stubGlobal("innerWidth", 600);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(slot("shell-corner")).toBeNull();
+    expect(slot("chat-background")).toBeInTheDocument();
   });
 
   it("opens the chat the host asks for, as a session link or an OS toast click does, with its transcript", async () => {

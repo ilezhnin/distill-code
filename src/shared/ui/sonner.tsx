@@ -34,7 +34,7 @@ function useVisibleToasts() {
 
     const findToasts = () =>
       document.querySelectorAll<HTMLElement>("[data-sonner-toast]");
-    // The parent also holds the composer's seasonal ledge and message queue.
+    // The parent also holds the composer's ledge and message queue.
     const findComposers = () =>
       [...document.querySelectorAll(".chat-composer-shell")].flatMap(
         (shell) => shell.parentElement ?? [],
@@ -122,7 +122,14 @@ const Toaster = ({ ...props }: ToasterProps) => {
           WebkitBackdropFilter: "var(--backdrop-composer-glass)",
         },
         classNames: {
-          toast: "select-none cursor-pointer",
+          // Bound the backdrop under a card in both schemes. The ordinary
+          // dark glass alone can expose a white surface under light text.
+          toast: cn(
+            "select-none cursor-pointer",
+            "has-[[data-decoration-slot=toast-card]]:[--normal-bg:color-mix(in_srgb,var(--popover)_96%,transparent)]",
+            "has-[[data-decoration-slot=toast-card]]:[--ring:var(--popover-foreground)]",
+            "has-[[data-decoration-slot=toast-card]]:[--muted-foreground:color-mix(in_srgb,var(--popover-foreground)_75%,var(--popover))]",
+          ),
           content: "select-none cursor-pointer",
           title: "select-none cursor-pointer",
           description: "select-none cursor-pointer",
