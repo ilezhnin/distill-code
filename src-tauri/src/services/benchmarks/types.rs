@@ -388,6 +388,9 @@ pub struct Configuration {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunRequest {
+    /// Single-step measurements can opt into a rubric's published seats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_policy: Option<JudgePolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_limits: Option<RunExecutionLimits>,
     /// Experimental whole-workflow policy; never an individual model score.
@@ -433,7 +436,29 @@ pub enum RunRetryPolicy {
     Automatic,
     None,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JudgePolicy {
+    FrozenWhenDeclared,
+}
+
 impl RunRequest {
+    pub(super) fn check_judge_policy(&self) -> Result<()> {
+        if self.judge_policy.is_some() && self.workflow_policy.is_some() {
+            return Err(BenchmarkError::new(
+                "validation",
+                "A workflow policy already determines its judges",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn uses_selector_panel(&self, draft: &BenchmarkDraft) -> bool {
+        self.judge_policy == Some(JudgePolicy::FrozenWhenDeclared)
+            && draft.workflow.is_none()
+            && draft.environment.get("judgePanel").is_some()
+    }
+
     /// Whether the run plans the cells of candidates that authored a case.
     /// A research workflow policy never admits an author into its pool.
     pub fn measures_author_cells(&self) -> bool {
@@ -457,6 +482,7 @@ impl RunRequest {
     }
 
     pub fn require_dispatch_admission(&self, at_ms: i64) -> Result<()> {
+        self.check_judge_policy()?;
         if self.execution_limits.as_ref().is_some_and(|limits| {
             limits
                 .dispatch_not_after_ms
@@ -713,7 +739,7 @@ pub struct DesignPoint {
     pub judges: u32,
     pub rendering: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenUsage {
     pub input: Option<u64>,
@@ -850,7 +876,10 @@ pub struct Attempt {
     pub account_load: Option<AccountLoad>,
     /// When the attempt passed each step after its claim (`startedAt`), in
     /// UTC milliseconds: `sessionOpened` (its workspace ready and the
-    /// provider session acknowledged), `dispatched` (the prompt sent),
+    /// provider session acknowledged), `checkingPanel` through the write
+    /// before `dispatchStarted` (a frozen candidate still unsent),
+    /// `preparationFailed` (failed before session open), `dispatched` (the prompt sent),
+    /// `retryStopped` (provider failure streak stopped this chain),
     /// `collected` (the answer collected and sealed) and `checkStarted` (its
     /// evaluation begun); the verdict's time is its evaluation's
     /// `createdAt`. Absent on attempts recorded before it was kept.

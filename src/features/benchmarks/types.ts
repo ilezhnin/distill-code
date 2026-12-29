@@ -235,6 +235,8 @@ export interface WorkflowTrace {
 }
 
 export interface RunRequest {
+  /** Use each single-step rubric's declared panel. Omit for ordinary ratings. */
+  judgePolicy?: "frozen_when_declared";
   executionLimits?: {
     retryPolicy?: "none" | "automatic";
     /** Latest runner admission time; accepted turns retain their time budget. */

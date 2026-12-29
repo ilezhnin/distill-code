@@ -601,6 +601,7 @@ pub(super) async fn request(s: &BenchmarkService) -> RunRequest {
     let d = s.store.save_draft(None, None, draft).await.unwrap();
     let v = s.store.publish(&d.id, 1).await.unwrap();
     RunRequest {
+        judge_policy: None,
         author_policy: None,
         request_key: "test-key".into(),
         version_ids: vec![v.id],

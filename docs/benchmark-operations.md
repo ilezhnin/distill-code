@@ -829,6 +829,26 @@ The explicit execution ceiling applies to both admission and judging; there is
 no additional 1000-execution cap that prevents a full pool from fitting one run.
 Check the plan before starting; changing any run parameter invalidates that check.
 
+To collect ratings for selector certification, select **Use declared judges**
+in **Run benchmarks** or when starting a new run from a model's row. This
+option applies only to single-step rubrics with a declared panel. All declared
+judges must be available with their pinned settings. Start checks the plan
+and shows a refusal in the dialog before starting work. Resolve the reported
+issue and retry. Ordinary ratings alone cannot certify a selector.
+
+For API calls, send `judgePolicy: "frozen_when_declared"` in the same request
+to `benchmark_preview_run` and `benchmark_start_run`. Omit it for ordinary
+ratings. Changing the choice needs a fresh request key and preview. Resuming
+or extending a saved run keeps its policy, including for added cases. To
+change the policy, start a new run.
+
+When you explicitly add cases or a matching execution profile to a run with
+declared judging, its saved ceiling grows by the executions those new cells
+require, including all repetitions and declared seats. For example, adding
+one objective case to a single repetition with one candidate and two judges
+raises the ceiling from three to four. Resuming or submitting the same
+addition again grants no extra executions.
+
 Select immutable versions and complete live `Configuration` records. Freeze
 model, account, effort, fast mode, billing, execution profile, runtime revision,
 repetitions and limits. Preserve these original configuration IDs for subsequent
@@ -890,10 +910,9 @@ complete it; enough available judges proceed immediately. A saved panel waits
 for a reset only for a seat whose own judge is at its limit, or when fewer
 than two judges are left; a judge at its limit that could only stand in for a
 seat whose judge failed holds nothing (see
-[benchmark authoring](benchmark-authoring.md)). Qualification and
-preregistered workflow panels keep their exact seats and binding checks. These
-waits release execution and preparation capacity so other candidates and panels
-can continue.
+[benchmark authoring](benchmark-authoring.md)). Frozen panels keep their
+exact seats and binding checks. These waits release execution and preparation
+capacity so other candidates and panels can continue.
 
 If a judge session does not acknowledge its requested model, effort or fast
 mode before any scoring prompt is dispatched, setup retries that exact seat
@@ -904,8 +923,7 @@ setup recovery: an ordinary panel moves that seat to another calibrated judge,
 or goes on with two judges, marked `reducedPanel`, when nobody can take it.
 A panel that starts with two judges, no third being eligible, carries the same
 mark. Either way two judges must be no model of the case's authors.
-Frozen runtime mismatches stop qualification and preregistered
-workflow panels, with a specific refusal instead of only missing scores.
+A runtime mismatch blocks a frozen panel and reports the reason.
 
 Ordinary benchmark runs score the retained artifact with the current eligible
 judge pool, even when the task declares a panel for its calibration. Changes to
@@ -1273,7 +1291,20 @@ refresh. With retries disabled, resume only the same run's untouched pending
 attempts; a failed, cancelled or ambiguous dispatched attempt is not a fresh slot.
 Do not extend a frozen research matrix after seeing its results.
 
-For a sealed answer awaiting judges, explicit resume keeps the valid votes of
+With **Use declared judges**, a quota limit before the candidate starts
+leaves that case queued. After the answer is sealed, only its missing judges
+wait. Other cases can run in either situation. The runner checks again at
+the reported reset or after five minutes when the reset is unknown. An app
+restart preserves that wait. Explicit resume checks availability again.
+Only the remaining seats of the original panel can finish the saved answer.
+For a finished attempt with a partial panel, **Evaluate again** can collect
+the missing votes on the same rendering. Once the panel has scored the
+answer, the command refuses another evaluation.
+An interrupted turn with uncertain acceptance or an inconsistent vote
+leaves that attempt for review with its answer, votes and recorded usage
+intact. The runner can continue the other cases.
+
+For ordinary runs with a sealed answer, explicit resume keeps the valid votes of
 one saved panel and asks only its missing or rejected seats. If several batches
 exist, it continues the one with most valid votes, newest on a tie; votes never
 cross batches. Rejected sheets and their usage stay recorded, and a repeated
@@ -1292,7 +1323,7 @@ sealed artifact and references completed votes without reducing the panel size.
 Older generic errors are recognized only from their matching terminal host dispatch,
 which is gone once the attempt's chats are removed; such an error then counts
 as an ordinary judge failure, and Evaluate again does not exclude that model.
-Preregistered workflow panels and calibration controls never substitute a judge.
+Frozen panels, including calibration controls, never substitute a judge.
 A missing replacement is reported explicitly; no paid retry loop is started.
 
 ## 5. Fit and inspect the local selector

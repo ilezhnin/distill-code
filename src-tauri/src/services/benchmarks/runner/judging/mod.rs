@@ -29,6 +29,7 @@ mod panel;
 pub mod pool;
 mod response;
 mod seating;
+pub(super) mod selector_judging;
 mod service;
 mod votes;
 mod waiting;

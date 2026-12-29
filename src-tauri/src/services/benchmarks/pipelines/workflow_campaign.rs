@@ -1270,6 +1270,7 @@ mod tests {
             } else {
                 let run = service
                     .start_run(RunRequest {
+                        judge_policy: None,
                         author_policy: None,
                         request_key: "invented-cell".into(),
                         version_ids: vec![version.id.clone()],

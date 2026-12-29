@@ -591,11 +591,7 @@ impl ExecutionBackend for NativeBackend {
     ) -> BoxFuture<'a, Result<Attempt>> {
         Box::pin(async move {
             let id = attempt.id.clone();
-            let evidence = if ordinary_judging::for_attempt(store, &attempt).await? {
-                JudgeEvidence::OrdinaryAttempt
-            } else {
-                JudgeEvidence::Attempt
-            };
+            let evidence = ordinary_judging::for_attempt(store, &attempt, version).await?;
             judge_watchdog::prepare(
                 store,
                 &id,
@@ -804,6 +800,34 @@ impl ExecutionBackend for NativeBackend {
         credits: bool,
     ) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(self.available_accounts(provider, credits, None))
+    }
+    fn judge_account<'a>(
+        &'a self,
+        provider: &'a str,
+        account: &'a str,
+        model: &'a str,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            use crate::services::{provider_account_status as status, provider_accounts};
+            // accounts() filters spent plans, including limits with no known reset.
+            let snapshot = provider_accounts::snapshot(&self.app)
+                .map_err(|error| BenchmarkError::new("infrastructure_failure", error))?;
+            let Some(row) = snapshot
+                .accounts
+                .iter()
+                .find(|row| row.provider_id == provider && row.id == account && row.enabled)
+            else {
+                return Ok(false);
+            };
+            if !status::signed_in(&self.app, row).await {
+                return Ok(false);
+            }
+            let until = self.spent_until(account, model).await;
+            if until.is_some() || status::usage_spent(&self.app, account, false).await {
+                return Err(judge_quota_wait(until));
+            }
+            Ok(true)
+        })
     }
     fn renewal_accounts<'a>(
         &'a self,
@@ -1028,8 +1052,26 @@ impl ExecutionBackend for NativeBackend {
                     "Run stopped before prompt dispatch",
                 ));
             }
+            let frozen = run_request.uses_selector_panel(&version.manifest);
+            if frozen {
+                mark_phase(&mut attempt, "checkingPanel");
+            }
             store.save_attempt(&attempt).await?;
             let key = dispatch_key(&attempt);
+            if frozen {
+                selector_judging::before_prompt(self, store, &attempt, &version).await?;
+                if *cancel.borrow()
+                    || !matches!(
+                        store.run_state(&attempt.run_id).await?.as_str(),
+                        "running" | "pausing"
+                    )
+                {
+                    return Err(BenchmarkError::new(
+                        "cancelled",
+                        "Run stopped before prompt dispatch",
+                    ));
+                }
+            }
             if budget.is_none() {
                 // Legacy repository runs start a fresh turn clock after setup.
                 // Recheck here so archive/copy/session time cannot consume the
@@ -1070,6 +1112,12 @@ impl ExecutionBackend for NativeBackend {
                 images: Vec::new(),
                 allow_credits: credit.allow,
             };
+            if frozen {
+                // Commit the end of the unsent interval before entering the
+                // host. A crash even one instruction later requires a receipt.
+                mark_phase(&mut attempt, "dispatchStarted");
+                store.save_attempt(&attempt).await?;
+            }
             run_request.require_dispatch_admission(now())?;
             let dispatch = match deadline {
                 Some(deadline) => {

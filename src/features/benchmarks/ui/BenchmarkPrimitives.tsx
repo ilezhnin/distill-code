@@ -27,6 +27,7 @@ import { useLocaleFormatting } from "@/shared/i18n";
 import { cn } from "@/shared/lib/cn";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Badge } from "@/shared/ui/badge";
+import { Checkbox } from "@/shared/ui/checkbox";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -89,6 +90,35 @@ export function Field({
       <Label htmlFor={id}>{label}</Label>
       {children(id)}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function DeclaredJudges({
+  checked,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useTranslation("benchmarks");
+  const hint = useId();
+  return (
+    <div className="space-y-1">
+      <Label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={checked}
+          disabled={disabled}
+          aria-describedby={hint}
+          onCheckedChange={(value) => onChange(value === true)}
+        />
+        {t("run.declaredJudges")}
+      </Label>
+      <p id={hint} className="text-xs text-muted-foreground">
+        {t("run.declaredJudgesHint")}
+      </p>
     </div>
   );
 }

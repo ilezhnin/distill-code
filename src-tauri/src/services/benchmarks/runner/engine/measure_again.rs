@@ -59,13 +59,35 @@ pub(in super::super) fn measured_again_by_itself(
 ) -> bool {
     request.automatic_retry()
         && request.require_dispatch_admission(now()).is_ok()
+        && (!request.uses_selector_panel(&version.manifest)
+            || selector_judging::replaceable_failure(settled))
         && version.manifest.workflow.is_none()
         && settled.phase == "terminal"
         && settled.outcome.as_deref() == Some("infrastructure_failure")
         && settled.evaluations.is_empty()
         && settled.infrastructure_retries < INFRASTRUCTURE_RETRIES
+        && !settled
+            .phase_times
+            .as_ref()
+            .is_some_and(|times| times.contains_key("retryStopped"))
         && streak < INFRASTRUCTURE_STREAK
         && !settled.reason.as_deref().is_some_and(refused_for_good)
+}
+
+/// Count a newly settled turn once. The provider streak itself is local
+/// to this sitting, but its decision to stop a frozen chain must survive
+/// restart. A later explicit Resume creates a fresh attempt.
+pub(in super::super) fn retry_after_turn(
+    run: &BenchmarkRun,
+    version: &BenchmarkVersion,
+    settled: &mut Attempt,
+) -> bool {
+    let failed = settled.outcome.as_deref() == Some("infrastructure_failure");
+    let streak = infrastructure_streak(&run.id, &quota_scope(&settled.configuration), failed);
+    if streak >= INFRASTRUCTURE_STREAK && run.request.uses_selector_panel(&version.manifest) {
+        mark_phase(settled, "retryStopped");
+    }
+    measured_again_by_itself(&run.request, version, settled, streak)
 }
 
 impl BenchmarkService {

@@ -189,12 +189,13 @@ impl ExecutionBackend for InventedPanelWorkers {
                 vote.verdict = "judged".into();
                 vote.provenance = "judge".into();
                 vote.score = Some(score);
-                vote.judge = Some(judge);
                 vote.usage = Some(TokenUsage::default());
                 vote.details = Some(
                     json!({"judgeBatchId":batch,"sessionId":format!("{}:session",vote.id),
+                    "runtimeRevision":judge.inventory_revision,
                     "requestKey":format!("{}:turn",vote.id),"usageComplete":true,"durationMs":5}),
                 );
+                vote.judge = Some(judge);
                 a.evaluations.push(vote);
             }
             a.outcome = Some("judged".into());
@@ -870,6 +871,7 @@ async fn reservations_cover_historical_relations_and_exposure() {
         .await
         .unwrap();
     let run = RunRequest {
+        judge_policy: None,
         author_policy: None,
         request_key: "alias-bypass".into(),
         version_ids: vec![alias.id.clone()],
@@ -998,6 +1000,7 @@ async fn a_serial_campaign_advances_while_another_run_flies() {
     backend.hold_next.store(true, Ordering::SeqCst);
     let holder = service
         .start_run(RunRequest {
+            judge_policy: None,
             author_policy: None,
             request_key: "held-pass-run".into(),
             version_ids: vec![train[0].id.clone()],

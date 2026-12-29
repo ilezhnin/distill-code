@@ -4,7 +4,8 @@ use super::shared::*;
 // What this system takes from the other two.
 use super::judging::{
     judge_discovery_waiting, judge_document, judge_policy_waiting, judge_quota_waiting,
-    judge_watchdog, judging_deferred, rubric_criteria, text_judged, JudgeStop, JUDGING_STOPPED,
+    judge_watchdog, judging_deferred, rubric_criteria, selector_judging, text_judged,
+    wait_for_judge_quota, JudgeStop, JUDGE_QUOTA_WAIT, JUDGING_STOPPED,
 };
 use super::provider::{collection_budget, unsigned_deadline, unstarted_refusal, TurnCapture};
 

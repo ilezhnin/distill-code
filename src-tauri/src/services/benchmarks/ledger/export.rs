@@ -1415,6 +1415,7 @@ mod tests {
             .await
             .unwrap();
         let mut request = RunRequest {
+            judge_policy: None,
             author_policy: None,
             request_key: "first-only".into(),
             version_ids: vec![first.id.clone()],
@@ -1555,6 +1556,7 @@ mod tests {
             .unwrap();
         let run = service
             .start_run(RunRequest {
+                judge_policy: None,
                 author_policy: None,
                 request_key: "export-test".into(),
                 version_ids: vec![version.id],

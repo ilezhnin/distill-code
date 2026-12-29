@@ -91,6 +91,9 @@ pub(in super::super) fn join_configurations(
 ) -> Result<RunRequest> {
     let mut joined = request.clone();
     for configuration in joining {
+        if request.configurations.contains(configuration) {
+            continue;
+        }
         // The same model, effort and fast mode; the account may differ, as
         // a row names the account of its newest attempt and accounts of one
         // provider are quota pools of the same model.
@@ -128,6 +131,35 @@ pub(in super::super) fn owed_executions(
         }
     }
     turns.saturating_mul(request.repetitions as usize)
+}
+
+/// Only an explicit addition to the matrix authorizes more executions. The
+/// original versions come first in `cases`. Count them on the old profiles
+/// so a new profile can also pick up an existing case. Attempts (including
+/// retries and superseded repetitions) never determine the allowance.
+fn extension_budget(
+    original: &RunRequest,
+    extended: &RunRequest,
+    cases: &[BenchmarkVersion],
+) -> Result<u32> {
+    let overflow =
+        || BenchmarkError::new("validation", "The extended execution budget is too large");
+    let total = u32::try_from(owed_executions(cases, extended)).map_err(|_| overflow())?;
+    if original.judge_policy.is_none() {
+        return Ok(original.max_executions.max(total));
+    }
+    let previous = owed_executions(&cases[..original.version_ids.len()], original);
+    if previous > original.max_executions as usize {
+        return Err(BenchmarkError::new(
+            "validation",
+            "The saved execution budget is insufficient",
+        ));
+    }
+    let added = total.checked_sub(previous as u32).ok_or_else(overflow)?;
+    original
+        .max_executions
+        .checked_add(added)
+        .ok_or_else(overflow)
 }
 
 /// A repetition of a case not yet started, as a run plans it.
@@ -238,7 +270,24 @@ pub(in super::super) fn randomized_matrix(
         .collect())
 }
 
-impl BenchmarkService {
+/// Start and extension publish pending attempts under the plan's writer lock.
+async fn insert_pending(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    attempt: &Attempt,
+) -> Result<()> {
+    sqlx::query("INSERT INTO attempts(id,run_id,version_id,configuration_id,repetition,phase,data_json) VALUES(?,?,?,?,?,'pending',?)")
+        .bind(&attempt.id)
+        .bind(&attempt.run_id)
+        .bind(&attempt.version_id)
+        .bind(&attempt.configuration.id)
+        .bind(i64::from(attempt.repetition))
+        .bind(serde_json::to_string(attempt)?)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+impl Store {
     /// Executions a saved plan owes, read from the stored manifests alone.
     pub(in crate::services) async fn planned_executions(
         &self,
@@ -246,12 +295,22 @@ impl BenchmarkService {
     ) -> Result<usize> {
         let mut versions = Vec::new();
         for id in &request.version_ids {
-            versions.push(self.store.version(id).await?);
+            versions.push(self.version(id).await?);
         }
         Ok(owed_executions(&versions, request))
     }
+}
+
+impl BenchmarkService {
+    pub(in crate::services) async fn planned_executions(
+        &self,
+        request: &RunRequest,
+    ) -> Result<usize> {
+        self.store.planned_executions(request).await
+    }
 
     pub async fn preview_run(&self, request: &RunRequest) -> Result<RunPreview> {
+        request.check_judge_policy()?;
         let request = &request.clone().with_current_author_policy();
         self.store
             .require_current_versions(&request.version_ids)
@@ -446,6 +505,9 @@ impl BenchmarkService {
                 }
             }
         }
+        if let Err(error) = self.check_selector_plan(request, &versions, None).await {
+            issues.push(error.message);
+        }
         // A case no configuration of its profile runs is named once.
         issues.extend(profile_gaps(&versions, workers));
         issues.sort();
@@ -473,6 +535,7 @@ impl BenchmarkService {
         // once, before the request is compared with a saved plan: unless the
         // operator set a number, as many as the account's pace and the
         // sandbox admit.
+        request.check_judge_policy()?;
         let mut request = request.with_current_author_policy();
         request.parallelism.get_or_insert(runner::AS_ADMITTED);
         if let Some(id) =
@@ -577,7 +640,7 @@ impl BenchmarkService {
         }
         for (version, config, repetition) in cells {
             let attempt = pending_attempt(&id, &version, &config, repetition);
-            sqlx::query("INSERT INTO attempts(id,run_id,version_id,configuration_id,repetition,phase,data_json) VALUES(?,?,?,?,?,'pending',?)").bind(&attempt.id).bind(&id).bind(&version).bind(&config.id).bind(repetition as i64).bind(serde_json::to_string(&attempt)?).execute(&mut *tx).await?;
+            insert_pending(&mut tx, &attempt).await?;
         }
         if let Some(previous) = replaced {
             // A concurrent resume or extension must not be sealed by a stale dialog.
@@ -738,18 +801,23 @@ impl BenchmarkService {
                 "The run is stopping; add tests once it has",
             ));
         }
-        let planned: BTreeSet<(String, String)> = run
-            .attempts
-            .iter()
-            .map(|a| (a.version_id.clone(), a.configuration.id.clone()))
-            .collect();
+        if !(1..=100).contains(&run.request.repetitions) {
+            return Err(BenchmarkError::new(
+                "validation",
+                "The saved plan must have 1 to 100 repetitions",
+            ));
+        }
         let mut request = join_configurations(&run.request, joining)?;
         // Nothing changes until every case of the run, its own and the
         // added ones, has a configuration of its profile: a run planned
         // before it carried one per profile takes the missing one now.
-        let mut cases: Vec<BenchmarkVersion> = Vec::new();
-        for version_id in run.request.version_ids.iter().chain(version_ids) {
-            if cases.iter().any(|v| &v.id == version_id) {
+        let mut cases = Vec::new();
+        for version_id in &run.request.version_ids {
+            cases.push(self.store.version(version_id).await?);
+        }
+        let mut seen: BTreeSet<_> = run.request.version_ids.iter().collect();
+        for version_id in version_ids {
+            if !seen.insert(version_id) {
                 continue;
             }
             // The checks above only let a newer version of the same test
@@ -760,6 +828,7 @@ impl BenchmarkService {
                 .iter()
                 .any(|v| v.definition_id == version.definition_id)
             {
+                request.version_ids.push(version.id.clone());
                 cases.push(version);
             }
         }
@@ -772,53 +841,60 @@ impl BenchmarkService {
         // A joining configuration passes what a Start checks in its preview,
         // so it cannot fail its first case: the dialog may hold an
         // inventory read before a helper or CLI update.
-        for configuration in joining {
+        let previous_profiles = run.request.configurations.len();
+        for configuration in &request.configurations[previous_profiles..] {
             let issues = self.joining_issues(configuration, &cases).await;
             if !issues.is_empty() {
                 return Err(BenchmarkError::new("capability_missing", issues.join("; ")));
             }
         }
-        if request.configurations.len() != run.request.configurations.len() {
-            self.store.set_run_request(id, &request).await?;
+        request.require_dispatch_admission(now())?;
+        request.max_executions = extension_budget(&run.request, &request, &cases)?;
+        if request.judge_policy.is_some() {
+            self.check_selector_plan(&request, &cases, Some(&run))
+                .await?;
         }
-        // Every case on each configuration that runs it and has no cell of it
-        // yet: the added cases, and the run's own on a joining profile.
-        for version in &cases {
-            let version_id = &version.id;
-            for configuration in &request.configurations {
-                if planned.contains(&(version.id.clone(), configuration.id.clone()))
-                    || !owed(&request, version, configuration)
-                {
-                    continue;
-                }
-                for repetition in 0..request.repetitions.max(1) {
-                    self.store
-                        .insert_attempt(&pending_attempt(
-                            id,
-                            &version.id,
-                            configuration,
-                            repetition,
-                        ))
+        let previous_cases = run.request.version_ids.len();
+        if cases.len() != previous_cases || request.configurations.len() != previous_profiles {
+            // Publish the allowance, snapshots and cells together. A stale
+            // extension must not overwrite a concurrent change to the plan.
+            let mut tx = self.store.pool.begin().await?;
+            let updated = sqlx::query("UPDATE run_plans SET request_json=?,revision=revision+1 WHERE id=? AND revision=? AND baked_at IS NULL")
+                .bind(serde_json::to_string(&request)?)
+                .bind(id)
+                .bind(run.revision)
+                .execute(&mut *tx)
+                .await?;
+            if updated.rows_affected() != 1 {
+                return Err(BenchmarkError::new(
+                    "revision_conflict",
+                    "The run changed; review it before adding cases",
+                ));
+            }
+            Store::require_current_versions_in(&mut tx, version_ids).await?;
+            let mut added = Vec::new();
+            for (index, version) in cases.iter().enumerate() {
+                // New cases run on all matching profiles. Existing cases
+                // can only owe new work on a joining profile.
+                let profiles = if index < previous_cases {
+                    &request.configurations[previous_profiles..]
+                } else {
+                    routing::persist_snapshot(&mut tx, &routing::snapshot(id, version, &request))
                         .await?;
+                    &request.configurations[..]
+                };
+                for configuration in profiles.iter().filter(|c| owed(&request, version, c)) {
+                    added.push(version.id.clone());
+                    for repetition in 0..request.repetitions {
+                        let attempt = pending_attempt(id, &version.id, configuration, repetition);
+                        insert_pending(&mut tx, &attempt).await?;
+                    }
                 }
             }
-            if !request.version_ids.contains(version_id) {
-                request.version_ids.push(version_id.clone());
-                let mut tx = self.store.pool.begin().await?;
-                routing::persist_snapshot(&mut tx, &routing::snapshot(id, version, &request))
-                    .await?;
-                tx.commit().await?;
-            }
-        }
-        if request.version_ids != run.request.version_ids
-            || request.configurations.len() != run.request.configurations.len()
-        {
-            // The cap grows with the plan, so judged cases keep their panel.
-            let executions = self.planned_executions(&request).await?;
-            request.max_executions = request
-                .max_executions
-                .max(executions.min(u32::MAX as usize) as u32);
-            self.store.set_run_request(id, &request).await?;
+            workflow_campaign::check_reserved_versions(&mut tx, &added, None).await?;
+            request.require_dispatch_admission(now())?;
+            event(&mut tx, id, "run_changed").await?;
+            tx.commit().await?;
         }
         let run = self.store.run(id).await?;
         self.refresh_run_runtime_renewing(&run).await?;
@@ -848,19 +924,48 @@ impl BenchmarkService {
     /// each gets a fresh pending repetition, so the case is measured whole
     /// in one sitting rather than topped up across days. Pending repetitions
     /// stay queued. Returns whether anything is left to run.
-    pub(in super::super) async fn restart_unfinished_cells(
+    pub(in super::super) fn restart_unfinished_cells<'a>(
+        &'a self,
+        run: &'a BenchmarkRun,
+    ) -> futures_util::future::BoxFuture<'a, Result<bool>> {
+        // The judge watchdog can pause through control on every scheduler
+        // tick. Keep resume's receipt and retry state off that poll stack.
+        Box::pin(self.restart_after_stop(run, false))
+    }
+
+    pub(super) async fn restart_after_stop(
         &self,
         run: &BenchmarkRun,
+        automatic: bool,
     ) -> Result<bool> {
         self.store
             .require_continuable_versions(&run.request.version_ids)
             .await?;
         run.request.require_dispatch_admission(now())?;
+        let held = if run.request.judge_policy.is_some() {
+            let mut versions = Vec::new();
+            for id in &run.request.version_ids {
+                versions.push(self.store.version(id).await?);
+            }
+            if owed_executions(&versions, &run.request) > run.request.max_executions as usize {
+                return Err(BenchmarkError::new(
+                    "validation",
+                    "The saved execution budget is insufficient",
+                ));
+            }
+            self.selector_restart_holds(run, &versions, automatic)
+                .await?
+        } else {
+            std::collections::HashSet::new()
+        };
         if !run.request.automatic_retry() {
             // Resume may finish original, never-started slots or the remaining
             // judging of a sealed answer. Neither replaces a generation or
             // supersedes receipts/enlarges the admitted execution plan.
             return Ok(run.attempts.iter().any(|attempt| {
+                if held.contains(&attempt.id) {
+                    return false;
+                }
                 (attempt.phase == "pending"
                     && attempt.started_at.is_none()
                     && attempt.session_id.is_none()
@@ -876,6 +981,9 @@ impl BenchmarkService {
         // A rendering whose panel could not settle keeps its sealed answer:
         // it goes back to its judges instead of being measured again.
         for attempt in &run.attempts {
+            if held.contains(&attempt.id) {
+                continue;
+            }
             if attempt.phase == "terminal"
                 && attempt.outcome.as_deref() == Some("pending_review")
                 && analysis::score(attempt).is_none()
@@ -918,7 +1026,12 @@ impl BenchmarkService {
             }
         }
         let run = &self.store.run(&run.id).await?;
-        for ((version_id, _), attempts) in analysis::run_cells(run) {
+        for ((version_id, _), mut attempts) in analysis::run_cells(run) {
+            // Keep held receipts out of the replacement pass after reloading.
+            attempts.retain(|attempt| !held.contains(&attempt.id));
+            if attempts.is_empty() {
+                continue;
+            }
             // A cell planned on a configuration of another execution profile,
             // before a run carried one per profile, never runs: its queued
             // repetitions are set aside, and the case is measured on its own
@@ -1008,6 +1121,9 @@ impl BenchmarkService {
 }
 
 #[cfg(test)]
+mod extension_tests;
+
+#[cfg(test)]
 pub(super) mod tests {
     use super::*;
     use crate::test_support::TempRoot;
@@ -1030,6 +1146,7 @@ pub(super) mod tests {
         let inventory = service.backend.inventory("fake", Some("isolated"), false);
         let configuration = inventory.await.unwrap().remove(0).configuration;
         let request = RunRequest {
+            judge_policy: None,
             author_policy: None,
             request_key: "first-run".into(),
             version_ids: vec![version.id],

@@ -76,6 +76,19 @@ pub(in super::super) fn judge_quota_wait(until: Option<i64>) -> BenchmarkError {
     }))
 }
 
+/// Waiting for a fixed judge must never hold or switch the candidate account.
+pub(in super::super) fn wait_for_judge_quota(attempt: &mut Attempt, error: &BenchmarkError) {
+    attempt.reason = Some(judge_error_reason(error));
+    attempt.wait_until = Some(
+        error
+            .details
+            .as_ref()
+            .and_then(|details| details["nextReset"].as_i64())
+            .filter(|until| *until > now())
+            .unwrap_or(now() + QUOTA_RETRY_MS),
+    );
+}
+
 pub(in super::super) fn judge_discovery_waiting(attempt: &Attempt) -> bool {
     attempt.reason.as_deref().is_some_and(|reason| {
         reason.starts_with(JUDGE_DISCOVERY_WAIT)

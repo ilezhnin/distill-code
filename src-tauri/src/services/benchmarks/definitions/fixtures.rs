@@ -145,7 +145,9 @@ pub async fn seal(root: &Path, attempt: &Attempt, events: &serde_json::Value) ->
         .join("evidence");
     tokio::fs::create_dir_all(&path).await?;
     let bytes = serde_json::to_vec(
-        &serde_json::json!({"attemptId":attempt.id,"sessionId":attempt.session_id,"output":attempt.output,"observed":attempt.observed,"usage":attempt.usage,"events":events}),
+        &serde_json::json!({"attemptId":attempt.id,"sessionId":attempt.session_id,
+            "hostRunId":attempt.host_run_id,"outcome":attempt.outcome,
+            "output":attempt.output,"observed":attempt.observed,"usage":attempt.usage,"events":events}),
     )?;
     let digest = hash(&bytes);
     write_synced(&path.join(format!("{digest}.json")), &bytes).await?;
@@ -162,14 +164,29 @@ pub(in crate::services::benchmarks) async fn sealed_record(
     session_id: Option<&str>,
     digest: &str,
 ) -> std::result::Result<serde_json::Value, String> {
+    read_sealed_record(root, run_id, attempt_id, session_id, digest)
+        .await
+        .map_err(|error| error.message)
+}
+
+/// Recovery can try the same read again after an I/O error. A conflicting
+/// identity or digest must stay blocked even if the file later changes.
+pub(in crate::services::benchmarks) async fn read_sealed_record(
+    root: &Path,
+    run_id: &str,
+    attempt_id: &str,
+    session_id: Option<&str>,
+    digest: &str,
+) -> Result<serde_json::Value> {
+    let mismatch = |reason: &str| BenchmarkError::new("evidence_mismatch", reason);
     if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid evidence hash".into());
+        return Err(mismatch("invalid evidence hash"));
     }
     if [run_id, attempt_id]
         .iter()
         .any(|id| !safe_relative(id) || id.contains('/'))
     {
-        return Err("invalid evidence location".into());
+        return Err(mismatch("invalid evidence location"));
     }
     let path = root
         .join("runs")
@@ -177,16 +194,22 @@ pub(in crate::services::benchmarks) async fn sealed_record(
         .join(attempt_id)
         .join("evidence")
         .join(format!("{digest}.json"));
-    crate::services::flock_root::reject_document_links(root, &path)?;
-    let bytes = tokio::fs::read(path).await.map_err(|e| e.to_string())?;
+    crate::services::flock_root::reject_document_links(root, &path)
+        .map_err(|reason| BenchmarkError::new("evidence_missing", reason))?;
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|e| BenchmarkError::new("evidence_missing", e.to_string()))?;
     if hash(&bytes) != digest {
-        return Err("evidence failed hash verification".into());
+        return Err(mismatch("evidence failed hash verification"));
     }
-    let evidence: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let evidence: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| mismatch(&e.to_string()))?;
     if evidence.get("attemptId").and_then(|v| v.as_str()) != Some(attempt_id)
         || evidence.get("sessionId") != Some(&serde_json::json!(session_id))
     {
-        return Err("evidence belongs to a different attempt or session".into());
+        return Err(mismatch(
+            "evidence belongs to a different attempt or session",
+        ));
     }
     Ok(evidence)
 }

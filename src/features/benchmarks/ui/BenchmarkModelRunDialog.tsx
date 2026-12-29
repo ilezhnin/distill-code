@@ -55,6 +55,7 @@ import {
 import { useLocaleFormatting } from "@/shared/i18n";
 import { modelDisplayName, providerVendor } from "../lib/benchmarkLabels";
 import {
+  hasOptionalPanel,
   plannedTurns,
   REQUIRED_REPETITIONS,
   runWindowCloses,
@@ -72,7 +73,12 @@ import type {
   LeaderboardRow,
   RunRequest,
 } from "../types";
-import { BenchmarkAlert, Metric, StateBadge } from "./BenchmarkPrimitives";
+import {
+  BenchmarkAlert,
+  DeclaredJudges,
+  Metric,
+  StateBadge,
+} from "./BenchmarkPrimitives";
 import { SandboxSetupPrompt } from "./BenchmarkSandboxSetup";
 import { SandboxSignInPrompt } from "./BenchmarkSandboxSignIn";
 import {
@@ -326,6 +332,7 @@ export function BenchmarkModelRunDialog({
     return entry ? [entry] : [];
   });
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const [frozen, setFrozen] = useState(false);
   const requestFor = (
     versions: BenchmarkVersionSummary[],
     configurations: Configuration[],
@@ -337,6 +344,9 @@ export function BenchmarkModelRunDialog({
     timeoutSeconds: runTimeLimitSeconds(versions),
     maxExecutions: Math.max(1, plannedTurns(versions) * REQUIRED_REPETITIONS),
     preview: false,
+    ...(frozen && versions.some(hasOptionalPanel)
+      ? { judgePolicy: "frozen_when_declared" }
+      : {}),
   });
   const [runId, setRunId] = useState<string | null>(activeRunId);
   const run = useQuery({
@@ -373,11 +383,16 @@ export function BenchmarkModelRunDialog({
     queryKey: [
       "benchmark-model-run-order",
       requestKey,
+      frozen,
       listed.map((entry) => entry.id),
       eligible.map((version) => version.id),
     ],
     queryFn: () => benchmarkApi.previewRun(requestFor(eligible, listed)),
-    enabled: listed.length > 0 && eligible.length > 0 && mine.length === 0,
+    enabled:
+      listed.length > 0 &&
+      eligible.length > 0 &&
+      mine.length === 0 &&
+      (runId == null || run.data != null),
     staleTime: Number.POSITIVE_INFINITY,
   });
   const ordered = useMemo(() => {
@@ -842,6 +857,7 @@ export function BenchmarkModelRunDialog({
           ? await benchmarkApi.startRun(request, runId)
           : await benchmarkApi.startRun(request);
       setRunId(started.id);
+      setFrozen(false);
       setRequestKey(crypto.randomUUID());
       // The views refresh in the background: refetching every benchmark
       // query (the board included) can take seconds, and the controls must
@@ -962,7 +978,6 @@ export function BenchmarkModelRunDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
-          {error ? <BenchmarkAlert>{error}</BenchmarkAlert> : null}
           {failedRead ? (
             <BenchmarkAlert>
               <p>{benchmarkErrorMessage(failedRead.error)}</p>
@@ -1238,6 +1253,24 @@ export function BenchmarkModelRunDialog({
               {t("modelRun.completeNotice")}
             </BenchmarkAlert>
           ) : null}
+          {steering || finishing ? (
+            run.data?.request.judgePolicy === "frozen_when_declared" ? (
+              <p className="text-xs text-muted-foreground">
+                {t("run.savedJudges")}
+              </p>
+            ) : null
+          ) : !countsUnavailable &&
+            (remeasurable ? eligible : chosen).some(hasOptionalPanel) ? (
+            <DeclaredJudges
+              checked={frozen}
+              disabled={busy}
+              onChange={(checked) => {
+                setFrozen(checked);
+                setRequestKey(crypto.randomUUID());
+                setError(null);
+              }}
+            />
+          ) : null}
           <Label className="flex items-center gap-3 border-b border-border px-2 pb-2 text-sm font-medium">
             <Checkbox
               disabled={locked || eligible.length === 0}
@@ -1325,6 +1358,11 @@ export function BenchmarkModelRunDialog({
             ))}
           </ol>
         </DialogBody>
+        {error ? (
+          <div className="shrink-0 px-6 pb-4">
+            <BenchmarkAlert>{error}</BenchmarkAlert>
+          </div>
+        ) : null}
         <DialogFooter>
           {steering && over ? (
             // A run that cannot go on is only stopped; Start follows.

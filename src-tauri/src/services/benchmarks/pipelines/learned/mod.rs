@@ -1,5 +1,6 @@
 //! Reproducible research fits. Inference has no ledger or training examples.
 //! Promotion and dispatch require separate evidence; this module grants neither.
+mod evidence;
 mod features;
 mod fit;
 

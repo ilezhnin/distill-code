@@ -290,6 +290,37 @@ impl Store {
         Ok(())
     }
 
+    /// A flight can settle and release its seat after the scheduler reads
+    /// the attempts. Attempt writes name the run in the event log without
+    /// advancing the plan revision. Check both under the same writer lock
+    /// as the move, before touching the app's stop or any activity spans.
+    pub(in crate::services::benchmarks) async fn finish_if_unchanged(
+        &self,
+        id: &str,
+        state: &str,
+        revision: i64,
+        since: i64,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM run_plans
+             WHERE id=?1 AND state='running' AND revision=?2 AND baked_at IS NULL
+             AND NOT EXISTS(SELECT 1 FROM benchmark_events WHERE sequence>?3 AND entity_id=?1)
+             AND NOT EXISTS(SELECT 1 FROM attempts WHERE run_id=?1 AND phase<>'terminal'
+                 AND NOT (?4='needs_attention' AND phase='pending')))",
+        )
+        .bind(id)
+        .bind(revision)
+        .bind(since)
+        .bind(state)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !current {
+            return Ok(false);
+        }
+        Self::move_run_in(tx, id, state, now(), AppStop::Over).await
+    }
+
     /// Moves a run as [`Self::set_run_state_at`] does, with what the move
     /// means for the app's own stop of it; false when that keeps it put.
     pub(super) async fn move_run(
@@ -299,7 +330,17 @@ impl Store {
         at: i64,
         stop: AppStop,
     ) -> Result<bool> {
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::move_run_in(tx, id, state, at, stop).await
+    }
+
+    async fn move_run_in(
+        mut tx: sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+        state: &str,
+        at: i64,
+        stop: AppStop,
+    ) -> Result<bool> {
         if !stop.record(&mut tx, id, state, at).await? {
             return Ok(false);
         }
@@ -422,7 +463,13 @@ impl Store {
             {
                 a.outcome = Some("interrupted".into());
             }
-            a.reason=Some("Application restarted; reconcile committed host evidence before any further dispatch.".into());
+            // A sealed failure can still be awaiting its replacement. Its
+            // original reason determines throttling and permanent refusals.
+            if a.outcome.as_deref() != Some("infrastructure_failure") {
+                a.reason = Some(
+                    "Application restarted; reconcile committed host evidence before any further dispatch.".into(),
+                );
+            }
             self.save_attempt(&a).await?;
         }
         self.list_runs_left_running(alive).await?;

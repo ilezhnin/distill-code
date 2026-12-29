@@ -34,7 +34,11 @@ import {
 } from "../lib/benchmarkCatchUp";
 import { configurationLabel } from "../lib/benchmarkDraft";
 import { explicitEfforts, preselectedEffort } from "../lib/benchmarkEffort";
-import { plannedTurns, REQUIRED_REPETITIONS } from "../lib/benchmarkPlan";
+import {
+  hasOptionalPanel,
+  plannedTurns,
+  REQUIRED_REPETITIONS,
+} from "../lib/benchmarkPlan";
 import { currentVersions } from "../lib/benchmarkReleases";
 import { runTimeLimitSeconds } from "../stores/benchmarkSettingsStore";
 import type {
@@ -46,6 +50,7 @@ import type {
 import {
   BenchmarkAlert,
   BenchmarkEmpty,
+  DeclaredJudges,
   Field,
   SectionHeading,
   SelectField,
@@ -134,7 +139,9 @@ export function BenchmarkRunDialog({
   const timeoutSeconds = runTimeLimitSeconds(chosenVersions);
   // Follow the selected plan until the operator sets an explicit ceiling.
   const [executionLimit, setMaxExecutions] = useState<number | null>(null);
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const [frozen, setFrozen] = useState(false);
+  const offersPanel = chosenVersions.some(hasOptionalPanel);
   // What the plan check refused, for the settings it checked; a change
   // clears it, and Start checks the plan again.
   const [refusal, setRefusal] = useState<{
@@ -286,6 +293,7 @@ export function BenchmarkRunDialog({
     timeoutSeconds,
     maxExecutions,
     preview: previewOnly,
+    ...(offersPanel && frozen ? { judgePolicy: "frozen_when_declared" } : {}),
   };
   const signature = JSON.stringify(request);
   const refused = refusal?.signature === signature ? refusal.issues : null;
@@ -634,6 +642,17 @@ export function BenchmarkRunDialog({
               {budgetField("maxExecutions", maxExecutions, setMaxExecutions)}
             </div>
             <p className="text-sm">{t("run.executionCount", { count })}</p>
+            {offersPanel ? (
+              <DeclaredJudges
+                checked={frozen}
+                disabled={busy}
+                onChange={(checked) => {
+                  setFrozen(checked);
+                  setRequestKey(crypto.randomUUID());
+                  setError(null);
+                }}
+              />
+            ) : null}
             {refused ? (
               <BenchmarkAlert tone="warning">
                 {refused.join("\n")}
@@ -690,6 +709,7 @@ export function BenchmarkRunDialog({
                   setRefusal({ signature, issues: check.issues });
                   return;
                 }
+                setRefusal(null);
                 const run = await benchmarkApi.startRun(request);
                 await client.invalidateQueries({ queryKey: benchmarkKeys });
                 onStarted(run.id);

@@ -333,6 +333,7 @@ impl TryFrom<WorkflowRunRequest> for RunRequest {
             preview: false,
             parallelism: Some(1),
             // A research policy refuses author candidates; it has no author cells.
+            judge_policy: None,
             author_policy: None,
         })
     }
@@ -371,6 +372,7 @@ mod tests {
             .collect();
         let root = service
             .start_run(RunRequest {
+                judge_policy: None,
                 author_policy: None,
                 request_key: "invented-trajectory".into(),
                 version_ids: vec![version.id.clone()],

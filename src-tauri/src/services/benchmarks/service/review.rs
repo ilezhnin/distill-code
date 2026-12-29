@@ -218,8 +218,9 @@ impl BenchmarkService {
                 "Only a finished attempt can be rescored",
             ));
         }
+        let request = self.store.run(&a.run_id).await?.request;
         self.store
-            .require_independent_run(&self.store.run(&a.run_id).await?.request.request_key)
+            .require_independent_run(&request.request_key)
             .await?;
         // Budget failures, cancellations, exclusions and infrastructure outcomes
         // keep their recorded outcome; only an evaluated result is evaluated again.
@@ -274,6 +275,13 @@ impl BenchmarkService {
                     "A human review overrides the judge panel",
                 ));
             }
+            let selector = request.uses_selector_panel(&v.manifest);
+            if selector && analysis::score(&a).is_some() {
+                return Err(BenchmarkError::new(
+                    "validation",
+                    "The declared panel already scored this answer",
+                ));
+            }
             let recorded = a.evaluations.len();
             let diagnostic_identity = runner::diagnostics::identity(&a);
             a = match self
@@ -312,10 +320,14 @@ impl BenchmarkService {
                     return Err(error);
                 }
             };
-            if !a.evaluations[recorded.min(a.evaluations.len())..]
-                .iter()
-                .any(|e| e.provenance == "render")
+            let added = &a.evaluations[recorded.min(a.evaluations.len())..];
+            // Completing a declared panel adds votes to the original rendering.
+            if selector
+                && a.outcome.as_deref() == Some("judged")
+                && added.iter().any(|e| e.provenance == "judge")
             {
+                judge_panel::validate_evidence(&v.manifest, &a, i64::MAX)?;
+            } else if !added.iter().any(|e| e.provenance == "render") {
                 return Err(BenchmarkError::new(
                     "validation",
                     a.reason

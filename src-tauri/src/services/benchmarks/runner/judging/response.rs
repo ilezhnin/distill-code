@@ -3,7 +3,7 @@ use super::*;
 
 /// A panel's batch as it is asked: the seats still to ask, how many votes it
 /// needs and how many it has, and the rendering its judges read.
-struct PanelBatch {
+pub(super) struct PanelBatch {
     id: String,
     judges: Vec<(usize, Configuration)>,
     expected: usize,
@@ -103,23 +103,22 @@ impl NativeBackend {
             .await?;
         // A batch its run's stop cut short is finished by the judges it has
         // not asked yet, so the plan's reservation still covers it.
-        let open = match stop
-            .continues_batches()
-            .then(|| {
-                if ordinary {
-                    ordinary_judging::recoverable(&attempt, &version.manifest, &prompt)
-                } else {
-                    recoverable_open_batch(
-                        &attempt.evaluations,
-                        (&version.id, attempt.motion_scoring.as_deref()),
-                        &prompt,
-                        &renderer,
-                        &rejected,
-                    )
-                }
-            })
-            .flatten()
-        {
+        let saved = if matches!(evidence, JudgeEvidence::SelectorAttempt) {
+            selector_judging::recover(self, store, &attempt, &version.manifest).await?
+        } else if !stop.continues_batches() {
+            None
+        } else if ordinary {
+            ordinary_judging::recoverable(&attempt, &version.manifest, &prompt)
+        } else {
+            recoverable_open_batch(
+                &attempt.evaluations,
+                (&version.id, attempt.motion_scoring.as_deref()),
+                &prompt,
+                &renderer,
+                &rejected,
+            )
+        };
+        let open = match saved {
             Some(open)
                 if !ordinary
                     && !textual
@@ -185,8 +184,6 @@ impl NativeBackend {
                     &rejected,
                     ordinary,
                     &shown,
-                    &prompt,
-                    &renderer,
                     installed_renderer,
                 )
                 .await?
@@ -344,8 +341,6 @@ impl NativeBackend {
         rejected: &[judge_recovery::Rejection],
         ordinary: bool,
         shown: &Shown<'_>,
-        prompt: &str,
-        renderer: &str,
         mut installed_renderer: Option<String>,
     ) -> Result<Option<PanelBatch>> {
         let textual = shown.textual;
@@ -384,21 +379,6 @@ impl NativeBackend {
             );
         }
         let panel = discovered.seats;
-        // A panel that seats a candidate's lab or own model is marked,
-        // a frozen one's seats too, so boards can show or leave out
-        // its scores.
-        let (same_vendor_panel, own_model_panel) = match &*evidence {
-            JudgeEvidence::Calibration { .. } => (false, false),
-            _ => {
-                let contributing =
-                    crate::services::benchmarks::workflow::judge_candidates(store, attempt).await?;
-                let candidates: Vec<_> = contributing.iter().collect();
-                (
-                    same_vendor(&candidates, &panel),
-                    own_model(&candidates, &panel),
-                )
-            }
-        };
         if let Some(issue) =
             issue.filter(|_| !matches!(&*evidence, JudgeEvidence::Calibration { .. }))
         {
@@ -418,6 +398,49 @@ impl NativeBackend {
         else {
             return Ok(None);
         };
+        Self::save_batch(
+            store,
+            attempt,
+            version,
+            evidence,
+            panel,
+            rejected,
+            png,
+            installed_renderer,
+        )
+        .await
+        .map(Some)
+    }
+
+    /// Persist the exact panel and its artifact before the first paid turn.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn save_batch(
+        store: &Store,
+        attempt: &mut Attempt,
+        version: &BenchmarkVersion,
+        evidence: &mut JudgeEvidence<'_>,
+        panel: Vec<Configuration>,
+        rejected: &[judge_recovery::Rejection],
+        png: Vec<u8>,
+        installed_renderer: Option<String>,
+    ) -> Result<PanelBatch> {
+        let ordinary = matches!(evidence, JudgeEvidence::OrdinaryAttempt);
+        let textual = text_judged(&version.manifest);
+        // A panel that seats a candidate's lab or own model is marked,
+        // a frozen one's seats too, so boards can show or leave out
+        // its scores.
+        let (same_vendor_panel, own_model_panel) = match &*evidence {
+            JudgeEvidence::Calibration { .. } => (false, false),
+            _ => {
+                let contributing =
+                    crate::services::benchmarks::workflow::judge_candidates(store, attempt).await?;
+                let candidates: Vec<_> = contributing.iter().collect();
+                (
+                    same_vendor(&candidates, &panel),
+                    own_model(&candidates, &panel),
+                )
+            }
+        };
         let directory = evidence.directory(store, attempt);
         tokio::fs::create_dir_all(&directory).await?;
         let batch = uuid::Uuid::new_v4().to_string();
@@ -428,11 +451,7 @@ impl NativeBackend {
             _ => judge_samples(&version.manifest),
         };
         let expected = panel.len() * samples;
-        let mut protocol = if ordinary {
-            ordinary_judging::protocol(&version.manifest, &panel)
-        } else {
-            judge_protocol(&version.manifest, &panel)
-        };
+        let mut protocol = evidence.protocol(&version.manifest, &panel);
         protocol["samplesPerJudge"] = json!(samples);
         protocol["expectedJudges"] = json!(expected);
         if let Some(installed) = &installed_renderer {
@@ -440,8 +459,10 @@ impl NativeBackend {
         }
         let protocol_hash = sampled_protocol_hash(
             &panel,
-            prompt,
-            renderer,
+            protocol["prompt"].as_str().expect("judge protocol prompt"),
+            protocol["renderer"]
+                .as_str()
+                .expect("judge protocol renderer"),
             if ordinary {
                 Some(crate::services::benchmarks::judge_pool::PANEL_RECIPE)
             } else {
@@ -508,13 +529,13 @@ impl NativeBackend {
             attempt.outcome = Some("pending_review".into());
         }
         evidence.save(store, attempt).await?;
-        Ok(Some(PanelBatch {
+        Ok(PanelBatch {
             id: batch,
             judges: seat_samples(&panel, samples, &[]),
             expected,
             votes: 0,
             rendering: png,
-        }))
+        })
     }
 }
 

@@ -226,10 +226,17 @@ impl BenchmarkService {
                         }
                     }
                 }
-                // A rendering whose panel a restart cut off keeps its paid
-                // generation and waits for its run's resume, which asks a
-                // fresh panel; anything else settles here.
-                if request.automatic_retry() && self.awaits_panel(&restored, version).await? {
+                // A recovered answer keeps its votes. A cut or inconsistent
+                // dispatch leaves only its own cell for inspection.
+                let receipt = if request.uses_selector_panel(&version.manifest) {
+                    selector_judging::check_receipt(&restored, &version.manifest)
+                } else {
+                    Ok(())
+                };
+                if let Err(error) = receipt {
+                    selector_judging::hold(&mut restored, &error);
+                } else if request.automatic_retry() && self.awaits_panel(&restored, version).await?
+                {
                     restored.phase = AWAITING_JUDGES.into();
                     restored.reason = Some(JUDGING_STOPPED.into());
                 } else {
@@ -238,10 +245,24 @@ impl BenchmarkService {
                 self.store.save_attempt(&restored).await?;
                 self.changed().await;
             }
+            None if request.uses_selector_panel(&version.manifest)
+                && a.outcome.as_deref() == Some("interrupted")
+                && selector_judging::before_dispatch(&a) =>
+            {
+                a.phase = "terminal".into();
+                a.outcome = Some("infrastructure_failure".into());
+                a.reason =
+                    Some("The application stopped before the candidate prompt was sent".into());
+                a.finished_at = Some(now());
+                self.store.save_attempt(&a).await?;
+                self.changed().await;
+            }
             None => {
                 a.phase = "terminal".into();
                 a.outcome = Some("dispatch_uncertain".into());
-                a.reason = Some(if request.automatic_retry() {
+                a.reason = Some(if request.uses_selector_panel(&version.manifest) {
+                    "Remote acceptance cannot be established after restart. Repeating this frozen measurement could charge twice."
+                } else if request.automatic_retry() {
                     "Remote acceptance cannot be established after restart; the run continues with its other tests, and this case starts over when the run resumes"
                 } else {
                     "Remote acceptance cannot be established after restart; this run forbids a replacement dispatch and requires operator inspection"

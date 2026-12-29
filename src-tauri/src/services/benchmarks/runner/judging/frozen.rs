@@ -200,7 +200,7 @@ pub(in crate::services::benchmarks) fn validate_evidence(
     super::motion::verify(physical, key.as_deref(), &evaluations)?;
     let mut candidates = vec![&attempt.configuration];
     candidates.extend(attempt.observed.as_ref());
-    let Some(_) = frozen(draft, &candidates)? else {
+    let Some(seats) = frozen(draft, &candidates)? else {
         return Ok(());
     };
     let score = crate::services::benchmarks::analysis::score_as_of(attempt, Some(as_of))
@@ -212,6 +212,19 @@ pub(in crate::services::benchmarks) fn validate_evidence(
         return Err(invalid(
             "A frozen rubric label cannot use a different evaluator or human override",
         ));
+    }
+    // Bind each visible vote to the published seat, just as on resume.
+    for vote in evaluations.iter().filter(|e| e.provenance == "judge") {
+        let mismatch = || invalid("Judge receipt differs from its frozen runtime");
+        let judge = identity(vote.judge.as_ref().ok_or_else(mismatch)?);
+        let seat = seats
+            .iter()
+            .find(|s| identity(s) == judge)
+            .ok_or_else(mismatch)?;
+        let receipt = vote.details.as_ref().ok_or_else(mismatch)?;
+        if !super::selector_judging::receipt_runtime_matches(draft, seat, receipt) {
+            return Err(mismatch());
+        }
     }
     if matches!(
         attempt.outcome.as_deref(),
@@ -494,6 +507,28 @@ mod tests {
         assert!(!offered(&fast, &row));
     }
 
+    #[test]
+    fn frozen_runtime_accepts_the_dispatched_listing_and_requires_a_text_revision() {
+        use super::super::{selector_judging::receipt_runtime_matches, text_inventory_revision};
+
+        let mut draft = draft();
+        let mut seat = judge("sonnet");
+        let listing = json!({"models":[{"modelId":"sonnet","name":"At dispatch"}]});
+        seat.inventory_revision = Some(text_inventory_revision("runtime", &listing, "sonnet"));
+        let mut receipt = json!({"runtimeRevision":"runtime","runtimeModelName":"At dispatch"});
+        assert!(receipt_runtime_matches(&draft, &seat, &receipt));
+        receipt["runtimeModelName"] = json!("Other listing");
+        assert!(!receipt_runtime_matches(&draft, &seat, &receipt));
+        assert!(!receipt_runtime_matches(&draft, &seat, &json!({})));
+        draft.environment["judgeInput"] = json!("visual");
+        assert!(receipt_runtime_matches(&draft, &seat, &json!({})));
+        assert!(!receipt_runtime_matches(
+            &draft,
+            &seat,
+            &json!({"runtimeRevision":null})
+        ));
+    }
+
     fn evidence() -> (Evaluation, Vec<Evaluation>) {
         let panel = vec![judge("sonnet"), judge("haiku")];
         let marker = Evaluation {
@@ -519,7 +554,7 @@ mod tests {
             id:format!("vote-{i}"), evaluator_revision:"invented-v1".into(),
             verdict:"judged".into(), score:Some(0.8), reason:String::new(), created_at:2,
             provenance:"judge".into(), artifacts:vec![], judge:Some(judge), usage:None,
-            details:Some(json!({"judgeBatchId":"batch", "sessionId":format!("session-{i}"), "usageComplete":true})),
+            details:Some(json!({"judgeBatchId":"batch", "sessionId":format!("session-{i}"), "usageComplete":true, "runtimeRevision":"invented-runtime"})),
         }).collect();
         (marker, answers)
     }

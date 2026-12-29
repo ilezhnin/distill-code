@@ -114,15 +114,7 @@ impl BenchmarkService {
                         )
                         .await;
                         if error.code == JUDGE_QUOTA_WAIT {
-                            attempt.reason = Some(judge_error_reason(&error));
-                            attempt.wait_until = Some(
-                                error
-                                    .details
-                                    .as_ref()
-                                    .and_then(|details| details["nextReset"].as_i64())
-                                    .filter(|until| *until > now())
-                                    .unwrap_or(now() + QUOTA_RETRY_MS),
-                            );
+                            wait_for_judge_quota(&mut attempt, &error);
                         } else if unstarted_refusal(&error) || error.code == JUDGE_ADMISSION_WAIT {
                             if unstarted_refusal(&error) {
                                 admission_window::refused(&scope, &job);
@@ -181,6 +173,9 @@ impl BenchmarkService {
         cancel_rx: watch::Receiver<bool>,
     ) -> Result<()> {
         let waiting = self.store.attempt(id).await?;
+        if waiting.phase != AWAITING_JUDGES {
+            return Ok(());
+        }
         let version = self.store.version(&waiting.version_id).await?;
         let mut settled = waiting.clone();
         settled.phase = "terminal".into();
@@ -196,6 +191,13 @@ impl BenchmarkService {
             settled.reason = Some("authored by this candidate".into());
             self.store.save_attempt(&settled).await?;
             return Ok(());
+        }
+        if run.request.uses_selector_panel(&version.manifest) {
+            if let Err(error) = selector_judging::check_receipt(&waiting, &version.manifest) {
+                selector_judging::hold(&mut settled, &error);
+                self.store.save_attempt(&settled).await?;
+                return Ok(());
+            }
         }
         // Every vote of the batch landed before the final save: the panel
         // already settled it, and only an explicit evaluation asks again.

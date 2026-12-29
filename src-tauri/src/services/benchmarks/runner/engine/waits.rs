@@ -164,6 +164,17 @@ pub(in crate::services::benchmarks) async fn keep_usage_waits(
         let Some(until) = attempt.wait_until.filter(|until| *until > now()) else {
             continue;
         };
+        // A fixed judge can hold the candidate before its first turn. The
+        // saved deadline belongs to the judge, never to the candidate.
+        if judge_quota_waiting(attempt)
+            && (attempt.phase == "pending"
+                || (run.request.judge_policy.is_some()
+                    && run.request.uses_selector_panel(
+                        &store.version_shared(&attempt.version_id).await?.manifest,
+                    )))
+        {
+            continue;
+        }
         match (
             attempt.phase.as_str(),
             &attempt.configuration.account_id,
@@ -316,7 +327,10 @@ impl BenchmarkService {
             // A panel that lacked a judge asks for its seats again, whichever
             // account came back.
             let freed = match attempt.phase.as_str() {
-                "pending" => taken_up.contains(&quota_scope(&attempt.configuration)),
+                "pending" => {
+                    judge_quota_waiting(attempt)
+                        || taken_up.contains(&quota_scope(&attempt.configuration))
+                }
                 AWAITING_JUDGES => true,
                 _ => false,
             };

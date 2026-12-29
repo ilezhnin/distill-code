@@ -855,6 +855,7 @@ async fn wall_clock_workflow() -> (
     let definition = service.store.save_draft(None, None, draft).await.unwrap();
     let version = service.store.publish(&definition.id, 1).await.unwrap();
     let request = RunRequest {
+        judge_policy: None,
         author_policy: None,
         request_key: "invented-wall-clock-workflow".into(),
         version_ids: vec![version.id],

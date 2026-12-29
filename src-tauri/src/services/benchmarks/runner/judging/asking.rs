@@ -1,6 +1,9 @@
 //! One judge call: admission, the session, the turn.
 use super::*;
 
+#[cfg(test)]
+mod selector_tests;
+
 /// What a judge's turn left: its reply and spend, and why it gave no vote
 /// where it gave none.
 struct JudgeTurn {
@@ -21,6 +24,7 @@ struct JudgeCall {
     session_id: String,
     key: String,
     runtime_revision: String,
+    listed_name: Option<String>,
     started: Instant,
     usage_complete: bool,
     provider_error: Option<Value>,
@@ -155,9 +159,18 @@ impl NativeBackend {
         };
         let frozen = !matches!(evidence, JudgeEvidence::OrdinaryAttempt)
             && version.manifest.environment.get("judgePanel").is_some();
+        let mut listed_name = None;
         if let Some(refused) = self
             .seat_refusal(
-                &host, store, attempt, version, judge, &account, batch, frozen,
+                &host,
+                store,
+                attempt,
+                version,
+                judge,
+                &account,
+                batch,
+                frozen,
+                &mut listed_name,
             )
             .await?
         {
@@ -173,6 +186,14 @@ impl NativeBackend {
         )
         .await?;
         let credentials = CredentialWindow::new(grant, status);
+        if matches!(evidence, JudgeEvidence::SelectorAttempt)
+            && !selector_judging::matches_runtime(judge, &runtime_revision, listed_name.as_deref())
+        {
+            return Err(BenchmarkError::new(
+                "selection_changed",
+                "The judge runtime changed after its inventory was checked",
+            ));
+        }
         let index = judge_call_index(attempt, batch, index, judge);
         let judge_owner = format!("{}:judge:{batch}:{index}", attempt.id);
         let job = text_execution::attempt_id(&judge_owner);
@@ -240,6 +261,29 @@ impl NativeBackend {
         }
         let key = format!("benchmark:{}:judge:{batch}:{index}", attempt.id);
         trace.context["requestKey"] = json!(key);
+        if matches!(evidence, JudgeEvidence::SelectorAttempt) {
+            // Setup can outlive admission. Recheck the saved reservation and
+            // the account the host actually opened before writing a receipt.
+            let opened = host
+                .session_record(&session.session_id)
+                .await
+                .map_err(|error| host_error(error.to_string()))?;
+            if opened.harness != judge.provider_id
+                || opened.account_id != judge.account_id
+                || !matches!(
+                    ordinary_judging::for_attempt(store, attempt, version).await?,
+                    JudgeEvidence::SelectorAttempt
+                )
+            {
+                return Err(BenchmarkError::new(
+                    "selection_changed",
+                    "The frozen judge account or run policy changed before dispatch",
+                ));
+            }
+            if stop.halted(store).await? {
+                return Err(BenchmarkError::new(ACCOUNT_BUSY, JUDGING_STOPPED));
+            }
+        }
         credentials.require(
             NativeProvider::for_harness(&judge.provider_id)
                 .expect("validated judge")
@@ -351,6 +395,7 @@ impl NativeBackend {
             session_id: session.session_id,
             key,
             runtime_revision,
+            listed_name,
             started,
             usage_complete,
             provider_error,
@@ -387,6 +432,7 @@ impl NativeBackend {
         account: &str,
         batch: &str,
         frozen: bool,
+        listed_name: &mut Option<String>,
     ) -> Result<Option<Evaluation>> {
         // A judge reads the brief, the rubric and the response, so a provider
         // that may train on submitted data never judges, frozen seats too.
@@ -470,12 +516,13 @@ impl NativeBackend {
                 },
             )
             .await?;
-            if !offered
+            let Some(row) = offered
                 .iter()
-                .any(|row| crate::services::benchmarks::judge_panel::offered(judge, row))
-            {
+                .find(|row| crate::services::benchmarks::judge_panel::offered(judge, row))
+            else {
                 return Err(BenchmarkError::new("selection_changed", "Frozen judge settings, billing or runtime changed; no replacement was selected"));
-            }
+            };
+            *listed_name = Some(row.name.clone());
         }
         Ok(None)
     }
@@ -720,7 +767,7 @@ async fn judge_evaluation(
     if let Some(notice) = diagnostic_notice {
         reason.push_str(&format!(". {notice}"));
     }
-    Evaluation {
+    let mut evaluation = Evaluation {
         id: call.id,
         evaluator_revision: version.manifest.evaluator.revision.clone(),
         verdict: if score.is_some() {
@@ -753,5 +800,9 @@ async fn judge_evaluation(
         ),
         judge: Some(judge.clone()),
         usage: Some(call.usage),
+    };
+    if let (Some(name), Some(details)) = (call.listed_name, &mut evaluation.details) {
+        details["runtimeModelName"] = json!(name);
     }
+    evaluation
 }

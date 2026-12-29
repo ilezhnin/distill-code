@@ -170,21 +170,28 @@ impl BenchmarkService {
     ) -> Result<()> {
         crate::services::benchmarks::workflow_campaign::refill(self).await?;
         let mut queues = Vec::new();
+        // Take the mark before reading any plan or attempt. A landing
+        // between that read and the flight count can leave new work behind.
+        let since: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(sequence),0) FROM benchmark_events")
+                .fetch_one(&self.store.pool)
+                .await?;
         let runs = self.store.active_runs().await?;
+        #[cfg(test)]
+        Self::after_test_run_snapshot().await;
         let scope = self.store.root.display().to_string();
         restore_saved_waits(&runs, &scope);
         for run in runs {
-            let flying = self.flying(&run.id).await;
             match run.state.as_str() {
                 "pausing" => {
-                    if flying == 0 {
+                    if self.flying(&run.id).await == 0 {
                         self.store.set_run_state(&run.id, "paused").await?;
                         self.changed().await;
                     }
                     continue;
                 }
                 "cancelling" => {
-                    if flying == 0 {
+                    if self.flying(&run.id).await == 0 {
                         self.finish_cancelling(run).await?;
                     }
                     continue;
@@ -204,11 +211,9 @@ impl BenchmarkService {
             if queue_parked(&run, &scope) {
                 continue;
             }
-            let ready_at = now();
-            let mut ready = self.dispatchable(&run, ready_at).await?;
+            let mut ready = self.dispatchable(&run, now()).await?;
             if ready.is_empty() {
-                self.close_if_nothing_is_left(&run, flying == 0, ready_at)
-                    .await?;
+                self.close_if_nothing_is_left(&run, since).await?;
                 continue;
             }
             self.hand_to_accounts_with_room(&run, &mut ready).await;
@@ -306,40 +311,38 @@ impl BenchmarkService {
     /// interrupted. Cells left for the operator, or an unusable panel that
     /// stopped judging, have not completed the measurement: the run then
     /// waits for the operator with its paid answers kept.
-    async fn close_if_nothing_is_left(
-        &self,
-        run: &BenchmarkRun,
-        grounded: bool,
-        ready_at: i64,
-    ) -> Result<()> {
-        let waiting = run.attempts.iter().any(|a| a.phase == AWAITING_JUDGES);
-        // A cell left for the operator goes nowhere by itself, so no wait of
-        // its own keeps the run open.
-        let left = |a: &Attempt| a.phase == "pending" && left_for_operator(a);
-        let held = run.attempts.iter().any(|a| {
-            (a.phase == "pending"
-                && !left(a)
-                && (provider_held(&run.id, &a.configuration.provider_id)
-                    || provider_held(&run.id, &quota_scope(&a.configuration))
-                    || a.wait_until.is_some_and(|until| until > ready_at)))
-                || a.phase == "interrupted"
-        });
-        if !grounded || waiting || held {
+    async fn close_if_nothing_is_left(&self, run: &BenchmarkRun, since: i64) -> Result<()> {
+        if self.flying(&run.id).await != 0 {
             return Ok(());
         }
-        let needs_operator = run.attempts.iter().any(|a| {
-            left(a)
+        let mut needs_operator = false;
+        for a in &run.attempts {
+            // Only a pending cell left for the operator can stop with
+            // the run. Every other unfinished cell keeps it open.
+            if a.phase != "terminal" {
+                if a.phase != "pending" || !left_for_operator(a) {
+                    return Ok(());
+                }
+                needs_operator = true;
+            }
+            needs_operator |= (run.request.judge_policy.is_some() && selector_judging::held(a))
                 || (a.outcome.as_deref() == Some("pending_review")
                     && a.reason.is_some()
-                    && crate::services::benchmarks::analysis::score(a).is_none())
-        });
-        if needs_operator {
-            self.stop_for_operator(&run.id, Stop::NothingCanGoOn)
-                .await?;
-        } else {
-            self.store.set_run_state(&run.id, "completed").await?;
+                    && crate::services::benchmarks::analysis::score(a).is_none());
         }
-        self.changed().await;
+        if needs_operator {
+            let why = Stop::NothingCanGoOn {
+                revision: run.revision,
+                since,
+            };
+            self.stop_for_operator(&run.id, why).await?;
+        } else if self
+            .store
+            .finish_if_unchanged(&run.id, "completed", run.revision, since)
+            .await?
+        {
+            self.changed().await;
+        }
         Ok(())
     }
 

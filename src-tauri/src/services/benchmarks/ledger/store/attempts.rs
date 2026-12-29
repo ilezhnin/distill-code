@@ -216,6 +216,7 @@ impl Store {
     }
 
     /// Adds a pending attempt to a run that already exists.
+    #[cfg(test)]
     pub async fn insert_attempt(&self, attempt: &Attempt) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         Self::insert_in_transaction(&mut tx, attempt).await?;

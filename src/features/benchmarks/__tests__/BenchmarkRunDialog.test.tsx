@@ -774,6 +774,82 @@ async function chooseTestModel(
   await user.click(screen.getByRole("option", { name: "Test model" }));
 }
 
+it("checks the declared judges before spending and changes the key on opt-out", async () => {
+  const user = userEvent.setup();
+  const rubric = structuredClone(definition);
+  const manifest = rubric.versions[0].manifest;
+  manifest.evaluator.kind = "rubric";
+  manifest.environment = { judgePanel: { judges: [{}, {}] } };
+  await chooseTestModel(user, rubric);
+  const policy = screen.getByRole("checkbox", { name: "Use declared judges" });
+  expect(policy).not.toBeChecked();
+  expect(
+    screen.getByText(/Ordinary ratings alone cannot certify/),
+  ).toBeVisible();
+  expect(screen.getByText("9 executions")).toBeVisible();
+  await user.click(policy);
+  vi.mocked(benchmarkApi.previewRun).mockResolvedValueOnce({
+    valid: false,
+    issues: ["A declared judge is unavailable"],
+    executionCount: 9,
+    estimatedCost: null,
+    costReason: "",
+  });
+  const start = screen.getByRole("button", { name: "Start batch" });
+  await user.click(start);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "A declared judge is unavailable",
+  );
+  expect(benchmarkApi.startRun).not.toHaveBeenCalled();
+  const frozen = vi.mocked(benchmarkApi.previewRun).mock.calls[0][0];
+  expect(frozen).toMatchObject({
+    judgePolicy: "frozen_when_declared",
+    maxExecutions: 9,
+  });
+  await user.click(start);
+  expect(benchmarkApi.startRun).toHaveBeenCalledWith(frozen);
+  await user.click(policy);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(start);
+  const ordinary = vi.mocked(benchmarkApi.previewRun).mock.calls[2][0];
+  expect(ordinary).not.toHaveProperty("judgePolicy");
+  expect(ordinary.requestKey).not.toBe(frozen.requestKey);
+  expect(benchmarkApi.startRun).toHaveBeenLastCalledWith(ordinary);
+});
+
+it("omits the declared judges option and policy when only a workflow remains", async () => {
+  const user = userEvent.setup();
+  const rubric = structuredClone(definition);
+  rubric.versions[0].manifest.evaluator.kind = "rubric";
+  rubric.versions[0].manifest.environment = {
+    judgePanel: { judges: [{}, {}, {}] },
+  };
+  const workflow = structuredClone(rubric);
+  workflow.id = "workflow";
+  workflow.versions[0].id = "workflow-version";
+  workflow.versions[0].manifest.name = "Workflow";
+  workflow.versions[0].manifest.workflow = {
+    schemaVersion: 1,
+    driverRevision: "1",
+    steps: ["one", "two"].map((id) => ({
+      id,
+      prompt: id,
+      includePreviousOutput: true,
+    })),
+  };
+  await chooseTestModel(user, rubric, [workflow]);
+  await user.click(
+    screen.getByRole("checkbox", { name: "Use declared judges" }),
+  );
+  await user.click(screen.getByRole("checkbox", { name: rubric.draft.name }));
+  expect(screen.queryByText("Use declared judges")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Start batch" }));
+  const checked = vi.mocked(benchmarkApi.previewRun).mock.calls[0][0];
+  expect(checked).not.toHaveProperty("judgePolicy");
+  expect(checked.maxExecutions).toBe(15);
+  expect(benchmarkApi.startRun).toHaveBeenCalledWith(checked);
+});
+
 it("checks and starts a newly selected model without a separate add step or an arbitrary 20-call ceiling", async () => {
   const user = userEvent.setup();
   const workflow = {

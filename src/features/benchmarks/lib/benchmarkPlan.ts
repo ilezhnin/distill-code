@@ -8,11 +8,10 @@ import type {
 /** Judge calls reserved per judged case (runner::MAX_JUDGES). */
 export const JUDGE_CALLS = 3;
 
-/** Exact frozen seats, or the maximum discovery reservation for legacy cases. */
-export function judgeCalls(
-  draft: Pick<BenchmarkManifestSummary, "evaluator" | "environment">,
-): number {
-  if (draft.evaluator.kind !== "rubric") return 0;
+type JudgedCase = Pick<BenchmarkManifestSummary, "evaluator" | "environment">;
+
+function declaredSeats(draft: JudgedCase): number | null {
+  if (draft.evaluator.kind !== "rubric") return null;
   const environment = draft.environment;
   const panel =
     environment &&
@@ -25,7 +24,20 @@ export function judgeCalls(
     if (Array.isArray(judges) && judges.length >= 2 && judges.length <= 3)
       return judges.length;
   }
-  return JUDGE_CALLS;
+  return null;
+}
+
+export function hasOptionalPanel({
+  manifest,
+}: BenchmarkVersionSummary): boolean {
+  return manifest.workflow == null && declaredSeats(manifest) != null;
+}
+
+/** The service reserves the declared seats under either policy. */
+export function judgeCalls(draft: JudgedCase): number {
+  return draft.evaluator.kind === "rubric"
+    ? (declaredSeats(draft) ?? JUDGE_CALLS)
+    : 0;
 }
 
 /**

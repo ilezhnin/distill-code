@@ -539,7 +539,7 @@ three scores. It triples the judge calls, so it is off (1) unless a rubric
 asks for it, and it is refused with critical checks or a frozen panel. The
 samples enter the protocol hash, so sampled judgments compare apart.
 
-Rubric tasks can freeze judge seats for qualification and preregistered research
+Rubric tasks can freeze judge seats for qualification, measurement and research
 in `environment.judgePanel`, with `recipe: "frozen-native-panel-v1"` and a
 `judges` array of two or three complete
 configurations. Each seat pins its account, model, effort, fast mode, billing
@@ -557,13 +557,20 @@ selection; it never means a moving default. Fast mode is always pinned off:
 no benchmark candidate, judge or campaign lane may ask for it, and a session
 that acknowledges no fast mode (a model without one, such as Sonnet) counts
 as off during session setup, dispatch and grading. A missing control does not
-acknowledge a request for fast mode on. The runner checks current
-availability and the pinned runtime
-before each qualification or preregistered workflow judge call; it never
-substitutes another judge for those frozen seats. Ordinary benchmark runs use
-the current eligible judge pool instead. The calibration's runtime pins do not
-block scoring a retained candidate artifact, and ordinary scores do not claim
-the frozen panel's certification authority.
+acknowledge a request for fast mode on. Before each frozen judge call the
+runner checks availability and the pinned runtime. It never substitutes
+another judge for a frozen seat.
+
+For a single-step rubric, declaring a panel still leaves ordinary ratings on
+the current eligible judge pool. Calibration pins do not block ordinary
+scoring of a retained answer. Set `RunRequest.judgePolicy` to
+`"frozen_when_declared"` to use the declared seats for every such rubric in
+the run. Omit the field for ordinary ratings. Objective cases, rubrics without
+a panel and workflows retain their existing rules. The choice persists when
+the run resumes or grows. Ordinary ratings alone cannot certify a selector.
+Certification requires the qualified protocol and evaluator revision on every
+repetition, along with the other held-out evidence requirements.
+
 Text panels accept verified native text providers; visual panels additionally
 require image support. Complete votes must come from distinct registered seats
 and sessions in the same batch. This binding is separate from the historical

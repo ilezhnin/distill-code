@@ -68,6 +68,8 @@ pub struct FakeBackend {
     pub(in super::super) inventory_delay_ms: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(in super::super) inventory_revision: std::sync::Mutex<Option<String>>,
+    #[cfg(test)]
+    pub(in super::super) judge_inventory: std::sync::Mutex<Vec<InventoryModel>>,
     /// Models listed as refused by a stale sandbox check until it is renewed;
     /// with `failing_policy_renewal`, renewing fails.
     #[cfg(test)]
@@ -368,6 +370,20 @@ impl ExecutionBackend for FakeBackend {
         _: bool,
     ) -> BoxFuture<'a, Result<Vec<InventoryModel>>> {
         Box::pin(async move {
+            #[cfg(test)]
+            if provider != "fake" {
+                let rows = self.judge_inventory.lock().unwrap();
+                if !rows.is_empty() {
+                    return Ok(rows
+                        .iter()
+                        .filter(|row| {
+                            row.configuration.provider_id == provider
+                                && row.configuration.account_id.as_deref() == account
+                        })
+                        .cloned()
+                        .collect());
+                }
+            }
             // Fake models have no effort control unless a test lists levels,
             // so their measurements are fully specified with the effort unset.
             #[cfg(test)]

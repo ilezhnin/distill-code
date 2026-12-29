@@ -1699,8 +1699,11 @@ async fn run_purpose_selects_policy_and_reused_votes_are_not_charged_twice() {
     sqlx::query("INSERT INTO run_plans(id,request_key,state,revision,created_at,updated_at,request_json) VALUES('run','invented-run','running',1,0,0,'{}')")
         .execute(&store.pool).await.unwrap();
     let (draft, mut attempt, open) = fixture();
-    attempt.version_id = version.id;
-    assert!(for_attempt(&store, &attempt).await.unwrap());
+    attempt.version_id = version.id.clone();
+    assert!(matches!(
+        for_attempt(&store, &attempt, &version).await.unwrap(),
+        JudgeEvidence::OrdinaryAttempt
+    ));
     let panel = replacement_panel(&open, vec![judge("haiku")]).unwrap();
     reseat(&mut attempt, &draft, &open, panel, &[]).unwrap();
     store.insert_attempt(&attempt).await.unwrap();
@@ -1712,8 +1715,206 @@ async fn run_purpose_selects_policy_and_reused_votes_are_not_charged_twice() {
         .execute(&store.pool)
         .await
         .unwrap();
-    assert!(!for_attempt(&store, &attempt).await.unwrap());
+    assert!(matches!(
+        for_attempt(&store, &attempt, &version).await.unwrap(),
+        JudgeEvidence::Attempt
+    ));
     attempt.run_id = "unknown-run".into();
-    assert!(for_attempt(&store, &attempt).await.is_err());
+    assert!(for_attempt(&store, &attempt, &version).await.is_err());
     dir.close().await;
+}
+
+#[tokio::test]
+async fn selector_measurement_freezes_only_declared_single_step_panels() {
+    use crate::services::benchmarks::runner::tests::{publish, request, setup};
+    let (dir, service, backend) = setup().await;
+    let (mut draft, _, open) = fixture();
+    draft.environment["judgeInput"] = json!("text");
+    let version = publish(&service, draft.clone()).await;
+    let mut plan = request(&service).await;
+    let objective = plan.version_ids[0].clone();
+    plan.version_ids = vec![version.id.clone()];
+    plan.repetitions = 1;
+    plan.max_executions = 3;
+    let mut wire = json!(plan);
+    assert!(wire.get("judgePolicy").is_none());
+    assert_eq!(
+        json!(serde_json::from_value::<RunRequest>(wire.clone()).unwrap()),
+        wire
+    );
+    assert!(service.preview_run(&plan).await.unwrap().valid);
+    wire["judgePolicy"] = json!("not_a_policy");
+    assert!(serde_json::from_value::<RunRequest>(wire.clone()).is_err());
+    wire["judgePolicy"] = json!("frozen_when_declared");
+    let mut selector: RunRequest = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(json!(selector), wire);
+    assert!(selector.uses_selector_panel(&draft));
+    let mut other = draft.clone();
+    other
+        .environment
+        .as_object_mut()
+        .unwrap()
+        .remove("judgePanel");
+    assert!(!selector.uses_selector_panel(&other));
+    other = draft.clone();
+    other.workflow = Some(WorkflowSpec {
+        schema_version: 1,
+        driver_revision: "test".into(),
+        steps: vec![],
+    });
+    assert!(!selector.uses_selector_panel(&other));
+    wire["workflowPolicy"] = json!({"modelId":"test","mode":"fixed","candidates":[],
+        "priorIds":[],"minQuality":0.0});
+    let incompatible = serde_json::from_value::<RunRequest>(wire).unwrap();
+    assert!(service.preview_run(&incompatible).await.is_err());
+    assert!(service.start_run(incompatible).await.is_err());
+
+    // The ordinary plan needed no current calibration accounts.
+    assert!(!service.preview_run(&selector).await.unwrap().valid);
+    assert!(service.start_run(selector.clone()).await.is_err());
+    *backend.accounts_of.lock().unwrap() = vec!["invented-account".into()];
+    *backend.judge_inventory.lock().unwrap() = open
+        .panel
+        .iter()
+        .map(|seat| InventoryModel {
+            configuration: seat.clone(),
+            name: seat.model_id.clone(),
+            efforts: vec!["high".into()],
+            supports_fast_mode: false,
+            available: true,
+            reason: None,
+        })
+        .collect();
+    selector.max_executions = 2;
+    let preview = service.preview_run(&selector).await.unwrap();
+    assert_eq!(preview.execution_count, 3);
+    assert!(!preview.valid);
+    selector.max_executions = 4;
+    let run = service.start_run(selector.clone()).await.unwrap();
+    assert_eq!(
+        service.start_run(selector.clone()).await.unwrap().id,
+        run.id
+    );
+    plan.max_executions = 4;
+    assert_eq!(
+        service.start_run(plan).await.unwrap_err().code,
+        "revision_conflict"
+    );
+    let a = &run.attempts[0];
+    let evidence = for_attempt(&service.store, a, &version).await.unwrap();
+    assert!(matches!(evidence, JudgeEvidence::SelectorAttempt));
+    let p = evidence.protocol(&draft, &open.panel);
+    assert_eq!(p["panelRecipe"], frozen::RECIPE);
+    assert_eq!(p["panelBinding"], frozen_judge_binding(&draft).unwrap());
+    assert_eq!(p["panel"], json!(open.panel));
+    assert!(p.get("ordinaryPanelRecipe").is_none());
+    let budget = service.judge_budget(&run, &version).await;
+    let mut foreign = a.clone();
+    foreign.configuration.model_id = "foreign".into();
+    assert!(service
+        .check_selector_dispatch(&run, &foreign, &version, budget.as_ref())
+        .await
+        .is_err());
+    service
+        .check_selector_dispatch(&run, a, &version, budget.as_ref())
+        .await
+        .unwrap();
+    assert!(service
+        .check_selector_dispatch(&run, a, &version, Some(&Ok(false)))
+        .await
+        .is_err());
+    backend.judge_inventory.lock().unwrap()[1]
+        .configuration
+        .inventory_revision = Some("changed".into());
+    assert!(!service.preview_run(&selector).await.unwrap().valid);
+    assert!(service
+        .check_selector_dispatch(&run, a, &version, budget.as_ref())
+        .await
+        .is_err());
+    assert!(service.restart_unfinished_cells(&run).await.is_err());
+    assert!(service
+        .extend_run(&run.id, std::slice::from_ref(&objective), &[])
+        .await
+        .is_err());
+    assert_eq!(service.store.run(&run.id).await.unwrap().attempts.len(), 1);
+    backend.judge_inventory.lock().unwrap()[1].configuration = open.panel[1].clone();
+    let extended = service
+        .extend_run(&run.id, &[objective], &[])
+        .await
+        .unwrap();
+    assert_eq!(extended.request.judge_policy, selector.judge_policy);
+    assert_eq!(extended.attempts.len(), 2);
+    assert_eq!(backend.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    dir.close().await;
+}
+
+fn settled_selector_batch() -> (BenchmarkVersion, Attempt, Vec<Configuration>) {
+    let (v, mut a) = motion_candidate(true, 0);
+    let d = &v.manifest;
+    let seats = frozen::frozen(d, &[&a.configuration]).unwrap().unwrap();
+    a.evaluations[0].details.as_mut().unwrap()["protocol"]["installedRendererRevision"] =
+        json!("installed");
+    for (seat, vote) in a.evaluations[1..].iter_mut().enumerate() {
+        vote.details.as_mut().unwrap()["requestKey"] =
+            json!(format!("benchmark:{}:judge:old-batch:{seat}", a.id));
+    }
+    frozen::validate_evidence(d, &a, i64::MAX).unwrap();
+    (v, a, seats)
+}
+
+#[test]
+fn selector_recovery_keeps_one_exact_batch_and_never_replays_a_paid_seat() {
+    let (v, mut a, seats) = settled_selector_batch();
+    let recover = |a: &Attempt| selector_judging::saved_batch(a, &v.manifest, &seats);
+    assert!(recover(&a).is_err());
+    a.evaluations.pop();
+    a.outcome = Some("pending_review".into());
+    let open = recover(&a).unwrap().unwrap();
+    assert_eq!(
+        seat_samples(&open.panel, 1, &open.asked),
+        vec![(1, seats[1].clone())]
+    );
+    for field in ["panelBinding", "panelRecipe", "prompt", "renderer", "panel"] {
+        let mut bad = a.clone();
+        bad.evaluations[0].details.as_mut().unwrap()["protocol"][field] = Value::Null;
+        assert!(recover(&bad).is_err(), "{field}");
+    }
+    let mut mixed = a.clone();
+    mixed.evaluations.push(a.evaluations[0].clone());
+    assert!(recover(&mixed).is_err());
+    let mut paid = a.clone();
+    paid.evaluations[1].provenance = "judge_failure".into();
+    paid.evaluations[1].verdict = "abstained".into();
+    paid.evaluations[1].score = None;
+    paid.evaluations[1].details.as_mut().unwrap()["criteria"] = Value::Null;
+    assert!(recover(&paid).is_err());
+    let (ordinary, mut prior) = motion_candidate(false, 0);
+    prior.evaluations.pop();
+    assert!(selector_judging::saved_batch(&prior, &ordinary.manifest, &seats).is_err());
+}
+
+#[test]
+fn mixed_or_unconfirmed_selector_receipts_neither_score_nor_authorize_a_retry() {
+    let (version, attempt, seats) = settled_selector_batch();
+    let draft = &version.manifest;
+    for (field, bad) in [
+        ("judgeBatchId", json!("other-batch")),
+        ("sessionId", json!("")),
+        ("usageComplete", json!(false)),
+        ("inFlight", json!(true)),
+    ] {
+        let mut mixed = attempt.clone();
+        mixed.evaluations[1].details.as_mut().unwrap()[field] = bad;
+        assert_eq!(analysis::score(&mixed), None, "{field}");
+        assert!(
+            frozen::validate_evidence(draft, &mixed, i64::MAX).is_err(),
+            "{field}"
+        );
+        mixed.evaluations.pop();
+        mixed.outcome = Some("pending_review".into());
+        assert!(
+            selector_judging::saved_batch(&mixed, draft, &seats).is_err(),
+            "{field}"
+        );
+    }
 }

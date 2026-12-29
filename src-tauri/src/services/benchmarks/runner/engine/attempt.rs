@@ -60,7 +60,10 @@ impl BenchmarkService {
         judge_budget: Option<std::result::Result<bool, String>>,
         cancel_rx: watch::Receiver<bool>,
     ) -> Result<()> {
-        let result = if let Err(error) = run.request.require_dispatch_admission(now()) {
+        let result = if let Err(error) = self
+            .check_selector_dispatch(run, &a, &version, judge_budget.as_ref())
+            .await
+        {
             Err(error)
         } else if version.manifest.workflow.is_some() {
             let executed = crate::services::benchmarks::workflow::execute(
@@ -157,15 +160,22 @@ impl BenchmarkService {
                 served_on_usage(&run.id, &a.configuration);
                 sign_in_admitted(&a);
                 completed.phase = self.settled_phase(run, &completed).await?.into();
-                self.store.save_attempt(&completed).await?;
-                let streak = infrastructure_streak(
-                    &run.id,
-                    &quota_scope(&a.configuration),
-                    completed.outcome.as_deref() == Some("infrastructure_failure"),
-                );
-                if measured_again_by_itself(&run.request, &version, &completed, streak)
-                    && self.store.run_state(&run.id).await? == "running"
+                if completed.phase == "terminal" && judge_quota_waiting(&completed) {
+                    completed.wait_until = None;
+                }
+                if run.request.uses_selector_panel(&version.manifest)
+                    && completed.outcome.as_deref() == Some("infrastructure_failure")
                 {
+                    if let Err(error) =
+                        selector_judging::check_failure(&self.store, &completed).await
+                    {
+                        selector_judging::hold(&mut completed, &error);
+                        return self.store.save_attempt(&completed).await;
+                    }
+                }
+                let retry = retry_after_turn(run, &version, &mut completed);
+                self.store.save_attempt(&completed).await?;
+                if retry && self.store.run_state(&run.id).await? == "running" {
                     self.measure_again(run, completed).await?;
                 }
             }

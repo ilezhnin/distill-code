@@ -11,13 +11,12 @@ use super::engine::{
     SIGN_IN_WAIT_REASON,
 };
 use super::judging::{
-    by_headroom, in_flight, judge_watchdog, ordinary_judging, qualification_carrier,
-    requires_browser_runtime, settle_interrupted_judge, JudgeEvidence, JudgeStop, RunInventories,
-    JUDGES_BUSY, JUDGE_POLICY_RENEWAL, JUDGING_STOPPED, RENDERER_BUSY,
+    by_headroom, in_flight, judge_quota_wait, judge_watchdog, ordinary_judging,
+    qualification_carrier, requires_browser_runtime, selector_judging, settle_interrupted_judge,
+    JudgeEvidence, JudgeStop, RunInventories, JUDGES_BUSY, JUDGE_POLICY_RENEWAL, JUDGING_STOPPED,
+    RENDERER_BUSY,
 };
 // The faults of the test double speak in the words of judging.
-#[cfg(test)]
-use super::judging::judge_quota_wait;
 #[cfg(test)]
 use super::judging::JUDGE_ADMISSION_WAIT;
 

@@ -993,6 +993,121 @@ it("checks a held-out test for a model whose provider does not train on submitte
   expect(screen.getByText("7 of 7 tests, 21 attempts")).toBeInTheDocument();
 });
 
+function declaredRubric() {
+  const rubric = test(2, "Bravo", "rubric");
+  rubric.versions[0].manifest.environment = {
+    judgePanel: { judges: [{}, {}] },
+  };
+  return rubric;
+}
+
+it("rechecks the order and starts the same mixed plan with declared judges", async () => {
+  const user = userEvent.setup();
+  show({
+    definitions: [
+      test(1, "Alpha"),
+      declaredRubric(),
+      test(3, "Charlie", "rubric"),
+    ],
+  });
+  const previews = vi.mocked(benchmarkApi.previewRun);
+  await waitFor(() => expect(previews).toHaveBeenCalledTimes(1));
+  const ordinary = previews.mock.calls[0][0];
+  expect(ordinary).not.toHaveProperty("judgePolicy");
+  await user.click(
+    screen.getByRole("checkbox", { name: "Use declared judges" }),
+  );
+  await waitFor(() => expect(previews).toHaveBeenCalledTimes(2));
+  const frozen = previews.mock.calls[1][0];
+  expect(frozen).toMatchObject({
+    judgePolicy: "frozen_when_declared",
+    maxExecutions: 24,
+  });
+  expect(frozen.requestKey).not.toBe(ordinary.requestKey);
+  previews.mockResolvedValueOnce({
+    valid: false,
+    issues: ["Declared runtime changed"],
+    executionCount: 24,
+    estimatedCost: null,
+    costReason: "",
+  });
+  const start = screen.getByRole("button", { name: "Start" });
+  await user.click(start);
+  const refusal = await screen.findByRole("alert");
+  expect(refusal).toHaveTextContent("Declared runtime changed");
+  expect(refusal.closest('[data-slot="dialog-body"]')).toBeNull();
+  const footer = start.closest('[data-slot="dialog-footer"]');
+  expect(footer?.previousElementSibling).toContainElement(refusal);
+  expect(benchmarkApi.startRun).not.toHaveBeenCalled();
+  await user.click(start);
+  expect(previews).toHaveBeenLastCalledWith(frozen);
+  expect(benchmarkApi.startRun).toHaveBeenCalledWith(frozen);
+});
+
+it.each([
+  true,
+  false,
+])("keeps the saved judge policy for resume and extension (frozen %s)", async (frozen) => {
+  const user = userEvent.setup();
+  const stopped = stoppedRun("paused", [
+    { versionId: "version-1", outcome: null, score: null },
+  ]);
+  if (frozen) stopped.run.request.judgePolicy = "frozen_when_declared";
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
+  vi.mocked(benchmarkApi.extendRun).mockRejectedValue(
+    "Saved panel unavailable",
+  );
+  show({
+    runId: stopped.run.id,
+    definitions: [test(1, "Alpha"), declaredRubric()],
+  });
+  const resume = await screen.findByRole("button", { name: "Resume" });
+  await waitFor(() => expect(resume).toBeEnabled());
+  expect(
+    screen.queryByRole("checkbox", { name: "Use declared judges" }),
+  ).toBeNull();
+  if (frozen) {
+    expect(
+      screen.getByText(/This run keeps its declared judges/),
+    ).toBeVisible();
+  }
+  await user.click(resume);
+  expect(benchmarkApi.resumeRun).toHaveBeenCalledWith(stopped.run.id);
+  await user.click(screen.getByRole("button", { name: "Start run" }));
+  expect(benchmarkApi.extendRun).toHaveBeenCalledWith(
+    stopped.run.id,
+    ["version-2"],
+    [],
+  );
+  expect(await screen.findByText("Saved panel unavailable")).toBeVisible();
+  expect(benchmarkApi.startRun).not.toHaveBeenCalled();
+  expect(benchmarkApi.previewRun).not.toHaveBeenCalled();
+});
+
+it("applies the declared panel to Measure all again even when only an objective test is owed", async () => {
+  const user = userEvent.setup();
+  show({
+    definitions: [test(1, "Alpha"), declaredRubric()],
+    complete: ["version-2"],
+  });
+  const again = screen.getByRole("button", {
+    name: "Measure all again (6 attempts)",
+  });
+  await waitFor(() => expect(again).toBeEnabled());
+  await user.click(
+    screen.getByRole("checkbox", { name: "Use declared judges" }),
+  );
+  await user.click(again);
+  const checked = vi.mocked(benchmarkApi.previewRun).mock.calls.at(-1)?.[0];
+  expect(checked).toMatchObject({
+    judgePolicy: "frozen_when_declared",
+    versionIds: ["version-1", "version-2"],
+    maxExecutions: 12,
+  });
+  expect(benchmarkApi.startRun).toHaveBeenCalledWith(checked);
+});
+
 it("shows why the runner refused to finish a run", async () => {
   const user = userEvent.setup();
   // A run stopped inside its window that measured Alpha alone.
@@ -1033,6 +1148,7 @@ it("checks every current test, tags the model's own, and runs them on today's ru
   expect(within(dialog).getByRole("heading")).toHaveTextContent("model-1");
   expect(within(dialog).getByRole("heading")).toHaveTextContent("high");
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  expect(screen.queryByText("Use declared judges")).toBeNull();
   expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   // Seven current tests, all owed, the one the model wrote among them: the
   // board counts it like any other, and only tags it.

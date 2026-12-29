@@ -341,6 +341,29 @@ pub trait ExecutionBackend: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(async { Ok(Vec::new()) })
     }
+    /// A fixed judge cannot move to another account. Report a spent
+    /// allowance separately from an account that cannot sign in.
+    fn judge_account<'a>(
+        &'a self,
+        provider: &'a str,
+        account: &'a str,
+        model: &'a str,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if let Some(until) = self
+                .spent_until(account, model)
+                .await
+                .filter(|t| *t > now())
+            {
+                return Err(judge_quota_wait(Some(until)));
+            }
+            Ok(self
+                .accounts(provider, false)
+                .await?
+                .iter()
+                .any(|id| id == account))
+        })
+    }
     /// Same-billing alternatives permitted by the provider's automatic
     /// switching setting while the selected account renews its sign-in.
     fn renewal_accounts<'a>(

@@ -22,20 +22,55 @@ pub(in super::super) fn recoverable(
     })
 }
 
-pub(in super::super) async fn for_attempt(store: &Store, attempt: &Attempt) -> Result<bool> {
-    let policy: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT json_extract(request_json,'$.workflowPolicy') FROM run_plans WHERE id=?",
-    )
-    .bind(&attempt.run_id)
-    .fetch_optional(&store.pool)
-    .await?;
-    match policy {
-        Some(policy) => Ok(policy.is_none()),
-        None => Err(BenchmarkError::new(
-            "evidence_missing",
-            "Judging run not found",
-        )),
+/// Resolve from the persisted request even for a manual rescore or restart.
+/// Historical plans only recorded the workflow discriminator.
+pub(in super::super) async fn for_attempt(
+    store: &Store,
+    attempt: &Attempt,
+    version: &BenchmarkVersion,
+) -> Result<JudgeEvidence<'static>> {
+    let raw: String = sqlx::query_scalar("SELECT request_json FROM run_plans WHERE id=?")
+        .bind(&attempt.run_id)
+        .fetch_optional(&store.pool)
+        .await?
+        .ok_or_else(|| BenchmarkError::new("evidence_missing", "Judging run not found"))?;
+    let plan: Value = serde_json::from_str(&raw)?;
+    if plan["judgePolicy"].is_null() {
+        return Ok(if plan["workflowPolicy"].is_null() {
+            JudgeEvidence::OrdinaryAttempt
+        } else {
+            JudgeEvidence::Attempt
+        });
     }
+    let request: RunRequest = serde_json::from_value(plan)?;
+    request.check_judge_policy()?;
+    if version.id != attempt.version_id {
+        let original = store.version(&attempt.version_id).await?;
+        if request.uses_selector_panel(&original.manifest)
+            || request.uses_selector_panel(&version.manifest)
+        {
+            return Err(BenchmarkError::new(
+                "selection_changed",
+                "A frozen measurement cannot change published versions during judging",
+            ));
+        }
+    }
+    if !request.uses_selector_panel(&version.manifest) {
+        return Ok(JudgeEvidence::OrdinaryAttempt);
+    }
+    request.require_dispatch_admission(now())?;
+    store
+        .require_current_versions(std::slice::from_ref(&attempt.version_id))
+        .await?;
+    if !selector_judging::reserved(&request, attempt, version)
+        || store.planned_executions(&request).await? > request.max_executions as usize
+    {
+        return Err(BenchmarkError::new(
+            "validation",
+            "No frozen judge reservation for this attempt",
+        ));
+    }
+    Ok(JudgeEvidence::SelectorAttempt)
 }
 
 pub(in super::super) fn protocol(draft: &BenchmarkDraft, panel: &[Configuration]) -> Value {

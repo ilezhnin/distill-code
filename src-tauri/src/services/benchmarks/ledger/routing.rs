@@ -798,6 +798,7 @@ mod tests {
     }
     fn request(configurations: Vec<Configuration>) -> RunRequest {
         RunRequest {
+            judge_policy: None,
             author_policy: None,
             request_key: "key".into(),
             version_ids: vec![],

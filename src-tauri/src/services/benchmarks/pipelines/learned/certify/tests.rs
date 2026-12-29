@@ -400,14 +400,10 @@ fn held_out_cases_count_present_candidates_only_and_certify_on_enough_groups() {
         .contains(&"fewer_than_eight_independent_groups".to_owned()));
 }
 
-#[test]
-fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() {
+fn frozen_case(data: &mut QueryData, id: &str) -> (BenchmarkDraft, Vec<Configuration>) {
     use crate::services::benchmarks::{judge_panel, runner};
     use serde_json::json;
 
-    let mut data = measured(16);
-    let artifact = fit(&data, training_request(&data, &request(), 10).unwrap()).unwrap();
-    let persona = persona_keys(&artifact.model, &request().persona_order);
     let mut judge = data.runs[0].request.configurations[0].clone();
     judge.provider_id = "claude-acp".into();
     judge.account_id = Some("invented-account".into());
@@ -420,11 +416,7 @@ fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() 
             ..judge.clone()
         })
         .collect();
-    let version = data
-        .versions
-        .iter_mut()
-        .find(|v| v.id == "held-00")
-        .unwrap();
+    let version = data.versions.iter_mut().find(|v| v.id == id).unwrap();
     version.manifest.evaluator.kind = "rubric".into();
     version.manifest.environment["judgeInput"] = json!("text");
     version.manifest.environment["rubricCriteria"] = json!([{"id":"correctness","weight":1}]);
@@ -432,11 +424,7 @@ fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() 
         json!({"recipe":judge_panel::RECIPE,"judges":panel});
     let draft = version.manifest.clone();
     judge_panel::frozen(&draft, &[]).unwrap();
-    for attempt in data
-        .attempts
-        .iter_mut()
-        .filter(|a| a.version_id == "held-00")
-    {
+    for attempt in data.attempts.iter_mut().filter(|a| a.version_id == id) {
         let marker = Evaluation {
             id: format!("{}-marker", attempt.id),
             evaluator_revision: draft.evaluator.revision.clone(),
@@ -462,13 +450,244 @@ fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() 
             vote.score = Some(0.8);
             vote.judge = Some(judge.clone());
             vote.details = Some(
-                json!({"judgeBatchId":attempt.id,"sessionId":format!("{}-{seat}", attempt.id),"usageComplete":true}),
+                json!({"judgeBatchId":attempt.id,"sessionId":format!("{}-{seat}", attempt.id),
+                    "usageComplete":true,"runtimeRevision":judge.inventory_revision}),
             );
             attempt.evaluations.push(vote);
         }
         attempt.outcome = Some("judged".into());
         judge_panel::validate_evidence(&draft, attempt, 10).unwrap();
     }
+    (draft, panel)
+}
+
+fn ordinary_votes(attempt: &mut Attempt) {
+    use crate::services::benchmarks::{analysis, judge_pool};
+    let protocol = attempt.evaluations[0].details.as_mut().unwrap()["protocol"]
+        .as_object_mut()
+        .unwrap();
+    protocol.remove("panelRecipe");
+    protocol.remove("panelBinding");
+    protocol.insert(
+        "ordinaryPanelRecipe".into(),
+        judge_pool::PANEL_RECIPE.into(),
+    );
+    protocol.insert("calibrationRecipe".into(), judge_pool::RECIPE.into());
+    assert_eq!(analysis::score_as_of(attempt, Some(10)), Some(0.8));
+}
+
+#[test]
+fn ordinary_votes_on_one_repeat_mask_only_that_candidate_and_supply_no_support() {
+    let mut data = measured(0);
+    let mut everyone = request();
+    everyone.excluded_providers.clear();
+    frozen_case(&mut data, "v00");
+    let explicit = training_request(&data, &everyone, 10).unwrap();
+    let bad = data
+        .attempts
+        .iter_mut()
+        .find(|a| a.id == "v00-parser-2")
+        .unwrap();
+    ordinary_votes(bad);
+    for e in &mut bad.evaluations {
+        e.created_at = 9;
+    }
+    // There was no prior score. This cell cannot move the cutoff.
+    assert_eq!(automatic_cutoff(&data, &everyone, 10).unwrap(), 2);
+    let artifact = fit(&data, explicit.clone()).unwrap();
+    let first = &artifact.snapshot.examples[0];
+    assert_eq!(artifact.model.common_cases, 15);
+    let parser = artifact
+        .model
+        .candidates
+        .iter()
+        .find(|c| c.configuration.model_id == "parser")
+        .unwrap();
+    assert_eq!(parser.cases, 15);
+    for target in &first.targets {
+        if target.candidate_key == parser.candidate_key {
+            assert_eq!(target.status, "absent");
+            assert_eq!((target.reward, target.utility), (None, None));
+            assert!(target.evidence.is_null());
+        } else {
+            assert!((target.reward.unwrap() - 0.8).abs() < 1e-9);
+        }
+    }
+
+    // Seven real cells and an ordinary pool score cannot make eight.
+    data.attempts
+        .retain(|a| a.configuration.model_id != "parser" || a.version_id.as_str() < "v08");
+    let chosen = training_request(&data, &everyone, 10).unwrap();
+    assert_eq!(chosen.configurations.len(), 2);
+    assert!(chosen.configurations.iter().all(|c| c.model_id != "parser"));
+    assert_eq!(fit(&data, chosen).unwrap().model.training_cases, 16);
+    let refusal = fit(&data, explicit).unwrap_err();
+    assert_eq!(refusal.code, "insufficient_training_evidence");
+    assert!(refusal.message.contains("7 measured training cases"));
+}
+
+#[test]
+fn a_later_ordinary_or_partial_run_never_restores_old_frozen_scores() {
+    let mut data = measured(0);
+    frozen_case(&mut data, "v00");
+    let earlier = training_request(&data, &request(), 2).unwrap();
+    let mut run = data.runs[0].clone();
+    run.id = "later".into();
+    run.created_at = 6;
+    run.request.version_ids = vec!["v00".into()];
+    let mut later: Vec<_> = data
+        .attempts
+        .iter()
+        .filter(|a| a.version_id == "v00" && a.configuration.model_id == "parser")
+        .cloned()
+        .collect();
+    for a in &mut later {
+        a.id.push_str("-later");
+        a.run_id.clone_from(&run.id);
+        a.started_at = Some(6);
+        a.finished_at = Some(7);
+        ordinary_votes(a);
+        for e in &mut a.evaluations {
+            e.created_at = 8;
+        }
+    }
+    data.runs.push(run);
+    for a in later {
+        data.attempts.push(a);
+        let cutoff = automatic_cutoff(&data, &request(), 10).unwrap();
+        assert_eq!(cutoff, 8);
+        let chosen = training_request(&data, &request(), cutoff).unwrap();
+        assert!(!chosen.version_ids.iter().any(|id| id == "v00"));
+        assert_eq!(chosen.version_ids.len(), 15);
+    }
+    assert_eq!(fit(&data, earlier.clone()).unwrap().model.common_cases, 16);
+    let mut named = earlier;
+    named.cutoff_at = 10;
+    let error = fit(&data, named).unwrap_err();
+    assert_eq!(error.code, "insufficient_training_evidence");
+    assert!(error.message.contains("v00 needs at least two"));
+}
+
+#[test]
+fn frozen_training_keeps_native_zeros_and_rejects_overrides_as_of_the_cutoff() {
+    let mut data = measured(0);
+    frozen_case(&mut data, "v00");
+    for a in data.attempts.iter_mut().filter(|a| a.version_id == "v00") {
+        if a.configuration.model_id == "parser" {
+            a.evaluations.truncate(1);
+            let objective = &mut a.evaluations[0];
+            objective.provenance = "objective".into();
+            objective.verdict = "fail".into();
+            objective.score = Some(0.0);
+            objective.details = None;
+            a.outcome = Some("fail".into());
+        } else {
+            a.evaluations.clear();
+            a.outcome = Some("budget_timeout".into());
+        }
+    }
+    let artifact = fit(&data, training_request(&data, &request(), 10).unwrap()).unwrap();
+    assert!(artifact.snapshot.examples[0]
+        .targets
+        .iter()
+        .all(|t| t.reward == Some(0.0)));
+    let a = data
+        .attempts
+        .iter_mut()
+        .find(|a| a.id == "v00-parser-1")
+        .unwrap();
+    let mut human = a.evaluations[0].clone();
+    human.id = "override".into();
+    human.provenance = "human".into();
+    human.created_at = 9;
+    a.evaluations.push(human);
+    assert_eq!(automatic_cutoff(&data, &request(), 8).unwrap(), 2);
+    assert_eq!(
+        training_request(&data, &request(), 8)
+            .unwrap()
+            .version_ids
+            .len(),
+        16
+    );
+    assert_eq!(automatic_cutoff(&data, &request(), 10).unwrap(), 9);
+    assert_eq!(
+        training_request(&data, &request(), 10)
+            .unwrap()
+            .version_ids
+            .len(),
+        15
+    );
+}
+
+#[test]
+fn a_budget_zero_still_needs_the_published_motion_identity() {
+    let mut data = measured(0);
+    frozen_case(&mut data, "v00");
+    let a = data
+        .attempts
+        .iter_mut()
+        .find(|a| a.id == "v00-parser-2")
+        .unwrap();
+    a.evaluations.clear();
+    a.outcome = Some("budget_reached".into());
+    a.motion_scoring = Some("unrelated-motion-identity".into());
+    let chosen = training_request(&data, &request(), 10).unwrap();
+    assert!(!chosen.version_ids.iter().any(|id| id == "v00"));
+    assert_eq!(chosen.version_ids.len(), 15);
+}
+
+#[test]
+fn a_malformed_frozen_contract_is_still_an_error() {
+    let mut data = measured(0);
+    frozen_case(&mut data, "v00");
+    let explicit = training_request(&data, &request(), 10).unwrap();
+    data.versions[0].manifest.environment["judgePanel"]["judges"] = serde_json::json!([]);
+    assert_eq!(
+        training_request(&data, &request(), 10).unwrap_err().code,
+        "invalid_judge_panel"
+    );
+    assert_eq!(
+        fit(&data, explicit).unwrap_err().code,
+        "invalid_judge_panel"
+    );
+}
+
+#[test]
+fn conflicting_text_judge_runtime_excludes_the_cell_from_fit_and_certification() {
+    let mut data = measured(16);
+    for id in ["v00", "held-00"] {
+        frozen_case(&mut data, id);
+        let attempt = data
+            .attempts
+            .iter_mut()
+            .find(|a| {
+                a.version_id == id && a.configuration.model_id == "parser" && a.repetition == 1
+            })
+            .unwrap();
+        attempt.evaluations[1].details.as_mut().unwrap()["runtimeRevision"] =
+            "wrong-runtime".into();
+    }
+    let artifact = fit(&data, training_request(&data, &request(), 10).unwrap()).unwrap();
+    let persona = persona_keys(&artifact.model, &request().persona_order);
+    let held = held_out_cases(&data, &artifact, &persona, &countable(&data), 10).unwrap();
+    assert_eq!((artifact.model.training_cases, held.cases.len()), (15, 15));
+    assert!(artifact
+        .snapshot
+        .examples
+        .iter()
+        .all(|e| e.version_id != "v00"));
+    assert!(held.cases.iter().all(|case| case.version_id != "held-00"));
+    assert_eq!(held.ungraded, 1);
+}
+
+#[test]
+fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() {
+    use crate::services::benchmarks::{judge_panel, runner};
+
+    let mut data = measured(16);
+    let artifact = fit(&data, training_request(&data, &request(), 10).unwrap()).unwrap();
+    let persona = persona_keys(&artifact.model, &request().persona_order);
+    let (draft, panel) = frozen_case(&mut data, "held-00");
     let eligible = countable(&data);
     assert_eq!(
         held_out_cases(&data, &artifact, &persona, &eligible, 10)
@@ -477,7 +696,7 @@ fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() 
             .len(),
         16
     );
-    for violation in ["human", "foreign_panel", "evaluator_revision"] {
+    for violation in ["ordinary", "human", "foreign_panel", "evaluator_revision"] {
         let mut invalid = data.clone();
         let attempt = invalid
             .attempts
@@ -485,6 +704,7 @@ fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() 
             .find(|a| a.version_id == "held-00" && a.configuration.model_id == "parser")
             .unwrap();
         match violation {
+            "ordinary" => ordinary_votes(attempt),
             "human" => {
                 let mut human = attempt.evaluations[1].clone();
                 human.id = "invented-override".into();
@@ -517,6 +737,48 @@ fn held_out_certification_rejects_votes_outside_the_qualified_rubric_protocol() 
         assert_eq!(held.cases.len(), 15, "{violation}");
         assert!(held.cases.iter().all(|case| case.version_id != "held-00"));
     }
+}
+
+#[test]
+fn held_out_renderer_and_evaluation_hashes_only_use_visible_evidence() {
+    let mut data = measured(9);
+    let artifact = fit(&data, training_request(&data, &request(), 10).unwrap()).unwrap();
+    frozen_case(&mut data, "held-00");
+    let mut eligible = countable(&data);
+    eligible
+        .get_mut("held-00")
+        .unwrap()
+        .binding
+        .evaluator_runtime_revision = Some("qualified".into());
+    for a in data
+        .attempts
+        .iter_mut()
+        .filter(|a| a.version_id == "held-00")
+    {
+        a.evaluations[0].details.as_mut().unwrap()["installedRevision"] = "qualified".into();
+    }
+    let evaluate =
+        |data: &QueryData, cutoff| held_out_cases(data, &artifact, &[], &eligible, cutoff).unwrap();
+    let before = evaluate(&data, 8);
+    assert_eq!(before.cases.len(), 9);
+    let a = data
+        .attempts
+        .iter_mut()
+        .find(|a| a.version_id == "held-00")
+        .unwrap();
+    let mut later = a.evaluations[0].clone();
+    later.id.push_str("-later");
+    later.created_at = 9;
+    later.details.as_mut().unwrap()["installedRevision"] = "other".into();
+    later.details.as_mut().unwrap()["judgeBatchId"] = "new-batch".into();
+    a.evaluations.push(later);
+    assert_eq!(
+        hash(&evaluate(&data, 8).cases).unwrap(),
+        hash(&before.cases).unwrap()
+    );
+    let after = evaluate(&data, 10);
+    assert_eq!(after.ungraded, 1);
+    assert_eq!(after.cases.len(), 8);
 }
 
 #[test]
@@ -626,9 +888,15 @@ fn release(created_at: i64, version_ids: Vec<String>) -> PoolRelease {
 fn an_automatic_fit_never_goes_back_behind_the_release_in_force() {
     let mut data = measured(8);
     let now = 100;
-    let measured_at = training_cutoff(&data, "debug", now).unwrap().unwrap();
+    let measured_at = training_ledger(&data, &request(), now)
+        .unwrap()
+        .measured
+        .unwrap();
     // Without a release the newest counted measurement alone decides.
-    assert_eq!(automatic_cutoff(&data, "debug", now).unwrap(), measured_at);
+    assert_eq!(
+        automatic_cutoff(&data, &request(), now).unwrap(),
+        measured_at
+    );
     let all: Vec<String> = data.versions.iter().map(|v| v.id.clone()).collect();
     let mut kept = all.clone();
     kept.retain(|id| id != "v00" && id != "v01");
@@ -636,7 +904,7 @@ fn an_automatic_fit_never_goes_back_behind_the_release_in_force() {
     // one that is not made yet changes nothing.
     let released_at = measured_at + 10;
     data.releases = vec![release(released_at, kept), release(now + 50, all)];
-    let cutoff = automatic_cutoff(&data, "debug", now).unwrap();
+    let cutoff = automatic_cutoff(&data, &request(), now).unwrap();
     assert_eq!(cutoff, released_at);
     let automatic = training_request(&data, &request(), cutoff).unwrap();
     assert_eq!(automatic.version_ids.len(), 14);
@@ -653,7 +921,7 @@ fn an_automatic_fit_never_goes_back_behind_the_release_in_force() {
         for attempt in data.attempts.iter_mut().filter(|a| a.version_id == "v02") {
             attempt.finished_at = Some(finished_at);
         }
-        assert_eq!(automatic_cutoff(&data, "debug", now).unwrap(), expected);
+        assert_eq!(automatic_cutoff(&data, &request(), now).unwrap(), expected);
     }
 }
 
@@ -710,4 +978,57 @@ async fn an_attested_qualification_never_counts_an_excluded_case() {
     assert_eq!(countable.len(), 1);
     assert!(!countable.contains_key(&excluded));
     directory.close().await;
+}
+
+/// The run and its evaluations came from the native service. Only the
+/// independent qualification records here are fixture bindings.
+pub(in crate::services::benchmarks) fn check_saved_votes(
+    mut data: QueryData,
+    class: &str,
+    now: i64,
+) {
+    let mut req = request();
+    req.work_class_id = class.to_owned();
+    req.persona_order = vec![matcher("fake-pass")];
+    let cutoff = automatic_cutoff(&data, &req, now).unwrap();
+    let fit_request = training_request(&data, &req, cutoff).unwrap();
+    assert_eq!(fit_request.version_ids.len(), 8);
+    let artifact = fit(&data, fit_request).unwrap();
+    assert_eq!(artifact.model.common_cases, 8);
+    assert!(artifact
+        .snapshot
+        .examples
+        .iter()
+        .flat_map(|e| &e.targets)
+        .all(|t| (t.reward.unwrap() - 0.8).abs() < 1e-9));
+    let persona = persona_keys(&artifact.model, &req.persona_order);
+    let bindings = countable(&data);
+    let held = held_out_cases(&data, &artifact, &persona, &bindings, now).unwrap();
+    assert_eq!((held.cases.len(), held.ungraded), (8, 0));
+    // One foreign judge on one of three repetitions invalidates the cell.
+    for split in ["train", "held_out"] {
+        let version = data
+            .versions
+            .iter()
+            .find(|v| v.manifest.split == split && v.manifest.work_class_id == class)
+            .unwrap();
+        let a = data
+            .attempts
+            .iter_mut()
+            .find(|a| a.version_id == version.id && a.repetition == 2)
+            .unwrap();
+        a.evaluations[1].judge.as_mut().unwrap().account_id = Some("foreign".into());
+        assert!(crate::services::benchmarks::judge_panel::validate_evidence(
+            &version.manifest,
+            a,
+            now
+        )
+        .is_err());
+    }
+    assert_eq!(
+        training_request(&data, &req, now).unwrap_err().code,
+        "insufficient_training_evidence"
+    );
+    let invalid = held_out_cases(&data, &artifact, &persona, &bindings, now).unwrap();
+    assert!(invalid.cases.is_empty());
 }

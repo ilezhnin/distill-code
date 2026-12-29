@@ -387,6 +387,7 @@ pub fn dataset() -> QueryData {
         })
         .collect::<Vec<_>>();
     let request = RunRequest {
+        judge_policy: None,
         author_policy: None,
         request_key: "request".into(),
         version_ids: versions.iter().map(|v| v.id.clone()).collect(),

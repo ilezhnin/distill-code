@@ -23,8 +23,8 @@ pub(in super::super) enum Stop {
     /// [`lost_cells_limit`]).
     CellsLost,
     /// Nothing of the run can go on by itself, and cells of it are left for
-    /// the operator.
-    NothingCanGoOn,
+    /// the operator, provided the scheduler's snapshot still holds.
+    NothingCanGoOn { revision: i64, since: i64 },
 }
 
 impl Stop {
@@ -34,7 +34,9 @@ impl Stop {
             Self::SelectionRefused => "the provider refused its selection from the first test on",
             Self::DispatchDeadline => "its time to dispatch is over",
             Self::CellsLost => "tests in a row were lost to a failure that is not their own",
-            Self::NothingCanGoOn => "the tests left need the operator, and nothing else can go on",
+            Self::NothingCanGoOn { .. } => {
+                "the tests left need the operator, and nothing else can go on"
+            }
         }
     }
 }
@@ -57,7 +59,22 @@ impl BenchmarkService {
     /// once its state says so: a stop the store refused leaves the run
     /// running, and the log says that instead.
     pub(in super::super) async fn stop_for_operator(&self, run_id: &str, why: Stop) -> Result<()> {
-        let stopped = self.store.set_run_state(run_id, "needs_attention").await;
+        let stopped = if let Stop::NothingCanGoOn { revision, since } = why {
+            match self
+                .store
+                .finish_if_unchanged(run_id, "needs_attention", revision, since)
+                .await
+            {
+                Ok(false) => return Ok(()),
+                Ok(true) => {
+                    self.changed().await;
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            self.store.set_run_state(run_id, "needs_attention").await
+        };
         match &stopped {
             Ok(()) => log::warn!(
                 "[benchmarks] run {run_id} waits for the operator: {}",

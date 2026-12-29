@@ -229,6 +229,7 @@ mod tests {
             paused_ms: 0,
             paused_since: None,
             request: RunRequest {
+                judge_policy: None,
                 author_policy: None,
                 request_key: "run".into(),
                 version_ids: vec![],

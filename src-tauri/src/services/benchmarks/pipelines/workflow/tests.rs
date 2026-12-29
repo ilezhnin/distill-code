@@ -45,6 +45,7 @@ async fn setup() -> (
     let definition = service.store.save_draft(None, None, draft).await.unwrap();
     let version = service.store.publish(&definition.id, 1).await.unwrap();
     let request = RunRequest {
+        judge_policy: None,
         author_policy: None,
         request_key: "workflow-test".into(),
         version_ids: vec![version.id.clone()],

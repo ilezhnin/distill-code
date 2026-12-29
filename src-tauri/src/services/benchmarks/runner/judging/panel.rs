@@ -464,6 +464,8 @@ pub(in super::super) async fn saved_rendering(
 /// The native panel: each judge's evaluation is saved on the attempt as it lands.
 pub(in super::super) enum JudgeEvidence<'a> {
     Attempt,
+    /// A single native batch, including on explicit recovery of a sealed answer.
+    SelectorAttempt,
     /// Artifact judging in a normal run; calibration pins do not select seats.
     OrdinaryAttempt,
     Qualification {
@@ -479,13 +481,21 @@ pub(in super::super) enum JudgeEvidence<'a> {
 }
 
 impl JudgeEvidence<'_> {
+    pub(super) fn protocol(&self, draft: &BenchmarkDraft, seats: &[Configuration]) -> Value {
+        if matches!(self, Self::OrdinaryAttempt) {
+            ordinary_judging::protocol(draft, seats)
+        } else {
+            judge_protocol(draft, seats)
+        }
+    }
+
     pub(in super::super) fn directory(
         &self,
         store: &Store,
         attempt: &Attempt,
     ) -> std::path::PathBuf {
         match self {
-            Self::Attempt | Self::OrdinaryAttempt => store
+            Self::Attempt | Self::SelectorAttempt | Self::OrdinaryAttempt => store
                 .root
                 .join("runs")
                 .join(&attempt.run_id)
@@ -500,7 +510,9 @@ impl JudgeEvidence<'_> {
     }
     pub(in super::super) async fn save(&mut self, store: &Store, attempt: &Attempt) -> Result<()> {
         match self {
-            Self::Attempt | Self::OrdinaryAttempt => store.save_attempt(attempt).await,
+            Self::Attempt | Self::SelectorAttempt | Self::OrdinaryAttempt => {
+                store.save_attempt(attempt).await
+            }
             Self::Qualification { record, index } => {
                 record.controls[*index].judge_evaluations = attempt.evaluations.clone();
                 store.save_qualification_progress(record).await

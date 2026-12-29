@@ -222,17 +222,28 @@ fn validate_request(request: &EvaluationRequest) -> Result<()> {
     Ok(())
 }
 
-/// The training request of a class, decided from training cells only: the
-/// class's executor tasks in its largest public scope; every candidate with
-/// at least [`MIN_CANDIDATE_CASES`] complete training cells there, except
-/// excluded providers; every case that measured at least two of them.
-/// Candidates need not share cases.
-pub(super) fn training_request(
+struct TrainingCase {
+    id: String,
+    group: String,
+    scope: String,
+    candidates: BTreeMap<String, Configuration>,
+}
+
+#[derive(Default)]
+struct TrainingLedger {
+    cases: Vec<TrainingCase>,
+    measured: Option<i64>,
+    // A later incompatible or partial run can hide an older complete cell.
+    masked: BTreeMap<(String, String), i64>,
+}
+
+/// Apply the native protocol to the newest ledger cells before deciding
+/// scope, candidate support or the automatic fit's evidence cutoff.
+fn training_ledger(
     data: &QueryData,
     request: &EvaluationRequest,
     cutoff: i64,
-) -> Result<FitRequest> {
-    validate_request(request)?;
+) -> Result<TrainingLedger> {
     let excluded = excluded(request);
     let rows = export::ledger_rows_matching(
         data,
@@ -242,8 +253,14 @@ pub(super) fn training_request(
         RuntimeMatch::ModelIdentity,
     )?;
     let versions: BTreeMap<_, _> = data.versions.iter().map(|v| (v.id.as_str(), v)).collect();
-    let mut scopes: BTreeMap<String, Vec<(&Value, &str)>> = BTreeMap::new();
-    for row in &rows {
+    let attempts: BTreeMap<_, _> = data.attempts.iter().map(|a| (a.id.as_str(), a)).collect();
+    let runs: BTreeMap<_, _> = data
+        .runs
+        .iter()
+        .map(|r| (r.id.as_str(), r.created_at))
+        .collect();
+    let mut ledger = TrainingLedger::default();
+    for row in rows {
         let Some(version) = row["taskVersion"].as_str().and_then(|id| versions.get(id)) else {
             continue;
         };
@@ -258,36 +275,87 @@ pub(super) fn training_request(
         if features::extract(&task).is_err() {
             continue;
         }
-        scopes
-            .entry(features::scope_hash(&task)?)
-            .or_default()
-            .push((row, draft.execution_profile.as_str()));
-    }
-    let cases = scopes
-        .into_iter()
-        .max_by(|a, b| a.1.len().cmp(&b.1.len()).then_with(|| b.0.cmp(&a.0)))
-        .map(|(_, cases)| cases)
-        .ok_or_else(|| coverage("The class has no measured training task"))?;
-    let mut columns: BTreeMap<String, (Configuration, usize)> = BTreeMap::new();
-    for (row, profile) in &cases {
-        for cell in row["matrix"].as_array().into_iter().flatten() {
-            if cell["observationStatus"] != "observed" {
-                continue;
-            }
+        let mut candidates = BTreeMap::new();
+        for cell in row["matrix"]
+            .as_array()
+            .ok_or_else(|| invalid("Training matrix is absent"))?
+        {
             let Some(configuration) = column_configuration(cell) else {
                 continue;
             };
             // Auxiliary calls inside repository workflows share a text
             // identity; a candidate runs the task's own profile.
             if configuration.inventory_revision.is_none()
-                || configuration.execution_profile != *profile
+                || configuration.execution_profile != draft.execution_profile
                 || excluded.contains(&configuration.provider_id)
             {
                 continue;
             }
+            let eligible = evidence::reward(version, cell, &attempts, cutoff)?.is_some();
+            let recorded = cell["outcomes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| attempts.get(o["attemptId"].as_str()?))
+                .flat_map(|a| {
+                    [a.finished_at, runs.get(a.run_id.as_str()).copied()]
+                        .into_iter()
+                        .flatten()
+                        .chain(a.evaluations.iter().map(|e| e.created_at))
+                })
+                .filter(|at| *at <= cutoff)
+                .max();
+            if eligible {
+                ledger.measured = ledger.measured.max(recorded);
+                candidates.insert(configuration.id.clone(), configuration);
+            } else if let Some(at) = recorded {
+                ledger
+                    .masked
+                    .insert((version.id.clone(), configuration.id), at);
+            }
+        }
+        if candidates.len() >= 2 {
+            ledger.cases.push(TrainingCase {
+                id: version.id.clone(),
+                group: row["splitGroup"]
+                    .as_str()
+                    .unwrap_or(&draft.task_family)
+                    .to_owned(),
+                scope: features::scope_hash(&task)?,
+                candidates,
+            });
+        }
+    }
+    Ok(ledger)
+}
+
+/// The training request of a class, decided from training cells only: the
+/// class's executor tasks in its largest public scope; every candidate with
+/// at least [`MIN_CANDIDATE_CASES`] complete training cells there, except
+/// excluded providers; every case that measured at least two of them.
+/// Candidates need not share cases.
+pub(super) fn training_request(
+    data: &QueryData,
+    request: &EvaluationRequest,
+    cutoff: i64,
+) -> Result<FitRequest> {
+    validate_request(request)?;
+    let ledger = training_ledger(data, request, cutoff)?;
+    let mut scopes: BTreeMap<&str, Vec<&TrainingCase>> = BTreeMap::new();
+    for case in &ledger.cases {
+        scopes.entry(&case.scope).or_default().push(case);
+    }
+    let cases = scopes
+        .into_iter()
+        .max_by(|a, b| a.1.len().cmp(&b.1.len()).then_with(|| b.0.cmp(a.0)))
+        .map(|(_, cases)| cases)
+        .ok_or_else(|| coverage("The class has no measured training task"))?;
+    let mut columns: BTreeMap<String, (Configuration, usize)> = BTreeMap::new();
+    for case in &cases {
+        for (key, configuration) in &case.candidates {
             columns
-                .entry(configuration.id.clone())
-                .or_insert((configuration, 0))
+                .entry(key.clone())
+                .or_insert_with(|| (configuration.clone(), 0))
                 .1 += 1;
         }
     }
@@ -305,14 +373,14 @@ pub(super) fn training_request(
     // A case counts when it measured two pool candidates; a candidate whose
     // own counted cases then fall below the bound leaves the pool, and the
     // cases are counted again, until both settle.
-    let usable: Vec<&Value> = loop {
-        let usable: Vec<&Value> = cases
+    let usable: Vec<&TrainingCase> = loop {
+        let usable: Vec<&TrainingCase> = cases
             .iter()
-            .map(|(row, _)| *row)
+            .copied()
             .filter(|row| {
                 chosen
                     .iter()
-                    .filter(|(configuration, _)| observed(row, &configuration.id).is_some())
+                    .filter(|(configuration, _)| row.candidates.contains_key(&configuration.id))
                     .count()
                     >= 2
             })
@@ -321,7 +389,7 @@ pub(super) fn training_request(
         chosen.retain(|(configuration, _)| {
             usable
                 .iter()
-                .filter(|row| observed(row, &configuration.id).is_some())
+                .filter(|row| row.candidates.contains_key(&configuration.id))
                 .count()
                 >= MIN_CANDIDATE_CASES
         });
@@ -334,10 +402,7 @@ pub(super) fn training_request(
             break usable;
         }
     };
-    let groups: BTreeSet<_> = usable
-        .iter()
-        .filter_map(|row| row["splitGroup"].as_str())
-        .collect();
+    let groups: BTreeSet<_> = usable.iter().map(|row| &row.group).collect();
     if usable.len() < MIN_CASES || groups.len() < 2 {
         return Err(coverage(
             "Fewer than eight training cases in two groups measured two pool candidates",
@@ -346,12 +411,11 @@ pub(super) fn training_request(
     // Above the fit's case limit, take the groups in turn, so the kept cases
     // still span every group the limit can hold.
     let mut by_group: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for row in &usable {
-        if let (Some(group), Some(version)) =
-            (row["splitGroup"].as_str(), row["taskVersion"].as_str())
-        {
-            by_group.entry(group).or_default().push(version.to_owned());
-        }
+    for case in &usable {
+        by_group
+            .entry(&case.group)
+            .or_default()
+            .push(case.id.clone());
     }
     let mut queues: Vec<std::collections::VecDeque<String>> = by_group
         .into_values()
@@ -382,59 +446,36 @@ pub(super) fn training_request(
     })
 }
 
-/// The newest moment a counted training measurement of the class was
-/// recorded: the run, attempt end or evaluation of every repetition the
-/// training ledger counts at `now`. Unchanged training cells give the same
-/// cutoff, so the same fit; an uncounted attempt never moves it.
-fn training_cutoff(data: &QueryData, class: &str, now: i64) -> Result<Option<i64>> {
-    let rows =
-        export::ledger_rows_matching(data, false, LEDGER_SALT, now, RuntimeMatch::ModelIdentity)?;
-    let train: BTreeSet<&str> = data
-        .versions
-        .iter()
-        .filter(|v| v.manifest.split == "train" && v.manifest.work_class_id == class)
-        .map(|v| v.id.as_str())
-        .collect();
-    let counted: BTreeSet<&str> = rows
-        .iter()
-        .filter(|row| {
-            row["taskVersion"]
-                .as_str()
-                .is_some_and(|id| train.contains(id))
-        })
-        .flat_map(|row| row["matrix"].as_array().into_iter().flatten())
-        .filter(|cell| cell["observationStatus"] == "observed")
-        .flat_map(|cell| cell["outcomes"].as_array().into_iter().flatten())
-        .filter_map(|outcome| outcome["attemptId"].as_str())
-        .collect();
-    let runs: BTreeMap<&str, i64> = data
-        .runs
-        .iter()
-        .map(|r| (r.id.as_str(), r.created_at))
-        .collect();
-    Ok(data
-        .attempts
-        .iter()
-        .filter(|a| counted.contains(a.id.as_str()))
-        .flat_map(|a| {
-            [a.finished_at, runs.get(a.run_id.as_str()).copied()]
-                .into_iter()
-                .flatten()
-                .chain(a.evaluations.iter().map(|e| e.created_at))
-        })
-        .max())
-}
-
-/// The cutoff of an automatic fit: the newest counted training measurement,
-/// but never before the release in force now. An earlier cutoff would train on
-/// the pool that release replaced. A fit asked for by its own cutoff keeps it.
-fn automatic_cutoff(data: &QueryData, class: &str, now: i64) -> Result<i64> {
-    let Some(measured) = training_cutoff(data, class, now)? else {
+/// Replaying the fit at its own cutoff must never revive an older cell.
+/// Unrelated rejected votes do not advance it. Only move forward when a
+/// later exclusion actually hides a usable cell at the proposed cutoff.
+fn automatic_cutoff(data: &QueryData, request: &EvaluationRequest, now: i64) -> Result<i64> {
+    let current = training_ledger(data, request, now)?;
+    let Some(measured) = current.measured else {
         return Ok(now);
     };
     let released = crate::services::benchmarks::analysis::release_at(data, Some(now))
         .map_or(measured, |release| release.created_at);
-    Ok(measured.max(released).min(now))
+    let mut cutoff = measured.max(released);
+    while current.masked.values().any(|at| *at > cutoff) {
+        let earlier = training_ledger(data, request, cutoff)?;
+        let next = earlier
+            .cases
+            .into_iter()
+            .flat_map(|case| {
+                case.candidates
+                    .into_keys()
+                    .map(move |key| (case.id.clone(), key))
+            })
+            .filter_map(|key| current.masked.get(&key).copied())
+            .filter(|at| *at > cutoff)
+            .max();
+        let Some(next) = next else {
+            break;
+        };
+        cutoff = next;
+    }
+    Ok(cutoff)
 }
 
 /// The pool candidates an ordinary chat's fallback order names, in its
@@ -593,7 +634,10 @@ pub(super) fn held_out_cases(
         {
             continue;
         }
-        let Some(countable) = countable.get(&version.id) else {
+        let Some(countable) = countable
+            .get(&version.id)
+            .filter(|c| c.binding.created_at <= cutoff)
+        else {
             unqualified += 1;
             continue;
         };
@@ -602,34 +646,18 @@ pub(super) fn held_out_cases(
             let Some(cell) = observed(row, &candidate.candidate_key) else {
                 continue;
             };
-            let Some(reward) = cell["reward"]
-                .as_f64()
-                .filter(|r| r.is_finite() && (0.0..=1.0).contains(r))
-            else {
-                continue;
-            };
-            if draft.environment.get("judgePanel").is_some()
-                && !cell["outcomes"].as_array().is_some_and(|outcomes| {
-                    !outcomes.is_empty()
-                        && outcomes.iter().all(|outcome| {
-                            outcome["attemptId"]
-                                .as_str()
-                                .and_then(|id| attempts.get(id))
-                                .is_some_and(|attempt| {
-                                    attempt.version_id == version.id
-                                    && crate::services::benchmarks::judge_panel::validate_evidence(
-                                        draft, attempt, cutoff,
-                                    )
-                                    .is_ok()
-                                })
-                        })
-                })
-            {
+            let Some(reward) = evidence::reward(version, cell, &attempts, cutoff)? else {
                 ungraded += 1;
                 continue;
-            }
+            };
             if let Some(installed) = countable.binding.evaluator_runtime_revision.as_deref() {
-                if !graded_by(cell, &attempts, installed, countable.worker.as_deref()) {
+                if !graded_by(
+                    cell,
+                    &attempts,
+                    installed,
+                    countable.worker.as_deref(),
+                    cutoff,
+                ) {
                     ungraded += 1;
                     continue;
                 }
@@ -775,7 +803,14 @@ fn repeats(
                 duration_ms: attempt.duration_ms.map(|v| v as f64),
                 cost: attempt.usage.cost.filter(|v| v.is_finite() && *v >= 0.0),
                 evidence_hash: attempt.evidence_hash.clone(),
-                evaluations_hash: hash(&attempt.evaluations).ok()?,
+                evaluations_hash: hash(
+                    &attempt
+                        .evaluations
+                        .iter()
+                        .filter(|e| e.created_at <= cutoff)
+                        .collect::<Vec<_>>(),
+                )
+                .ok()?,
             })
         })
         .collect();
@@ -791,6 +826,7 @@ fn graded_by(
     attempts: &BTreeMap<&str, &Attempt>,
     installed: &str,
     worker: Option<&str>,
+    cutoff: i64,
 ) -> bool {
     let Some(outcomes) = cell["outcomes"].as_array().filter(|o| !o.is_empty()) else {
         return false;
@@ -805,7 +841,11 @@ fn graded_by(
         };
         // Every evaluation the attempt holds, regrades included, must name
         // the qualified renderer wherever it names one.
-        let evaluations: Vec<_> = attempt.evaluations.iter().collect();
+        let evaluations: Vec<_> = attempt
+            .evaluations
+            .iter()
+            .filter(|e| e.created_at <= cutoff)
+            .collect();
         match crate::services::benchmarks::promotion::qualified_renderer_grading(
             &evaluations,
             installed,
@@ -960,7 +1000,7 @@ impl BenchmarkService {
             let cutoff = now();
             // The same training cells under the same release always give the
             // same cutoff, so the same fit.
-            let fit_cutoff = automatic_cutoff(&data, &request.work_class_id, cutoff)?;
+            let fit_cutoff = automatic_cutoff(&data, &request, cutoff)?;
             let artifact = fit(&data, training_request(&data, &request, fit_cutoff)?)?;
             let persona = persona_keys(&artifact.model, &request.persona_order);
             let held = held_out_cases(&data, &artifact, &persona, &eligible, cutoff)?;
@@ -1139,4 +1179,4 @@ impl BenchmarkService {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::services::benchmarks) mod tests;

@@ -357,7 +357,7 @@ impl BenchmarkService {
         version: &BenchmarkVersion,
         error: BenchmarkError,
     ) -> Result<()> {
-        let failed = self.store.attempt(&a.id).await?;
+        let mut failed = self.store.attempt(&a.id).await?;
         let error = diagnostics::record(
             &self.store,
             &failed,
@@ -374,6 +374,26 @@ impl BenchmarkService {
             error: &error,
         };
         let admission_open = run.request.require_dispatch_admission(now()).is_ok();
+        // Both fixed-panel checks precede the candidate prompt. The second
+        // can already own a session, but never an accepted turn or an answer.
+        if error.code == JUDGE_QUOTA_WAIT
+            && run.request.uses_selector_panel(&version.manifest)
+            && (failed.phase == "preparing" || selector_judging::before_dispatch(&failed))
+            && failed.host_run_id.is_none()
+            && failed.evidence_hash.is_none()
+            && failed.output.is_none()
+            && failed.evaluations.is_empty()
+        {
+            if !admission_open {
+                return self
+                    .settle_failed(&failure, failed, ForRun::Stop(Stop::DispatchDeadline))
+                    .await;
+            }
+            self.back_in_queue(&failure, &mut failed, error.message.clone())
+                .await?;
+            wait_for_judge_quota(&mut failed, &error);
+            return self.store.save_attempt(&failed).await;
+        }
         // A try no provider saw counts for nothing under every retry policy,
         // research runs that forbid replay included: no paid execution is
         // retried, and the cell is neither an attempt nor a failure.
@@ -668,30 +688,28 @@ impl BenchmarkService {
         } else {
             settled_failure(&failed, failure.error)
         };
+        let frozen = failure
+            .run
+            .request
+            .uses_selector_panel(&failure.version.manifest);
+        if frozen && unstarted && outcome == "infrastructure_failure" {
+            mark_phase(&mut failed, "preparationFailed");
+        }
         failed.phase = "terminal".into();
         failed.outcome = Some(outcome);
         failed.reason = Some(reason);
         failed.finished_at = Some(now());
+        // The panel can fail with a session already open. Only the
+        // durable preflight interval proves the prompt was never sent.
+        let retry = for_run == ForRun::Nothing
+            && failed.outcome.as_deref() == Some("infrastructure_failure")
+            && (unstarted || (frozen && selector_judging::before_dispatch(&failed)))
+            && retry_after_turn(failure.run, failure.version, &mut failed);
         self.store.save_attempt(&failed).await?;
         match for_run {
             ForRun::Nothing => {
-                // Local preparation failures before any provider session started
-                // go through `try_failed` instead of `Ok(completed)` in
-                // `run_attempt`; apply the same bounded `measure_again` retry
-                // only while the attempt is still unstarted, never after a
-                // provider turn was dispatched.
-                if unstarted && failed.outcome.as_deref() == Some("infrastructure_failure") {
-                    let scope = quota_scope(&failure.dispatched.configuration);
-                    let streak = infrastructure_streak(&failure.run.id, &scope, true);
-                    if measured_again_by_itself(
-                        &failure.run.request,
-                        failure.version,
-                        &failed,
-                        streak,
-                    ) && self.store.run_state(&failure.run.id).await? == "running"
-                    {
-                        self.measure_again(failure.run, failed).await?;
-                    }
+                if retry && self.store.run_state(&failure.run.id).await? == "running" {
+                    self.measure_again(failure.run, failed).await?;
                 }
                 Ok(())
             }

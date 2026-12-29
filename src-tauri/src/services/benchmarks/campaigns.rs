@@ -538,6 +538,7 @@ mod tests {
             parallelism: None,
             execution_limits: None,
             workflow_policy: None,
+            judge_policy: None,
             author_policy: None,
         };
         let schedule:Schedule=serde_json::from_value(serde_json::json!({"id":"pilot","name":"Pilot","enabled":true,"intervalMinutes":60,"nextDueAt":0,"request":request,"missed":false,"discovery":{"providerId":"fake","accountId":"isolated","includeNewModels":true,"modelIds":[],"maxCandidates":2},"maxRuns":1,"maxTotalExecutions":2})).unwrap();
@@ -597,6 +598,7 @@ mod tests {
             parallelism: None,
             execution_limits: None,
             workflow_policy: None,
+            judge_policy: None,
             author_policy: None,
         };
         let schedule:Schedule=serde_json::from_value(serde_json::json!({"id":"pilot","name":"Pilot","enabled":true,"intervalMinutes":60,"nextDueAt":0,"request":request,"missed":false,"discovery":{"providerId":"fake","accountId":"isolated","includeNewModels":true,"modelIds":[],"maxCandidates":2},"maxRuns":1,"maxTotalExecutions":2})).unwrap();
@@ -660,6 +662,7 @@ mod tests {
             parallelism: None,
             execution_limits: None,
             workflow_policy: None,
+            judge_policy: None,
             author_policy: None,
         };
         let schedule:Schedule=serde_json::from_value(serde_json::json!({"id":"pilot","name":"Pilot","enabled":true,"intervalMinutes":60,"nextDueAt":0,"request":request,"missed":false,"discovery":{"providerId":"fake","accountId":"isolated","includeNewModels":true,"modelIds":[],"maxCandidates":1},"maxRuns":2,"maxTotalExecutions":4})).unwrap();
@@ -717,6 +720,7 @@ mod tests {
             parallelism: None,
             execution_limits: None,
             workflow_policy: None,
+            judge_policy: None,
             author_policy: None,
         };
         let mut schedule:Schedule=serde_json::from_value(serde_json::json!({"id":"pilot","name":"Pilot","enabled":false,"intervalMinutes":60,"nextDueAt":0,"request":request,"missed":false,"discovery":{"providerId":"fake","accountId":"isolated","includeNewModels":true,"modelIds":[],"maxCandidates":2},"maxRuns":1,"maxTotalExecutions":2})).unwrap();

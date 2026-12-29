@@ -125,7 +125,7 @@ impl BenchmarkService {
         }
         let run = self.store.run(id).await?;
         runner::keep_usage_waits(&self.store, &run).await?;
-        self.restart_unfinished_cells(&run).await?;
+        self.restart_after_stop(&run, true).await?;
         if !self.store.take_up_run(id).await? {
             return Ok(MOVED);
         }
